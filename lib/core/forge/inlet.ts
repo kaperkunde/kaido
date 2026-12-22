@@ -151,7 +151,11 @@ export async function handleForgeIssue(
     const linked = await findLinked(db, repo.id, issue.number)
 
     if (linked.issue) {
-      const changed = await followState(db, linked.issue.id, action, issue, now)
+      // A forge issue merged in as a duplicate only adds its report: closing
+      // it must not close the issue it was merged into.
+      const changed = linked.copy
+        ? await followState(db, linked.copy.id, action, issue, now)
+        : "ignored"
       const { source } = linked
       const text = reportText(issue)
       if (source && !isKaidos(issue.body) && source.text !== text) {

@@ -31,9 +31,10 @@ vi.mock("@/lib/core/intake/ingest", async (original) => {
 let delivery = 0
 let number = 0
 
+// Each issue gets its own title: identical texts are merged as duplicates.
 const issue = (extra: object = {}) => ({
   number: ++number,
-  title: "Sync fails",
+  title: `Sync fails ${number}`,
   body: "401 after renaming",
   state: "open",
   html_url: "https://github.com/acme/web/issues/1",
@@ -114,7 +115,7 @@ describe("forge webhooks", () => {
     expect(ingestReport).toHaveBeenCalledTimes(1)
     expect(vi.mocked(ingestReport).mock.calls[0]?.[1]).toMatchObject({
       channel: "forge",
-      text: "Sync fails\n\n401 after renaming",
+      text: `Sync fails ${opened.number}\n\n401 after renaming`,
       reporter: { forgeLogin: "sam" },
       forge: { repoId, ref: `issue:${opened.number}` },
     })
@@ -147,6 +148,22 @@ describe("forge webhooks", () => {
     expect(await issueFor(opened.number)).toMatchObject({
       status: "open",
       closeReason: null,
+    })
+  })
+
+  it("keeps the original open when a merged duplicate is closed", async () => {
+    const original = issue()
+    await send("issues", { action: "opened", issue: original })
+    const copy = issue({ title: original.title })
+    await send("issues", { action: "opened", issue: copy })
+    expect(await issueFor(copy.number)).toBeNull()
+    await send("issues", {
+      action: "closed",
+      issue: { ...copy, state: "closed" },
+    })
+    expect(await issueFor(original.number)).toMatchObject({
+      status: "open",
+      reportCount: 2,
     })
   })
 
