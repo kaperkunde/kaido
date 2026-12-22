@@ -1,0 +1,162 @@
+"use client"
+
+import { Button } from "@kaperkunde/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@kaperkunde/ui/dialog"
+import { FormError } from "@kaperkunde/ui/form-status"
+import { Input, Textarea } from "@kaperkunde/ui/input"
+import { Field } from "@kaperkunde/ui/label"
+import { useId, useState } from "react"
+
+import { setVerdictAction } from "@/lib/actions/review"
+import type { Decision } from "@/lib/core/contracts/verdict"
+import { UI } from "@/lib/strings/review"
+
+import { TARGET } from "./target"
+import { useRun } from "./use-run"
+
+export type FixRepo = { id: string; fullName: string }
+
+const CLOSE = ["fixed", "wont_fix", "not_a_bug", "spam"] as const
+
+/** The key of a choice in the list. */
+function keyOf(decision: Decision): string {
+  if (decision.kind === "fix") return `fix:${decision.repoId}`
+  if (decision.kind === "close") return `close:${decision.reason}`
+  return decision.kind
+}
+
+/** Screens 08c and 08d: any verdict, chosen by a person. */
+export function VerdictPicker({
+  number,
+  fixRepos,
+  suggested,
+  label = UI.choose,
+}: {
+  number: number
+  fixRepos: FixRepo[]
+  suggested?: Decision | null
+  label?: string
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [choice, setChoice] = useState(suggested ? keyOf(suggested) : "")
+  const [question, setQuestion] = useState(
+    suggested?.kind === "ask" ? suggested.question : "",
+  )
+  const [other, setOther] = useState(
+    suggested?.kind === "duplicate" ? String(suggested.duplicateOf) : "",
+  )
+  const { pending, error, run } = useRun()
+
+  const options = [
+    ...fixRepos.map((repo) => ({
+      key: `fix:${repo.id}`,
+      label: `fix → ${repo.fullName.split("/")[1]}`,
+    })),
+    { key: "ask", label: UI.askLabel },
+    ...CLOSE.map((reason) => ({
+      key: `close:${reason}`,
+      label: `close · ${reason}`,
+    })),
+    { key: "duplicate", label: UI.duplicateOf },
+    { key: "hold", label: "hold" },
+  ]
+
+  function decision(): Decision | null {
+    const [kind, value = ""] = choice.split(":")
+    if (kind === "fix") return { kind, repoId: value }
+    if (kind === "close") {
+      return { kind, reason: value as (typeof CLOSE)[number] }
+    }
+    if (kind === "ask") {
+      return question.trim() ? { kind, question: question.trim() } : null
+    }
+    if (kind === "duplicate") {
+      return Number(other) > 0 ? { kind, duplicateOf: Number(other) } : null
+    }
+    return kind === "hold" ? { kind } : null
+  }
+  const chosen = decision()
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        className={TARGET}
+        onClick={() => setOpen(true)}
+      >
+        {label}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogTitle>
+            {UI.chooseTitle} · #{number}
+          </DialogTitle>
+          <DialogDescription>{UI.applyHint}</DialogDescription>
+          <fieldset className="flex max-h-[50dvh] flex-col overflow-y-auto">
+            <legend className="sr-only">{UI.chooseTitle}</legend>
+            {options.map((option) => (
+              <label
+                key={option.key}
+                className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-8"
+              >
+                <input
+                  type="radio"
+                  name={`${id}-verdict`}
+                  checked={choice === option.key}
+                  onChange={() => setChoice(option.key)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </fieldset>
+          {choice === "ask" && (
+            <Field label={UI.question} htmlFor={`${id}-question`}>
+              <Textarea
+                id={`${id}-question`}
+                rows={3}
+                maxLength={2000}
+                value={question}
+                onChange={(event) => setQuestion(event.target.value)}
+              />
+            </Field>
+          )}
+          {choice === "duplicate" && (
+            <Field label={UI.otherNumber} htmlFor={`${id}-other`}>
+              <Input
+                id={`${id}-other`}
+                type="number"
+                min={1}
+                inputMode="numeric"
+                value={other}
+                onChange={(event) => setOther(event.target.value)}
+              />
+            </Field>
+          )}
+          <FormError error={error} />
+          <DialogFooter>
+            <Button
+              className={TARGET}
+              disabled={pending || !chosen}
+              onClick={() =>
+                chosen &&
+                run(
+                  () => setVerdictAction({ number, decision: chosen }),
+                  () => setOpen(false),
+                )
+              }
+            >
+              {UI.apply}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

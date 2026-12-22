@@ -1,4 +1,6 @@
-import { Placeholder } from "@/components/shared/placeholder"
+import { getDb } from "@/lib/db"
+
+import { RunButton } from "./run-button"
 
 export type RunReviewerButtonProps = {
   orgId: string
@@ -7,7 +9,14 @@ export type RunReviewerButtonProps = {
 }
 
 /** Starts a review now (screens 02, 03f, 07). */
-// TODO(seam:review)
-export function RunReviewerButton(_props: RunReviewerButtonProps) {
-  return <Placeholder label="Run reviewer" />
+export async function RunReviewerButton({
+  orgId,
+  issueId,
+}: RunReviewerButtonProps) {
+  if (!issueId) return <RunButton />
+  const issue = await getDb().issue.findFirst({
+    where: { id: issueId, orgId },
+    select: { number: true },
+  })
+  return issue ? <RunButton number={issue.number} /> : null
 }
