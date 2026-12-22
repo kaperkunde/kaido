@@ -161,5 +161,7 @@ export interface ForgeAdapter {
   ): Promise<Result<{ sha: string }>>
   /** Null when no account has that login. */
   findUser(login: string): Promise<Result<{ account: ForgeAccount | null }>>
+  /** By numeric id, which shows the login as it is now. */
+  findUserById(id: string): Promise<Result<{ account: ForgeAccount | null }>>
   addLabels(repo: RepoName, number: number, labels: string[]): Promise<Result>
 }

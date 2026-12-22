@@ -195,6 +195,11 @@ export function fakeForge(): FakeForge {
       record("findUser", "", login)
       return ok({ account: forge.users.get(login.toLowerCase()) ?? null })
     },
+    async findUserById(id) {
+      record("findUserById", "", id)
+      const account = [...forge.users.values()].find((user) => user.id === id)
+      return ok({ account: account ?? null })
+    },
   }
   return forge
 }

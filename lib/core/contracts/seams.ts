@@ -37,6 +37,10 @@ export type IngestInput = {
     viaApp?: string
     /** A signed "opened" delivery whose sender is the author. */
     vouched: boolean
+    /** When a vouched forge issue was opened. */
+    openedAt?: Date
+    /** First seen as a signed edit by somebody else. */
+    editedByOther?: boolean
   }
   /** channel "admin": who filed it, and through which door. */
   admin?: { id: string; name: string; throughMcp: boolean }
