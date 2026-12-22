@@ -11,7 +11,7 @@ import {
 
 import * as ingest from "@/lib/core/intake/ingest"
 import { findApp, formRules } from "@/lib/core/portal/apps"
-import { useLink, previewLink } from "@/lib/core/portal/confirm"
+import { redeemLink, previewLink } from "@/lib/core/portal/confirm"
 import { changeAddress, resendLink } from "@/lib/core/portal/pending"
 import { portalReplyUrl, submitReply } from "@/lib/core/portal/reply"
 import { sign } from "@/lib/core/portal/shared"
@@ -148,8 +148,8 @@ describe("confirmation", () => {
     })
     expect((await reportsOf(app))[0]!.confirmedAt).toBeNull()
 
-    expect((await useLink(test.db, app, token)).ok).toBe(true)
-    expect((await useLink(test.db, app, token)).ok).toBe(true)
+    expect((await redeemLink(test.db, app, token)).ok).toBe(true)
+    expect((await redeemLink(test.db, app, token)).ok).toBe(true)
     ;[report] = await reportsOf(app)
     expect(report).toMatchObject({
       trust: "verified_email",
@@ -167,11 +167,11 @@ describe("confirmation", () => {
     await submit(app, { email: "bo@example.org" })
     const token = linkIn()
     const late = new Date(Date.now() + 49 * 60 * 60 * 1000)
-    expect((await useLink(test.db, app, token, late)).ok).toBe(false)
-    expect((await useLink(test.db, app, `${token}0`)).ok).toBe(false)
-    expect((await useLink(test.db, await portalApp(), token)).ok).toBe(false)
+    expect((await redeemLink(test.db, app, token, late)).ok).toBe(false)
+    expect((await redeemLink(test.db, app, `${token}0`)).ok).toBe(false)
+    expect((await redeemLink(test.db, await portalApp(), token)).ok).toBe(false)
     const other = sign("reply", { i: "x", w: "y" }, new Date())
-    expect((await useLink(test.db, app, other)).ok).toBe(false)
+    expect((await redeemLink(test.db, app, other)).ok).toBe(false)
     expect((await reportsOf(app))[0]!.confirmedAt).toBeNull()
   })
 
@@ -199,7 +199,7 @@ describe("confirmation", () => {
         })
         return { ok: true, report: row, issue, outcome: "new" }
       })
-    expect(await useLink(test.db, app, linkIn())).toMatchObject({
+    expect(await redeemLink(test.db, app, linkIn())).toMatchObject({
       number: issue.number,
     })
     expect(released).toHaveBeenCalledOnce()
@@ -219,8 +219,8 @@ describe("confirmation", () => {
     const moved = await changeAddress(test.db, app, pending, "di@example.org")
     expect(moved.ok).toBe(true)
     expect(mail.at(-1)!.to).toBe("di@example.org")
-    expect((await useLink(test.db, app, first)).ok).toBe(false)
-    expect((await useLink(test.db, app, linkIn())).ok).toBe(true)
+    expect((await redeemLink(test.db, app, first)).ok).toBe(false)
+    expect((await redeemLink(test.db, app, linkIn())).ok).toBe(true)
     const [report] = await reportsOf(app)
     expect(report!.reporter.email).toBe("di@example.org")
     expect(
@@ -245,9 +245,9 @@ describe("the status page's forms", () => {
     const watchers = () =>
       test.db.watcher.findMany({ where: { issueId: issue.id } })
     expect(await watchers()).toEqual([])
-    await useLink(test.db, app, linkIn())
+    await redeemLink(test.db, app, linkIn())
     await follow()
-    await useLink(test.db, app, linkIn())
+    await redeemLink(test.db, app, linkIn())
     expect(await watchers()).toMatchObject([{ channel: "email" }])
   })
 

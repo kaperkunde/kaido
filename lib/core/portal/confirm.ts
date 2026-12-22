@@ -85,7 +85,7 @@ async function watchByEmail(tx: DbTx, issueId: string, reporterId: string) {
   })
 }
 
-export async function useLink(
+export async function redeemLink(
   db: Db,
   app: PublicApp,
   token: string,
