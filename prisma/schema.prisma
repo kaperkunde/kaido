@@ -491,38 +491,41 @@ enum FixStrategy {
 
 /// A repository the organization connected. Apps use it through AppRepo.
 model Repo {
-  id                 String          @id @default(cuid())
-  orgId              String
-  org                Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  connectionId       String
-  connection         ForgeConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  id                  String          @id @default(cuid())
+  orgId               String
+  org                 Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  connectionId        String
+  connection          ForgeConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   /// "owner/name".
-  fullName           String
-  syncState          SyncState       @default(none)
-  syncError          String?
+  fullName            String
+  syncState           SyncState       @default(none)
+  syncError           String?
   /// The poll fallback reads forge issues changed since this.
-  syncedAt           DateTime?
-  webhookExternalId  String?
+  syncedAt            DateTime?
+  webhookExternalId   String?
   /// Off: what people newly write there stays there.
-  pullIssues         Boolean         @default(true)
-  pullBotIssues      Boolean         @default(false)
+  pullIssues          Boolean         @default(true)
+  pullBotIssues       Boolean         @default(false)
   /// Null until every open issue has been pulled in once.
-  importedAt      DateTime?
-  importTriedAt   DateTime?
+  importedAt          DateTime?
+  importTriedAt       DateTime?
   /// What the last try to do that came to, when not all went well.
-  importError     String?
-  fixingEnabled      Boolean         @default(false)
-  fixerKind          String          @default("claude-sessions")
-  strategy           FixStrategy     @default(pr)
-  baseBranch         String          @default("main")
-  /// merge_dev: the branch CI-green work is merged into.
-  targetBranch       String?
+  importError         String?
+  fixingEnabled       Boolean         @default(false)
+  fixerKind           String          @default("claude-sessions")
+  strategy            FixStrategy     @default(pr)
+  baseBranch          String          @default("main")
+  /// The branch CI-green work is merged into.
+  targetBranch        String?
+  /// The reviewer's rules may say `pr` or `merge_dev` per issue; `strategy`
+  /// is what happens when they say nothing.
+  rulesChooseDelivery Boolean         @default(false)
   /// Empty: every check counts.
-  requiredChecks     String[]        @default([])
-  protectedPaths     String[]        @default([])
-  fixerEnvironmentId String?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @default(now()) @updatedAt
+  requiredChecks      String[]        @default([])
+  protectedPaths      String[]        @default([])
+  fixerEnvironmentId  String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @default(now()) @updatedAt
 
   apps     AppRepo[]
   reports  Report[]
@@ -768,27 +771,31 @@ enum VerdictState {
 }
 
 model Verdict {
-  id            String        @id @default(cuid())
-  issueId       String
-  issue         Issue         @relation("verdictIssue", fields: [issueId], references: [id], onDelete: Cascade)
-  reviewRunId   String?
-  reviewRun     ReviewRun?    @relation(fields: [reviewRunId], references: [id], onDelete: SetNull)
-  source        VerdictSource
-  kind          VerdictKind
-  repoId        String?
-  repo          Repo?         @relation(fields: [repoId], references: [id], onDelete: SetNull)
-  closeReason   CloseReason?
-  duplicateOfId String?
-  duplicateOf   Issue?        @relation("verdictDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
-  question      String?
-  reasoning     String        @default("")
+  id              String        @id @default(cuid())
+  issueId         String
+  issue           Issue         @relation("verdictIssue", fields: [issueId], references: [id], onDelete: Cascade)
+  reviewRunId     String?
+  reviewRun       ReviewRun?    @relation(fields: [reviewRunId], references: [id], onDelete: SetNull)
+  source          VerdictSource
+  kind            VerdictKind
+  repoId          String?
+  repo            Repo?         @relation(fields: [repoId], references: [id], onDelete: SetNull)
+  closeReason     CloseReason?
+  duplicateOfId   String?
+  duplicateOf     Issue?        @relation("verdictDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  question        String?
+  reasoning       String        @default("")
   /// human_review: the Decision it recommends.
-  recommended   Json?
-  state         VerdictState  @default(executed)
+  recommended     Json?
+  /// fix: how it was chosen to land. Null: the repository's strategy.
+  delivery        FixStrategy?
+  /// The AI issue reviewer chose `delivery`, following the rules.
+  deliveryByRules Boolean       @default(false)
+  state           VerdictState  @default(executed)
   /// The admin who approved or chose it.
-  decidedById   String?
-  decidedAt     DateTime?
-  createdAt     DateTime      @default(now())
+  decidedById     String?
+  decidedAt       DateTime?
+  createdAt       DateTime      @default(now())
 
   activity      ActivityEntry[]
   fixRuns       FixRun[]
@@ -870,42 +877,45 @@ enum FixState {
 }
 
 model FixRun {
-  id           String       @id @default(cuid())
-  orgId        String
-  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  id              String       @id @default(cuid())
+  orgId           String
+  org             Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   /// Per organization, from Organization.fixRunCounter.
-  number       Int
-  issueId      String
-  issue        Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
-  repoId       String
-  repo         Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
-  verdictId    String?
-  verdict      Verdict?     @relation(fields: [verdictId], references: [id], onDelete: SetNull)
-  state        FixState     @default(queued)
-  /// The repo's settings as they were when the run was queued.
-  strategy     FixStrategy
-  baseBranch   String
-  targetBranch String?
-  sessionId    String?
-  sessionUrl   String?
-  branch       String?
-  prNumber     Int?
-  prUrl        String?
-  ciState      String?
+  number          Int
+  issueId         String
+  issue           Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  repoId          String
+  repo            Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  verdictId       String?
+  verdict         Verdict?     @relation(fields: [verdictId], references: [id], onDelete: SetNull)
+  state           FixState     @default(queued)
+  /// The repo's settings as they were when the run was queued, or the way the
+  /// verdict chose where the repository allowed it.
+  strategy        FixStrategy
+  /// The rules chose `strategy`.
+  deliveryByRules Boolean      @default(false)
+  baseBranch      String
+  targetBranch    String?
+  sessionId       String?
+  sessionUrl      String?
+  branch          String?
+  prNumber        Int?
+  prUrl           String?
+  ciState         String?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
-  summary      String?
-  blockedOn    String?
-  outcome      String?
-  error        String?
-  attempts     Int          @default(0)
+  summary         String?
+  blockedOn       String?
+  outcome         String?
+  error           String?
+  attempts        Int          @default(0)
   /// [{ at, event, detail? }]
-  timeline     Json         @default("[]")
+  timeline        Json         @default("[]")
   /// The task exactly as sent.
-  taskText     String?
-  createdAt    DateTime     @default(now())
-  startedAt    DateTime?
-  updatedAt    DateTime     @default(now()) @updatedAt
-  finishedAt   DateTime?
+  taskText        String?
+  createdAt       DateTime     @default(now())
+  startedAt       DateTime?
+  updatedAt       DateTime     @default(now()) @updatedAt
+  finishedAt      DateTime?
 
   activity ActivityEntry[]
 
