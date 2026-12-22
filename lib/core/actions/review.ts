@@ -607,7 +607,7 @@ export const updateAppRules = defineAction({
   name: "update_app_rules",
   title: "Update an app's rules",
   description:
-    "Use this when one app's review rules should change. They override the organization's.",
+    "Use this when one app's review rules should change. They add to the organization's, and win where the two conflict.",
   kind: "write",
   destructive: true,
   idempotent: true,

@@ -61,7 +61,7 @@ export type PromptCandidate = {
 
 export function rulesMessage(orgRules: string, appRules: string): string {
   return [
-    "Rules. App rules override organization rules.",
+    "Rules. Follow both sets: the app rules add to the organization rules. Where the two conflict, the app rule wins.",
     "",
     "<organization-rules>",
     orgRules.trim() || "(none)",

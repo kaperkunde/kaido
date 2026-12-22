@@ -30,7 +30,7 @@ export const orgStrings = {
     `The last part of your portal links: ${site}/acme. Changing it breaks existing links.`,
   rules: "Org-wide rules (optional)",
   rulesHint:
-    "Plain prose. Apps can override this later. Rules are read by the AI issue reviewer, never by fixers.",
+    "Plain prose. Apps can add their own later, which win where they conflict. Rules are read by the AI issue reviewer, never by fixers.",
   another: "New organization",
   none: "No organization yet",
 }
