@@ -2,9 +2,9 @@ import { isIP } from "node:net"
 
 import { fail } from "@kaperkunde/next-kit"
 import { isPublicAddress } from "@kaperkunde/security/net"
-import { z } from "zod"
 
 import type { EmbeddingsProvider } from "@/lib/core/contracts/embeddings"
+import { parseHeaders } from "@/lib/core/headers"
 import type { Env } from "@/lib/env"
 
 /**
@@ -27,23 +27,6 @@ export type PackageOptions = {
 export type PackageFactory = (
   options: PackageOptions,
 ) => Pick<EmbeddingsProvider, "name" | "model" | "embed">
-
-const headersSchema = z.record(z.string(), z.string())
-
-function parseHeaders(json: string): Record<string, string> {
-  let value: unknown
-  try {
-    value = JSON.parse(json)
-  } catch {
-    value = undefined
-  }
-  const parsed = headersSchema.safeParse(value)
-  if (!parsed.success) {
-    // The value is not repeated: it may hold a secret.
-    throw new Error("KAIDO_EMBEDDINGS_HEADERS is not a JSON object of strings")
-  }
-  return parsed.data
-}
 
 /** A name or address that stays on the operator's own network. */
 function isLocalHost(hostname: string): boolean {
@@ -77,7 +60,10 @@ export function packageOptions(config: Env): PackageOptions {
     model: config.KAIDO_EMBEDDINGS_MODEL,
     dimensions: config.KAIDO_EMBEDDINGS_DIMENSIONS,
     headers: config.KAIDO_EMBEDDINGS_HEADERS
-      ? parseHeaders(config.KAIDO_EMBEDDINGS_HEADERS)
+      ? parseHeaders(
+          "KAIDO_EMBEDDINGS_HEADERS",
+          config.KAIDO_EMBEDDINGS_HEADERS,
+        )
       : undefined,
     requestsPerMinute: config.KAIDO_EMBEDDINGS_RPM,
     cacheSize: 500,

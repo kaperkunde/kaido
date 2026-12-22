@@ -39,6 +39,8 @@ const schema = z.object({
   KAIDO_LLM_BASE_URL: optional,
   KAIDO_LLM_API_KEY: optional,
   KAIDO_LLM_MODEL: optional,
+  /** JSON object of extra request headers. */
+  KAIDO_LLM_HEADERS: optional,
 
   KAIDO_EMBEDDINGS_PROVIDER: z
     .enum(["openai-compatible", "fake"])

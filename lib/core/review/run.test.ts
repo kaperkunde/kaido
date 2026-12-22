@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest"
 
 import { createTestDb, type TestDb } from "@/test/db"
@@ -23,7 +24,10 @@ import {
   resetOverrides,
   useFakes,
   useLlmEnv,
+  useLlmEnv as pointAt,
 } from "@/test/fakes"
+
+import { resetEnv } from "@/lib/env"
 
 import { reviewIssue, startReviewRun } from "./run"
 
@@ -107,6 +111,47 @@ describe("the reviewer", () => {
     expect(await test.db.fixRun.count({ where: { issueId: issue.id } })).toBe(1)
     expect(after.activity.map((entry) => entry.type)).toContain("ai_review")
     expect(after.notifications.map((row) => row.kind)).toEqual(["fix_started"])
+  })
+
+  // Its own server: the model client is kept per address and key.
+  async function headersSent(headers: string | undefined) {
+    const other = await createFakeLlm()
+    const restoreOther = pointAt(other.baseURL)
+    if (headers) process.env.KAIDO_LLM_HEADERS = headers
+    else delete process.env.KAIDO_LLM_HEADERS
+    resetEnv()
+    other.setScript(() => ({ text: "No." }))
+    const spy = vi.spyOn(globalThis, "fetch")
+    try {
+      const { issue } = await setup()
+      await reviewIssue(test.db, { issueId: issue.id })
+      return spy.mock.calls
+        .filter(([url]) => String(url).startsWith(other.baseURL))
+        .map(([, init]) => new Headers(init?.headers))
+    } finally {
+      spy.mockRestore()
+      restoreOther()
+      await other.close()
+    }
+  }
+
+  it("sends KAIDO_LLM_HEADERS on every model request", async () => {
+    const sent = await headersSent('{"x-token-user":"someone"}')
+    expect(sent.length).toBeGreaterThan(0)
+    for (const headers of sent) {
+      expect(headers.get("x-token-user")).toBe("someone")
+      expect(headers.get("authorization")).toBe("Bearer test-key")
+    }
+  })
+
+  it("adds no headers when KAIDO_LLM_HEADERS is unset", async () => {
+    const sent = await headersSent(undefined)
+    expect(sent.length).toBeGreaterThan(0)
+    expect(sent.some((headers) => headers.has("x-token-user"))).toBe(false)
+  })
+
+  it("refuses model headers that are not an object of strings", async () => {
+    await expect(headersSent("[1]")).rejects.toThrow(/KAIDO_LLM_HEADERS/)
   })
 
   it("asks the reporter", async () => {
