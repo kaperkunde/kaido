@@ -1,0 +1,116 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import type { Decider } from "@/lib/core/contracts/seams"
+import { notifyWatchers } from "@/lib/core/notify"
+import type { Db } from "@/lib/db"
+
+import { withIssueLock } from "./lock"
+
+/** What a person does to an issue besides deciding it. */
+
+/** The same words twice within this long is a double click. */
+const REPEAT_MS = 60 * 1000
+
+async function repeated(
+  db: Db,
+  issueId: string,
+  type: "note" | "reply",
+  body: string,
+  by: Decider,
+  now: Date,
+) {
+  return db.activityEntry.findFirst({
+    where: {
+      issueId,
+      type,
+      body,
+      authorId: by.userId,
+      createdAt: { gt: new Date(now.getTime() - REPEAT_MS) },
+    },
+  })
+}
+
+type Written = { issueId: string; body: string; by: Decider; now: Date }
+
+/** For the team only. */
+export async function addNote(db: Db, input: Written): Promise<Result> {
+  const { issueId, body, by, now } = input
+  return withIssueLock(issueId, async () => {
+    if (await repeated(db, issueId, "note", body, by, now)) return ok()
+    await db.activityEntry.create({
+      data: {
+        issueId,
+        type: "note",
+        authorId: by.userId,
+        authorName: by.name,
+        body,
+        createdAt: now,
+      },
+    })
+    return ok()
+  })
+}
+
+/** Sent to the watchers, each through their own channel. */
+export async function replyToWatchers(
+  db: Db,
+  input: Written,
+): Promise<Result<{ sentTo: number }>> {
+  const { issueId, body, by, now } = input
+  return withIssueLock(issueId, async () => {
+    const before = await repeated(db, issueId, "reply", body, by, now)
+    if (before) return ok({ sentTo: before.sentToCount ?? 0 })
+    const notified = await notifyWatchers(db, {
+      issueId,
+      kind: "reply",
+      body,
+    })
+    if (!notified.ok) return notified
+    await db.activityEntry.create({
+      data: {
+        issueId,
+        type: "reply",
+        authorId: by.userId,
+        authorName: by.name,
+        body,
+        sentToCount: notified.queued,
+        createdAt: now,
+      },
+    })
+    return ok({ sentTo: notified.queued })
+  })
+}
+
+export async function reopenIssue(
+  db: Db,
+  input: { issueId: string; by: Decider; now: Date },
+): Promise<Result<{ already: boolean }>> {
+  const { issueId, by, now } = input
+  return withIssueLock(issueId, async () => {
+    const issue = await db.issue.findUnique({ where: { id: issueId } })
+    if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+    if (issue.status !== "closed") return ok({ already: true })
+    await db.issue.update({
+      where: { id: issueId },
+      data: {
+        status: "open",
+        closeReason: null,
+        closedAt: null,
+        duplicateOfId: null,
+        // Looked at again on the next run.
+        lastReviewedAt: null,
+      },
+    })
+    await db.activityEntry.create({
+      data: {
+        issueId,
+        type: "status",
+        authorId: by.userId,
+        authorName: by.name,
+        body: "Reopened",
+        createdAt: now,
+      },
+    })
+    return ok({ already: false })
+  })
+}

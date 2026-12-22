@@ -1,0 +1,100 @@
+import { issuesToReview } from "@/lib/core/review/select"
+import type { Db } from "@/lib/db"
+import type { FixState } from "@/lib/generated/prisma/client"
+
+import { readRecommended, labelOfDecision } from "./labels"
+import { issueRow, repoNames, rowInclude } from "./query"
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const QUEUE_SHOWN = 20
+
+const RUNNING: FixState[] = [
+  "queued",
+  "starting",
+  "session_running",
+  "blocked",
+  "branch_pushed",
+  "pr_open",
+  "waiting_ci",
+]
+
+/** Issues that wait for a person, oldest first. */
+export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
+  const where = { orgId, status: "waiting_review" as const }
+  const [rows, total, names, repos] = await Promise.all([
+    db.issue.findMany({
+      where,
+      include: rowInclude,
+      orderBy: { number: "asc" },
+      take,
+    }),
+    db.issue.count({ where }),
+    repoNames(db, orgId),
+    db.repo.findMany({
+      where: {
+        app: { orgId },
+        fixingEnabled: true,
+        connection: { provider: "github" },
+      },
+      orderBy: { fullName: "asc" },
+      select: { id: true, fullName: true, appId: true },
+    }),
+  ])
+  return {
+    total,
+    items: rows.map((row) => {
+      const recommended = readRecommended(row.verdicts[0]?.recommended)
+      return {
+        ...issueRow(row, names),
+        recommended,
+        suggestion: recommended ? labelOfDecision(recommended, names) : null,
+        fixRepos: repos
+          .filter((repo) => repo.appId === row.appId)
+          .map(({ id, fullName }) => ({ id, fullName })),
+      }
+    }),
+  }
+}
+
+export async function overview(db: Db, orgId: string, now: Date) {
+  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } })
+  const [apps, repositories, newIssues, maybeDuplicates, fixing, waiting] =
+    await Promise.all([
+      db.app.findMany({
+        where: { orgId },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, slug: true, name: true },
+      }),
+      db.repo.count({ where: { app: { orgId } } }),
+      db.issue.count({
+        where: {
+          orgId,
+          createdAt: { gt: new Date(now.getTime() - DAY_MS) },
+        },
+      }),
+      db.issue.count({
+        where: {
+          orgId,
+          status: { not: "closed" },
+          maybeDuplicateOfId: { not: null },
+        },
+      }),
+      db.fixRun.count({ where: { orgId, state: { in: RUNNING } } }),
+      issuesToReview(db, orgId),
+    ])
+  return {
+    organization: org.name,
+    apps,
+    repositories,
+    newIssues,
+    maybeDuplicates,
+    fixRunsInProgress: fixing,
+    queuedForReview: waiting.length,
+    schedule: {
+      frequency: org.reviewFrequency,
+      time: org.reviewTime,
+      weekday: org.reviewWeekday,
+      timezone: org.reviewTimezone,
+    },
+  }
+}
