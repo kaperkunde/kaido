@@ -1,0 +1,20 @@
+import type { AnyAction } from "@/lib/core/contracts/action"
+
+import { actions as apps } from "./apps"
+import { actions as branding } from "./branding"
+import { actions as fix } from "./fix"
+import { actions as forge } from "./forge"
+import { actions as intake } from "./intake"
+import { actions as orgs } from "./orgs"
+import { actions as review } from "./review"
+
+/** Every admin action. The MCP server serves this list; the UI binds each. */
+export const registry: readonly AnyAction[] = [
+  ...orgs,
+  ...apps,
+  ...intake,
+  ...review,
+  ...forge,
+  ...fix,
+  ...branding,
+]

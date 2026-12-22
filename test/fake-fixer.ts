@@ -1,0 +1,60 @@
+import { fail, ok } from "@kaperkunde/next-kit"
+
+import type { Fixer, FixerPoll, FixerStart } from "@/lib/core/contracts/fixer"
+
+/** A fixer whose sessions a test moves along by hand. */
+export type FakeFixer = Fixer & {
+  signedIn: boolean
+  /** While true, start and poll fail. */
+  down: boolean
+  sessions: Map<
+    string,
+    { run: FixerStart; poll: FixerPoll; stopped: boolean; archived: boolean }
+  >
+  set(externalId: string, poll: FixerPoll): void
+}
+
+export function fakeFixer(): FakeFixer {
+  const unavailable = () => fail("UNAVAILABLE", "The fixer did not answer.")
+  const fixer: FakeFixer = {
+    signedIn: true,
+    down: false,
+    sessions: new Map(),
+    set(externalId, poll) {
+      const session = fixer.sessions.get(externalId)
+      if (session) session.poll = poll
+    },
+    async status() {
+      return fixer.down ? unavailable() : ok({ signedIn: fixer.signedIn })
+    },
+    async start(run) {
+      if (fixer.down) return unavailable()
+      const externalId = `session_${fixer.sessions.size + 1}`
+      fixer.sessions.set(externalId, {
+        run,
+        poll: { state: "working" },
+        stopped: false,
+        archived: false,
+      })
+      return ok({
+        externalId,
+        url: `https://fixer.example/${externalId}`,
+      })
+    },
+    async poll(externalId) {
+      if (fixer.down) return unavailable()
+      return ok(fixer.sessions.get(externalId)?.poll ?? { state: "gone" })
+    },
+    async stop(externalId) {
+      const session = fixer.sessions.get(externalId)
+      if (session) session.stopped = true
+      return ok()
+    },
+    async archive(externalId) {
+      const session = fixer.sessions.get(externalId)
+      if (session) session.archived = true
+      return ok()
+    },
+  }
+  return fixer
+}

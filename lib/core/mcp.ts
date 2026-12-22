@@ -1,0 +1,87 @@
+import {
+  annotationsFor,
+  defineTool,
+  ok,
+  registerTools,
+  toolError,
+  type Tool,
+} from "@kaperkunde/mcp"
+import { statelessMcp } from "@kaperkunde/mcp/next"
+import { McpServer } from "@modelcontextprotocol/server"
+import { z } from "zod"
+
+import { registry } from "@/lib/core/actions/registry"
+import type { ActionCtx, AnyAction } from "@/lib/core/contracts/action"
+
+/** The MCP server, built from the action registry. */
+
+export type McpCaller = Pick<ActionCtx, "db" | "admin">
+
+const organization = z
+  .string()
+  .optional()
+  .describe("Organization slug. Needed only when there are several.")
+
+async function orgFor(
+  caller: McpCaller,
+  slug: string | undefined,
+): Promise<{ orgId: string | null } | { unknown: string }> {
+  if (slug) {
+    const org = await caller.db.organization.findUnique({ where: { slug } })
+    return org ? { orgId: org.id } : { unknown: slug }
+  }
+  const orgs = await caller.db.organization.findMany({ take: 2 })
+  return { orgId: orgs.length === 1 ? (orgs[0]?.id ?? null) : null }
+}
+
+export function toolFor(action: AnyAction): Tool<McpCaller> {
+  return defineTool<z.ZodObject, McpCaller>({
+    name: action.name,
+    title: action.title,
+    description: action.description,
+    input: action.input.extend({ organization }),
+    output: action.output,
+    annotations: annotationsFor({
+      write: action.kind === "write",
+      destructive: action.destructive,
+      idempotent: action.idempotent,
+      openWorld: action.openWorld,
+    }),
+    async run(args, ctx) {
+      const { organization: slug, ...input } = args as Record<string, unknown>
+      const org = await orgFor(ctx.app, slug as string | undefined)
+      if ("unknown" in org) {
+        return toolError(`There is no organization "${org.unknown}".`, {
+          code: "not_found",
+        })
+      }
+      const parsed = action.input.parse(input)
+      const result = await action.run(
+        { ...ctx.app, orgId: org.orgId, now: new Date() },
+        parsed,
+      )
+      if (!result.ok) {
+        return toolError(result.message, { code: result.code.toLowerCase() })
+      }
+      const { ok: _ok, ...data } = result
+      return ok(data)
+    },
+  })
+}
+
+export function createMcpServerFor(
+  caller: McpCaller,
+  actions: readonly AnyAction[] = registry,
+): McpServer {
+  const server = new McpServer({ name: "kaido", version: "0.1.0" })
+  registerTools(server, actions.map(toolFor), { app: caller })
+  // With no tool registered the SDK would not answer tools/list at all.
+  if (actions.length === 0) throw new Error("The action registry is empty")
+  return server
+}
+
+/** Answers one stateless MCP request from an admitted caller. */
+export const handleMcp = statelessMcp<McpCaller>({
+  serverFor: (caller) => createMcpServerFor(caller),
+  onError: (error) => console.error("[mcp]", error),
+})
