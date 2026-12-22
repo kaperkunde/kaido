@@ -1,0 +1,77 @@
+# Architecture
+
+One Next.js app, one Postgres (with pgvector). Scheduled work runs in the same
+process.
+
+## Layout
+
+| Where                | What                                                        |
+| -------------------- | ----------------------------------------------------------- |
+| `app/(admin)`        | The admin's pages, in Kaido's look                          |
+| `app/(public)`       | Support home and portals, in the install's branding         |
+| `app/api`, `app/mcp` | Inbound API, forge webhooks, auth, health, the MCP endpoint |
+| `components`         | `shell`, `shared`, then one folder per area                 |
+| `lib/core`           | The domain. No Next or React: tests, MCP and cron drive it  |
+| `lib/actions`        | Server actions (`"use server"`)                             |
+| `lib/server`         | Sessions, the action binding, start-up                      |
+| `prisma`             | Schema and migrations                                       |
+| `test`               | PGlite database, factories, fakes                           |
+
+## Actions: one definition, two doors
+
+An admin action is written once with `defineAction` in
+`lib/core/actions/<area>.ts` and exported in that file's `actions`. It is then
+
+- an MCP tool (`lib/core/mcp.ts`; each tool also takes an optional
+  `organization` slug, so no action may name an input so), and
+- a server action: `formAction` or `callAction` (`lib/server/action.ts`),
+  exported from `lib/actions/<area>.ts`.
+
+Pages read with `runQuery`. `lib/core/actions/registry.test.ts` fails when an
+action is missing from either door.
+
+Public forms (portal, sign-in, consent) are plain server actions in
+`lib/actions` and are not in the registry.
+
+## Seams between areas
+
+`grep -rn "TODO(seam" lib components app` lists what is still a stub. The
+signatures are final; the types are in `lib/core/contracts`.
+
+| Function                                          | Built by | Called by             |
+| ------------------------------------------------- | -------- | --------------------- |
+| `ingestReport`, `confirmReport` (`intake/ingest`) | intake   | API, portal, forge    |
+| `recordSpam` (`reporters/spam`)                   | intake   | review                |
+| `getEmbeddings` (`embeddings`)                    | intake   | intake, review        |
+| `verifyApiKey` (`apps/keys`)                      | admin    | intake                |
+| `applyDecision` (`review/execute`)                | review   | review                |
+| `fixRunSettled` (`review/hooks`)                  | review   | fixer                 |
+| `notifyWatchers` (`notify`)                       | review   | review, fixer, forge  |
+| `queueFixRun` (`fix/queue`), `getFixer`           | fixer    | review                |
+| `pullRequestMerged` (`fix/hooks`)                 | fixer    | forge                 |
+| `forgeFor`, `syncIssueToForge` (`forge`)          | forge    | review, fixer, intake |
+| `sendMail` (`mail`)                               | public   | auth, notify, portal  |
+| `tick(db, now)` of review, fix, forge, notify     | each     | the scheduler         |
+
+UI seams: `ConnectRepoForm`, `ForgeInputsCard`, `ForgeIssueLink` (forge),
+`FixSetupForm`, `RecentFixRuns`, `IssueFixRuns` (fixer), `TestReportCard`
+(intake), `RunReviewerButton` (review).
+
+Tests replace the outside world through `lib/core/overrides.ts`. A function
+that fills a seam there must keep honouring its override.
+
+## Database
+
+- Embeddings are `vector(1024)`, stored with their model and dimensions;
+  shorter vectors are zero-padded. Write and query them through
+  `lib/core/vectors.ts` and `$queryRaw`.
+- Prisma cannot express the two HNSW indexes. `prisma migrate dev` proposes
+  `DROP INDEX "..._embedding_idx"`: delete those lines from a new migration.
+- The job queue (`@kaperkunde/jobs`) is SQL in its own `queue` schema, outside
+  Prisma's models.
+- The OAuth server's lists are JSON text columns (see `lib/core/auth.ts`).
+
+## Reserved
+
+An app's slug may not be `new` (`/apps/new`), and an organization's slug may
+not be a top-level route (`about`, `legal`, `api`, `sign-in`, ...).

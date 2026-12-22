@@ -1,0 +1,86 @@
+# Self-hosting. Put the variables of .env.example in .env, then:
+#   docker compose up -d --build
+# With the fixer:    docker compose --profile fixer up -d
+# Mail in development: docker compose --profile dev up -d  (http://localhost:8025)
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kaido
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (letters and digits)}
+      POSTGRES_DB: kaido
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kaido -d kaido"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  kaido:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      # Put a TLS proxy in front before reaching this from anywhere else.
+      - "127.0.0.1:3000:3000"
+    environment:
+      DATABASE_URL: postgresql://kaido:${POSTGRES_PASSWORD}@postgres:5432/kaido
+      KAIDO_URL: ${KAIDO_URL:-http://localhost:3000}
+      KAIDO_AUTH_SECRET: ${KAIDO_AUTH_SECRET:?set KAIDO_AUTH_SECRET}
+      KAIDO_SECRET_KEY: ${KAIDO_SECRET_KEY:?set KAIDO_SECRET_KEY}
+      KAIDO_SETUP_TOKEN: ${KAIDO_SETUP_TOKEN:-}
+      KAIDO_TRUSTED_PROXY_HOPS: ${KAIDO_TRUSTED_PROXY_HOPS:-1}
+      KAIDO_MAIL_HOST: ${KAIDO_MAIL_HOST:-}
+      KAIDO_MAIL_PORT: ${KAIDO_MAIL_PORT:-}
+      KAIDO_MAIL_USER: ${KAIDO_MAIL_USER:-}
+      KAIDO_MAIL_PASSWORD: ${KAIDO_MAIL_PASSWORD:-}
+      KAIDO_MAIL_FROM: ${KAIDO_MAIL_FROM:-}
+      KAIDO_MAIL_REPLY_TO: ${KAIDO_MAIL_REPLY_TO:-}
+      KAIDO_LLM_PROVIDER: ${KAIDO_LLM_PROVIDER:-}
+      KAIDO_LLM_BASE_URL: ${KAIDO_LLM_BASE_URL:-}
+      KAIDO_LLM_API_KEY: ${KAIDO_LLM_API_KEY:-}
+      KAIDO_LLM_MODEL: ${KAIDO_LLM_MODEL:-}
+      KAIDO_EMBEDDINGS_PROVIDER: ${KAIDO_EMBEDDINGS_PROVIDER:-}
+      KAIDO_EMBEDDINGS_BASE_URL: ${KAIDO_EMBEDDINGS_BASE_URL:-}
+      KAIDO_EMBEDDINGS_API_KEY: ${KAIDO_EMBEDDINGS_API_KEY:-}
+      KAIDO_EMBEDDINGS_MODEL: ${KAIDO_EMBEDDINGS_MODEL:-}
+      KAIDO_EMBEDDINGS_DIMENSIONS: ${KAIDO_EMBEDDINGS_DIMENSIONS:-}
+      KAIDO_EMBEDDINGS_HEADERS: ${KAIDO_EMBEDDINGS_HEADERS:-}
+      KAIDO_EMBEDDINGS_RPM: ${KAIDO_EMBEDDINGS_RPM:-}
+      KAIDO_FIXER_MCP_URL: ${KAIDO_FIXER_MCP_URL:-}
+      KAIDO_FIXER_MCP_TOKEN: ${KAIDO_FIXER_MCP_TOKEN:-}
+      KAIDO_SCHEDULER: ${KAIDO_SCHEDULER:-on}
+
+  # Runs fixes as Claude Code sessions. No published port. Sign in once by hand
+  # (its README), and set KAIDO_FIXER_MCP_URL=http://claude-sessions:8080/mcp
+  # and KAIDO_FIXER_MCP_TOKEN (16 characters or more).
+  claude-sessions:
+    image: ghcr.io/kaperkunde/claude-sessions-mcp@sha256:240782346b574acfd84970d66654bc3f45fe15e50e242e50c5965c285793b18f
+    profiles: ["fixer"]
+    restart: unless-stopped
+    environment:
+      MCP_AUTH_TOKEN: ${KAIDO_FIXER_MCP_TOKEN:-}
+      MCP_ALLOWED_HOSTS: claude-sessions:8080
+    volumes:
+      - claude-login:/home/claude/.claude
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  pgdata:
+  claude-login:

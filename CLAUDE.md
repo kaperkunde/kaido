@@ -1,0 +1,27 @@
+# Working in this repo
+
+Kaido: self-hosted support for small dev teams. Read ARCHITECTURE.md.
+
+## Rules
+
+- **The repo is public (MIT).** No host names, secrets or private services.
+- **Every admin action is one registry action**, served to the UI and to MCP.
+- **`lib/core` is framework-free** and takes the database as an argument.
+- **Expected failures are returned** (`Result` from `@kaperkunde/next-kit`);
+  throw only for bugs and failures on the way.
+- **Report text is untrusted.** Show it as plain text; put it in a prompt only
+  through `quoteUntrusted()`. Logs never hold secrets or addresses.
+- **Screens work at 390 px**: cards instead of tables, 44 px targets.
+- **Tests sit next to the code**, on PGlite (`test/db.ts`) with the fakes in
+  `test/`.
+- **Shared files** (root config, `prisma/`, `lib/server`, `lib/core/contracts`,
+  `components/shell`, `components/shared`, `test/`) change on their own, not
+  as a side effect of a feature.
+
+## Gate
+
+```bash
+pnpm lint && pnpm format:check && pnpm build && pnpm typecheck && pnpm test
+```
+
+`pnpm test:int` needs a migrated Postgres with pgvector in `DATABASE_URL`.
