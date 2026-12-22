@@ -1,5 +1,6 @@
 import {
   Bot,
+  FolderGit2,
   Inbox,
   LayoutDashboard,
   Menu,
@@ -35,6 +36,11 @@ const ITEMS = {
   },
   fixRuns: { href: paths.fixRuns(), label: "Fix runs", icon: Wrench },
   apps: { href: paths.apps(), label: "Apps", icon: Package },
+  repositories: {
+    href: paths.repositories(),
+    label: "Repositories",
+    icon: FolderGit2,
+  },
   rules: { href: paths.rules(), label: "Rules", icon: ScrollText },
   reporters: { href: paths.reporters(), label: "Reporters", icon: Users },
   agents: { href: paths.agents(), label: "Agents / MCP", icon: Bot },
@@ -50,6 +56,7 @@ export const SIDEBAR_ITEMS: NavItem[] = [
   ITEMS.issues,
   ITEMS.fixRuns,
   ITEMS.apps,
+  ITEMS.repositories,
   ITEMS.rules,
   ITEMS.reporters,
   ITEMS.agents,
@@ -62,6 +69,7 @@ export const TAB_ITEMS: NavItem[] = [
   ITEMS.apps,
 ]
 export const MORE_ITEMS: NavItem[] = [
+  ITEMS.repositories,
   ITEMS.rules,
   ITEMS.reporters,
   ITEMS.agents,
