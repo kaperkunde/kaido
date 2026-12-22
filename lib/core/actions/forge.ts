@@ -22,6 +22,7 @@ import {
   publicUrlProblem,
   startManifest,
 } from "@/lib/core/forge/setup"
+import { queueImport } from "@/lib/core/forge/import"
 import { syncRepo } from "@/lib/core/forge/sync"
 import { appUses, usedBy } from "@/lib/core/repos/links"
 import { newSigningSecret } from "@/lib/core/security/hmac"
@@ -305,9 +306,20 @@ const ACTIVE_FIX = [
   "waiting_ci",
 ] as const
 
-/** Whole seconds, as forges date their issues. */
-const startingNow = (now: Date) =>
-  new Date(Math.floor(now.getTime() / 1000) * 1000)
+/** A first import is under way, or is to be tried again. */
+const importOf = (row: {
+  pullIssues: boolean
+  importedAt: Date | null
+  importError: string | null
+  apps: unknown[]
+}) => ({
+  importing:
+    row.pullIssues &&
+    row.apps.length > 0 &&
+    !row.importedAt &&
+    !row.importError,
+  importError: row.pullIssues && row.apps.length > 0 ? row.importError : null,
+})
 
 export const listRepositories = defineAction({
   name: "list_repositories",
@@ -331,6 +343,9 @@ export const listRepositories = defineAction({
         syncedAt: z.string().nullable(),
         pullIssues: z.boolean(),
         pullBotIssues: z.boolean(),
+        /** Its open issues are being pulled in for the first time. */
+        importing: z.boolean(),
+        importError: z.string().nullable(),
         fixing: z.boolean(),
         fixingAvailable: z.boolean(),
       }),
@@ -379,6 +394,7 @@ export const listRepositories = defineAction({
           syncedAt: row.syncedAt?.toISOString() ?? null,
           pullIssues: row.pullIssues,
           pullBotIssues: row.pullBotIssues,
+          ...importOf(row),
           fixing: kind === "github" && row.fixingEnabled,
           fixingAvailable: kind === "github",
         }
@@ -466,7 +482,7 @@ export const addRepository = defineAction({
   name: "add_repository",
   title: "Add a repository",
   description:
-    "Use this when a repository on a connected forge should be added to the organization, so apps can pull issues from it and later fix it. Give an app to use it there at once.",
+    "Use this when a repository on a connected forge should be added to the organization, so apps can pull issues from it and later fix it. Give an app to use it there at once: its open issues are then pulled in.",
   kind: "write",
   openWorld: true,
   input: z.object({
@@ -555,6 +571,7 @@ export const addRepository = defineAction({
           ...(appId ? { apps: { create: { appId, createdAt: ctx.now } } } : {}),
         },
       })
+      if (appId) await queueImport(ctx.db, repo.id)
       return ok({ repositoryId: repo.id, sync, missing: access.missing })
     })
   },
@@ -564,7 +581,7 @@ export const linkRepository = defineAction({
   name: "link_repository",
   title: "Use a repository in an app",
   description:
-    "Use this when an app should also use a repository the organization already has. One repository can serve several apps.",
+    "Use this when an app should also use a repository the organization already has. One repository can serve several apps. If no app used it, its open issues are pulled in.",
   kind: "write",
   idempotent: true,
   input: z.object({ app: appRef, repositoryId: repositoryRef }),
@@ -580,16 +597,19 @@ export const linkRepository = defineAction({
       if (await appUses(ctx.db, appId, repo.id)) {
         return ok({ repositoryId: repo.id, already: true })
       }
-      // Nothing was pulled while no app used it: that starts from now.
-      if ((await ctx.db.appRepo.count({ where: { repoId: repo.id } })) === 0) {
-        await ctx.db.repo.update({
-          where: { id: repo.id },
-          data: { pullIssuesSince: startingNow(ctx.now), syncedAt: ctx.now },
-        })
-      }
+      // Nothing was pulled while no app used it: its open issues are now.
+      const unused =
+        (await ctx.db.appRepo.count({ where: { repoId: repo.id } })) === 0
       await ctx.db.appRepo.create({
         data: { appId, repoId: repo.id, createdAt: ctx.now },
       })
+      if (unused) {
+        await ctx.db.repo.update({
+          where: { id: repo.id },
+          data: { importedAt: null, importError: null, syncedAt: ctx.now },
+        })
+        await queueImport(ctx.db, repo.id)
+      }
       return ok({ repositoryId: repo.id, already: false })
     })
   },
@@ -676,7 +696,7 @@ export const setForgeSync = defineAction({
   name: "set_forge_sync",
   title: "Set what a repository pulls in",
   description:
-    "Use this when issues from a repository should start or stop coming in, for all the apps using it. Turning it on starts from now; nothing older is pulled in.",
+    "Use this when issues from a repository should start or stop coming in, for all the apps using it. Turning it on pulls in every open issue.",
   kind: "write",
   idempotent: true,
   input: z.object({
@@ -702,9 +722,10 @@ export const setForgeSync = defineAction({
       data: {
         pullIssues: input.pullIssues,
         pullBotIssues: input.pullBotIssues,
-        ...(turnedOn ? { pullIssuesSince: startingNow(ctx.now) } : {}),
+        ...(turnedOn ? { importedAt: null, importError: null } : {}),
       },
     })
+    if (turnedOn) await queueImport(ctx.db, repo.id)
     return ok({
       pullIssues: repo.pullIssues,
       pullBotIssues: repo.pullBotIssues,

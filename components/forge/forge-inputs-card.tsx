@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
 
+import { ImportNote } from "./import-note"
 import { PushSwitch, RepositorySwitches } from "./sync-switches"
 import { SyncPill } from "./sync-pill"
 
@@ -55,6 +56,7 @@ export async function ForgeInputsCard({ appId }: ForgeInputsCardProps) {
             </div>
             <SyncPill sync={repo.sync} error={repo.error} />
           </div>
+          <ImportNote importing={repo.importing} error={repo.importError} />
           <RepositorySwitches
             repositoryId={repo.id}
             pullIssues={repo.pullIssues}

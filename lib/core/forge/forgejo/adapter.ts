@@ -118,11 +118,12 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
       return result.ok ? ok({ externalId: String(result.data.id) }) : result
     },
 
-    async listIssues(repo, since) {
+    async listIssues(repo, since, state) {
       const issues: GithubIssue[] = []
-      for (let page = 1; page <= MAX_PAGES; page++) {
+      let truncated = true
+      for (let page = 1; truncated && page <= MAX_PAGES; page++) {
         const query = new URLSearchParams({
-          state: "all",
+          state: state ?? "all",
           type: "issues",
           limit: String(PAGE),
           page: String(page),
@@ -136,10 +137,11 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
         if (!result.ok) return result
         issues.push(...result.data)
         // A server may cap the page below what was asked: read until empty.
-        if (result.data.length === 0) break
+        truncated = result.data.length > 0
       }
       return ok({
         issues: issues.filter((row) => !row.pull_request).map(toIssue),
+        truncated,
       })
     },
 

@@ -475,7 +475,13 @@ export async function ingestReport(
   }, TRANSACTION)
 
   if (!stored.placed) return ok(stored.done)
-  await afterPlacing(db, stored.placed, embedded)
+  // An imported issue joining another is not news to anyone.
+  const quiet = input.metadata?.imported === true
+  await afterPlacing(
+    db,
+    quiet ? { ...stored.placed, tell: null } : stored.placed,
+    embedded,
+  )
   const { report, issue, outcome } = stored.placed
   return ok({ report, issue, outcome })
 }

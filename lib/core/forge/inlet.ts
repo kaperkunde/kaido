@@ -178,6 +178,7 @@ export async function handleForgeIssue(
   action: InletAction,
   issue: ForgeIssue,
   now: Date = new Date(),
+  options: { imported?: boolean } = {},
 ): Promise<InletResult> {
   const name = forgeNames[repo.connection.provider]
   return withLock(`inlet:${repo.id}:${issue.number}`, async () => {
@@ -203,10 +204,6 @@ export async function handleForgeIssue(
 
     if (action === "closed" || issue.state !== "open") return "ignored"
     if (!repo.pullIssues) return "ignored"
-    // Opened while pulling was off, or before: it stays there.
-    if (repo.pullIssuesSince && issue.createdAt < repo.pullIssuesSince) {
-      return "ignored"
-    }
     if (isKaidos(issue.body)) return "ignored"
     if (issue.isBot && !repo.pullBotIssues) return "ignored"
     if (await isOwnLogin(db, issue.author)) return "ignored"
@@ -215,9 +212,13 @@ export async function handleForgeIssue(
     const routing = apps.length > 1
     const app = routing ? await holder(db, apps, issue.author) : apps[0]!
 
+    // What the first import brings, by the job or by a sync, is old news.
+    const imported =
+      options.imported || (action === "polled" && !repo.importedAt)
     const result = await ingestReport(db, {
       appId: app.id,
       appRouting: routing,
+      metadata: imported ? { imported: true } : undefined,
       channel: "forge",
       text: reportText(issue),
       reporter: { forgeLogin: issue.author },

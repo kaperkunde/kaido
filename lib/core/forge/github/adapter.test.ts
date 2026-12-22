@@ -134,6 +134,28 @@ describe("the GitHub adapter", () => {
     expect(server.requests[0]?.url).toContain("since=2026-12-01T00%3A00")
   })
 
+  it("lists every page of the open issues, without pull requests", async () => {
+    route = (request, base) =>
+      request.url.includes("page=2")
+        ? { body: [issue(3), issue(4, { pull_request: {} })] }
+        : {
+            body: [issue(1), issue(2, { pull_request: {} })],
+            headers: {
+              link: `<${base}/repos/acme/web/issues?page=2>; rel="next"`,
+            },
+          }
+    expect(
+      await adapter().listIssues("acme/web", undefined, "open"),
+    ).toMatchObject({
+      ok: true,
+      truncated: false,
+      issues: [{ number: 1 }, { number: 3 }],
+    })
+    expect(server.requests[0]?.url).toContain("state=open")
+    expect(server.requests[0]?.url).not.toContain("since")
+    expect(server.requests).toHaveLength(2)
+  })
+
   it("does not follow a next page on another host", async () => {
     route = () => ({
       body: [issue(1)],

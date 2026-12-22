@@ -7,7 +7,8 @@ import { KAIDO_MARKER } from "../marker"
 import { fakeServer, type FakeReply, type FakeRequest } from "../test-server"
 import { forgejoAdapter, forgejoClient } from "./adapter"
 
-const issue = (number: number) => ({
+const issue = (number: number, extra: object = {}) => ({
+  ...extra,
   number,
   title: "Broken",
   body: "It breaks",
@@ -45,6 +46,24 @@ describe("the Forgejo adapter", () => {
     })
     expect(server.requests).toHaveLength(2)
     expect(server.requests[0]?.headers.authorization).toBe("token tok")
+  })
+
+  it("lists every page of the open issues, without pull requests", async () => {
+    route = (request) => ({
+      body: request.url.includes("page=1")
+        ? [issue(1), issue(2, { pull_request: {} })]
+        : request.url.includes("page=2")
+          ? [issue(3)]
+          : [],
+    })
+    expect(
+      await adapter().listIssues("acme/web", undefined, "open"),
+    ).toMatchObject({
+      ok: true,
+      truncated: false,
+      issues: [{ number: 1 }, { number: 3 }],
+    })
+    expect(server.requests[0]?.url).toContain("state=open")
   })
 
   it("lists the token's repositories page by page", async () => {

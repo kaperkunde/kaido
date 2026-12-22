@@ -152,6 +152,9 @@ export const forgeCopy = {
   noFixing: "No fixing",
   issuesTitle: (name: string) => `${name} issues`,
   pull: "Pull in issues",
+  importing: "Pulling in issues…",
+  importFailed: (why: string) => `Pulling in issues failed. ${why}`,
+  importCut: "There are too many open issues: only the first were pulled in.",
   pullHint:
     "Off: new issues stay there. Issues already in Kaido still get comments and edits.",
   bots: "Pull in issues opened by bots",

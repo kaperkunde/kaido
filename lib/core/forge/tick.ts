@@ -3,6 +3,7 @@ import type { Db } from "@/lib/db"
 import { forgeActivity, forgeNames, forgeStateLines } from "@/lib/strings/forge"
 
 import { forgeFor } from "./adapters"
+import { queuePendingImports } from "./import"
 import { syncIssueToForge } from "./outlet"
 import { queueRouting } from "./route"
 import { syncRepo } from "./sync"
@@ -103,19 +104,22 @@ async function poll(db: Db, now: Date): Promise<number> {
   return Math.min(due.length, PER_TICK)
 }
 
-/** Asks again for every issue still waiting for its app: a job may be lost. */
-async function routePending(db: Db, now: Date): Promise<number> {
+/**
+ * Asks again for every import not done and every issue still waiting for its
+ * app: a job may be lost. Then works them.
+ */
+async function runPending(db: Db, now: Date): Promise<number> {
+  const imports = await queuePendingImports(db, now)
   const issues = await db.issue.findMany({
     where: { appRouting: true },
     select: { id: true },
   })
-  if (issues.length === 0) return 0
   for (const { id } of issues) await queueRouting(db, id)
-  await runJobs(db, now)
-  return issues.length
+  if (imports + issues.length > 0) await runJobs(db, now)
+  return imports + issues.length
 }
 
-/** Once a minute: close and push what is due, poll, then route. */
+/** Once a minute: close and push what is due, poll, then work what waits. */
 export async function tick(db: Db, now: Date): Promise<string> {
   await db.forgeDelivery.deleteMany({
     where: { receivedAt: { lt: new Date(now.getTime() - 7 * DAY) } },
@@ -126,8 +130,8 @@ export async function tick(db: Db, now: Date): Promise<string> {
   const closed = await closeCopies(db, now)
   const pushed = await pushNew(db, now)
   const read = await poll(db, now)
-  const routed = await routePending(db, now)
-  return closed + pushed + read + routed === 0
+  const worked = await runPending(db, now)
+  return closed + pushed + read + worked === 0
     ? "idle"
-    : `closed ${closed}, pushed ${pushed}, polled ${read}, routed ${routed}`
+    : `closed ${closed}, pushed ${pushed}, polled ${read}, jobs ${worked}`
 }

@@ -3,6 +3,7 @@ import { ok, type Result } from "@kaperkunde/next-kit"
 import type { Db } from "@/lib/db"
 
 import { forgeFor } from "./adapters"
+import { queueImport } from "./import"
 import { handleForgeIssue, type InletRepo } from "./inlet"
 
 /** Reading a repository's issues, for when a webhook is missing or late. */
@@ -18,8 +19,10 @@ export async function syncRepo(
   if ((await db.appRepo.count({ where: { repoId: repo.id } })) === 0) {
     return ok({ read: 0 })
   }
+  // One that was never finished is asked for again.
+  if (repo.pullIssues && !repo.importedAt) await queueImport(db, repo.id)
   const found = await forgeFor(db, repo.id)
-  // Issues from before the repository was linked stay where they are.
+  // Only what changed: the first import (forge/import) reads every open one.
   const since = repo.syncedAt
     ? new Date(repo.syncedAt.getTime() - OVERLAP_MS)
     : repo.createdAt

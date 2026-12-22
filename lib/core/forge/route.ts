@@ -221,7 +221,11 @@ async function apply(
     await note(tx, issue.id, chosen)
     return null
   })
-  if (merged?.tell) {
+  // An imported issue joining another is not news to anyone.
+  const imported = Boolean(
+    (issue.reports[0]?.metadata as { imported?: boolean } | null)?.imported,
+  )
+  if (merged?.tell && !imported) {
     await notifyWatchers(db, {
       issueId: merged.issueId,
       kind: "merged",

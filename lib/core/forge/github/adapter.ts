@@ -130,9 +130,9 @@ export function githubAdapter({
     // The App carries the webhook; there is none to make per repository.
     ensureWebhook: async () => ok({ externalId: "github-app" }),
 
-    async listIssues(repo, since) {
+    async listIssues(repo, since, state) {
       const query = new URLSearchParams({
-        state: "all",
+        state: state ?? "all",
         sort: "updated",
         direction: "asc",
         per_page: "100",
@@ -142,6 +142,7 @@ export function githubAdapter({
       if (!result.ok) return result
       return ok({
         issues: result.rows.filter((row) => !row.pull_request).map(toIssue),
+        truncated: result.truncated,
       })
     },
 

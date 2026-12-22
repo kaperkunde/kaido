@@ -1,6 +1,7 @@
 import { Pill } from "@/components/shared/pill"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
 
+import { ImportNote } from "./import-note"
 import { SyncPill } from "./sync-pill"
 
 /** A repository's name, host, fixing and sync state. */
@@ -15,6 +16,8 @@ export function RepositoryHeading({
     fixingAvailable: boolean
     sync: keyof typeof forgeCopy.sync
     error: string | null
+    importing: boolean
+    importError: string | null
   }
 }) {
   return (
@@ -48,6 +51,7 @@ export function RepositoryHeading({
         </Pill>
         <SyncPill sync={repo.sync} error={repo.error} />
       </div>
+      <ImportNote importing={repo.importing} error={repo.importError} />
     </div>
   )
 }

@@ -420,7 +420,7 @@ describe("a repository used by several apps", () => {
     expect(requests).toHaveLength(0)
   })
 
-  it("pulls nothing while no app uses it, and no backlog after", async () => {
+  it("pulls nothing while no app uses it, and every open one after", async () => {
     const at = await setUp()
     for (const app of [at.web, at.phone]) {
       expect(
@@ -435,10 +435,9 @@ describe("a repository used by several apps", () => {
       read: 0,
     })
     expect(fakes.forge.calls).toEqual([])
+    fakes.forge.issues.set((await at.repo()).fullName, [meanwhile])
     await at.run("link_repository", { app: at.web.id, repositoryId: at.id })
-    await at.pull(meanwhile)
-    expect(await test.db.report.count({ where: { repoId: at.id } })).toBe(0)
-    await at.pull(ghIssue({ createdAt: later(1) }))
+    await runJobs(test.db, later(0))
     expect(await test.db.report.count({ where: { repoId: at.id } })).toBe(1)
   })
 
@@ -674,11 +673,12 @@ describe("with pulling in issues off", () => {
       createdAt: new Date(),
     } as never)
 
-    // Back on: from now, the backlog stays there.
+    // Back on: the open ones from meanwhile come in too.
     await at.run("set_forge_sync", { repositoryId: at.id, pullIssues: true })
-    await at.pull({ ...during, createdAt: later(-5) })
-    expect(await test.db.report.count({ where: { repoId: at.id } })).toBe(2)
-    await at.pull(ghIssue({ createdAt: later(1) }))
+    fakes.forge.issues.set((await at.repo()).fullName, [
+      { ...during, createdAt: later(-5) },
+    ])
+    await runJobs(test.db, later(1))
     expect(await test.db.report.count({ where: { repoId: at.id } })).toBe(3)
   })
 })
