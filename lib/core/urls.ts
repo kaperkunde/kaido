@@ -1,0 +1,59 @@
+import { env } from "@/lib/env"
+
+/** Every address Kaido hands out, in one place. `paths` are relative. */
+export const paths = {
+  home: () => "/",
+  about: () => "/about",
+  signIn: () => "/sign-in",
+  setup: () => "/setup",
+  invite: (token: string) => `/invite?token=${encodeURIComponent(token)}`,
+  legal: (doc: "terms" | "privacy") => `/legal/${doc}`,
+  logo: () => "/branding/logo",
+
+  portal: (org: string, app: string) => `/${org}/${app}`,
+  portalCheckEmail: (org: string, app: string) => `/${org}/${app}/check-email`,
+  portalConfirm: (org: string, app: string, token: string) =>
+    `/${org}/${app}/confirm?token=${encodeURIComponent(token)}`,
+  portalReply: (org: string, app: string, token: string) =>
+    `/${org}/${app}?reply=${encodeURIComponent(token)}`,
+  status: (org: string, app: string, number: number) =>
+    `/${org}/${app}/issues/${number}`,
+
+  overview: () => "/overview",
+  issues: () => "/issues",
+  issue: (number: number) => `/issues/${number}`,
+  fixRuns: () => "/fix-runs",
+  fixRun: (id: string) => `/fix-runs/${id}`,
+  apps: () => "/apps",
+  newApp: () => "/apps/new",
+  app: (
+    slug: string,
+    tab?: "repositories" | "inputs" | "fix" | "rules" | "keys",
+  ) => (tab ? `/apps/${slug}/${tab}` : `/apps/${slug}`),
+  rules: () => "/rules",
+  reporters: () => "/reporters",
+  agents: () => "/agents",
+  welcome: () => "/welcome",
+  settings: (page: "organization" | "branding" | "fixer" | "admins") =>
+    `/settings/${page}`,
+
+  apiReports: () => "/api/v1/reports",
+  openapi: () => "/api/v1/openapi.json",
+  forgeWebhook: (provider: "github" | "forgejo") =>
+    `/api/forge/${provider}/webhook`,
+  /** Where GitHub sends the admin back after creating, then installing, the App. */
+  githubAppCreated: () => "/api/forge/github/manifest",
+  githubAppInstalled: () => "/api/forge/github/installed",
+  mcp: () => "/mcp",
+  protectedResourceMetadata: () => "/.well-known/oauth-protected-resource/mcp",
+}
+
+/** The install's own origin, without a trailing slash. */
+export function siteUrl(): string {
+  return env().KAIDO_URL.replace(/\/+$/, "")
+}
+
+/** `absolute(paths.issue(7))` */
+export function absolute(path: string): string {
+  return `${siteUrl()}${path}`
+}

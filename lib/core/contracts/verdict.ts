@@ -1,0 +1,83 @@
+import { z } from "zod"
+
+/**
+ * The fixed verdict set, shared by the AI issue reviewer (its forced tool),
+ * the human picker and the MCP tools.
+ */
+
+export const closeReasonSchema = z.enum([
+  "fixed",
+  "wont_fix",
+  "not_a_bug",
+  "spam",
+])
+export type CloseReasonInput = z.infer<typeof closeReasonSchema>
+
+const fix = z.object({
+  kind: z.literal("fix").describe("Queue a fix run."),
+  repoId: z.string().min(1).describe("A repository with fixing on."),
+})
+const ask = z.object({
+  kind: z.literal("ask").describe("Ask the reporter for more information."),
+  question: z
+    .string()
+    .min(1)
+    .max(2000)
+    .describe("What the reporter is asked. Sent to them."),
+})
+const close = z.object({
+  kind: z.literal("close").describe("Close the issue."),
+  reason: closeReasonSchema.describe("Why. spam counts against the reporter."),
+})
+const duplicate = z.object({
+  kind: z.literal("duplicate").describe("Close it and point to another issue."),
+  duplicateOf: z
+    .number()
+    .int()
+    .min(1)
+    .max(2_147_483_647)
+    .describe("The other issue's number."),
+})
+const hold = z.object({
+  kind: z.literal("hold").describe("Leave open and look again next run."),
+})
+
+export const decisionSchema = z.discriminatedUnion("kind", [
+  fix,
+  ask,
+  close,
+  duplicate,
+  hold,
+])
+export type Decision = z.infer<typeof decisionSchema>
+
+const reasoning = z
+  .string()
+  .max(4000)
+  .describe("Why, in a sentence or two. May be empty for a person's verdict.")
+
+export const verdictInputSchema = z.discriminatedUnion("kind", [
+  fix.extend({ reasoning }),
+  ask.extend({ reasoning }),
+  close.extend({ reasoning }),
+  duplicate.extend({ reasoning }),
+  hold.extend({ reasoning }),
+  z.object({
+    kind: z
+      .literal("human_review")
+      .describe("Suggest a verdict and wait for a person."),
+    recommended: decisionSchema.describe("The verdict suggested."),
+    reasoning,
+  }),
+])
+export type VerdictInput = z.infer<typeof verdictInputSchema>
+
+export const VERDICT_KINDS = [
+  "fix",
+  "ask",
+  "close",
+  "duplicate",
+  "human_review",
+  "hold",
+] as const
+export type VerdictKindName = (typeof VERDICT_KINDS)[number]

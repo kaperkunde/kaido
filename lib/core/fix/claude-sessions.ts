@@ -1,0 +1,217 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client"
+import { z } from "zod"
+
+import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
+
+/**
+ * Claude Code cloud sessions through a claude-sessions-mcp server: one owner's
+ * own Claude account. Kaido never answers a session's prompts. Everything a
+ * session returns is untrusted text.
+ */
+
+export type ClaudeSessionsOptions = {
+  /** The server's /mcp address. Usually an internal host. */
+  url: string
+  token: string
+  /** Tests: answer requests in process. */
+  fetch?: typeof fetch
+  timeoutMs?: number
+}
+
+const text = z.string().nullish()
+
+const loginStatus = z.object({
+  signed_in: z.boolean(),
+  email: text,
+  plan: text,
+})
+const loginStart = z.object({ url: z.string(), expires_at: z.string() })
+const loginFinish = z.object({ signed_in: z.boolean() })
+const startSession = z.object({ session_id: text, url: text })
+const sessionStatus = z.object({
+  state: z.string(),
+  pending_permission: z.unknown().optional(),
+  pending_question: z.unknown().optional(),
+})
+const getSession = z.object({
+  session: z.object({ branch: text, summary: text }),
+})
+
+/** One line, cut short: for what a session or the server said. */
+export function oneLine(value: string, max = 300): string {
+  const line = value
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+}
+
+const BLOCKED: Record<string, string> = {
+  needs_permission: "The session asks for a permission.",
+  needs_answer: "The session asks a question.",
+  stalled: "The session lost contact with its environment.",
+}
+
+export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
+  const timeout = options.timeoutMs ?? 45_000
+
+  /** One stateless tool call. Never throws: failures come back. */
+  async function call<S extends z.ZodType>(
+    name: string,
+    args: Record<string, unknown>,
+    schema: S,
+  ): Promise<Result<{ data: z.output<S> }>> {
+    const client = new Client({ name: "kaido", version: "0.1.0" })
+    try {
+      const transport = new StreamableHTTPClientTransport(
+        new URL(options.url),
+        {
+          requestInit: {
+            headers: { authorization: `Bearer ${options.token}` },
+          },
+          ...(options.fetch ? { fetch: options.fetch } : {}),
+        },
+      )
+      await client.connect(transport, { timeout })
+      const result = await client.callTool(
+        { name, arguments: args },
+        { timeout },
+      )
+      if (result.isError) {
+        const said = result.content.find((part) => part.type === "text")
+        return fail(
+          "INVALID",
+          oneLine(said?.text ?? "The fixer refused the request."),
+        )
+      }
+      const parsed = schema.safeParse(result.structuredContent)
+      return parsed.success
+        ? ok({ data: parsed.data as z.output<S> })
+        : fail("UNAVAILABLE", "The fixer sent an answer Kaido cannot read.")
+    } catch {
+      // The error may name the address: say only that it did not answer.
+      return fail("UNAVAILABLE", "The fixer did not answer.")
+    } finally {
+      await client.close().catch(() => {})
+    }
+  }
+
+  return {
+    async status() {
+      const result = await call("login_status", {}, loginStatus)
+      if (!result.ok) return result
+      const { signed_in, email, plan } = result.data
+      const detail = [email, plan].filter(Boolean).join(" · ")
+      return ok({
+        signedIn: signed_in,
+        ...(signed_in && detail ? { detail: oneLine(detail, 120) } : {}),
+      })
+    },
+
+    async loginStart() {
+      const result = await call("login_start", {}, loginStart)
+      if (!result.ok) return result
+      const expiresAt = new Date(result.data.expires_at)
+      // It is drawn as a link.
+      if (
+        !/^https:\/\//i.test(result.data.url) ||
+        Number.isNaN(expiresAt.getTime())
+      ) {
+        return fail("UNAVAILABLE", "The fixer sent no usable sign-in link.")
+      }
+      return ok({ url: result.data.url, expiresAt })
+    },
+
+    async loginFinish(code) {
+      const result = await call("login_finish", { code }, loginFinish)
+      // Its own words are not passed on: they could repeat the code.
+      if (!result.ok) {
+        return result.code === "UNAVAILABLE"
+          ? result
+          : fail("INVALID", "That code did not work. Start again.")
+      }
+      return result.data.signed_in
+        ? ok()
+        : fail("INVALID", "That code did not work. Start again.")
+    },
+
+    async start(run) {
+      const result = await call(
+        "start_session",
+        {
+          repo: run.repo,
+          task: run.task,
+          branch: run.baseBranch,
+          // The session gets none of the owner's connectors.
+          connectors: false,
+          title: oneLine(run.title, 200) || "Kaido fix",
+          ...(run.environmentId ? { environment_id: run.environmentId } : {}),
+        },
+        startSession,
+      )
+      if (!result.ok) return result
+      const { session_id: externalId, url } = result.data
+      if (!externalId) {
+        return fail("UNAVAILABLE", "The fixer did not name the new session.")
+      }
+      return ok({
+        externalId,
+        url: url && /^https:\/\//i.test(url) ? url : null,
+      })
+    },
+
+    async poll(externalId) {
+      const status = await call(
+        "session_status",
+        { session_id: externalId, events: 1, messages: 0 },
+        sessionStatus,
+      )
+      if (!status.ok) return status
+      const session = await call(
+        "get_session",
+        { session_id: externalId },
+        getSession,
+      )
+      if (!session.ok) return session
+
+      const reported = status.data.state
+      const state: FixerPoll["state"] =
+        reported === "waiting"
+          ? "turn_ended"
+          : reported === "done"
+            ? "gone"
+            : reported in BLOCKED
+              ? "blocked"
+              : "working"
+      const { branch, summary } = session.data.session
+      return ok({
+        state,
+        ...(branch ? { branch } : {}),
+        ...(summary ? { summary: oneLine(summary, 500) } : {}),
+        ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),
+      })
+    },
+
+    async stop(externalId) {
+      const result = await call(
+        "interrupt_session",
+        { session_id: externalId },
+        z.object({ sent: z.boolean() }),
+      )
+      return result.ok ? ok() : result
+    },
+
+    async archive(externalId) {
+      const result = await call(
+        "archive_session",
+        { session_id: externalId },
+        z.object({ archived: z.boolean() }),
+      )
+      return result.ok ? ok() : result
+    },
+  }
+}

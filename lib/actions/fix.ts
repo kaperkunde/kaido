@@ -1,0 +1,31 @@
+"use server"
+
+import * as fix from "@/lib/core/actions/fix"
+import { callAction, formAction } from "@/lib/server/action"
+
+/** Comma or newline separated, as the form's boxes hold lists. */
+const lines = (value: FormDataEntryValue | null, separator: RegExp) =>
+  String(value ?? "")
+    .split(separator)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+
+export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
+  repoId: String(form.get("repoId") ?? ""),
+  enabled: form.get("enabled") === "on",
+  strategy: String(form.get("strategy") ?? "pr"),
+  baseBranch: String(form.get("baseBranch") ?? ""),
+  targetBranch: String(form.get("targetBranch") ?? "").trim() || null,
+  requiredChecks: lines(form.get("requiredChecks"), /[,\n]/),
+  protectedPaths: lines(form.get("protectedPaths"), /\n/),
+  environmentId: String(form.get("environmentId") ?? "").trim() || null,
+}))
+
+export const getFixSetupAction = callAction(fix.getFixSetup)
+export const listFixRunsAction = callAction(fix.listFixRuns)
+export const getFixRunAction = callAction(fix.getFixRun)
+export const stopFixRunAction = callAction(fix.stopRun)
+export const retryFixRunAction = callAction(fix.retryRun)
+export const getFixerStatusAction = callAction(fix.getFixerStatus)
+export const startFixerLoginAction = callAction(fix.startLogin)
+export const finishFixerLoginAction = callAction(fix.finishLogin)

@@ -1,0 +1,108 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import { ingestReport } from "@/lib/core/intake/ingest"
+import { formRules, type PublicApp } from "@/lib/core/portal/apps"
+import { mailReportLink } from "@/lib/core/portal/mails"
+import {
+  cleanEmail,
+  gone,
+  hashIp,
+  HOUR,
+  MAX_TEXT,
+  sign,
+  tooMany,
+  within,
+} from "@/lib/core/portal/shared"
+import type { Db } from "@/lib/db"
+import { publicStrings } from "@/lib/strings/public"
+
+const t = publicStrings.errors
+
+export type SubmitInput = {
+  app: PublicApp
+  text: string
+  email: string
+  /** The hidden field people never see; a bot fills it. */
+  honeypot: string
+  ip: string
+  now?: Date
+}
+
+export type Submitted =
+  /** Dropped as a bot's: shown as sent. */
+  | { kind: "ignored" }
+  | { kind: "sent"; number: number | null }
+  | {
+      kind: "check_email"
+      /** Keeps the check-email page to the one who sent the report. */
+      pending: string
+      mailed: boolean
+    }
+
+export function checkText(value: string): Result<{ text: string }> {
+  const text = value.trim()
+  if (text.length < 10) {
+    return fail("INVALID", t.textShort, { field: "text" })
+  }
+  if (text.length > MAX_TEXT) {
+    return fail("INVALID", t.textLong, { field: "text" })
+  }
+  return ok({ text })
+}
+
+export async function submitReport(
+  db: Db,
+  input: SubmitInput,
+): Promise<Result<Submitted>> {
+  const { app, now = new Date() } = input
+  if (!app.portalEnabled) return gone()
+  if (input.honeypot) return ok({ kind: "ignored" as const })
+
+  const checked = checkText(input.text)
+  if (!checked.ok) return checked
+
+  const rules = formRules(app)
+  const typed = rules.askEmail ? input.email.trim() : ""
+  const email = typed ? cleanEmail(typed) : null
+  if (typed && !email) {
+    return fail("INVALID", t.emailBad, { field: "email" })
+  }
+  if (!email && rules.emailRequired) {
+    return fail(
+      "INVALID",
+      app.portalRequireConfirmation ? t.emailNeeded : t.anonymousOff,
+      { field: "email" },
+    )
+  }
+
+  const ipHash = hashIp(input.ip)
+  if (!within(5, HOUR / 6, `report:ip:${ipHash}`)) return tooMany()
+  if (email && !within(5, HOUR, `mail:${email}`)) return tooMany()
+
+  const ingested = await ingestReport(db, {
+    appId: app.id,
+    channel: "portal",
+    text: checked.text,
+    reporter: { email },
+    ipHash,
+    holdForConfirmation: Boolean(email) && rules.holdEmail,
+    now,
+  })
+  if (!ingested.ok) return ingested
+  const { report, issue } = ingested
+
+  if (!email) {
+    return ok({ kind: "sent" as const, number: issue?.number ?? null })
+  }
+  const mail = await mailReportLink(
+    db,
+    app,
+    { reportId: report.id, email },
+    now,
+  )
+  return ok({
+    kind: "check_email" as const,
+    pending: sign("pending", { r: report.id, e: email }, now),
+    mailed: mail.ok,
+  })
+}

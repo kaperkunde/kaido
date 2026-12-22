@@ -1,0 +1,290 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import type {
+  ForgeAdapter,
+  ForgeCheckRun,
+  ForgePullRequest,
+  RepoName,
+} from "@/lib/core/contracts/forge"
+import { verifyBody } from "@/lib/core/security/hmac"
+
+import { forgeList, forgeRequest, type ForgeClient } from "../http"
+import { marked } from "../marker"
+import { parseRepoName } from "../repo-name"
+import {
+  parseGithubEvent,
+  toIssue,
+  type GithubComment,
+  type GithubIssue,
+} from "./events"
+
+/** GitHub caps a comparison's file list here; a longer one is incomplete. */
+const COMPARE_FILES_MAX = 300
+
+type GithubPull = {
+  number: number
+  html_url: string
+  state: string
+  merged?: boolean
+  merged_at?: string | null
+  head: { ref: string }
+  base: { ref: string }
+}
+
+const toPull = (pr: GithubPull): ForgePullRequest => ({
+  number: pr.number,
+  url: pr.html_url,
+  state: pr.state === "closed" ? "closed" : "open",
+  merged: Boolean(pr.merged ?? pr.merged_at),
+  head: pr.head.ref,
+  base: pr.base.ref,
+})
+
+const refPath = (ref: string) =>
+  ref.split("/").map(encodeURIComponent).join("/")
+
+const PASSED = new Set(["success", "neutral", "skipped"])
+
+export function githubAdapter({
+  client,
+  missing,
+}: {
+  client: ForgeClient
+  /** The permissions the installation lacks. */
+  missing: () => Promise<Result<{ missing: string[] }>>
+}): ForgeAdapter {
+  const path = (repo: RepoName, rest = ""): Result<{ path: string }> => {
+    const name = parseRepoName(repo)
+    return name
+      ? ok({ path: `/repos/${name}${rest}` })
+      : fail("INVALID", "That is not a repository name.")
+  }
+
+  async function call<T>(
+    method: string,
+    repo: RepoName,
+    rest: string,
+    body?: unknown,
+  ) {
+    const to = path(repo, rest)
+    if (!to.ok) return to
+    return forgeRequest<T>(client, method, to.path, body)
+  }
+
+  async function list<T>(
+    repo: RepoName,
+    rest: string,
+    pick?: (data: unknown) => T[],
+  ) {
+    const to = path(repo, rest)
+    if (!to.ok) return to
+    return forgeList<T>(client, to.path, pick)
+  }
+
+  const addLabels = async (
+    repo: RepoName,
+    number: number,
+    labels: string[],
+  ): Promise<Result> => {
+    const result = await call("POST", repo, `/issues/${number}/labels`, {
+      labels,
+    })
+    return result.ok ? ok() : result
+  }
+
+  return {
+    async verifyAccess(repo) {
+      const access = await missing()
+      if (!access.ok) return access
+      const found = await call<{ default_branch: string }>("GET", repo, "")
+      if (!found.ok) return found
+      return ok({
+        defaultBranch: found.data.default_branch,
+        missing: access.missing,
+      })
+    },
+
+    verifyWebhook: (headers, rawBody, secret) =>
+      verifyBody(secret, rawBody, headers.get("x-hub-signature-256")),
+
+    parseWebhook: parseGithubEvent,
+
+    // The App carries the webhook; there is none to make per repository.
+    ensureWebhook: async () => ok({ externalId: "github-app" }),
+
+    async listIssues(repo, since) {
+      const query = new URLSearchParams({
+        state: "all",
+        sort: "updated",
+        direction: "asc",
+        per_page: "100",
+        ...(since ? { since: since.toISOString() } : {}),
+      })
+      const result = await list<GithubIssue>(repo, `/issues?${query}`)
+      if (!result.ok) return result
+      return ok({
+        issues: result.rows.filter((row) => !row.pull_request).map(toIssue),
+      })
+    },
+
+    async createIssue(repo, input) {
+      const result = await call<GithubIssue>("POST", repo, "/issues", {
+        title: input.title,
+        body: marked(input.body),
+        ...(input.labels ? { labels: input.labels } : {}),
+      })
+      return result.ok ? ok({ issue: toIssue(result.data) }) : result
+    },
+
+    async commentOnIssue(repo, number, body) {
+      const result = await call<GithubComment>(
+        "POST",
+        repo,
+        `/issues/${number}/comments`,
+        { body: marked(body) },
+      )
+      return result.ok ? ok({ commentId: String(result.data.id) }) : result
+    },
+
+    async closeIssue(repo, number) {
+      const result = await call("PATCH", repo, `/issues/${number}`, {
+        state: "closed",
+      })
+      return result.ok ? ok() : result
+    },
+
+    async getBranch(repo, name) {
+      const result = await call<{ name: string; commit: { sha: string } }>(
+        "GET",
+        repo,
+        `/branches/${encodeURIComponent(name)}`,
+      )
+      if (result.ok) {
+        const { name: found, commit } = result.data
+        return ok({ branch: { name: found, sha: commit.sha } })
+      }
+      if (result.code !== "NOT_FOUND") return result
+      // No branch, or no repository: only the first is an answer.
+      const there = await call("GET", repo, "")
+      return there.ok ? ok({ branch: null }) : there
+    },
+
+    async compare(repo, base, head) {
+      const result = await call<{
+        files?: {
+          filename: string
+          previous_filename?: string
+          additions: number
+          deletions: number
+        }[]
+      }>("GET", repo, `/compare/${refPath(base)}...${refPath(head)}`)
+      if (!result.ok) return result
+      const files = result.data.files ?? []
+      if (files.length >= COMPARE_FILES_MAX) {
+        return fail("UNAVAILABLE", "The change is too large to check.")
+      }
+      return ok({
+        // A rename touches both paths.
+        files: files.flatMap((file) =>
+          file.previous_filename
+            ? [file.previous_filename, file.filename]
+            : [file.filename],
+        ),
+        additions: files.reduce((sum, file) => sum + file.additions, 0),
+        deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+      })
+    },
+
+    async findPullRequest(repo, headBranch) {
+      const owner = repo.split("/")[0]
+      const query = new URLSearchParams({
+        state: "all",
+        head: `${owner}:${headBranch}`,
+      })
+      const result = await call<GithubPull[]>("GET", repo, `/pulls?${query}`)
+      if (!result.ok) return result
+      const [first] = result.data
+      return ok({ pullRequest: first ? toPull(first) : null })
+    },
+
+    async openPullRequest(repo, { labels, ...input }) {
+      const result = await call<GithubPull>("POST", repo, "/pulls", input)
+      if (!result.ok) return result
+      if (labels?.length) {
+        // The pull request exists: a missing label does not undo that.
+        await addLabels(repo, result.data.number, labels)
+      }
+      return ok({ pullRequest: toPull(result.data) })
+    },
+
+    async getChecks(repo, ref) {
+      const at = `/commits/${refPath(ref)}`
+      type Run = {
+        name: string
+        status: string
+        conclusion: string | null
+        html_url: string | null
+      }
+      const checks = await list<Run>(
+        repo,
+        `${at}/check-runs?per_page=100`,
+        (data) => (data as { check_runs: Run[] }).check_runs,
+      )
+      if (!checks.ok) return checks
+      type Status = {
+        context: string
+        state: string
+        target_url: string | null
+      }
+      const statuses = await list<Status>(
+        repo,
+        `${at}/status?per_page=100`,
+        (data) => (data as { statuses: Status[] }).statuses,
+      )
+      if (!statuses.ok) return statuses
+      if (checks.truncated || statuses.truncated) {
+        return fail("UNAVAILABLE", "There are too many checks to read.")
+      }
+      const runs: ForgeCheckRun[] = [
+        ...checks.rows.map((run) => ({
+          name: run.name,
+          url: run.html_url,
+          state:
+            run.status !== "completed"
+              ? ("pending" as const)
+              : PASSED.has(run.conclusion ?? "")
+                ? ("passed" as const)
+                : ("failed" as const),
+        })),
+        ...statuses.rows.map((status) => ({
+          name: status.context,
+          url: status.target_url,
+          state:
+            status.state === "success"
+              ? ("passed" as const)
+              : status.state === "pending"
+                ? ("pending" as const)
+                : ("failed" as const),
+        })),
+      ]
+      const state = runs.some((run) => run.state === "failed")
+        ? "failed"
+        : runs.some((run) => run.state === "pending")
+          ? "pending"
+          : "passed"
+      return ok({ state, runs })
+    },
+
+    async mergePullRequest(repo, number) {
+      const result = await call<{ sha: string }>(
+        "PUT",
+        repo,
+        `/pulls/${number}/merge`,
+        {},
+      )
+      return result.ok ? ok({ sha: result.data.sha }) : result
+    },
+
+    addLabels,
+  }
+}

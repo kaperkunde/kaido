@@ -1,0 +1,56 @@
+/* Kaido's look (design board Main) on @kaperkunde/ui's tokens. */
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-heading: var(--font-heading);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-success-soft: var(--success-soft);
+  --color-warning-soft: var(--warning-soft);
+  --color-destructive-soft: var(--destructive-soft);
+}
+
+:root {
+  color-scheme: light;
+
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --font-heading: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --background: #f4f6fb;
+  --foreground: #141a2e;
+  --card: #ffffff;
+  --card-foreground: #141a2e;
+  --popover: #ffffff;
+  --popover-foreground: #141a2e;
+  --field: #ffffff;
+  --primary: #2a56c6;
+  --primary-foreground: #ffffff;
+  --secondary: #eceff7;
+  --secondary-foreground: #3b4560;
+  --muted: #eceff7;
+  --muted-foreground: #566079;
+  --accent: #e6edfc;
+  --accent-foreground: #2a56c6;
+  --success: #17734d;
+  --success-soft: #e0f3ea;
+  --warning: #8a5200;
+  --warning-foreground: #ffffff;
+  --warning-soft: #fdf0d8;
+  --destructive: #b3261e;
+  --destructive-soft: #fbe5e3;
+  --border: #dce1ee;
+  --input: #b9c1d6;
+  --ring: #2a56c6;
+  --row-hover: #f8f9fd;
+  --radius: 0.5rem;
+  --heading-weight: 700;
+
+  --sidebar: #101b3d;
+  --sidebar-foreground: #c9d3f0;
+  --sidebar-muted: #8f9cc6;
+  --sidebar-accent: #1b2a5c;
+}

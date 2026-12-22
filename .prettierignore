@@ -1,0 +1,7 @@
+.next
+coverage
+lib/generated
+next-env.d.ts
+pnpm-lock.yaml
+playwright-report
+test-results

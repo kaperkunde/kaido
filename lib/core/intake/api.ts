@@ -1,0 +1,181 @@
+import { createHmac } from "node:crypto"
+
+import { statusFor } from "@kaperkunde/next-kit"
+import {
+  bearerToken,
+  checkRateLimit,
+  clientIpFromHeaders,
+  type RateLimit,
+} from "@kaperkunde/security"
+
+import { verifyApiKey } from "@/lib/core/apps/keys"
+import type { Db } from "@/lib/db"
+import { env } from "@/lib/env"
+
+import { ingestReport } from "./ingest"
+import { reportRequestSchema, type Problem } from "./schema"
+
+/** `POST /api/v1/reports`, without the framework. */
+
+const MINUTE = 60_000
+export const LIMITS = {
+  ip: { max: 120, windowMs: MINUTE },
+  key: { max: 60, windowMs: MINUTE },
+  reporter: { max: 20, windowMs: MINUTE },
+} satisfies Record<string, RateLimit>
+
+export const MAX_BODY_BYTES = 64 * 1024
+
+/** Only this is kept of an address: enough to group reports, not to read it. */
+export function hashIp(ip: string): string {
+  return createHmac("sha256", env().KAIDO_SECRET_KEY)
+    .update(`ip:${ip}`)
+    .digest("hex")
+    .slice(0, 32)
+}
+
+const TITLES: Record<number, string> = {
+  400: "Bad request",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not found",
+  413: "Content too large",
+  429: "Too many requests",
+  500: "Internal server error",
+}
+
+export function problemResponse(
+  status: number,
+  code: string,
+  detail: string,
+  { field, headers }: { field?: string; headers?: HeadersInit } = {},
+): Response {
+  const body: Problem = {
+    type: "about:blank",
+    title: TITLES[status] ?? "Error",
+    status,
+    detail,
+    code,
+    ...(field ? { field } : {}),
+  }
+  const all = new Headers(headers)
+  all.set("content-type", "application/problem+json")
+  return new Response(JSON.stringify(body), { status, headers: all })
+}
+
+/** Null when the request is within the limit. */
+function limited(key: string, limit: RateLimit): Response | null {
+  const result = checkRateLimit(key, limit)
+  if (result.allowed) return null
+  const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000))
+  return problemResponse(
+    429,
+    "RATE_LIMITED",
+    `Too many requests. Try again in ${seconds} s.`,
+    { headers: { "retry-after": String(seconds) } },
+  )
+}
+
+/** The body as text, or null when it is longer than the limit. */
+async function readBody(request: Request): Promise<string | null> {
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
+    return null
+  }
+  if (!request.body) return ""
+  const chunks: Uint8Array[] = []
+  let size = 0
+  const reader = request.body.getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString("utf8")
+}
+
+export async function handleReport(
+  db: Db,
+  request: Request,
+): Promise<Response> {
+  const ipHash = hashIp(
+    clientIpFromHeaders(request.headers, {
+      hops: env().KAIDO_TRUSTED_PROXY_HOPS,
+    }),
+  )
+  const byIp = limited(`intake:ip:${ipHash}`, LIMITS.ip)
+  if (byIp) return byIp
+
+  const found = await verifyApiKey(
+    db,
+    bearerToken(request.headers.get("authorization")),
+  )
+  if (!found) {
+    return problemResponse(
+      401,
+      "UNAUTHORIZED",
+      "Send a valid API key as a bearer token.",
+      { headers: { "www-authenticate": "Bearer" } },
+    )
+  }
+  const byKey = limited(`intake:key:${found.key.id}`, LIMITS.key)
+  if (byKey) return byKey
+
+  const raw = await readBody(request)
+  if (raw === null) {
+    return problemResponse(413, "INVALID", "The request is too large.")
+  }
+  let body: unknown
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return problemResponse(400, "INVALID", "The body is not JSON.")
+  }
+  const parsed = reportRequestSchema.safeParse(body)
+  if (!parsed.success) {
+    const [issue] = parsed.error.issues
+    return problemResponse(400, "INVALID", issue?.message ?? "Not valid.", {
+      field: issue?.path.map(String).join(".") || undefined,
+    })
+  }
+  const input = parsed.data
+  const byReporter = limited(
+    `intake:reporter:${found.app.id}:${input.reporter}`,
+    LIMITS.reporter,
+  )
+  if (byReporter) return byReporter
+
+  const result = await ingestReport(db, {
+    appId: found.app.id,
+    channel: "api",
+    text: input.text,
+    reporter: {
+      externalId: input.reporter,
+      email: input.email,
+      emailTrusted: input.emailTrusted,
+    },
+    issueNumber: input.issueId,
+    metadata: input.metadata,
+    ipHash,
+  })
+  if (!result.ok) {
+    return problemResponse(
+      statusFor(result.code),
+      result.code,
+      result.message,
+      { field: result.field },
+    )
+  }
+  return Response.json(
+    {
+      id: result.report.id,
+      issue: result.issue!.number,
+      outcome: result.outcome,
+    },
+    { status: 201 },
+  )
+}

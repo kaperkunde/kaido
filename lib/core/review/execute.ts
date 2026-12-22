@@ -1,0 +1,396 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import type {
+  AppliedDecision,
+  ApplyDecisionInput,
+  Decider,
+} from "@/lib/core/contracts/seams"
+import {
+  verdictInputSchema,
+  type Decision,
+  type VerdictInput,
+} from "@/lib/core/contracts/verdict"
+import { queueFixRun } from "@/lib/core/fix/queue"
+import {
+  decisionLabel,
+  readRecommended,
+  shortRepo,
+} from "@/lib/core/issues/labels"
+import { withIssueLock } from "@/lib/core/issues/lock"
+import { notifyWatchers } from "@/lib/core/notify"
+import { recordSpam } from "@/lib/core/reporters/spam"
+import type { Db } from "@/lib/db"
+import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
+import { NOTICES } from "@/lib/strings/review"
+
+export type ApplyOptions = {
+  /** The issue's `updatedAt` when the reviewer read it. */
+  expectedUpdatedAt?: Date
+  /** A person asked for a new review of an issue that waits for them. */
+  replaceAwaiting?: boolean
+}
+
+const STATUS_AFTER: Record<VerdictInput["kind"], IssueStatus> = {
+  fix: "fix_running",
+  ask: "waiting_reporter",
+  close: "closed",
+  duplicate: "closed",
+  hold: "open",
+  human_review: "waiting_review",
+}
+
+const changed = () =>
+  fail("CONFLICT", "The issue changed in the meantime. Look at it again.")
+
+/** The repositories of an app that a fix may be sent to. */
+export async function fixRepos(db: Db, appId: string) {
+  return db.repo.findMany({
+    where: {
+      appId,
+      fixingEnabled: true,
+      connection: { provider: "github" },
+    },
+    orderBy: { fullName: "asc" },
+    select: { id: true, fullName: true },
+  })
+}
+
+/** The other issue of a `duplicate`, following earlier duplicates. */
+export async function duplicateTarget(
+  db: Db,
+  issue: Pick<Issue, "id" | "orgId" | "appId">,
+  number: number,
+): Promise<Result<{ target: Issue }>> {
+  let target = await db.issue.findUnique({
+    where: { orgId_number: { orgId: issue.orgId, number } },
+  })
+  const seen = new Set<string>()
+  while (target?.duplicateOfId && !seen.has(target.id)) {
+    seen.add(target.id)
+    target = await db.issue.findUnique({
+      where: { id: target.duplicateOfId },
+    })
+  }
+  if (!target || target.appId !== issue.appId) {
+    return fail("INVALID", `This app has no issue #${number}.`, {
+      field: "duplicateOf",
+    })
+  }
+  if (target.id === issue.id) {
+    return fail("INVALID", "An issue cannot be a duplicate of itself.", {
+      field: "duplicateOf",
+    })
+  }
+  return ok({ target })
+}
+
+async function isSame(
+  db: Db,
+  issue: Issue,
+  latest: Verdict,
+  decision: VerdictInput,
+): Promise<boolean> {
+  if (latest.source !== "human" || latest.state !== "executed") return false
+  if (latest.kind !== decision.kind) return false
+  if (issue.status !== STATUS_AFTER[decision.kind]) return false
+  if (decision.kind === "fix" && latest.repoId !== decision.repoId) return false
+  if (decision.kind === "close" && latest.closeReason !== decision.reason) {
+    return false
+  }
+  if (decision.kind === "ask" && latest.question !== decision.question) {
+    return false
+  }
+  if (decision.kind === "duplicate") {
+    const target = await duplicateTarget(db, issue, decision.duplicateOf)
+    if (!target.ok || target.target.id !== latest.duplicateOfId) return false
+  }
+  return true
+}
+
+/** Closes into another issue: its watchers move over and are told. */
+async function moveWatchers(
+  db: Db,
+  from: Issue,
+  to: Issue,
+  verdictId: string,
+): Promise<void> {
+  const watching = await db.watcher.findMany({ where: { issueId: from.id } })
+  if (watching.length === 0) return
+  const already = new Set(
+    (await db.watcher.findMany({ where: { issueId: to.id } })).map(
+      (watcher) => watcher.reporterId,
+    ),
+  )
+  await db.watcher.updateMany({
+    where: {
+      issueId: from.id,
+      reporterId: { notIn: [...already] },
+    },
+    data: { issueId: to.id },
+  })
+  await db.watcher.deleteMany({ where: { issueId: from.id } })
+  await notifyWatchers(db, {
+    issueId: to.id,
+    kind: "merged",
+    body: NOTICES.merged(to.number),
+    verdictId,
+    reporterIds: watching.map((watcher) => watcher.reporterId),
+  })
+}
+
+async function countSpam(db: Db, issueId: string): Promise<void> {
+  const reporters = await db.report.findMany({
+    where: { issueId },
+    distinct: ["reporterId"],
+    select: { reporterId: true },
+  })
+  for (const { reporterId } of reporters) await recordSpam(db, reporterId)
+}
+
+async function apply(
+  db: Db,
+  input: ApplyDecisionInput,
+  options: ApplyOptions,
+): Promise<Result<AppliedDecision>> {
+  const parsed = verdictInputSchema.safeParse(input.decision)
+  if (!parsed.success) return fail("INVALID", "That verdict is not valid.")
+  let decision = parsed.data
+
+  const issue = await db.issue.findUnique({
+    where: { id: input.issueId },
+    include: { app: true },
+  })
+  if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  const now = input.now ?? new Date()
+  if (
+    options.expectedUpdatedAt &&
+    issue.updatedAt.getTime() !== options.expectedUpdatedAt.getTime()
+  ) {
+    return changed()
+  }
+
+  if (input.source === "ai") {
+    if (issue.status === "closed" || issue.status === "fix_running") {
+      return changed()
+    }
+    if (issue.status === "waiting_review" && !options.replaceAwaiting) {
+      return changed()
+    }
+    if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
+      const { reasoning, ...recommended } = decision
+      decision = { kind: "human_review", recommended, reasoning }
+    }
+  } else {
+    const latest = await db.verdict.findFirst({
+      where: { issueId: issue.id, state: { not: "replaced" } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    })
+    if (latest && (await isSame(db, issue, latest, decision))) {
+      return ok({ verdict: latest })
+    }
+    if (issue.status === "closed") {
+      return fail("CONFLICT", "The issue is closed. Reopen it first.")
+    }
+    if (
+      issue.status === "fix_running" &&
+      decision.kind !== "close" &&
+      decision.kind !== "duplicate"
+    ) {
+      return fail("CONFLICT", "A fix is running for this issue.")
+    }
+  }
+
+  const effect: Decision | null =
+    decision.kind === "human_review" ? decision.recommended : decision
+  let repoName: string | null = null
+  if (effect.kind === "fix") {
+    const repo = (await fixRepos(db, issue.appId)).find(
+      (row) => row.id === effect.repoId,
+    )
+    if (!repo) {
+      return fail("INVALID", "Fixing is not set up for that repository.", {
+        field: "repoId",
+      })
+    }
+    repoName = shortRepo(repo.fullName)
+  }
+  let target: Issue | null = null
+  if (effect.kind === "duplicate") {
+    const found = await duplicateTarget(db, issue, effect.duplicateOf)
+    if (!found.ok) return found
+    target = found.target
+  }
+
+  let verdict = await db.verdict.create({
+    data: {
+      issueId: issue.id,
+      reviewRunId: input.reviewRunId ?? null,
+      source: input.source,
+      kind: decision.kind,
+      repoId: decision.kind === "fix" ? decision.repoId : null,
+      closeReason: decision.kind === "close" ? decision.reason : null,
+      duplicateOfId: decision.kind === "duplicate" ? target?.id : null,
+      question: decision.kind === "ask" ? decision.question : null,
+      reasoning: decision.reasoning,
+      recommended:
+        decision.kind === "human_review" ? decision.recommended : undefined,
+      state: decision.kind === "human_review" ? "awaiting_review" : "executed",
+      decidedById: input.by?.userId ?? null,
+      decidedAt: input.by ? now : null,
+      createdAt: now,
+    },
+  })
+
+  if (decision.kind === "fix") {
+    const queued = await queueFixRun(db, {
+      issueId: issue.id,
+      repoId: decision.repoId,
+      verdictId: verdict.id,
+    })
+    if (!queued.ok) {
+      await db.verdict.delete({ where: { id: verdict.id } })
+      return queued
+    }
+  }
+
+  await db.verdict.updateMany({
+    where: {
+      issueId: issue.id,
+      state: "awaiting_review",
+      id: { not: verdict.id },
+    },
+    data: { state: "replaced" },
+  })
+
+  const closing = STATUS_AFTER[decision.kind] === "closed"
+  await db.issue.update({
+    where: { id: issue.id },
+    data: {
+      status: STATUS_AFTER[decision.kind],
+      lastReviewedAt: now,
+      ...(closing
+        ? {
+            closedAt: now,
+            closeReason:
+              decision.kind === "close" ? decision.reason : "duplicate",
+          }
+        : {}),
+      ...(decision.kind === "duplicate"
+        ? { duplicateOfId: target?.id, maybeDuplicateOfId: null }
+        : {}),
+    },
+  })
+
+  await db.activityEntry.create({
+    data: {
+      issueId: issue.id,
+      type: input.source === "ai" ? "ai_review" : "status",
+      authorId: input.by?.userId ?? null,
+      authorName: input.by?.name ?? null,
+      body: decisionLabel({
+        kind: decision.kind,
+        repo: repoName,
+        duplicateOf: target?.number,
+        closeReason: verdict.closeReason,
+      }),
+      verdictId: verdict.id,
+      createdAt: now,
+    },
+  })
+
+  const tell = (
+    kind: "question" | "closed" | "fixed" | "fix_started",
+    body: string,
+  ) =>
+    notifyWatchers(db, {
+      issueId: issue.id,
+      kind,
+      body,
+      verdictId: verdict.id,
+    })
+
+  switch (decision.kind) {
+    case "ask":
+      await tell("question", decision.question)
+      break
+    case "close":
+      if (decision.reason === "spam") await countSpam(db, issue.id)
+      await tell(
+        decision.reason === "fixed" ? "fixed" : "closed",
+        NOTICES.closed[decision.reason],
+      )
+      break
+    case "duplicate":
+      if (target) await moveWatchers(db, issue, target, verdict.id)
+      break
+    case "fix":
+      await tell("fix_started", NOTICES.fixStarted)
+      break
+    case "hold":
+    case "human_review":
+      break
+  }
+
+  verdict = await db.verdict.findUniqueOrThrow({ where: { id: verdict.id } })
+  return ok({ verdict })
+}
+
+/** The single place a verdict takes effect, for the AI and for people. */
+export async function applyDecision(
+  db: Db,
+  input: ApplyDecisionInput,
+  options: ApplyOptions = {},
+): Promise<Result<AppliedDecision>> {
+  return withIssueLock(input.issueId, () => apply(db, input, options))
+}
+
+/**
+ * A person agrees with the recommendation: it runs as if it had been decided.
+ * Approving twice does nothing the second time.
+ */
+export async function approveReview(
+  db: Db,
+  input: { issueId: string; by: Decider; now?: Date },
+): Promise<Result<{ already: boolean }>> {
+  return withIssueLock(input.issueId, async () => {
+    const now = input.now ?? new Date()
+    const latest = await db.verdict.findMany({
+      where: { issueId: input.issueId, state: { not: "replaced" } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 2,
+    })
+    const awaiting = latest.find((row) => row.state === "awaiting_review")
+    if (!awaiting) {
+      return latest.some((row) => row.state === "approved")
+        ? ok({ already: true })
+        : fail("CONFLICT", "Nothing is waiting for your review here.")
+    }
+    const recommended = readRecommended(awaiting.recommended)
+    if (!recommended) {
+      return fail("CONFLICT", "There is no suggestion. Choose a verdict.")
+    }
+    await db.verdict.update({
+      where: { id: awaiting.id },
+      data: { state: "approved", decidedById: input.by.userId, decidedAt: now },
+    })
+    const applied = await apply(
+      db,
+      {
+        issueId: input.issueId,
+        decision: { ...recommended, reasoning: awaiting.reasoning },
+        source: "human",
+        by: input.by,
+        now,
+      },
+      {},
+    )
+    if (!applied.ok) {
+      await db.verdict.update({
+        where: { id: awaiting.id },
+        data: { state: "awaiting_review", decidedById: null, decidedAt: null },
+      })
+      return applied
+    }
+    return ok({ already: false })
+  })
+}

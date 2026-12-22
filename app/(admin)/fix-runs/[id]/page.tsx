@@ -1,0 +1,170 @@
+import { Card, CardContent } from "@kaperkunde/ui/card"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
+import { notFound } from "next/navigation"
+
+import { RunActions } from "@/components/fix/run-actions"
+import { ExternalLink } from "@/components/fix/safe-link"
+import { PageHeader } from "@/components/shared/page-header"
+import { FixStateBadge } from "@/components/shared/status-badge"
+import { getFixRun } from "@/lib/core/actions/fix"
+import { isFinal } from "@/lib/core/fix/states"
+import { paths } from "@/lib/core/urls"
+import { runQuery } from "@/lib/server/action"
+import { OUTCOMES, RUNS, STRATEGY } from "@/lib/strings/fix"
+
+export const dynamic = "force-dynamic"
+
+const clock = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "UTC",
+  timeZoneName: "short",
+})
+
+function duration(from: string, to: string | null): string {
+  const end = to ? new Date(to).getTime() : Date.now()
+  const minutes = Math.max(0, Math.round((end - Date.parse(from)) / 60_000))
+  const hours = Math.floor(minutes / 60)
+  const text = hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`
+  return to ? text : `${text} ${RUNS.soFar}`
+}
+
+const Row = ({
+  label,
+  children,
+}: {
+  label: string
+  children: React.ReactNode
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-x-3">
+    <dt className="text-muted-foreground">{label}</dt>
+    <dd className="min-w-0 break-all">{children}</dd>
+  </div>
+)
+
+export default async function FixRunPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const result = await runQuery(getFixRun, { runId: (await params).id })
+  if (!result.ok) notFound()
+  const { run } = result
+  const note = run.blockedOn ?? run.error
+  // startedAt moves on a retry or a resume: count from the first session.
+  const began =
+    run.timeline.find((entry) => entry.event === "Session started")?.at ??
+    run.startedAt
+
+  return (
+    <>
+      <PageHeader
+        title={`Fix run #${run.number}`}
+        back={{ href: paths.fixRuns(), label: RUNS.title }}
+        description={`${RUNS.issue} #${run.issueNumber} · ${run.repo}`}
+        actions={
+          <>
+            <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
+            <RunActions
+              runId={run.id}
+              canStop={!isFinal(run.state)}
+              canRetry={run.state === "failed" || run.state === "cancelled"}
+            />
+          </>
+        }
+      />
+      <div className="flex flex-col gap-1">
+        <p className="flex flex-wrap items-center gap-2">
+          <FixStateBadge state={run.state} />
+          <span className="text-muted-foreground text-sm">
+            {RUNS.strategy}: {STRATEGY[run.strategy].short}
+          </span>
+        </p>
+        {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
+      </div>
+
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <h2>{RUNS.timeline}</h2>
+          <ol className="flex flex-col gap-3">
+            {run.timeline.map((entry, index) => (
+              <li key={index} className="border-border border-l-2 pl-3">
+                <p className="font-medium">{entry.event}</p>
+                <p className="text-muted-foreground text-sm break-words">
+                  {clock.format(new Date(entry.at))}
+                  {entry.detail ? ` · ${entry.detail}` : ""}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <h2>{RUNS.result}</h2>
+          <dl className="flex flex-col gap-2">
+            <Row label={RUNS.pullRequest}>
+              <ExternalLink href={run.prUrl}>
+                {run.repo}#{run.prNumber} ↗
+              </ExternalLink>
+              {!run.prUrl && "—"}
+            </Row>
+            <Row label={RUNS.branch}>
+              <span className="font-mono">{run.branch ?? "—"}</span>
+            </Row>
+            <Row label={RUNS.ci}>{run.ciState ?? "—"}</Row>
+            <Row label={RUNS.outcome}>{run.outcome ?? RUNS.pending}</Row>
+            {began && (
+              <Row label={RUNS.duration}>{duration(began, run.finishedAt)}</Row>
+            )}
+          </dl>
+          {run.summary && (
+            <div>
+              <p className="text-muted-foreground text-sm">{RUNS.said}</p>
+              <p className="break-words">{run.summary}</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <h2>{RUNS.given}</h2>
+          {run.taskText ? (
+            <>
+              <p className="text-muted-foreground text-sm">{RUNS.givenNote}</p>
+              <Disclosure title={RUNS.show}>
+                <pre className="font-mono text-xs break-words whitespace-pre-wrap">
+                  {run.taskText}
+                </pre>
+              </Disclosure>
+            </>
+          ) : (
+            <p className="text-muted-foreground">{RUNS.givenNothing}</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <h2>{RUNS.outcomes}</h2>
+          <dl className="flex flex-col gap-2">
+            {OUTCOMES.map(([outcome, when]) => (
+              <Row key={outcome} label={outcome}>
+                {when}
+              </Row>
+            ))}
+          </dl>
+          <h2>{RUNS.queue}</h2>
+          <p>
+            {RUNS.queueRule} {RUNS.next}:{" "}
+            {run.queuedNext[0] ? `#${run.queuedNext[0]}` : RUNS.none_}.
+          </p>
+        </CardContent>
+      </Card>
+    </>
+  )
+}

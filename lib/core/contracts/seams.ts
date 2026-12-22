@@ -1,0 +1,100 @@
+import type {
+  Channel,
+  FixRun,
+  Issue,
+  NotificationKind,
+  Report,
+  Verdict,
+} from "@/lib/generated/prisma/client"
+
+import type { VerdictInput } from "./verdict"
+
+/**
+ * Argument and return types of the functions one area calls in another. The
+ * functions themselves are listed in ARCHITECTURE.md.
+ */
+
+export type IngestInput = {
+  appId: string
+  channel: Channel
+  /** Untrusted. The caller has already capped its length. */
+  text: string
+  reporter: {
+    /** The app's stable id for them. Derived from email, login or IP if empty. */
+    externalId?: string | null
+    email?: string | null
+    /** API: the app vouches for the address. */
+    emailTrusted?: boolean
+    /** Portal: they clicked the confirmation link. */
+    emailConfirmed?: boolean
+    forgeLogin?: string | null
+  }
+  /** A reply to this issue (its number in the app's organization). */
+  issueNumber?: number | null
+  metadata?: Record<string, string | number | boolean | null>
+  ipHash?: string | null
+  /** A forge inlet: `ref` makes a second delivery a no-op. */
+  forge?: {
+    repoId: string
+    ref: string
+    issueNumber: number
+    url: string
+  }
+  /** Portal: keep the report off any issue until the address is confirmed. */
+  holdForConfirmation?: boolean
+  now?: Date
+}
+
+export type IngestOutcome =
+  "new" | "merged" | "maybe_duplicate" | "reply" | "held" | "already_received"
+
+export type IngestResult = {
+  report: Report
+  /** Null only when the outcome is "held". */
+  issue: Issue | null
+  outcome: IngestOutcome
+}
+
+export type NotifyInput = {
+  issueId: string
+  kind: NotificationKind
+  /** Plain text for the watcher. Never another reporter's words. */
+  body: string
+  verdictId?: string | null
+  /** Only these watchers (by reporter). All of them when left out. */
+  reporterIds?: string[]
+}
+
+export type Decider = { userId: string; name: string }
+
+export type ApplyDecisionInput = {
+  issueId: string
+  decision: VerdictInput
+  source: "ai" | "human"
+  /** The admin, for a human verdict. */
+  by?: Decider | null
+  reviewRunId?: string | null
+  now?: Date
+}
+
+export type AppliedDecision = { verdict: Verdict }
+
+export type QueueFixInput = {
+  issueId: string
+  repoId: string
+  verdictId?: string | null
+}
+
+export type QueuedFix = { fixRun: FixRun }
+
+export type MailMessage = {
+  to: string
+  subject: string
+  heading: string
+  paragraphs: string[]
+  /** Someone else's words, drawn as a quote. */
+  quote?: string[]
+  cta?: { text: string; url: string }
+  /** Why this address gets the mail. */
+  reason: string
+}

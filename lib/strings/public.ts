@@ -1,0 +1,149 @@
+/** Every word reporters see. */
+export const publicStrings = {
+  homeWelcome: "Tell us what is broken or missing.",
+  homeEmpty: "Nothing to report here yet",
+  adminSignIn: "Admin sign-in",
+
+  portalTitle: "Tell us what went wrong",
+  portalIntro: "Report a bug or ask for something. We read every report.",
+  textLabel: "What happened?",
+  textHint: "Include what you did and what you expected.",
+  emailLabel: "Your email",
+  emailPlaceholder: "you@example.org",
+  confirmNudgeTitle: "Confirm your email",
+  confirmNudge:
+    "We email you a link. Confirmed reports are more likely to be fixed, and you get updates and questions from us.",
+  noEmailTitle: "No email",
+  noEmailNudge:
+    "Your report counts, but it is less likely to be acted on. We can’t ask follow-up questions or tell you what happened.",
+  anonymousTitle: "Anonymous",
+  anonymousNudge: "No contact details needed. You will not get updates.",
+  send: "Send report",
+  sending: "Sending…",
+  noAccount: "No account needed.",
+  honeypot: "Leave this empty",
+  termsBefore: "By sending you accept the",
+  terms: "terms",
+  privacy: "privacy notice",
+
+  replyTitle: (number: number) => `Reply about issue #${number}`,
+  replyIntro: "Your answer goes to the team.",
+  replyLabel: "Your reply",
+  replySend: "Send reply",
+  replyExpired: "That reply link no longer works.",
+
+  checkTitle: "Check your email",
+  checkSentTo: "We sent a link to",
+  checkThen: "Click it to confirm your address and finish sending your report.",
+  checkSaved: (number: number | null) =>
+    number
+      ? `Report #${number} is saved. Until you confirm, it counts as unverified.`
+      : "Your report is saved. It is sent when you confirm.",
+  checkSpam: "No email within 5 minutes? Check spam.",
+  checkNothing: "Open the link we emailed you to confirm your address.",
+  resend: "Resend link",
+  resent: "Sent again.",
+  useAnother: "Use another address",
+  useAnotherSend: "Send to this address",
+  fileAgain: "Or file again without an email",
+  mailFailed: "We could not send the email. Try “Resend link”.",
+
+  confirmTitle: "Confirm your email",
+  confirmReport: "Confirm your address to finish sending your report.",
+  confirmFollow: (number: number) =>
+    `Confirm your address to follow issue #${number}.`,
+  confirmButton: "Confirm",
+  confirmInvalid: "This link has expired or is not valid.",
+  backToForm: "Go to the report form",
+
+  issueNumber: (number: number) => `Issue #${number}`,
+  received: "Report received",
+  status: {
+    new: "We received this",
+    open: "We are looking at this",
+    waiting_review: "We are looking at this",
+    waiting_reporter: "We need more information",
+    fix_running: "We are fixing this",
+  },
+  closed: {
+    fixed: "This is fixed",
+    wont_fix: "We will not change this",
+    not_a_bug: "This is not a bug",
+    spam: "Closed",
+    duplicate: "This is tracked elsewhere",
+    other: "Closed",
+  },
+  duplicateOf: (number: number) => `See issue #${number}`,
+  reportedBy: (count: number) =>
+    count === 1 ? "1 person reported this" : `${count} people reported this`,
+  progress: "Progress",
+  steps: ["Received", "Understood", "Fix in progress", "Released"],
+  summaryOnly:
+    "The public page shows a summary only. Report text stays private.",
+  updatesTitle: "Get updates",
+  updatesIntro: "Add your email and we tell you when this changes.",
+  follow: "Follow this issue",
+  followSent: "Check your email to confirm.",
+  plusTitle: "I have this problem too",
+  plusButton: "+1 this issue",
+  plusDone: "Counted. Thank you.",
+  sent: "Thank you, your report is in.",
+  confirmed: "Your address is confirmed. We will keep you posted.",
+
+  aboutTitle: "About Kaido",
+  aboutTagline: "Feedback in, fixes out.",
+  aboutIntro:
+    "Kaido is open-source, self-hosted support for small teams. It runs this page.",
+  aboutSteps: [
+    [
+      "Collect",
+      "API, forge issues or a public portal. All three land in one store.",
+    ],
+    [
+      "Merge",
+      "Similar reports collapse into one issue, each reporter counted as a +1.",
+    ],
+    [
+      "Decide",
+      "An AI issue reviewer follows your rules, written in plain text.",
+    ],
+    [
+      "Fix",
+      "Claude Code opens a pull request, or merges when CI passes. Reporters hear back.",
+    ],
+  ] as const,
+  source: "Source code",
+  docs: "Documentation",
+
+  legalMissing: "This document is not available.",
+  legal: {
+    terms: ["Terms", "Terms of Use", "The terms for sending a report."],
+    privacy: ["Privacy", "Privacy Notice", "What is stored, and why."],
+    subprocessors: ["Subprocessors", "Subprocessors", "Who processes data."],
+  },
+
+  errors: {
+    textShort: "Say a little more about what happened.",
+    textLong: "That is too long. Keep it under 10,000 characters.",
+    emailBad: "That does not look like an email address.",
+    emailNeeded: "Add your email so we can confirm the report.",
+    anonymousOff: "This app needs an email address.",
+    tooMany: "Too many tries. Wait a few minutes and try again.",
+    gone: "That is no longer available.",
+    closed: "This issue is closed.",
+  },
+
+  mail: {
+    confirmSubject: (app: string) => `Confirm your report about ${app}`,
+    confirmHeading: "Confirm your email",
+    confirmBody: "Open this link to confirm your address and send your report.",
+    confirmCta: "Confirm my report",
+    followSubject: (app: string, number: number) =>
+      `Follow issue #${number} of ${app}`,
+    followHeading: "Follow this issue",
+    followBody: "Confirm your address and we tell you when this changes.",
+    followCta: "Confirm and follow",
+    ignore: "If this was not you, ignore this mail. Nothing happens.",
+    reason: "Someone entered this address on our support page.",
+  },
+}

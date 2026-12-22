@@ -1,0 +1,171 @@
+import {
+  createMcpHandler,
+  McpServer,
+  type CallToolResult,
+} from "@modelcontextprotocol/server"
+import { describe, expect, it } from "vitest"
+import { z } from "zod"
+
+import { claudeSessionsFixer } from "./claude-sessions"
+
+/** A claude-sessions-mcp in process: the tools Kaido calls, answered by hand. */
+function fakeServer() {
+  const calls: { name: string; args: Record<string, unknown> }[] = []
+  const answers: Record<string, unknown> = {
+    login_status: { signed_in: true, email: "me@example.org", plan: "max" },
+    login_start: {
+      url: "https://claude.example/sign-in",
+      expires_at: "2030-01-01T00:00:00.000Z",
+    },
+    login_finish: { signed_in: true },
+    start_session: {
+      session_id: "cse_1",
+      url: "https://claude.example/code/cse_1",
+    },
+    session_status: { state: "working" },
+    get_session: { session: { branch: "claude/task-abc", summary: null } },
+    interrupt_session: { sent: true },
+    archive_session: { archived: true },
+  }
+  const errors: Record<string, string> = {}
+  const seen: (string | null)[] = []
+  const handler = createMcpHandler(
+    () => {
+      const server = new McpServer({ name: "fake", version: "0" })
+      for (const name of Object.keys(answers)) {
+        server.registerTool(
+          name,
+          { inputSchema: z.looseObject({}) },
+          async (args): Promise<CallToolResult> => {
+            calls.push({ name, args })
+            const error = errors[name]
+            if (error) {
+              return {
+                content: [{ type: "text", text: error }],
+                isError: true,
+              }
+            }
+            return {
+              content: [{ type: "text", text: "ok" }],
+              structuredContent: answers[name] as Record<string, unknown>,
+            }
+          },
+        )
+      }
+      return server
+    },
+    { legacy: "stateless" },
+  )
+  const fixer = claudeSessionsFixer({
+    url: "http://claude-sessions:8080/mcp",
+    token: "test-token-0123456789",
+    fetch: async (input, init) => {
+      const request = new Request(input as string, init)
+      seen.push(request.headers.get("authorization"))
+      return handler.fetch(request)
+    },
+  })
+  return { fixer, calls, answers, errors, seen }
+}
+
+const run = {
+  repo: "acme/app",
+  baseBranch: "main",
+  task: "Fix it",
+  title: "Kaido fix #1\nwith a second line",
+}
+
+describe("the claude-sessions fixer", () => {
+  it("starts a session with no connectors, with the bearer token", async () => {
+    const server = fakeServer()
+    expect(await server.fixer.start(run)).toEqual({
+      ok: true,
+      externalId: "cse_1",
+      url: "https://claude.example/code/cse_1",
+    })
+    expect(server.calls).toEqual([
+      {
+        name: "start_session",
+        args: {
+          repo: "acme/app",
+          task: "Fix it",
+          branch: "main",
+          connectors: false,
+          title: "Kaido fix #1 with a second line",
+        },
+      },
+    ])
+    expect(new Set(server.seen)).toEqual(
+      new Set(["Bearer test-token-0123456789"]),
+    )
+  })
+
+  it.each([
+    ["working", "working"],
+    ["unknown", "working"],
+    ["waiting", "turn_ended"],
+    ["done", "gone"],
+    ["needs_permission", "blocked"],
+    ["needs_answer", "blocked"],
+    ["stalled", "blocked"],
+  ])("reads %s as %s", async (reported, state) => {
+    const server = fakeServer()
+    server.answers.session_status = { state: reported }
+    const poll = await server.fixer.poll("cse_1")
+    expect(poll).toMatchObject({ ok: true, state, branch: "claude/task-abc" })
+    // It only ever reads: no prompt is answered.
+    expect(server.calls.map((call) => call.name)).toEqual([
+      "session_status",
+      "get_session",
+    ])
+  })
+
+  it("signs in, stops and archives", async () => {
+    const server = fakeServer()
+    expect(await server.fixer.status()).toEqual({
+      ok: true,
+      signedIn: true,
+      detail: "me@example.org · max",
+    })
+    expect(await server.fixer.loginStart()).toMatchObject({
+      ok: true,
+      url: "https://claude.example/sign-in",
+    })
+    expect(await server.fixer.loginFinish("code#state")).toEqual({ ok: true })
+    expect(await server.fixer.stop("cse_1")).toEqual({ ok: true })
+    expect(await server.fixer.archive("cse_1")).toEqual({ ok: true })
+  })
+
+  it("does not repeat what the server said about a code", async () => {
+    const server = fakeServer()
+    server.errors.login_finish = "Bad code secret-code-123"
+    const result = await server.fixer.loginFinish("secret-code-123")
+    expect(result.ok).toBe(false)
+    expect(JSON.stringify(result)).not.toContain("secret-code-123")
+  })
+
+  it("returns a tool's refusal and a dead server as failures", async () => {
+    const server = fakeServer()
+    server.errors.start_session = "Not signed in."
+    expect(await server.fixer.start(run)).toMatchObject({
+      ok: false,
+      message: "Not signed in.",
+    })
+
+    const dead = claudeSessionsFixer({
+      url: "http://claude-sessions:8080/mcp",
+      token: "test-token-0123456789",
+      fetch: async () => {
+        throw new Error("connect ECONNREFUSED")
+      },
+    })
+    for (const result of [
+      await dead.status(),
+      await dead.start(run),
+      await dead.poll("cse_1"),
+      await dead.stop("cse_1"),
+    ]) {
+      expect(result).toMatchObject({ ok: false, code: "UNAVAILABLE" })
+    }
+  })
+})

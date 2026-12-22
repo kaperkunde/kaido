@@ -1,0 +1,408 @@
+import { fail } from "@kaperkunde/next-kit"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
+
+import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
+import { overrides } from "@/lib/core/overrides"
+import { fixRunSettled } from "@/lib/core/review/hooks"
+import { createTestDb, type TestDb } from "@/test/db"
+import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+import type { Prisma } from "@/lib/generated/prisma/client"
+
+import { retryFixRun, stopFixRun } from "./control"
+import { pullRequestMerged } from "./hooks"
+import { CI_TIMEOUT_MS, judgeChecks } from "./machine"
+import { queueFixRun } from "./queue"
+import { timelineOf } from "./store"
+import { tick } from "./tick"
+
+vi.mock("@/lib/core/review/hooks", () => ({ fixRunSettled: vi.fn() }))
+
+const MINUTE = 60_000
+
+let test: TestDb
+let fakes: ReturnType<typeof useFakes>
+let now: Date
+
+beforeAll(async () => {
+  test = await createTestDb()
+})
+afterAll(() => test.close())
+beforeEach(async () => {
+  resetOverrides()
+  fakes = useFakes()
+  vi.mocked(fixRunSettled).mockClear()
+  now = new Date()
+  // Each test starts with an empty line.
+  await test.db.fixRun.deleteMany()
+  await test.pg.exec("DELETE FROM queue.jobs")
+})
+
+/** A minute or more later, the scheduler comes round again. */
+async function pass(minutes = 1) {
+  now = new Date(now.getTime() + minutes * MINUTE)
+  await tick(test.db, now)
+}
+
+async function setUp(repo: Partial<Prisma.RepoUncheckedCreateInput> = {}) {
+  const app = await makeApp(test.db)
+  const row = await makeRepo(test.db, { appId: app.id, ...repo })
+  return { app, repo: row }
+}
+
+async function queue({ app, repo }: Awaited<ReturnType<typeof setUp>>) {
+  const issue = await makeIssue(test.db, {
+    appId: app.id,
+    title: "Sync fails",
+    status: "fix_running",
+  })
+  await makeReport(test.db, { issueId: issue.id })
+  const queued = await queueFixRun(test.db, {
+    issueId: issue.id,
+    repoId: repo.id,
+  })
+  if (!queued.ok) throw new Error(queued.message)
+  return queued.fixRun.id
+}
+
+const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
+
+/** The session of a run ends its turn, having pushed a branch. */
+async function push(id: string, files = ["src/sync.ts"]) {
+  const run = await read(id)
+  const repo = await test.db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+  })
+  const branch = `claude/task-${run.number}-${run.repoId.slice(-6)}`
+  fakes.forge.branches.add(`${repo.fullName}:${branch}`)
+  fakes.forge.diffs.set(`${repo.fullName}:${branch}`, {
+    files,
+    additions: 4,
+    deletions: 1,
+  })
+  fakes.fixer.set(run.sessionId!, { state: "turn_ended", branch })
+  return { branch, repo: repo.fullName }
+}
+
+const check = (
+  state: ForgeCheckRun["state"],
+  name = "test",
+): ForgeCheckRun => ({ name, state, url: `https://ci.example/${name}` })
+
+const prsOf = (repo: string) =>
+  fakes.forge.pullRequests.filter((pr) => pr.repo === repo)
+
+describe("the pr strategy", () => {
+  it("runs a session, opens a pull request and finishes when it is merged", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    let run = await read(id)
+    expect(run.state).toBe("session_running")
+    expect(run.taskText).toContain("Do not open a pull request")
+    expect(fakes.fixer.sessions.get(run.sessionId!)?.run.task).toBe(
+      run.taskText,
+    )
+
+    const { branch, repo } = await push(id)
+    await pass()
+    run = await read(id)
+    expect(run.state).toBe("pr_open")
+    expect(prsOf(repo)).toMatchObject([{ head: branch, base: "main" }])
+    expect(fakes.fixer.sessions.get(run.sessionId!)?.archived).toBe(true)
+    expect(fixRunSettled).not.toHaveBeenCalled()
+
+    await pullRequestMerged(test.db, {
+      repoId: run.repoId,
+      prNumber: run.prNumber!,
+    })
+    run = await read(id)
+    expect(run.state).toBe("merged")
+    expect(run.finishedAt).not.toBeNull()
+    expect(fixRunSettled).toHaveBeenCalledWith(test.db, id)
+    expect(timelineOf(run).map((entry) => entry.event)).toEqual([
+      "Queued",
+      "Session started",
+      "Branch pushed",
+      "Pull request opened",
+      "Merged",
+    ])
+  })
+
+  it("notices a merge or a close that no webhook told of", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    const { repo } = await push(id)
+    await pass()
+    await pass()
+    prsOf(repo)[0]!.state = "closed"
+    await pass(11)
+    expect(await read(id)).toMatchObject({
+      state: "cancelled",
+      outcome: "Closed without merging",
+    })
+    expect(fixRunSettled).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("merge to dev when CI passes", () => {
+  const mergeDev = { strategy: "merge_dev" as const, targetBranch: "dev" }
+
+  async function toCi() {
+    const at = await setUp(mergeDev)
+    const id = await queue(at)
+    await pass()
+    const pushed = await push(id)
+    await pass()
+    await pass()
+    expect((await read(id)).state).toBe("waiting_ci")
+    return { id, ...pushed }
+  }
+
+  it("merges once the checks pass", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("pending")])
+    await pass()
+    expect((await read(id)).state).toBe("waiting_ci")
+
+    fakes.forge.checks.set(branch, [check("passed")])
+    await pass(3)
+    expect((await read(id)).state).toBe("merged")
+    expect(prsOf(repo)).toMatchObject([{ base: "dev", merged: true }])
+    expect(fixRunSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves a failing change to a person, with the failing run linked", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("failed")])
+    await pass()
+    const run = await read(id)
+    expect(run).toMatchObject({ state: "pr_for_human", ciState: "failed" })
+    const [dev, main] = prsOf(repo)
+    expect(dev).toMatchObject({ base: "dev", merged: false })
+    expect(dev!.labels).toContain("needs-human")
+    expect(main).toMatchObject({ base: "main", labels: ["needs-human"] })
+    expect(main!.body).toContain("https://ci.example/test")
+    expect(run.prNumber).toBe(main!.number)
+  })
+
+  it("counts checks that never finish, or never appear, as failed", async () => {
+    const { id, repo } = await toCi()
+    await pass()
+    expect((await read(id)).state).toBe("waiting_ci")
+    await pass(CI_TIMEOUT_MS / MINUTE)
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      ciState: "timed out",
+    })
+    expect(prsOf(repo).some((pr) => pr.merged)).toBe(false)
+  })
+
+  it("judges the named checks only, and waits for each", () => {
+    const later = 10 * MINUTE
+    expect(judgeChecks([], [], later).state).toBe("pending")
+    expect(judgeChecks([check("passed")], [], 0).state).toBe("pending")
+    expect(judgeChecks([check("passed")], ["test", "lint"], later).state).toBe(
+      "pending",
+    )
+    expect(
+      judgeChecks([check("passed"), check("failed", "optional")], ["test"], 0)
+        .state,
+    ).toBe("passed")
+  })
+})
+
+describe("branch only", () => {
+  it("pushes and opens nothing", async () => {
+    const at = await setUp({ strategy: "branch_only" })
+    const id = await queue(at)
+    await pass()
+    const { repo } = await push(id)
+    await pass()
+    await pass()
+    expect((await read(id)).state).toBe("branch_only")
+    expect(prsOf(repo)).toEqual([])
+    expect(fixRunSettled).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("protected paths", () => {
+  it.each(["pr", "merge_dev", "branch_only"] as const)(
+    "never merge a change to one (%s)",
+    async (strategy) => {
+      const at = await setUp({
+        strategy,
+        targetBranch: "dev",
+        protectedPaths: [".github/**", "**/*.env*"],
+      })
+      const id = await queue(at)
+      await pass()
+      const { repo } = await push(id, ["src/a.ts", ".env"])
+      await pass()
+      await pass()
+      const run = await read(id)
+      expect(run.state).toBe("pr_for_human")
+      expect(run.outcome).toContain(".env")
+      expect(prsOf(repo)).toMatchObject([
+        { base: "main", labels: ["needs-human"], merged: false },
+      ])
+    },
+  )
+})
+
+describe("sessions that block, fail or push nothing", () => {
+  it("waits for the person while blocked, then goes on", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    const { sessionId } = await read(id)
+    fakes.fixer.set(sessionId!, {
+      state: "blocked",
+      blockedOn: "The session asks a question.",
+    })
+    await pass()
+    await pass(600)
+    expect(await read(id)).toMatchObject({
+      state: "blocked",
+      blockedOn: "The session asks a question.",
+    })
+    fakes.fixer.set(sessionId!, { state: "working" })
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      blockedOn: null,
+    })
+  })
+
+  it("tries once more when no branch was pushed, then fails", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    const first = (await read(id)).sessionId!
+    fakes.fixer.set(first, { state: "turn_ended" })
+    await pass()
+    const second = (await read(id)).sessionId!
+    expect(second).not.toBe(first)
+    expect(fakes.fixer.sessions.get(first)?.archived).toBe(true)
+
+    // Naming the base branch is not a push either.
+    fakes.fixer.set(second, { state: "turn_ended", branch: "main" })
+    await pass()
+    expect(await read(id)).toMatchObject({ state: "failed", attempts: 2 })
+    expect(fixRunSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it("tries a session that will not start twice", async () => {
+    let starts = 0
+    overrides.fixer = {
+      ...fakes.fixer,
+      start: async () => {
+        starts++
+        return fail("UNAVAILABLE", "No luck.")
+      },
+    }
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    await pass()
+    expect(starts).toBe(2)
+    expect(await read(id)).toMatchObject({
+      state: "failed",
+      error: "No luck.",
+    })
+  })
+
+  it("leaves runs queued while the fixer is signed out", async () => {
+    fakes.fixer.signedIn = false
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({ state: "queued", attempts: 0 })
+    fakes.fixer.signedIn = true
+    await pass()
+    expect((await read(id)).state).toBe("session_running")
+  })
+
+  it("keeps a run through a fixer that stops answering", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    fakes.fixer.down = true
+    await pass()
+    expect(await read(id)).toMatchObject({ state: "session_running" })
+  })
+})
+
+describe("the queue", () => {
+  it("works one repository's runs in order, and other repositories beside it", async () => {
+    const one = await setUp()
+    const two = await setUp()
+    const first = await queue(one)
+    const second = await queue(one)
+    const other = await queue(two)
+    await pass()
+    expect((await read(first)).state).toBe("session_running")
+    expect((await read(second)).state).toBe("queued")
+    expect((await read(other)).state).toBe("session_running")
+
+    await push(first)
+    await pass()
+    await pass()
+    await pass()
+    expect((await read(first)).state).toBe("pr_open")
+    // An open pull request waits for a person: the next run does not.
+    expect((await read(second)).state).toBe("session_running")
+  })
+
+  it("gives an issue its run back, and refuses a repository with fixing off", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    const run = await read(id)
+    const again = await queueFixRun(test.db, {
+      issueId: run.issueId,
+      repoId: run.repoId,
+    })
+    expect(again).toMatchObject({ ok: true, fixRun: { id } })
+
+    const off = await setUp({ fixingEnabled: false })
+    const issue = await makeIssue(test.db, { appId: off.app.id })
+    expect(
+      await queueFixRun(test.db, { issueId: issue.id, repoId: off.repo.id }),
+    ).toMatchObject({ ok: false, code: "INVALID" })
+  })
+
+  it("stops a run, frees the line, and can retry", async () => {
+    const at = await setUp()
+    const first = await queue(at)
+    const second = await queue(at)
+    await pass()
+    const { sessionId } = await read(first)
+    expect(await stopFixRun(test.db, first, "Kevin", now)).toMatchObject({
+      ok: true,
+    })
+    expect(await read(first)).toMatchObject({ state: "cancelled" })
+    expect(fakes.fixer.sessions.get(sessionId!)).toMatchObject({
+      stopped: true,
+      archived: true,
+    })
+    expect(await stopFixRun(test.db, first, "Kevin", now)).toMatchObject({
+      ok: false,
+    })
+    await pass()
+    expect((await read(second)).state).toBe("session_running")
+
+    const retried = await retryFixRun(test.db, first)
+    expect(retried).toMatchObject({ ok: true })
+    expect(retried.ok && retried.runId).not.toBe(first)
+  })
+})

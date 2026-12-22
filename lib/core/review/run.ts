@@ -1,0 +1,421 @@
+import type { LlmConfig, RunModel } from "@kaperkunde/ai"
+import { modelFor } from "@kaperkunde/ai"
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+import { jsonSchema, tool, type ModelMessage } from "ai"
+
+import type { VerdictInput } from "@/lib/core/contracts/verdict"
+import { syncIssueToForge } from "@/lib/core/forge"
+import { issueTitle } from "@/lib/core/issues/labels"
+import type { Db } from "@/lib/db"
+import type { ReviewRun, ReviewTrigger } from "@/lib/generated/prisma/client"
+
+import {
+  readAnswer,
+  VERDICT_TOOL,
+  verdictToolSchema,
+  type Answer,
+} from "./answer"
+import { applyDecision, duplicateTarget, fixRepos } from "./execute"
+import { llmConfig, reviewRunner } from "./llm"
+import {
+  issueMessage,
+  REVIEWER_BRIEF,
+  reviewMessages,
+  rulesMessage,
+  type PromptCandidate,
+} from "./prompt"
+import { issuesToReview } from "./select"
+
+const CANDIDATES = 8
+const RECENT_MS = 30 * 24 * 60 * 60 * 1000
+/** A run older than this that never finished is taken for dead. */
+const STALE_MS = 60 * 60 * 1000
+const FAILURES_IN_A_ROW = 3
+
+const OFF = "No language model is configured (KAIDO_LLM_*)."
+
+async function candidates(
+  db: Db,
+  issue: { id: string; appId: string; maybeDuplicateOfId: string | null },
+  now: Date,
+): Promise<PromptCandidate[]> {
+  const since = new Date(now.getTime() - RECENT_MS)
+  const near = await db.$queryRaw<{ id: string; similarity: number }[]>`
+    SELECT o."id", 1 - (o."embedding" <=> s."embedding") AS "similarity"
+    FROM "Issue" o JOIN "Issue" s ON s."id" = ${issue.id}
+    WHERE o."appId" = s."appId" AND o."id" <> s."id"
+      AND o."duplicateOfId" IS NULL
+      AND o."embedding" IS NOT NULL AND s."embedding" IS NOT NULL
+      AND o."embeddingModel" = s."embeddingModel"
+      AND (o."status" <> 'closed' OR o."closedAt" > ${since})
+    ORDER BY o."embedding" <=> s."embedding"
+    LIMIT ${CANDIDATES}::integer`
+  const similarity = new Map(near.map((row) => [row.id, row.similarity]))
+  // Without vectors, the latest open ones.
+  const fallback =
+    near.length > 0
+      ? []
+      : await db.issue.findMany({
+          where: {
+            appId: issue.appId,
+            id: { not: issue.id },
+            duplicateOfId: null,
+            status: { not: "closed" },
+          },
+          orderBy: { lastReportAt: "desc" },
+          take: CANDIDATES,
+          select: { id: true },
+        })
+  const ids = [
+    ...new Set([
+      ...(issue.maybeDuplicateOfId ? [issue.maybeDuplicateOfId] : []),
+      ...near.map((row) => row.id),
+      ...fallback.map((row) => row.id),
+    ]),
+  ]
+  if (ids.length === 0) return []
+  const rows = await db.issue.findMany({
+    where: { id: { in: ids } },
+    include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
+  })
+  return ids.flatMap((id) => {
+    const row = rows.find((other) => other.id === id)
+    if (!row) return []
+    const first = row.reports[0]?.text
+    return [
+      {
+        number: row.number,
+        status: row.status,
+        reportCount: row.reportCount,
+        similarity: similarity.get(id) ?? null,
+        maybe: id === issue.maybeDuplicateOfId,
+        text: `${issueTitle(row.title, first)}\n${first ?? ""}`,
+      },
+    ]
+  })
+}
+
+async function ask(
+  runModel: RunModel<null>,
+  input: {
+    model: string
+    messages: ModelMessage[]
+    repoIds: string[]
+    canSync: boolean
+  },
+): Promise<unknown> {
+  const result = await runModel({
+    context: null,
+    purpose: "review",
+    model: input.model,
+    instructions: REVIEWER_BRIEF,
+    messages: input.messages,
+    tools: {
+      [VERDICT_TOOL]: tool({
+        description: "Gives your verdict on the issue.",
+        inputSchema: jsonSchema(verdictToolSchema(input)),
+      }),
+    },
+    toolChoice: "required",
+    maxOutputTokens: 4000,
+  })
+  return result.toolCalls.find((call) => call.toolName === VERDICT_TOOL)?.input
+}
+
+/** What the schema cannot say: the repository and the other issue exist. */
+async function unusable(
+  db: Db,
+  issue: { id: string; orgId: string; appId: string },
+  decision: VerdictInput,
+  repoIds: string[],
+): Promise<string | null> {
+  const effect =
+    decision.kind === "human_review" ? decision.recommended : decision
+  if (effect.kind === "fix" && !repoIds.includes(effect.repoId)) {
+    return "repoId is not one of the repositories offered"
+  }
+  if (effect.kind === "duplicate") {
+    const target = await duplicateTarget(db, issue, effect.duplicateOf)
+    if (!target.ok) return target.message
+  }
+  return null
+}
+
+type Model = { runModel: RunModel<null>; model: string }
+
+export type Reviewed =
+  /** `kind` is the verdict as stored, "close:<reason>" for a close. */
+  { kind: string } | { skipped: true }
+
+async function reviewOne(
+  db: Db,
+  issueId: string,
+  run: ReviewRun,
+  { runModel, model }: Model,
+  now: Date,
+): Promise<Result<Reviewed>> {
+  const issue = await db.issue.findUnique({
+    where: { id: issueId },
+    include: {
+      app: true,
+      org: true,
+      reports: { orderBy: { createdAt: "asc" } },
+      activity: { where: { type: "note" }, orderBy: { createdAt: "asc" } },
+      verdicts: { orderBy: { createdAt: "desc" }, take: 5 },
+      _count: { select: { watchers: true } },
+    },
+  })
+  if (!issue) return ok({ skipped: true })
+
+  const repos = await fixRepos(db, issue.appId)
+  const repoIds = repos.map((repo) => repo.id)
+  const canSync = issue.app.pushIssuesToForge && !issue.forgeUrl
+  const messages = reviewMessages(
+    rulesMessage(issue.org.rules, issue.app.rules),
+    issueMessage({
+      repos,
+      candidates: await candidates(db, issue, now),
+      issue: {
+        number: issue.number,
+        status: issue.status,
+        appName: issue.app.name,
+        createdAt: issue.createdAt,
+        reportCount: issue.reportCount,
+        watchers: issue._count.watchers,
+        reporters: new Set(issue.reports.map((row) => row.reporterId)).size,
+        title: issue.title,
+        reports: issue.reports,
+        notes: issue.activity.map((entry) => entry.body),
+        earlier: issue.verdicts.reverse(),
+      },
+    }),
+  )
+
+  let answer: Answer | null = null
+  let problem = "it did not call the tool"
+  for (let attempt = 0; attempt < 2 && !answer; attempt++) {
+    const given = await ask(runModel, {
+      model,
+      repoIds,
+      canSync,
+      messages:
+        attempt === 0
+          ? messages
+          : [
+              ...messages,
+              {
+                role: "user",
+                content: `Your last answer could not be used: ${problem}. Call ${VERDICT_TOOL} again.`,
+              },
+            ],
+    })
+    if (given === undefined) continue
+    const read = readAnswer(given)
+    if (!read.ok) {
+      problem = read.problem
+      continue
+    }
+    const wrong = await unusable(db, issue, read.answer.decision, repoIds)
+    if (wrong) {
+      problem = wrong
+      continue
+    }
+    answer = read.answer
+  }
+
+  const applied = await applyDecision(
+    db,
+    {
+      issueId: issue.id,
+      source: "ai",
+      reviewRunId: run.id,
+      now,
+      decision: answer?.decision ?? {
+        kind: "hold",
+        reasoning:
+          "The reviewer's answer could not be used. It looks again next run.",
+      },
+    },
+    {
+      expectedUpdatedAt: issue.updatedAt,
+      replaceAwaiting: run.trigger === "single",
+    },
+  )
+  if (!applied.ok) {
+    return applied.code === "CONFLICT" ? ok({ skipped: true }) : applied
+  }
+
+  if (answer && (answer.title || answer.publicSummary)) {
+    await db.issue.update({
+      where: { id: issue.id },
+      data: { title: answer.title, publicSummary: answer.publicSummary },
+    })
+  }
+  if (answer?.syncToForge && canSync) {
+    // The verdict stands whether or not the forge takes the copy.
+    const synced = await syncIssueToForge(db, issue.id).catch(() => null)
+    if (!synced?.ok) console.warn(`[review] #${issue.number} was not synced`)
+  }
+
+  const { kind, closeReason } = applied.verdict
+  return ok({ kind: kind === "close" ? `close:${closeReason}` : kind })
+}
+
+async function carryOut(
+  db: Db,
+  run: ReviewRun,
+  issues: { id: string; number: number }[],
+  model: Model,
+  now: Date | undefined,
+): Promise<ReviewRun> {
+  const counts: Record<string, number> = {}
+  let reviewed = 0
+  let error: string | null = null
+  let failures = 0
+  for (const { id, number } of issues) {
+    try {
+      const result = await reviewOne(db, id, run, model, now ?? new Date())
+      failures = 0
+      if (!result.ok) {
+        error = `#${number}: ${result.message}`
+      } else if ("kind" in result) {
+        reviewed++
+        counts[result.kind] = (counts[result.kind] ?? 0) + 1
+        await db.reviewRun.update({
+          where: { id: run.id },
+          data: { issuesReviewed: reviewed, counts },
+        })
+      }
+    } catch (thrown) {
+      // Only the class of error: a message may carry report text or a key.
+      const name = thrown instanceof Error ? thrown.name : "error"
+      console.error(`[review] #${number} failed: ${name}`)
+      error = `#${number}: the model could not be asked (${name}).`
+      if (++failures >= FAILURES_IN_A_ROW) break
+    }
+  }
+  return db.reviewRun.update({
+    where: { id: run.id },
+    data: {
+      issuesReviewed: reviewed,
+      counts,
+      error,
+      finishedAt: new Date(),
+    },
+  })
+}
+
+const running = new Set<string>()
+const pending = new Set<Promise<unknown>>()
+
+/** Tests: wait for the runs that were started in the background. */
+export async function reviewsIdle(): Promise<void> {
+  await Promise.allSettled([...pending])
+}
+
+function modelOf(
+  config: LlmConfig,
+  chosen: string | null,
+): { runModel: RunModel<null>; model: string } {
+  return {
+    runModel: reviewRunner(config),
+    model: modelFor(chosen, config),
+  }
+}
+
+/** Starts a run over an organization's open issues and returns at once. */
+export async function startReviewRun(
+  db: Db,
+  input: { orgId: string; trigger: ReviewTrigger; now?: Date },
+): Promise<
+  Result<{ runId: string; queued: number; done: Promise<ReviewRun> }>
+> {
+  const config = llmConfig()
+  if (!config.enabled) return fail("UNAVAILABLE", OFF)
+  const org = await db.organization.findUnique({ where: { id: input.orgId } })
+  if (!org) return fail("NOT_FOUND", "That organization does not exist.")
+
+  const busy = () => fail("CONFLICT", "A review is already running.")
+  if (running.has(org.id)) return busy()
+  running.add(org.id)
+  let started = false
+  try {
+    const unfinished = await db.reviewRun.count({
+      where: {
+        orgId: org.id,
+        finishedAt: null,
+        trigger: { not: "single" },
+        startedAt: { gt: new Date(Date.now() - STALE_MS) },
+      },
+    })
+    if (unfinished > 0) return busy()
+    const issues = await issuesToReview(db, org.id)
+    const model = modelOf(config, org.model)
+    const run = await db.reviewRun.create({
+      data: { orgId: org.id, trigger: input.trigger, model: model.model },
+    })
+    const done = carryOut(db, run, issues, model, input.now).finally(() =>
+      running.delete(org.id),
+    )
+    started = true
+    pending.add(done)
+    void done
+      .catch((error) =>
+        console.error(
+          "[review] run failed",
+          error instanceof Error ? error.name : "error",
+        ),
+      )
+      .finally(() => pending.delete(done))
+    return ok({ runId: run.id, queued: issues.length, done })
+  } finally {
+    if (!started) running.delete(org.id)
+  }
+}
+
+/** "Re-run AI review on this": one issue, awaited. */
+export async function reviewIssue(
+  db: Db,
+  input: { issueId: string; now?: Date },
+): Promise<Result<Reviewed>> {
+  const config = llmConfig()
+  if (!config.enabled) return fail("UNAVAILABLE", OFF)
+  const issue = await db.issue.findUnique({
+    where: { id: input.issueId },
+    include: { org: true },
+  })
+  if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  if (issue.status === "closed" || issue.status === "fix_running") {
+    return fail(
+      "CONFLICT",
+      issue.status === "closed"
+        ? "The issue is closed. Reopen it first."
+        : "A fix is running for this issue.",
+    )
+  }
+  const model = modelOf(config, issue.org.model)
+  const run = await db.reviewRun.create({
+    data: { orgId: issue.orgId, trigger: "single", model: model.model },
+  })
+  let result: Result<Reviewed>
+  try {
+    result = await reviewOne(db, issue.id, run, model, input.now ?? new Date())
+  } catch (thrown) {
+    console.error(
+      `[review] #${issue.number} failed`,
+      thrown instanceof Error ? thrown.name : "error",
+    )
+    result = fail("UNAVAILABLE", "The model could not be asked. Try again.")
+  }
+  const reviewed = result.ok && "kind" in result
+  await db.reviewRun.update({
+    where: { id: run.id },
+    data: {
+      issuesReviewed: reviewed ? 1 : 0,
+      counts: reviewed ? { [(result as { kind: string }).kind]: 1 } : {},
+      error: result.ok ? null : result.message,
+      finishedAt: new Date(),
+    },
+  })
+  return result
+}

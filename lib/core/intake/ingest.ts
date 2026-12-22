@@ -1,0 +1,522 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import type { IngestInput, IngestResult } from "@/lib/core/contracts/seams"
+import { nextIssueNumber } from "@/lib/core/counters"
+import {
+  embedSafely,
+  rememberFingerprint,
+  type Embedded,
+} from "@/lib/core/embeddings/safe"
+import { notifyWatchers } from "@/lib/core/notify"
+import { countCollapsed } from "@/lib/core/reporters/flood"
+import { hashToken } from "@/lib/core/security/tokens"
+import { setIssueEmbedding, setReportEmbedding } from "@/lib/core/vectors"
+import type { Db, DbTx } from "@/lib/db"
+import type {
+  App,
+  Issue,
+  Prisma,
+  Report,
+  Reporter,
+  TrustLevel,
+  WatcherChannel,
+} from "@/lib/generated/prisma/client"
+
+import { nearestIssue } from "./match"
+
+const NOT_ACCEPTED = "This app does not accept reports at that trust level."
+const BLOCKED = "This reporter is blocked."
+const NO_ISSUE = "That issue does not exist."
+
+/** Postgres stores no NUL character. */
+const clean = (value: string) => value.replaceAll("\u0000", "")
+
+const cleanMetadata = (
+  metadata: IngestInput["metadata"],
+): Prisma.InputJsonObject | undefined =>
+  metadata
+    ? Object.fromEntries(
+        Object.entries(metadata).map(([key, value]) => [
+          clean(key),
+          typeof value === "string" ? clean(value) : value,
+        ]),
+      )
+    : undefined
+
+const emailOf = (input: IngestInput) =>
+  clean(input.reporter.email?.trim().toLowerCase() ?? "") || null
+
+function externalIdFor(input: IngestInput): string {
+  const { externalId, forgeLogin } = input.reporter
+  const email = emailOf(input)
+  if (externalId) return clean(externalId)
+  if (forgeLogin) return clean(`forge:${forgeLogin}`)
+  if (email) return `email:${email}`
+  return `anon:${input.ipHash ?? hashToken(input.text).slice(0, 16)}`
+}
+
+function trustFor(input: IngestInput): TrustLevel {
+  if (input.channel === "forge") return "forge_account"
+  const { emailTrusted, emailConfirmed } = input.reporter
+  if (!emailOf(input)) return "anonymous"
+  return emailTrusted || emailConfirmed ? "verified_email" : "unverified_email"
+}
+
+/** How this reporter hears about the issue. Anonymous ones never do. */
+function channelFor(
+  app: App,
+  input: IngestInput,
+  trust: TrustLevel,
+): WatcherChannel {
+  if (input.channel === "forge") return "forge"
+  if (trust === "anonymous") return "none"
+  if (input.channel === "api") return app.webhookUrl ? "webhook" : "none"
+  return input.reporter.emailConfirmed ? "email" : "none"
+}
+
+function upsertReporter(
+  tx: DbTx,
+  app: App,
+  input: IngestInput,
+  trust: TrustLevel,
+  now: Date,
+) {
+  const externalId = externalIdFor(input)
+  const email = emailOf(input)
+  const forgeLogin = input.reporter.forgeLogin ?? null
+  const verified = input.reporter.emailConfirmed ? now : undefined
+  return tx.reporter
+    .findUnique({ where: { appId_externalId: { appId: app.id, externalId } } })
+    .then((found) => {
+      // An unconfirmed submission does not lower a confirmed address.
+      const keepTrust = found?.emailVerifiedAt && found.email === email
+      return tx.reporter.upsert({
+        where: { appId_externalId: { appId: app.id, externalId } },
+        create: {
+          appId: app.id,
+          externalId,
+          email,
+          emailVerifiedAt: verified,
+          forgeLogin,
+          trust,
+          reportCount: 1,
+          createdAt: now,
+          lastSeenAt: now,
+        },
+        update: {
+          ...(email ? { email } : {}),
+          ...(email && found?.email !== email
+            ? { emailVerifiedAt: verified ?? null }
+            : { emailVerifiedAt: verified }),
+          ...(forgeLogin ? { forgeLogin } : {}),
+          ...(keepTrust ? {} : { trust }),
+          reportCount: { increment: 1 },
+          lastSeenAt: now,
+        },
+      })
+    })
+}
+
+/** True when the reporter was not watching before. */
+async function watch(
+  tx: DbTx,
+  issueId: string,
+  reporterId: string,
+  channel: WatcherChannel,
+  now: Date,
+): Promise<boolean> {
+  const found = await tx.watcher.findUnique({
+    where: { issueId_reporterId: { issueId, reporterId } },
+  })
+  if (!found) {
+    await tx.watcher.create({
+      data: { issueId, reporterId, channel, createdAt: now },
+    })
+    return true
+  }
+  if (found.channel === "none" && channel !== "none") {
+    await tx.watcher.update({ where: { id: found.id }, data: { channel } })
+  }
+  return false
+}
+
+/** One report at a time per app, so that copies sent together still merge. */
+async function lockApp(tx: DbTx, appId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`intake:${appId}`}, 0))`
+}
+
+const TRANSACTION = { maxWait: 15_000, timeout: 20_000 }
+
+type Placed = {
+  report: Report
+  issue: Issue
+  outcome: "new" | "merged" | "maybe_duplicate"
+  /** A reporter to tell that their report joined the issue. */
+  tell: string | null
+}
+
+/** Matches a stored report against the app's issues and attaches it. */
+async function place(
+  tx: DbTx,
+  {
+    app,
+    report,
+    reporter,
+    channel,
+    embedded,
+    forge,
+    now,
+  }: {
+    app: App
+    report: Report
+    reporter: Reporter
+    channel: WatcherChannel
+    embedded: Embedded | null
+    forge?: IngestInput["forge"]
+    now: Date
+  },
+): Promise<Placed> {
+  const match = embedded
+    ? await nearestIssue(tx, {
+        appId: app.id,
+        vector: embedded.vector,
+        provider: embedded.provider,
+        now,
+      })
+    : null
+  const merged = match !== null && match.similarity >= app.dedupeHigh
+  const maybe = match !== null && !merged && match.similarity >= app.dedupeLow
+
+  let issue: Issue
+  if (merged) {
+    issue = await tx.issue.update({
+      where: { id: match.issueId },
+      data: { reportCount: { increment: 1 }, lastReportAt: now },
+    })
+  } else {
+    issue = await tx.issue.create({
+      data: {
+        orgId: app.orgId,
+        appId: app.id,
+        number: await nextIssueNumber(tx, app.orgId),
+        maybeDuplicateOfId: maybe ? match.issueId : null,
+        reportCount: 1,
+        lastReportAt: now,
+        createdAt: now,
+      },
+    })
+    if (embedded) {
+      await setIssueEmbedding(tx, issue.id, embedded.vector, embedded.provider)
+    }
+    await tx.activityEntry.create({
+      data: {
+        issueId: issue.id,
+        type: "created",
+        body: `From ${report.channel} report`,
+        createdAt: now,
+      },
+    })
+  }
+  if (forge && !issue.forgeNumber) {
+    issue = await tx.issue.update({
+      where: { id: issue.id },
+      data: {
+        forgeRepoId: forge.repoId,
+        forgeNumber: forge.issueNumber,
+        forgeUrl: forge.url,
+      },
+    })
+  }
+  const updated = await tx.report.update({
+    where: { id: report.id },
+    data: {
+      issueId: issue.id,
+      mergeKind: merged ? "auto_merged" : maybe ? "maybe" : "new",
+      similarity: match && (merged || maybe) ? match.similarity : null,
+    },
+  })
+  const joined = await watch(tx, issue.id, reporter.id, channel, now)
+  if (merged) await countCollapsed(tx, reporter, now)
+  return {
+    report: updated,
+    issue,
+    outcome: merged ? "merged" : maybe ? "maybe_duplicate" : "new",
+    tell: merged && joined ? reporter.id : null,
+  }
+}
+
+/** After the report is stored: the notice and the model's fingerprint. */
+async function afterPlacing(
+  db: Db,
+  placed: Placed,
+  embedded: Embedded | null,
+): Promise<void> {
+  try {
+    if (embedded) await rememberFingerprint(db, embedded.provider)
+    if (placed.tell) {
+      await notifyWatchers(db, {
+        issueId: placed.issue.id,
+        kind: "merged",
+        body: `We've added this to #${placed.issue.number}.`,
+        reporterIds: [placed.tell],
+      })
+    }
+  } catch (error) {
+    // The report is stored; failing now would have the sender send it again.
+    console.error("[intake] after storing a report", error)
+  }
+}
+
+async function alreadyReceived(
+  db: DbTx,
+  forge: NonNullable<IngestInput["forge"]>,
+): Promise<IngestResult | null> {
+  const found = await db.report.findUnique({
+    where: { repoId_forgeRef: { repoId: forge.repoId, forgeRef: forge.ref } },
+    include: { issue: true },
+  })
+  if (!found) return null
+  const { issue, ...report } = found
+  return { report, issue, outcome: "already_received" }
+}
+
+/** The issue a forge's issue number stands for, if Kaido knows it. */
+async function issueForForge(
+  db: Db,
+  forge: NonNullable<IngestInput["forge"]>,
+): Promise<Issue | null> {
+  const linked = await db.issue.findUnique({
+    where: {
+      forgeRepoId_forgeNumber: {
+        forgeRepoId: forge.repoId,
+        forgeNumber: forge.issueNumber,
+      },
+    },
+  })
+  if (linked) return linked
+  // A forge issue that was merged into an issue linked elsewhere.
+  const first = await db.report.findUnique({
+    where: {
+      repoId_forgeRef: {
+        repoId: forge.repoId,
+        forgeRef: `issue:${forge.issueNumber}`,
+      },
+    },
+    include: { issue: true },
+  })
+  return first?.issue ?? null
+}
+
+/**
+ * Stage 1 for every channel: store the report and attach it to an issue.
+ * Checks the app's accepted trust levels and blocked reporters; callers do
+ * their own rate limiting. A reply (`issueNumber`, or a forge comment on a
+ * known issue) is never held for confirmation.
+ */
+export async function ingestReport(
+  db: Db,
+  input: IngestInput,
+): Promise<Result<IngestResult>> {
+  const app = await db.app.findUnique({ where: { id: input.appId } })
+  if (!app) return fail("NOT_FOUND", "That app does not exist.")
+  const text = clean(input.text)
+  if (!text.trim()) {
+    return fail("INVALID", "The report is empty.", { field: "text" })
+  }
+  const now = input.now ?? new Date()
+  const { forge } = input
+
+  if (forge) {
+    const repo = await db.repo.findUnique({ where: { id: forge.repoId } })
+    if (repo?.appId !== app.id) {
+      return fail("NOT_FOUND", "That repository is not linked to the app.")
+    }
+    const seen = await alreadyReceived(db, forge)
+    if (seen) return ok(seen)
+  }
+
+  let replyTo: Issue | null = null
+  if (input.issueNumber) {
+    replyTo = await db.issue.findUnique({
+      where: {
+        orgId_number: { orgId: app.orgId, number: input.issueNumber },
+      },
+    })
+    if (replyTo?.appId !== app.id) {
+      return fail("NOT_FOUND", NO_ISSUE, { field: "issueId" })
+    }
+  } else if (forge) {
+    replyTo = await issueForForge(db, forge)
+  }
+
+  const held = Boolean(input.holdForConfirmation) && !replyTo
+  const trust = trustFor(input)
+  const accepted =
+    input.channel === "forge" ||
+    app.acceptedTrust.includes(trust) ||
+    // A held report may still become a verified one.
+    (held && app.acceptedTrust.includes("verified_email"))
+  if (!accepted) return fail("FORBIDDEN", NOT_ACCEPTED)
+
+  const externalId = externalIdFor(input)
+  const known = await db.reporter.findUnique({
+    where: { appId_externalId: { appId: app.id, externalId } },
+  })
+  if (known?.blockedAt) return fail("FORBIDDEN", BLOCKED)
+
+  // Outside the transaction: it is a call to another service.
+  const embedded = held || replyTo ? null : await embedSafely(text)
+  const channel = channelFor(app, input, trust)
+
+  const data = {
+    appId: app.id,
+    repoId: forge?.repoId ?? null,
+    forgeRef: forge?.ref ?? null,
+    channel: input.channel,
+    trust,
+    text,
+    metadata: cleanMetadata(input.metadata),
+    ipHash: input.ipHash ?? null,
+    createdAt: now,
+  }
+
+  const stored = await db.$transaction(async (tx) => {
+    await lockApp(tx, app.id)
+    if (forge) {
+      const seen = await alreadyReceived(tx, forge)
+      if (seen) return { done: seen }
+    }
+    const reporter = await upsertReporter(tx, app, input, trust, now)
+
+    if (held) {
+      const report = await tx.report.create({
+        data: { ...data, reporterId: reporter.id, pendingEmail: true },
+      })
+      return { done: { report, issue: null, outcome: "held" as const } }
+    }
+
+    if (replyTo) {
+      const report = await tx.report.create({
+        data: {
+          ...data,
+          reporterId: reporter.id,
+          issueId: replyTo.id,
+          kind: "reply",
+        },
+      })
+      const waited = replyTo.status === "waiting_reporter"
+      const issue = await tx.issue.update({
+        where: { id: replyTo.id },
+        data: { lastReportAt: now, ...(waited ? { status: "open" } : {}) },
+      })
+      if (waited) {
+        await tx.activityEntry.create({
+          data: {
+            issueId: issue.id,
+            type: "status",
+            body: "The reporter answered",
+            createdAt: now,
+          },
+        })
+      }
+      await watch(tx, issue.id, reporter.id, channel, now)
+      return { done: { report, issue, outcome: "reply" as const } }
+    }
+
+    const report = await tx.report.create({
+      data: { ...data, reporterId: reporter.id, needsEmbedding: !embedded },
+    })
+    if (embedded) {
+      await setReportEmbedding(
+        tx,
+        report.id,
+        embedded.vector,
+        embedded.provider,
+      )
+    }
+    return {
+      placed: await place(tx, {
+        app,
+        report,
+        reporter,
+        channel,
+        embedded,
+        forge,
+        now,
+      }),
+    }
+  }, TRANSACTION)
+
+  if (!stored.placed) return ok(stored.done)
+  await afterPlacing(db, stored.placed, embedded)
+  const { report, issue, outcome } = stored.placed
+  return ok({ report, issue, outcome })
+}
+
+/**
+ * A held report's address was confirmed: trust is raised and the report
+ * reaches an issue. Confirming twice answers "already_received".
+ */
+export async function confirmReport(
+  db: Db,
+  input: { reportId: string; now?: Date },
+): Promise<Result<IngestResult>> {
+  const found = await db.report.findUnique({
+    where: { id: input.reportId },
+    include: { issue: true, app: true, reporter: true },
+  })
+  if (!found) return fail("NOT_FOUND", "That report no longer exists.")
+  const { issue, app, reporter, ...report } = found
+  if (!report.pendingEmail) {
+    return ok({ report, issue, outcome: "already_received" as const })
+  }
+  if (reporter.blockedAt) return fail("FORBIDDEN", BLOCKED)
+  if (!app.acceptedTrust.includes("verified_email")) {
+    return fail("FORBIDDEN", NOT_ACCEPTED)
+  }
+
+  const now = input.now ?? new Date()
+  const embedded = await embedSafely(report.text)
+  const placed = await db.$transaction(async (tx) => {
+    await lockApp(tx, app.id)
+    // Claims the report: a second click finds it no longer pending.
+    const claimed = await tx.report.updateMany({
+      where: { id: report.id, pendingEmail: true },
+      data: {
+        pendingEmail: false,
+        confirmedAt: now,
+        trust: "verified_email",
+        needsEmbedding: !embedded,
+      },
+    })
+    if (claimed.count === 0) return null
+    const confirmed = await tx.reporter.update({
+      where: { id: reporter.id },
+      data: { emailVerifiedAt: now, trust: "verified_email" },
+    })
+    if (embedded) {
+      await setReportEmbedding(
+        tx,
+        report.id,
+        embedded.vector,
+        embedded.provider,
+      )
+    }
+    return place(tx, {
+      app,
+      report,
+      reporter: confirmed,
+      channel: "email",
+      embedded,
+      now,
+    })
+  }, TRANSACTION)
+
+  if (!placed) return confirmReport(db, input)
+  await afterPlacing(db, placed, embedded)
+  return ok({
+    report: placed.report,
+    issue: placed.issue,
+    outcome: placed.outcome,
+  })
+}

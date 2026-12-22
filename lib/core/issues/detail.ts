@@ -1,0 +1,156 @@
+import { fixRepos } from "@/lib/core/review/execute"
+import type { Db } from "@/lib/db"
+import type { Verdict } from "@/lib/generated/prisma/client"
+
+import {
+  decisionLabel,
+  labelOfDecision,
+  readRecommended,
+  shortRepo,
+} from "./labels"
+import { issueRow, repoNames, rowInclude } from "./query"
+
+const REPORTS_SHOWN = 100
+
+/** Enough to tell reporters apart without printing an address. */
+function reporterName(reporter: {
+  externalId: string
+  forgeLogin: string | null
+}): string {
+  if (reporter.forgeLogin) return `@${reporter.forgeLogin}`
+  if (reporter.externalId.startsWith("anon:")) return "anonymous"
+  if (reporter.externalId.startsWith("email:")) {
+    const address = reporter.externalId.slice("email:".length)
+    return `${address.slice(0, 2)}…@${address.split("@")[1] ?? ""}`
+  }
+  const id = reporter.externalId
+  return `reporter ${id.length > 12 ? `${id.slice(0, 8)}…` : id}`
+}
+
+export async function issueDetail(db: Db, issueId: string) {
+  const row = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    include: rowInclude,
+  })
+  const [full, reports, watchers, activity, names, repos] = await Promise.all([
+    db.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: { duplicateOf: { select: { number: true } } },
+    }),
+    db.report.findMany({
+      where: { issueId },
+      orderBy: { createdAt: "asc" },
+      take: REPORTS_SHOWN,
+      include: { reporter: true },
+    }),
+    db.watcher.groupBy({
+      by: ["channel"],
+      where: { issueId },
+      _count: { _all: true },
+    }),
+    db.activityEntry.findMany({
+      where: { issueId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      include: { verdict: true },
+    }),
+    repoNames(db, row.orgId),
+    fixRepos(db, row.appId),
+  ])
+
+  const numbers = new Map(
+    (
+      await db.issue.findMany({
+        where: {
+          id: {
+            in: activity.flatMap((entry) =>
+              entry.verdict?.duplicateOfId ? [entry.verdict.duplicateOfId] : [],
+            ),
+          },
+        },
+        select: { id: true, number: true },
+      })
+    ).map((other) => [other.id, other.number]),
+  )
+  const label = (verdict: Verdict) => {
+    const main = decisionLabel({
+      kind: verdict.kind,
+      repo: verdict.repoId ? shortRepo(names.get(verdict.repoId) ?? "") : null,
+      duplicateOf: verdict.duplicateOfId
+        ? numbers.get(verdict.duplicateOfId)
+        : null,
+      closeReason: verdict.closeReason,
+    })
+    const recommended = readRecommended(verdict.recommended)
+    return recommended
+      ? `${main} · suggests ${labelOfDecision(recommended, names)}`
+      : main
+  }
+
+  const count = (channel: string) =>
+    watchers.find((group) => group.channel === channel)?._count._all ?? 0
+  const awaiting = row.verdicts.find(
+    (verdict) => verdict.state === "awaiting_review",
+  )
+
+  return {
+    issue: {
+      ...issueRow(row, names),
+      id: row.id,
+      appId: row.appId,
+      publicSummary: full.publicSummary,
+      duplicateOf: full.duplicateOf?.number ?? null,
+      forgeUrl: full.forgeUrl,
+    },
+    reports: reports.map((report) => ({
+      id: report.id,
+      channel: report.channel,
+      kind: report.kind,
+      trust: report.trust,
+      reporter: reporterName(report.reporter),
+      text: report.text,
+      mergeKind: report.mergeKind,
+      similarity: report.similarity,
+      createdAt: report.createdAt.toISOString(),
+    })),
+    watchers: {
+      total: count("webhook") + count("email") + count("forge") + count("none"),
+      webhook: count("webhook"),
+      email: count("email"),
+      forge: count("forge"),
+      none: count("none"),
+    },
+    awaiting:
+      awaiting && row.status === "waiting_review"
+        ? {
+            reasoning: awaiting.reasoning,
+            at: awaiting.createdAt.toISOString(),
+            recommended: readRecommended(awaiting.recommended),
+            label: verdictLabelOf(awaiting.recommended, names),
+          }
+        : null,
+    activity: activity.map((entry) => ({
+      id: entry.id,
+      type: entry.type,
+      author: entry.authorName,
+      body: entry.body,
+      sentToCount: entry.sentToCount,
+      createdAt: entry.createdAt.toISOString(),
+      verdict: entry.verdict
+        ? {
+            label: label(entry.verdict),
+            reasoning: entry.verdict.reasoning,
+            question: entry.verdict.question,
+          }
+        : null,
+    })),
+    fixRepos: repos,
+  }
+}
+
+function verdictLabelOf(
+  value: unknown,
+  names: ReadonlyMap<string, string>,
+): string | null {
+  const decision = readRecommended(value)
+  return decision ? labelOfDecision(decision, names) : null
+}

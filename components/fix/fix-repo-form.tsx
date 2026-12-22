@@ -1,0 +1,165 @@
+"use client"
+
+import { IDLE } from "@kaperkunde/next-kit"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
+import { FormError, FormNote } from "@kaperkunde/ui/form-status"
+import { Input, Textarea } from "@kaperkunde/ui/input"
+import { Field } from "@kaperkunde/ui/label"
+import { SubmitButton } from "@kaperkunde/ui/submit-button"
+import { Switch } from "@kaperkunde/ui/switch"
+import { useRouter } from "next/navigation"
+import { useActionState, useEffect, useState } from "react"
+
+import { updateFixSetupAction } from "@/lib/actions/fix"
+import type { FixStrategy } from "@/lib/generated/prisma/enums"
+import { SETUP, STRATEGY } from "@/lib/strings/fix"
+
+export type FixRepo = {
+  id: string
+  enabled: boolean
+  strategy: FixStrategy
+  baseBranch: string
+  targetBranch: string | null
+  requiredChecks: string[]
+  protectedPaths: string[]
+  environmentId: string | null
+}
+
+export function FixRepoForm({
+  repo,
+  returnTo,
+}: {
+  repo: FixRepo
+  returnTo?: string
+}) {
+  const [state, action] = useActionState(updateFixSetupAction, IDLE)
+  const router = useRouter()
+  // Controlled, so a refused save keeps what was typed.
+  const [form, setForm] = useState({
+    enabled: repo.enabled,
+    strategy: repo.strategy,
+    baseBranch: repo.baseBranch,
+    targetBranch: repo.targetBranch ?? "dev",
+    requiredChecks: repo.requiredChecks.join(", "),
+    protectedPaths: repo.protectedPaths.join("\n"),
+    environmentId: repo.environmentId ?? "",
+  })
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
+    setForm((current) => ({ ...current, [key]: value }))
+
+  const saved = state.status === "ok"
+  useEffect(() => {
+    if (saved && returnTo) router.push(returnTo)
+  }, [saved, returnTo, router])
+
+  const failed = state.status === "error" ? state : undefined
+  const id = (name: string) => `${name}-${repo.id}`
+  const errorOf = (name: string) =>
+    failed?.field === name ? failed.error : undefined
+  const text = (
+    name: "baseBranch" | "targetBranch" | "requiredChecks" | "environmentId",
+    label: string,
+    hint?: string,
+  ) => (
+    <Field label={label} htmlFor={id(name)} hint={hint} error={errorOf(name)}>
+      <Input
+        id={id(name)}
+        name={name}
+        className="min-h-11"
+        value={form[name]}
+        onChange={(event) => set(name, event.target.value)}
+      />
+    </Field>
+  )
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="repoId" value={repo.id} />
+      <label className="flex min-h-11 items-center justify-between gap-3 font-medium">
+        {form.enabled ? SETUP.on : SETUP.off}
+        <Switch
+          name="enabled"
+          checked={form.enabled}
+          onChange={(event) => set("enabled", event.target.checked)}
+        />
+      </label>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 font-medium">{SETUP.strategy}</legend>
+        {(Object.keys(STRATEGY) as FixStrategy[]).map((strategy) => (
+          <label
+            key={strategy}
+            className="border-border has-checked:border-primary flex min-h-11 gap-3 rounded-lg border p-3"
+          >
+            <input
+              type="radio"
+              name="strategy"
+              value={strategy}
+              className="accent-primary mt-1 size-4 shrink-0"
+              checked={form.strategy === strategy}
+              onChange={() => set("strategy", strategy)}
+            />
+            <span>
+              <span className="block font-medium">
+                {STRATEGY[strategy].label}
+              </span>
+              <span className="text-muted-foreground block text-sm">
+                {STRATEGY[strategy].hint}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      {text("baseBranch", SETUP.base, SETUP.baseHint)}
+      {form.strategy === "merge_dev" && (
+        <>
+          {text("targetBranch", SETUP.target)}
+          {text("requiredChecks", SETUP.checks, SETUP.checksHint)}
+        </>
+      )}
+      <p className="text-muted-foreground text-sm">
+        {STRATEGY[form.strategy].onFail}
+      </p>
+
+      <p className="bg-muted flex justify-between gap-3 rounded-lg px-3 py-2 text-sm">
+        <span>{SETUP.secrets}</span>
+        <span className="font-semibold">{SETUP.fixed}</span>
+      </p>
+      <Field
+        label={SETUP.paths}
+        htmlFor={id("protectedPaths")}
+        hint={SETUP.pathsHint}
+        error={errorOf("protectedPaths")}
+      >
+        <Textarea
+          id={id("protectedPaths")}
+          name="protectedPaths"
+          rows={4}
+          className="font-mono"
+          value={form.protectedPaths}
+          onChange={(event) => set("protectedPaths", event.target.value)}
+        />
+      </Field>
+
+      <Disclosure
+        title={SETUP.advanced}
+        defaultOpen={repo.environmentId !== null}
+      >
+        {text("environmentId", SETUP.environment, SETUP.environmentHint)}
+      </Disclosure>
+
+      {!errorOf("baseBranch") && !errorOf("targetBranch") && (
+        <FormError error={failed?.error} />
+      )}
+      <FormNote message={saved ? SETUP.saved : null} />
+      <SubmitButton
+        size="lg"
+        className="min-h-11 md:self-start"
+        pendingText={SETUP.saving}
+      >
+        {SETUP.save}
+      </SubmitButton>
+    </form>
+  )
+}
