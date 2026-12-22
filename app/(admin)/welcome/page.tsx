@@ -77,7 +77,7 @@ export default async function WelcomePage({
   if (step === 1) {
     body = newOrg ? (
       <Step title={orgStrings.createTitle} text={orgStrings.lead}>
-        <CreateOrganizationForm host={new URL(siteUrl()).host} />
+        <CreateOrganizationForm site={siteUrl()} />
         <ButtonLink
           href={paths.overview()}
           variant="plain"
@@ -108,7 +108,9 @@ export default async function WelcomePage({
         title={current ? current.name : appStrings.firstTitle}
         text={appStrings.firstText}
       >
-        {current ? null : <CreateAppForm next="wizard" />}
+        {current ? null : (
+          <CreateAppForm next="wizard" orgUrl={`${siteUrl()}/${org.slug}`} />
+        )}
         {nav(current ? setupStrings.continue : setupStrings.skip)}
       </Step>
     )

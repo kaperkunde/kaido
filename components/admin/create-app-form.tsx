@@ -14,7 +14,13 @@ import { readTrust, TrustFields } from "./trust-fields"
 import { useAction } from "./use-action"
 
 /** Wizard 03b and "Add app". Goes on to the wizard or the app's page. */
-export function CreateAppForm({ next }: { next: "wizard" | "app" }) {
+export function CreateAppForm({
+  next,
+  orgUrl,
+}: {
+  next: "wizard" | "app"
+  orgUrl: string
+}) {
   const router = useRouter()
   const { run, pending, error } = useAction(createAppAction)
   return (
@@ -48,6 +54,7 @@ export function CreateAppForm({ next }: { next: "wizard" | "app" }) {
       <Field
         label={appStrings.slug}
         htmlFor="slug"
+        hint={appStrings.slugHint(orgUrl)}
         error={error?.field === "slug" ? error.error : undefined}
       >
         <Input id="slug" name="slug" className="h-11" />

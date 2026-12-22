@@ -18,7 +18,7 @@ import { useAction } from "./use-action"
 const text = (form: FormData, name: string) => String(form.get(name) ?? "")
 
 /** Wizard 03a. Goes on to the app step. */
-export function CreateOrganizationForm({ host }: { host: string }) {
+export function CreateOrganizationForm({ site }: { site: string }) {
   const router = useRouter()
   const { run, pending, error } = useAction(createAndChooseOrganization)
   return (
@@ -47,7 +47,7 @@ export function CreateOrganizationForm({ host }: { host: string }) {
       <Field
         label={orgStrings.slug}
         htmlFor="slug"
-        hint={orgStrings.slugHint(host)}
+        hint={orgStrings.slugHint(site)}
         error={error?.field === "slug" ? error.error : undefined}
       >
         <Input id="slug" name="slug" className="h-11" />
@@ -70,9 +70,11 @@ export function CreateOrganizationForm({ host }: { host: string }) {
 export function OrganizationSettingsForm({
   name,
   slug,
+  site,
 }: {
   name: string
   slug: string
+  site: string
 }) {
   const { run, pending, error, state } = useAction(updateOrganizationAction)
   return (
@@ -100,7 +102,7 @@ export function OrganizationSettingsForm({
       <Field
         label={orgStrings.slug}
         htmlFor="slug"
-        hint={orgStrings.slugChangeHint}
+        hint={orgStrings.slugChangeHint(site)}
         error={error?.field === "slug" ? error.error : undefined}
       >
         <Input
