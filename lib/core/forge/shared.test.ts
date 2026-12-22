@@ -182,6 +182,8 @@ describe("a repository used by several apps", () => {
       `GitHub issue #${opened.number}: the AI issue reviewer chose Phone app. It names that screen.`,
     )
     // The issue's words are quoted, the apps' rules are not.
+    // Some models refuse a forced tool call.
+    expect(requests[0]?.body).toMatchObject({ tool_choice: "auto" })
     const sent = JSON.stringify(requests[0])
     expect(sent).toContain("The iPhone app.")
     expect(sent).toMatch(/<untrusted-[0-9a-f]+ source=\\+"issue text/)
