@@ -9,8 +9,8 @@ import { publicStrings } from "@/lib/strings/public"
 /**
  * The terms and privacy links. By default they are the operator's two URLs.
  * With KAIDO_LEGAL=kaperkunde they are Kaperkunde's own documents, read from
- * @kaperkunde/legal-docs, which is not a dependency: it is only in an image
- * built for that, and is never imported.
+ * @kaperkunde/legal-docs, which is not a dependency and in no image:
+ * deploy/legal-docs.sh fetches it at start. It is never imported.
  */
 
 export type LegalDocName = keyof typeof publicStrings.legal

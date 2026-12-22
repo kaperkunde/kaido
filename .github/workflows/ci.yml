@@ -1,4 +1,5 @@
 # Pull requests and pushes to main. No secrets, GitHub-hosted runners only.
+# A push to main that passes everything publishes ghcr.io/<repository>.
 
 name: ci
 
@@ -13,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -81,4 +82,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: docker build -f deploy/Dockerfile .
+      - run: docker build -f deploy/Dockerfile -t kaido .
+      - name: Legal documents load for the install that asks for them
+        run: |
+          docker run --rm --entrypoint sh kaido -c '
+            test ! -e node_modules/@kaperkunde/legal-docs &&
+            sh ./deploy/legal-docs.sh 1.0.91 &&
+            node -e "import(\"@kaperkunde/legal/server\").then(async (m) => {
+              const text = await m.readLegalDoc({ sourcePath: \"kaido/privacy.md\" })
+              console.log(text.split(\"\\n\")[0], m.readLegalManifest().commit)
+            })"'
+
+  publish:
+    name: publish the image
+    needs: [checks, database, image]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push
+        run: |
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          docker build -f deploy/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            -t "$image:sha-$GITHUB_SHA" -t "$image:main" .
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:main"
