@@ -385,11 +385,40 @@ enum ForgeProvider {
   forgejo
 }
 
-enum ForgeAuthKind {
-  token
-  app
+/// The install's own GitHub App, made once through the manifest flow. One row,
+/// id "install". The App's webhook secret signs every GitHub delivery.
+model GithubApp {
+  id               String   @id @default("install")
+  appId            String
+  slug             String
+  name             String
+  htmlUrl          String
+  /// The account that owns the App.
+  ownerLogin       String
+  clientId         String
+  /// Secret box, label "github-app:client-secret".
+  clientSecretBox  String
+  /// Secret box, label "github-app:private-key".
+  privateKeyBox    String
+  /// Secret box, label "github-app:webhook-secret".
+  webhookSecretBox String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
 }
 
+/// The `state` of a manifest or installation round trip to a forge: single use.
+model ForgeSetupState {
+  /// SHA-256 hex of the state sent along.
+  stateHash String   @id
+  userId    String
+  orgId     String
+  /// A path on this install.
+  returnTo  String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+/// GitHub: one installation of the App (no token of its own). Forgejo: a token.
 model ForgeConnection {
   id               String        @id @default(cuid())
   orgId            String
@@ -398,19 +427,21 @@ model ForgeConnection {
   /// Empty for github.com.
   baseUrl          String?
   label            String        @default("")
-  authKind         ForgeAuthKind @default(token)
-  /// Secret box, label "forge-token:<connection id>".
-  tokenBox         String
-  /// Secret box, label "forge-webhook:<connection id>".
-  webhookSecretBox String
-  /// What another sign-in kind needs (a GitHub App installation id, say).
-  settings         Json?
+  /// GitHub only: the App's installation, and the account it is on.
+  installationId   String?
+  accountLogin     String?
+  /// Forgejo only. Secret box, label "forge-token:<connection id>".
+  tokenBox         String?
+  /// Forgejo only. Secret box, label "forge-webhook:<connection id>".
+  webhookSecretBox String?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @default(now()) @updatedAt
 
   repos      Repo[]
   deliveries ForgeDelivery[]
 
+  @@unique([orgId, installationId])
+  @@index([installationId])
   @@index([orgId])
 }
 

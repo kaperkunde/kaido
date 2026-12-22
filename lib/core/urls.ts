@@ -40,6 +40,9 @@ export const paths = {
   openapi: () => "/api/v1/openapi.json",
   forgeWebhook: (provider: "github" | "forgejo") =>
     `/api/forge/${provider}/webhook`,
+  /** Where GitHub sends the admin back after creating, then installing, the App. */
+  githubAppCreated: () => "/api/forge/github/manifest",
+  githubAppInstalled: () => "/api/forge/github/installed",
   mcp: () => "/mcp",
   protectedResourceMetadata: () => "/.well-known/oauth-protected-resource/mcp",
 }

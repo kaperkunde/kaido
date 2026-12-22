@@ -58,18 +58,51 @@ export async function makeApiKey(db: Db, appId: string) {
   return { ...row, key: token }
 }
 
+/** GitHub connections are App installations; Forgejo ones hold a token. */
 export async function makeConnection(
   db: Db,
   data: Partial<Prisma.ForgeConnectionUncheckedCreateInput> = {},
 ) {
-  const id = data.id ?? `conn_${next()}`
+  const n = next()
+  const id = data.id ?? `conn_${n}`
+  const provider = data.provider ?? "github"
   return db.forgeConnection.create({
     data: {
       id,
       orgId: data.orgId ?? (await makeOrg(db)).id,
-      provider: "github",
-      tokenBox: secretBox(`forge-token:${id}`).seal("test-token"),
-      webhookSecretBox: secretBox(`forge-webhook:${id}`).seal("test-secret"),
+      provider,
+      ...(provider === "github"
+        ? { installationId: String(1000 + n), accountLogin: "acme" }
+        : {
+            baseUrl: "https://forge.example",
+            tokenBox: secretBox(`forge-token:${id}`).seal("test-token"),
+            webhookSecretBox: secretBox(`forge-webhook:${id}`).seal(
+              "test-secret",
+            ),
+          }),
+      ...data,
+    },
+  })
+}
+
+/** The install's GitHub App. Its webhook secret is "test-secret". */
+export async function makeGithubApp(
+  db: Db,
+  data: Partial<Prisma.GithubAppUncheckedCreateInput> = {},
+) {
+  return db.githubApp.create({
+    data: {
+      appId: "1",
+      slug: "kaido-test",
+      name: "Kaido test",
+      htmlUrl: "https://github.com/apps/kaido-test",
+      ownerLogin: "acme",
+      clientId: "client-id",
+      clientSecretBox: secretBox("github-app:client-secret").seal("secret"),
+      privateKeyBox: secretBox("github-app:private-key").seal("test-key"),
+      webhookSecretBox: secretBox("github-app:webhook-secret").seal(
+        "test-secret",
+      ),
       ...data,
     },
   })
