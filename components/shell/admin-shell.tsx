@@ -1,0 +1,22 @@
+import type { ReactNode } from "react"
+
+import { MobileHeader, MobileTabs } from "./mobile-nav"
+import { Sidebar, type ShellProps } from "./sidebar"
+
+export function AdminShell({
+  children,
+  ...props
+}: ShellProps & { children: ReactNode }) {
+  return (
+    <div className="flex min-h-dvh">
+      <Sidebar {...props} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <MobileHeader {...props} />
+        <main className="flex w-full max-w-6xl flex-col gap-4 p-4 pb-24 md:p-6">
+          {children}
+        </main>
+        <MobileTabs {...props} />
+      </div>
+    </div>
+  )
+}

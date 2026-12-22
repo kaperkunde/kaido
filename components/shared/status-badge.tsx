@@ -1,0 +1,48 @@
+import type { FixState, IssueStatus } from "@/lib/generated/prisma/enums"
+
+import { Pill, type Tone } from "./pill"
+
+const ISSUE: Record<IssueStatus, [string, Tone]> = {
+  new: ["New", "primary"],
+  open: ["Open", "neutral"],
+  waiting_review: ["Waiting for review", "warning"],
+  waiting_reporter: ["Waiting for reporter", "warning"],
+  fix_running: ["Fix running", "primary"],
+  closed: ["Closed", "success"],
+}
+
+/** An issue's status. A maybe-duplicate says so instead. */
+export function StatusBadge({
+  status,
+  maybeDuplicateOf,
+}: {
+  status: IssueStatus
+  /** The other issue's number. */
+  maybeDuplicateOf?: number | null
+}) {
+  if (maybeDuplicateOf && status !== "closed") {
+    return <Pill tone="warning">Maybe duplicate of #{maybeDuplicateOf}</Pill>
+  }
+  const [label, tone] = ISSUE[status]
+  return <Pill tone={tone}>{label}</Pill>
+}
+
+const FIX: Record<FixState, [string, Tone]> = {
+  queued: ["Queued", "neutral"],
+  starting: ["Starting", "primary"],
+  session_running: ["Session running", "primary"],
+  blocked: ["Needs you", "warning"],
+  branch_pushed: ["Branch pushed", "primary"],
+  pr_open: ["PR opened", "primary"],
+  waiting_ci: ["Waiting for CI", "warning"],
+  merged: ["Merged", "success"],
+  pr_for_human: ["PR for human", "warning"],
+  branch_only: ["Branch pushed", "success"],
+  failed: ["Failed", "danger"],
+  cancelled: ["Cancelled", "neutral"],
+}
+
+export function FixStateBadge({ state }: { state: FixState }) {
+  const [label, tone] = FIX[state]
+  return <Pill tone={tone}>{label}</Pill>
+}
