@@ -162,7 +162,8 @@ describe("forge webhooks", () => {
       issue: { ...copy, state: "closed" },
     })
     expect(await issueFor(original.number)).toMatchObject({
-      status: "open",
+      status: "new",
+      closeReason: null,
       reportCount: 2,
     })
   })
