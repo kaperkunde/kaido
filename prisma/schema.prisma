@@ -506,8 +506,11 @@ model Repo {
   /// Off: what people newly write there stays there.
   pullIssues         Boolean         @default(true)
   pullBotIssues      Boolean         @default(false)
-  /// Issues opened before this are never pulled in: set when pulling starts again.
-  pullIssuesSince    DateTime?
+  /// Null until every open issue has been pulled in once.
+  importedAt      DateTime?
+  importTriedAt   DateTime?
+  /// What the last try to do that came to, when not all went well.
+  importError     String?
   fixingEnabled      Boolean         @default(false)
   fixerKind          String          @default("claude-sessions")
   strategy           FixStrategy     @default(pr)
