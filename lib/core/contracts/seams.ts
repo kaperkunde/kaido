@@ -40,6 +40,8 @@ export type IngestInput = {
     issueNumber: number
     url: string
   }
+  /** A shared repository's issue whose app nobody has chosen: `appId` holds it. */
+  appUndecided?: { suggestedAppId: string | null; reason: string }
   /** Portal: keep the report off any issue until the address is confirmed. */
   holdForConfirmation?: boolean
   now?: Date
