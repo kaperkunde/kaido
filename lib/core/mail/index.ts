@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { getBranding } from "@/lib/core/branding/read"
 import type { MailMessage } from "@/lib/core/contracts/seams"
+import { mailTheme } from "@/lib/core/mail/theme"
 import { overrides } from "@/lib/core/overrides"
 import { siteUrl } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
@@ -15,26 +16,16 @@ export async function sendMail(db: Db, message: MailMessage): Promise<Result> {
       await overrides.mail(message)
       return ok()
     }
-    // TODO(seam:public): the theme from the install's branding, logo included.
     const branding = await getBranding(db)
+    const settings = await db.installSettings.findUnique({
+      where: { id: "install" },
+      select: { logoType: true },
+    })
     env()
     const mailer = createMailer({
       prefix: "KAIDO_MAIL",
       defaultFrom: "Support <support@localhost>",
-      theme: {
-        name: branding.name,
-        siteUrl: siteUrl(),
-        colors: {
-          page: "#f4f6fb",
-          card: "#ffffff",
-          border: "#dce1ee",
-          heading: "#141a2e",
-          text: "#141a2e",
-          muted: "#566079",
-          primary: branding.primaryColor,
-          onPrimary: "#ffffff",
-        },
-      },
+      theme: mailTheme(branding, siteUrl(), settings?.logoType ?? null),
     })
     await mailer.send(message)
     return ok()
