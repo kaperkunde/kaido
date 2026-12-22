@@ -685,7 +685,7 @@ export const setForgeSync = defineAction({
       .boolean()
       .optional()
       .describe(
-        "Pull in new issues and comments. Off: fixes, pull requests and issues already in Kaido keep working.",
+        "Pull in new issues. Off: comments and edits on issues already in Kaido still come in, and fixes and pull requests keep working.",
       ),
     pullBotIssues: z
       .boolean()

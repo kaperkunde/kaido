@@ -54,9 +54,11 @@ signatures are final; the types are in `lib/core/contracts`.
 | `tick(db, now)` of review, fix, forge, notify     | each     | the scheduler         |
 
 A repository belongs to an organization (`Repo.orgId`); apps use it through
-`AppRepo`. With several apps, `chooseApp` (`review/route-app`) places a new
-issue before intake matches it, and an unsure one waits for a person
-(`Issue.appUndecided`, with `appId` only holding it).
+`AppRepo`. With several apps, the webhook only stores a new issue
+(`Issue.appUndecided`, with `appId` only holding it, and `appRouting`) and a
+job (`forge/route`) asks `chooseApp` (`review/route-app`), then matches it in
+that app. An unsure answer waits for a person. `runner.ts` works the queue for
+these jobs and the fixer's.
 
 UI seams: `ConnectRepoForm`, `ForgeInputsCard`, `ForgeIssueLink` (forge),
 `FixSetupForm`, `RecentFixRuns`, `IssueFixRuns` (fixer), `TestReportCard`

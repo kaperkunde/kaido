@@ -29,7 +29,7 @@ const TITLE_MAX = 300
 const BODY_MAX = 6000
 const RULES_MAX = 4000
 const REASON_MAX = 500
-/** A webhook is waiting: an answer later than this goes to a person. */
+/** An answer later than this goes to a person. */
 const TIMEOUT_MS = 30_000
 
 const unsure = (reason: string, suggestedAppId: string | null = null) => ({

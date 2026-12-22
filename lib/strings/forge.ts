@@ -38,6 +38,7 @@ export const routingActivity = {
     ]
       .filter(Boolean)
       .join(" "),
+  unlinked: (issue: string) => `${issue}: no app uses the repository now.`,
   picked: (app: string, by: string) => `${by} chose ${app}`,
   moved: (from: string, to: string, by: string) =>
     `${by} moved this from ${from} to ${to}`,
@@ -48,6 +49,7 @@ export const routingReasons = {
   off: "No language model is set up.",
   failed: "The model could not be asked.",
   unusable: "The AI issue reviewer's answer could not be used.",
+  blocked: "The author is blocked in that app.",
 }
 
 export const forgeErrors = {
@@ -151,7 +153,7 @@ export const forgeCopy = {
   issuesTitle: (name: string) => `${name} issues`,
   pull: "Pull in issues",
   pullHint:
-    "Off: new issues and comments stay there. Fixes, pull requests and issues already in Kaido keep working.",
+    "Off: new issues stay there. Issues already in Kaido still get comments and edits.",
   bots: "Pull in issues opened by bots",
   push: "Also push new Kaido issues",
   pushHint:
@@ -181,6 +183,8 @@ export const forgeIssueCopy = {
 export const appChoiceCopy = {
   title: "Which app is this for?",
   undecided: "App not chosen",
+  choosing: "Reviewer is choosing the app",
+  choosingHint: "The AI issue reviewer is choosing. You can choose first.",
   suggested: (app: string) => `Suggested: ${app}`,
   choose: (app: string) => app,
   move: "Move to app",

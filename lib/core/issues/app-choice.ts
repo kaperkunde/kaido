@@ -8,6 +8,7 @@ import type { Db } from "@/lib/db"
 import { forgeErrors, routingActivity } from "@/lib/strings/forge"
 
 import { withIssueLock } from "./lock"
+import { moveReports } from "./move-reports"
 
 /** A person says which of a shared repository's apps an issue belongs to. */
 
@@ -50,6 +51,8 @@ export async function appChoices(
 
 export type AppChoiceView = {
   undecided: boolean
+  /** The reviewer has yet to answer; a person may choose first. */
+  choosing: boolean
   /** Slug of the app the reviewer suggests. */
   suggested: string | null
   reason: string | null
@@ -65,6 +68,7 @@ export async function appChoiceOf(
     appId: string
     forgeRepoId: string | null
     appUndecided: boolean
+    appRouting: boolean
     appSuggestedId: string | null
     appReason: string | null
   },
@@ -76,6 +80,7 @@ export async function appChoiceOf(
   if (others.length === 0) return null
   return {
     undecided: issue.appUndecided,
+    choosing: issue.appRouting,
     suggested:
       apps.find((app) => app.id === issue.appSuggestedId)?.slug ?? null,
     reason: issue.appReason,
@@ -147,45 +152,7 @@ export async function setIssueApp(
 
     await db.$transaction(async (tx) => {
       if (moving) {
-        const ids = new Set([
-          ...issue.reports.map((report) => report.reporterId),
-          ...issue.watchers.map((watcher) => watcher.reporterId),
-        ])
-        for (const oldId of ids) {
-          const old = await tx.reporter.findUniqueOrThrow({
-            where: { id: oldId },
-          })
-          const count = issue.reports.filter(
-            (report) => report.reporterId === oldId,
-          ).length
-          const key = { appId, externalId: old.externalId }
-          const next = await tx.reporter.upsert({
-            where: { appId_externalId: key },
-            create: {
-              ...key,
-              email: old.email,
-              emailVerifiedAt: old.emailVerifiedAt,
-              forgeLogin: old.forgeLogin,
-              trust: old.trust,
-              reportCount: count,
-              createdAt: now,
-              lastSeenAt: old.lastSeenAt,
-            },
-            update: { reportCount: { increment: count } },
-          })
-          await tx.reporter.update({
-            where: { id: oldId },
-            data: { reportCount: { decrement: count } },
-          })
-          await tx.report.updateMany({
-            where: { issueId, reporterId: oldId },
-            data: { appId, reporterId: next.id },
-          })
-          await tx.watcher.updateMany({
-            where: { issueId, reporterId: oldId },
-            data: { reporterId: next.id },
-          })
-        }
+        await moveReports(tx, issue, appId, now)
         // Duplicate hints do not cross apps.
         await tx.issue.updateMany({
           where: { maybeDuplicateOfId: issueId },
@@ -197,6 +164,7 @@ export async function setIssueApp(
         data: {
           appId,
           appUndecided: false,
+          appRouting: false,
           appSuggestedId: null,
           appReason: null,
           maybeDuplicateOfId: maybe,

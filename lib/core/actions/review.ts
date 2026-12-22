@@ -117,6 +117,7 @@ const fixRepo = z.object({ id: z.string(), fullName: z.string() })
 
 const appChoice = z.object({
   undecided: z.boolean(),
+  choosing: z.boolean(),
   suggested: z.string().nullable(),
   reason: z.string().nullable(),
   apps: z.array(z.object({ slug: z.string(), name: z.string() })),

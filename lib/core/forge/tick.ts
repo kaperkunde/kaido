@@ -1,8 +1,10 @@
+import { runJobs } from "@/lib/core/runner"
 import type { Db } from "@/lib/db"
 import { forgeActivity, forgeNames, forgeStateLines } from "@/lib/strings/forge"
 
 import { forgeFor } from "./adapters"
 import { syncIssueToForge } from "./outlet"
+import { queueRouting } from "./route"
 import { syncRepo } from "./sync"
 
 const MINUTE = 60_000
@@ -101,7 +103,19 @@ async function poll(db: Db, now: Date): Promise<number> {
   return Math.min(due.length, PER_TICK)
 }
 
-/** Once a minute: close and push what is due, then poll. */
+/** Asks again for every issue still waiting for its app: a job may be lost. */
+async function routePending(db: Db, now: Date): Promise<number> {
+  const issues = await db.issue.findMany({
+    where: { appRouting: true },
+    select: { id: true },
+  })
+  if (issues.length === 0) return 0
+  for (const { id } of issues) await queueRouting(db, id)
+  await runJobs(db, now)
+  return issues.length
+}
+
+/** Once a minute: close and push what is due, poll, then route. */
 export async function tick(db: Db, now: Date): Promise<string> {
   await db.forgeDelivery.deleteMany({
     where: { receivedAt: { lt: new Date(now.getTime() - 7 * DAY) } },
@@ -112,7 +126,8 @@ export async function tick(db: Db, now: Date): Promise<string> {
   const closed = await closeCopies(db, now)
   const pushed = await pushNew(db, now)
   const read = await poll(db, now)
-  return closed + pushed + read === 0
+  const routed = await routePending(db, now)
+  return closed + pushed + read + routed === 0
     ? "idle"
-    : `closed ${closed}, pushed ${pushed}, polled ${read}`
+    : `closed ${closed}, pushed ${pushed}, polled ${read}, routed ${routed}`
 }

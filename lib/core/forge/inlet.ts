@@ -2,18 +2,13 @@ import type { ForgeComment, ForgeIssue } from "@/lib/core/contracts/forge"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { notifyWatchers } from "@/lib/core/notify"
 import { appsUsing } from "@/lib/core/repos/links"
-import { chooseApp, type AppChoice } from "@/lib/core/review/route-app"
 import type { Db } from "@/lib/db"
 import type { App, ForgeProvider, Repo } from "@/lib/generated/prisma/client"
-import {
-  forgeActivity,
-  forgeNames,
-  forgeStateLines,
-  routingActivity,
-} from "@/lib/strings/forge"
+import { forgeActivity, forgeNames, forgeStateLines } from "@/lib/strings/forge"
 
 import { withLock } from "./lock"
 import { isKaidos } from "./marker"
+import { queueRouting } from "./route"
 
 /** Forge issues and comments coming in. */
 
@@ -105,18 +100,21 @@ async function reopenFromForge(
   name: (typeof forgeNames)[ForgeProvider],
   now: Date,
 ): Promise<boolean> {
-  const open = { closeReason: null, closedAt: null }
-  // One whose app is not chosen goes back to waiting for a person.
-  const waiting = await db.issue.updateMany({
-    where: { id: issueId, status: "closed", appUndecided: true },
-    data: { status: "waiting_review", ...open },
+  const issue = await db.issue.findUnique({ where: { id: issueId } })
+  if (!issue) return false
+  const { count } = await db.issue.updateMany({
+    where: { id: issueId, status: "closed" },
+    data: {
+      // One whose app is not chosen goes back to whoever was choosing.
+      status: issue.appRouting
+        ? "new"
+        : issue.appUndecided
+          ? "waiting_review"
+          : "open",
+      closeReason: null,
+      closedAt: null,
+    },
   })
-  const { count } = waiting.count
-    ? waiting
-    : await db.issue.updateMany({
-        where: { id: issueId, status: "closed" },
-        data: { status: "open", ...open },
-      })
   if (count === 0) return false
   await db.activityEntry.create({
     data: {
@@ -157,23 +155,21 @@ async function followState(
   return "ignored"
 }
 
-/** The app a new issue goes to, asking the reviewer when there are several. */
-async function appFor(
-  db: Db,
-  repo: InletRepo,
-  apps: App[],
-  issue: ForgeIssue,
-): Promise<{ app: App; choice: AppChoice | null }> {
-  const [first] = apps as [App, ...App[]]
-  if (apps.length === 1) return { app: first, choice: null }
-  const choice = await chooseApp(db, {
-    orgId: repo.orgId,
-    apps,
-    title: issue.title,
-    body: issue.body,
+/**
+ * The app that holds a shared repository's issue until one is chosen: one that
+ * has not blocked its author.
+ */
+async function holder(db: Db, apps: App[], login: string): Promise<App> {
+  const blocked = await db.reporter.findMany({
+    where: {
+      appId: { in: apps.map((app) => app.id) },
+      externalId: `forge:${login}`,
+      blockedAt: { not: null },
+    },
   })
-  const id = choice.sure ? choice.appId : choice.suggestedAppId
-  return { app: apps.find((app) => app.id === id) ?? first, choice }
+  return (
+    apps.find((app) => !blocked.some((row) => row.appId === app.id)) ?? apps[0]!
+  )
 }
 
 export async function handleForgeIssue(
@@ -195,12 +191,7 @@ export async function handleForgeIssue(
         : "ignored"
       const { source } = linked
       const text = reportText(issue)
-      if (
-        repo.pullIssues &&
-        source &&
-        !isKaidos(issue.body) &&
-        source.text !== text
-      ) {
+      if (source && !isKaidos(issue.body) && source.text !== text) {
         await db.report.update({
           where: { id: source.id },
           data: { text, needsEmbedding: true },
@@ -221,17 +212,12 @@ export async function handleForgeIssue(
     if (await isOwnLogin(db, issue.author)) return "ignored"
     const apps = await appsUsing(db, repo.id)
     if (apps.length === 0) return "ignored"
-    const { app, choice } = await appFor(db, repo, apps, issue)
+    const routing = apps.length > 1
+    const app = routing ? await holder(db, apps, issue.author) : apps[0]!
 
     const result = await ingestReport(db, {
       appId: app.id,
-      appUndecided:
-        choice && !choice.sure
-          ? {
-              suggestedAppId: choice.suggestedAppId,
-              reason: choice.reason,
-            }
-          : undefined,
+      appRouting: routing,
       channel: "forge",
       text: reportText(issue),
       reporter: { forgeLogin: issue.author },
@@ -256,26 +242,6 @@ export async function handleForgeIssue(
           },
         })
       }
-      if (choice) {
-        const label = `${name} issue #${issue.number}`
-        const suggested = choice.sure
-          ? null
-          : apps.find((row) => row.id === choice.suggestedAppId)?.name
-        await db.activityEntry.create({
-          data: {
-            issueId: result.issue.id,
-            type: "status",
-            body: choice.sure
-              ? routingActivity.chosen(label, app.name, choice.reason)
-              : routingActivity.waiting(
-                  label,
-                  choice.reason,
-                  suggested ?? null,
-                ),
-            createdAt: now,
-          },
-        })
-      }
       const key = {
         issueId: result.issue.id,
         reporterId: result.report.reporterId,
@@ -289,6 +255,7 @@ export async function handleForgeIssue(
         where: { ...key, channel: "none" },
         data: { channel: "forge" },
       })
+      if (routing) await queueRouting(db, result.issue.id)
     }
     return "ingested"
   })
@@ -307,7 +274,10 @@ async function linkReport(
   })
 }
 
-/** A comment by the reporter on an issue Kaido asked about is their reply. */
+/**
+ * A comment by the reporter on an issue Kaido asked about is their reply; so is
+ * one that comes while its app is being chosen.
+ */
 export async function handleForgeComment(
   db: Db,
   repo: InletRepo,
@@ -316,13 +286,14 @@ export async function handleForgeComment(
   now: Date = new Date(),
 ): Promise<InletResult> {
   return withLock(`inlet:${repo.id}:${number}`, async () => {
-    if (!repo.pullIssues) return "ignored"
     if (isKaidos(comment.body) || !comment.body.trim()) return "ignored"
     if (comment.isBot && !repo.pullBotIssues) return "ignored"
     if (await isOwnLogin(db, comment.author)) return "ignored"
 
     const { issue } = await findLinked(db, repo.id, number)
-    if (!issue || issue.status !== "waiting_reporter") return "ignored"
+    if (!issue || (issue.status !== "waiting_reporter" && !issue.appRouting)) {
+      return "ignored"
+    }
     const theirs = await db.report.findFirst({
       where: {
         issueId: issue.id,

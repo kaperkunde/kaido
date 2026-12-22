@@ -130,7 +130,11 @@ export function issueRow(
     number: row.number,
     title: issueTitle(row.title, row.reports[0]?.text),
     app: row.appUndecided ? "" : row.app.slug,
-    appName: row.appUndecided ? appChoiceCopy.undecided : row.app.name,
+    appName: !row.appUndecided
+      ? row.app.name
+      : row.appRouting
+        ? appChoiceCopy.choosing
+        : appChoiceCopy.undecided,
     appUndecided: row.appUndecided,
     provider:
       row.reports.find((report) => report.repo)?.repo?.connection.provider ??

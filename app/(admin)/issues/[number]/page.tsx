@@ -1,4 +1,3 @@
-import { buttonVariants } from "@kaperkunde/ui/button"
 import { notFound } from "next/navigation"
 
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
@@ -9,7 +8,6 @@ import { CloseOrReopen } from "@/components/issues/header-actions"
 import { AppChoice, MoveToApp } from "@/components/review/app-choice"
 import { ReviewActions } from "@/components/review/review-actions"
 import { RunButton } from "@/components/review/run-button"
-import { TARGET } from "@/components/review/target"
 import { VerdictPicker } from "@/components/review/verdict-picker"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { PageHeader } from "@/components/shared/page-header"
@@ -20,7 +18,7 @@ import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
-import { appChoiceCopy, forgeCopy, forgeNames } from "@/lib/strings/forge"
+import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { REVIEWER, UI } from "@/lib/strings/review"
 
 const CARD = "border-border bg-card rounded-card border p-4"
@@ -157,20 +155,6 @@ export default async function IssuePage({
               <RunButton number={number} variant="outline" />
             )}
             <CloseOrReopen number={number} closed={closed} />
-            {issue.forgeUrl && (
-              <a
-                href={issue.forgeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={`${buttonVariants({ variant: "outline" })} ${TARGET}`}
-              >
-                {forgeCopy.openIssue(
-                  issue.forgeProvider
-                    ? forgeNames[issue.forgeProvider]
-                    : "repository",
-                )}
-              </a>
-            )}
           </>
         }
       />
@@ -197,9 +181,13 @@ export default async function IssuePage({
       </div>
 
       {appChoice?.undecided && !closed && (
-        <section className={`${CARD} border-warning flex flex-col gap-2`}>
+        <section
+          className={`${CARD} ${appChoice.choosing ? "" : "border-warning"} flex flex-col gap-2`}
+        >
           <h2>{appChoiceCopy.title}</h2>
-          <p className="break-words">{appChoice.reason}</p>
+          <p className="break-words">
+            {appChoice.choosing ? appChoiceCopy.choosingHint : appChoice.reason}
+          </p>
           <AppChoice
             number={number}
             suggested={appChoice.suggested}

@@ -142,7 +142,7 @@ async function watch(
 }
 
 /** One report at a time per app, so that copies sent together still merge. */
-async function lockApp(tx: DbTx, appId: string): Promise<void> {
+export async function lockApp(tx: DbTx, appId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`intake:${appId}`}, 0))`
 }
 
@@ -167,6 +167,7 @@ async function place(
     embedded,
     forge,
     undecided,
+    routing,
     now,
   }: {
     app: App
@@ -176,12 +177,13 @@ async function place(
     embedded: Embedded | null
     forge?: IngestInput["forge"]
     undecided?: IngestInput["appUndecided"]
+    routing?: boolean
     now: Date
   },
 ): Promise<Placed> {
   // Which app comes before matching: that works per app.
   const match =
-    embedded && !undecided
+    embedded && !undecided && !routing
       ? await nearestIssue(tx, {
           appId: app.id,
           vector: embedded.vector,
@@ -213,6 +215,7 @@ async function place(
               appReason: undecided.reason,
             }
           : {}),
+        ...(routing ? { appUndecided: true, appRouting: true } : {}),
         reportCount: 1,
         lastReportAt: now,
         createdAt: now,
@@ -465,6 +468,7 @@ export async function ingestReport(
         embedded,
         forge,
         undecided: input.appUndecided,
+        routing: input.appRouting,
         now,
       }),
     }
