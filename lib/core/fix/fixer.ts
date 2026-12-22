@@ -10,6 +10,8 @@ export function getFixer(): Fixer {
     fail("UNAVAILABLE", "The fixer is not configured.")
   return {
     status: unbuilt,
+    loginStart: unbuilt,
+    loginFinish: unbuilt,
     start: unbuilt,
     poll: unbuilt,
     stop: unbuilt,

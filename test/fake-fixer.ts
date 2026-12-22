@@ -5,7 +5,7 @@ import type { Fixer, FixerPoll, FixerStart } from "@/lib/core/contracts/fixer"
 /** A fixer whose sessions a test moves along by hand. */
 export type FakeFixer = Fixer & {
   signedIn: boolean
-  /** While true, start and poll fail. */
+  /** While true, status, sign-in, start and poll fail. */
   down: boolean
   sessions: Map<
     string,
@@ -26,6 +26,20 @@ export function fakeFixer(): FakeFixer {
     },
     async status() {
       return fixer.down ? unavailable() : ok({ signedIn: fixer.signedIn })
+    },
+    async loginStart() {
+      if (fixer.down) return unavailable()
+      return ok({
+        url: "https://fixer.example/login",
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+      })
+    },
+    async loginFinish(code) {
+      if (fixer.down) return unavailable()
+      if (code !== "good-code")
+        return fail("INVALID", "That code did not work.")
+      fixer.signedIn = true
+      return ok()
     },
     async start(run) {
       if (fixer.down) return unavailable()

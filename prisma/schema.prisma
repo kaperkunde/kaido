@@ -289,6 +289,20 @@ model AdminInvite {
   @@index([invitedById])
 }
 
+/// The fixer's Claude sign-in as last seen, one row, id "install". The sign-in
+/// itself lives in the fixer's service; no token or code is stored here.
+model FixerConnection {
+  id             String    @id @default("install")
+  signedIn       Boolean   @default(false)
+  /// What the fixer says about the account, or why it is not ready.
+  detail         String?
+  checkedAt      DateTime?
+  /// While a sign-in waits for its code.
+  loginUrl       String?
+  loginExpiresAt DateTime?
+  updatedAt      DateTime  @default(now()) @updatedAt
+}
+
 /// A hashed bearer token for the admin MCP, for agents without OAuth.
 model AdminToken {
   id         String    @id @default(cuid())

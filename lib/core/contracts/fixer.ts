@@ -26,6 +26,10 @@ export type FixerPoll = {
 
 export interface Fixer {
   status(): Promise<Result<{ signedIn: boolean; detail?: string }>>
+  /** Begins a sign-in: the person signs in at `url` and is shown a code. */
+  loginStart(): Promise<Result<{ url: string; expiresAt: Date }>>
+  /** Takes that code. It is a secret: never stored or logged. */
+  loginFinish(code: string): Promise<Result>
   start(
     run: FixerStart,
   ): Promise<Result<{ externalId: string; url: string | null }>>
