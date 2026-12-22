@@ -1,4 +1,4 @@
-import { ButtonLink } from "@kaperkunde/ui/button"
+import { ButtonLink, buttonVariants } from "@kaperkunde/ui/button"
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import { CopyButton } from "@kaperkunde/ui/copy-button"
 import { notFound } from "next/navigation"
@@ -43,9 +43,13 @@ export default async function InputsPage({
             {SAMPLE}
           </pre>
           <div className="flex flex-wrap gap-2">
-            <ButtonLink href={paths.openapi()} variant="outline" size="lg">
+            {/* A file, not a page: a plain link, so nothing prefetches it. */}
+            <a
+              href={paths.openapi()}
+              className={buttonVariants({ variant: "outline", size: "lg" })}
+            >
               {inputStrings.openapi}
-            </ButtonLink>
+            </a>
             <CopyButton
               value={absolute(paths.openapi())}
               label={inputStrings.copyLink}

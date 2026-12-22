@@ -13,11 +13,9 @@ import { agentStrings } from "@/lib/strings/admin"
 
 const code = "bg-muted overflow-x-auto rounded-lg p-3 font-mono text-xs"
 
-/** A description without its "Use this when". */
-const does = (description: string) => {
-  const text = description.replace(/^Use this when\s+/, "")
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
+/** "Use this when you …" as the table shows it: "When you …". */
+const does = (description: string) =>
+  description.replace(/^Use this when\s+/, "When ")
 
 export default async function AgentsPage() {
   const [tokens, sample] = await Promise.all([
