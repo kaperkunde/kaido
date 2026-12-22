@@ -1,0 +1,85 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import { forgeFor } from "@/lib/core/forge"
+import type { Db } from "@/lib/db"
+import type { FixStrategy } from "@/lib/generated/prisma/enums"
+
+/** Which repositories may be fixed, and how. Set here, never by report text. */
+
+/** Offered for a repository nobody has set up yet. */
+export const SUGGESTED_PROTECTED_PATHS = [".github/**", "infra/**", "**/*.env*"]
+
+export const FORGEJO_REASON =
+  "Fixing needs GitHub. Forgejo repositories cannot be fixed."
+
+export type FixSetupInput = {
+  repoId: string
+  orgId: string
+  enabled: boolean
+  strategy: FixStrategy
+  baseBranch: string
+  targetBranch: string | null
+  requiredChecks: string[]
+  protectedPaths: string[]
+  environmentId: string | null
+}
+
+export async function saveFixSetup(
+  db: Db,
+  input: FixSetupInput,
+): Promise<Result<{ repoId: string }>> {
+  const repo = await db.repo.findFirst({
+    where: { id: input.repoId, app: { orgId: input.orgId } },
+    include: { connection: { select: { provider: true } } },
+  })
+  if (!repo) return fail("NOT_FOUND", "That repository is not linked.")
+  const targetBranch =
+    input.strategy === "merge_dev" ? input.targetBranch : null
+
+  if (input.enabled) {
+    if (repo.connection.provider !== "github") {
+      return fail("INVALID", FORGEJO_REASON)
+    }
+    if (input.strategy === "merge_dev" && !targetBranch) {
+      return fail("INVALID", "Say which branch to merge into.", {
+        field: "targetBranch",
+      })
+    }
+    const linked = await forgeFor(db, repo.id)
+    if (!linked.ok) return linked
+    const access = await linked.forge.verifyAccess(linked.repo)
+    if (!access.ok) return access
+    if (access.missing.length > 0) {
+      return fail(
+        "FORBIDDEN",
+        `The GitHub App may not open pull requests here. It lacks: ${access.missing.join(", ")}.`,
+      )
+    }
+    const branches = [
+      ["baseBranch", input.baseBranch],
+      ["targetBranch", targetBranch],
+    ] as const
+    for (const [field, name] of branches) {
+      if (!name) continue
+      const found = await linked.forge.getBranch(linked.repo, name)
+      if (!found.ok) return found
+      if (!found.branch) {
+        return fail("INVALID", `There is no branch "${name}".`, { field })
+      }
+    }
+  }
+
+  await db.repo.update({
+    where: { id: repo.id },
+    data: {
+      fixingEnabled: input.enabled,
+      strategy: input.strategy,
+      baseBranch: input.baseBranch,
+      targetBranch,
+      requiredChecks: input.requiredChecks,
+      protectedPaths: input.protectedPaths,
+      fixerEnvironmentId: input.environmentId,
+    },
+  })
+  return ok({ repoId: repo.id })
+}

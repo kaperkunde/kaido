@@ -1,0 +1,39 @@
+import { CardList } from "@/components/shared/card-list"
+import { FixStateBadge } from "@/components/shared/status-badge"
+import { paths } from "@/lib/core/urls"
+import type { FixState, FixStrategy } from "@/lib/generated/prisma/enums"
+import { RUNS, STRATEGY } from "@/lib/strings/fix"
+
+export type FixRunRow = {
+  id: string
+  number: number
+  state: FixState
+  strategy: FixStrategy
+  issueNumber: number
+  repo: string
+}
+
+export function FixRunList({ runs }: { runs: FixRunRow[] }) {
+  return (
+    <CardList
+      rows={runs}
+      rowKey={(run) => run.id}
+      href={(run) => paths.fixRun(run.id)}
+      columns={[
+        {
+          header: RUNS.run,
+          cell: (run) => `#${run.number} · ${RUNS.issue} #${run.issueNumber}`,
+        },
+        { header: RUNS.repo, cell: (run) => run.repo },
+        {
+          header: RUNS.strategy,
+          cell: (run) => STRATEGY[run.strategy].short,
+        },
+        {
+          header: RUNS.state,
+          cell: (run) => <FixStateBadge state={run.state} />,
+        },
+      ]}
+    />
+  )
+}

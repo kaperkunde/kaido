@@ -2,22 +2,44 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { QueuedFix, QueueFixInput } from "@/lib/core/contracts/seams"
 import { nextFixRunNumber } from "@/lib/core/counters"
+import { kaidoJobs } from "@/lib/core/jobs"
 import type { Db } from "@/lib/db"
 
-/** Adds a run to a repository's queue. */
+import { ACTIVE_STATES } from "./states"
+
+/** Asks for the repository's queue to be looked at. */
+export async function wakeRepo(db: Db, repoId: string, reason: string) {
+  await kaidoJobs(db).enqueue({ scope: repoId, source: "fix", reason })
+}
+
+/**
+ * Adds a run to a repository's queue. An issue that already has a run under
+ * way on that repository gets that run back.
+ */
 export async function queueFixRun(
   db: Db,
   input: QueueFixInput,
 ): Promise<Result<QueuedFix>> {
-  // TODO(seam:fixer): refuse repositories with fixing off and enqueue the
-  // repository's job (lib/core/jobs.ts, scope = repoId).
   const issue = await db.issue.findUnique({ where: { id: input.issueId } })
   const repo = await db.repo.findFirst({
     where: { id: input.repoId, appId: issue?.appId ?? "" },
+    include: { connection: { select: { provider: true } } },
   })
   if (!issue || !repo) {
     return fail("NOT_FOUND", "That issue or repository does not exist.")
   }
+  if (repo.connection.provider !== "github") {
+    return fail("INVALID", "Fixing needs a GitHub repository.")
+  }
+  if (!repo.fixingEnabled) {
+    return fail("INVALID", `Fixing is off for ${repo.fullName}.`)
+  }
+  const existing = await db.fixRun.findFirst({
+    where: { issueId: issue.id, repoId: repo.id, state: { in: ACTIVE_STATES } },
+  })
+  if (existing) return ok({ fixRun: existing })
+
+  const now = new Date()
   const fixRun = await db.$transaction(async (tx) =>
     tx.fixRun.create({
       data: {
@@ -29,8 +51,10 @@ export async function queueFixRun(
         strategy: repo.strategy,
         baseBranch: repo.baseBranch,
         targetBranch: repo.targetBranch,
+        timeline: [{ at: now.toISOString(), event: "Queued" }],
       },
     }),
   )
+  await wakeRepo(db, repo.id, `fix run ${fixRun.number} queued`)
   return ok({ fixRun })
 }

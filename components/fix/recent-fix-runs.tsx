@@ -1,9 +1,47 @@
-import { Placeholder } from "@/components/shared/placeholder"
+import { Card, CardContent } from "@kaperkunde/ui/card"
+import Link from "next/link"
+
+import { runInclude, runSummary } from "@/lib/core/fix/read"
+import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
+import { requireAdmin } from "@/lib/server/session"
+import { RUNS } from "@/lib/strings/fix"
+
+import { FixRunList } from "./fix-run-list"
 
 export type RecentFixRunsProps = { orgId: string; limit?: number }
 
 /** The latest runs, on the overview (screen 02). */
-// TODO(seam:fixer)
-export function RecentFixRuns(_props: RecentFixRunsProps) {
-  return <Placeholder label="Recent fix runs" />
+export async function RecentFixRuns({ orgId, limit = 5 }: RecentFixRunsProps) {
+  await requireAdmin()
+  const rows = await getDb().fixRun.findMany({
+    where: { orgId },
+    orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+    take: limit,
+    include: runInclude,
+  })
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <h2>{RUNS.recent}</h2>
+        {rows.length > 0 && (
+          <Link
+            href={paths.fixRuns()}
+            className="text-primary inline-flex min-h-11 items-center text-sm font-medium hover:underline"
+          >
+            {RUNS.all}
+          </Link>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <Card>
+          <CardContent>
+            <p className="text-muted-foreground">{RUNS.noneHint}</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <FixRunList runs={rows.map(runSummary)} />
+      )}
+    </section>
+  )
 }
