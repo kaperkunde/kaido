@@ -57,6 +57,48 @@ describe("the GitHub adapter", () => {
     })
   }
 
+  it("lists the installation's repositories over pages", async () => {
+    const repository = (name: string, extra: object = {}) => ({
+      full_name: `acme/${name}`,
+      private: false,
+      archived: false,
+      ...extra,
+    })
+    route = (request, base) =>
+      request.url.includes("&page=2")
+        ? { body: { repositories: [repository("old", { archived: true })] } }
+        : {
+            body: { repositories: [repository("web", { private: true })] },
+            headers: {
+              link: `<${base}/installation/repositories?per_page=100&page=2>; rel="next"`,
+            },
+          }
+    expect(await adapter().listRepositories()).toEqual({
+      ok: true,
+      truncated: false,
+      repositories: [
+        { fullName: "acme/web", private: true, archived: false },
+        { fullName: "acme/old", private: false, archived: true },
+      ],
+    })
+    expect(server.requests[0]?.url).toBe(
+      "/installation/repositories?per_page=100",
+    )
+  })
+
+  it("says when the installation's list was cut off", async () => {
+    route = (_request, base) => ({
+      body: { repositories: [] },
+      headers: {
+        link: `<${base}/installation/repositories?per_page=100&page=2>; rel="next"`,
+      },
+    })
+    expect(await adapter().listRepositories()).toMatchObject({
+      truncated: true,
+    })
+    expect(server.requests).toHaveLength(20)
+  })
+
   it("verifies access, with the permissions that are missing", async () => {
     route = () => ({ body: { default_branch: "trunk" } })
     expect(await adapter().verifyAccess("acme/web")).toEqual({

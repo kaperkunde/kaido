@@ -39,6 +39,31 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
   }
 
   return {
+    async listRepositories() {
+      type Row = { full_name: string; private: boolean; archived?: boolean }
+      const rows: Row[] = []
+      let truncated = true
+      for (let page = 1; truncated && page <= MAX_PAGES; page++) {
+        const result = await forgeRequest<Row[]>(
+          client,
+          "GET",
+          `/user/repos?limit=${PAGE}&page=${page}`,
+        )
+        if (!result.ok) return result
+        rows.push(...result.data)
+        // As for issues: a server may cap the page, so read until empty.
+        truncated = result.data.length > 0
+      }
+      return ok({
+        repositories: rows.map((row) => ({
+          fullName: row.full_name,
+          private: row.private,
+          archived: Boolean(row.archived),
+        })),
+        truncated,
+      })
+    },
+
     async verifyAccess(repo) {
       const found = await call<{
         default_branch: string

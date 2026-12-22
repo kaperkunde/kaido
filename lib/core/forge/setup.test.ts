@@ -48,6 +48,16 @@ const answers: [RegExp, unknown][] = [
     },
   ],
   [/api\.github\.com\/repos\/acme\/web$/, { default_branch: "trunk" }],
+  [
+    /\/installation\/repositories\?per_page=100$/,
+    {
+      repositories: [
+        { full_name: "acme/Web", private: true },
+        { full_name: "acme/old", private: false, archived: true },
+        { full_name: "acme/api", private: false },
+      ],
+    },
+  ],
   [/forge\.example\/api\/v1\/user$/, { login: "kai" }],
   [
     /forge\.example\/api\/v1\/repos\/acme\/lib$/,
@@ -187,6 +197,64 @@ describe("connecting a forge", () => {
       ok: false,
       code: "CONFLICT",
     })
+  })
+
+  it("lists what a connection reaches, and what is linked", async () => {
+    const { id: connectionId } =
+      await test.db.forgeConnection.findFirstOrThrow()
+    const app = await test.db.app.findUniqueOrThrow({ where: { id: appId } })
+    calls.length = 0
+    expect(await run("list_available_repositories", { connectionId })).toEqual({
+      ok: true,
+      truncated: false,
+      accessUrl: "https://github.com/apps/kaido-acme/installations/new",
+      // Archived ones are left out; names match whatever their case.
+      repositories: [
+        { fullName: "acme/api", private: false, linked: [] },
+        {
+          fullName: "acme/Web",
+          private: true,
+          linked: [{ appId, app: app.slug, sameConnection: true }],
+        },
+      ],
+    })
+    expect(calls.at(-1)?.authorization).toBe("Bearer ghs_x")
+
+    const elsewhere = await makeApp(test.db)
+    calls.length = 0
+    expect(
+      await run(
+        "list_available_repositories",
+        { connectionId },
+        { ...ctx, orgId: elsewhere.orgId },
+      ),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    expect(calls).toEqual([])
+  })
+
+  it("returns the forge's failure when it cannot list", async () => {
+    const connection = await test.db.forgeConnection.create({
+      data: { orgId: ctx.orgId!, provider: "forgejo", label: "broken" },
+    })
+    const input = { connectionId: connection.id }
+    // No address or token to sign in with.
+    expect(await run("list_available_repositories", input)).toMatchObject({
+      ok: false,
+      code: "UNAVAILABLE",
+    })
+    await test.db.forgeConnection.update({
+      where: { id: connection.id },
+      data: {
+        baseUrl: "https://forge.example",
+        tokenBox: secretBox(`forge-token:${connection.id}`).seal("t"),
+      },
+    })
+    // The fake answers 404 for a path it does not know.
+    expect(await run("list_available_repositories", input)).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    })
+    await test.db.forgeConnection.delete({ where: { id: connection.id } })
   })
 
   it("connects a Forgejo server with a token it seals", async () => {
