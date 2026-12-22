@@ -1,0 +1,141 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import { createTestDb, type TestDb } from "@/test/db"
+import { makeAdmin, makeApp, makeConnection, makeRepo } from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+
+import {
+  finishLogin,
+  getFixerStatus,
+  getFixSetup,
+  startLogin,
+  updateFixSetup,
+} from "./fix"
+
+let test: TestDb
+let ctx: ActionCtx
+let fakes: ReturnType<typeof useFakes>
+
+beforeAll(async () => {
+  test = await createTestDb()
+})
+afterAll(() => test.close())
+beforeEach(() => {
+  resetOverrides()
+  fakes = useFakes()
+})
+
+async function setUp(provider: "github" | "forgejo" = "github") {
+  const app = await makeApp(test.db)
+  const connection = await makeConnection(test.db, {
+    orgId: app.orgId,
+    provider,
+  })
+  const repo = await makeRepo(test.db, {
+    appId: app.id,
+    connectionId: connection.id,
+    fixingEnabled: false,
+  })
+  const admin = await makeAdmin(test.db)
+  ctx = { db: test.db, admin, orgId: app.orgId, now: new Date() }
+  fakes.forge.branches.add(`${repo.fullName}:main`)
+  return { app, repo }
+}
+
+const on = (repoId: string, over: Record<string, unknown> = {}) =>
+  executeAction(updateFixSetup, ctx, {
+    repoId,
+    enabled: true,
+    strategy: "pr",
+    baseBranch: "main",
+    ...over,
+  })
+
+describe("fix setup", () => {
+  it("suggests protected paths, and saves what is chosen", async () => {
+    const { app, repo } = await setUp()
+    expect(
+      await executeAction(getFixSetup, ctx, { appId: app.id }),
+    ).toMatchObject({
+      ok: true,
+      repos: [{ enabled: false, protectedPaths: expect.any(Array) }],
+      fixer: { state: "ready" },
+    })
+    expect(await on(repo.id, { protectedPaths: ["infra/**"] })).toMatchObject({
+      ok: true,
+    })
+    expect(
+      await test.db.repo.findUniqueOrThrow({ where: { id: repo.id } }),
+    ).toMatchObject({ fixingEnabled: true, protectedPaths: ["infra/**"] })
+  })
+
+  it("refuses Forgejo, a missing permission and a missing branch", async () => {
+    const forgejo = await setUp("forgejo")
+    expect(await on(forgejo.repo.id)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Forgejo"),
+    })
+
+    const { repo } = await setUp()
+    expect(
+      await on(repo.id, { strategy: "merge_dev", targetBranch: "dev" }),
+    ).toMatchObject({ ok: false, field: "targetBranch" })
+    expect(await on(repo.id, { strategy: "merge_dev" })).toMatchObject({
+      ok: false,
+      field: "targetBranch",
+    })
+
+    fakes.forge.verifyAccess = async () => ({
+      ok: true,
+      defaultBranch: "main",
+      missing: ["pull_requests: write"],
+    })
+    expect(await on(repo.id)).toMatchObject({ ok: false, code: "FORBIDDEN" })
+  })
+
+  it("does not reach another organization's repository", async () => {
+    const other = await setUp()
+    await setUp()
+    expect(await on(other.repo.id)).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    })
+  })
+})
+
+describe("the fixer sign-in", () => {
+  it("goes from signed out, through the link and the code, to ready", async () => {
+    await setUp()
+    fakes.fixer.signedIn = false
+    expect(await executeAction(getFixerStatus, ctx, {})).toMatchObject({
+      fixer: { state: "signed_out" },
+    })
+    expect(await executeAction(startLogin, ctx, {})).toMatchObject({
+      ok: true,
+      url: "https://fixer.example/login",
+    })
+    expect(await executeAction(getFixerStatus, ctx, {})).toMatchObject({
+      fixer: { loginUrl: "https://fixer.example/login" },
+    })
+    expect(
+      await executeAction(finishLogin, ctx, { code: "wrong-code" }),
+    ).toMatchObject({ ok: false })
+    expect(
+      await executeAction(finishLogin, ctx, { code: "good-code" }),
+    ).toMatchObject({ ok: true, state: "ready" })
+    const row = await test.db.fixerConnection.findUniqueOrThrow({
+      where: { id: "install" },
+    })
+    expect(row.loginUrl).toBeNull()
+    expect(JSON.stringify(row)).not.toContain("good-code")
+  })
+
+  it("says when the fixer does not answer", async () => {
+    await setUp()
+    fakes.fixer.down = true
+    expect(await executeAction(getFixerStatus, ctx, {})).toMatchObject({
+      fixer: { state: "unreachable" },
+    })
+  })
+})

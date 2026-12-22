@@ -1,0 +1,56 @@
+import type { Db } from "@/lib/db"
+import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
+
+import { isFinal } from "./states"
+
+export type TimelineEntry = { at: string; event: string; detail?: string }
+
+export function timelineOf(run: Pick<FixRun, "timeline">): TimelineEntry[] {
+  return Array.isArray(run.timeline)
+    ? (run.timeline as unknown as TimelineEntry[])
+    : []
+}
+
+/** When the newest entry with this event was written. */
+export function eventAt(
+  run: Pick<FixRun, "timeline">,
+  event: string,
+): Date | null {
+  const found = timelineOf(run).findLast((entry) => entry.event === event)
+  return found ? new Date(found.at) : null
+}
+
+type Change = Omit<Prisma.FixRunUncheckedUpdateManyInput, "timeline">
+
+/**
+ * Changes a run, only if it is still in the state it was read in, and appends
+ * to its timeline. Null when somebody else moved it first (a stop, a merge).
+ */
+export async function move(
+  db: Db,
+  run: FixRun,
+  change: Change,
+  now: Date,
+  event?: string,
+  detail?: string,
+): Promise<FixRun | null> {
+  const state = (change.state as FixRun["state"] | undefined) ?? run.state
+  const { count } = await db.fixRun.updateMany({
+    where: { id: run.id, state: run.state },
+    data: {
+      ...change,
+      updatedAt: now,
+      ...(isFinal(state) && !isFinal(run.state) ? { finishedAt: now } : {}),
+      ...(event
+        ? {
+            timeline: [
+              ...timelineOf(run),
+              { at: now.toISOString(), event, ...(detail ? { detail } : {}) },
+            ],
+          }
+        : {}),
+    },
+  })
+  if (count === 0) return null
+  return db.fixRun.findUniqueOrThrow({ where: { id: run.id } })
+}

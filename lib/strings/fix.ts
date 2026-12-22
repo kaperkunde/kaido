@@ -1,0 +1,125 @@
+import type { FixStrategy } from "@/lib/generated/prisma/enums"
+
+/** The words of the fixer's screens. */
+
+export const STRATEGY: Record<
+  FixStrategy,
+  { label: string; short: string; hint: string; onFail: string }
+> = {
+  pr: {
+    label: "Open a pull request for review",
+    short: "Open PR",
+    hint: "Safest. A person merges.",
+    onFail: "If CI fails: not applicable, a person reviews every PR.",
+  },
+  merge_dev: {
+    label: "Merge to dev branch once CI passes",
+    short: "Dev branch",
+    hint: "Falls back to an open PR marked for a human if CI fails.",
+    onFail:
+      "If CI fails, Kaido opens a PR to the base branch marked for a human, with the failing run linked.",
+  },
+  branch_only: {
+    label: "Push a branch only",
+    short: "Branch only",
+    hint: "No PR. You take it from there.",
+    onFail: "If CI fails: not applicable, Kaido opens nothing.",
+  },
+}
+
+export const SETUP = {
+  intro:
+    "The AI issue reviewer can choose fix only for repositories with fixing on. What a fixer may touch is set here, never by report text.",
+  on: "Fixing on",
+  off: "Fixing off",
+  fixer: "Claude Code cloud session",
+  fixerHint: "Your own Claude account · 1 run at a time",
+  strategy: "Strategy",
+  base: "Base branch",
+  baseHint: "The fixer starts from it.",
+  target: "Merge into",
+  checks: "Required checks",
+  checksHint: "Comma separated. Empty: every check.",
+  paths: "Paths a fixer must not change",
+  pathsHint:
+    "One glob per line. A change to one becomes a PR for a human, never merged.",
+  secrets: "No secrets in the fixer prompt",
+  fixed: "Fixed",
+  advanced: "Fixer environment",
+  environment: "Environment id",
+  environmentHint: "Empty: your account's default cloud environment.",
+  save: "Save",
+  saving: "Saving…",
+  saved: "Saved.",
+  noRepo: "No repository linked yet, so there is nothing to fix.",
+}
+
+export const FIXER = {
+  title: "Fixer",
+  intro:
+    "Fixes run as Claude Code cloud sessions on your own Claude account. For your own use only.",
+  state: {
+    not_configured: "Not configured",
+    unreachable: "Not answering",
+    signed_out: "Not signed in",
+    ready: "Ready",
+  },
+  setUp:
+    "Set KAIDO_FIXER_MCP_URL and KAIDO_FIXER_MCP_TOKEN to a claude-sessions-mcp service, then restart Kaido.",
+  checked: "Checked",
+  signIn: "Sign in to Claude",
+  signInAgain: "Sign in with another account",
+  starting: "Getting the link…",
+  open: "Open the Claude sign-in page ↗",
+  paste: "Then paste the code it shows you.",
+  code: "Sign-in code",
+  finish: "Finish sign-in",
+  finishing: "Signing in…",
+  manage: "Fixer settings",
+}
+
+export const RUNS = {
+  title: "Fix runs",
+  recent: "Recent fix runs",
+  all: "All fix runs",
+  issueRuns: "Fix runs",
+  none: "No fix runs yet",
+  noneHint: "A run starts when an issue gets the fix verdict.",
+  run: "Run",
+  issue: "Issue",
+  repo: "Repo",
+  strategy: "Strategy",
+  state: "State",
+  session: "Open Claude session ↗",
+  stop: "Stop run",
+  stopping: "Stopping…",
+  stopConfirm: "Stop this run? Nothing will be merged.",
+  retry: "Retry",
+  retrying: "Queueing…",
+  timeline: "Timeline",
+  given: "What the fixer was given",
+  givenNothing: "Nothing sent yet.",
+  givenNote: "Report text is quoted as data. No secrets.",
+  show: "Show the exact task",
+  result: "Result",
+  pullRequest: "Pull request",
+  branch: "Branch",
+  ci: "CI",
+  outcome: "Outcome",
+  pending: "pending",
+  duration: "Duration",
+  soFar: "so far",
+  said: "The session says",
+  queue: "Queue",
+  queueRule: "One run per repository at a time.",
+  next: "Next in line",
+  none_: "none",
+  outcomes: "Possible outcomes",
+}
+
+export const OUTCOMES = [
+  ["Merged to dev", "CI passed"],
+  ["PR for human", "CI failed, a protected file, or strategy is review"],
+  ["Branch pushed", "branch only"],
+  ["Failed", "session error, retried once"],
+] as const
