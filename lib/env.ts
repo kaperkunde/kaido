@@ -55,6 +55,9 @@ const schema = z.object({
   KAIDO_EMBEDDINGS_HEADERS: optional,
   KAIDO_EMBEDDINGS_RPM: z.coerce.number().int().min(1).optional(),
 
+  /** "kaperkunde": render @kaperkunde/legal-docs instead of linking out. */
+  KAIDO_LEGAL: z.enum(["links", "kaperkunde"]).default("links"),
+
   KAIDO_FIXER_MCP_URL: optional,
   KAIDO_FIXER_MCP_TOKEN: optional,
 

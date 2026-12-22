@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Kaido: built once, then `prisma migrate deploy` and `next start`.
-# No build argument and no secret: every variable is read as the container starts.
+# No secret is needed to build: every variable is read as the container starts.
 
 FROM node:24.22.2-alpine AS build
 WORKDIR /app
@@ -17,6 +17,11 @@ COPY prisma ./prisma
 RUN pnpm install --frozen-lockfile
 
 COPY . .
+# Optional, off by default: Kaperkunde's own legal documents (not open source),
+# for an install run with KAIDO_LEGAL=kaperkunde.
+ARG KAIDO_LEGAL_DOCS_VERSION=""
+RUN if [ -n "$KAIDO_LEGAL_DOCS_VERSION" ]; then \
+  pnpm add "@kaperkunde/legal-docs@$KAIDO_LEGAL_DOCS_VERSION"; fi
 RUN pnpm build
 
 FROM node:24.22.2-alpine AS runtime

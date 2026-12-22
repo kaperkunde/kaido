@@ -24,6 +24,8 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile
+      args:
+        KAIDO_LEGAL_DOCS_VERSION: ${KAIDO_LEGAL_DOCS_VERSION:-}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -55,6 +57,7 @@ services:
       KAIDO_EMBEDDINGS_DIMENSIONS: ${KAIDO_EMBEDDINGS_DIMENSIONS:-}
       KAIDO_EMBEDDINGS_HEADERS: ${KAIDO_EMBEDDINGS_HEADERS:-}
       KAIDO_EMBEDDINGS_RPM: ${KAIDO_EMBEDDINGS_RPM:-}
+      KAIDO_LEGAL: ${KAIDO_LEGAL:-links}
       KAIDO_FIXER_MCP_URL: ${KAIDO_FIXER_MCP_URL:-}
       KAIDO_FIXER_MCP_TOKEN: ${KAIDO_FIXER_MCP_TOKEN:-}
       KAIDO_SCHEDULER: ${KAIDO_SCHEDULER:-on}
