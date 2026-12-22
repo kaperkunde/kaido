@@ -57,9 +57,11 @@ export function CardList<T>({
             <dl className="mt-2 flex flex-col gap-1">
               {rest.map((column) => (
                 <div key={column.header} className="flex gap-2">
-                  <dt className="text-muted-foreground shrink-0">
-                    {column.header}
-                  </dt>
+                  {column.header && (
+                    <dt className="text-muted-foreground shrink-0">
+                      {column.header}
+                    </dt>
+                  )}
                   <dd className="min-w-0">{column.cell(row)}</dd>
                 </div>
               ))}
