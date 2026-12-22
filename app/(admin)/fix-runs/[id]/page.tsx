@@ -53,6 +53,10 @@ export default async function FixRunPage({
   if (!result.ok) notFound()
   const { run } = result
   const note = run.blockedOn ?? run.error
+  // startedAt moves on a retry or a resume: count from the first session.
+  const began =
+    run.timeline.find((entry) => entry.event === "Session started")?.at ??
+    run.startedAt
 
   return (
     <>
@@ -113,10 +117,8 @@ export default async function FixRunPage({
             </Row>
             <Row label={RUNS.ci}>{run.ciState ?? "—"}</Row>
             <Row label={RUNS.outcome}>{run.outcome ?? RUNS.pending}</Row>
-            {run.startedAt && (
-              <Row label={RUNS.duration}>
-                {duration(run.startedAt, run.finishedAt)}
-              </Row>
+            {began && (
+              <Row label={RUNS.duration}>{duration(began, run.finishedAt)}</Row>
             )}
           </dl>
           {run.summary && (
