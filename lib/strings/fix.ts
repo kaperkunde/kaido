@@ -33,11 +33,15 @@ export const SETUP = {
   on: "Fixing on",
   off: "Fixing off",
   fixer: "Claude Code cloud session",
-  fixerHint: "Your own Claude account · 1 run at a time",
+  fixerHint: "Your own Claude account · 1 run at a time per repository",
   strategy: "Strategy",
+  rules: "Let the rules choose",
+  rulesHint:
+    "The rules can ask for a PR or a merge. If they say nothing, the choice above applies.",
   base: "Base branch",
   baseHint: "The fixer starts from it.",
   target: "Merge into",
+  targetRulesHint: "Empty: the rules cannot ask for a merge.",
   checks: "Required checks",
   checksHint: "Comma separated. Empty: every check.",
   paths: "Paths a fixer must not change",
@@ -52,6 +56,20 @@ export const SETUP = {
   saving: "Saving…",
   saved: "Saved.",
   noRepo: "No repository linked yet, so there is nothing to fix.",
+}
+
+/** How a fix lands, where a verdict picked it. */
+export const DELIVERY = {
+  title: "How it lands",
+  pr: "Pull request",
+  merge: (branch: string) => `Merge into ${branch}`,
+  byRules: "chosen by the rules",
+  chosenByRules: "Chosen by the rules",
+  label: {
+    pr: "pull request",
+    merge_dev: "merge to dev branch",
+    branch_only: "branch only",
+  },
 }
 
 export const FIXER = {

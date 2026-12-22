@@ -14,13 +14,17 @@ import { Field } from "@kaperkunde/ui/label"
 import { useId, useState } from "react"
 
 import { setVerdictAction } from "@/lib/actions/review"
-import type { Decision } from "@/lib/core/contracts/verdict"
+import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
 import { UI } from "@/lib/strings/review"
 
+import {
+  choosable,
+  DeliveryField,
+  landsAs,
+  type FixRepo,
+} from "./delivery-field"
 import { TARGET } from "./target"
 import { useRun } from "./use-run"
-
-export type FixRepo = { id: string; fullName: string }
 
 const CLOSE = ["fixed", "wont_fix", "not_a_bug", "spam"] as const
 
@@ -52,7 +56,11 @@ export function VerdictPicker({
   const [other, setOther] = useState(
     suggested?.kind === "duplicate" ? String(suggested.duplicateOf) : "",
   )
+  // Per repository, once a person has changed it.
+  const [picked, setPicked] = useState<Record<string, Delivery>>({})
   const { pending, error, run } = useRun()
+  const repo = fixRepos.find((row) => choice === `fix:${row.id}`)
+  const lands = repo ? (picked[repo.id] ?? landsAs(repo, suggested)) : null
 
   const options = [
     ...fixRepos.map((repo) => ({
@@ -70,7 +78,9 @@ export function VerdictPicker({
 
   function decision(): Decision | null {
     const [kind, value = ""] = choice.split(":")
-    if (kind === "fix") return { kind, repoId: value }
+    if (kind === "fix") {
+      return { kind, repoId: value, ...(lands ? { delivery: lands } : {}) }
+    }
     if (kind === "close") {
       return { kind, reason: value as (typeof CLOSE)[number] }
     }
@@ -99,23 +109,40 @@ export function VerdictPicker({
             {UI.chooseTitle} · #{number}
           </DialogTitle>
           <DialogDescription>{UI.applyHint}</DialogDescription>
-          <fieldset className="flex max-h-[50dvh] flex-col overflow-y-auto">
-            <legend className="sr-only">{UI.chooseTitle}</legend>
-            {options.map((option) => (
-              <label
-                key={option.key}
-                className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-8"
-              >
-                <input
-                  type="radio"
-                  name={`${id}-verdict`}
-                  checked={choice === option.key}
-                  onChange={() => setChoice(option.key)}
-                />
-                {option.label}
-              </label>
-            ))}
-          </fieldset>
+          {/* The box scrolls, not the fieldset: a fieldset will not shrink. */}
+          <div className="max-h-[40dvh] shrink-0 overflow-y-auto">
+            <fieldset className="flex flex-col">
+              <legend className="sr-only">{UI.chooseTitle}</legend>
+              {options.map((option) => (
+                <label
+                  key={option.key}
+                  className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-8"
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-verdict`}
+                    checked={choice === option.key}
+                    onChange={() => setChoice(option.key)}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </fieldset>
+          </div>
+          {choosable(repo) && lands && (
+            <DeliveryField
+              repo={repo}
+              value={lands}
+              onChange={(value) =>
+                setPicked((current) => ({ ...current, [repo.id]: value }))
+              }
+              byRules={
+                suggested?.kind === "fix" &&
+                suggested.repoId === repo.id &&
+                suggested.delivery === lands
+              }
+            />
+          )}
           {choice === "ask" && (
             <Field label={UI.question} htmlFor={`${id}-question`}>
               <Textarea

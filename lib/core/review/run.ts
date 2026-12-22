@@ -3,7 +3,8 @@ import { modelFor } from "@kaperkunde/ai"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { jsonSchema, tool, type ModelMessage } from "ai"
 
-import type { VerdictInput } from "@/lib/core/contracts/verdict"
+import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
+import type { DeliveryChoice } from "@/lib/core/fix/delivery"
 import { syncIssueToForge } from "@/lib/core/forge"
 import { issueTitle } from "@/lib/core/issues/labels"
 import type { Db } from "@/lib/db"
@@ -20,7 +21,7 @@ import { applyDecision, duplicateTarget, fixRepos } from "./execute"
 import { llmConfig, reviewRunner } from "./llm"
 import {
   issueMessage,
-  REVIEWER_BRIEF,
+  reviewerBrief,
   reviewMessages,
   rulesMessage,
   type PromptCandidate,
@@ -106,6 +107,7 @@ async function ask(
     model: string
     messages: ModelMessage[]
     repoIds: string[]
+    canChooseDelivery: boolean
     canSync: boolean
   },
 ): Promise<unknown> {
@@ -113,7 +115,7 @@ async function ask(
     context: null,
     purpose: "review",
     model: input.model,
-    instructions: REVIEWER_BRIEF,
+    instructions: reviewerBrief(input.canChooseDelivery),
     messages: input.messages,
     tools: {
       [VERDICT_TOOL]: tool({
@@ -148,6 +150,24 @@ async function unusable(
   return null
 }
 
+/** Drops a delivery the reviewer was not offered for that repository. */
+function offeredOnly(
+  decision: VerdictInput,
+  repos: { id: string; delivery: DeliveryChoice | null }[],
+): VerdictInput {
+  const strip = (effect: Decision): Decision => {
+    if (effect.kind !== "fix" || !effect.delivery) return effect
+    if (repos.find((repo) => repo.id === effect.repoId)?.delivery) {
+      return effect
+    }
+    return { kind: "fix", repoId: effect.repoId }
+  }
+  if (decision.kind === "human_review") {
+    return { ...decision, recommended: strip(decision.recommended) }
+  }
+  return { ...strip(decision), reasoning: decision.reasoning } as VerdictInput
+}
+
 type Model = { runModel: RunModel<null>; model: string }
 
 export type Reviewed =
@@ -176,6 +196,7 @@ async function reviewOne(
 
   const repos = await fixRepos(db, issue.appId)
   const repoIds = repos.map((repo) => repo.id)
+  const canChooseDelivery = repos.some((repo) => repo.delivery)
   const canSync = issue.app.pushIssuesToForge && !issue.forgeUrl
   const messages = reviewMessages(
     rulesMessage(issue.org.rules, issue.app.rules),
@@ -204,6 +225,7 @@ async function reviewOne(
     const given = await ask(runModel, {
       model,
       repoIds,
+      canChooseDelivery,
       canSync,
       messages:
         attempt === 0
@@ -237,11 +259,13 @@ async function reviewOne(
       source: "ai",
       reviewRunId: run.id,
       now,
-      decision: answer?.decision ?? {
-        kind: "hold",
-        reasoning:
-          "The reviewer's answer could not be used. It looks again next run.",
-      },
+      decision: answer
+        ? offeredOnly(answer.decision, repos)
+        : {
+            kind: "hold",
+            reasoning:
+              "The reviewer's answer could not be used. It looks again next run.",
+          },
     },
     {
       expectedUpdatedAt: issue.updatedAt,

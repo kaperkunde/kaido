@@ -19,6 +19,8 @@ export type FixSetupInput = {
   strategy: FixStrategy
   baseBranch: string
   targetBranch: string | null
+  /** Left out: as it is. */
+  rulesChooseDelivery?: boolean
   requiredChecks: string[]
   protectedPaths: string[]
   environmentId: string | null
@@ -33,8 +35,14 @@ export async function saveFixSetup(
     include: { connection: { select: { provider: true } } },
   })
   if (!repo) return fail("NOT_FOUND", "That repository does not exist.")
+  const rulesChooseDelivery =
+    input.rulesChooseDelivery ?? repo.rulesChooseDelivery
+  // The rules may pick merge_dev, so a pr repository keeps a branch for it.
   const targetBranch =
-    input.strategy === "merge_dev" ? input.targetBranch : null
+    input.strategy === "merge_dev" ||
+    (rulesChooseDelivery && input.strategy === "pr")
+      ? input.targetBranch
+      : null
 
   if (input.enabled) {
     if (repo.connection.provider !== "github") {
@@ -76,6 +84,7 @@ export async function saveFixSetup(
       strategy: input.strategy,
       baseBranch: input.baseBranch,
       targetBranch,
+      rulesChooseDelivery,
       requiredChecks: input.requiredChecks,
       protectedPaths: input.protectedPaths,
       fixerEnvironmentId: input.environmentId,

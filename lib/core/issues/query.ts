@@ -1,3 +1,4 @@
+import type { Delivery } from "@/lib/core/contracts/verdict"
 import type { Db } from "@/lib/db"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type {
@@ -60,6 +61,9 @@ export type VerdictSummary = {
   label: string
   /** For a suggestion that waits: what it suggests. */
   suggests: string | null
+  /** fix: how it was picked to land. Null: the repository's strategy. */
+  delivery: Delivery | null
+  deliveryByRules: boolean
   state: string
   source: string
   reasoning: string
@@ -110,6 +114,9 @@ export function verdictSummary(
       duplicateOf: verdict.duplicateOf?.number,
       closeReason: verdict.closeReason,
     }),
+    delivery:
+      verdict.delivery === "branch_only" ? null : (verdict.delivery ?? null),
+    deliveryByRules: verdict.deliveryByRules,
     suggests:
       verdict.state === "awaiting_review" && recommended
         ? labelOfDecision(recommended, repos)

@@ -57,6 +57,7 @@ const summary = z.object({
   number: z.number().int(),
   state,
   strategy,
+  deliveryByRules: z.boolean(),
   issueNumber: z.number().int(),
   issueTitle: z.string().nullable(),
   app: z.string(),
@@ -115,6 +116,7 @@ export const getFixSetup = defineAction({
         strategy,
         baseBranch: z.string(),
         targetBranch: z.string().nullable(),
+        rulesChooseDelivery: z.boolean(),
         requiredChecks: z.array(z.string()),
         protectedPaths: z.array(z.string()),
         environmentId: z.string().nullable(),
@@ -163,6 +165,7 @@ export const getFixSetup = defineAction({
           strategy: repo.strategy,
           baseBranch: repo.baseBranch,
           targetBranch: repo.targetBranch,
+          rulesChooseDelivery: repo.rulesChooseDelivery,
           requiredChecks: repo.requiredChecks,
           protectedPaths: untouched
             ? SUGGESTED_PROTECTED_PATHS
@@ -195,10 +198,20 @@ export const updateFixSetup = defineAction({
     targetBranch: branch
       .nullable()
       .default(null)
-      .describe("merge_dev only: the branch to merge into."),
+      .describe(
+        "The branch to merge into. For merge_dev, or with rulesChooseDelivery so the rules may pick merge_dev.",
+      ),
+    rulesChooseDelivery: z
+      .boolean()
+      .optional()
+      .describe(
+        "Let the rules choose pr or merge_dev per issue; strategy applies when they say nothing. No effect with branch_only. Left out: unchanged.",
+      ),
     requiredChecks: list(30)
       .default([])
-      .describe("merge_dev: check names that must pass. Empty: every check."),
+      .describe(
+        "Check names that must pass before a merge. Empty: every check.",
+      ),
     protectedPaths: list(50)
       .default([])
       .describe("Globs of files a fix may not change without a person."),

@@ -6,6 +6,7 @@ import { kaidoJobs } from "@/lib/core/jobs"
 import { usedBy } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
 
+import { landing } from "./delivery"
 import { ACTIVE_STATES } from "./states"
 
 /** Asks for the repository's queue to be looked at. */
@@ -41,6 +42,26 @@ export async function queueFixRun(
   })
   if (existing) return ok({ fixRun: existing })
 
+  // What the verdict picked, held against the settings as they are now.
+  const verdict = input.verdictId
+    ? await db.verdict.findFirst({
+        where: {
+          id: input.verdictId,
+          issueId: issue.id,
+          repoId: repo.id,
+          kind: "fix",
+        },
+      })
+    : null
+  const picked = verdict?.delivery === "branch_only" ? null : verdict?.delivery
+  const strategy = landing(repo, picked)
+  const deliveryByRules = Boolean(
+    verdict?.deliveryByRules && picked === strategy,
+  )
+  const event = deliveryByRules
+    ? "Queued, delivery chosen by the rules"
+    : "Queued"
+
   const now = new Date()
   const fixRun = await db.$transaction(async (tx) =>
     tx.fixRun.create({
@@ -50,10 +71,11 @@ export async function queueFixRun(
         issueId: issue.id,
         repoId: repo.id,
         verdictId: input.verdictId ?? null,
-        strategy: repo.strategy,
+        strategy,
+        deliveryByRules,
         baseBranch: repo.baseBranch,
         targetBranch: repo.targetBranch,
-        timeline: [{ at: now.toISOString(), event: "Queued" }],
+        timeline: [{ at: now.toISOString(), event }],
       },
     }),
   )

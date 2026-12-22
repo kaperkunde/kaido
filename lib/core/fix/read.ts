@@ -24,6 +24,7 @@ export function runSummary(run: Row) {
     number: run.number,
     state: run.state,
     strategy: run.strategy,
+    deliveryByRules: run.deliveryByRules,
     issueNumber: run.issue.number,
     issueTitle: run.issue.title,
     app: run.issue.app.slug,

@@ -20,6 +20,7 @@ export type FixRepo = {
   strategy: FixStrategy
   baseBranch: string
   targetBranch: string | null
+  rulesChooseDelivery: boolean
   requiredChecks: string[]
   protectedPaths: string[]
   environmentId: string | null
@@ -39,7 +40,9 @@ export function FixRepoForm({
     enabled: repo.enabled,
     strategy: repo.strategy,
     baseBranch: repo.baseBranch,
-    targetBranch: repo.targetBranch ?? "dev",
+    // Null until typed: then "dev" is offered, but only for merge_dev.
+    targetBranch: repo.targetBranch,
+    rulesChooseDelivery: repo.rulesChooseDelivery,
     requiredChecks: repo.requiredChecks.join(", "),
     protectedPaths: repo.protectedPaths.join("\n"),
     environmentId: repo.environmentId ?? "",
@@ -56,6 +59,9 @@ export function FixRepoForm({
   const id = (name: string) => `${name}-${repo.id}`
   const errorOf = (name: string) =>
     failed?.field === name ? failed.error : undefined
+  const choosing = form.rulesChooseDelivery && form.strategy !== "branch_only"
+  const merging = form.strategy === "merge_dev"
+  const target = form.targetBranch ?? (merging ? "dev" : "")
   const text = (
     name: "baseBranch" | "targetBranch" | "requiredChecks" | "environmentId",
     label: string,
@@ -66,7 +72,7 @@ export function FixRepoForm({
         id={id(name)}
         name={name}
         className="min-h-11"
-        value={form[name]}
+        value={name === "targetBranch" ? target : form[name]}
         onChange={(event) => set(name, event.target.value)}
       />
     </Field>
@@ -111,10 +117,34 @@ export function FixRepoForm({
         ))}
       </fieldset>
 
+      {form.strategy !== "branch_only" && (
+        <label className="flex min-h-11 gap-3 px-3">
+          <input
+            type="checkbox"
+            name="rulesChooseDelivery"
+            className="accent-primary mt-1 size-4 shrink-0"
+            checked={form.rulesChooseDelivery}
+            onChange={(event) =>
+              set("rulesChooseDelivery", event.target.checked)
+            }
+          />
+          <span>
+            <span className="block font-medium">{SETUP.rules}</span>
+            <span className="text-muted-foreground block text-sm">
+              {SETUP.rulesHint}
+            </span>
+          </span>
+        </label>
+      )}
+
       {text("baseBranch", SETUP.base, SETUP.baseHint)}
-      {form.strategy === "merge_dev" && (
+      {(merging || choosing) && (
         <>
-          {text("targetBranch", SETUP.target)}
+          {text(
+            "targetBranch",
+            SETUP.target,
+            merging ? undefined : SETUP.targetRulesHint,
+          )}
           {text("requiredChecks", SETUP.checks, SETUP.checksHint)}
         </>
       )}

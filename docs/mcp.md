@@ -29,3 +29,22 @@ Repositories belong to the organization: `add_repository` adds one, and
 and `update_fix_setup` act on the repository, for all of its apps. When several
 apps use it, the AI issue reviewer picks the app of each new issue;
 `set_issue_app` chooses it where the reviewer was unsure or wrong.
+
+## How a fix lands
+
+A repository's `strategy` is what happens to its fixes. With
+`rulesChooseDelivery` on (`update_fix_setup`; needs a `targetBranch` to offer a
+merge, never for `branch_only`), a fix verdict may carry `delivery`: `pr` or
+`merge_dev`. The AI issue reviewer sets it only when your rules say how that
+kind of issue lands. `get_issue` and `list_review_queue` show it in the
+suggestion and in `fixRepos`; `approve_review` and `set_verdict` take it, and
+answer how the queued fix lands. A `merge_dev` that the repository no longer
+allows falls back to its strategy; a `pr` stays a `pr`.
+
+Rules for "bugs go to dev, useful features arrive as a pull request":
+
+```text
+Bugs: fix them and merge into dev.
+Feature requests that look useful: build them straight away, always as a pull
+request. Do not ask me first.
+```
