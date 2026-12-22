@@ -2,6 +2,7 @@ import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
 
+import { appChoiceOf } from "./app-choice"
 import {
   decisionLabel,
   labelOfDecision,
@@ -35,7 +36,10 @@ export async function issueDetail(db: Db, issueId: string) {
   const [full, reports, watchers, activity, names, repos] = await Promise.all([
     db.issue.findUniqueOrThrow({
       where: { id: issueId },
-      include: { duplicateOf: { select: { number: true } } },
+      include: {
+        duplicateOf: { select: { number: true } },
+        forgeRepo: { select: { connection: { select: { provider: true } } } },
+      },
     }),
     db.report.findMany({
       where: { issueId },
@@ -93,6 +97,7 @@ export async function issueDetail(db: Db, issueId: string) {
   )
 
   return {
+    appChoice: await appChoiceOf(db, row),
     issue: {
       ...issueRow(row, names),
       id: row.id,
@@ -100,6 +105,7 @@ export async function issueDetail(db: Db, issueId: string) {
       publicSummary: full.publicSummary,
       duplicateOf: full.duplicateOf?.number ?? null,
       forgeUrl: full.forgeUrl,
+      forgeProvider: full.forgeRepo?.connection.provider ?? null,
     },
     reports: reports.map((report) => ({
       id: report.id,

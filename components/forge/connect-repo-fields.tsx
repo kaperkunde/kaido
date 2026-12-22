@@ -8,7 +8,11 @@ import { SegmentedControl } from "@kaperkunde/ui/segmented-control"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useState, useTransition } from "react"
 
-import { connectForgeAction, linkRepositoryAction } from "@/lib/actions/forge"
+import {
+  addRepositoryAction,
+  connectForgeAction,
+  linkRepositoryAction,
+} from "@/lib/actions/forge"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
 
 import { RepositoryField } from "./repository-field"
@@ -16,7 +20,7 @@ import { RepositoryField } from "./repository-field"
 type Provider = "github" | "forgejo"
 
 type Props = {
-  appId: string
+  appId?: string
   returnTo?: string
   githubApp: boolean
   urlProblem: string | null
@@ -97,11 +101,23 @@ export function ConnectRepoFields({
     })
   }
 
-  function link(repository: string) {
+  function done() {
+    if (returnTo && returnTo !== pathname) router.push(returnTo)
+    else router.refresh()
+  }
+
+  /** A repository the organization already has is only linked to the app. */
+  function add(repository: string, repositoryId?: string) {
     setError(undefined)
     setNote(undefined)
     start(async () => {
-      const state = await linkRepositoryAction({
+      if (appId && repositoryId) {
+        const state = await linkRepositoryAction({ app: appId, repositoryId })
+        if (state.status === "error") setError(state.error)
+        if (state.status === "ok") done()
+        return
+      }
+      const state = await addRepositoryAction({
         app: appId,
         connectionId,
         repository,
@@ -113,8 +129,7 @@ export function ConnectRepoFields({
       if (state.missing.length) {
         setNote(forgeCopy.accessMissing(state.missing))
       }
-      if (returnTo && returnTo !== pathname) router.push(returnTo)
-      else router.refresh()
+      done()
     })
   }
 
@@ -123,7 +138,6 @@ export function ConnectRepoFields({
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-muted-foreground">{forgeCopy.connectIntro}</p>
       <SegmentedControl<Provider>
         legend={forgeCopy.provider}
         value={provider}
@@ -271,11 +285,9 @@ export function ConnectRepoFields({
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault()
-            const repository = value(
-              new FormData(event.currentTarget),
-              "repository",
-            )
-            if (repository) link(repository)
+            const data = new FormData(event.currentTarget)
+            const repository = value(data, "repository")
+            if (repository) add(repository, value(data, "repositoryId"))
           }}
         >
           {/* Linking and unlinking change the count: the list is read anew. */}

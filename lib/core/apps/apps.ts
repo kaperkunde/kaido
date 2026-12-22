@@ -87,7 +87,6 @@ export type AppSettings = {
   portalAskEmail?: boolean
   portalRequireConfirmation?: boolean
   pushIssuesToForge?: boolean
-  pullBotIssues?: boolean
 }
 
 /** Why a webhook URL will not do, or null. Where it points is checked on send. */
@@ -155,10 +154,18 @@ export async function listApps(db: Db, orgId: string) {
     orderBy: { createdAt: "asc" },
     include: {
       repos: {
-        orderBy: { createdAt: "asc" },
-        include: { connection: { select: { provider: true } } },
+        orderBy: [{ createdAt: "asc" }, { repoId: "asc" }],
+        include: {
+          repo: { include: { connection: { select: { provider: true } } } },
+        },
       },
-      _count: { select: { issues: { where: { status: { not: "closed" } } } } },
+      _count: {
+        select: {
+          issues: {
+            where: { status: { not: "closed" }, appUndecided: false },
+          },
+        },
+      },
     },
   })
   return rows.map((app) => ({
@@ -167,7 +174,7 @@ export async function listApps(db: Db, orgId: string) {
     openIssues: app._count.issues,
     acceptedTrust: app.acceptedTrust,
     portalEnabled: app.portalEnabled,
-    repositories: app.repos.map((repo) => ({
+    repositories: app.repos.map(({ repo }) => ({
       fullName: repo.fullName,
       provider: repo.connection.provider,
       fixingEnabled: repo.fixingEnabled,
@@ -209,7 +216,6 @@ export async function appDetail(db: Db, app: App, now = new Date()) {
     portalAskEmail: app.portalAskEmail,
     portalRequireConfirmation: app.portalRequireConfirmation,
     pushIssuesToForge: app.pushIssuesToForge,
-    pullBotIssues: app.pullBotIssues,
     reportsLast30Days: {
       api: count("api"),
       forge: count("forge"),

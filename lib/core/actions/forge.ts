@@ -13,6 +13,7 @@ import { adapterFor, forgeFor } from "@/lib/core/forge/adapters"
 import { forgejoClient } from "@/lib/core/forge/forgejo/adapter"
 import { listInstallations } from "@/lib/core/forge/github/app"
 import { forgeRequest } from "@/lib/core/forge/http"
+import { withLock } from "@/lib/core/forge/lock"
 import { syncIssueToForge } from "@/lib/core/forge/outlet"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import {
@@ -22,6 +23,7 @@ import {
   startManifest,
 } from "@/lib/core/forge/setup"
 import { syncRepo } from "@/lib/core/forge/sync"
+import { appUses, usedBy } from "@/lib/core/repos/links"
 import { newSigningSecret } from "@/lib/core/security/hmac"
 import { secretBox } from "@/lib/core/security/secrets"
 import { absolute, paths } from "@/lib/core/urls"
@@ -38,7 +40,7 @@ const connectionRef = z
 const repositoryRef = z
   .string()
   .min(1)
-  .describe("A linked repository's id, from list_repositories.")
+  .describe("A repository's id, from list_repositories.")
 
 async function findApp(ctx: ActionCtx, ref: string) {
   const org = await requireOrg(ctx)
@@ -53,8 +55,8 @@ async function findRepository(ctx: ActionCtx, id: string) {
   const org = await requireOrg(ctx)
   if (!org.ok) return org
   const repo = await ctx.db.repo.findFirst({
-    where: { id, app: { orgId: org.orgId } },
-    include: { app: true, connection: true },
+    where: { id, orgId: org.orgId },
+    include: { connection: true },
   })
   return repo ? ok({ repo }) : fail("NOT_FOUND", forgeErrors.noRepo)
 }
@@ -272,7 +274,7 @@ export const disconnectForge = defineAction({
   name: "disconnect_forge",
   title: "Disconnect a forge",
   description:
-    "Use this when a forge connection with no linked repositories should be removed.",
+    "Use this when a forge connection with no repositories should be removed.",
   kind: "write",
   destructive: true,
   input: z.object({ connectionId: connectionRef }),
@@ -292,24 +294,43 @@ export const disconnectForge = defineAction({
   },
 })
 
+/** A fix run in one of these states still works on its repository. */
+const ACTIVE_FIX = [
+  "queued",
+  "starting",
+  "session_running",
+  "blocked",
+  "branch_pushed",
+  "pr_open",
+  "waiting_ci",
+] as const
+
+/** Whole seconds, as forges date their issues. */
+const startingNow = (now: Date) =>
+  new Date(Math.floor(now.getTime() / 1000) * 1000)
+
 export const listRepositories = defineAction({
   name: "list_repositories",
   title: "List repositories",
   description:
-    "Use this when you need the linked repositories, their ids or their sync state.",
+    "Use this when you need the organization's repositories, their ids, the apps using them or their sync state.",
   kind: "read",
   input: z.object({ app: appRef.optional() }),
   output: z.object({
     repositories: z.array(
       z.object({
         id: z.string(),
-        app: z.string(),
+        apps: z.array(
+          z.object({ id: z.string(), slug: z.string(), name: z.string() }),
+        ),
         provider,
         fullName: z.string(),
         url: z.string().nullable(),
         sync: z.enum(["none", "webhook", "polling", "error"]),
         error: z.string().nullable(),
         syncedAt: z.string().nullable(),
+        pullIssues: z.boolean(),
+        pullBotIssues: z.boolean(),
         fixing: z.boolean(),
         fixingAvailable: z.boolean(),
       }),
@@ -326,9 +347,17 @@ export const listRepositories = defineAction({
     }
     const [rows, github] = await Promise.all([
       ctx.db.repo.findMany({
-        where: { app: { orgId: org.orgId }, appId },
+        where: { orgId: org.orgId, ...(appId ? usedBy(appId) : {}) },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        include: { app: true, connection: true },
+        include: {
+          connection: true,
+          apps: {
+            orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
+            include: {
+              app: { select: { id: true, slug: true, name: true } },
+            },
+          },
+        },
       }),
       ctx.db.githubApp.findUnique({ where: { id: "install" } }),
     ])
@@ -341,13 +370,15 @@ export const listRepositories = defineAction({
         const web = kind === "github" ? githubWeb : baseUrl
         return {
           id: row.id,
-          app: row.app.slug,
+          apps: row.apps.map((link) => link.app),
           provider: kind,
           fullName: row.fullName,
           url: web ? `${web}/${row.fullName}` : null,
           sync: row.syncState,
           error: row.syncError,
           syncedAt: row.syncedAt?.toISOString() ?? null,
+          pullIssues: row.pullIssues,
+          pullBotIssues: row.pullBotIssues,
           fixing: kind === "github" && row.fixingEnabled,
           fixingAvailable: kind === "github",
         }
@@ -358,9 +389,9 @@ export const listRepositories = defineAction({
 
 export const listAvailableRepositories = defineAction({
   name: "list_available_repositories",
-  title: "List repositories to link",
+  title: "List repositories to add",
   description:
-    "Use this when you need to know which repositories a forge connection can reach, before link_repository.",
+    "Use this when you need to know which repositories a forge connection can reach, before add_repository.",
   kind: "read",
   openWorld: true,
   input: z.object({ connectionId: connectionRef }),
@@ -369,12 +400,12 @@ export const listAvailableRepositories = defineAction({
       z.object({
         fullName: z.string(),
         private: z.boolean(),
-        /** The apps it is linked to; link_repository may refuse those. */
-        linked: z.array(
+        /** The organization already has it, once for each account. */
+        added: z.array(
           z.object({
-            appId: z.string(),
-            app: z.string(),
+            repositoryId: z.string(),
             sameConnection: z.boolean(),
+            apps: z.array(z.object({ id: z.string(), slug: z.string() })),
           }),
         ),
       }),
@@ -397,8 +428,8 @@ export const listAvailableRepositories = defineAction({
     if (!listed.ok) return listed
     const [rows, github] = await Promise.all([
       ctx.db.repo.findMany({
-        where: { app: { orgId: org.orgId } },
-        include: { app: true },
+        where: { orgId: org.orgId },
+        include: { apps: { include: { app: true } } },
       }),
       connection.provider === "github"
         ? ctx.db.githubApp.findUnique({ where: { id: "install" } })
@@ -411,15 +442,18 @@ export const listAvailableRepositories = defineAction({
         .map((found) => ({
           fullName: found.fullName,
           private: found.private,
-          linked: rows
+          added: rows
             .filter(
               (row) =>
                 row.fullName.toLowerCase() === found.fullName.toLowerCase(),
             )
             .map((row) => ({
-              appId: row.appId,
-              app: row.app.slug,
+              repositoryId: row.id,
               sameConnection: row.connectionId === connection.id,
+              apps: row.apps.map(({ app }) => ({
+                id: app.id,
+                slug: app.slug,
+              })),
             })),
         })),
       truncated: listed.truncated,
@@ -428,20 +462,20 @@ export const listAvailableRepositories = defineAction({
   },
 })
 
-export const linkRepository = defineAction({
-  name: "link_repository",
-  title: "Link a repository",
+export const addRepository = defineAction({
+  name: "add_repository",
+  title: "Add a repository",
   description:
-    "Use this when an app should pull issues from, and later fix, a repository on a connected forge.",
+    "Use this when a repository on a connected forge should be added to the organization, so apps can pull issues from it and later fix it. Give an app to use it there at once.",
   kind: "write",
   openWorld: true,
   input: z.object({
-    app: appRef,
     connectionId: connectionRef,
     repository: z
       .string()
       .max(201)
       .describe('The repository, as "owner/name".'),
+    app: appRef.optional().describe("An app that uses it, by slug or id."),
   }),
   output: z.object({
     repositoryId: z.string(),
@@ -450,80 +484,152 @@ export const linkRepository = defineAction({
     missing: z.array(z.string()),
   }),
   async run(ctx, input) {
-    const found = await findApp(ctx, input.app)
-    if (!found.ok) return found
-    const { app } = found
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    let appId: string | undefined
+    if (input.app) {
+      const found = await findApp(ctx, input.app)
+      if (!found.ok) return found
+      appId = found.app.id
+    }
     const fullName = parseRepoName(input.repository)
     if (!fullName) {
       return fail("INVALID", forgeErrors.repoName, { field: "repository" })
     }
     const connection = await ctx.db.forgeConnection.findFirst({
-      where: { id: input.connectionId, orgId: app.orgId },
+      where: { id: input.connectionId, orgId: org.orgId },
     })
     if (!connection) return fail("NOT_FOUND", forgeErrors.noConnection)
-    const same = { equals: fullName, mode: "insensitive" as const }
-    const linked = await ctx.db.repo.findFirst({
-      where: {
-        fullName: same,
-        OR: [{ appId: app.id }, { connectionId: connection.id }],
-      },
-    })
-    if (linked) {
-      return fail("CONFLICT", forgeErrors.alreadyLinked, {
-        field: "repository",
+    return withLock(`repository:${connection.id}`, async () => {
+      const added = await ctx.db.repo.findFirst({
+        where: {
+          connectionId: connection.id,
+          fullName: { equals: fullName, mode: "insensitive" },
+        },
       })
-    }
-    const adapter = await adapterFor(ctx.db, connection)
-    if (!adapter.ok) return adapter
-    const access = await adapter.forge.verifyAccess(fullName)
-    if (!access.ok) return { ...access, field: "repository" }
+      if (added) {
+        return fail("CONFLICT", forgeErrors.alreadyAdded, {
+          field: "repository",
+        })
+      }
+      const adapter = await adapterFor(ctx.db, connection)
+      if (!adapter.ok) return adapter
+      const access = await adapter.forge.verifyAccess(fullName)
+      if (!access.ok) return { ...access, field: "repository" }
 
-    let webhook: { externalId: string | null; error: string | null }
-    const problem = publicUrlProblem()
-    if (problem && connection.provider === "github") {
-      webhook = { externalId: null, error: problem }
-    } else {
-      const isForgejo = connection.provider === "forgejo"
-      const url = absolute(
-        `${paths.forgeWebhook(connection.provider)}${
-          isForgejo ? `?connection=${encodeURIComponent(connection.id)}` : ""
-        }`,
-      )
-      const secret =
-        isForgejo && connection.webhookSecretBox
-          ? secretBox(`forge-webhook:${connection.id}`).open(
-              connection.webhookSecretBox,
-            )
-          : ""
-      const made = await adapter.forge.ensureWebhook(fullName, url, secret)
-      webhook = made.ok
-        ? { externalId: made.externalId, error: null }
-        : { externalId: null, error: made.message }
-    }
-    const sync = webhook.externalId
-      ? ("webhook" as const)
-      : ("polling" as const)
-    const repo = await ctx.db.repo.create({
-      data: {
-        appId: app.id,
-        connectionId: connection.id,
-        fullName,
-        baseBranch: access.defaultBranch,
-        syncState: sync,
-        syncError: webhook.error,
-        webhookExternalId: webhook.externalId,
-        createdAt: ctx.now,
-      },
+      let webhook: { externalId: string | null; error: string | null }
+      const problem = publicUrlProblem()
+      if (problem && connection.provider === "github") {
+        webhook = { externalId: null, error: problem }
+      } else {
+        const isForgejo = connection.provider === "forgejo"
+        const url = absolute(
+          `${paths.forgeWebhook(connection.provider)}${
+            isForgejo ? `?connection=${encodeURIComponent(connection.id)}` : ""
+          }`,
+        )
+        const secret =
+          isForgejo && connection.webhookSecretBox
+            ? secretBox(`forge-webhook:${connection.id}`).open(
+                connection.webhookSecretBox,
+              )
+            : ""
+        const made = await adapter.forge.ensureWebhook(fullName, url, secret)
+        webhook = made.ok
+          ? { externalId: made.externalId, error: null }
+          : { externalId: null, error: made.message }
+      }
+      const sync = webhook.externalId
+        ? ("webhook" as const)
+        : ("polling" as const)
+      const repo = await ctx.db.repo.create({
+        data: {
+          orgId: org.orgId,
+          connectionId: connection.id,
+          fullName,
+          baseBranch: access.defaultBranch,
+          syncState: sync,
+          syncError: webhook.error,
+          webhookExternalId: webhook.externalId,
+          createdAt: ctx.now,
+          ...(appId ? { apps: { create: { appId, createdAt: ctx.now } } } : {}),
+        },
+      })
+      return ok({ repositoryId: repo.id, sync, missing: access.missing })
     })
-    return ok({ repositoryId: repo.id, sync, missing: access.missing })
+  },
+})
+
+export const linkRepository = defineAction({
+  name: "link_repository",
+  title: "Use a repository in an app",
+  description:
+    "Use this when an app should also use a repository the organization already has. One repository can serve several apps.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({ app: appRef, repositoryId: repositoryRef }),
+  output: z.object({ repositoryId: z.string(), already: z.boolean() }),
+  async run(ctx, input) {
+    const found = await findRepository(ctx, input.repositoryId)
+    if (!found.ok) return found
+    const app = await findApp(ctx, input.app)
+    if (!app.ok) return app
+    const { repo } = found
+    const appId = app.app.id
+    return withLock(`repository:${repo.connectionId}`, async () => {
+      if (await appUses(ctx.db, appId, repo.id)) {
+        return ok({ repositoryId: repo.id, already: true })
+      }
+      // Nothing was pulled while no app used it: that starts from now.
+      if ((await ctx.db.appRepo.count({ where: { repoId: repo.id } })) === 0) {
+        await ctx.db.repo.update({
+          where: { id: repo.id },
+          data: { pullIssuesSince: startingNow(ctx.now), syncedAt: ctx.now },
+        })
+      }
+      await ctx.db.appRepo.create({
+        data: { appId, repoId: repo.id, createdAt: ctx.now },
+      })
+      return ok({ repositoryId: repo.id, already: false })
+    })
   },
 })
 
 export const unlinkRepository = defineAction({
   name: "unlink_repository",
-  title: "Unlink a repository",
+  title: "Remove a repository from an app",
   description:
-    "Use this when a repository should be removed from its app. Its fix run history is deleted.",
+    "Use this when an app should stop using a repository. The repository and its history stay, and other apps keep using it.",
+  kind: "write",
+  destructive: true,
+  input: z.object({ app: appRef, repositoryId: repositoryRef }),
+  output: z.object({ removed: z.string() }),
+  async run(ctx, input) {
+    const found = await findRepository(ctx, input.repositoryId)
+    if (!found.ok) return found
+    const app = await findApp(ctx, input.app)
+    if (!app.ok) return app
+    const key = { appId: app.app.id, repoId: found.repo.id }
+    const running = await ctx.db.fixRun.count({
+      where: {
+        repoId: key.repoId,
+        issue: { appId: key.appId },
+        state: { in: [...ACTIVE_FIX] },
+      },
+    })
+    if (running > 0) return fail("CONFLICT", forgeErrors.fixRunning)
+    const { count } = await ctx.db.appRepo.deleteMany({ where: key })
+    return count
+      ? ok({ removed: key.repoId })
+      : fail("NOT_FOUND", forgeErrors.notLinked)
+  },
+})
+
+export const removeRepository = defineAction({
+  name: "remove_repository",
+  title: "Remove a repository",
+  description:
+    "Use this when a repository should be removed from the organization and from every app. Its fix run history is deleted.",
   kind: "write",
   destructive: true,
   input: z.object({ repositoryId: repositoryRef }),
@@ -532,20 +638,7 @@ export const unlinkRepository = defineAction({
     const found = await findRepository(ctx, repositoryId)
     if (!found.ok) return found
     const running = await ctx.db.fixRun.count({
-      where: {
-        repoId: repositoryId,
-        state: {
-          in: [
-            "queued",
-            "starting",
-            "session_running",
-            "blocked",
-            "branch_pushed",
-            "pr_open",
-            "waiting_ci",
-          ],
-        },
-      },
+      where: { repoId: repositoryId, state: { in: [...ACTIVE_FIX] } },
     })
     if (running > 0) return fail("CONFLICT", forgeErrors.fixRunning)
     await ctx.db.repo.delete({ where: { id: repositoryId } })
@@ -581,56 +674,76 @@ export const checkRepositoryAccess = defineAction({
 
 export const setForgeSync = defineAction({
   name: "set_forge_sync",
-  title: "Set forge sync",
+  title: "Set what a repository pulls in",
   description:
-    "Use this when an app should start or stop pushing its issues to the forge, or pulling in bot issues.",
+    "Use this when issues from a repository should start or stop coming in, for all the apps using it. Turning it on starts from now; nothing older is pulled in.",
   kind: "write",
   idempotent: true,
   input: z.object({
-    app: appRef,
-    pushIssues: z
+    repositoryId: repositoryRef,
+    pullIssues: z
       .boolean()
       .optional()
-      .describe("Create a forge issue for each new reviewed Kaido issue."),
+      .describe(
+        "Pull in new issues and comments. Off: fixes, pull requests and issues already in Kaido keep working.",
+      ),
     pullBotIssues: z
       .boolean()
       .optional()
       .describe("Pull in issues opened by bots."),
   }),
-  output: z.object({ pushIssues: z.boolean(), pullBotIssues: z.boolean() }),
+  output: z.object({ pullIssues: z.boolean(), pullBotIssues: z.boolean() }),
   async run(ctx, input) {
-    const found = await findApp(ctx, input.app)
+    const found = await findRepository(ctx, input.repositoryId)
     if (!found.ok) return found
-    const app = await ctx.db.app.update({
-      where: { id: found.app.id },
+    const turnedOn = input.pullIssues === true && !found.repo.pullIssues
+    const repo = await ctx.db.repo.update({
+      where: { id: found.repo.id },
       data: {
-        pushIssuesToForge: input.pushIssues,
+        pullIssues: input.pullIssues,
         pullBotIssues: input.pullBotIssues,
+        ...(turnedOn ? { pullIssuesSince: startingNow(ctx.now) } : {}),
       },
     })
     return ok({
-      pushIssues: app.pushIssuesToForge,
-      pullBotIssues: app.pullBotIssues,
+      pullIssues: repo.pullIssues,
+      pullBotIssues: repo.pullBotIssues,
     })
   },
 })
 
 export const syncForgeNow = defineAction({
   name: "sync_forge_now",
-  title: "Sync forge issues now",
+  title: "Read repository issues now",
   description:
-    "Use this when forge issues should be read now instead of waiting for a webhook or the poll.",
+    "Use this when issues should be read now instead of waiting for a webhook or the poll.",
   kind: "write",
   openWorld: true,
-  input: z.object({ app: appRef }),
+  input: z.object({
+    app: appRef.optional().describe("Every repository this app uses."),
+    repositoryId: repositoryRef.optional().describe("One repository."),
+  }),
   output: z.object({ repositories: z.number().int(), read: z.number().int() }),
   async run(ctx, input) {
-    const found = await findApp(ctx, input.app)
-    if (!found.ok) return found
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    let appId: string | undefined
+    if (input.app) {
+      const found = await findApp(ctx, input.app)
+      if (!found.ok) return found
+      appId = found.app.id
+    }
     const repos = await ctx.db.repo.findMany({
-      where: { appId: found.app.id },
-      include: { app: true },
+      where: {
+        orgId: org.orgId,
+        id: input.repositoryId,
+        ...(appId ? usedBy(appId) : {}),
+      },
+      include: { connection: { select: { provider: true } } },
     })
+    if (input.repositoryId && repos.length === 0) {
+      return fail("NOT_FOUND", forgeErrors.noRepo)
+    }
     let read = 0
     for (const repo of repos) {
       const result = await syncRepo(ctx.db, repo, ctx.now)
@@ -643,9 +756,9 @@ export const syncForgeNow = defineAction({
 
 export const pushIssueToForge = defineAction({
   name: "push_issue_to_forge",
-  title: "Create the forge issue",
+  title: "Create the repository issue",
   description:
-    "Use this when a Kaido issue should also exist on its repository's forge.",
+    "Use this when a Kaido issue should also exist on its app's repository.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -674,8 +787,10 @@ export const actions: AnyAction[] = [
   disconnectForge,
   listRepositories,
   listAvailableRepositories,
+  addRepository,
   linkRepository,
   unlinkRepository,
+  removeRepository,
   checkRepositoryAccess,
   setForgeSync,
   syncForgeNow,

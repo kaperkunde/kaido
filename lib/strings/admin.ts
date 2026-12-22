@@ -152,7 +152,7 @@ export const inputStrings = {
   confirmHint: "Off: unverified reports are still accepted",
   limited: "Rate limited per IP.",
   total: (n: number) => `${n} ${n === 1 ? "report" : "reports"}, last 30 days`,
-  via: { api: "via API", forge: "via forge", portal: "via portal" },
+  via: { api: "via API", forge: "via repository", portal: "via portal" },
 }
 
 export const agentStrings = {
@@ -221,8 +221,8 @@ export const setupStrings = {
   needApp: "Add an app first.",
   repoTitle: "Connect a repository",
   repoText:
-    "Kaido opens pull requests here and can pull forge issues in. Skip it to use Kaido without a forge.",
-  skipRepo: "Skip, no forge",
+    "Kaido opens pull requests here and pulls its issues in. You can skip this.",
+  skipRepo: "Skip for now",
   keyTitle: "Create the app’s API credentials",
   keyText: "Your app uses this key to send reports. Kaido stores only a hash.",
   haveKey: "This app already has a key. Create another if you lost it.",

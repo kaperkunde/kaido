@@ -6,12 +6,13 @@ import { runQuery } from "@/lib/server/action"
 import { ConnectRepoFields } from "./connect-repo-fields"
 
 export type ConnectRepoFormProps = {
-  appId: string
+  /** The app that uses what is added; none on the Repositories page. */
+  appId?: string
   /** Where to go once connected; stays on the page when left out. */
   returnTo?: string
 }
 
-/** Connects a repository to an app (wizard 03c, app Repositories). */
+/** Adds a repository (wizard 03c, Repositories, an app's Repositories tab). */
 export async function ConnectRepoForm(props: ConnectRepoFormProps) {
   const found = await runQuery(listForgeConnections, {})
   if (!found.ok) return <FormError error={found.message} />

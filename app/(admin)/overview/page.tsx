@@ -4,6 +4,7 @@ import Link from "next/link"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
+import { AppChoice } from "@/components/review/app-choice"
 import { ReviewActions } from "@/components/review/review-actions"
 import { RunButton } from "@/components/review/run-button"
 import { TARGET } from "@/components/review/target"
@@ -86,14 +87,22 @@ export default async function OverviewPage() {
                       </p>
                     )}
                     <p className="mt-1 break-words">
-                      {item.verdict?.reasoning}
+                      {item.appChoice?.reason ?? item.verdict?.reasoning}
                     </p>
                   </div>
-                  <ReviewActions
-                    number={item.number}
-                    recommended={item.recommended}
-                    fixRepos={item.fixRepos}
-                  />
+                  {item.appChoice ? (
+                    <AppChoice
+                      number={item.number}
+                      suggested={item.appChoice.suggested}
+                      apps={item.appChoice.apps}
+                    />
+                  ) : (
+                    <ReviewActions
+                      number={item.number}
+                      recommended={item.recommended}
+                      fixRepos={item.fixRepos}
+                    />
+                  )}
                 </li>
               ))}
             </ul>

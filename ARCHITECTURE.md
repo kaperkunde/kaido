@@ -53,6 +53,11 @@ signatures are final; the types are in `lib/core/contracts`.
 | `sendMail` (`mail`)                               | public   | auth, notify, portal  |
 | `tick(db, now)` of review, fix, forge, notify     | each     | the scheduler         |
 
+A repository belongs to an organization (`Repo.orgId`); apps use it through
+`AppRepo`. With several apps, `chooseApp` (`review/route-app`) places a new
+issue before intake matches it, and an unsure one waits for a person
+(`Issue.appUndecided`, with `appId` only holding it).
+
 UI seams: `ConnectRepoForm`, `ForgeInputsCard`, `ForgeIssueLink` (forge),
 `FixSetupForm`, `RecentFixRuns`, `IssueFixRuns` (fixer), `TestReportCard`
 (intake), `RunReviewerButton` (review).

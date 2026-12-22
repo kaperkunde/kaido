@@ -1,8 +1,14 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { absolute, paths } from "@/lib/core/urls"
+import { usedBy } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
-import { forgeActivity, forgeErrors, forgeIssueCopy } from "@/lib/strings/forge"
+import {
+  forgeActivity,
+  forgeErrors,
+  forgeIssueCopy,
+  forgeNames,
+} from "@/lib/strings/forge"
 
 import { forgeFor } from "./adapters"
 import { withLock } from "./lock"
@@ -21,6 +27,7 @@ export const publishable = (text: string) =>
 /**
  * Creates the issue on the forge, once. Which repository: the one a fix was
  * chosen for, else the app's first. `url` is null when the app has none.
+ * Nothing goes out while the issue's app is not chosen.
  */
 export async function syncIssueToForge(
   db: Db,
@@ -43,14 +50,14 @@ export async function syncIssueToForge(
     })
     if (!issue) return fail("NOT_FOUND", forgeErrors.noIssue)
     if (issue.forgeUrl) return ok({ url: issue.forgeUrl })
-    const repoId =
-      issue.verdicts[0]?.repoId ??
-      (
-        await db.repo.findFirst({
-          where: { appId: issue.appId },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        })
-      )?.id
+    if (issue.appUndecided) return fail("CONFLICT", forgeErrors.chooseApp)
+    const used = await db.repo.findMany({
+      where: usedBy(issue.appId),
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true },
+    })
+    const fixedIn = issue.verdicts[0]?.repoId
+    const repoId = used.find((repo) => repo.id === fixedIn)?.id ?? used[0]?.id
     if (!repoId) return ok({ url: null })
     const found = await forgeFor(db, repoId)
     if (!found.ok) return found
@@ -84,8 +91,16 @@ export async function syncIssueToForge(
         forgeUrl: created.issue.url,
       },
     })
+    const { provider } = await db.forgeConnection.findFirstOrThrow({
+      where: { repos: { some: { id: repoId } } },
+      select: { provider: true },
+    })
     await db.activityEntry.create({
-      data: { issueId, type: "status", body: forgeActivity.pushed },
+      data: {
+        issueId,
+        type: "status",
+        body: forgeActivity.pushed(forgeNames[provider]),
+      },
     })
     return ok({ url: created.issue.url })
   })

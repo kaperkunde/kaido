@@ -35,7 +35,7 @@ export function RepositoryField({
   appId,
   connectionId,
 }: {
-  appId: string
+  appId?: string
   connectionId: string
 }) {
   const [list, setList] = useState<List>({ state: "loading" })
@@ -68,13 +68,19 @@ export function RepositoryField({
 
   const all = list.state === "loaded" ? list.repositories : []
   const combo = all.length > 0
-
-  /** The link that keeps it from being picked: what the server refuses. */
-  const taken = (row: Repository) =>
-    row.linked.find((link) => link.appId === appId) ??
-    row.linked.find((link) => link.sameConnection)
-
   const query = value.trim().toLowerCase()
+
+  /** The organization's copy of it, reached through this account. */
+  const addedAs = (row: Repository) =>
+    row.added.find((copy) => copy.sameConnection)
+  /** Already where it would go: not to be picked. */
+  const taken = (row: Repository) => {
+    const copy = addedAs(row)
+    if (!copy) return false
+    return appId === undefined || copy.apps.some((app) => app.id === appId)
+  }
+  const chosen = all.find((row) => row.fullName.toLowerCase() === query)
+
   // A picked name shows the whole list again.
   const matches = all.some((row) => row.fullName.toLowerCase() === query)
     ? all
@@ -196,29 +202,32 @@ export function RepositoryField({
             >
               <ul id={LIST} role="listbox" aria-label={forgeCopy.repositories}>
                 {matches.map((row) => {
-                  const link = taken(row)
+                  const off = taken(row)
+                  const apps = addedAs(row)?.apps ?? []
                   return (
                     <li
                       key={row.fullName}
                       id={optionId(row)}
                       role="option"
                       aria-selected={row === current}
-                      aria-disabled={link ? true : undefined}
+                      aria-disabled={off ? true : undefined}
                       className={cn(
                         "flex min-h-11 items-center justify-between gap-3 rounded-md px-3 py-1",
-                        !link && "hover:bg-row-hover cursor-pointer",
-                        link && "text-muted-foreground",
+                        !off && "hover:bg-row-hover cursor-pointer",
+                        off && "text-muted-foreground",
                         row === current && "bg-accent text-accent-foreground",
                       )}
-                      onClick={() => !link && pick(row)}
+                      onClick={() => !off && pick(row)}
                     >
                       <span className="min-w-0 break-all">{row.fullName}</span>
                       <span className="text-muted-foreground shrink-0 text-xs">
-                        {link
-                          ? link.appId === appId
-                            ? forgeCopy.repositoryLinked
-                            : forgeCopy.repositoryLinkedTo(link.app)
-                          : row.private && forgeCopy.repositoryPrivate}
+                        {!addedAs(row)
+                          ? row.private && forgeCopy.repositoryPrivate
+                          : off || apps.length === 0
+                            ? forgeCopy.repositoryAdded
+                            : forgeCopy.repositoryUsedBy(
+                                apps.map((app) => app.slug).join(", "),
+                              )}
                       </span>
                     </li>
                   )
@@ -233,6 +242,13 @@ export function RepositoryField({
           )}
         </div>
       </Field>
+      <input
+        type="hidden"
+        name="repositoryId"
+        value={
+          chosen && !taken(chosen) ? (addedAs(chosen)?.repositoryId ?? "") : ""
+        }
+      />
       {note && (
         <p id={NOTE} role="status" className="text-muted-foreground text-xs">
           {note}

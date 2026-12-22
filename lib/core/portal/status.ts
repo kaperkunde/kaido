@@ -43,7 +43,12 @@ async function visibleIssue(db: Db, app: PublicApp, number: number) {
       },
     },
   })
-  if (!issue || issue.appId !== app.id || issue.closeReason === "spam") {
+  if (
+    !issue ||
+    issue.appId !== app.id ||
+    issue.appUndecided ||
+    issue.closeReason === "spam"
+  ) {
     return null
   }
   return issue

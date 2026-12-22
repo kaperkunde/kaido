@@ -3,8 +3,10 @@ import { Prisma } from "@/lib/generated/prisma/client"
 import type {
   Channel,
   IssueStatus,
+  ForgeProvider,
   VerdictKind,
 } from "@/lib/generated/prisma/client"
+import { appChoiceCopy } from "@/lib/strings/forge"
 
 import {
   issueTitle,
@@ -32,7 +34,11 @@ export const rowInclude = {
   app: { select: { slug: true, name: true } },
   reports: {
     orderBy: { createdAt: "asc" },
-    select: { text: true, channel: true },
+    select: {
+      text: true,
+      channel: true,
+      repo: { select: { connection: { select: { provider: true } } } },
+    },
   },
   maybeDuplicateOf: { select: { number: true } },
   verdicts: {
@@ -63,8 +69,12 @@ export type VerdictSummary = {
 export type IssueRow = {
   number: number
   title: string
+  /** Empty while nobody has chosen the app. */
   app: string
   appName: string
+  appUndecided: boolean
+  /** Where its repository reports come from. */
+  provider: ForgeProvider | null
   status: IssueStatus
   closeReason: string | null
   maybeDuplicateOf: number | null
@@ -81,7 +91,7 @@ export async function repoNames(
   orgId: string,
 ): Promise<Map<string, string>> {
   const repos = await db.repo.findMany({
-    where: { app: { orgId } },
+    where: { orgId },
     select: { id: true, fullName: true },
   })
   return new Map(repos.map((repo) => [repo.id, repo.fullName]))
@@ -119,8 +129,12 @@ export function issueRow(
   return {
     number: row.number,
     title: issueTitle(row.title, row.reports[0]?.text),
-    app: row.app.slug,
-    appName: row.app.name,
+    app: row.appUndecided ? "" : row.app.slug,
+    appName: row.appUndecided ? appChoiceCopy.undecided : row.app.name,
+    appUndecided: row.appUndecided,
+    provider:
+      row.reports.find((report) => report.repo)?.repo?.connection.provider ??
+      null,
     status: row.status,
     closeReason: row.closeReason,
     maybeDuplicateOf:
@@ -167,7 +181,9 @@ async function whereFor(
   if (filter.channel && filter.channel !== "any") {
     and.push({ reports: { some: { channel: filter.channel } } })
   }
-  if (filter.app) and.push({ app: { slug: filter.app } })
+  if (filter.app) {
+    and.push({ app: { slug: filter.app }, appUndecided: false })
+  }
   if (filter.maybeDuplicate) {
     and.push({ maybeDuplicateOfId: { not: null } })
   }

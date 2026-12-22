@@ -77,13 +77,11 @@ async function notReady(fixer: Fixer): Promise<string | null> {
 }
 
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
-  const repo = await db.repo.findUniqueOrThrow({
-    where: { id: run.repoId },
-    include: { app: true },
-  })
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     include: {
+      app: { select: { name: true } },
       reports: {
         where: { pendingEmail: false },
         orderBy: { createdAt: "asc" },
@@ -114,7 +112,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     : null
   const task = buildTask({
     repo: repo.fullName,
-    appName: repo.app.name,
+    appName: issue.app.name,
     issueNumber: issue.number,
     title: issue.title,
     summary: issue.publicSummary,

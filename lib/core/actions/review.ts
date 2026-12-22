@@ -12,6 +12,7 @@ import {
   decisionSchema,
   verdictInputSchema,
 } from "@/lib/core/contracts/verdict"
+import { setIssueApp } from "@/lib/core/issues/app-choice"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { addNote, reopenIssue, replyToWatchers } from "@/lib/core/issues/manage"
 import { overview, reviewQueue } from "@/lib/core/issues/overview"
@@ -74,6 +75,8 @@ const issueRow = z.object({
   title: z.string(),
   app: z.string(),
   appName: z.string(),
+  appUndecided: z.boolean(),
+  provider: z.enum(["github", "forgejo"]).nullable(),
   status,
   closeReason: z.string().nullable(),
   maybeDuplicateOf: z.number().int().nullable(),
@@ -111,6 +114,13 @@ const filter = {
 }
 
 const fixRepo = z.object({ id: z.string(), fullName: z.string() })
+
+const appChoice = z.object({
+  undecided: z.boolean(),
+  suggested: z.string().nullable(),
+  reason: z.string().nullable(),
+  apps: z.array(z.object({ slug: z.string(), name: z.string() })),
+})
 
 const schedule = z.object({
   frequency: z.enum(["manual", "hourly", "daily", "weekly"]),
@@ -228,12 +238,14 @@ export const getIssue = defineAction({
   kind: "read",
   input: z.object({ number }),
   output: z.object({
+    appChoice: appChoice.nullable(),
     issue: issueRow.extend({
       id: z.string(),
       appId: z.string(),
       publicSummary: z.string().nullable(),
       duplicateOf: z.number().int().nullable(),
       forgeUrl: z.string().nullable(),
+      forgeProvider: z.enum(["github", "forgejo"]).nullable(),
     }),
     reports: z.array(
       z.object({
@@ -305,6 +317,7 @@ export const listReviewQueue = defineAction({
     total: z.number().int(),
     items: z.array(
       issueRow.extend({
+        appChoice: appChoice.nullable(),
         recommended: decisionSchema.nullable(),
         suggestion: z.string().nullable(),
         fixRepos: z.array(fixRepo),
@@ -435,6 +448,29 @@ export const reopenClosedIssue = defineAction({
 
 const words = z.string().trim().min(1, "Write something first.").max(4000)
 
+export const chooseIssueApp = defineAction({
+  name: "set_issue_app",
+  title: "Set an issue's app",
+  description:
+    "Use this when an issue from a repository that serves several apps has no app chosen yet, or went to the wrong one.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({ number, app }),
+  output: z.object({ already: z.boolean() }),
+  async run(ctx, input) {
+    const issue = await findIssue(ctx, input.number)
+    if (!issue.ok) return issue
+    const found = await findAppRow(ctx, input.app)
+    if (!found.ok) return found
+    return setIssueApp(ctx.db, {
+      issueId: issue.id,
+      appId: found.app.id,
+      by: decider(ctx),
+      now: ctx.now,
+    })
+  },
+})
+
 export const addTeamNote = defineAction({
   name: "add_note",
   title: "Add a team note",
@@ -460,7 +496,7 @@ export const replyToAll = defineAction({
   name: "reply_to_watchers",
   title: "Reply to watchers",
   description:
-    "Use this when a person wants to send a message to everyone watching an issue: by webhook, email or forge comment. It cannot be taken back.",
+    "Use this when a person wants to send a message to everyone watching an issue: by webhook, email or a comment on their repository issue. It cannot be taken back.",
   kind: "write",
   destructive: true,
   openWorld: true,
@@ -824,6 +860,7 @@ export const actions: AnyAction[] = [
   setVerdict,
   closeIssue,
   reopenClosedIssue,
+  chooseIssueApp,
   addTeamNote,
   replyToAll,
   runReviewer,

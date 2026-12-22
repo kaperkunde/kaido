@@ -168,7 +168,11 @@ export default async function IssuesPage({
             cell: (row) => (
               <span className="flex flex-wrap gap-1">
                 {row.channels.map((channel) => (
-                  <ChannelChip key={channel} channel={channel} />
+                  <ChannelChip
+                    key={channel}
+                    channel={channel}
+                    provider={row.provider ?? undefined}
+                  />
                 ))}
               </span>
             ),

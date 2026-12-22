@@ -52,7 +52,6 @@ const detail = z.object({
   portalAskEmail: z.boolean(),
   portalRequireConfirmation: z.boolean(),
   pushIssuesToForge: z.boolean(),
-  pullBotIssues: z.boolean(),
   reportsLast30Days: channelCounts,
 })
 
@@ -151,7 +150,7 @@ export const updateAppSettings = defineAction({
   name: "update_app_settings",
   title: "Update app settings",
   description:
-    "Use this when an app's accepted reporters, duplicate thresholds, webhook URL, portal or forge switches should change. Only what is given changes.",
+    "Use this when an app's accepted reporters, duplicate thresholds, webhook URL, portal or issue push switch should change. Only what is given changes.",
   kind: "write",
   destructive: true,
   idempotent: true,
@@ -194,11 +193,7 @@ export const updateAppSettings = defineAction({
     pushIssuesToForge: z
       .boolean()
       .optional()
-      .describe("New issues are also created on the forge."),
-    pullBotIssues: z
-      .boolean()
-      .optional()
-      .describe("Forge issues opened by bots are pulled in."),
+      .describe("New issues are also created on its repository."),
   }),
   output: z.object({ app: detail }),
   async run(ctx, { app: slug, ...settings }) {

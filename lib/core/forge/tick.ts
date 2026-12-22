@@ -1,5 +1,5 @@
 import type { Db } from "@/lib/db"
-import { forgeActivity } from "@/lib/strings/forge"
+import { forgeActivity, forgeNames, forgeStateLines } from "@/lib/strings/forge"
 
 import { forgeFor } from "./adapters"
 import { syncIssueToForge } from "./outlet"
@@ -22,11 +22,12 @@ async function closeCopies(db: Db, now: Date): Promise<number> {
       forgeNumber: { not: null },
     },
     include: {
+      forgeRepo: { select: { connection: { select: { provider: true } } } },
       activity: {
         where: {
           type: "status",
           body: {
-            in: [forgeActivity.closed, forgeActivity.closedByKaido],
+            in: [...forgeStateLines.closed, ...forgeStateLines.closedByKaido],
           },
           createdAt: { gte: since },
         },
@@ -48,7 +49,9 @@ async function closeCopies(db: Db, now: Date): Promise<number> {
       data: {
         issueId: issue.id,
         type: "status",
-        body: forgeActivity.closedByKaido,
+        body: forgeActivity.closedByKaido(
+          forgeNames[issue.forgeRepo!.connection.provider],
+        ),
         createdAt: now,
       },
     })
@@ -81,7 +84,8 @@ async function pushNew(db: Db, now: Date): Promise<number> {
 
 async function poll(db: Db, now: Date): Promise<number> {
   const repos = await db.repo.findMany({
-    include: { app: true },
+    where: { apps: { some: {} } },
+    include: { connection: { select: { provider: true } } },
     orderBy: { syncedAt: { sort: "asc", nulls: "first" } },
   })
   const due = repos.filter((repo) => {

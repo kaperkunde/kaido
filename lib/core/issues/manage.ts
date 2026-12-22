@@ -93,7 +93,7 @@ export async function reopenIssue(
     await db.issue.update({
       where: { id: issueId },
       data: {
-        status: "open",
+        status: issue.appUndecided ? "waiting_review" : "open",
         closeReason: null,
         closedAt: null,
         duplicateOfId: null,

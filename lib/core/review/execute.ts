@@ -18,9 +18,11 @@ import {
 } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
+import { usedBy } from "@/lib/core/repos/links"
 import { recordSpam } from "@/lib/core/reporters/spam"
 import type { Db } from "@/lib/db"
 import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
+import { forgeErrors } from "@/lib/strings/forge"
 import { NOTICES } from "@/lib/strings/review"
 
 export type ApplyOptions = {
@@ -46,7 +48,7 @@ const changed = () =>
 export async function fixRepos(db: Db, appId: string) {
   return db.repo.findMany({
     where: {
-      appId,
+      ...usedBy(appId),
       fixingEnabled: true,
       connection: { provider: "github" },
     },
@@ -161,6 +163,13 @@ async function apply(
     include: { app: true },
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  // Everything but closing works per app, so the app comes first.
+  if (
+    issue.appUndecided &&
+    (input.source === "ai" || decision.kind !== "close")
+  ) {
+    return fail("CONFLICT", forgeErrors.chooseApp)
+  }
   const now = input.now ?? new Date()
   if (
     options.expectedUpdatedAt &&

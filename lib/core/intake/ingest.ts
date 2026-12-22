@@ -12,6 +12,7 @@ import { countCollapsed } from "@/lib/core/reporters/flood"
 import { hashToken } from "@/lib/core/security/tokens"
 import { setIssueEmbedding, setReportEmbedding } from "@/lib/core/vectors"
 import type { Db, DbTx } from "@/lib/db"
+import { forgeNames } from "@/lib/strings/forge"
 import type {
   App,
   Issue,
@@ -165,6 +166,7 @@ async function place(
     channel,
     embedded,
     forge,
+    undecided,
     now,
   }: {
     app: App
@@ -173,17 +175,20 @@ async function place(
     channel: WatcherChannel
     embedded: Embedded | null
     forge?: IngestInput["forge"]
+    undecided?: IngestInput["appUndecided"]
     now: Date
   },
 ): Promise<Placed> {
-  const match = embedded
-    ? await nearestIssue(tx, {
-        appId: app.id,
-        vector: embedded.vector,
-        provider: embedded.provider,
-        now,
-      })
-    : null
+  // Which app comes before matching: that works per app.
+  const match =
+    embedded && !undecided
+      ? await nearestIssue(tx, {
+          appId: app.id,
+          vector: embedded.vector,
+          provider: embedded.provider,
+          now,
+        })
+      : null
   const merged = match !== null && match.similarity >= app.dedupeHigh
   const maybe = match !== null && !merged && match.similarity >= app.dedupeLow
 
@@ -200,6 +205,14 @@ async function place(
         appId: app.id,
         number: await nextIssueNumber(tx, app.orgId),
         maybeDuplicateOfId: maybe ? match.issueId : null,
+        ...(undecided
+          ? {
+              status: "waiting_review" as const,
+              appUndecided: true,
+              appSuggestedId: undecided.suggestedAppId,
+              appReason: undecided.reason,
+            }
+          : {}),
         reportCount: 1,
         lastReportAt: now,
         createdAt: now,
@@ -208,11 +221,18 @@ async function place(
     if (embedded) {
       await setIssueEmbedding(tx, issue.id, embedded.vector, embedded.provider)
     }
+    const host = forge
+      ? await tx.repo.findUniqueOrThrow({
+          where: { id: forge.repoId },
+          select: { connection: { select: { provider: true } } },
+        })
+      : null
+    const source = host ? forgeNames[host.connection.provider] : report.channel
     await tx.activityEntry.create({
       data: {
         issueId: issue.id,
         type: "created",
-        body: `From ${report.channel} report`,
+        body: `From ${source} report`,
         createdAt: now,
       },
     })
@@ -327,8 +347,10 @@ export async function ingestReport(
   const { forge } = input
 
   if (forge) {
-    const repo = await db.repo.findUnique({ where: { id: forge.repoId } })
-    if (repo?.appId !== app.id) {
+    const link = await db.appRepo.findUnique({
+      where: { appId_repoId: { appId: app.id, repoId: forge.repoId } },
+    })
+    if (!link) {
       return fail("NOT_FOUND", "That repository is not linked to the app.")
     }
     const seen = await alreadyReceived(db, forge)
@@ -442,6 +464,7 @@ export async function ingestReport(
         channel,
         embedded,
         forge,
+        undecided: input.appUndecided,
         now,
       }),
     }

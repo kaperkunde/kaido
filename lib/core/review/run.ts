@@ -8,6 +8,7 @@ import { syncIssueToForge } from "@/lib/core/forge"
 import { issueTitle } from "@/lib/core/issues/labels"
 import type { Db } from "@/lib/db"
 import type { ReviewRun, ReviewTrigger } from "@/lib/generated/prisma/client"
+import { forgeErrors } from "@/lib/strings/forge"
 
 import {
   readAnswer,
@@ -47,6 +48,7 @@ async function candidates(
     FROM "Issue" o JOIN "Issue" s ON s."id" = ${issue.id}
     WHERE o."appId" = s."appId" AND o."id" <> s."id"
       AND o."duplicateOfId" IS NULL
+      AND NOT o."appUndecided"
       AND o."embedding" IS NOT NULL AND s."embedding" IS NOT NULL
       AND o."embeddingModel" = s."embeddingModel"
       AND (o."status" <> 'closed' OR o."closedAt" > ${since})
@@ -60,6 +62,7 @@ async function candidates(
       : await db.issue.findMany({
           where: {
             appId: issue.appId,
+            appUndecided: false,
             id: { not: issue.id },
             duplicateOfId: null,
             status: { not: "closed" },
@@ -389,6 +392,7 @@ export async function reviewIssue(
     include: { org: true },
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  if (issue.appUndecided) return fail("CONFLICT", forgeErrors.chooseApp)
   if (issue.status === "closed" || issue.status === "fix_running") {
     return fail(
       "CONFLICT",

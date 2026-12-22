@@ -7,7 +7,13 @@ import { useState, useTransition } from "react"
 import { pushIssueToForgeAction } from "@/lib/actions/forge"
 import { forgeCopy } from "@/lib/strings/forge"
 
-export function CreateIssueButton({ number }: { number: number }) {
+export function CreateIssueButton({
+  number,
+  host,
+}: {
+  number: number
+  host: string
+}) {
   const [error, setError] = useState<string>()
   const [pending, start] = useTransition()
   return (
@@ -23,7 +29,7 @@ export function CreateIssueButton({ number }: { number: number }) {
           })
         }
       >
-        {forgeCopy.createIssue}
+        {forgeCopy.createIssue(host)}
       </Button>
       <FormError error={error} />
     </span>

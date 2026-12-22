@@ -30,6 +30,7 @@ export const paths = {
     slug: string,
     tab?: "repositories" | "inputs" | "fix" | "rules" | "keys",
   ) => (tab ? `/apps/${slug}/${tab}` : `/apps/${slug}`),
+  repositories: () => "/repositories",
   rules: () => "/rules",
   reporters: () => "/reporters",
   agents: () => "/agents",

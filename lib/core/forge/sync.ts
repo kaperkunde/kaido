@@ -14,6 +14,10 @@ export async function syncRepo(
   repo: InletRepo,
   now: Date,
 ): Promise<Result<{ read: number }>> {
+  // No app uses it: nothing to pull until one does.
+  if ((await db.appRepo.count({ where: { repoId: repo.id } })) === 0) {
+    return ok({ read: 0 })
+  }
   const found = await forgeFor(db, repo.id)
   // Issues from before the repository was linked stay where they are.
   const since = repo.syncedAt

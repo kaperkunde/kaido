@@ -27,7 +27,7 @@ export async function setupProgress(
         where: { orgId, ...(appSlug ? { slug: appSlug } : {}) },
         orderBy: { createdAt: "asc" },
         include: {
-          repos: { select: { fixingEnabled: true } },
+          repos: { select: { repo: { select: { fixingEnabled: true } } } },
           _count: {
             select: { apiKeys: { where: { revokedAt: null } }, reports: true },
           },
@@ -39,7 +39,7 @@ export async function setupProgress(
     app: app !== null,
     repository: (app?.repos.length ?? 0) > 0,
     credentials: (app?._count.apiKeys ?? 0) > 0,
-    fixing: app?.repos.some((repo) => repo.fixingEnabled) ?? false,
+    fixing: app?.repos.some(({ repo }) => repo.fixingEnabled) ?? false,
     testReport: (app?._count.reports ?? 0) > 0,
   }
   const next = SETUP_STEPS.findIndex((step) => !done[step])

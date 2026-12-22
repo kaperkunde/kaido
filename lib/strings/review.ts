@@ -127,7 +127,6 @@ export const UI = {
   opened: "opened",
   closeIssue: "Close issue",
   reopen: "Reopen",
-  openForge: "Open forge issue",
   verdict: "Verdict",
   duplicate: (number: number) => `Duplicate of #${number}`,
   reportsTitle: "Reports",
@@ -135,19 +134,22 @@ export const UI = {
   runs: "Runs",
   fixRuns: "Fix runs",
   watchersTitle: "Watchers",
-  watchersLine: (w: {
-    total: number
-    webhook: number
-    email: number
-    forge: number
-    none: number
-  }) =>
+  watchersLine: (
+    w: {
+      total: number
+      webhook: number
+      email: number
+      forge: number
+      none: number
+    },
+    host?: string,
+  ) =>
     w.total === w.none
       ? "Nobody can be told about this one."
       : `${w.total - w.none} will be told when this is closed: ${[
           w.webhook && `${w.webhook} by webhook`,
           w.email && `${w.email} by email`,
-          w.forge && `${w.forge} by forge comment`,
+          w.forge && `${w.forge} by ${host ? `${host} ` : ""}comment`,
           w.none && `${w.none} get no updates`,
         ]
           .filter(Boolean)

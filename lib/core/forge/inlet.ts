@@ -1,16 +1,23 @@
 import type { ForgeComment, ForgeIssue } from "@/lib/core/contracts/forge"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { notifyWatchers } from "@/lib/core/notify"
+import { appsUsing } from "@/lib/core/repos/links"
+import { chooseApp, type AppChoice } from "@/lib/core/review/route-app"
 import type { Db } from "@/lib/db"
-import type { App, Repo } from "@/lib/generated/prisma/client"
-import { forgeActivity } from "@/lib/strings/forge"
+import type { App, ForgeProvider, Repo } from "@/lib/generated/prisma/client"
+import {
+  forgeActivity,
+  forgeNames,
+  forgeStateLines,
+  routingActivity,
+} from "@/lib/strings/forge"
 
 import { withLock } from "./lock"
 import { isKaidos } from "./marker"
 
 /** Forge issues and comments coming in. */
 
-export type InletRepo = Repo & { app: App }
+export type InletRepo = Repo & { connection: { provider: ForgeProvider } }
 
 export type InletAction = "opened" | "edited" | "reopened" | "closed" | "polled"
 
@@ -18,7 +25,6 @@ export type InletResult =
   "ingested" | "replied" | "updated" | "closed" | "reopened" | "ignored"
 
 const TEXT_MAX = 8000
-const CLOSED_NOTICE = "This was closed on the forge."
 
 const reportText = (issue: ForgeIssue) =>
   `${issue.title}\n\n${issue.body}`.trim().slice(0, TEXT_MAX)
@@ -54,9 +60,9 @@ export async function lastForgeState(
       type: "status",
       body: {
         in: [
-          forgeActivity.closed,
-          forgeActivity.closedByKaido,
-          forgeActivity.reopened,
+          ...forgeStateLines.closed,
+          ...forgeStateLines.closedByKaido,
+          ...forgeStateLines.reopened,
         ],
       },
     },
@@ -68,6 +74,7 @@ export async function lastForgeState(
 async function closeFromForge(
   db: Db,
   issueId: string,
+  name: (typeof forgeNames)[ForgeProvider],
   now: Date,
 ): Promise<boolean> {
   // A running fix closes the issue itself when its pull request lands.
@@ -80,29 +87,42 @@ async function closeFromForge(
     data: {
       issueId,
       type: "status",
-      body: forgeActivity.closed,
+      body: forgeActivity.closed(name),
       createdAt: now,
     },
   })
-  await notifyWatchers(db, { issueId, kind: "closed", body: CLOSED_NOTICE })
+  await notifyWatchers(db, {
+    issueId,
+    kind: "closed",
+    body: `This was closed on ${name}.`,
+  })
   return true
 }
 
 async function reopenFromForge(
   db: Db,
   issueId: string,
+  name: (typeof forgeNames)[ForgeProvider],
   now: Date,
 ): Promise<boolean> {
-  const { count } = await db.issue.updateMany({
-    where: { id: issueId, status: "closed" },
-    data: { status: "open", closeReason: null, closedAt: null },
+  const open = { closeReason: null, closedAt: null }
+  // One whose app is not chosen goes back to waiting for a person.
+  const waiting = await db.issue.updateMany({
+    where: { id: issueId, status: "closed", appUndecided: true },
+    data: { status: "waiting_review", ...open },
   })
+  const { count } = waiting.count
+    ? waiting
+    : await db.issue.updateMany({
+        where: { id: issueId, status: "closed" },
+        data: { status: "open", ...open },
+      })
   if (count === 0) return false
   await db.activityEntry.create({
     data: {
       issueId,
       type: "status",
-      body: forgeActivity.reopened,
+      body: forgeActivity.reopened(name),
       createdAt: now,
     },
   })
@@ -118,26 +138,42 @@ async function followState(
   issueId: string,
   action: InletAction,
   issue: ForgeIssue,
+  name: (typeof forgeNames)[ForgeProvider],
   now: Date,
 ): Promise<InletResult> {
-  if (action === "closed") {
-    return (await closeFromForge(db, issueId, now)) ? "closed" : "ignored"
-  }
-  if (action === "reopened") {
-    return (await reopenFromForge(db, issueId, now)) ? "reopened" : "ignored"
-  }
+  const close = async () =>
+    (await closeFromForge(db, issueId, name, now)) ? "closed" : "ignored"
+  const reopen = async () =>
+    (await reopenFromForge(db, issueId, name, now)) ? "reopened" : "ignored"
+  if (action === "closed") return close()
+  if (action === "reopened") return reopen()
   if (action !== "polled") return "ignored"
 
   const last = await lastForgeState(db, issueId)
   const wasClosed =
-    last !== null && last.body !== (forgeActivity.reopened as string)
-  if (issue.state === "closed" && !wasClosed) {
-    return (await closeFromForge(db, issueId, now)) ? "closed" : "ignored"
-  }
-  if (issue.state === "open" && wasClosed) {
-    return (await reopenFromForge(db, issueId, now)) ? "reopened" : "ignored"
-  }
+    last !== null && !forgeStateLines.reopened.includes(last.body)
+  if (issue.state === "closed" && !wasClosed) return close()
+  if (issue.state === "open" && wasClosed) return reopen()
   return "ignored"
+}
+
+/** The app a new issue goes to, asking the reviewer when there are several. */
+async function appFor(
+  db: Db,
+  repo: InletRepo,
+  apps: App[],
+  issue: ForgeIssue,
+): Promise<{ app: App; choice: AppChoice | null }> {
+  const [first] = apps as [App, ...App[]]
+  if (apps.length === 1) return { app: first, choice: null }
+  const choice = await chooseApp(db, {
+    orgId: repo.orgId,
+    apps,
+    title: issue.title,
+    body: issue.body,
+  })
+  const id = choice.sure ? choice.appId : choice.suggestedAppId
+  return { app: apps.find((app) => app.id === id) ?? first, choice }
 }
 
 export async function handleForgeIssue(
@@ -147,6 +183,7 @@ export async function handleForgeIssue(
   issue: ForgeIssue,
   now: Date = new Date(),
 ): Promise<InletResult> {
+  const name = forgeNames[repo.connection.provider]
   return withLock(`inlet:${repo.id}:${issue.number}`, async () => {
     const linked = await findLinked(db, repo.id, issue.number)
 
@@ -154,11 +191,16 @@ export async function handleForgeIssue(
       // A forge issue merged in as a duplicate only adds its report: closing
       // it must not close the issue it was merged into.
       const changed = linked.copy
-        ? await followState(db, linked.copy.id, action, issue, now)
+        ? await followState(db, linked.copy.id, action, issue, name, now)
         : "ignored"
       const { source } = linked
       const text = reportText(issue)
-      if (source && !isKaidos(issue.body) && source.text !== text) {
+      if (
+        repo.pullIssues &&
+        source &&
+        !isKaidos(issue.body) &&
+        source.text !== text
+      ) {
         await db.report.update({
           where: { id: source.id },
           data: { text, needsEmbedding: true },
@@ -169,12 +211,27 @@ export async function handleForgeIssue(
     }
 
     if (action === "closed" || issue.state !== "open") return "ignored"
+    if (!repo.pullIssues) return "ignored"
+    // Opened while pulling was off, or before: it stays there.
+    if (repo.pullIssuesSince && issue.createdAt < repo.pullIssuesSince) {
+      return "ignored"
+    }
     if (isKaidos(issue.body)) return "ignored"
-    if (issue.isBot && !repo.app.pullBotIssues) return "ignored"
+    if (issue.isBot && !repo.pullBotIssues) return "ignored"
     if (await isOwnLogin(db, issue.author)) return "ignored"
+    const apps = await appsUsing(db, repo.id)
+    if (apps.length === 0) return "ignored"
+    const { app, choice } = await appFor(db, repo, apps, issue)
 
     const result = await ingestReport(db, {
-      appId: repo.appId,
+      appId: app.id,
+      appUndecided:
+        choice && !choice.sure
+          ? {
+              suggestedAppId: choice.suggestedAppId,
+              reason: choice.reason,
+            }
+          : undefined,
       channel: "forge",
       text: reportText(issue),
       reporter: { forgeLogin: issue.author },
@@ -196,6 +253,26 @@ export async function handleForgeIssue(
             forgeRepoId: repo.id,
             forgeNumber: issue.number,
             forgeUrl: issue.url,
+          },
+        })
+      }
+      if (choice) {
+        const label = `${name} issue #${issue.number}`
+        const suggested = choice.sure
+          ? null
+          : apps.find((row) => row.id === choice.suggestedAppId)?.name
+        await db.activityEntry.create({
+          data: {
+            issueId: result.issue.id,
+            type: "status",
+            body: choice.sure
+              ? routingActivity.chosen(label, app.name, choice.reason)
+              : routingActivity.waiting(
+                  label,
+                  choice.reason,
+                  suggested ?? null,
+                ),
+            createdAt: now,
           },
         })
       }
@@ -239,8 +316,9 @@ export async function handleForgeComment(
   now: Date = new Date(),
 ): Promise<InletResult> {
   return withLock(`inlet:${repo.id}:${number}`, async () => {
+    if (!repo.pullIssues) return "ignored"
     if (isKaidos(comment.body) || !comment.body.trim()) return "ignored"
-    if (comment.isBot && !repo.app.pullBotIssues) return "ignored"
+    if (comment.isBot && !repo.pullBotIssues) return "ignored"
     if (await isOwnLogin(db, comment.author)) return "ignored"
 
     const { issue } = await findLinked(db, repo.id, number)
@@ -260,7 +338,8 @@ export async function handleForgeComment(
     if (seen) return "ignored"
 
     const result = await ingestReport(db, {
-      appId: repo.appId,
+      // Where the issue went, not where a new one would go.
+      appId: issue.appId,
       channel: "forge",
       text: comment.body.slice(0, TEXT_MAX),
       reporter: { forgeLogin: comment.author },

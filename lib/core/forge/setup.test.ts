@@ -171,7 +171,7 @@ describe("connecting a forge", () => {
 
     calls.length = 0
     const input = { app: appId, connectionId, repository: "acme/web" }
-    expect(await run("link_repository", input)).toMatchObject({
+    expect(await run("add_repository", input)).toMatchObject({
       ok: true,
       sync: "webhook",
       missing: ["pull_requests", "contents", "checks", "statuses"],
@@ -185,7 +185,7 @@ describe("connecting a forge", () => {
         .verify(publicKey, signature!, "base64url"),
     ).toBe(true)
     expect(calls.at(-1)?.authorization).toBe("Bearer ghs_x")
-    expect(await run("link_repository", input)).toMatchObject({
+    expect(await run("add_repository", input)).toMatchObject({
       ok: false,
       code: "CONFLICT",
     })
@@ -210,11 +210,17 @@ describe("connecting a forge", () => {
       accessUrl: "https://github.com/apps/kaido-acme/installations/new",
       // Archived ones are left out; names match whatever their case.
       repositories: [
-        { fullName: "acme/api", private: false, linked: [] },
+        { fullName: "acme/api", private: false, added: [] },
         {
           fullName: "acme/Web",
           private: true,
-          linked: [{ appId, app: app.slug, sameConnection: true }],
+          added: [
+            {
+              repositoryId: expect.any(String),
+              sameConnection: true,
+              apps: [{ id: appId, slug: app.slug }],
+            },
+          ],
         },
       ],
     })
@@ -269,7 +275,7 @@ describe("connecting a forge", () => {
     })
     expect(row.baseUrl).toBe("https://forge.example")
     expect(row.tokenBox).not.toContain("secret-token")
-    const linked = await run("link_repository", {
+    const linked = await run("add_repository", {
       app: appId,
       connectionId,
       repository: "acme/lib",
@@ -291,8 +297,22 @@ describe("connecting a forge", () => {
     const elsewhere = await makeApp(test.db)
     expect(
       await run(
-        "unlink_repository",
+        "remove_repository",
         { repositoryId: repo.id },
+        { ...ctx, orgId: elsewhere.orgId },
+      ),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    // Another organization's app can use neither way round.
+    expect(
+      await run("link_repository", {
+        app: elsewhere.id,
+        repositoryId: repo.id,
+      }),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    expect(
+      await run(
+        "link_repository",
+        { app: elsewhere.id, repositoryId: repo.id },
         { ...ctx, orgId: elsewhere.orgId },
       ),
     ).toMatchObject({ ok: false, code: "NOT_FOUND" })
@@ -301,15 +321,22 @@ describe("connecting a forge", () => {
       issueId: issue.id,
       repoId: repo.id,
     })
-    const input = { repositoryId: repo.id }
-    expect(await run("unlink_repository", input)).toMatchObject({
+    const unlink = { app: appId, repositoryId: repo.id }
+    const remove = { repositoryId: repo.id }
+    expect(await run("unlink_repository", unlink)).toMatchObject({
+      code: "CONFLICT",
+    })
+    expect(await run("remove_repository", remove)).toMatchObject({
       code: "CONFLICT",
     })
     await test.db.fixRun.update({
       where: { id: fix.id },
       data: { state: "merged" },
     })
-    expect(await run("unlink_repository", input)).toMatchObject({ ok: true })
+    // Unlinking keeps the repository and its history.
+    expect(await run("unlink_repository", unlink)).toMatchObject({ ok: true })
+    expect(await test.db.fixRun.count({ where: { repoId: repo.id } })).toBe(1)
+    expect(await run("remove_repository", remove)).toMatchObject({ ok: true })
   })
 
   it("only returns to a path on this install", () => {
