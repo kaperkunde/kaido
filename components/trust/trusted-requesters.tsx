@@ -184,7 +184,7 @@ export function TrustedRequesters({
       </section>
 
       <form
-        className="border-border bg-card rounded-card flex flex-col gap-3 border p-4 md:flex-row md:flex-wrap md:items-end"
+        className="border-border bg-card rounded-card flex flex-col gap-3 border p-4 md:flex-row md:flex-wrap md:items-start"
         onSubmit={(event) => {
           event.preventDefault()
           const form = event.currentTarget
@@ -219,6 +219,9 @@ export function TrustedRequesters({
             aria-describedby="trust-label-hint"
             className="h-11"
           />
+          <p id="trust-label-hint" className="text-muted-foreground text-xs">
+            {words.labelHint}
+          </p>
         </Field>
         <Field label={words.app} htmlFor="trust-app">
           <Select id="trust-app" name="app" className="h-11">
@@ -244,17 +247,11 @@ export function TrustedRequesters({
         <Button
           type="submit"
           size="lg"
-          className="min-h-11"
+          className="min-h-11 md:mt-5"
           disabled={propose.pending}
         >
           {propose.pending ? words.lookingUp : words.lookUp}
         </Button>
-        <p
-          id="trust-label-hint"
-          className="text-muted-foreground text-sm md:w-full"
-        >
-          {words.labelHint}
-        </p>
         <div className="md:w-full">
           <FormError error={propose.error?.error} />
         </div>
