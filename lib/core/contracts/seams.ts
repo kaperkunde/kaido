@@ -42,6 +42,8 @@ export type IngestInput = {
   }
   /** A shared repository's issue whose app nobody has chosen: `appId` holds it. */
   appUndecided?: { suggestedAppId: string | null; reason: string }
+  /** As above, and the reviewer has yet to choose: a job does that. */
+  appRouting?: boolean
   /** Portal: keep the report off any issue until the address is confirmed. */
   holdForConfirmation?: boolean
   now?: Date
