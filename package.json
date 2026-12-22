@@ -40,6 +40,7 @@
     "@kaperkunde/ai": "0.1.0",
     "@kaperkunde/auth": "0.3.1",
     "@kaperkunde/jobs": "0.1.0",
+    "@kaperkunde/legal": "0.3.1",
     "@kaperkunde/mail": "0.5.0",
     "@kaperkunde/mcp": "0.4.0",
     "@kaperkunde/next-kit": "0.2.0",
