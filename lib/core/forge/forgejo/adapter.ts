@@ -1,0 +1,155 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
+import { safeEqual, verifyBody } from "@/lib/core/security/hmac"
+import { forgeErrors } from "@/lib/strings/forge"
+
+import { forgeRequest, type ForgeClient } from "../http"
+import { marked } from "../marker"
+import { parseRepoName } from "../repo-name"
+import { toIssue, type GithubComment, type GithubIssue } from "../github/events"
+import { parseForgejoEvent } from "./events"
+
+/** Forgejo and Gitea: issues, comments and webhooks. No fixing. */
+
+const PAGE = 50
+const MAX_PAGES = 40
+
+export function forgejoClient(baseUrl: string, token: string): ForgeClient {
+  return {
+    name: "Forgejo",
+    base: `${baseUrl.replace(/\/+$/, "")}/api/v1`,
+    userGiven: true,
+    authorization: async () => ok({ value: `token ${token}` }),
+  }
+}
+
+const unavailable = async () => fail("UNAVAILABLE", forgeErrors.noFixing)
+
+export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
+  async function call<T>(
+    method: string,
+    repo: RepoName,
+    rest: string,
+    body?: unknown,
+  ) {
+    const name = parseRepoName(repo)
+    if (!name) return fail("INVALID", "That is not a repository name.")
+    return forgeRequest<T>(client, method, `/repos/${name}${rest}`, body)
+  }
+
+  return {
+    async verifyAccess(repo) {
+      const found = await call<{
+        default_branch: string
+        has_issues?: boolean
+        permissions?: { admin?: boolean; push?: boolean; pull?: boolean }
+      }>("GET", repo, "")
+      if (!found.ok) return found
+      const { has_issues, permissions, default_branch } = found.data
+      const missing = [
+        ...(has_issues === false || !permissions?.push ? ["issues"] : []),
+        ...(!permissions?.admin ? ["webhooks"] : []),
+      ]
+      return ok({ defaultBranch: default_branch, missing })
+    },
+
+    verifyWebhook(headers, rawBody, secret) {
+      const plain =
+        headers.get("x-forgejo-signature") ?? headers.get("x-gitea-signature")
+      if (plain) {
+        return verifyBody(secret, rawBody, `sha256=${plain}`)
+      }
+      const prefixed = headers.get("x-hub-signature-256")
+      return Boolean(prefixed) && verifyBody(secret, rawBody, prefixed)
+    },
+
+    parseWebhook: parseForgejoEvent,
+
+    async ensureWebhook(repo, url, secret) {
+      const hooks = await call<{ id: number; config?: { url?: string } }[]>(
+        "GET",
+        repo,
+        `/hooks?limit=${PAGE}`,
+      )
+      if (!hooks.ok) return hooks
+      const config = { url, content_type: "json", secret }
+      const events = ["issues", "issue_comment"]
+      const existing = hooks.data.find(
+        (hook) => hook.config?.url && safeEqual(hook.config.url, url),
+      )
+      const result = existing
+        ? await call<{ id: number }>("PATCH", repo, `/hooks/${existing.id}`, {
+            config,
+            events,
+            active: true,
+          })
+        : await call<{ id: number }>("POST", repo, "/hooks", {
+            type: "gitea",
+            config,
+            events,
+            active: true,
+          })
+      return result.ok ? ok({ externalId: String(result.data.id) }) : result
+    },
+
+    async listIssues(repo, since) {
+      const issues: GithubIssue[] = []
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const query = new URLSearchParams({
+          state: "all",
+          type: "issues",
+          limit: String(PAGE),
+          page: String(page),
+          ...(since ? { since: since.toISOString() } : {}),
+        })
+        const result = await call<GithubIssue[]>(
+          "GET",
+          repo,
+          `/issues?${query}`,
+        )
+        if (!result.ok) return result
+        issues.push(...result.data)
+        // A server may cap the page below what was asked: read until empty.
+        if (result.data.length === 0) break
+      }
+      return ok({
+        issues: issues.filter((row) => !row.pull_request).map(toIssue),
+      })
+    },
+
+    async createIssue(repo, input) {
+      // Labels are ids here; Kaido's are names, so none are set.
+      const result = await call<GithubIssue>("POST", repo, "/issues", {
+        title: input.title,
+        body: marked(input.body),
+      })
+      return result.ok ? ok({ issue: toIssue(result.data) }) : result
+    },
+
+    async commentOnIssue(repo, number, body) {
+      const result = await call<GithubComment>(
+        "POST",
+        repo,
+        `/issues/${number}/comments`,
+        { body: marked(body) },
+      )
+      return result.ok ? ok({ commentId: String(result.data.id) }) : result
+    },
+
+    async closeIssue(repo, number): Promise<Result> {
+      const result = await call("PATCH", repo, `/issues/${number}`, {
+        state: "closed",
+      })
+      return result.ok ? ok() : result
+    },
+
+    getBranch: unavailable,
+    compare: unavailable,
+    findPullRequest: unavailable,
+    openPullRequest: unavailable,
+    getChecks: unavailable,
+    mergePullRequest: unavailable,
+    addLabels: unavailable,
+  }
+}

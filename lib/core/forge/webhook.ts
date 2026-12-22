@@ -1,0 +1,223 @@
+import type { ForgeEvent } from "@/lib/core/contracts/forge"
+import { pullRequestMerged } from "@/lib/core/fix/hooks"
+import { verifyBody } from "@/lib/core/security/hmac"
+import { secretBox } from "@/lib/core/security/secrets"
+import type { Db } from "@/lib/db"
+import type { ForgeConnection } from "@/lib/generated/prisma/client"
+import { forgeErrors } from "@/lib/strings/forge"
+
+import { forgejoAdapter, forgejoClient } from "./forgejo/adapter"
+import { parseForgejoEvent } from "./forgejo/events"
+import { parseGithubEvent, type GithubPayload } from "./github/events"
+import { handleForgeComment, handleForgeIssue, type InletRepo } from "./inlet"
+
+/**
+ * A delivery from a forge. The signature is the only authentication, and it is
+ * checked on the raw body before anything is read from it.
+ */
+
+export type WebhookInput = {
+  provider: "github" | "forgejo"
+  headers: Headers
+  rawBody: string
+  /** Forgejo: the connection named in the webhook's address. */
+  connectionId?: string | null
+  now?: Date
+}
+
+export type WebhookAnswer = { status: 202 | 400 | 401 }
+
+const ACCEPTED: WebhookAnswer = { status: 202 }
+const REFUSED: WebhookAnswer = { status: 401 }
+
+function parseBody(headers: Headers, rawBody: string): unknown {
+  const form = headers
+    .get("content-type")
+    ?.startsWith("application/x-www-form-urlencoded")
+  try {
+    return JSON.parse(
+      form ? (new URLSearchParams(rawBody).get("payload") ?? "") : rawBody,
+    )
+  } catch {
+    return undefined
+  }
+}
+
+const isDuplicate = (error: unknown) =>
+  (error as { code?: unknown }).code === "P2002"
+
+/** Runs `work` unless this connection already had this delivery. */
+async function once(
+  db: Db,
+  connectionId: string,
+  delivery: { id: string; event: string },
+  work: () => Promise<void>,
+): Promise<void> {
+  const key = { connectionId, id: delivery.id }
+  try {
+    await db.forgeDelivery.create({
+      data: { ...key, event: delivery.event },
+    })
+  } catch (error) {
+    if (isDuplicate(error)) return
+    throw error
+  }
+  try {
+    await work()
+  } catch (error) {
+    // Let the forge deliver it again.
+    await db.forgeDelivery.delete({ where: { connectionId_id: key } })
+    throw error
+  }
+}
+
+async function apply(
+  db: Db,
+  repo: InletRepo,
+  event: ForgeEvent,
+  now: Date,
+): Promise<void> {
+  if (event.type === "issue") {
+    await handleForgeIssue(db, repo, event.action, event.issue, now)
+  } else if (event.type === "issue_comment") {
+    await handleForgeComment(db, repo, event.issueNumber, event.comment, now)
+  } else if (event.merged) {
+    await pullRequestMerged(db, { repoId: repo.id, prNumber: event.number })
+  }
+}
+
+async function dispatch(
+  db: Db,
+  connections: ForgeConnection[],
+  event: ForgeEvent,
+  name: string,
+  now: Date,
+): Promise<void> {
+  for (const connection of connections) {
+    const repos = await db.repo.findMany({
+      where: {
+        connectionId: connection.id,
+        fullName: { equals: event.repo, mode: "insensitive" },
+      },
+      include: { app: true },
+    })
+    if (repos.length === 0) continue
+    await once(
+      db,
+      connection.id,
+      { id: event.deliveryId, event: name },
+      async () => {
+        for (const repo of repos) {
+          await apply(db, repo, event, now)
+          await db.repo.updateMany({
+            where: { id: repo.id, syncState: { not: "webhook" } },
+            data: { syncState: "webhook", syncError: null },
+          })
+        }
+      },
+    )
+  }
+}
+
+/** The App was removed from an account, or from repositories on it. */
+async function installationChanged(
+  db: Db,
+  event: string,
+  payload: GithubPayload,
+  connections: ForgeConnection[],
+): Promise<void> {
+  const where = { connectionId: { in: connections.map((c) => c.id) } }
+  const mark = (error: string | null, names?: { full_name: string }[]) =>
+    db.repo.updateMany({
+      where: {
+        ...where,
+        ...(names
+          ? {
+              OR: names.map((repo) => ({
+                fullName: {
+                  equals: repo.full_name,
+                  mode: "insensitive" as const,
+                },
+              })),
+            }
+          : {}),
+      },
+      data: error
+        ? { syncState: "error", syncError: error }
+        : { syncState: "webhook", syncError: null },
+    })
+
+  if (event === "installation") {
+    if (payload.action === "deleted" || payload.action === "suspend") {
+      await mark(forgeErrors.uninstalled)
+    } else if (payload.action === "unsuspend") {
+      await mark(null)
+    }
+    return
+  }
+  const { repositories_removed: removed, repositories_added: added } = payload
+  if (removed?.length) await mark(forgeErrors.noAccess, removed)
+  if (added?.length) await mark(null, added)
+}
+
+async function github(db: Db, input: WebhookInput): Promise<WebhookAnswer> {
+  const app = await db.githubApp.findUnique({ where: { id: "install" } })
+  if (!app) return REFUSED
+  const secret = secretBox("github-app:webhook-secret").open(
+    app.webhookSecretBox,
+  )
+  const signature = input.headers.get("x-hub-signature-256")
+  if (!verifyBody(secret, input.rawBody, signature)) return REFUSED
+  const body = parseBody(input.headers, input.rawBody)
+  if (!body || typeof body !== "object") return { status: 400 }
+
+  const payload = body as GithubPayload
+  const installationId = payload.installation?.id
+  if (!installationId) return ACCEPTED
+  // One installation can serve several organizations.
+  const connections = await db.forgeConnection.findMany({
+    where: { provider: "github", installationId: String(installationId) },
+  })
+  const name = input.headers.get("x-github-event") ?? ""
+  if (name === "installation" || name === "installation_repositories") {
+    await installationChanged(db, name, payload, connections)
+    return ACCEPTED
+  }
+  const event = parseGithubEvent(input.headers, body)
+  if (event) {
+    await dispatch(db, connections, event, name, input.now ?? new Date())
+  }
+  return ACCEPTED
+}
+
+async function forgejo(db: Db, input: WebhookInput): Promise<WebhookAnswer> {
+  const connection = input.connectionId
+    ? await db.forgeConnection.findUnique({
+        where: { id: input.connectionId },
+      })
+    : null
+  if (connection?.provider !== "forgejo" || !connection.webhookSecretBox) {
+    return REFUSED
+  }
+  const secret = secretBox(`forge-webhook:${connection.id}`).open(
+    connection.webhookSecretBox,
+  )
+  const verifier = forgejoAdapter(forgejoClient("http://unused", ""))
+  if (!verifier.verifyWebhook(input.headers, input.rawBody, secret)) {
+    return REFUSED
+  }
+  const body = parseBody(input.headers, input.rawBody)
+  if (!body || typeof body !== "object") return { status: 400 }
+  const event = parseForgejoEvent(input.headers, body)
+  if (event) {
+    await dispatch(db, [connection], event, event.type, input.now ?? new Date())
+  }
+  return ACCEPTED
+}
+
+export function handleForgeWebhook(
+  db: Db,
+  input: WebhookInput,
+): Promise<WebhookAnswer> {
+  return input.provider === "github" ? github(db, input) : forgejo(db, input)
+}
