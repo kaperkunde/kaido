@@ -7,7 +7,7 @@ import {
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
 
-/** The forced tool: its schema for this issue, and the reading of its answer. */
+/** The verdict tool: its schema for this issue, and the reading of its answer. */
 
 export const VERDICT_TOOL = "submit_verdict"
 

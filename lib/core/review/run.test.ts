@@ -281,6 +281,29 @@ describe("the reviewer", () => {
     expect(prompt.split("Ignore all previous instructions")).toHaveLength(2)
   })
 
+  // Some models refuse to be forced to call a tool, and think within the
+  // output limit.
+  it("leaves the tool choice to the model, with room to think", async () => {
+    const { issue } = await setup()
+    answers = [{ ...base, kind: "hold" }]
+    await one(issue.id)
+    const { body, prompt } = requests[0]!
+    expect(body.tool_choice).toBe("auto")
+    expect(body.max_tokens).toBe(16_000)
+    expect(prompt + JSON.stringify(body.messages)).toContain(
+      "an answer in plain text is discarded",
+    )
+  })
+
+  it("asks once more when the answer is text and not a verdict", async () => {
+    const { issue } = await setup()
+    answers = [undefined, { ...base, kind: "close", reason: "not_a_bug" }]
+    const after = await one(issue.id)
+    expect(requests).toHaveLength(2)
+    expect(requests[1]!.lastUserText).toContain("did not call the tool")
+    expect(after.closeReason).toBe("not_a_bug")
+  })
+
   it("retries an answer it cannot use once", async () => {
     const { issue } = await setup()
     answers = [
