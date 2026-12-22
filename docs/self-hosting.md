@@ -31,6 +31,7 @@ Every value is read as the container starts. Empty counts as unset.
 | `KAIDO_LLM_PROVIDER`                                                   | for reviews       | `anthropic` or `openai-compatible`                                           |
 | `KAIDO_LLM_BASE_URL`                                                   | openai-compatible | The API's `/v1` address                                                      |
 | `KAIDO_LLM_API_KEY`, `KAIDO_LLM_MODEL`                                 | for reviews       | Key and model (a comma-separated list gives fallbacks)                       |
+| `KAIDO_LLM_HEADERS`                                                    | no                | JSON object of extra request headers                                         |
 | `KAIDO_EMBEDDINGS_PROVIDER`                                            | no                | `openai-compatible` (default), or `fake` for development                     |
 | `KAIDO_EMBEDDINGS_BASE_URL`                                            | no                | Default `https://api.openai.com/v1`. http only on a local network            |
 | `KAIDO_EMBEDDINGS_API_KEY`                                             | for duplicates    | Its key                                                                      |

@@ -5,6 +5,7 @@ import {
   type RunModel,
 } from "@kaperkunde/ai"
 
+import { parseHeaders } from "@/lib/core/headers"
 import { env } from "@/lib/env"
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1"
@@ -22,7 +23,22 @@ export function llmConfig(): LlmConfig {
   })
 }
 
+/** A fetch that adds the operator's headers to every request. */
+function fetchWith(headers: Record<string, string>): typeof fetch {
+  return (input, init) => {
+    const all = new Headers(init?.headers)
+    for (const [name, value] of Object.entries(headers)) all.set(name, value)
+    return fetch(input, { ...init, headers: all })
+  }
+}
+
 export function reviewRunner(config: LlmConfig): RunModel<null> {
+  const json = env().KAIDO_LLM_HEADERS
+  const headers = json ? parseHeaders("KAIDO_LLM_HEADERS", json) : undefined
+  // Neither the key nor a header's value may end up in a stored error.
+  const secrets = [config.apiKey, ...Object.values(headers ?? {})].filter(
+    (secret): secret is string => Boolean(secret),
+  )
   return createRunModel<null>({
     backend: {
       source: "deployment",
@@ -30,8 +46,9 @@ export function reviewRunner(config: LlmConfig): RunModel<null> {
       apiKey: config.apiKey,
       provider: config.provider,
       toolChoice: config.toolChoice,
+      fetch: headers && fetchWith(headers),
     },
     redact: (text) =>
-      config.apiKey ? text.replaceAll(config.apiKey, "[key]") : text,
+      secrets.reduce((out, secret) => out.replaceAll(secret, "[key]"), text),
   })
 }
