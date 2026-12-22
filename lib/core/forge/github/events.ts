@@ -136,6 +136,7 @@ export function parseGithubEvent(
       ...base,
       type: "issue_comment",
       issueNumber: payload.issue.number,
+      issue: toIssue(payload.issue),
       comment: toComment(payload.comment),
     }
   }

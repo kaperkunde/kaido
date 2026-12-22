@@ -79,7 +79,13 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
       issue: ForgeIssue
       delivery?: ForgeDeliveryFacts
     }
-  | { type: "issue_comment"; issueNumber: number; comment: ForgeComment }
+  | {
+      type: "issue_comment"
+      issueNumber: number
+      comment: ForgeComment
+      /** The issue it is on, where the delivery carries it. */
+      issue?: ForgeIssue
+    }
   | { type: "pull_request_closed"; number: number; merged: boolean }
 )
 
