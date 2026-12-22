@@ -27,6 +27,8 @@ import {
 import { issuesToReview } from "./select"
 
 const CANDIDATES = 8
+/** Room for the verdict and for a model that thinks within the same limit. */
+const MAX_OUTPUT_TOKENS = 16_000
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000
 /** A run older than this that never finished is taken for dead. */
 const STALE_MS = 60 * 60 * 1000
@@ -116,8 +118,10 @@ async function ask(
         inputSchema: jsonSchema(verdictToolSchema(input)),
       }),
     },
-    toolChoice: "required",
-    maxOutputTokens: 4000,
+    // Not "required": some models refuse a forced tool call. The brief asks
+    // for it, and an answer without one is asked for again.
+    toolChoice: "auto",
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
   })
   return result.toolCalls.find((call) => call.toolName === VERDICT_TOOL)?.input
 }
