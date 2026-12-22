@@ -33,6 +33,27 @@ action is missing from either door.
 Public forms (portal, sign-in, consent) are plain server actions in
 `lib/actions` and are not in the registry.
 
+So is one admin step: adding a trusted requester
+(`confirmTrustedRequesterAction`). It takes an admin's browser, so it must not
+become an MCP tool.
+
+## Trusted requesters
+
+What a listed person asks for is fixed, whatever the AI issue reviewer would
+have refused. Code in `lib/core/trust` decides who is trusted, never a model.
+
+- A report counts when a signed GitHub `opened` delivery came from the issue's
+  author, that account's numeric id is on the list, and the stored text still
+  matches the hash taken then (or a signed edit by the same account). Admins'
+  own requests count too. Imported or polled issues, comments, the API, the
+  portal and Forgejo never do.
+- The facts travel on the `Report` row from the delivery: a later read of the
+  forge does not show who did what.
+- The reviewer may ask or point to a duplicate. Anything else becomes a fix.
+- The fixer's task holds only trusted text. Trust is checked again when the run
+  starts and before the merge; `.github/**` is protected; each person has a
+  daily limit.
+
 ## Seams between areas
 
 `grep -rn "TODO(seam" lib components app` lists what is still a stub. The
