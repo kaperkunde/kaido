@@ -26,7 +26,7 @@ export default function AboutPage() {
         {t.aboutSteps.map(([title, text], at) => (
           <li key={title}>
             <Card>
-              <CardContent className="flex gap-3">
+              <CardContent className="flex flex-row gap-3">
                 <span className="text-primary font-bold">{at + 1}</span>
                 <span>
                   <span className="block font-semibold">{title}</span>

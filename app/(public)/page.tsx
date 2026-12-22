@@ -33,7 +33,7 @@ export default async function SupportHomePage() {
           <li key={app.id}>
             <Link href={paths.portal(app.org.slug, app.slug)}>
               <Card>
-                <CardContent className="flex min-h-11 items-center justify-between gap-3">
+                <CardContent className="flex min-h-11 flex-row items-center justify-between gap-3">
                   <span className="min-w-0 break-words">
                     <span className="font-semibold">{app.name}</span>
                     {severalOrgs && (
