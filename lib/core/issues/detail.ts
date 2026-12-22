@@ -83,10 +83,12 @@ export async function issueDetail(db: Db, issueId: string) {
         ? numbers.get(verdict.duplicateOfId)
         : null,
       closeReason: verdict.closeReason,
+      delivery: verdict.delivery,
+      byRules: verdict.deliveryByRules,
     })
     const recommended = readRecommended(verdict.recommended)
     return recommended
-      ? `${main} · suggests ${labelOfDecision(recommended, names)}`
+      ? `${main} · suggests ${labelOfDecision(recommended, names, { withDelivery: true })}`
       : main
   }
 

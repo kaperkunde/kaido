@@ -1,3 +1,4 @@
+import { fixRepoView } from "@/lib/core/review/execute"
 import { issuesToReview } from "@/lib/core/review/select"
 import type { Db } from "@/lib/db"
 import type { FixState } from "@/lib/generated/prisma/client"
@@ -38,7 +39,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
         connection: { provider: "github" },
       },
       orderBy: { fullName: "asc" },
-      select: { id: true, fullName: true, apps: { select: { appId: true } } },
+      include: { apps: { select: { appId: true } } },
     }),
   ])
   const choices = new Map(
@@ -63,7 +64,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
               !row.appUndecided &&
               repo.apps.some((link) => link.appId === row.appId),
           )
-          .map(({ id, fullName }) => ({ id, fullName })),
+          .map(fixRepoView),
       }
     }),
   }

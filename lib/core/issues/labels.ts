@@ -1,5 +1,10 @@
 import { decisionSchema, type Decision } from "@/lib/core/contracts/verdict"
-import type { CloseReason, VerdictKind } from "@/lib/generated/prisma/enums"
+import type {
+  CloseReason,
+  FixStrategy,
+  VerdictKind,
+} from "@/lib/generated/prisma/enums"
+import { DELIVERY } from "@/lib/strings/fix"
 
 const TITLE_MAX = 90
 
@@ -24,10 +29,16 @@ export function decisionLabel(input: {
   repo?: string | null
   duplicateOf?: number | null
   closeReason?: CloseReason | null
+  delivery?: FixStrategy | null
+  byRules?: boolean
 }): string {
   switch (input.kind) {
-    case "fix":
-      return input.repo ? `fix → ${input.repo}` : "fix"
+    case "fix": {
+      const fix = input.repo ? `fix → ${input.repo}` : "fix"
+      if (!input.delivery) return fix
+      const by = input.byRules ? `, ${DELIVERY.byRules}` : ""
+      return `${fix} · ${DELIVERY.label[input.delivery]}${by}`
+    }
     case "close":
       return input.closeReason ? `close · ${input.closeReason}` : "close"
     case "duplicate":
@@ -47,10 +58,14 @@ export function readRecommended(value: unknown): Decision | null {
   return parsed.success ? parsed.data : null
 }
 
-/** The label of a decision, with repository ids turned into names. */
+/**
+ * The label of a decision, with repository ids turned into names. Labels sit in
+ * one-line pills, so how a fix lands is only added where the text can wrap.
+ */
 export function labelOfDecision(
   decision: Decision,
   repos: ReadonlyMap<string, string>,
+  { withDelivery = false } = {},
 ): string {
   return decisionLabel({
     kind: decision.kind,
@@ -60,5 +75,9 @@ export function labelOfDecision(
         : null,
     duplicateOf: decision.kind === "duplicate" ? decision.duplicateOf : null,
     closeReason: decision.kind === "close" ? decision.reason : null,
+    delivery:
+      withDelivery && decision.kind === "fix" ? decision.delivery : null,
+    // Only the reviewer recommends, so a delivery there is the rules'.
+    byRules: true,
   })
 }

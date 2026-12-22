@@ -10,7 +10,7 @@ import { getFixRun } from "@/lib/core/actions/fix"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
-import { OUTCOMES, RUNS, STRATEGY } from "@/lib/strings/fix"
+import { DELIVERY, OUTCOMES, RUNS, STRATEGY } from "@/lib/strings/fix"
 
 export const dynamic = "force-dynamic"
 
@@ -80,6 +80,7 @@ export default async function FixRunPage({
           <FixStateBadge state={run.state} />
           <span className="text-muted-foreground text-sm">
             {RUNS.strategy}: {STRATEGY[run.strategy].short}
+            {run.deliveryByRules && `, ${DELIVERY.byRules}`}
           </span>
         </p>
         {note && !isFinal(run.state) && <p className="break-words">{note}</p>}

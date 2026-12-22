@@ -94,6 +94,34 @@ describe("fix setup", () => {
     expect(await on(repo.id)).toMatchObject({ ok: false, code: "FORBIDDEN" })
   })
 
+  it("keeps the rules' say when it is left out, and a branch for them", async () => {
+    const { repo } = await setUp()
+    fakes.forge.branches.add(`${repo.fullName}:dev`)
+    const saved = () =>
+      test.db.repo.findUniqueOrThrow({ where: { id: repo.id } })
+
+    // A pr repository keeps a branch only while the rules may choose.
+    await on(repo.id, { targetBranch: "dev" })
+    expect(await saved()).toMatchObject({
+      rulesChooseDelivery: false,
+      targetBranch: null,
+    })
+    expect(
+      await on(repo.id, { rulesChooseDelivery: true, targetBranch: "nope" }),
+    ).toMatchObject({ ok: false, field: "targetBranch" })
+    await on(repo.id, { rulesChooseDelivery: true, targetBranch: "dev" })
+    await on(repo.id, { targetBranch: "dev" })
+    expect(await saved()).toMatchObject({
+      rulesChooseDelivery: true,
+      targetBranch: "dev",
+    })
+    expect(
+      await executeAction(getFixSetup, ctx, { repoId: repo.id }),
+    ).toMatchObject({ repos: [{ rulesChooseDelivery: true }] })
+    await on(repo.id, { rulesChooseDelivery: false, targetBranch: "dev" })
+    expect(await saved()).toMatchObject({ targetBranch: null })
+  })
+
   it("does not reach another organization's repository", async () => {
     const other = await setUp()
     await setUp()

@@ -10,6 +10,7 @@ import {
 import {
   closeReasonSchema,
   decisionSchema,
+  deliverySchema,
   verdictInputSchema,
 } from "@/lib/core/contracts/verdict"
 import { setIssueApp } from "@/lib/core/issues/app-choice"
@@ -64,6 +65,14 @@ const verdictSummary = z.object({
   kind,
   label: z.string(),
   suggests: z.string().nullable(),
+  delivery: deliverySchema
+    .nullable()
+    .describe(
+      "fix: how it was picked to land. Null: the repository's strategy.",
+    ),
+  deliveryByRules: z
+    .boolean()
+    .describe("The AI issue reviewer picked delivery, following the rules."),
   state: z.string(),
   source: z.string(),
   reasoning: z.string(),
@@ -113,7 +122,16 @@ const filter = {
     .describe("A number, or words from the title or a report."),
 }
 
-const fixRepo = z.object({ id: z.string(), fullName: z.string() })
+const fixRepo = z.object({
+  id: z.string(),
+  fullName: z.string(),
+  delivery: z
+    .object({ default: deliverySchema, targetBranch: z.string() })
+    .nullable()
+    .describe(
+      "Where a fix verdict may pick pr or merge_dev: the repository's strategy and the branch merge_dev goes into. Null: the strategy, no choice.",
+    ),
+})
 
 const appChoice = z.object({
   undecided: z.boolean(),
@@ -332,7 +350,26 @@ export const listReviewQueue = defineAction({
   },
 })
 
-const decided = z.object({ status, already: z.boolean() })
+const delivery = z
+  .enum(["pr", "merge_dev", "branch_only"])
+  .nullable()
+  .describe("How the queued fix lands. Null when no fix is under way.")
+
+const decided = z.object({ status, delivery, already: z.boolean() })
+
+/** The status a verdict left, and how the fix it queued lands. */
+async function outcomeOf(ctx: ActionCtx, id: string) {
+  const now = await statusOf(ctx, id)
+  const run =
+    now === "fix_running"
+      ? await ctx.db.fixRun.findFirst({
+          where: { issueId: id },
+          orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+          select: { strategy: true },
+        })
+      : null
+  return { status: now, delivery: run?.strategy ?? null }
+}
 
 export const approveSuggestion = defineAction({
   name: "approve_review",
@@ -343,7 +380,14 @@ export const approveSuggestion = defineAction({
   destructive: true,
   idempotent: true,
   openWorld: true,
-  input: z.object({ number }),
+  input: z.object({
+    number,
+    delivery: deliverySchema
+      .optional()
+      .describe(
+        "For a suggested fix: how it lands, instead of what is suggested. merge_dev only where get_issue's fixRepos offers it.",
+      ),
+  }),
   output: decided,
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
@@ -351,11 +395,12 @@ export const approveSuggestion = defineAction({
     const approved = await approveReview(ctx.db, {
       issueId: issue.id,
       by: decider(ctx),
+      delivery: input.delivery,
       now: ctx.now,
     })
     if (!approved.ok) return approved
     return ok({
-      status: await statusOf(ctx, issue.id),
+      ...(await outcomeOf(ctx, issue.id)),
       already: approved.already,
     })
   },
@@ -375,7 +420,7 @@ export const setVerdict = defineAction({
     decision: decisionSchema.describe("The verdict."),
     reasoning: z.string().max(4000).optional().describe("Why, for the team."),
   }),
-  output: z.object({ status }),
+  output: z.object({ status, delivery }),
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
@@ -391,7 +436,7 @@ export const setVerdict = defineAction({
       now: ctx.now,
     })
     if (!applied.ok) return applied
-    return ok({ status: await statusOf(ctx, issue.id) })
+    return ok(await outcomeOf(ctx, issue.id))
   },
 })
 

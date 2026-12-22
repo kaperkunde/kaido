@@ -16,6 +16,7 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   strategy: String(form.get("strategy") ?? "pr"),
   baseBranch: String(form.get("baseBranch") ?? ""),
   targetBranch: String(form.get("targetBranch") ?? "").trim() || null,
+  rulesChooseDelivery: form.get("rulesChooseDelivery") === "on",
   requiredChecks: lines(form.get("requiredChecks"), /[,\n]/),
   protectedPaths: lines(form.get("protectedPaths"), /\n/),
   environmentId: String(form.get("environmentId") ?? "").trim() || null,

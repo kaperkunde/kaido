@@ -13,9 +13,18 @@ export const closeReasonSchema = z.enum([
 ])
 export type CloseReasonInput = z.infer<typeof closeReasonSchema>
 
+/** The ways a verdict may choose for a fix to land. */
+export const deliverySchema = z.enum(["pr", "merge_dev"])
+export type Delivery = z.infer<typeof deliverySchema>
+
 const fix = z.object({
   kind: z.literal("fix").describe("Queue a fix run."),
   repoId: z.string().min(1).describe("A repository with fixing on."),
+  delivery: deliverySchema
+    .optional()
+    .describe(
+      "How the fix lands. pr: a pull request a person merges. merge_dev: merged into the target branch once CI passes, only where the repository lets the rules choose. Left out: the recommendation's, else the repository's strategy.",
+    ),
 })
 const ask = z.object({
   kind: z.literal("ask").describe("Ask the reporter for more information."),

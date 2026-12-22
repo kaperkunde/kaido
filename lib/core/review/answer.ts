@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import {
   closeReasonSchema,
+  deliverySchema,
   verdictInputSchema,
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
@@ -17,6 +18,8 @@ export const VERDICT_TOOL = "submit_verdict"
  */
 export function verdictToolSchema(input: {
   repoIds: string[]
+  /** Some repository offered lets the rules choose how a fix lands. */
+  canChooseDelivery?: boolean
   canSync: boolean
 }): JSONSchema7 {
   const decisions = [
@@ -33,6 +36,16 @@ export function verdictToolSchema(input: {
             type: "string",
             enum: input.repoIds,
             description: "For fix: the repository.",
+          },
+        }
+      : {}),
+    ...(input.canChooseDelivery
+      ? {
+          delivery: {
+            type: "string" as const,
+            enum: [...deliverySchema.options],
+            description:
+              "For fix: only when the rules say how it lands. Otherwise leave out.",
           },
         }
       : {}),
@@ -100,6 +113,11 @@ function withoutNulls(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value)
       .filter(([, entry]) => entry !== null)
+      // A delivery that is not one of the two is none at all.
+      .filter(
+        ([key, entry]) =>
+          key !== "delivery" || deliverySchema.safeParse(entry).success,
+      )
       .map(([key, entry]) => [key, withoutNulls(entry)]),
   )
 }

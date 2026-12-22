@@ -8,8 +8,14 @@ import type {
 import {
   verdictInputSchema,
   type Decision,
+  type Delivery,
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
+import {
+  deliveryChoice,
+  keptDelivery,
+  type DeliveryRepo,
+} from "@/lib/core/fix/delivery"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import {
   decisionLabel,
@@ -46,15 +52,26 @@ const changed = () =>
 
 /** The repositories of an app that a fix may be sent to. */
 export async function fixRepos(db: Db, appId: string) {
-  return db.repo.findMany({
+  const repos = await db.repo.findMany({
     where: {
       ...usedBy(appId),
       fixingEnabled: true,
       connection: { provider: "github" },
     },
     orderBy: { fullName: "asc" },
-    select: { id: true, fullName: true },
   })
+  return repos.map(fixRepoView)
+}
+
+/** A repository as a verdict sees it: its name and what may be picked for it. */
+export function fixRepoView(
+  repo: DeliveryRepo & { id: string; fullName: string },
+) {
+  return {
+    id: repo.id,
+    fullName: repo.fullName,
+    delivery: deliveryChoice(repo),
+  }
 }
 
 /** The other issue of a `duplicate`, following earlier duplicates. */
@@ -96,6 +113,15 @@ async function isSame(
   if (latest.kind !== decision.kind) return false
   if (issue.status !== STATUS_AFTER[decision.kind]) return false
   if (decision.kind === "fix" && latest.repoId !== decision.repoId) return false
+  // Another delivery than the recorded one is a change, not a second click.
+  if (
+    decision.kind === "fix" &&
+    decision.delivery &&
+    latest.delivery &&
+    decision.delivery !== latest.delivery
+  ) {
+    return false
+  }
   if (decision.kind === "close" && latest.closeReason !== decision.reason) {
     return false
   }
@@ -107,6 +133,26 @@ async function isSame(
     if (!target.ok || target.target.id !== latest.duplicateOfId) return false
   }
   return true
+}
+
+/**
+ * The delivery the reviewer's open suggestion named for this repository. A
+ * person who takes it unchanged takes the rules' choice.
+ */
+async function suggested(
+  db: Db,
+  issueId: string,
+  repoId: string,
+): Promise<Delivery | null> {
+  const latest = await db.verdict.findFirst({
+    where: { issueId, state: { not: "replaced" } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  })
+  const recommended =
+    latest?.source === "ai" ? readRecommended(latest.recommended) : null
+  return recommended?.kind === "fix" && recommended.repoId === repoId
+    ? (recommended.delivery ?? null)
+    : null
 }
 
 /** Closes into another issue: its watchers move over and are told. */
@@ -212,16 +258,41 @@ async function apply(
   const effect: Decision | null =
     decision.kind === "human_review" ? decision.recommended : decision
   let repoName: string | null = null
+  let delivery: Delivery | null = null
+  let deliveryByRules = false
+  // A suggestion names only a delivery that can still be had.
+  let recommended =
+    decision.kind === "human_review" ? decision.recommended : undefined
   if (effect.kind === "fix") {
-    const repo = (await fixRepos(db, issue.appId)).find(
-      (row) => row.id === effect.repoId,
-    )
+    const repo = await db.repo.findFirst({
+      where: {
+        id: effect.repoId,
+        ...usedBy(issue.appId),
+        fixingEnabled: true,
+        connection: { provider: "github" },
+      },
+    })
     if (!repo) {
       return fail("INVALID", "Fixing is not set up for that repository.", {
         field: "repoId",
       })
     }
     repoName = shortRepo(repo.fullName)
+    if (recommended?.kind === "fix") {
+      const kept = keptDelivery(repo, recommended.delivery)
+      recommended = {
+        kind: "fix",
+        repoId: recommended.repoId,
+        ...(kept ? { delivery: kept } : {}),
+      }
+    }
+    if (decision.kind === "fix") {
+      delivery = keptDelivery(repo, decision.delivery)
+      deliveryByRules =
+        delivery !== null &&
+        (input.source === "ai" ||
+          (await suggested(db, issue.id, decision.repoId)) === delivery)
+    }
   }
   let target: Issue | null = null
   if (effect.kind === "duplicate") {
@@ -237,12 +308,13 @@ async function apply(
       source: input.source,
       kind: decision.kind,
       repoId: decision.kind === "fix" ? decision.repoId : null,
+      delivery,
+      deliveryByRules,
       closeReason: decision.kind === "close" ? decision.reason : null,
       duplicateOfId: decision.kind === "duplicate" ? target?.id : null,
       question: decision.kind === "ask" ? decision.question : null,
       reasoning: decision.reasoning,
-      recommended:
-        decision.kind === "human_review" ? decision.recommended : undefined,
+      recommended,
       state: decision.kind === "human_review" ? "awaiting_review" : "executed",
       decidedById: input.by?.userId ?? null,
       decidedAt: input.by ? now : null,
@@ -301,6 +373,8 @@ async function apply(
         repo: repoName,
         duplicateOf: target?.number,
         closeReason: verdict.closeReason,
+        delivery,
+        byRules: deliveryByRules,
       }),
       verdictId: verdict.id,
       createdAt: now,
@@ -359,7 +433,13 @@ export async function applyDecision(
  */
 export async function approveReview(
   db: Db,
-  input: { issueId: string; by: Decider; now?: Date },
+  input: {
+    issueId: string
+    by: Decider
+    /** How a suggested fix should land, if not as suggested. */
+    delivery?: Delivery
+    now?: Date
+  },
 ): Promise<Result<{ already: boolean }>> {
   return withIssueLock(input.issueId, async () => {
     const now = input.now ?? new Date()
@@ -386,7 +466,13 @@ export async function approveReview(
       db,
       {
         issueId: input.issueId,
-        decision: { ...recommended, reasoning: awaiting.reasoning },
+        decision: {
+          ...recommended,
+          ...(recommended.kind === "fix" && input.delivery
+            ? { delivery: input.delivery }
+            : {}),
+          reasoning: awaiting.reasoning,
+        },
         source: "human",
         by: input.by,
         now,

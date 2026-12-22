@@ -106,6 +106,27 @@ Claude account** through an **unofficial API** that can change without notice,
 and **one container owns the login** (do not share the volume or run two).
 Never publish its port.
 
+### Letting the rules choose how a fix lands
+
+Each repository has a strategy: open a pull request, merge to a branch once CI
+passes, or push a branch only. Tick **Let the rules choose** under it and the AI
+issue reviewer may pick a pull request or a merge for each issue, as your rules
+say. When the rules say nothing, the strategy applies. A merge is offered only
+if the repository has a **Merge into** branch; you can set one while the
+strategy is a pull request. Checks before merging, protected paths and "Always
+ask for review before fixing" apply as before.
+
+For example, with the box ticked and `dev` as the branch, these rules:
+
+> Bugs: fix them and merge into dev.
+> Feature requests that look useful: build them straight away, always as a pull
+> request. Do not ask me first.
+
+Bugs then land in `dev` when CI passes, and a feature arrives as a finished pull
+request for you to judge. Reports are written by the public, and the model reads
+them: with the box ticked, a report that sways it could get a change merged
+into that branch, so point it at a branch you test before releasing.
+
 ## What leaves your server
 
 | To                        | What                                                                                                            |
