@@ -168,18 +168,18 @@ describe("forge webhooks", () => {
     })
   })
 
-  it("leaves bots out unless the app asks for them", async () => {
+  it("leaves bots out unless the repository asks for them", async () => {
     const bot = { login: "dependabot[bot]", type: "Bot" }
     await send("issues", { action: "opened", issue: issue({ user: bot }) })
     expect(ingestReport).not.toHaveBeenCalled()
-    await test.db.app.updateMany({ data: { pullBotIssues: true } })
+    await test.db.repo.updateMany({ data: { pullBotIssues: true } })
     await send("issues", { action: "opened", issue: issue({ user: bot }) })
     expect(ingestReport).toHaveBeenCalledTimes(1)
-    await test.db.app.updateMany({ data: { pullBotIssues: false } })
+    await test.db.repo.updateMany({ data: { pullBotIssues: false } })
   })
 
   it("never reads back its own writing", async () => {
-    await test.db.app.updateMany({ data: { pullBotIssues: true } })
+    await test.db.repo.updateMany({ data: { pullBotIssues: true } })
     await send("issues", {
       action: "opened",
       issue: issue({ user: { login: "kaido-test[bot]", type: "Bot" } }),
@@ -189,7 +189,7 @@ describe("forge webhooks", () => {
       issue: issue({ body: `Summary\n\n${KAIDO_MARKER}` }),
     })
     expect(ingestReport).not.toHaveBeenCalled()
-    await test.db.app.updateMany({ data: { pullBotIssues: false } })
+    await test.db.repo.updateMany({ data: { pullBotIssues: false } })
   })
 
   it("takes the reporter's comment as a reply only when asked", async () => {

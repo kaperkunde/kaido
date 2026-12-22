@@ -269,7 +269,8 @@ describe("replies", () => {
 
 describe("the forge inlet", () => {
   it("takes an issue once and reads later comments as replies", async () => {
-    const repo = await makeRepo(test.db)
+    const appId = (await makeApp(test.db)).id
+    const repo = await makeRepo(test.db, { appId })
     const forge = {
       repoId: repo.id,
       ref: "issue:12",
@@ -281,13 +282,13 @@ describe("the forge inlet", () => {
       reporter: { forgeLogin: "sam" },
       forge,
     }
-    const first = await send(repo.appId, "From the forge", input)
+    const first = await send(appId, "From the forge", input)
     expect(first.issue).toMatchObject({ forgeRepoId: repo.id, forgeNumber: 12 })
     expect(first.report.trust).toBe("forge_account")
-    expect((await send(repo.appId, "From the forge", input)).outcome).toBe(
+    expect((await send(appId, "From the forge", input)).outcome).toBe(
       "already_received",
     )
-    const comment = await send(repo.appId, "Still happens", {
+    const comment = await send(appId, "Still happens", {
       ...input,
       forge: { ...forge, ref: "comment:3" },
     })

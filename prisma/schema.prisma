@@ -352,6 +352,7 @@ model Organization {
   apps             App[]
   issues           Issue[]
   forgeConnections ForgeConnection[]
+  repos            Repo[]
   reviewRuns       ReviewRun[]
   fixRuns          FixRun[]
 }
@@ -381,12 +382,11 @@ model App {
   portalAskEmail            Boolean      @default(true)
   portalRequireConfirmation Boolean      @default(false)
   pushIssuesToForge         Boolean      @default(false)
-  pullBotIssues             Boolean      @default(false)
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @default(now()) @updatedAt
 
   apiKeys         ApiKey[]
-  repos           Repo[]
+  repos           AppRepo[]
   reporters       Reporter[]
   reports         Report[]
   issues          Issue[]
@@ -489,10 +489,11 @@ enum FixStrategy {
   branch_only
 }
 
+/// A repository the organization connected. Apps use it through AppRepo.
 model Repo {
   id                 String          @id @default(cuid())
-  appId              String
-  app                App             @relation(fields: [appId], references: [id], onDelete: Cascade)
+  orgId              String
+  org                Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
   connectionId       String
   connection         ForgeConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   /// "owner/name".
@@ -502,6 +503,14 @@ model Repo {
   /// The poll fallback reads forge issues changed since this.
   syncedAt           DateTime?
   webhookExternalId  String?
+  /// Off: what people newly write there stays there.
+  pullIssues         Boolean         @default(true)
+  pullBotIssues      Boolean         @default(false)
+  /// Null until every open issue has been pulled in once.
+  importedAt      DateTime?
+  importTriedAt   DateTime?
+  /// What the last try to do that came to, when not all went well.
+  importError     String?
   fixingEnabled      Boolean         @default(false)
   fixerKind          String          @default("claude-sessions")
   strategy           FixStrategy     @default(pr)
@@ -515,13 +524,26 @@ model Repo {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @default(now()) @updatedAt
 
+  apps     AppRepo[]
   reports  Report[]
   issues   Issue[]
   verdicts Verdict[]
   fixRuns  FixRun[]
 
-  @@unique([appId, fullName])
+  /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
+  @@index([orgId])
+}
+
+model AppRepo {
+  appId     String
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  repoId    String
+  repo      Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([appId, repoId])
+  @@index([repoId])
 }
 
 /// Webhook deliveries already handled, by the forge's delivery id.
@@ -653,6 +675,12 @@ model Issue {
   title              String?
   publicSummary      String?
   status             IssueStatus  @default(new)
+  /// From a shared repository, its app not chosen: appId only holds it.
+  appUndecided       Boolean      @default(false)
+  /// Still with the AI issue reviewer; false once a person is needed.
+  appRouting         Boolean      @default(false)
+  appSuggestedId     String?
+  appReason          String?
   closeReason        CloseReason?
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)

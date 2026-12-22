@@ -28,6 +28,7 @@ export const RESERVED_ORG_SLUGS: readonly string[] = [
   "oauth",
   "overview",
   "reporters",
+  "repositories",
   "rules",
   "settings",
   "setup",

@@ -3,6 +3,7 @@ import type { Db } from "@/lib/db"
 import type { FixState } from "@/lib/generated/prisma/client"
 
 import { readRecommended, labelOfDecision } from "./labels"
+import { appChoiceOf } from "./app-choice"
 import { issueRow, repoNames, rowInclude } from "./query"
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -32,24 +33,36 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
     repoNames(db, orgId),
     db.repo.findMany({
       where: {
-        app: { orgId },
+        orgId,
         fixingEnabled: true,
         connection: { provider: "github" },
       },
       orderBy: { fullName: "asc" },
-      select: { id: true, fullName: true, appId: true },
+      select: { id: true, fullName: true, apps: { select: { appId: true } } },
     }),
   ])
+  const choices = new Map(
+    await Promise.all(
+      rows
+        .filter((row) => row.appUndecided)
+        .map(async (row) => [row.id, await appChoiceOf(db, row)] as const),
+    ),
+  )
   return {
     total,
     items: rows.map((row) => {
       const recommended = readRecommended(row.verdicts[0]?.recommended)
       return {
         ...issueRow(row, names),
+        appChoice: choices.get(row.id) ?? null,
         recommended,
         suggestion: recommended ? labelOfDecision(recommended, names) : null,
         fixRepos: repos
-          .filter((repo) => repo.appId === row.appId)
+          .filter(
+            (repo) =>
+              !row.appUndecided &&
+              repo.apps.some((link) => link.appId === row.appId),
+          )
           .map(({ id, fullName }) => ({ id, fullName })),
       }
     }),
@@ -65,7 +78,7 @@ export async function overview(db: Db, orgId: string, now: Date) {
         orderBy: { createdAt: "asc" },
         select: { id: true, slug: true, name: true },
       }),
-      db.repo.count({ where: { app: { orgId } } }),
+      db.repo.count({ where: { orgId } }),
       db.issue.count({
         where: {
           orgId,

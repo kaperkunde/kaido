@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type { QueuedFix, QueueFixInput } from "@/lib/core/contracts/seams"
 import { nextFixRunNumber } from "@/lib/core/counters"
 import { kaidoJobs } from "@/lib/core/jobs"
+import { usedBy } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
 
 import { ACTIVE_STATES } from "./states"
@@ -22,10 +23,11 @@ export async function queueFixRun(
 ): Promise<Result<QueuedFix>> {
   const issue = await db.issue.findUnique({ where: { id: input.issueId } })
   const repo = await db.repo.findFirst({
-    where: { id: input.repoId, appId: issue?.appId ?? "" },
+    where: { id: input.repoId, ...usedBy(issue?.appId ?? "") },
     include: { connection: { select: { provider: true } } },
   })
-  if (!issue || !repo) {
+  // An issue whose app is not chosen has no repository to be fixed in yet.
+  if (!issue || issue.appUndecided || !repo) {
     return fail("NOT_FOUND", "That issue or repository does not exist.")
   }
   if (repo.connection.provider !== "github") {

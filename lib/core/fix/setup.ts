@@ -29,10 +29,10 @@ export async function saveFixSetup(
   input: FixSetupInput,
 ): Promise<Result<{ repoId: string }>> {
   const repo = await db.repo.findFirst({
-    where: { id: input.repoId, app: { orgId: input.orgId } },
+    where: { id: input.repoId, orgId: input.orgId },
     include: { connection: { select: { provider: true } } },
   })
-  if (!repo) return fail("NOT_FOUND", "That repository is not linked.")
+  if (!repo) return fail("NOT_FOUND", "That repository does not exist.")
   const targetBranch =
     input.strategy === "merge_dev" ? input.targetBranch : null
 

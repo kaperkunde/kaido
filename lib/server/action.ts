@@ -15,6 +15,7 @@ import {
   type Action,
   type ActionCtx,
 } from "@/lib/core/contracts/action"
+import { kickJobs } from "@/lib/core/runner"
 import { getDb } from "@/lib/db"
 import { sameOrigin } from "@/lib/server/request"
 import { currentAdmin, currentOrg } from "@/lib/server/session"
@@ -49,7 +50,11 @@ async function perform<I extends z.ZodObject, O extends z.ZodObject>(
       const ctx = await context()
       if (!ctx) return fail("UNAUTHORIZED", "Sign in again.")
       const result = await executeAction(action, ctx, input)
-      if (result.ok && action.kind === "write") revalidatePath("/", "layout")
+      if (result.ok && action.kind === "write") {
+        revalidatePath("/", "layout")
+        // What it left for a job, such as an import, starts now.
+        kickJobs(ctx.db)
+      }
       return result as Result<Out<O>>
     },
     { values },

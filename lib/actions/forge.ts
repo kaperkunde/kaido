@@ -1,6 +1,7 @@
 "use server"
 
 import {
+  addRepository,
   checkRepositoryAccess,
   connectForge,
   disconnectForge,
@@ -9,6 +10,7 @@ import {
   listForgeConnections,
   listRepositories,
   pushIssueToForge,
+  removeRepository,
   setForgeSync,
   syncForgeNow,
   unlinkRepository,
@@ -22,6 +24,8 @@ export const listRepositoriesAction = callAction(listRepositories)
 export const listAvailableRepositoriesAction = callAction(
   listAvailableRepositories,
 )
+export const addRepositoryAction = callAction(addRepository)
+export const removeRepositoryAction = callAction(removeRepository)
 export const linkRepositoryAction = callAction(linkRepository)
 export const unlinkRepositoryAction = callAction(unlinkRepository)
 export const checkRepositoryAccessAction = callAction(checkRepositoryAccess)

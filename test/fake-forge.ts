@@ -69,11 +69,13 @@ export function fakeForge(): FakeForge {
       record("ensureWebhook", repo, url)
       return ok({ externalId: "hook_1" })
     },
-    async listIssues(repo, since) {
-      record("listIssues", repo, since)
+    async listIssues(repo, since, state) {
+      record("listIssues", repo, since, state)
       return ok({
         issues: issuesOf(repo).filter(
-          (issue) => !since || issue.updatedAt >= since,
+          (issue) =>
+            (!since || issue.updatedAt >= since) &&
+            (!state || issue.state === state),
         ),
       })
     },

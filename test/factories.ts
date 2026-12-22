@@ -108,20 +108,25 @@ export async function makeGithubApp(
   })
 }
 
+/** A repository; `appId` names an app that uses it (a new one if left out). */
 export async function makeRepo(
   db: Db,
-  data: Partial<Prisma.RepoUncheckedCreateInput> = {},
+  {
+    appId: given,
+    ...data
+  }: Partial<Prisma.RepoUncheckedCreateInput> & { appId?: string } = {},
 ) {
-  const appId = data.appId ?? (await makeApp(db)).id
+  const appId = given ?? (await makeApp(db)).id
   const app = await db.app.findUniqueOrThrow({ where: { id: appId } })
   return db.repo.create({
     data: {
-      appId,
+      orgId: app.orgId,
       connectionId:
         data.connectionId ??
         (await makeConnection(db, { orgId: app.orgId })).id,
       fullName: `acme/repo-${next()}`,
       fixingEnabled: true,
+      apps: { create: { appId } },
       ...data,
     },
   })

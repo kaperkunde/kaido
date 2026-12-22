@@ -2,9 +2,9 @@ import type { Db } from "@/lib/db"
 
 import { fixerStatus } from "./connection"
 import { forgeFor } from "@/lib/core/forge"
+import { runJobs } from "@/lib/core/runner"
 import { pullRequestMerged } from "./hooks"
 import { wakeRepo } from "./queue"
-import { runFixJobs } from "./runner"
 import { settle } from "./settle"
 import { BUSY_STATES } from "./states"
 import { move } from "./store"
@@ -56,7 +56,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
     select: { repoId: true },
   })
   for (const { repoId } of waiting) await wakeRepo(db, repoId, "tick")
-  await runFixJobs(db, now)
+  await runJobs(db, now)
   await watchPullRequests(db, now)
   await fixerStatus(db, now, STATUS_EVERY_MS)
   return waiting.length === 0 ? "idle" : `${waiting.length} repositories`

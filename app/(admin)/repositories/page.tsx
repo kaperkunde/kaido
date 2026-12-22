@@ -1,0 +1,147 @@
+import { Disclosure } from "@kaperkunde/ui/disclosure"
+import { FormError } from "@kaperkunde/ui/form-status"
+import type { Metadata } from "next"
+
+import { SetupHint } from "@/components/admin/setup-hint"
+import { FixSetupForm } from "@/components/fix/fix-setup-form"
+import { ConnectRepoForm } from "@/components/forge/connect-repo-form"
+import { RepositoryHeading } from "@/components/forge/repository-heading"
+import {
+  AddAppForm,
+  DisconnectButton,
+  RepositoryActions,
+  UnlinkButton,
+} from "@/components/forge/row-actions"
+import { RepositorySwitches } from "@/components/forge/sync-switches"
+import { EmptyState } from "@/components/shared/empty-state"
+import { PageHeader } from "@/components/shared/page-header"
+import { listApps } from "@/lib/core/actions/apps"
+import {
+  listForgeConnections,
+  listRepositories,
+} from "@/lib/core/actions/forge"
+import { runQuery } from "@/lib/server/action"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
+import { orgStrings } from "@/lib/strings/admin"
+import { forgeCopy, forgeNames } from "@/lib/strings/forge"
+
+export const metadata: Metadata = { title: "Repositories · Kaido" }
+
+const CARD = "border-border bg-card rounded-card border p-4"
+
+export default async function RepositoriesPage() {
+  const org = await currentOrg(await requireAdmin())
+  if (!org) {
+    return (
+      <>
+        <PageHeader title={forgeCopy.repositories} />
+        <SetupHint step={1} title={orgStrings.none} />
+      </>
+    )
+  }
+  const [repos, forges, apps] = await Promise.all([
+    runQuery(listRepositories, {}),
+    runQuery(listForgeConnections, {}),
+    runQuery(listApps, {}),
+  ])
+  if (!repos.ok) return <FormError error={repos.message} />
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title={forgeCopy.repositories}
+        description={forgeCopy.pageIntro}
+      />
+      {repos.repositories.length === 0 ? (
+        <EmptyState title={forgeCopy.none} />
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {repos.repositories.map((repo) => {
+            const others = apps.ok
+              ? apps.apps.filter(
+                  (app) => !repo.apps.some((used) => used.slug === app.slug),
+                )
+              : []
+            return (
+              <li key={repo.id} className={`${CARD} flex flex-col gap-4`}>
+                <RepositoryHeading repo={repo} />
+
+                <section className="flex flex-col gap-2">
+                  <h3 className="font-semibold">{forgeCopy.apps}</h3>
+                  {repo.apps.length === 0 && (
+                    <p className="text-muted-foreground text-sm">
+                      {forgeCopy.noApps}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {repo.apps.map((app) => (
+                      <UnlinkButton
+                        key={app.id}
+                        app={app.id}
+                        repositoryId={repo.id}
+                        label={`${app.name} ✕`}
+                        confirm={forgeCopy.removeFromAppConfirm(
+                          repo.fullName,
+                          app.name,
+                        )}
+                      />
+                    ))}
+                  </div>
+                  <AddAppForm
+                    repositoryId={repo.id}
+                    apps={others.map(({ slug, name }) => ({ slug, name }))}
+                  />
+                </section>
+
+                <section className="flex flex-col gap-2">
+                  <h3 className="font-semibold">
+                    {forgeCopy.issuesTitle(forgeNames[repo.provider])}
+                  </h3>
+                  <RepositorySwitches
+                    repositoryId={repo.id}
+                    pullIssues={repo.pullIssues}
+                    pullBotIssues={repo.pullBotIssues}
+                  />
+                </section>
+
+                {repo.fixingAvailable && (
+                  <Disclosure title={forgeCopy.fixSetup}>
+                    <FixSetupForm repoId={repo.id} />
+                  </Disclosure>
+                )}
+                <RepositoryActions
+                  repositoryId={repo.id}
+                  name={repo.fullName}
+                />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      <section className={`${CARD} flex flex-col gap-3`}>
+        <h2>{forgeCopy.addTitle}</h2>
+        <ConnectRepoForm />
+      </section>
+
+      {forges.ok && forges.connections.length > 0 && (
+        <section className={`${CARD} flex flex-col gap-3`}>
+          <h2>{forgeCopy.connections}</h2>
+          <ul className="flex flex-col gap-2">
+            {forges.connections.map((row) => (
+              <li
+                key={row.id}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="min-w-0 break-all">{row.label}</span>
+                {row.repositories === 0 && (
+                  <DisconnectButton connectionId={row.id} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}

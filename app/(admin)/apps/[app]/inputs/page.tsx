@@ -6,10 +6,12 @@ import { notFound } from "next/navigation"
 import { PortalSwitches } from "@/components/admin/portal-switches"
 import { ForgeInputsCard } from "@/components/forge/forge-inputs-card"
 import { getApp } from "@/lib/core/actions/apps"
+import { listRepositories } from "@/lib/core/actions/forge"
 import { absolute, paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { inputStrings } from "@/lib/strings/admin"
+import { forgeNames } from "@/lib/strings/forge"
 
 const SAMPLE = `POST /api/v1/reports
 Authorization: Bearer kd_live_…
@@ -31,6 +33,16 @@ export default async function InputsPage({
   const portal = paths.portal(org.slug, app.slug)
   const counts = app.reportsLast30Days
   const total = counts.api + counts.forge + counts.portal
+  // Named after the host when the app's repositories are all on one.
+  const repos = await runQuery(listRepositories, { app: app.id })
+  const hosts = new Set(
+    repos.ok ? repos.repositories.map((repo) => repo.provider) : [],
+  )
+  const [host] = hosts
+  const via = {
+    ...inputStrings.via,
+    ...(host && hosts.size === 1 ? { forge: `via ${forgeNames[host]}` } : {}),
+  }
   const share = (n: number) => (total ? Math.round((n / total) * 100) : 0)
 
   return (
@@ -99,9 +111,7 @@ export default async function InputsPage({
             {(["api", "forge", "portal"] as const).map((channel) => (
               <li key={channel}>
                 <span className="font-semibold">{share(counts[channel])}%</span>{" "}
-                <span className="text-muted-foreground">
-                  {inputStrings.via[channel]}
-                </span>
+                <span className="text-muted-foreground">{via[channel]}</span>
               </li>
             ))}
           </ul>

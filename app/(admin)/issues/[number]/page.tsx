@@ -1,4 +1,3 @@
-import { buttonVariants } from "@kaperkunde/ui/button"
 import { notFound } from "next/navigation"
 
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
@@ -6,9 +5,9 @@ import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
 import { CloseOrReopen } from "@/components/issues/header-actions"
+import { AppChoice, MoveToApp } from "@/components/review/app-choice"
 import { ReviewActions } from "@/components/review/review-actions"
 import { RunButton } from "@/components/review/run-button"
-import { TARGET } from "@/components/review/target"
 import { VerdictPicker } from "@/components/review/verdict-picker"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { PageHeader } from "@/components/shared/page-header"
@@ -19,6 +18,7 @@ import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
+import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { REVIEWER, UI } from "@/lib/strings/review"
 
 const CARD = "border-border bg-card rounded-card border p-4"
@@ -31,7 +31,8 @@ export default async function IssuePage({
   const number = Number((await params).number)
   const detail = await runQuery(getIssue, { number })
   if (!detail.ok) notFound()
-  const { issue, awaiting, fixRepos, watchers } = detail
+  const { issue, awaiting, fixRepos, watchers, appChoice } = detail
+  const provider = issue.provider ?? issue.forgeProvider ?? undefined
   const closed = issue.status === "closed"
   const busy = closed || issue.status === "fix_running"
 
@@ -44,8 +45,8 @@ export default async function IssuePage({
         {detail.reports.map((report) => (
           <li key={report.id} className={`${CARD} flex flex-col gap-2`}>
             <p className="flex flex-wrap items-center gap-2 text-xs">
-              <ChannelChip channel={report.channel} />
-              <TrustChip trust={report.trust} />
+              <ChannelChip channel={report.channel} provider={provider} />
+              <TrustChip trust={report.trust} provider={provider} />
               {report.kind === "reply" && <Pill>{UI.reply}</Pill>}
               <span>{report.reporter}</span>
               <span className="text-muted-foreground">
@@ -66,7 +67,12 @@ export default async function IssuePage({
       </ul>
       <section className={CARD}>
         <h2>{UI.watchersTitle}</h2>
-        <p className="mt-1">{UI.watchersLine(watchers)}</p>
+        <p className="mt-1">
+          {UI.watchersLine(
+            watchers,
+            provider ? forgeNames[provider] : undefined,
+          )}
+        </p>
       </section>
     </>
   )
@@ -145,18 +151,10 @@ export default async function IssuePage({
         }
         actions={
           <>
-            {!busy && <RunButton number={number} variant="outline" />}
-            <CloseOrReopen number={number} closed={closed} />
-            {issue.forgeUrl && (
-              <a
-                href={issue.forgeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={`${buttonVariants({ variant: "outline" })} ${TARGET}`}
-              >
-                {UI.openForge} ↗
-              </a>
+            {!busy && !issue.appUndecided && (
+              <RunButton number={number} variant="outline" />
             )}
+            <CloseOrReopen number={number} closed={closed} />
           </>
         }
       />
@@ -173,7 +171,7 @@ export default async function IssuePage({
         {issue.duplicateOf && <Pill>{UI.duplicate(issue.duplicateOf)}</Pill>}
         <Pill>{UI.watchers(issue.watchers)}</Pill>
         <ForgeIssueLink issueId={issue.id} />
-        {!closed && !awaiting && (
+        {!closed && !awaiting && !issue.appUndecided && (
           <VerdictPicker
             number={number}
             fixRepos={fixRepos}
@@ -181,6 +179,25 @@ export default async function IssuePage({
           />
         )}
       </div>
+
+      {appChoice?.undecided && !closed && (
+        <section
+          className={`${CARD} ${appChoice.choosing ? "" : "border-warning"} flex flex-col gap-2`}
+        >
+          <h2>{appChoiceCopy.title}</h2>
+          <p className="break-words">
+            {appChoice.choosing ? appChoiceCopy.choosingHint : appChoice.reason}
+          </p>
+          <AppChoice
+            number={number}
+            suggested={appChoice.suggested}
+            apps={appChoice.apps}
+          />
+        </section>
+      )}
+      {appChoice && !appChoice.undecided && !closed && (
+        <MoveToApp number={number} apps={appChoice.apps} />
+      )}
 
       {awaiting && (
         <section className={`${CARD} border-warning flex flex-col gap-2`}>

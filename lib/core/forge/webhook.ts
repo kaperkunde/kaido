@@ -99,7 +99,7 @@ async function dispatch(
         connectionId: connection.id,
         fullName: { equals: event.repo, mode: "insensitive" },
       },
-      include: { app: true },
+      include: { connection: { select: { provider: true } } },
     })
     if (repos.length === 0) continue
     await once(

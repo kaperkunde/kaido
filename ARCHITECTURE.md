@@ -53,6 +53,19 @@ signatures are final; the types are in `lib/core/contracts`.
 | `sendMail` (`mail`)                               | public   | auth, notify, portal  |
 | `tick(db, now)` of review, fix, forge, notify     | each     | the scheduler         |
 
+A repository belongs to an organization (`Repo.orgId`); apps use it through
+`AppRepo`. With several apps, the webhook only stores a new issue
+(`Issue.appUndecided`, with `appId` only holding it, and `appRouting`) and a
+job (`forge/route`) asks `chooseApp` (`review/route-app`), then matches it in
+that app. An unsure answer waits for a person. `runner.ts` works the queue for
+these jobs and the fixer's.
+
+A repository an app starts to use, or whose "Pull in issues" is turned on, has
+every open issue pulled in once by a job (`forge/import`). `Repo.importedAt`
+stays null until all were looked at, so a failed or interrupted one is taken up
+again. It tells nobody and writes nothing on the forge; a sync afterwards reads
+only what changed.
+
 UI seams: `ConnectRepoForm`, `ForgeInputsCard`, `ForgeIssueLink` (forge),
 `FixSetupForm`, `RecentFixRuns`, `IssueFixRuns` (fixer), `TestReportCard`
 (intake), `RunReviewerButton` (review).

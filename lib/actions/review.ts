@@ -9,6 +9,7 @@ import {
   setVerdict,
   closeIssue,
   reopenClosedIssue,
+  chooseIssueApp,
   addTeamNote,
   replyToAll,
   runReviewer,
@@ -32,6 +33,7 @@ export const approveReviewAction = callAction(approveSuggestion)
 export const setVerdictAction = callAction(setVerdict)
 export const closeIssueAction = callAction(closeIssue)
 export const reopenIssueAction = callAction(reopenClosedIssue)
+export const setIssueAppAction = callAction(chooseIssueApp)
 export const addNoteAction = callAction(addTeamNote)
 export const replyToWatchersAction = callAction(replyToAll)
 export const runReviewerAction = callAction(runReviewer)

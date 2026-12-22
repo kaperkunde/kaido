@@ -1,105 +1,91 @@
 import { FormError } from "@kaperkunde/ui/form-status"
+import Link from "next/link"
 import { notFound } from "next/navigation"
 
 import { ConnectRepoForm } from "@/components/forge/connect-repo-form"
-import {
-  DisconnectButton,
-  RepositoryActions,
-} from "@/components/forge/row-actions"
-import { SyncPill } from "@/components/forge/sync-pill"
+import { RepositoryHeading } from "@/components/forge/repository-heading"
+import { UnlinkButton, UseButton } from "@/components/forge/row-actions"
 import { EmptyState } from "@/components/shared/empty-state"
-import { Pill } from "@/components/shared/pill"
-import {
-  listForgeConnections,
-  listRepositories,
-} from "@/lib/core/actions/forge"
+import { listRepositories } from "@/lib/core/actions/forge"
+import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { findApp } from "@/lib/server/apps"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
-export default async function RepositoriesPage({
+export default async function AppRepositoriesPage({
   params,
 }: {
   params: Promise<{ app: string }>
 }) {
   const app = await findApp((await params).app)
   if (!app) notFound()
-  const [repos, forges] = await Promise.all([
-    runQuery(listRepositories, { app: app.id }),
-    runQuery(listForgeConnections, {}),
-  ])
-  if (!repos.ok) return <FormError error={repos.message} />
+  const all = await runQuery(listRepositories, {})
+  if (!all.ok) return <FormError error={all.message} />
+  const uses = all.repositories.filter((repo) =>
+    repo.apps.some((used) => used.id === app.id),
+  )
+  const others = all.repositories.filter((repo) => !uses.includes(repo))
 
   return (
     <div className="flex flex-col gap-4">
-      {repos.repositories.length === 0 ? (
-        <EmptyState title={forgeCopy.none} />
+      {uses.length === 0 ? (
+        <EmptyState title={forgeCopy.noneHere} />
       ) : (
         <ul className="flex flex-col gap-2">
-          {repos.repositories.map((repo) => (
+          {uses.map((repo) => (
             <li key={repo.id} className={`${CARD} flex flex-col gap-3`}>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-semibold break-all">
-                    {repo.url ? (
-                      <a
-                        href={repo.url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="hover:underline"
-                      >
-                        {repo.fullName}
-                      </a>
-                    ) : (
-                      repo.fullName
-                    )}
-                  </p>
-                  <p className="text-muted-foreground text-sm">
-                    {forgeNames[repo.provider]}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-start gap-2">
-                  <Pill tone={repo.fixing ? "success" : "neutral"}>
-                    {!repo.fixingAvailable
-                      ? forgeCopy.noFixing
-                      : repo.fixing
-                        ? forgeCopy.fixingOn
-                        : forgeCopy.fixingOff}
-                  </Pill>
-                  <SyncPill sync={repo.sync} error={repo.error} />
-                </div>
-              </div>
-              <RepositoryActions repositoryId={repo.id} name={repo.fullName} />
+              <RepositoryHeading repo={repo} />
+              <UnlinkButton
+                app={app.id}
+                repositoryId={repo.id}
+                label={forgeCopy.unlink}
+                confirm={forgeCopy.removeFromAppConfirm(
+                  repo.fullName,
+                  app.name,
+                )}
+              />
             </li>
           ))}
         </ul>
       )}
 
-      <section className={`${CARD} flex flex-col gap-3`}>
-        <h2>{forgeCopy.connectTitle}</h2>
-        <ConnectRepoForm appId={app.id} />
-      </section>
-
-      {forges.ok && forges.connections.length > 0 && (
+      {others.length > 0 && (
         <section className={`${CARD} flex flex-col gap-3`}>
-          <h2>{forgeCopy.connections}</h2>
+          <h2>{forgeCopy.useTitle}</h2>
           <ul className="flex flex-col gap-2">
-            {forges.connections.map((row) => (
+            {others.map((repo) => (
               <li
-                key={row.id}
-                className="flex flex-wrap items-center justify-between gap-2"
+                key={repo.id}
+                className="flex items-center justify-between gap-2"
               >
-                <span className="min-w-0 break-all">{row.label}</span>
-                {row.repositories === 0 && (
-                  <DisconnectButton connectionId={row.id} />
-                )}
+                <span className="min-w-0">
+                  <span className="block break-all">{repo.fullName}</span>
+                  <span className="text-muted-foreground block text-xs">
+                    {forgeNames[repo.provider]}
+                    {repo.apps.length > 0 &&
+                      ` · ${forgeCopy.usedBy(repo.apps.map((a) => a.name).join(", "))}`}
+                  </span>
+                </span>
+                <UseButton app={app.id} repositoryId={repo.id} />
               </li>
             ))}
           </ul>
         </section>
       )}
+
+      <section className={`${CARD} flex flex-col gap-3`}>
+        <h2>{forgeCopy.addTitle}</h2>
+        <ConnectRepoForm appId={app.id} />
+      </section>
+
+      <Link
+        href={paths.repositories()}
+        className="text-primary inline-flex min-h-11 items-center self-start font-semibold"
+      >
+        {forgeCopy.manage}
+      </Link>
     </div>
   )
 }

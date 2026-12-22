@@ -1,6 +1,7 @@
 import { fail, ok } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { usedBy } from "@/lib/core/repos/links"
 import {
   defineAction,
   requireOrg,
@@ -94,14 +95,16 @@ export const getFixSetup = defineAction({
   name: "get_fix_setup",
   title: "Get fix setup",
   description:
-    "Use this when you need to know how fixes run for an app's repositories, and whether the fixer is ready.",
+    "Use this when you need to know how fixes run for the organization's repositories, or one app's, and whether the fixer is ready.",
   kind: "read",
   input: z.object({
-    appId: id.describe("The app's id."),
+    appId: id.optional().describe("Only the repositories this app uses."),
     repoId: id.optional().describe("One repository. All of them if left out."),
   }),
   output: z.object({
-    app: z.object({ id: z.string(), slug: z.string(), name: z.string() }),
+    app: z
+      .object({ id: z.string(), slug: z.string(), name: z.string() })
+      .nullable(),
     repos: z.array(
       z.object({
         id: z.string(),
@@ -115,6 +118,8 @@ export const getFixSetup = defineAction({
         requiredChecks: z.array(z.string()),
         protectedPaths: z.array(z.string()),
         environmentId: z.string().nullable(),
+        /** Names of the apps using it: the settings are theirs together. */
+        apps: z.array(z.string()),
       }),
     ),
     fixer: fixerView,
@@ -122,20 +127,30 @@ export const getFixSetup = defineAction({
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    const app = await ctx.db.app.findFirst({
-      where: { id: input.appId, orgId: org.orgId },
+    const app = input.appId
+      ? await ctx.db.app.findFirst({
+          where: { id: input.appId, orgId: org.orgId },
+          select: { id: true, slug: true, name: true },
+        })
+      : null
+    if (input.appId && !app) {
+      return fail("NOT_FOUND", "That app does not exist.")
+    }
+    const repos = await ctx.db.repo.findMany({
+      where: {
+        orgId: org.orgId,
+        id: input.repoId,
+        ...(app ? usedBy(app.id) : {}),
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
-        repos: {
-          where: input.repoId ? { id: input.repoId } : {},
-          orderBy: { createdAt: "asc" },
-          include: { connection: { select: { provider: true } } },
-        },
+        connection: { select: { provider: true } },
+        apps: { select: { app: { select: { name: true } } } },
       },
     })
-    if (!app) return fail("NOT_FOUND", "That app does not exist.")
     return ok({
-      app: { id: app.id, slug: app.slug, name: app.name },
-      repos: app.repos.map((repo) => {
+      app,
+      repos: repos.map((repo) => {
         const supported = repo.connection.provider === "github"
         const untouched =
           !repo.fixingEnabled && repo.protectedPaths.length === 0
@@ -153,6 +168,7 @@ export const getFixSetup = defineAction({
             ? SUGGESTED_PROTECTED_PATHS
             : repo.protectedPaths,
           environmentId: repo.fixerEnvironmentId,
+          apps: repo.apps.map((link) => link.app.name).sort(),
         }
       }),
       fixer: view(await fixerStatus(ctx.db, ctx.now)),

@@ -3,12 +3,13 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { getFixSetup } from "@/lib/core/actions/fix"
 import { runQuery } from "@/lib/server/action"
 import { SETUP } from "@/lib/strings/fix"
+import { forgeCopy } from "@/lib/strings/forge"
 
 import { FixRepoForm } from "./fix-repo-form"
 import { FixerLine } from "./fixer-line"
 
 export type FixSetupFormProps = {
-  appId: string
+  appId?: string
   /** One repository; the first of the app when left out. */
   repoId?: string
   returnTo?: string
@@ -30,6 +31,11 @@ export async function FixSetupForm({
       <CardContent className="flex flex-col gap-4">
         <div className="min-w-0">
           <h2 className="break-all">{repo.fullName}</h2>
+          {repo.apps.length > 1 && (
+            <p className="text-muted-foreground text-sm">
+              {forgeCopy.sharedFix(repo.apps.join(", "))}
+            </p>
+          )}
           <p className="font-medium">{SETUP.fixer}</p>
           <p className="text-muted-foreground text-sm">{SETUP.fixerHint}</p>
           <FixerLine fixer={setup.fixer} />

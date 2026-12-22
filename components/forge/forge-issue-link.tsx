@@ -2,7 +2,7 @@ import { buttonVariants } from "@kaperkunde/ui/button"
 
 import { getDb } from "@/lib/db"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
-import { forgeCopy } from "@/lib/strings/forge"
+import { forgeCopy, forgeNames } from "@/lib/strings/forge"
 
 import { CreateIssueButton } from "./create-issue-button"
 
@@ -17,10 +17,24 @@ export async function ForgeIssueLink({ issueId }: ForgeIssueLinkProps) {
     select: {
       number: true,
       forgeUrl: true,
-      app: { select: { _count: { select: { repos: true } } } },
+      appUndecided: true,
+      forgeRepo: { select: { connection: { select: { provider: true } } } },
+      app: {
+        select: {
+          repos: {
+            orderBy: [{ createdAt: "asc" }, { repoId: "asc" }],
+            take: 1,
+            select: {
+              repo: { select: { connection: { select: { provider: true } } } },
+            },
+          },
+        },
+      },
     },
   })
   if (!issue) return null
+  const target = issue.app.repos[0]?.repo.connection.provider
+  const holder = issue.forgeRepo?.connection.provider ?? target
   // The address came from a forge: only ever link to a web page.
   if (issue.forgeUrl && /^https?:\/\//i.test(issue.forgeUrl)) {
     return (
@@ -33,11 +47,11 @@ export async function ForgeIssueLink({ issueId }: ForgeIssueLinkProps) {
           className: "min-h-11",
         })}
       >
-        {forgeCopy.openIssue}
+        {forgeCopy.openIssue(holder ? forgeNames[holder] : "repository")}
       </a>
     )
   }
-  return issue.app._count.repos > 0 ? (
-    <CreateIssueButton number={issue.number} />
+  return target && !issue.appUndecided ? (
+    <CreateIssueButton number={issue.number} host={forgeNames[target]} />
   ) : null
 }

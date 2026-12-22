@@ -5,8 +5,9 @@ import type { Db } from "@/lib/db"
 /**
  * @kaperkunde/jobs over Prisma. The queue lives in the `queue` schema (see its
  * migration). Build a runner with `createJobRunner({ jobs: kaidoJobs(db), … })`.
- * A job's scope is a repository id and its payload is never a list: the fix
- * runs waiting are FixRun rows.
+ * A job's scope is a repository id (a fix), `route:<issue id>` or
+ * `import:<repository id>`, and its payload is never a list: what waits is in
+ * FixRun, Issue and Repo rows.
  */
 export function kaidoJobs(db: Db): Jobs {
   return createJobs({
