@@ -1,0 +1,325 @@
+import { ok } from "@kaperkunde/next-kit"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { signBody } from "@/lib/core/security/hmac"
+
+import type { ForgeClient } from "../http"
+import { KAIDO_MARKER } from "../marker"
+import { fakeServer, type FakeReply, type FakeRequest } from "../test-server"
+import { githubAdapter } from "./adapter"
+
+const TOKEN = "ghs_supersecrettoken"
+
+const issue = (number: number, extra: object = {}) => ({
+  number,
+  title: `Issue ${number}`,
+  body: "Broken",
+  state: "open",
+  html_url: `https://github.com/acme/web/issues/${number}`,
+  user: { login: "sam", type: "User" },
+  labels: [{ name: "bug" }],
+  created_at: "2026-12-01T10:00:00Z",
+  updated_at: "2026-12-02T10:00:00Z",
+  ...extra,
+})
+
+const pull = {
+  number: 7,
+  html_url: "https://github.com/acme/web/pull/7",
+  state: "open",
+  head: { ref: "kaido/fix" },
+  base: { ref: "main" },
+}
+
+type Route = (request: FakeRequest, base: string) => FakeReply
+
+describe("the GitHub adapter", () => {
+  let server: Awaited<ReturnType<typeof fakeServer>>
+  let route: Route = () => ({})
+  beforeAll(async () => {
+    server = await fakeServer((request, base) => route(request, base))
+  })
+  afterAll(() => server.close())
+  beforeEach(() => {
+    server.requests.length = 0
+  })
+
+  const adapter = () => {
+    const client: ForgeClient = {
+      name: "GitHub",
+      base: server.base,
+      userGiven: false,
+      authorization: async () => ok({ value: `Bearer ${TOKEN}` }),
+    }
+    return githubAdapter({
+      client,
+      missing: async () => ok({ missing: ["checks"] }),
+    })
+  }
+
+  it("verifies access, with the permissions that are missing", async () => {
+    route = () => ({ body: { default_branch: "trunk" } })
+    expect(await adapter().verifyAccess("acme/web")).toEqual({
+      ok: true,
+      defaultBranch: "trunk",
+      missing: ["checks"],
+    })
+    expect(server.requests[0]?.url).toBe("/repos/acme/web")
+    expect(server.requests[0]?.headers.authorization).toBe(`Bearer ${TOKEN}`)
+  })
+
+  it("lists issues over pages, without pull requests", async () => {
+    route = (request, base) =>
+      request.url.includes("page=2")
+        ? { body: [issue(3, { user: { login: "ci[bot]", type: "Bot" } })] }
+        : {
+            body: [issue(1), issue(2, { pull_request: {} })],
+            headers: {
+              link: `<${base}/repos/acme/web/issues?page=2>; rel="next"`,
+            },
+          }
+    const result = await adapter().listIssues(
+      "acme/web",
+      new Date("2026-12-01T00:00:00Z"),
+    )
+    expect(result).toMatchObject({
+      ok: true,
+      issues: [
+        { number: 1, author: "sam", isBot: false, labels: ["bug"] },
+        { number: 3, isBot: true },
+      ],
+    })
+    expect(server.requests[0]?.url).toContain("since=2026-12-01T00%3A00")
+  })
+
+  it("does not follow a next page on another host", async () => {
+    route = () => ({
+      body: [issue(1)],
+      headers: { link: `<https://elsewhere.example/x>; rel="next"` },
+    })
+    expect(await adapter().listIssues("acme/web")).toMatchObject({ ok: true })
+    expect(server.requests).toHaveLength(1)
+  })
+
+  it("creates, comments on, labels and closes, marking what it writes", async () => {
+    route = (request) =>
+      request.url.endsWith("/comments")
+        ? { status: 201, body: { id: 55, created_at: "2026-12-01T00:00:00Z" } }
+        : { status: 201, body: issue(9) }
+    const forge = adapter()
+    expect(
+      await forge.createIssue("acme/web", { title: "T", body: "B" }),
+    ).toMatchObject({ ok: true, issue: { number: 9 } })
+    expect(await forge.commentOnIssue("acme/web", 9, "Hello")).toEqual({
+      ok: true,
+      commentId: "55",
+    })
+    expect(await forge.closeIssue("acme/web", 9)).toEqual({ ok: true })
+    expect(await forge.addLabels("acme/web", 9, ["kaido"])).toEqual({
+      ok: true,
+    })
+    const [created, commented, closed, labelled] = server.requests
+    expect(created?.body).toEqual({
+      title: "T",
+      body: `B\n\n${KAIDO_MARKER}`,
+    })
+    expect(commented?.body).toEqual({ body: `Hello\n\n${KAIDO_MARKER}` })
+    expect(closed).toMatchObject({
+      method: "PATCH",
+      body: { state: "closed" },
+    })
+    expect(labelled?.url).toBe("/repos/acme/web/issues/9/labels")
+  })
+
+  it("tells a missing branch from a missing repository", async () => {
+    route = (request) =>
+      request.url.includes("/branches/")
+        ? { status: 404 }
+        : { body: { default_branch: "main" } }
+    expect(await adapter().getBranch("acme/web", "kaido/x")).toEqual({
+      ok: true,
+      branch: null,
+    })
+    route = () => ({ status: 404 })
+    expect(await adapter().getBranch("acme/web", "x")).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    })
+    route = () => ({ body: { name: "x", commit: { sha: "abc" } } })
+    expect(await adapter().getBranch("acme/web", "x")).toEqual({
+      ok: true,
+      branch: { name: "x", sha: "abc" },
+    })
+  })
+
+  it("compares branches, counting both paths of a rename", async () => {
+    route = () => ({
+      body: {
+        files: [
+          {
+            filename: "b.ts",
+            previous_filename: ".github/a.yml",
+            additions: 2,
+            deletions: 1,
+          },
+        ],
+      },
+    })
+    expect(await adapter().compare("acme/web", "main", "kaido/x")).toEqual({
+      ok: true,
+      files: [".github/a.yml", "b.ts"],
+      additions: 2,
+      deletions: 1,
+    })
+    expect(server.requests[0]?.url).toBe(
+      "/repos/acme/web/compare/main...kaido/x",
+    )
+    const file = { filename: "f", additions: 0, deletions: 0 }
+    route = () => ({ body: { files: Array.from({ length: 300 }, () => file) } })
+    expect(await adapter().compare("acme/web", "main", "big")).toMatchObject({
+      ok: false,
+    })
+  })
+
+  it("finds, opens and merges pull requests", async () => {
+    route = (request) => {
+      if (request.method === "PUT") return { body: { sha: "m1" } }
+      if (request.url.endsWith("/labels")) return { status: 403 }
+      if (request.method === "POST") return { status: 201, body: pull }
+      return { body: [pull] }
+    }
+    const forge = adapter()
+    expect(await forge.findPullRequest("acme/web", "kaido/fix")).toMatchObject({
+      pullRequest: { number: 7, merged: false },
+    })
+    expect(server.requests[0]?.url).toContain("head=acme%3Akaido%2Ffix")
+    // A label that fails does not undo the pull request.
+    expect(
+      await forge.openPullRequest("acme/web", {
+        head: "kaido/fix",
+        base: "main",
+        title: "Fix",
+        body: "",
+        labels: ["kaido"],
+      }),
+    ).toMatchObject({ ok: true, pullRequest: { number: 7 } })
+    expect(await forge.mergePullRequest("acme/web", 7)).toEqual({
+      ok: true,
+      sha: "m1",
+    })
+  })
+
+  it("reads check runs and statuses as one state", async () => {
+    const answer =
+      (conclusion: string | null, status: string): Route =>
+      (request) =>
+        request.url.includes("/check-runs")
+          ? {
+              body: {
+                check_runs: [
+                  {
+                    name: "ci",
+                    status: conclusion ? "completed" : "in_progress",
+                    conclusion,
+                    html_url: null,
+                  },
+                ],
+              },
+            }
+          : {
+              body: {
+                statuses: [
+                  { context: "legacy", state: status, target_url: null },
+                ],
+              },
+            }
+    for (const [conclusion, status, state] of [
+      ["success", "success", "passed"],
+      [null, "success", "pending"],
+      ["success", "pending", "pending"],
+      ["timed_out", "pending", "failed"],
+      ["skipped", "error", "failed"],
+    ] as const) {
+      route = answer(conclusion, status)
+      expect(await adapter().getChecks("acme/web", "abc")).toMatchObject({
+        state,
+      })
+    }
+  })
+
+  it("maps failures and never repeats the token or the answer", async () => {
+    const cases: [FakeReply, string][] = [
+      [{ status: 401 }, "UNAUTHORIZED"],
+      [{ status: 403 }, "FORBIDDEN"],
+      [
+        { status: 403, headers: { "x-ratelimit-remaining": "0" } },
+        "RATE_LIMITED",
+      ],
+      [{ status: 429 }, "RATE_LIMITED"],
+      [{ status: 404 }, "NOT_FOUND"],
+      [{ status: 409 }, "CONFLICT"],
+      [{ status: 422 }, "INVALID"],
+      [{ status: 502 }, "UNAVAILABLE"],
+    ]
+    for (const [reply, code] of cases) {
+      route = () => ({ ...reply, body: { message: `leak ${TOKEN}` } })
+      const result = await adapter().closeIssue("acme/web", 1)
+      expect(result).toMatchObject({ ok: false, code })
+      expect(JSON.stringify(result)).not.toContain(TOKEN)
+      expect(JSON.stringify(result)).not.toContain("leak")
+    }
+  })
+
+  it("refuses a name that would climb out of the path", async () => {
+    for (const name of ["acme/..", "acme", "a/b/c", "a b/c"]) {
+      expect(await adapter().closeIssue(name, 1)).toMatchObject({
+        ok: false,
+        code: "INVALID",
+      })
+    }
+    expect(server.requests).toHaveLength(0)
+  })
+
+  it("verifies webhooks and reads the events it handles", () => {
+    const forge = adapter()
+    const headers = (event: string) =>
+      new Headers({
+        "x-github-event": event,
+        "x-github-delivery": "d1",
+        "x-hub-signature-256": signBody("s", "{}"),
+      })
+    expect(forge.verifyWebhook(headers("ping"), "{}", "s")).toBe(true)
+    expect(forge.verifyWebhook(headers("ping"), "{} ", "s")).toBe(false)
+    const repository = { full_name: "acme/web" }
+    expect(
+      forge.parseWebhook(headers("issues"), {
+        action: "opened",
+        issue: issue(1),
+        repository,
+      }),
+    ).toMatchObject({ type: "issue", action: "opened", repo: "acme/web" })
+    expect(
+      forge.parseWebhook(headers("issues"), {
+        action: "labeled",
+        issue: issue(1),
+        repository,
+      }),
+    ).toBeNull()
+    expect(
+      forge.parseWebhook(headers("issue_comment"), {
+        action: "created",
+        issue: issue(1, { pull_request: {} }),
+        comment: { id: 1, created_at: "2026-12-01T00:00:00Z" },
+        repository,
+      }),
+    ).toBeNull()
+    expect(
+      forge.parseWebhook(headers("pull_request"), {
+        action: "closed",
+        pull_request: { number: 7, merged: true },
+        repository,
+      }),
+    ).toMatchObject({ type: "pull_request_closed", merged: true })
+    expect(forge.parseWebhook(headers("push"), { repository })).toBeNull()
+  })
+})
