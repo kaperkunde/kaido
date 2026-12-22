@@ -7,6 +7,7 @@ import { actions as forge } from "./forge"
 import { actions as intake } from "./intake"
 import { actions as orgs } from "./orgs"
 import { actions as review } from "./review"
+import { actions as trust } from "./trust"
 
 /** Every admin action. The MCP server serves this list; the UI binds each. */
 export const registry: readonly AnyAction[] = [
@@ -17,4 +18,5 @@ export const registry: readonly AnyAction[] = [
   ...forge,
   ...fix,
   ...branding,
+  ...trust,
 ]

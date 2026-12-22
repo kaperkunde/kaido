@@ -31,6 +31,7 @@ export function runSummary(run: Row) {
     repoId: run.repo.id,
     repo: run.repo.fullName,
     prUrl: run.prUrl,
+    trustedBy: run.trustedName,
     createdAt: run.createdAt.toISOString(),
   }
 }

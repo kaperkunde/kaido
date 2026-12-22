@@ -1,6 +1,8 @@
 import { fixRepos } from "@/lib/core/review/execute"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
+import { trustActivity, trustCopy } from "@/lib/strings/trust"
 
 import { appChoiceOf } from "./app-choice"
 import {
@@ -19,6 +21,7 @@ function reporterName(reporter: {
   forgeLogin: string | null
 }): string {
   if (reporter.forgeLogin) return `@${reporter.forgeLogin}`
+  if (reporter.externalId.startsWith("admin:")) return trustCopy.admin
   if (reporter.externalId.startsWith("anon:")) return "anonymous"
   if (reporter.externalId.startsWith("email:")) {
     const address = reporter.externalId.slice("email:".length)
@@ -87,10 +90,14 @@ export async function issueDetail(db: Db, issueId: string) {
       byRules: verdict.deliveryByRules,
     })
     const recommended = readRecommended(verdict.recommended)
-    return recommended
+    const whole = recommended
       ? `${main} · suggests ${labelOfDecision(recommended, names, { withDelivery: true })}`
       : main
+    return verdict.trustedName
+      ? `${whole} · ${trustActivity.verdict(verdict.trustedName, verdict.reviewerSaid ?? "")}`
+      : whole
   }
+  const trusted = await trustedReports(db, row)
 
   const count = (channel: string) =>
     watchers.find((group) => group.channel === channel)?._count._all ?? 0
@@ -108,13 +115,19 @@ export async function issueDetail(db: Db, issueId: string) {
       duplicateOf: full.duplicateOf?.number ?? null,
       forgeUrl: full.forgeUrl,
       forgeProvider: full.forgeRepo?.connection.provider ?? null,
+      trustedBy: trusted[0]?.name ?? null,
     },
     reports: reports.map((report) => ({
       id: report.id,
       channel: report.channel,
       kind: report.kind,
       trust: report.trust,
-      reporter: reporterName(report.reporter),
+      reporter:
+        report.channel === "admin" && report.authorLogin
+          ? report.authorLogin
+          : reporterName(report.reporter),
+      trusted: trusted.some((row) => row.reportId === report.id),
+      postedVia: report.postedVia,
       text: report.text,
       mergeKind: report.mergeKind,
       similarity: report.similarity,

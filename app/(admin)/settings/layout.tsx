@@ -1,5 +1,6 @@
 import { LinkTabs } from "@/components/shared/link-tabs"
 import { paths } from "@/lib/core/urls"
+import { trustCopy } from "@/lib/strings/trust"
 
 export default function SettingsLayout({
   children,
@@ -15,6 +16,7 @@ export default function SettingsLayout({
           { href: paths.settings("branding"), label: "Branding" },
           { href: paths.settings("fixer"), label: "Fixer" },
           { href: paths.settings("admins"), label: "Admins" },
+          { href: paths.settings("trusted"), label: trustCopy.tab },
         ]}
       />
       {children}

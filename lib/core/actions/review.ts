@@ -265,6 +265,7 @@ export const getIssue = defineAction({
       duplicateOf: z.number().int().nullable(),
       forgeUrl: z.string().nullable(),
       forgeProvider: z.enum(["github", "forgejo"]).nullable(),
+      trustedBy: z.string().nullable(),
     }),
     reports: z.array(
       z.object({
@@ -278,6 +279,8 @@ export const getIssue = defineAction({
           "forge_account",
         ]),
         reporter: z.string(),
+        trusted: z.boolean(),
+        postedVia: z.string().nullable(),
         text: z.string(),
         mergeKind: z.string().nullable(),
         similarity: z.number().nullable(),
