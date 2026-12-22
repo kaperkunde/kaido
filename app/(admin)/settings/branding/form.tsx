@@ -174,6 +174,7 @@ export function BrandingForm({ branding }: { branding: BrandingView }) {
                   id="footerUrl"
                   name="footerUrl"
                   inputMode="url"
+                  placeholder={t.urlExample}
                   className="min-h-11"
                   value={footerUrl}
                   onChange={(event) => setFooterUrl(event.target.value)}
@@ -190,6 +191,7 @@ export function BrandingForm({ branding }: { branding: BrandingView }) {
                       id="termsUrl"
                       name="termsUrl"
                       inputMode="url"
+                      placeholder={t.urlExample}
                       className="min-h-11"
                       defaultValue={
                         failed?.values?.termsUrl ?? branding.termsUrl ?? ""
@@ -206,6 +208,7 @@ export function BrandingForm({ branding }: { branding: BrandingView }) {
                       id="privacyUrl"
                       name="privacyUrl"
                       inputMode="url"
+                      placeholder={t.urlExample}
                       className="min-h-11"
                       defaultValue={
                         failed?.values?.privacyUrl ?? branding.privacyUrl ?? ""

@@ -32,6 +32,7 @@ export function WebhookUrlForm({
         <Input
           name="webhookUrl"
           type="url"
+          placeholder={common.urlExample}
           aria-label={webhookStrings.url}
           defaultValue={url ?? ""}
           className="h-11 flex-1"

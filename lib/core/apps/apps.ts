@@ -70,7 +70,7 @@ export async function createApp(
     return ok({ app })
   } catch (error) {
     if (isUniqueViolation(error)) {
-      return fail("CONFLICT", "That slug is already used.", { field: "slug" })
+      return fail("CONFLICT", "That name is already used.", { field: "slug" })
     }
     throw error
   }

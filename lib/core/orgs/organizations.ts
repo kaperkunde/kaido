@@ -13,7 +13,7 @@ export const isUniqueViolation = (error: unknown) =>
   (error as { code?: unknown } | null)?.code === "P2002"
 
 const slugTaken = () =>
-  fail("CONFLICT", "That slug is already used.", { field: "slug" })
+  fail("CONFLICT", "That name is already used.", { field: "slug" })
 
 async function takenSlugs(db: Db, except?: string): Promise<string[]> {
   const rows = await db.organization.findMany({

@@ -160,6 +160,7 @@ export function ConnectRepoFields({
               id="forge-enterprise"
               name="enterprise"
               type="url"
+              placeholder={forgeCopy.serverExample}
               autoComplete="off"
             />
           </Field>
@@ -233,7 +234,13 @@ export function ConnectRepoFields({
           }
         >
           <Field label={forgeCopy.baseUrl} htmlFor="forge-url">
-            <Input id="forge-url" name="baseUrl" type="url" required />
+            <Input
+              id="forge-url"
+              name="baseUrl"
+              type="url"
+              placeholder={forgeCopy.serverExample}
+              required
+            />
           </Field>
           <Field label={forgeCopy.token} htmlFor="forge-token">
             <Input

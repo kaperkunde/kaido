@@ -4,7 +4,7 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { OrganizationSettingsForm } from "@/components/admin/organization-forms"
 import { SetupHint } from "@/components/admin/setup-hint"
 import { PageHeader } from "@/components/shared/page-header"
-import { paths } from "@/lib/core/urls"
+import { paths, siteUrl } from "@/lib/core/urls"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { orgStrings } from "@/lib/strings/admin"
 
@@ -29,6 +29,7 @@ export default async function OrganizationPage() {
         <Card className="max-w-xl">
           <CardContent>
             <OrganizationSettingsForm
+              site={siteUrl()}
               key={org.id}
               name={org.name}
               slug={org.slug}

@@ -57,15 +57,21 @@ export function chooseSlug({
 }): Result<{ slug: string }> {
   if (given) {
     if (given.length > SLUG_MAX || !SLUG_PATTERN.test(given)) {
-      return fail("INVALID", "Use lower case letters, numbers and dashes.", {
+      return fail(
+        "INVALID",
+        /[./:]/.test(given)
+          ? "This is a short name, like my-team. A domain or web address does not go here."
+          : `Use lower case letters, numbers and dashes, like my-team. At most ${SLUG_MAX} characters.`,
+        { field: "slug" },
+      )
+    }
+    if (reserved.includes(given)) {
+      return fail("INVALID", "Kaido uses that name itself. Pick another.", {
         field: "slug",
       })
     }
-    if (reserved.includes(given)) {
-      return fail("INVALID", "That slug is reserved.", { field: "slug" })
-    }
     if (taken.includes(given)) {
-      return fail("CONFLICT", "That slug is already used.", { field: "slug" })
+      return fail("CONFLICT", "That name is already used.", { field: "slug" })
     }
     return ok({ slug: given })
   }

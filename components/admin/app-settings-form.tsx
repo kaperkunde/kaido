@@ -118,6 +118,7 @@ export function AppSettingsForm({
               id="webhookUrl"
               name="webhookUrl"
               type="url"
+              placeholder={common.urlExample}
               defaultValue={app.webhookUrl ?? ""}
               className="h-11"
             />

@@ -48,6 +48,7 @@ export const forgeCopy = {
   connection: "Account",
   newConnection: "New server",
   baseUrl: "Server address",
+  serverExample: "https://git.example.com",
   token: "Access token",
   tokenHint: "Stored encrypted. Needs issues and webhooks on the repository.",
   connect: "Connect",

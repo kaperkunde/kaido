@@ -13,6 +13,7 @@ export const common = {
   name: "Name",
   email: "Email",
   optional: "optional",
+  urlExample: "https://example.com/…",
 }
 
 export const orgStrings = {
@@ -22,9 +23,11 @@ export const orgStrings = {
   create: "Create organization",
   creating: "Creating…",
   name: "Organization name",
-  slug: "URL slug",
-  slugHint: (host: string) => `Used in portal links: ${host}/…`,
-  slugChangeHint: "Changing it breaks existing portal links.",
+  slug: "Short name for links",
+  slugHint: (site: string) =>
+    `The last part of your portal links: ${site}/acme. Leave it empty to use the organization name.`,
+  slugChangeHint: (site: string) =>
+    `The last part of your portal links: ${site}/acme. Changing it breaks existing links.`,
   rules: "Org-wide rules (optional)",
   rulesHint:
     "Plain prose. Apps can override this later. Rules are read by the AI issue reviewer, never by fixers.",
@@ -65,7 +68,9 @@ export const appStrings = {
   create: "Create app",
   creating: "Creating…",
   name: "App name",
-  slug: "Slug",
+  slug: "Short name for links",
+  slugHint: (orgUrl: string) =>
+    `The last part of this app’s portal link: ${orgUrl}/my-app. Leave it empty to use the app name.`,
   changeLater: "You can change this per app later.",
   columns: {
     app: "App",

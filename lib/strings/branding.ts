@@ -11,6 +11,7 @@ export const brandingStrings = {
   color: "Primary color",
   colorHint: "Buttons and the logo tile.",
   footerLabel: "Footer link label",
+  urlExample: "https://example.com/…",
   footerUrl: "Footer link URL",
   footerHint: "Optional. Public pages always end with “Powered by Kaido”.",
   termsUrl: "Terms URL",

@@ -103,6 +103,18 @@ describe("organization and admin actions", () => {
       ),
     ).toMatchObject({ ok: false, code: "CONFLICT" })
     expect(
+      await run(
+        orgActions.updateOrganization,
+        { slug: "support.example.com" },
+        { orgId: org.id },
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: "INVALID",
+      field: "slug",
+      message: expect.stringContaining("web address"),
+    })
+    expect(
       await run(orgActions.updateOrganization, { name: "X" }),
     ).toMatchObject({ ok: false, code: "INVALID" })
   })
