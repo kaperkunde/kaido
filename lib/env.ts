@@ -12,6 +12,7 @@ export const DEV_SECRET_KEY = Buffer.alloc(32, 7).toString("base64")
 
 /** The vector column's width. Shorter vectors are zero-padded. */
 export const MAX_EMBEDDING_DIMENSIONS = 1024
+export const DEFAULT_EMBEDDINGS_BASE_URL = "https://api.openai.com/v1"
 export const DEFAULT_EMBEDDINGS_MODEL = "text-embedding-3-small"
 
 const optional = z.string().trim().optional()
@@ -42,7 +43,7 @@ const schema = z.object({
   KAIDO_EMBEDDINGS_PROVIDER: z
     .enum(["openai-compatible", "fake"])
     .default("openai-compatible"),
-  KAIDO_EMBEDDINGS_BASE_URL: optional,
+  KAIDO_EMBEDDINGS_BASE_URL: z.string().default(DEFAULT_EMBEDDINGS_BASE_URL),
   KAIDO_EMBEDDINGS_API_KEY: optional,
   KAIDO_EMBEDDINGS_MODEL: z.string().default(DEFAULT_EMBEDDINGS_MODEL),
   KAIDO_EMBEDDINGS_DIMENSIONS: integer(

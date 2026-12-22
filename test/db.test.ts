@@ -21,19 +21,19 @@ describe("the test database", () => {
     const fake = createFakeEmbeddings()
     fake.setSimilarity("sync is broken", "sync fails", 0.85)
     const texts = ["sync is broken", "sync fails", "dark mode please"]
-    const embedded = await fake.embed(texts, "document")
+    const embedded = await fake.embed(texts)
     if (!embedded.ok) throw new Error(embedded.message)
     for (const [i, text] of texts.slice(1).entries()) {
       const report = await makeReport(test.db, { issueId: issue.id, text })
       await setReportEmbedding(
         test.db,
         report.id,
-        embedded.vectors[i + 1]!,
+        embedded.embeddings[i + 1]!,
         fake,
       )
     }
 
-    const query = toVectorLiteral(embedded.vectors[0]!)
+    const query = toVectorLiteral(embedded.embeddings[0]!)
     const rows = await test.db.$queryRaw<
       { text: string; similarity: number }[]
     >`

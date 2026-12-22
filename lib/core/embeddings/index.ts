@@ -17,12 +17,16 @@ export function getEmbeddings(): EmbeddingsProvider {
       dimensions: config.KAIDO_EMBEDDINGS_DIMENSIONS,
     }))
   }
-  // TODO(seam:intake): the OpenAI-compatible provider of @kaperkunde/ai.
+  // TODO(seam:intake): openAICompatibleEmbeddings from @kaperkunde/ai/embeddings
+  // (baseUrl, apiKey, model, dimensions, headers, requestsPerMinute), once a
+  // version with that export is published and pinned.
   return {
-    id: "openai-compatible",
+    name: "openai-compatible",
     model: config.KAIDO_EMBEDDINGS_MODEL,
     dimensions: config.KAIDO_EMBEDDINGS_DIMENSIONS,
-    embed: async () =>
-      fail("UNAVAILABLE", "The embedding provider is not built yet."),
+    embed: async () => ({
+      ...fail("UNAVAILABLE", "The embedding provider is not built yet."),
+      usage: { tokens: 0, requests: 0 },
+    }),
   }
 }

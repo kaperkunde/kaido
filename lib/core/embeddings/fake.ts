@@ -44,21 +44,23 @@ export function createFakeEmbeddings({
     forced.get(text) ?? randomVector(text, dimensions)
 
   const provider: FakeEmbeddings = {
-    id: "fake",
+    name: "fake",
     model: "fake",
     dimensions,
     down: false,
     calls: [],
     async embed(texts) {
+      const usage = { tokens: 0, requests: 0 }
       if (provider.down) {
         return {
           ok: false,
           code: "UNAVAILABLE",
           message: "The embedding service did not answer.",
+          usage,
         }
       }
       provider.calls.push(...texts)
-      return ok({ vectors: texts.map(vectorFor) })
+      return ok({ embeddings: texts.map(vectorFor), usage })
     },
     setSimilarity(first, second, similarity) {
       const a = vectorFor(first)

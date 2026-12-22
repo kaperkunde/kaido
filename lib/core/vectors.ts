@@ -15,12 +15,12 @@ export function toVectorLiteral(vector: Float32Array | number[]): string {
 
 /** What InstallSettings remembers, to spot vectors of another model. */
 export function embeddingFingerprint(
-  provider: Pick<EmbeddingsProvider, "id" | "model" | "dimensions">,
+  provider: Pick<EmbeddingsProvider, "name" | "model" | "dimensions">,
 ): string {
-  return `${provider.id}:${provider.model}:${provider.dimensions}`
+  return `${provider.name}:${provider.model}:${provider.dimensions}`
 }
 
-type Stamp = Pick<EmbeddingsProvider, "id" | "model" | "dimensions">
+type Stamp = Pick<EmbeddingsProvider, "name" | "model" | "dimensions">
 
 export async function setReportEmbedding(
   db: DbTx,
@@ -31,7 +31,7 @@ export async function setReportEmbedding(
   await db.$executeRaw`
     UPDATE "Report"
     SET "embedding" = ${toVectorLiteral(vector)}::vector,
-        "embeddingModel" = ${`${provider.id}:${provider.model}`},
+        "embeddingModel" = ${`${provider.name}:${provider.model}`},
         "embeddingDims" = ${provider.dimensions}::integer,
         "needsEmbedding" = false
     WHERE "id" = ${reportId}`
@@ -46,7 +46,7 @@ export async function setIssueEmbedding(
   await db.$executeRaw`
     UPDATE "Issue"
     SET "embedding" = ${toVectorLiteral(vector)}::vector,
-        "embeddingModel" = ${`${provider.id}:${provider.model}`},
+        "embeddingModel" = ${`${provider.name}:${provider.model}`},
         "embeddingDims" = ${provider.dimensions}::integer
     WHERE "id" = ${issueId}`
 }
