@@ -355,6 +355,8 @@ model Organization {
   repos            Repo[]
   reviewRuns       ReviewRun[]
   fixRuns          FixRun[]
+
+  trustedRequesters TrustedRequester[]
 }
 
 enum TrustLevel {
@@ -595,6 +597,8 @@ enum Channel {
   api
   forge
   portal
+  /// Filed by an admin in Kaido, in the browser or through MCP.
+  admin
 }
 
 enum ReportKind {
@@ -642,6 +646,19 @@ model Report {
   pendingEmail Boolean    @default(false)
   confirmedAt  DateTime?
   createdAt    DateTime   @default(now())
+
+  /// The repository account that wrote this: its numeric id on the forge.
+  authorId          String?
+  authorLogin       String?
+  /// What GitHub says they are to the repository, e.g. MEMBER. A hint only.
+  authorAssociation String?
+  /// "app:<slug>" for a GitHub App posting for them, "mcp" for an agent.
+  postedVia         String?
+  /// SHA-256 of the text a signed delivery showed the author to have written.
+  /// Null: never shown, or somebody else has edited it since.
+  vouchedHash       String?
+  /// channel admin: the admin who filed it.
+  adminId           String?
 
   @@unique([repoId, forgeRef])
   @@index([issueId, createdAt])
@@ -746,6 +763,42 @@ model Watcher {
 }
 
 // ---------------------------------------------------------------------------
+// Trusted requesters
+// ---------------------------------------------------------------------------
+
+/// A GitHub account whose own requests are always fixed. Never deleted: a
+/// removed one is marked, so the list is its own history.
+model TrustedRequester {
+  id               String       @id @default(cuid())
+  orgId            String
+  org              Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// Only this app's issues. Empty: every app. Not a relation: deleting the
+  /// app must never widen the entry to all of them.
+  appId            String?
+  /// The account's numeric id. Logins can change hands; this cannot.
+  githubId         String
+  /// As it was when the entry was proposed.
+  login            String
+  label            String       @default("")
+  avatarUrl        String?
+  accountCreatedAt DateTime?
+  dailyCap         Int          @default(5)
+  proposedById     String
+  proposedByName   String
+  proposedViaMcp   Boolean      @default(false)
+  proposedAt       DateTime     @default(now())
+  /// Set by an admin in the browser. Until then the entry does nothing.
+  confirmedById    String?
+  confirmedByName  String?
+  confirmedAt      DateTime?
+  removedById      String?
+  removedByName    String?
+  removedAt        DateTime?
+
+  @@index([orgId, githubId])
+}
+
+// ---------------------------------------------------------------------------
 // Verdicts, review runs, activity
 // ---------------------------------------------------------------------------
 
@@ -792,6 +845,11 @@ model Verdict {
   /// The AI issue reviewer chose `delivery`, following the rules.
   deliveryByRules Boolean       @default(false)
   state           VerdictState  @default(executed)
+  /// A trusted request: the list entry that applied (null for an admin's own),
+  /// who that is, and what the AI issue reviewer had said.
+  trustedRequesterId String?
+  trustedName        String?
+  reviewerSaid       String?
   /// The admin who approved or chose it.
   decidedById     String?
   decidedAt       DateTime?
@@ -896,6 +954,13 @@ model FixRun {
   deliveryByRules Boolean      @default(false)
   baseBranch      String
   targetBranch    String?
+  /// A run for a trusted request: who it counts against ("github:<id>" or
+  /// "admin:<id>"), the list entry, the name shown, and the reports its task
+  /// was built from. All empty for any other run.
+  trustedPerson      String?
+  trustedRequesterId String?
+  trustedName        String?
+  trustedReportIds   String[] @default([])
   sessionId       String?
   sessionUrl      String?
   branch          String?
@@ -920,6 +985,7 @@ model FixRun {
   activity ActivityEntry[]
 
   @@unique([orgId, number])
+  @@index([orgId, trustedPerson, createdAt])
   @@index([repoId, state, createdAt])
   @@index([issueId])
   @@index([repoId, prNumber])

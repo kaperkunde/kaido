@@ -123,6 +123,7 @@ export default async function IssuesPage({
           ["api", "API"],
           ["forge", "Forge"],
           ["portal", "Portal"],
+          ["admin", "Admin"],
         ])}
         {select("app", "App", filter.app ?? "", [
           ["", "App: all"],

@@ -43,7 +43,7 @@ const number = z
   .describe("The issue's number in the organization.")
 const app = z.string().min(1).max(100).describe("The app's slug.")
 
-const channel = z.enum(["api", "forge", "portal"])
+const channel = z.enum(["api", "forge", "portal", "admin"])
 const status = z.enum([
   "new",
   "open",
