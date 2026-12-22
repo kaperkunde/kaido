@@ -75,10 +75,15 @@ export interface ForgeAdapter {
     url: string,
     secret: string,
   ): Promise<Result<{ externalId: string }>>
+  /**
+   * Open and closed ones changed since then, or with `state`, every open one.
+   * Never pull requests. `truncated` when the list was cut off.
+   */
   listIssues(
     repo: RepoName,
     since?: Date,
-  ): Promise<Result<{ issues: ForgeIssue[] }>>
+    state?: "open",
+  ): Promise<Result<{ issues: ForgeIssue[]; truncated?: boolean }>>
   createIssue(
     repo: RepoName,
     input: { title: string; body: string; labels?: string[] },
