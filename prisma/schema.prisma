@@ -674,6 +674,8 @@ model Issue {
   status             IssueStatus  @default(new)
   /// From a shared repository, its app not chosen: appId only holds it.
   appUndecided       Boolean      @default(false)
+  /// Still with the AI issue reviewer; false once a person is needed.
+  appRouting         Boolean      @default(false)
   appSuggestedId     String?
   appReason          String?
   closeReason        CloseReason?
