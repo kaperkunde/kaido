@@ -636,7 +636,8 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return toHuman("CI failed.", "failed", verdict.failing)
   }
   if (verdict.state === "pending") {
-    if (age > CI_TIMEOUT_MS) {
+    // A first look that comes late still gives the checks their short wait.
+    if (age > CI_TIMEOUT_MS && (waited >= CI_SETTLE_MS || giveUp)) {
       return toHuman("CI did not finish in time.", "timed out")
     }
     await move(

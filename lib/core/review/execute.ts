@@ -267,6 +267,15 @@ async function apply(
     ) {
       return fail("CONFLICT", "A fix is running for this issue.")
     }
+    // A trusted request held for a person does not merge unless they say so.
+    if (
+      decision.kind === "fix" &&
+      !decision.delivery &&
+      latest?.state === "awaiting_review" &&
+      latest.trustedName
+    ) {
+      decision = { ...decision, delivery: "pr" }
+    }
   }
 
   const effect: Decision | null =

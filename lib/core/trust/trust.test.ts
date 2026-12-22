@@ -17,7 +17,7 @@ import { handleForgeIssue } from "@/lib/core/forge/inlet"
 import { marked } from "@/lib/core/forge/marker"
 import { handleForgeWebhook } from "@/lib/core/forge/webhook"
 import { ingestReport } from "@/lib/core/intake/ingest"
-import { approveReview } from "@/lib/core/review/execute"
+import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { reviewIssue } from "@/lib/core/review/run"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { signBody } from "@/lib/core/security/hmac"
@@ -1308,5 +1308,152 @@ describe("confirming an older proposal", () => {
     const { confirm, entry } = await propose()
     expect(await confirm()).toMatchObject({ ok: false, code: "NOT_FOUND" })
     expect((await entry()).confirmedAt).toBeNull()
+  })
+})
+
+/** The issue is closed on the forge, by whoever. */
+const close = (
+  at: Setup,
+  issue: ReturnType<typeof issuePayload>,
+  sender: typeof SAM = SAM,
+) =>
+  send(at, {
+    action: "closed",
+    issue: { ...issue, state: "closed" },
+    sender,
+  })
+
+describe("an issue closed before the merge", () => {
+  it.each([
+    ["the requester", SAM],
+    ["somebody else", KIM],
+  ])("by %s while the run is queued: no session", async (_, sender) => {
+    const at = await setUp()
+    const { forge, row } = await opened(at)
+    await review(row.id)
+    await close(at, forge, sender)
+    await pass()
+    expect((await latestRun(row.id)).state).toBe("cancelled")
+    expect((await latestVerdict(row.id)).reasoning).toContain("closed")
+  })
+
+  it("while checks run: a pull request for a person", async () => {
+    const at = await setUp()
+    const { forge, row } = await opened(at)
+    await review(row.id)
+    await pass()
+    await push(at, row.id)
+    await pass()
+    await close(at, forge)
+    await pass(5)
+    await pass(5)
+    expect((await latestRun(row.id)).state).toBe("pr_for_human")
+    expect(merges()).toEqual([])
+  })
+
+  it("Kaido closing its own copy after the fix is not a reply", async () => {
+    const at = await setUp()
+    const { forge, row } = await opened(at)
+    await review(row.id)
+    await finish(at, row.id)
+    expect((await latestRun(row.id)).state).toBe("merged")
+    expect((await issueRow(row.id)).status).toBe("closed")
+    await close(at, forge)
+    const report = await test.db.report.findUniqueOrThrow({
+      where: { id: row.reports[0]!.id },
+    })
+    expect(report.repliedAt).toBeNull()
+  })
+
+  it("an ordinary run goes on as before", async () => {
+    const at = await setUp({}, { listed: false, alwaysReviewFixes: false })
+    const { forge, row } = await opened(at)
+    answer = { kind: "fix", repoId: at.repo.id }
+    await review(row.id)
+    await pass()
+    await push(at, row.id)
+    await pass()
+    await close(at, forge)
+    await pass(5)
+    await pass(5)
+    expect((await latestRun(row.id)).state).toBe("merged")
+  })
+})
+
+describe("a person picks the fix themselves", () => {
+  async function held(repo: Parameters<typeof setUp>[0] = {}) {
+    const at = await setUp(repo)
+    const { forge, row } = await opened(at)
+    await comment(at, forge, SAM)
+    await review(row.id)
+    const pick = (delivery?: "merge_dev") =>
+      applyDecision(test.db, {
+        issueId: row.id,
+        source: "human",
+        by: at.by,
+        now,
+        decision: {
+          kind: "fix",
+          repoId: at.repo.id,
+          reasoning: "",
+          ...(delivery ? { delivery } : {}),
+        },
+      })
+    return { row, pick }
+  }
+
+  it("with no delivery named: a pull request", async () => {
+    const { row, pick } = await held()
+    expect(await pick()).toMatchObject({ ok: true })
+    expect((await latestRun(row.id)).strategy).toBe("pr")
+  })
+
+  it("an explicit merge stays theirs", async () => {
+    const { row, pick } = await held({ rulesChooseDelivery: true })
+    expect(await pick("merge_dev")).toMatchObject({ ok: true })
+    expect((await latestRun(row.id)).strategy).toBe("merge_dev")
+  })
+})
+
+describe("a comment that arrives before its issue", () => {
+  const early = async (
+    repo: Parameters<typeof setUp>[0] = {},
+    issue: Record<string, unknown> = {},
+  ) => {
+    const at = await setUp(repo)
+    const forge = issuePayload(issue)
+    await comment(at, forge, SAM)
+    const stored = () =>
+      test.db.report.findFirst({
+        where: { repoId: at.repo.id, forgeRef: `issue:${forge.number}` },
+      })
+    return { at, forge, stored }
+  }
+
+  it("is noted, and the late delivery still vouches", async () => {
+    const { at, forge, stored } = await early()
+    await send(at, { action: "opened", issue: forge, sender: SAM })
+    const report = (await stored())!
+    expect(report.repliedAt).not.toBeNull()
+    expect(report.vouchedHash).not.toBeNull()
+    expect(await trusted(at, report.issueId!)).toBe(true)
+    await review(report.issueId!)
+    expect((await latestVerdict(report.issueId!)).reasoning).toContain(
+      "replied",
+    )
+  })
+
+  it.each([
+    ["issues are not pulled in", { pullIssues: false }, {}],
+    ["a bot opened it", {}, { user: { login: "ci[bot]", type: "Bot", id: 5 } }],
+    ["it is closed", {}, { state: "closed" }],
+  ])("pulls nothing in when %s", async (_, repo, issue) => {
+    const { stored } = await early(repo, issue)
+    expect(await stored()).toBeNull()
+  })
+
+  it("counts as imported before the first import is done", async () => {
+    const { stored } = await early({ importedAt: null })
+    expect((await stored())!.metadata).toMatchObject({ imported: true })
   })
 })

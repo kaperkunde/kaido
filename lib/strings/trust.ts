@@ -31,7 +31,7 @@ export const trustNotes = {
   lapsed:
     "This request is no longer trusted: the person was removed from the list, or somebody else changed the text.",
   replied:
-    "The person who asked has replied since. Read the reply on the issue first.",
+    "The person who asked has replied or closed it since (or somebody else closed it). Read the issue first.",
 }
 
 export const trustActivity = {
@@ -40,7 +40,7 @@ export const trustActivity = {
   runDetail: (name: string, said: string) =>
     `Trusted request from ${name}. The reviewer said ${said}.`,
   lapsed: "No longer a trusted request",
-  replied: "The requester replied: a person decides",
+  replied: "The requester replied or closed it: a person decides",
   filed: (name: string, throughMcp: boolean) =>
     throughMcp ? `Filed by ${name} through an agent` : `Filed by ${name}`,
 }
@@ -52,6 +52,7 @@ export const trustCopy = {
   rules: [
     "Only a new issue they open themselves counts. Imported issues and comments do not.",
     "If they comment on their issue afterwards, a person decides.",
+    "To stop a fix, comment on the issue or close it.",
     "It merges only where fixes are merged and a branch is named. Otherwise you get a pull request.",
     "Changes to protected files, and to .github, always wait for a person.",
     "The issues you file with New request are trusted too.",

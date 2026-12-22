@@ -53,9 +53,12 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   forge does not show who did what.
 - The reviewer may ask or point to a duplicate. Anything else becomes a fix.
 - A comment by the requester after opening is not trusted and not ignored: a
-  person decides, before the review, the session and the merge.
+  person decides, before the review, the session and the merge. The same holds
+  when anybody but Kaido closes the issue. A comment handled before its issue
+  is stored pulls the issue in first, as a poll would.
 - What Kaido suggests to a person about a trusted request is a pull request,
-  so approving it cannot merge.
+  so approving it cannot merge. A fix a person picks for it is a pull request
+  too, unless they name a merge.
 - The fixer's task holds only the trusted text, whole, and says to read nothing
   else on GitHub. Trust is checked again when the run starts and before the
   merge; `.github/**` is protected; each person has a daily limit.

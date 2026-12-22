@@ -207,6 +207,19 @@ describe("merge to dev when CI passes", () => {
     expect(prsOf(repo)[0]).toMatchObject({ base: "dev", merged: false })
   })
 
+  it("does not call a late first look a timeout", async () => {
+    const at = await setUp(mergeDev)
+    const id = await queue(at)
+    await pass()
+    const { branch } = await push(id)
+    await pass()
+    fakes.forge.checks.set(branch, [check("passed")])
+    await pass(CI_TIMEOUT_MS / MINUTE + 5)
+    expect((await read(id)).state).toBe("waiting_ci")
+    await pass(2)
+    expect((await read(id)).state).toBe("merged")
+  })
+
   it("waits again for checks when the head commit changes", async () => {
     const { id, branch, repo } = await toCi()
     fakes.forge.checks.set(branch, [check("pending")])

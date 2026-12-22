@@ -318,8 +318,15 @@ export async function handleForgeIssue(
       if (!source) return changed
       const text = reportText(issue)
       const edited = !isKaidos(issue.body) && source.text !== text
+      // Closed by somebody other than Kaido, which closes its own issue
+      // first: nothing merges unattended after that, as after a reply.
+      const closed =
+        issue.state === "closed" &&
+        linked.issue.status !== "closed" &&
+        !source.repliedAt
       const data: Prisma.ReportUpdateInput = {
         ...(edited ? { text, needsEmbedding: true } : {}),
+        ...(closed ? { repliedAt: now } : {}),
         ...vouching(repo, action, issue, options.delivery, source, now),
       }
       if (Object.keys(data).length > 0) {
@@ -398,6 +405,16 @@ export async function handleForgeIssue(
     }
     return "ingested"
   })
+}
+
+/** Whether an issue of the repository is stored in any way. */
+export async function knowsForgeIssue(
+  db: Db,
+  repoId: string,
+  number: number,
+): Promise<boolean> {
+  const { source, copy } = await findLinked(db, repoId, number)
+  return Boolean(source ?? copy)
 }
 
 /** Makes sure the report remembers where it came from. */

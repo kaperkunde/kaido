@@ -71,6 +71,7 @@ export function ReviewActions({
           number={number}
           fixRepos={fixRepos}
           suggested={recommended}
+          held={!byRules}
         />
       </div>
       <FormError error={error} />
