@@ -12,6 +12,11 @@ export type ForgeIssue = {
   state: "open" | "closed"
   url: string
   author: string
+  /** The author's numeric id, which unlike the login never changes hands. */
+  authorId?: string
+  authorAssociation?: string
+  /** The GitHub App that posted it for the author. */
+  viaApp?: string
   isBot: boolean
   labels: string[]
   createdAt: Date
@@ -22,6 +27,9 @@ export type ForgeComment = {
   id: string
   body: string
   author: string
+  authorId?: string
+  authorAssociation?: string
+  viaApp?: string
   isBot: boolean
   createdAt: Date
 }
@@ -41,13 +49,43 @@ export type ForgeCheckRun = {
   url: string | null
 }
 
+/**
+ * What only a signed delivery says about an issue event. A later read of the
+ * forge does not show who did what, so this travels from the webhook alone.
+ */
+export type ForgeDeliveryFacts = {
+  /** Who did this: the numeric id. */
+  senderId?: string
+  /** An "opened" that is really a move from another repository. */
+  transferred?: boolean
+  /** What an edit changed from. */
+  previousTitle?: string
+  previousBody?: string
+}
+
+export type ForgeAccount = {
+  id: string
+  login: string
+  /** "User", "Bot" or "Organization". */
+  type: string
+  avatarUrl: string | null
+  createdAt: Date | null
+}
+
 export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
   | {
       type: "issue"
       action: "opened" | "edited" | "reopened" | "closed"
       issue: ForgeIssue
+      delivery?: ForgeDeliveryFacts
     }
-  | { type: "issue_comment"; issueNumber: number; comment: ForgeComment }
+  | {
+      type: "issue_comment"
+      issueNumber: number
+      comment: ForgeComment
+      /** The issue it is on, where the delivery carries it. */
+      issue?: ForgeIssue
+    }
   | { type: "pull_request_closed"; number: number; merged: boolean }
 )
 
@@ -121,9 +159,15 @@ export interface ForgeAdapter {
     repo: RepoName,
     ref: string,
   ): Promise<Result<{ state: ForgeCheckRun["state"]; runs: ForgeCheckRun[] }>>
+  /** Merges only while the pull request's head is still `headSha`. */
   mergePullRequest(
     repo: RepoName,
     number: number,
+    headSha: string,
   ): Promise<Result<{ sha: string }>>
+  /** Null when no account has that login. */
+  findUser(login: string): Promise<Result<{ account: ForgeAccount | null }>>
+  /** By numeric id, which shows the login as it is now. */
+  findUserById(id: string): Promise<Result<{ account: ForgeAccount | null }>>
   addLabels(repo: RepoName, number: number, labels: string[]): Promise<Result>
 }

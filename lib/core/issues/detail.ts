@@ -1,6 +1,8 @@
 import { fixRepos } from "@/lib/core/review/execute"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
+import { trustActivity, trustCopy } from "@/lib/strings/trust"
 
 import { appChoiceOf } from "./app-choice"
 import {
@@ -87,10 +89,14 @@ export async function issueDetail(db: Db, issueId: string) {
       byRules: verdict.deliveryByRules,
     })
     const recommended = readRecommended(verdict.recommended)
-    return recommended
-      ? `${main} · suggests ${labelOfDecision(recommended, names, { withDelivery: true })}`
+    const whole = recommended
+      ? `${main} · suggests ${labelOfDecision(recommended, names, { withDelivery: true, byRules: !verdict.trustedName })}`
       : main
+    return verdict.trustedName && verdict.reviewerSaid
+      ? `${whole} · ${trustActivity.verdict(verdict.trustedName, verdict.reviewerSaid)}`
+      : whole
   }
+  const trusted = await trustedReports(db, row)
 
   const count = (channel: string) =>
     watchers.find((group) => group.channel === channel)?._count._all ?? 0
@@ -108,13 +114,19 @@ export async function issueDetail(db: Db, issueId: string) {
       duplicateOf: full.duplicateOf?.number ?? null,
       forgeUrl: full.forgeUrl,
       forgeProvider: full.forgeRepo?.connection.provider ?? null,
+      trustedBy: trusted[0]?.name ?? null,
     },
     reports: reports.map((report) => ({
       id: report.id,
       channel: report.channel,
       kind: report.kind,
       trust: report.trust,
-      reporter: reporterName(report.reporter),
+      reporter:
+        report.channel === "admin"
+          ? (report.authorLogin ?? trustCopy.admin)
+          : reporterName(report.reporter),
+      trusted: trusted.some((row) => row.reportId === report.id),
+      postedVia: report.postedVia,
       text: report.text,
       mergeKind: report.mergeKind,
       similarity: report.similarity,
@@ -134,6 +146,8 @@ export async function issueDetail(db: Db, issueId: string) {
             at: awaiting.createdAt.toISOString(),
             recommended: readRecommended(awaiting.recommended),
             label: verdictLabelOf(awaiting.recommended, names),
+            // A trusted request's "pull request" is Kaido's own choice.
+            byRules: !awaiting.trustedName,
           }
         : null,
     activity: activity.map((entry) => ({

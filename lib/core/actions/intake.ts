@@ -161,7 +161,7 @@ export const getReporter = defineAction({
       z.object({
         issue: z.number().int().nullable(),
         kind: z.enum(["report", "reply"]),
-        channel: z.enum(["api", "forge", "portal"]),
+        channel: z.enum(["api", "forge", "portal", "admin"]),
         createdAt: z.string(),
       }),
     ),
@@ -333,6 +333,8 @@ export const getIntakeStats = defineAction({
     const groups = await ctx.db.report.groupBy({
       by: ["channel"],
       where: {
+        // What admins file is not intake.
+        channel: { not: "admin" },
         appId,
         app: { orgId: org.orgId },
         createdAt: {
@@ -342,7 +344,11 @@ export const getIntakeStats = defineAction({
       _count: { _all: true },
     })
     const byChannel = { api: 0, forge: 0, portal: 0 }
-    for (const group of groups) byChannel[group.channel] = group._count._all
+    for (const group of groups) {
+      if (group.channel !== "admin") {
+        byChannel[group.channel] = group._count._all
+      }
+    }
     return ok({
       days: input.days,
       total: byChannel.api + byChannel.forge + byChannel.portal,

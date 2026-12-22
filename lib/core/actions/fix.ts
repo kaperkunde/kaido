@@ -64,6 +64,7 @@ const summary = z.object({
   repoId: z.string(),
   repo: z.string(),
   prUrl: z.string().nullable(),
+  trustedBy: z.string().nullable(),
   createdAt: z.string(),
 })
 

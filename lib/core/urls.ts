@@ -21,6 +21,7 @@ export const paths = {
 
   overview: () => "/overview",
   issues: () => "/issues",
+  newIssue: () => "/issues/new",
   issue: (number: number) => `/issues/${number}`,
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,
@@ -35,8 +36,9 @@ export const paths = {
   reporters: () => "/reporters",
   agents: () => "/agents",
   welcome: () => "/welcome",
-  settings: (page: "organization" | "branding" | "fixer" | "admins") =>
-    `/settings/${page}`,
+  settings: (
+    page: "organization" | "branding" | "fixer" | "admins" | "trusted",
+  ) => `/settings/${page}`,
 
   apiReports: () => "/api/v1/reports",
   openapi: () => "/api/v1/openapi.json",

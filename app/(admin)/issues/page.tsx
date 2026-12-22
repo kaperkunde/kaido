@@ -14,6 +14,7 @@ import { VERDICT_KINDS } from "@/lib/core/contracts/verdict"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { UI } from "@/lib/strings/review"
+import { requestCopy } from "@/lib/strings/trust"
 
 type Params = Record<string, string | string[] | undefined>
 
@@ -86,7 +87,14 @@ export default async function IssuesPage({
       <PageHeader
         title={UI.issues}
         description={`${UI.allApps} · ${UI.total(result.total, result.open)}`}
-        actions={<ExportButton filter={filter} />}
+        actions={
+          <>
+            <ButtonLink href={paths.newIssue()} className={TARGET}>
+              {requestCopy.button}
+            </ButtonLink>
+            <ExportButton filter={filter} />
+          </>
+        }
       />
       <div>
         <ButtonLink
@@ -123,6 +131,7 @@ export default async function IssuesPage({
           ["api", "API"],
           ["forge", "Forge"],
           ["portal", "Portal"],
+          ["admin", "Admin"],
         ])}
         {select("app", "App", filter.app ?? "", [
           ["", "App: all"],

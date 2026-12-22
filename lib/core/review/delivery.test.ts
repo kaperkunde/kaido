@@ -214,8 +214,10 @@ describe("the reviewer and how a fix lands", () => {
     const at = await setUp({ rulesChooseDelivery: false }, { text, rules: "" })
     await review(at, { delivery: "merge_dev" })
     const { prompt, body } = requests[0]!
-    const block = /<(untrusted-[0-9a-f]{16})>\n([\s\S]*?)\n<\/\1>/.exec(prompt)
-    expect(block?.[2]).toBe(text)
+    const blocks = prompt.matchAll(
+      /<(untrusted-[0-9a-f]{16})>\n([\s\S]*?)\n<\/\1>/g,
+    )
+    expect([...blocks].map((block) => block[2])).toContain(text)
     // Nowhere else, and no merge on offer.
     expect(prompt.split(text)).toHaveLength(2)
     expect(JSON.stringify(body.tools)).not.toContain("delivery")

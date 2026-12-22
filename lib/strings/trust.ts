@@ -1,0 +1,111 @@
+/** The words of trusted requesters: the list, the runs and the request form. */
+
+export const PROTECTED_WORKFLOWS = ".github/**"
+
+export const trustErrors = {
+  badLogin: "That is not a GitHub login.",
+  noGithub: "Connect GitHub to this organization first.",
+  noAccount: "GitHub has no account with that login.",
+  notAPerson: "Only a person's account can be trusted.",
+  changed:
+    "That login now belongs to another account. Look at it again before you add it.",
+  listed: "That account is already on the list.",
+  noEntry: "That entry does not exist.",
+  removed: "That entry was removed. Propose it again.",
+  noApp: "That app does not exist.",
+  browserOnly: "An admin confirms this in the browser.",
+  accountGone: "GitHub no longer has this account. Discard the proposal.",
+  renamed: (login: string) =>
+    `This account is now @${login}. Check it, then add it again.`,
+  reservedId: 'A reporter id cannot start with "admin:".',
+}
+
+/** Why a trusted request went to a person after all. */
+export const trustNotes = {
+  noRepo:
+    "This is a trusted request, but Kaido cannot tell which repository to fix it in.",
+  cap: (cap: number) =>
+    `This is a trusted request, but the daily limit of ${cap} fixes for this person is reached.`,
+  again:
+    "This is a trusted request that already had a fix run. A person decides whether to try again.",
+  lapsed:
+    "This request is no longer trusted: the person was removed from the list, or somebody else changed the text.",
+  replied:
+    "The person who asked has replied or closed it since (or somebody else closed it). Read the issue first.",
+}
+
+export const trustActivity = {
+  verdict: (name: string, said: string) =>
+    `trusted request from ${name} (the reviewer said ${said})`,
+  runDetail: (name: string, said: string) =>
+    `Trusted request from ${name}. The reviewer said ${said}.`,
+  lapsed: "No longer a trusted request",
+  replied: "The requester replied or closed it: a person decides",
+  filed: (name: string, throughMcp: boolean) =>
+    throughMcp ? `Filed by ${name} through an agent` : `Filed by ${name}`,
+}
+
+export const trustCopy = {
+  tab: "Trusted requesters",
+  title: "Trusted requesters",
+  lead: "What these GitHub accounts ask for in their own issues is always fixed. It still has to pass the checks.",
+  rules: [
+    "Only a new issue they open themselves counts. Imported issues and comments do not.",
+    "If they comment on their issue afterwards, a person decides.",
+    "To stop a fix, comment on the issue or close it.",
+    "It merges only where fixes are merged and a branch is named. Otherwise you get a pull request.",
+    "Changes to protected files, and to .github, always wait for a person.",
+    "The issues you file with New request are trusted too.",
+  ],
+  list: "On the list",
+  empty: "Nobody is on the list yet.",
+  waiting: "Waiting to be confirmed",
+  waitingHint: "Check that this is the right account. Then add it.",
+  fromNow: "Only what they open from now on counts.",
+  confirm: "Add to the list",
+  discard: "Discard",
+  remove: "Remove",
+  lookUp: "Look up",
+  lookingUp: "Looking up…",
+  propose: "Add someone",
+  login: "GitHub login",
+  label: "Label (optional)",
+  labelHint: "A word your rules can use, such as owner.",
+  app: "Applies to",
+  allApps: "All apps",
+  cap: "Fixes a day",
+  columns: {
+    person: "Person",
+    id: "Account id",
+    app: "Applies to",
+    cap: "Fixes a day",
+    added: "Added",
+    created: "Account made",
+    proposed: "Proposed by",
+    removed: "Removed",
+  },
+  seen: "Seen on your issues",
+  seenHint: "These accounts have reported something. None is on the list.",
+  add: "Look up",
+  history: "Removed",
+  by: (name: string) => `by ${name}`,
+  throughAgent: (name: string) => `${name}, through an agent`,
+  removedApp: "a removed app",
+  chip: "Trusted request",
+  reportChip: "Trusted",
+  via: (app: string) => `posted by the app ${app}`,
+  viaAgent: "filed through an agent",
+  admin: "Admin",
+}
+
+export const requestCopy = {
+  button: "New request",
+  title: "New request",
+  lead: "What you ask for here is always fixed. It waits for the next review.",
+  app: "App",
+  text: "What do you want?",
+  textHint: "The first line is the title.",
+  send: "File request",
+  sending: "Filing…",
+  noApps: "Add an app first.",
+}

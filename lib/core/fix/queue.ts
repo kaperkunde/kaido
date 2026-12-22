@@ -4,10 +4,14 @@ import type { QueuedFix, QueueFixInput } from "@/lib/core/contracts/seams"
 import { nextFixRunNumber } from "@/lib/core/counters"
 import { kaidoJobs } from "@/lib/core/jobs"
 import { usedBy } from "@/lib/core/repos/links"
+import { runsToday, trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
+import { trustActivity } from "@/lib/strings/trust"
 
 import { landing } from "./delivery"
 import { ACTIVE_STATES } from "./states"
+
+class NoLongerTrusted extends Error {}
 
 /** Asks for the repository's queue to be looked at. */
 export async function wakeRepo(db: Db, repoId: string, reason: string) {
@@ -62,23 +66,59 @@ export async function queueFixRun(
     ? "Queued, delivery chosen by the rules"
     : "Queued"
 
+  // A verdict made on trust: who it rests on now, not then.
+  const trusted = Boolean(verdict?.trustedName)
+  const found = trusted ? await trustedReports(db, issue) : []
+  const wanted = found.some((row) => row.replied) ? [] : found
+
   const now = new Date()
-  const fixRun = await db.$transaction(async (tx) =>
-    tx.fixRun.create({
+  const create = db.$transaction(async (tx) => {
+    // Takes the organization's row, so the daily limit counts one at a time.
+    const number = await nextFixRunNumber(tx, issue.orgId)
+    let requester = null
+    for (const row of wanted) {
+      if ((await runsToday(tx, issue.orgId, row.person, now)) < row.dailyCap) {
+        requester = row
+        break
+      }
+    }
+    if (input.mustBeTrusted && trusted && !requester) {
+      throw new NoLongerTrusted()
+    }
+    // A trusted verdict queued again (a retry) after the trust went: it does
+    // not merge. An approval is a new verdict, which carries the suggested "pr".
+    const lapsed = trusted && !requester && strategy === "merge_dev"
+    const detail = requester
+      ? trustActivity.runDetail(requester.name, verdict!.reviewerSaid ?? "fix")
+      : undefined
+    return tx.fixRun.create({
       data: {
         orgId: issue.orgId,
-        number: await nextFixRunNumber(tx, issue.orgId),
+        number,
         issueId: issue.id,
         repoId: repo.id,
         verdictId: input.verdictId ?? null,
-        strategy,
-        deliveryByRules,
+        strategy: lapsed ? "pr" : strategy,
+        deliveryByRules: deliveryByRules && !lapsed,
         baseBranch: repo.baseBranch,
         targetBranch: repo.targetBranch,
-        timeline: [{ at: now.toISOString(), event }],
+        trustedPerson: requester?.person ?? null,
+        trustedRequesterId: requester?.entryId ?? null,
+        trustedName: requester?.name ?? null,
+        createdAt: now,
+        timeline: [
+          { at: now.toISOString(), event, ...(detail ? { detail } : {}) },
+        ],
       },
-    }),
-  )
+    })
+  })
+  let fixRun
+  try {
+    fixRun = await create
+  } catch (error) {
+    if (!(error instanceof NoLongerTrusted)) throw error
+    return fail("CONFLICT", "The issue changed in the meantime. Look again.")
+  }
   await wakeRepo(db, repo.id, `fix run ${fixRun.number} queued`)
   return ok({ fixRun })
 }

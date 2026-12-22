@@ -9,7 +9,12 @@ import { forgeErrors } from "@/lib/strings/forge"
 import { forgejoAdapter, forgejoClient } from "./forgejo/adapter"
 import { parseForgejoEvent } from "./forgejo/events"
 import { parseGithubEvent, type GithubPayload } from "./github/events"
-import { handleForgeComment, handleForgeIssue, type InletRepo } from "./inlet"
+import {
+  handleForgeComment,
+  handleForgeIssue,
+  knowsForgeIssue,
+  type InletRepo,
+} from "./inlet"
 
 /**
  * A delivery from a forge. The signature is the only authentication, and it is
@@ -30,10 +35,16 @@ export type WebhookAnswer = { status: 202 | 400 | 401 }
 const ACCEPTED: WebhookAnswer = { status: 202 }
 const REFUSED: WebhookAnswer = { status: 401 }
 
+/** One `payload` field and nothing a JSON body would have to hold. */
+const FORM_BODY = /^payload=[^&={}"\s]*$/
+
 function parseBody(headers: Headers, rawBody: string): unknown {
-  const form = headers
-    .get("content-type")
-    ?.startsWith("application/x-www-form-urlencoded")
+  // The header is not signed, so it cannot say alone how to read the body.
+  const form =
+    headers
+      .get("content-type")
+      ?.startsWith("application/x-www-form-urlencoded") &&
+    FORM_BODY.test(rawBody)
   try {
     return JSON.parse(
       form ? (new URLSearchParams(rawBody).get("payload") ?? "") : rawBody,
@@ -78,8 +89,19 @@ async function apply(
   now: Date,
 ): Promise<void> {
   if (event.type === "issue") {
-    await handleForgeIssue(db, repo, event.action, event.issue, now)
+    await handleForgeIssue(db, repo, event.action, event.issue, now, {
+      delivery: event.delivery,
+    })
   } else if (event.type === "issue_comment") {
+    // A comment can be handled before its issue is stored, and what it says
+    // about a reply must not be lost. Read it as a poll would, so every rule
+    // on what is pulled in holds; "opened" may still arrive and vouch.
+    if (
+      event.issue &&
+      !(await knowsForgeIssue(db, repo.id, event.issueNumber))
+    ) {
+      await handleForgeIssue(db, repo, "polled", event.issue, now)
+    }
     await handleForgeComment(db, repo, event.issueNumber, event.comment, now)
   } else if (event.merged) {
     await pullRequestMerged(db, { repoId: repo.id, prNumber: event.number })

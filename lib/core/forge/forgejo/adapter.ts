@@ -178,5 +178,7 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
     getChecks: unavailable,
     mergePullRequest: unavailable,
     addLabels: unavailable,
+    findUser: unavailable,
+    findUserById: unavailable,
   }
 }

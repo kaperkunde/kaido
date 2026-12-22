@@ -181,6 +181,63 @@ describe("merge to dev when CI passes", () => {
     expect(fixRunSettled).toHaveBeenCalledTimes(1)
   })
 
+  it("merges only the commit whose checks it read", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("passed")])
+    await pass(3)
+    expect((await read(id)).state).toBe("merged")
+    expect(
+      fakes.forge.calls
+        .filter((call) => call.method === "mergePullRequest")
+        .filter((call) => call.repo === repo)
+        .map((call) => call.args[1]),
+    ).toEqual([`sha:${branch}`])
+  })
+
+  it("leaves a branch that moved between the check and the merge", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("passed")])
+    const merge = fakes.forge.mergePullRequest
+    fakes.forge.mergePullRequest = (...args) => {
+      fakes.forge.heads.set(`${repo}:${branch}`, "pushed-since")
+      return merge(...args)
+    }
+    await pass(3)
+    expect((await read(id)).state).toBe("pr_for_human")
+    expect(prsOf(repo)[0]).toMatchObject({ base: "dev", merged: false })
+  })
+
+  it("does not call a late first look a timeout", async () => {
+    const at = await setUp(mergeDev)
+    const id = await queue(at)
+    await pass()
+    const { branch } = await push(id)
+    await pass()
+    fakes.forge.checks.set(branch, [check("passed")])
+    await pass(CI_TIMEOUT_MS / MINUTE + 5)
+    expect((await read(id)).state).toBe("waiting_ci")
+    await pass(2)
+    expect((await read(id)).state).toBe("merged")
+  })
+
+  it("waits again for checks when the head commit changes", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("pending")])
+    await pass(5)
+    // A new push, with only its first check in so far.
+    fakes.forge.heads.set(`${repo}:${branch}`, "pushed-since")
+    fakes.forge.checks.set("pushed-since", [check("passed", "lint")])
+    fakes.forge.diffs.set(`${repo}:pushed-since`, {
+      files: ["src/a.ts"],
+      additions: 1,
+      deletions: 0,
+    })
+    await pass()
+    expect((await read(id)).state).toBe("waiting_ci")
+    await pass(2)
+    expect((await read(id)).state).toBe("merged")
+  })
+
   it("leaves a failing change to a person, with the failing run linked", async () => {
     const { id, branch, repo } = await toCi()
     fakes.forge.checks.set(branch, [check("failed")])

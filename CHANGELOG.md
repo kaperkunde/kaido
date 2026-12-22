@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Trusted requesters: what a listed GitHub account asks for in its own issue is
+  always fixed, and merged where fixes are merged. Admins can file requests
+  too, under Issues, New request. New migration; a new "admin" channel.
+- Fix runs call the issue a Kaido issue number, so it is not read as a GitHub
+  one. With no required checks named, a new push restarts the wait for checks.
+  The intake API refuses reporter ids that start with "admin:".
+  A comment that arrives before its issue is stored pulls the issue in. A late
+  first look at passing checks is no longer reported as a CI timeout.
 - The base: schema, sign-in, the admin shell, the MCP endpoint, the action
   registry and the deployment files.
 - Intake API, portal, forge inlet and outlet, issue reviewer, fix runs,

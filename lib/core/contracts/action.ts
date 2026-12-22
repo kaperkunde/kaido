@@ -16,6 +16,8 @@ export type ActionCtx = {
   /** The current organization; null when none is chosen. See requireOrg. */
   orgId: string | null
   now: Date
+  /** Set when an agent asks, not a person in a browser. */
+  door?: "mcp"
 }
 
 export type ActionSpec<I extends z.ZodObject, O extends z.ZodObject> = {

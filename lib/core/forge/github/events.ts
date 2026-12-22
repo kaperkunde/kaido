@@ -6,7 +6,7 @@ import type {
 
 /** The shapes of GitHub's issues and comments, in REST answers and webhooks. */
 
-export type GithubUser = { login?: string; type?: string } | null
+export type GithubUser = { login?: string; type?: string; id?: number } | null
 
 export type GithubIssue = {
   number: number
@@ -15,6 +15,8 @@ export type GithubIssue = {
   state?: string
   html_url: string
   user?: GithubUser
+  author_association?: string
+  performed_via_github_app?: { slug?: string; id?: number } | null
   labels?: ({ name?: string } | string)[]
   created_at: string
   updated_at: string
@@ -25,7 +27,24 @@ export type GithubComment = {
   id: number
   body?: string | null
   user?: GithubUser
+  author_association?: string
+  performed_via_github_app?: { slug?: string; id?: number } | null
   created_at: string
+}
+
+const userId = (user: GithubUser | undefined) =>
+  typeof user?.id === "number" && Number.isSafeInteger(user.id) && user.id > 0
+    ? String(user.id)
+    : undefined
+
+/** Who wrote it, beyond the login. */
+function writer(from: GithubIssue | GithubComment) {
+  const app = from.performed_via_github_app
+  return {
+    authorId: userId(from.user),
+    authorAssociation: from.author_association,
+    viaApp: app ? (app.slug ?? String(app.id)) : undefined,
+  }
 }
 
 const author = (user: GithubUser | undefined) => ({
@@ -41,6 +60,7 @@ export function toIssue(issue: GithubIssue): ForgeIssue {
     state: issue.state === "closed" ? "closed" : "open",
     url: issue.html_url,
     ...author(issue.user),
+    ...writer(issue),
     labels: (issue.labels ?? []).map((label) =>
       typeof label === "string" ? label : (label.name ?? ""),
     ),
@@ -54,6 +74,7 @@ export function toComment(comment: GithubComment): ForgeComment {
     id: String(comment.id),
     body: comment.body ?? "",
     ...author(comment.user),
+    ...writer(comment),
     createdAt: new Date(comment.created_at),
   }
 }
@@ -67,6 +88,13 @@ export type GithubPayload = {
   installation?: { id?: number }
   repositories_added?: { full_name: string }[]
   repositories_removed?: { full_name: string }[]
+  sender?: GithubUser
+  changes?: {
+    title?: { from?: string | null }
+    body?: { from?: string | null }
+    old_issue?: unknown
+    old_repository?: unknown
+  }
 }
 
 const ISSUE_ACTIONS = ["opened", "edited", "reopened", "closed"] as const
@@ -85,7 +113,22 @@ export function parseGithubEvent(
   if (event === "issues" && payload.issue) {
     const action = ISSUE_ACTIONS.find((name) => name === payload.action)
     if (!action || payload.issue.pull_request) return null
-    return { ...base, type: "issue", action, issue: toIssue(payload.issue) }
+    const { changes } = payload
+    return {
+      ...base,
+      type: "issue",
+      action,
+      issue: toIssue(payload.issue),
+      delivery: {
+        senderId: userId(payload.sender),
+        // Either field, whatever it holds, says it came from elsewhere.
+        transferred: Boolean(
+          changes && ("old_issue" in changes || "old_repository" in changes),
+        ),
+        ...(changes?.title ? { previousTitle: changes.title.from ?? "" } : {}),
+        ...(changes?.body ? { previousBody: changes.body.from ?? "" } : {}),
+      },
+    }
   }
   if (event === "issue_comment" && payload.issue && payload.comment) {
     if (payload.action !== "created" || payload.issue.pull_request) return null
@@ -93,6 +136,7 @@ export function parseGithubEvent(
       ...base,
       type: "issue_comment",
       issueNumber: payload.issue.number,
+      issue: toIssue(payload.issue),
       comment: toComment(payload.comment),
     }
   }

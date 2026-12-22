@@ -43,7 +43,7 @@ const number = z
   .describe("The issue's number in the organization.")
 const app = z.string().min(1).max(100).describe("The app's slug.")
 
-const channel = z.enum(["api", "forge", "portal"])
+const channel = z.enum(["api", "forge", "portal", "admin"])
 const status = z.enum([
   "new",
   "open",
@@ -265,6 +265,7 @@ export const getIssue = defineAction({
       duplicateOf: z.number().int().nullable(),
       forgeUrl: z.string().nullable(),
       forgeProvider: z.enum(["github", "forgejo"]).nullable(),
+      trustedBy: z.string().nullable(),
     }),
     reports: z.array(
       z.object({
@@ -278,6 +279,8 @@ export const getIssue = defineAction({
           "forge_account",
         ]),
         reporter: z.string(),
+        trusted: z.boolean(),
+        postedVia: z.string().nullable(),
         text: z.string(),
         mergeKind: z.string().nullable(),
         similarity: z.number().nullable(),
@@ -297,6 +300,7 @@ export const getIssue = defineAction({
         at: z.string(),
         recommended: decisionSchema.nullable(),
         label: z.string().nullable(),
+        byRules: z.boolean(),
       })
       .nullable(),
     activity: z.array(

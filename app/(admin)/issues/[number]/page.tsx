@@ -20,6 +20,7 @@ import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { REVIEWER, UI } from "@/lib/strings/review"
+import { trustCopy } from "@/lib/strings/trust"
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
@@ -49,6 +50,16 @@ export default async function IssuePage({
               <TrustChip trust={report.trust} provider={provider} />
               {report.kind === "reply" && <Pill>{UI.reply}</Pill>}
               <span>{report.reporter}</span>
+              {report.trusted && (
+                <Pill tone="success">{trustCopy.reportChip}</Pill>
+              )}
+              {report.postedVia && (
+                <Pill>
+                  {report.postedVia === "mcp"
+                    ? trustCopy.viaAgent
+                    : trustCopy.via(report.postedVia.replace(/^app:/, ""))}
+                </Pill>
+              )}
               <span className="text-muted-foreground">
                 <RelativeTime date={report.createdAt} />
               </span>
@@ -168,6 +179,11 @@ export default async function IssuePage({
             {UI.verdict}: {issue.verdict.label}
           </Pill>
         )}
+        {issue.trustedBy && (
+          <Pill tone="success">
+            {trustCopy.chip}: {issue.trustedBy}
+          </Pill>
+        )}
         {issue.duplicateOf && <Pill>{UI.duplicate(issue.duplicateOf)}</Pill>}
         <Pill>{UI.watchers(issue.watchers)}</Pill>
         <ForgeIssueLink issueId={issue.id} />
@@ -216,6 +232,7 @@ export default async function IssuePage({
           <ReviewActions
             number={number}
             recommended={awaiting.recommended}
+            byRules={awaiting.byRules}
             fixRepos={fixRepos}
           />
         </section>

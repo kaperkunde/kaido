@@ -92,6 +92,29 @@ export function githubAdapter({
     return result.ok ? ok() : result
   }
 
+  async function account(path: string) {
+    const result = await forgeRequest<{
+      id: number
+      login: string
+      type?: string
+      avatar_url?: string
+      created_at?: string
+    }>(client, "GET", path)
+    if (!result.ok) {
+      return result.code === "NOT_FOUND" ? ok({ account: null }) : result
+    }
+    const user = result.data
+    return ok({
+      account: {
+        id: String(user.id),
+        login: user.login,
+        type: user.type ?? "User",
+        avatarUrl: user.avatar_url ?? null,
+        createdAt: user.created_at ? new Date(user.created_at) : null,
+      },
+    })
+  }
+
   return {
     async listRepositories() {
       type Row = { full_name: string; private: boolean; archived?: boolean }
@@ -294,16 +317,20 @@ export function githubAdapter({
       return ok({ state, runs })
     },
 
-    async mergePullRequest(repo, number) {
+    async mergePullRequest(repo, number, headSha) {
       const result = await call<{ sha: string }>(
         "PUT",
         repo,
         `/pulls/${number}/merge`,
-        {},
+        { sha: headSha },
       )
       return result.ok ? ok({ sha: result.data.sha }) : result
     },
 
     addLabels,
+
+    findUser: (login) => account(`/users/${encodeURIComponent(login)}`),
+    findUserById: async (id) =>
+      /^\d+$/.test(id) ? account(`/user/${id}`) : ok({ account: null }),
   }
 }

@@ -8,13 +8,15 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
+import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
+import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import { oneLine } from "./claude-sessions"
 import { getFixer } from "./fixer"
 import { archiveSession, settle } from "./settle"
-import { eventAt, move } from "./store"
+import { eventAt, move, timelineOf } from "./store"
 import { buildTask, scrub } from "./task"
 
 /**
@@ -76,6 +78,20 @@ async function notReady(fixer: Fixer): Promise<string | null> {
   return status.signedIn ? null : "The fixer is not signed in to Claude."
 }
 
+/** A trusted run never changes the workflows that check it. */
+function protectedFor(run: FixRun, paths: string[]): string[] {
+  return run.trustedPerson && run.strategy !== "branch_only"
+    ? [...new Set([...paths, PROTECTED_WORKFLOWS])]
+    : paths
+}
+
+/** A trusted run whose trust is gone. */
+async function lostTrust(db: Db, run: FixRun): Promise<Lost | null> {
+  if (run.trustedPerson === null) return null
+  const checked = await stillTrusted(db, run)
+  return "lost" in checked ? checked.lost : null
+}
+
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const issue = await db.issue.findUniqueOrThrow({
@@ -85,7 +101,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       reports: {
         where: { pendingEmail: false },
         orderBy: { createdAt: "asc" },
-        select: { text: true },
+        select: { id: true, text: true },
         take: 200,
       },
     },
@@ -97,6 +113,15 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (run.attempts === 0 && issue.status === "closed") {
     return cancel(db, run, now, "The issue was closed")
   }
+  // A retry reads the reports afresh, so only the person has to hold.
+  const checked = run.trustedPerson
+    ? await stillTrusted(db, { ...run, trustedReportIds: [] })
+    : null
+  if (checked && "lost" in checked) {
+    await cancel(db, run, now, trustNotes[checked.lost])
+    return handToPerson(db, run, now, checked.lost)
+  }
+  const trusted = checked?.reports
   const fixer = getFixer()
   const reason = await notReady(fixer)
   if (reason) {
@@ -110,16 +135,23 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const verdict = run.verdictId
     ? await db.verdict.findUnique({ where: { id: run.verdictId } })
     : null
+  // Trusted: only what trusted people wrote. Not the other reports, nor what
+  // the reviewer wrote after reading them.
+  // The texts are the ones the check just read.
+  const used = trusted
+    ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
+    : issue.reports
   const task = buildTask({
     repo: repo.fullName,
     appName: issue.app.name,
     issueNumber: issue.number,
-    title: issue.title,
-    summary: issue.publicSummary,
-    reasoning: verdict?.reasoning || null,
-    reports: issue.reports.map((report) => report.text),
+    title: trusted ? null : issue.title,
+    summary: trusted ? null : issue.publicSummary,
+    reasoning: trusted ? null : verdict?.reasoning || null,
+    reports: used.map((report) => report.text),
     baseBranch: run.baseBranch,
-    protectedPaths: repo.protectedPaths,
+    protectedPaths: protectedFor(run, repo.protectedPaths),
+    trusted: Boolean(trusted),
   })
   // Stored before the call: a crash during it still counts as a try.
   const starting = await move(
@@ -129,6 +161,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       state: "starting",
       attempts: run.attempts + 1,
       taskText: task,
+      trustedReportIds: trusted ? used.map((report) => report.id) : [],
       sessionId: null,
       sessionUrl: null,
       branch: null,
@@ -143,7 +176,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     repo: repo.fullName,
     baseBranch: run.baseBranch,
     task,
-    title: `Kaido fix #${issue.number} (run ${run.number})`,
+    title: `Fix Kaido issue ${issue.number} (run ${run.number})`,
     environmentId: repo.fixerEnvironmentId,
   })
   if (!session.ok) {
@@ -305,9 +338,10 @@ async function guard(
 ): Promise<
   { ok: true; violation: string | null } | { ok: false; message: string }
 > {
-  const { protectedPaths } = await db.repo.findUniqueOrThrow({
+  const stored = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
+  const protectedPaths = protectedFor(run, stored.protectedPaths)
   if (protectedPaths.length === 0) return { ok: true, violation: null }
   const diff = await forge.compare(repo, run.baseBranch, branch)
   if (!diff.ok) return { ok: false, message: diff.message }
@@ -335,12 +369,16 @@ async function words(db: Db, run: FixRun) {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
   })
-  const title = issue.title ? inert(oneLine(scrub(issue.title), 150)) : ""
+  // The reviewer wrote the title after reading every report.
+  const title =
+    issue.title && !run.trustedPerson
+      ? inert(oneLine(scrub(issue.title), 150))
+      : ""
   return {
     title: title
       ? `Fix: ${title} (Kaido issue ${issue.number})`
       : `Fix Kaido issue ${issue.number}`,
-    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from public reports: review it as such.`,
+    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : "public reports"}: review it as such.`,
   }
 }
 
@@ -471,6 +509,13 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
 
+  const lost = run.strategy === "branch_only" ? null : await lostTrust(db, run)
+  if (lost) {
+    const result = await forHuman(db, run, now, linked, trustNotes[lost])
+    if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
+    return
+  }
+
   if (run.strategy === "branch_only") {
     const done = await move(
       db,
@@ -536,7 +581,11 @@ export function judgeChecks(
     : { state: "pending" }
 }
 
-async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
+/** The timeline event that says which commit the checks are read on. */
+const WATCHING = "Waiting for checks"
+
+async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
+  let run = current
   const since = eventAt(run, "Pull request opened") ?? now
   const age = now.getTime() - since.getTime()
   const giveUp = age > CI_TIMEOUT_MS + FORGE_TIMEOUT_MS
@@ -554,19 +603,41 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!result.ok) await forgeTrouble(db, noted, now, result.message, giveUp)
   }
 
-  const checks = await linked.forge.getChecks(linked.repo, branch)
+  // Checked, compared and merged: one and the same commit.
+  const head = await linked.forge.getBranch(linked.repo, branch)
+  if (!head.ok) return forgeTrouble(db, run, now, head.message, giveUp)
+  const sha = head.branch?.sha
+  if (!sha) {
+    const found = await linked.forge.findPullRequest(linked.repo, branch)
+    const gone = found.ok ? found.pullRequest : null
+    if (gone?.number === run.prNumber && gone?.merged) {
+      return merged(db, run, now, gone, `Merged into ${run.targetBranch}`)
+    }
+    return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
+  }
+  // With no required checks named, the wait for them to appear counts from
+  // when this commit was first seen. The time limit still counts from the
+  // pull request, so pushing cannot stretch it.
+  if (timelineOf(run).findLast((e) => e.event === WATCHING)?.detail !== sha) {
+    const noted = await move(db, run, {}, now, WATCHING, sha)
+    if (!noted) return
+    run = noted
+  }
+  const waited = now.getTime() - eventAt(run, WATCHING)!.getTime()
+  const checks = await linked.forge.getChecks(linked.repo, sha)
   const { requiredChecks } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
   const verdict: Verdict = checks.ok
-    ? judgeChecks(checks.runs, requiredChecks, age)
+    ? judgeChecks(checks.runs, requiredChecks, waited)
     : { state: "pending" }
 
   if (verdict.state === "failed") {
     return toHuman("CI failed.", "failed", verdict.failing)
   }
   if (verdict.state === "pending") {
-    if (age > CI_TIMEOUT_MS) {
+    // A first look that comes late still gives the checks their short wait.
+    if (age > CI_TIMEOUT_MS && (waited >= CI_SETTLE_MS || giveUp)) {
       return toHuman("CI did not finish in time.", "timed out")
     }
     await move(
@@ -578,8 +649,8 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
 
-  // The branch may have moved since it was checked.
-  const checked = await guard(db, run, linked, branch)
+  // The branch may have moved since it was last compared.
+  const checked = await guard(db, run, linked, sha)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) return toHuman(checked.violation, "passed")
   const found = await linked.forge.findPullRequest(linked.repo, branch)
@@ -589,7 +660,14 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
   if (pr?.number === run.prNumber && pr.merged) {
     return merged(db, run, now, pr, target)
   }
-  const result = await linked.forge.mergePullRequest(linked.repo, run.prNumber!)
+  // The last look: removed, edited or replied to since it was queued, it waits.
+  const lost = await lostTrust(db, run)
+  if (lost) return toHuman(trustNotes[lost], "passed")
+  const result = await linked.forge.mergePullRequest(
+    linked.repo,
+    run.prNumber!,
+    sha,
+  )
   if (!result.ok) {
     if (result.code === "UNAVAILABLE" && age <= CI_TIMEOUT_MS) {
       return waitWith(db, run, now, result.message)

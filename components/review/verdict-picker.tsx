@@ -41,11 +41,14 @@ export function VerdictPicker({
   fixRepos,
   suggested,
   label = UI.choose,
+  held = false,
 }: {
   number: number
   fixRepos: FixRepo[]
   suggested?: Decision | null
   label?: string
+  /** A trusted request held for a person: a fix starts as a pull request. */
+  held?: boolean
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -60,7 +63,10 @@ export function VerdictPicker({
   const [picked, setPicked] = useState<Record<string, Delivery>>({})
   const { pending, error, run } = useRun()
   const repo = fixRepos.find((row) => choice === `fix:${row.id}`)
-  const lands = repo ? (picked[repo.id] ?? landsAs(repo, suggested)) : null
+  const lands = repo
+    ? (picked[repo.id] ??
+      (held && repo.delivery ? "pr" : landsAs(repo, suggested)))
+    : null
 
   const options = [
     ...fixRepos.map((repo) => ({

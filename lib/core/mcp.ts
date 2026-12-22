@@ -57,7 +57,7 @@ export function toolFor(action: AnyAction): Tool<McpCaller> {
       }
       const parsed = action.input.parse(input)
       const result = await action.run(
-        { ...ctx.app, orgId: org.orgId, now: new Date() },
+        { ...ctx.app, orgId: org.orgId, now: new Date(), door: "mcp" },
         parsed,
       )
       if (!result.ok) {
