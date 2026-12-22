@@ -1,0 +1,14 @@
+packages:
+  - .
+
+# Delay installs of packages published within the last 24 hours (supply-chain
+# guard). Kaperkunde's own packages are taken as soon as they are published.
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - "@kaperkunde/*"
+
+allowBuilds:
+  "@prisma/engines": true
+  esbuild: true
+  prisma: true
+  sharp: true
