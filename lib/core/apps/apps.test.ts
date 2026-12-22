@@ -212,8 +212,8 @@ describe("app actions", () => {
     fetched.mockResolvedValue(new Response("ok"))
     expect(await run(appActions.sendTestWebhook, { app })).toMatchObject({
       delivered: true,
-      status: 200,
-      error: null,
+      httpStatus: 200,
+      problem: null,
     })
     const [, init] = fetched.mock.calls[0]!
     const headers = init?.headers as Record<string, string>
@@ -232,7 +232,7 @@ describe("app actions", () => {
     })
     expect(await run(appActions.sendTestWebhook, { app })).toMatchObject({
       delivered: false,
-      error: "That address is not public.",
+      problem: "That address is not public.",
     })
     expect(await run(appActions.getApp, { app })).toMatchObject({
       app: { lastDelivery: { ok: false, status: null } },

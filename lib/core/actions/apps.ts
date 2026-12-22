@@ -234,10 +234,11 @@ export const sendTestWebhook = defineAction({
   kind: "write",
   openWorld: true,
   input: z.object({ app }),
+  // Not `status` or `error`: a form's state uses those names.
   output: z.object({
     delivered: z.boolean(),
-    status: z.number().int().nullable(),
-    error: z.string().nullable(),
+    httpStatus: z.number().int().nullable(),
+    problem: z.string().nullable(),
   }),
   async run(ctx, input) {
     const found = await inApp(ctx, input.app)
@@ -247,14 +248,17 @@ export const sendTestWebhook = defineAction({
         field: "webhookUrl",
       })
     }
-    return ok(
-      await deliverWebhook(
-        ctx.db,
-        found.app,
-        { event: "test", app: found.app.slug, sentAt: ctx.now.toISOString() },
-        ctx.now,
-      ),
+    const sent = await deliverWebhook(
+      ctx.db,
+      found.app,
+      { event: "test", app: found.app.slug, sentAt: ctx.now.toISOString() },
+      ctx.now,
     )
+    return ok({
+      delivered: sent.delivered,
+      httpStatus: sent.status,
+      problem: sent.error,
+    })
   },
 })
 
