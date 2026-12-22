@@ -356,6 +356,78 @@ export const listRepositories = defineAction({
   },
 })
 
+export const listAvailableRepositories = defineAction({
+  name: "list_available_repositories",
+  title: "List repositories to link",
+  description:
+    "Use this when you need to know which repositories a forge connection can reach, before link_repository.",
+  kind: "read",
+  openWorld: true,
+  input: z.object({ connectionId: connectionRef }),
+  output: z.object({
+    repositories: z.array(
+      z.object({
+        fullName: z.string(),
+        private: z.boolean(),
+        /** The apps it is linked to; link_repository may refuse those. */
+        linked: z.array(
+          z.object({
+            appId: z.string(),
+            app: z.string(),
+            sameConnection: z.boolean(),
+          }),
+        ),
+      }),
+    ),
+    /** The forge has more than were read. */
+    truncated: z.boolean(),
+    /** GitHub: where to give the App access to more repositories. */
+    accessUrl: z.string().nullable(),
+  }),
+  async run(ctx, { connectionId }) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const connection = await ctx.db.forgeConnection.findFirst({
+      where: { id: connectionId, orgId: org.orgId },
+    })
+    if (!connection) return fail("NOT_FOUND", forgeErrors.noConnection)
+    const adapter = await adapterFor(ctx.db, connection)
+    if (!adapter.ok) return adapter
+    const listed = await adapter.forge.listRepositories()
+    if (!listed.ok) return listed
+    const [rows, github] = await Promise.all([
+      ctx.db.repo.findMany({
+        where: { app: { orgId: org.orgId } },
+        include: { app: true },
+      }),
+      connection.provider === "github"
+        ? ctx.db.githubApp.findUnique({ where: { id: "install" } })
+        : null,
+    ])
+    return ok({
+      repositories: listed.repositories
+        .filter((found) => !found.archived)
+        .sort((a, b) => a.fullName.localeCompare(b.fullName))
+        .map((found) => ({
+          fullName: found.fullName,
+          private: found.private,
+          linked: rows
+            .filter(
+              (row) =>
+                row.fullName.toLowerCase() === found.fullName.toLowerCase(),
+            )
+            .map((row) => ({
+              appId: row.appId,
+              app: row.app.slug,
+              sameConnection: row.connectionId === connection.id,
+            })),
+        })),
+      truncated: listed.truncated,
+      accessUrl: github ? `${github.htmlUrl}/installations/new` : null,
+    })
+  },
+})
+
 export const linkRepository = defineAction({
   name: "link_repository",
   title: "Link a repository",
@@ -601,6 +673,7 @@ export const actions: AnyAction[] = [
   connectForge,
   disconnectForge,
   listRepositories,
+  listAvailableRepositories,
   linkRepository,
   unlinkRepository,
   checkRepositoryAccess,

@@ -11,6 +11,8 @@ import { useState, useTransition } from "react"
 import { connectForgeAction, linkRepositoryAction } from "@/lib/actions/forge"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
 
+import { RepositoryField } from "./repository-field"
+
 type Provider = "github" | "forgejo"
 
 type Props = {
@@ -18,7 +20,12 @@ type Props = {
   returnTo?: string
   githubApp: boolean
   urlProblem: string | null
-  connections: { id: string; provider: Provider; label: string }[]
+  connections: {
+    id: string
+    provider: Provider
+    label: string
+    repositories: number
+  }[]
   installations: { id: string; account: string }[]
 }
 
@@ -59,6 +66,7 @@ export function ConnectRepoFields({
     : chosen === "new"
       ? ""
       : (own[0]?.id ?? "")
+  const linkedCount = own.find((row) => row.id === connectionId)?.repositories
 
   function connect(input: {
     baseUrl?: string
@@ -270,16 +278,12 @@ export function ConnectRepoFields({
             if (repository) link(repository)
           }}
         >
-          <Field label={forgeCopy.repository} htmlFor="forge-repository">
-            <Input
-              id="forge-repository"
-              name="repository"
-              placeholder={forgeCopy.repositoryPlaceholder}
-              autoCapitalize="none"
-              autoComplete="off"
-              required
-            />
-          </Field>
+          {/* Linking and unlinking change the count: the list is read anew. */}
+          <RepositoryField
+            key={`${connectionId}:${linkedCount}`}
+            appId={appId}
+            connectionId={connectionId}
+          />
           <Button type="submit" className="min-h-11" disabled={pending}>
             {forgeCopy.link}
           </Button>
