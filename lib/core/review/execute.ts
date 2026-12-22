@@ -152,8 +152,11 @@ async function suggested(
     where: { issueId, state: { not: "replaced" } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   })
+  // On a trusted request "pull request" is Kaido's choice, not the rules'.
   const recommended =
-    latest?.source === "ai" ? readRecommended(latest.recommended) : null
+    latest?.source === "ai" && !latest.trustedName
+      ? readRecommended(latest.recommended)
+      : null
   return recommended?.kind === "fix" && recommended.repoId === repoId
     ? (recommended.delivery ?? null)
     : null

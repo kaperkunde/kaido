@@ -18,10 +18,17 @@ const SEEN_MAX = 10
 
 type By = { userId: string; name: string }
 
+type Forge = Extract<
+  Awaited<ReturnType<typeof adapterFor>>,
+  { ok: true }
+>["forge"]
+
+/** Asks GitHub through the organization's connections, until one answers. */
 async function lookUp(
   db: Db,
   orgId: string,
-  login: string,
+  ask: (forge: Forge) => ReturnType<Forge["findUser"]>,
+  missing: string,
 ): Promise<Result<{ account: ForgeAccount }>> {
   const connections = await db.forgeConnection.findMany({
     where: { orgId, provider: "github" },
@@ -37,17 +44,20 @@ async function lookUp(
       failed = adapter
       continue
     }
-    const found = await adapter.forge.findUser(login)
+    const found = await ask(adapter.forge)
     if (!found.ok) {
       failed = found
       continue
     }
     return found.account
       ? ok({ account: found.account })
-      : fail("NOT_FOUND", trustErrors.noAccount, { field: "login" })
+      : fail("NOT_FOUND", missing, { field: "login" })
   }
   return failed
 }
+
+const picture = (account: ForgeAccount) =>
+  account.avatarUrl?.startsWith("https://") ? account.avatarUrl : null
 
 export async function proposeTrusted(
   db: Db,
@@ -68,7 +78,12 @@ export async function proposeTrusted(
   if (!LOGIN.test(login)) {
     return fail("INVALID", trustErrors.badLogin, { field: "login" })
   }
-  const found = await lookUp(db, input.orgId, login)
+  const found = await lookUp(
+    db,
+    input.orgId,
+    (forge) => forge.findUser(login),
+    trustErrors.noAccount,
+  )
   if (!found.ok) return found
   const { account } = found
   if (account.type !== "User") {
@@ -98,9 +113,7 @@ export async function proposeTrusted(
       githubId: account.id,
       login: account.login,
       label: cleanLabel(input.label ?? ""),
-      avatarUrl: account.avatarUrl?.startsWith("https://")
-        ? account.avatarUrl
-        : null,
+      avatarUrl: picture(account),
       accountCreatedAt: account.createdAt,
       dailyCap: input.dailyCap,
       proposedById: input.by.userId,
@@ -120,6 +133,27 @@ export async function confirmTrusted(
   db: Db,
   input: { orgId: string; id: string; by: By; now: Date },
 ): Promise<Result> {
+  // The login may be old by now: show the current one before adding anybody.
+  const proposal = await db.trustedRequester.findFirst({
+    where: { id: input.id, orgId: input.orgId },
+  })
+  if (proposal && !proposal.removedAt && !proposal.confirmedAt) {
+    const found = await lookUp(
+      db,
+      input.orgId,
+      (forge) => forge.findUserById(proposal.githubId),
+      trustErrors.accountGone,
+    )
+    if (!found.ok) return found
+    const { account } = found
+    if (account.login !== proposal.login) {
+      await db.trustedRequester.update({
+        where: { id: proposal.id },
+        data: { login: account.login, avatarUrl: picture(account) },
+      })
+      return fail("CONFLICT", trustErrors.renamed(account.login))
+    }
+  }
   return db.$transaction(async (tx) => {
     // Holds the organization's row, so two clicks cannot add one twice.
     await tx.organization.update({

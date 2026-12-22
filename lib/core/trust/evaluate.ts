@@ -12,6 +12,10 @@ export const ADMIN_DAILY_CAP = 5
 
 export type Requester = {
   reportId: string
+  /** The text as it was checked. A run is built from this and nothing else. */
+  text: string
+  /** The author has commented since: a person reads that first. */
+  replied: boolean
   /** The repository the issue was opened in; null for an admin's request. */
   repoId: string | null
   /** Who it counts against: "github:<id>" or "admin:<id>". */
@@ -74,6 +78,8 @@ export async function trustedReports(
       report.repo?.orgId === issue.orgId &&
       report.repo.connection.provider === "github" &&
       report.authorId !== null &&
+      report.editedByOtherAt === null &&
+      report.openedAt !== null &&
       report.vouchedHash !== null &&
       report.vouchedHash === textHash(report.text),
   )
@@ -100,7 +106,12 @@ export async function trustedReports(
   )
 
   return reports.flatMap((report): Requester[] => {
-    const base = { reportId: report.id, repoId: report.repoId }
+    const base = {
+      reportId: report.id,
+      repoId: report.repoId,
+      text: report.text,
+      replied: report.repliedAt !== null,
+    }
     if (report.channel === "admin") {
       const name = report.adminId ? admins.get(report.adminId) : undefined
       return name === undefined
@@ -118,7 +129,13 @@ export async function trustedReports(
           ]
     }
     if (!written.includes(report)) return []
-    const entry = entries.find((row) => row.githubId === report.authorId)
+    // Being added does not reach back to what was opened before.
+    const entry = entries.find(
+      (row) =>
+        row.githubId === report.authorId &&
+        row.confirmedAt! <=
+          (report.channel === "forge" ? report.openedAt! : report.createdAt),
+    )
     if (!entry) return []
     return [
       {

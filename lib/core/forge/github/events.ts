@@ -93,6 +93,7 @@ export type GithubPayload = {
     title?: { from?: string | null }
     body?: { from?: string | null }
     old_issue?: unknown
+    old_repository?: unknown
   }
 }
 
@@ -120,7 +121,10 @@ export function parseGithubEvent(
       issue: toIssue(payload.issue),
       delivery: {
         senderId: userId(payload.sender),
-        transferred: Boolean(changes?.old_issue),
+        // Either field, whatever it holds, says it came from elsewhere.
+        transferred: Boolean(
+          changes && ("old_issue" in changes || "old_repository" in changes),
+        ),
         ...(changes?.title ? { previousTitle: changes.title.from ?? "" } : {}),
         ...(changes?.body ? { previousBody: changes.body.from ?? "" } : {}),
       },

@@ -30,10 +30,16 @@ export type WebhookAnswer = { status: 202 | 400 | 401 }
 const ACCEPTED: WebhookAnswer = { status: 202 }
 const REFUSED: WebhookAnswer = { status: 401 }
 
+/** One `payload` field and nothing a JSON body would have to hold. */
+const FORM_BODY = /^payload=[^&={}"\s]*$/
+
 function parseBody(headers: Headers, rawBody: string): unknown {
-  const form = headers
-    .get("content-type")
-    ?.startsWith("application/x-www-form-urlencoded")
+  // The header is not signed, so it cannot say alone how to read the body.
+  const form =
+    headers
+      .get("content-type")
+      ?.startsWith("application/x-www-form-urlencoded") &&
+    FORM_BODY.test(rawBody)
   try {
     return JSON.parse(
       form ? (new URLSearchParams(rawBody).get("payload") ?? "") : rawBody,

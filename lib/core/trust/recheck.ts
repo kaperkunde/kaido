@@ -7,28 +7,31 @@ import { trustedReports, type Requester } from "./evaluate"
 
 /** A trusted run is checked again when it starts and before it merges. */
 
+export type Lost = "lapsed" | "replied"
+
 /**
- * The reports a trusted run may be built from, or null once it is no longer
- * trusted: the person was removed, or a report it used was changed by somebody
- * else.
+ * The reports a trusted run may be built from, or why it is no longer one: the
+ * person was removed or a report it used was changed by somebody else
+ * ("lapsed"), or the requester has commented since ("replied").
  */
 export async function stillTrusted(
   db: Db,
   run: FixRun,
-): Promise<Requester[] | null> {
+): Promise<{ reports: Requester[] } | { lost: Lost }> {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
   })
-  const now = await trustedReports(db, issue)
-  const ids = new Set(now.map((row) => row.reportId))
+  const reports = await trustedReports(db, issue)
+  const ids = new Set(reports.map((row) => row.reportId))
   const holds =
-    now.some((row) => row.person === run.trustedPerson) &&
+    reports.some((row) => row.person === run.trustedPerson) &&
     run.trustedReportIds.every((id) => ids.has(id))
-  return holds ? now : null
+  if (!holds) return { lost: "lapsed" }
+  return reports.some((row) => row.replied) ? { lost: "replied" } : { reports }
 }
 
 /** A run that must not start leaves its issue with a person. */
-export async function handToPerson(db: Db, run: FixRun, now: Date) {
+export async function handToPerson(db: Db, run: FixRun, now: Date, lost: Lost) {
   await withIssueLock(run.issueId, async () => {
     const { count } = await db.issue.updateMany({
       where: { id: run.issueId, status: { in: ["open", "fix_running"] } },
@@ -40,8 +43,10 @@ export async function handToPerson(db: Db, run: FixRun, now: Date) {
         issueId: run.issueId,
         source: "ai",
         kind: "human_review",
-        recommended: { kind: "fix", repoId: run.repoId },
-        reasoning: trustNotes.lapsed,
+        // Approving it gives a pull request: it cannot merge on its own.
+        recommended: { kind: "fix", repoId: run.repoId, delivery: "pr" },
+        reasoning: trustNotes[lost],
+        trustedName: run.trustedName,
         state: "awaiting_review",
         createdAt: now,
       },
@@ -50,7 +55,7 @@ export async function handToPerson(db: Db, run: FixRun, now: Date) {
       data: {
         issueId: run.issueId,
         type: "status",
-        body: trustActivity.lapsed,
+        body: trustActivity[lost],
         createdAt: now,
       },
     })

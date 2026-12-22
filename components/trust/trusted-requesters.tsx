@@ -114,6 +114,7 @@ export function TrustedRequesters({
                     </div>
                   ))}
                 </dl>
+                <p className="text-muted-foreground text-sm">{words.fromNow}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"

@@ -15,7 +15,7 @@ import { textHash } from "@/lib/core/trust/text"
 import { setIssueEmbedding, setReportEmbedding } from "@/lib/core/vectors"
 import type { Db, DbTx } from "@/lib/db"
 import { forgeNames } from "@/lib/strings/forge"
-import { trustActivity } from "@/lib/strings/trust"
+import { trustActivity, trustErrors } from "@/lib/strings/trust"
 import type {
   App,
   Issue,
@@ -398,6 +398,10 @@ export async function ingestReport(
   if (!accepted) return fail("FORBIDDEN", NOT_ACCEPTED)
 
   const externalId = externalIdFor(input)
+  // Kaido names admins' own requests this way, and nobody else may.
+  if (input.channel !== "admin" && /^admin:/i.test(externalId)) {
+    return fail("INVALID", trustErrors.reservedId, { field: "reporter" })
+  }
   const known = await db.reporter.findUnique({
     where: { appId_externalId: { appId: app.id, externalId } },
   })
@@ -443,6 +447,8 @@ export async function ingestReport(
             : null,
           postedVia: author.viaApp ? clean(`app:${author.viaApp}`) : null,
           vouchedHash: author.vouched && author.id ? textHash(text) : null,
+          openedAt: author.vouched ? (author.openedAt ?? null) : null,
+          editedByOtherAt: author.editedByOther ? now : null,
         }
       : {}),
     ...(input.channel === "admin" && admin

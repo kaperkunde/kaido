@@ -32,8 +32,10 @@ export type InletResult =
 
 const TEXT_MAX = 8000
 
-const reportText = (issue: ForgeIssue) =>
-  `${issue.title}\n\n${issue.body}`.trim().slice(0, TEXT_MAX)
+const fullText = (issue: ForgeIssue) => `${issue.title}\n\n${issue.body}`.trim()
+const reportText = (issue: ForgeIssue) => fullText(issue).slice(0, TEXT_MAX)
+/** Only a text that is stored whole can be vouched for. */
+const fits = (issue: ForgeIssue) => fullText(issue).length <= TEXT_MAX
 
 /** The GitHub App's own account, whose writing is never a report. */
 async function isOwnLogin(db: Db, login: string): Promise<boolean> {
@@ -61,6 +63,23 @@ function writtenByAuthor(
   )
 }
 
+const changesText = (delivery: ForgeDeliveryFacts) =>
+  delivery.previousTitle !== undefined || delivery.previousBody !== undefined
+
+/** A signed edit of the title or body by anybody but the author. */
+function editedByOther(
+  action: InletAction,
+  issue: ForgeIssue,
+  delivery: ForgeDeliveryFacts | undefined,
+): boolean {
+  return (
+    action === "edited" &&
+    delivery !== undefined &&
+    changesText(delivery) &&
+    (delivery.senderId === undefined || delivery.senderId !== issue.authorId)
+  )
+}
+
 /**
  * Keeps a stored report's vouched text right. An edit is taken over only when
  * the author signed it and it started from the vouched text: anything else
@@ -72,41 +91,67 @@ function vouching(
   issue: ForgeIssue,
   delivery: ForgeDeliveryFacts | undefined,
   report: Report & { metadata: unknown },
+  now: Date,
 ): Prisma.ReportUpdateInput {
   if (!delivery) return {}
   const text = reportText(issue).replaceAll("\u0000", "")
   if (writtenByAuthor(repo, action, issue, delivery)) {
     const imported = (report.metadata as { imported?: boolean } | null)
       ?.imported
-    // A poll that was quicker than the delivery stored it without these.
+    // A poll that was quicker than the delivery stored it without these. A
+    // text that differs was changed since, by somebody this cannot name.
     return !imported &&
+      !report.editedByOtherAt &&
       report.channel === "forge" &&
       report.kind === "report" &&
+      report.text === text &&
       (!report.authorId || report.authorId === issue.authorId)
       ? {
           authorId: issue.authorId,
           authorLogin: issue.author,
           authorAssociation: issue.authorAssociation ?? null,
           postedVia: issue.viaApp ? `app:${issue.viaApp}` : null,
-          vouchedHash: textHash(text),
+          vouchedHash: fits(issue) ? textHash(text) : null,
+          openedAt: issue.createdAt,
         }
       : {}
   }
-  // An "edited" that changed neither title nor body says nothing about the text.
-  const textChanged =
-    delivery.previousTitle !== undefined || delivery.previousBody !== undefined
-  if (action !== "edited" || !textChanged || !report.vouchedHash) return {}
+  const ended = { vouchedHash: null, editedByOtherAt: now }
+  if (editedByOther(action, issue, delivery)) return ended
+  if (action !== "edited" || !changesText(delivery) || !report.vouchedHash) {
+    return {}
+  }
   const before = reportText({
     ...issue,
     title: delivery.previousTitle ?? issue.title,
     body: delivery.previousBody ?? issue.body,
   })
-  const bySame =
-    delivery.senderId !== undefined && delivery.senderId === report.authorId
-  return {
-    vouchedHash:
-      bySame && textHash(before) === report.vouchedHash ? textHash(text) : null,
-  }
+  // It started from a text nobody signed for: an edit in between is unknown.
+  if (textHash(before) !== report.vouchedHash) return ended
+  return { vouchedHash: fits(issue) ? textHash(text) : null }
+}
+
+/**
+ * The author said something after opening the issue. Comments are never
+ * trusted, so a person has to read it before anything merges.
+ */
+async function markReply(
+  db: Db,
+  repoId: string,
+  number: number,
+  authorId: string | undefined,
+  now: Date,
+): Promise<void> {
+  if (!authorId) return
+  await db.report.updateMany({
+    where: {
+      repoId,
+      forgeRef: `issue:${number}`,
+      authorId,
+      repliedAt: null,
+    },
+    data: { repliedAt: now },
+  })
 }
 
 /** The Kaido issue behind a forge issue: its source, or its copy. */
@@ -275,7 +320,7 @@ export async function handleForgeIssue(
       const edited = !isKaidos(issue.body) && source.text !== text
       const data: Prisma.ReportUpdateInput = {
         ...(edited ? { text, needsEmbedding: true } : {}),
-        ...vouching(repo, action, issue, options.delivery, source),
+        ...vouching(repo, action, issue, options.delivery, source, now),
       }
       if (Object.keys(data).length > 0) {
         await db.report.update({ where: { id: source.id }, data })
@@ -309,7 +354,11 @@ export async function handleForgeIssue(
         association: issue.authorAssociation,
         viaApp: issue.viaApp,
         vouched:
-          !imported && writtenByAuthor(repo, action, issue, options.delivery),
+          !imported &&
+          fits(issue) &&
+          writtenByAuthor(repo, action, issue, options.delivery),
+        openedAt: issue.createdAt,
+        editedByOther: editedByOther(action, issue, options.delivery),
       },
       forge: {
         repoId: repo.id,
@@ -376,6 +425,9 @@ export async function handleForgeComment(
   now: Date = new Date(),
 ): Promise<InletResult> {
   return withLock(`inlet:${repo.id}:${number}`, async () => {
+    // Before anything can drop the comment: a quoted reply carries Kaido's
+    // marker too. Kaido itself never writes as the account that asked.
+    await markReply(db, repo.id, number, comment.authorId, now)
     if (isKaidos(comment.body) || !comment.body.trim()) return "ignored"
     if (comment.isBot && !repo.pullBotIssues) return "ignored"
     if (await isOwnLogin(db, comment.author)) return "ignored"

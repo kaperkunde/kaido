@@ -14,6 +14,10 @@ export const trustErrors = {
   removed: "That entry was removed. Propose it again.",
   noApp: "That app does not exist.",
   browserOnly: "An admin confirms this in the browser.",
+  accountGone: "GitHub no longer has this account. Discard the proposal.",
+  renamed: (login: string) =>
+    `This account is now @${login}. Check it, then add it again.`,
+  reservedId: 'A reporter id cannot start with "admin:".',
 }
 
 /** Why a trusted request went to a person after all. */
@@ -26,6 +30,8 @@ export const trustNotes = {
     "This is a trusted request that already had a fix run. A person decides whether to try again.",
   lapsed:
     "This request is no longer trusted: the person was removed from the list, or somebody else changed the text.",
+  replied:
+    "The person who asked has replied since. Read the reply on the issue first.",
 }
 
 export const trustActivity = {
@@ -34,6 +40,7 @@ export const trustActivity = {
   runDetail: (name: string, said: string) =>
     `Trusted request from ${name}. The reviewer said ${said}.`,
   lapsed: "No longer a trusted request",
+  replied: "The requester replied: a person decides",
   filed: (name: string, throughMcp: boolean) =>
     throughMcp ? `Filed by ${name} through an agent` : `Filed by ${name}`,
 }
@@ -44,6 +51,7 @@ export const trustCopy = {
   lead: "What these GitHub accounts ask for in their own issues is always fixed. It still has to pass the checks.",
   rules: [
     "Only a new issue they open themselves counts. Imported issues and comments do not.",
+    "If they comment on their issue afterwards, a person decides.",
     "It merges only where fixes are merged and a branch is named. Otherwise you get a pull request.",
     "Changes to protected files, and to .github, always wait for a person.",
     "The issues you file with New request are trusted too.",
@@ -52,6 +60,7 @@ export const trustCopy = {
   empty: "Nobody is on the list yet.",
   waiting: "Waiting to be confirmed",
   waitingHint: "Check that this is the right account. Then add it.",
+  fromNow: "Only what they open from now on counts.",
   confirm: "Add to the list",
   discard: "Discard",
   remove: "Remove",

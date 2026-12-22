@@ -68,7 +68,8 @@ export async function queueFixRun(
 
   // A verdict made on trust: who it rests on now, not then.
   const trusted = Boolean(verdict?.trustedName)
-  const wanted = trusted ? await trustedReports(db, issue) : []
+  const found = trusted ? await trustedReports(db, issue) : []
+  const wanted = found.some((row) => row.replied) ? [] : found
 
   const now = new Date()
   const create = db.$transaction(async (tx) => {
@@ -84,7 +85,8 @@ export async function queueFixRun(
     if (input.mustBeTrusted && trusted && !requester) {
       throw new NoLongerTrusted()
     }
-    // Asked again by a person after the trust went: it does not merge.
+    // A trusted verdict queued again (a retry) after the trust went: it does
+    // not merge. An approval is a new verdict, which carries the suggested "pr".
     const lapsed = trusted && !requester && strategy === "merge_dev"
     const detail = requester
       ? trustActivity.runDetail(requester.name, verdict!.reviewerSaid ?? "fix")

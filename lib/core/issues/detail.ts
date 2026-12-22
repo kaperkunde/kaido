@@ -21,7 +21,6 @@ function reporterName(reporter: {
   forgeLogin: string | null
 }): string {
   if (reporter.forgeLogin) return `@${reporter.forgeLogin}`
-  if (reporter.externalId.startsWith("admin:")) return trustCopy.admin
   if (reporter.externalId.startsWith("anon:")) return "anonymous"
   if (reporter.externalId.startsWith("email:")) {
     const address = reporter.externalId.slice("email:".length)
@@ -91,10 +90,10 @@ export async function issueDetail(db: Db, issueId: string) {
     })
     const recommended = readRecommended(verdict.recommended)
     const whole = recommended
-      ? `${main} · suggests ${labelOfDecision(recommended, names, { withDelivery: true })}`
+      ? `${main} · suggests ${labelOfDecision(recommended, names, { withDelivery: true, byRules: !verdict.trustedName })}`
       : main
-    return verdict.trustedName
-      ? `${whole} · ${trustActivity.verdict(verdict.trustedName, verdict.reviewerSaid ?? "")}`
+    return verdict.trustedName && verdict.reviewerSaid
+      ? `${whole} · ${trustActivity.verdict(verdict.trustedName, verdict.reviewerSaid)}`
       : whole
   }
   const trusted = await trustedReports(db, row)
@@ -123,8 +122,8 @@ export async function issueDetail(db: Db, issueId: string) {
       kind: report.kind,
       trust: report.trust,
       reporter:
-        report.channel === "admin" && report.authorLogin
-          ? report.authorLogin
+        report.channel === "admin"
+          ? (report.authorLogin ?? trustCopy.admin)
           : reporterName(report.reporter),
       trusted: trusted.some((row) => row.reportId === report.id),
       postedVia: report.postedVia,
@@ -147,6 +146,8 @@ export async function issueDetail(db: Db, issueId: string) {
             at: awaiting.createdAt.toISOString(),
             recommended: readRecommended(awaiting.recommended),
             label: verdictLabelOf(awaiting.recommended, names),
+            // A trusted request's "pull request" is Kaido's own choice.
+            byRules: !awaiting.trustedName,
           }
         : null,
     activity: activity.map((entry) => ({

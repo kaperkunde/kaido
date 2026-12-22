@@ -300,6 +300,7 @@ export const getIssue = defineAction({
         at: z.string(),
         recommended: decisionSchema.nullable(),
         label: z.string().nullable(),
+        byRules: z.boolean(),
       })
       .nullable(),
     activity: z.array(

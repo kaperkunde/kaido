@@ -21,6 +21,8 @@ export type TaskInput = {
   reports: string[]
   baseBranch: string
   protectedPaths: string[]
+  /** A trusted request: its reports go in whole, and nothing is looked up. */
+  trusted?: boolean
 }
 
 const REPORT_MAX = 4000
@@ -62,10 +64,14 @@ export function buildTask(input: TaskInput): string {
       : null,
     "- Do not put secrets in the code or in commits.",
     "- Do not wait for an answer. If you cannot fix it, say why and push nothing.",
+    input.trusted
+      ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
+      : null,
   ].filter((line) => line !== null)
 
   const head = [
-    `Fix issue #${input.issueNumber} of ${input.appName} in the repository ${input.repo}.`,
+    `Fix Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}.`,
+    `${input.issueNumber} is Kaido's own number, not a GitHub issue or pull request number.`,
     "",
     UNTRUSTED_RULE,
     "",
@@ -87,7 +93,11 @@ export function buildTask(input: TaskInput): string {
   let used = 0
   let trimmed = 0
   for (const [index, report] of wanted.entries()) {
-    const block = quote(report, `report ${index + 1}`, REPORT_MAX)
+    const block = quote(
+      report,
+      `report ${index + 1}`,
+      input.trusted ? FIXER_TASK_MAX : REPORT_MAX,
+    )
     if (used + block.length + 1 > room) {
       trimmed = wanted.length - index
       break

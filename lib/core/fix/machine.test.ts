@@ -207,6 +207,24 @@ describe("merge to dev when CI passes", () => {
     expect(prsOf(repo)[0]).toMatchObject({ base: "dev", merged: false })
   })
 
+  it("waits again for checks when the head commit changes", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("pending")])
+    await pass(5)
+    // A new push, with only its first check in so far.
+    fakes.forge.heads.set(`${repo}:${branch}`, "pushed-since")
+    fakes.forge.checks.set("pushed-since", [check("passed", "lint")])
+    fakes.forge.diffs.set(`${repo}:pushed-since`, {
+      files: ["src/a.ts"],
+      additions: 1,
+      deletions: 0,
+    })
+    await pass()
+    expect((await read(id)).state).toBe("waiting_ci")
+    await pass(2)
+    expect((await read(id)).state).toBe("merged")
+  })
+
   it("leaves a failing change to a person, with the failing run linked", async () => {
     const { id, branch, repo } = await toCi()
     fakes.forge.checks.set(branch, [check("failed")])

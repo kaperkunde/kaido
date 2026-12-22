@@ -232,6 +232,7 @@ export default async function IssuePage({
           <ReviewActions
             number={number}
             recommended={awaiting.recommended}
+            byRules={awaiting.byRules}
             fixRepos={fixRepos}
           />
         </section>

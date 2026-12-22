@@ -10,7 +10,8 @@ import { runsToday, trustedReports, type Requester } from "./evaluate"
 /**
  * What a trusted request does to the reviewer's verdict. It may still ask, or
  * point to a duplicate that will be worked on. It may not refuse, hold or hand
- * it off: that becomes a fix. Where no fix may start, a person decides.
+ * it off: that becomes a fix. Where no fix may start, or the requester has
+ * commented since, a person decides, and approving gives a pull request.
  */
 
 export type Trusted = {
@@ -82,12 +83,16 @@ export async function trustedVerdict(
     reviewerSaid,
   })
 
-  if (decision.kind === "ask") return as(decision)
-  if (
-    decision.kind === "duplicate" &&
-    (await worthPointingTo(db, issue, decision.duplicateOf))
-  ) {
-    return as(decision)
+  // Comments are not trusted, so what they replied is for a person to read.
+  const replied = requesters.some((row) => row.replied)
+  if (!replied) {
+    if (decision.kind === "ask") return as(decision)
+    if (
+      decision.kind === "duplicate" &&
+      (await worthPointingTo(db, issue, decision.duplicateOf))
+    ) {
+      return as(decision)
+    }
   }
 
   const repos = await fixRepos(db, issue.appId)
@@ -100,15 +105,21 @@ export async function trustedVerdict(
       ? decision.repoId
       : (requesters.map((row) => offered(row.repoId)).find(Boolean) ??
         (repos.length === 1 ? repos[0]!.id : null))
+  // What a person is offered never merges by itself.
+  const asPullRequest = (effect: Decision): Decision =>
+    effect.kind === "fix" ? { ...effect, delivery: "pr" } : effect
   const toPerson = (note: string, recommended: Decision) =>
     as({
       kind: "human_review",
-      recommended,
+      recommended: asPullRequest(recommended),
       reasoning: [note, decision.reasoning].filter(Boolean).join(" "),
     })
 
   if (!repoId) {
-    return toPerson(trustNotes.noRepo, suggested ?? { kind: "hold" })
+    const note = replied
+      ? `${trustNotes.replied} ${trustNotes.noRepo}`
+      : trustNotes.noRepo
+    return toPerson(note, suggested ?? { kind: "hold" })
   }
   const picked =
     decision.kind === "fix"
@@ -122,6 +133,7 @@ export async function trustedVerdict(
     ...(picked ? { delivery: picked } : {}),
   }
 
+  if (replied) return toPerson(trustNotes.replied, fix)
   if (await triedAlready(db, issue.id, requesters)) {
     return toPerson(trustNotes.again, fix)
   }

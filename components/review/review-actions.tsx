@@ -23,8 +23,11 @@ export function ReviewActions({
   number,
   recommended,
   fixRepos,
+  byRules = true,
 }: {
   number: number
+  /** Whether a suggested delivery came from the rules. */
+  byRules?: boolean
   recommended: Decision | null
   fixRepos: FixRepo[]
 }) {
@@ -43,7 +46,9 @@ export function ReviewActions({
             value={lands}
             onChange={setPicked}
             byRules={
-              recommended?.kind === "fix" && recommended.delivery === lands
+              byRules &&
+              recommended?.kind === "fix" &&
+              recommended.delivery === lands
             }
           />
         </div>

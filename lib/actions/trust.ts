@@ -43,7 +43,8 @@ export async function confirmTrustedRequesterAction(input: {
       by: { userId: admin.id, name: admin.name },
       now: new Date(),
     })
-    if (result.ok) revalidatePath("/", "layout")
+    // Also on a refusal, which may have brought the login up to date.
+    revalidatePath("/", "layout")
     return result
   })
 }

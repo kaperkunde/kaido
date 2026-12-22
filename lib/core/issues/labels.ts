@@ -65,7 +65,7 @@ export function readRecommended(value: unknown): Decision | null {
 export function labelOfDecision(
   decision: Decision,
   repos: ReadonlyMap<string, string>,
-  { withDelivery = false } = {},
+  { withDelivery = false, byRules = true } = {},
 ): string {
   return decisionLabel({
     kind: decision.kind,
@@ -77,7 +77,8 @@ export function labelOfDecision(
     closeReason: decision.kind === "close" ? decision.reason : null,
     delivery:
       withDelivery && decision.kind === "fix" ? decision.delivery : null,
-    // Only the reviewer recommends, so a delivery there is the rules'.
-    byRules: true,
+    // Only the reviewer recommends, so a delivery there is the rules', unless
+    // the caller knows Kaido chose it.
+    byRules,
   })
 }

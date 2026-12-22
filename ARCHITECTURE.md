@@ -43,16 +43,26 @@ What a listed person asks for is fixed, whatever the AI issue reviewer would
 have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 
 - A report counts when a signed GitHub `opened` delivery came from the issue's
-  author, that account's numeric id is on the list, and the stored text still
-  matches the hash taken then (or a signed edit by the same account). Admins'
-  own requests count too. Imported or polled issues, comments, the API, the
-  portal and Forgejo never do.
+  author, that account's numeric id is on the list, the issue was opened after
+  an admin added them, and the stored text still matches the hash taken then
+  (or a signed edit by the same account). A text too long to store whole never
+  counts. A signed edit by anybody else ends it for good. Admins' own requests
+  count too. Imported or polled issues, transferred ones, comments, the API,
+  the portal and Forgejo never do.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
 - The reviewer may ask or point to a duplicate. Anything else becomes a fix.
-- The fixer's task holds only trusted text. Trust is checked again when the run
-  starts and before the merge; `.github/**` is protected; each person has a
-  daily limit.
+- A comment by the requester after opening is not trusted and not ignored: a
+  person decides, before the review, the session and the merge.
+- What Kaido suggests to a person about a trusted request is a pull request,
+  so approving it cannot merge.
+- The fixer's task holds only the trusted text, whole, and says to read nothing
+  else on GitHub. Trust is checked again when the run starts and before the
+  merge; `.github/**` is protected; each person has a daily limit.
+- Confirming a proposed person looks their account up again by its id.
+- Reporter ids starting `admin:` belong to Kaido; the API refuses them.
+- With no required checks named, the short wait for checks to appear starts
+  again when the head commit changes (every merge run, trusted or not).
 
 ## Seams between areas
 

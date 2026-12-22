@@ -8,7 +8,7 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
-import { handToPerson, stillTrusted } from "@/lib/core/trust/recheck"
+import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
@@ -16,7 +16,7 @@ import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 import { oneLine } from "./claude-sessions"
 import { getFixer } from "./fixer"
 import { archiveSession, settle } from "./settle"
-import { eventAt, move } from "./store"
+import { eventAt, move, timelineOf } from "./store"
 import { buildTask, scrub } from "./task"
 
 /**
@@ -86,8 +86,10 @@ function protectedFor(run: FixRun, paths: string[]): string[] {
 }
 
 /** A trusted run whose trust is gone. */
-async function lostTrust(db: Db, run: FixRun): Promise<boolean> {
-  return run.trustedPerson !== null && (await stillTrusted(db, run)) === null
+async function lostTrust(db: Db, run: FixRun): Promise<Lost | null> {
+  if (run.trustedPerson === null) return null
+  const checked = await stillTrusted(db, run)
+  return "lost" in checked ? checked.lost : null
 }
 
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
@@ -112,13 +114,14 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     return cancel(db, run, now, "The issue was closed")
   }
   // A retry reads the reports afresh, so only the person has to hold.
-  const trusted = run.trustedPerson
+  const checked = run.trustedPerson
     ? await stillTrusted(db, { ...run, trustedReportIds: [] })
     : null
-  if (run.trustedPerson && !trusted) {
-    await cancel(db, run, now, trustNotes.lapsed)
-    return handToPerson(db, run, now)
+  if (checked && "lost" in checked) {
+    await cancel(db, run, now, trustNotes[checked.lost])
+    return handToPerson(db, run, now, checked.lost)
   }
+  const trusted = checked?.reports
   const fixer = getFixer()
   const reason = await notReady(fixer)
   if (reason) {
@@ -134,10 +137,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     : null
   // Trusted: only what trusted people wrote. Not the other reports, nor what
   // the reviewer wrote after reading them.
+  // The texts are the ones the check just read.
   const used = trusted
-    ? issue.reports.filter((report) =>
-        trusted.some((row) => row.reportId === report.id),
-      )
+    ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
     : issue.reports
   const task = buildTask({
     repo: repo.fullName,
@@ -149,6 +151,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     reports: used.map((report) => report.text),
     baseBranch: run.baseBranch,
     protectedPaths: protectedFor(run, repo.protectedPaths),
+    trusted: Boolean(trusted),
   })
   // Stored before the call: a crash during it still counts as a try.
   const starting = await move(
@@ -173,7 +176,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     repo: repo.fullName,
     baseBranch: run.baseBranch,
     task,
-    title: `Kaido fix #${issue.number} (run ${run.number})`,
+    title: `Fix Kaido issue ${issue.number} (run ${run.number})`,
     environmentId: repo.fixerEnvironmentId,
   })
   if (!session.ok) {
@@ -506,8 +509,9 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
 
-  if (run.strategy !== "branch_only" && (await lostTrust(db, run))) {
-    const result = await forHuman(db, run, now, linked, trustNotes.lapsed)
+  const lost = run.strategy === "branch_only" ? null : await lostTrust(db, run)
+  if (lost) {
+    const result = await forHuman(db, run, now, linked, trustNotes[lost])
     if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
     return
   }
@@ -577,7 +581,11 @@ export function judgeChecks(
     : { state: "pending" }
 }
 
-async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
+/** The timeline event that says which commit the checks are read on. */
+const WATCHING = "Waiting for checks"
+
+async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
+  let run = current
   const since = eventAt(run, "Pull request opened") ?? now
   const age = now.getTime() - since.getTime()
   const giveUp = age > CI_TIMEOUT_MS + FORGE_TIMEOUT_MS
@@ -607,12 +615,21 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
     }
     return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
   }
+  // With no required checks named, the wait for them to appear counts from
+  // when this commit was first seen. The time limit still counts from the
+  // pull request, so pushing cannot stretch it.
+  if (timelineOf(run).findLast((e) => e.event === WATCHING)?.detail !== sha) {
+    const noted = await move(db, run, {}, now, WATCHING, sha)
+    if (!noted) return
+    run = noted
+  }
+  const waited = now.getTime() - eventAt(run, WATCHING)!.getTime()
   const checks = await linked.forge.getChecks(linked.repo, sha)
   const { requiredChecks } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
   const verdict: Verdict = checks.ok
-    ? judgeChecks(checks.runs, requiredChecks, age)
+    ? judgeChecks(checks.runs, requiredChecks, waited)
     : { state: "pending" }
 
   if (verdict.state === "failed") {
@@ -642,8 +659,9 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
   if (pr?.number === run.prNumber && pr.merged) {
     return merged(db, run, now, pr, target)
   }
-  // The last look: removed or edited since it was queued, it waits.
-  if (await lostTrust(db, run)) return toHuman(trustNotes.lapsed, "passed")
+  // The last look: removed, edited or replied to since it was queued, it waits.
+  const lost = await lostTrust(db, run)
+  if (lost) return toHuman(trustNotes[lost], "passed")
   const result = await linked.forge.mergePullRequest(
     linked.repo,
     run.prNumber!,
