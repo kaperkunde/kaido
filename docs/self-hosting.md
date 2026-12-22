@@ -39,14 +39,24 @@ Every value is read as the container starts. Empty counts as unset.
 | `KAIDO_EMBEDDINGS_DIMENSIONS`                                          | no                | Default and maximum 1024                                                     |
 | `KAIDO_EMBEDDINGS_HEADERS`                                             | no                | JSON object of extra request headers                                         |
 | `KAIDO_EMBEDDINGS_RPM`                                                 | no                | Requests per minute                                                          |
-| `KAIDO_LEGAL`                                                          | no                | `links` (default) or `kaperkunde`                                            |
+| `KAIDO_LEGAL`                                                          | no                | Leave at `links` (default). See [Terms and privacy](#terms-and-privacy)      |
 | `KAIDO_LEGAL_DOCS_VERSION`                                             | no                | Build argument, Kaperkunde's own install only                                |
 | `KAIDO_FIXER_MCP_URL`, `KAIDO_FIXER_MCP_TOKEN`                         | for fixes         | The fixer and its bearer token                                               |
 | `KAIDO_SCHEDULER`                                                      | no                | `off` stops scheduled work                                                   |
 
-Terms and privacy links are two URLs under Settings > Branding. Self-hosters
-need nothing else; `KAIDO_LEGAL=kaperkunde` renders documents that are not open
-source.
+## Terms and privacy
+
+Kaido comes with no legal text. You run your install, so its terms and privacy
+notice are yours to write: publish them on your own site and add their two URLs
+under Settings > Branding. Say who you are, what a report holds, how long you
+keep it, and which services receive it
+([What leaves your server](#what-leaves-your-server)).
+
+[Kaperkunde's own documents](https://github.com/kaperkunde/legal) are public,
+so you can see what such a notice covers. They are an example only: not under
+Kaido's MIT license, not licensed for reuse, and they name Kaperkunde and its
+services, not yours. Leave `KAIDO_LEGAL` at `links`; `kaperkunde` is for
+Kaperkunde's own install.
 
 ## Models and embeddings
 
