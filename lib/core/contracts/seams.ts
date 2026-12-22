@@ -98,6 +98,8 @@ export type QueueFixInput = {
   issueId: string
   repoId: string
   verdictId?: string | null
+  /** The verdict counts on trust: fail rather than run without it. */
+  mustBeTrusted?: boolean
 }
 
 export type QueuedFix = { fixRun: FixRun }
