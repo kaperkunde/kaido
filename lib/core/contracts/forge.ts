@@ -51,7 +51,17 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
   | { type: "pull_request_closed"; number: number; merged: boolean }
 )
 
+export type ForgeRepository = {
+  fullName: RepoName
+  private: boolean
+  archived: boolean
+}
+
 export interface ForgeAdapter {
+  /** What the sign-in reaches. `truncated` when the list was cut off. */
+  listRepositories(): Promise<
+    Result<{ repositories: ForgeRepository[]; truncated: boolean }>
+  >
   /** `missing` names the permissions the token lacks. */
   verifyAccess(
     repo: RepoName,

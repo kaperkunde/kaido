@@ -93,6 +93,24 @@ export function githubAdapter({
   }
 
   return {
+    async listRepositories() {
+      type Row = { full_name: string; private: boolean; archived?: boolean }
+      const result = await forgeList<Row>(
+        client,
+        "/installation/repositories?per_page=100",
+        (data) => (data as { repositories: Row[] }).repositories,
+      )
+      if (!result.ok) return result
+      return ok({
+        repositories: result.rows.map((row) => ({
+          fullName: row.full_name,
+          private: row.private,
+          archived: Boolean(row.archived),
+        })),
+        truncated: result.truncated,
+      })
+    },
+
     async verifyAccess(repo) {
       const access = await missing()
       if (!access.ok) return access

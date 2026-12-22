@@ -51,6 +51,10 @@ export function fakeForge(): FakeForge {
     checks: new Map(),
     sign: (body, secret) => signBody(secret, body),
 
+    async listRepositories() {
+      record("listRepositories", "")
+      return ok({ repositories: [], truncated: false })
+    },
     async verifyAccess(repo) {
       record("verifyAccess", repo)
       return ok({ defaultBranch: "main", missing: [] })

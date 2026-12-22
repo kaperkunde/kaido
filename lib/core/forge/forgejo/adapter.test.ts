@@ -47,6 +47,29 @@ describe("the Forgejo adapter", () => {
     expect(server.requests[0]?.headers.authorization).toBe("token tok")
   })
 
+  it("lists the token's repositories page by page", async () => {
+    route = (request) => ({
+      body: request.url.endsWith("&page=1")
+        ? [{ full_name: "acme/lib", private: true }]
+        : [],
+    })
+    expect(await adapter().listRepositories()).toEqual({
+      ok: true,
+      truncated: false,
+      repositories: [{ fullName: "acme/lib", private: true, archived: false }],
+    })
+    expect(server.requests[0]?.url).toBe("/api/v1/user/repos?limit=50&page=1")
+    expect(server.requests).toHaveLength(2)
+  })
+
+  it("says when the list of repositories was cut off", async () => {
+    route = () => ({ body: [{ full_name: "acme/lib", private: false }] })
+    expect(await adapter().listRepositories()).toMatchObject({
+      truncated: true,
+    })
+    expect(server.requests).toHaveLength(40)
+  })
+
   it("creates, comments and closes", async () => {
     route = (request) =>
       request.url.endsWith("/comments")
