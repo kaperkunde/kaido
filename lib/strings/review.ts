@@ -171,8 +171,9 @@ export const UI = {
   orgRules: (name: string) => `Organization rules · ${name}`,
   orgRulesHint: "Applies to all apps",
   appRules: (name: string) => `App rules · ${name}`,
-  appRulesHint: "Overrides the organization",
-  rulesHint: "Plain prose. The app’s rules override the organization’s.",
+  appRulesHint: "Added to the organization’s rules",
+  rulesHint:
+    "Plain prose. Both sets apply. Where they conflict, the app’s rules win.",
   save: "Save",
   saved: "Saved",
   always: "Always ask for review before fixing",

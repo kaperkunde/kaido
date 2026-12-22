@@ -260,7 +260,8 @@ describe("the reviewer", () => {
     answers = [{ ...base, kind: "hold" }]
     await one(issue.id)
     const { prompt } = requests[0]!
-    expect(prompt).toContain("App rules override organization rules")
+    expect(prompt).toContain("Follow both sets")
+    expect(prompt).toContain("Where the two conflict, the app rule wins")
     expect(prompt.indexOf("ORG-RULE-A")).toBeGreaterThan(0)
     expect(prompt.indexOf("APP-RULE-B")).toBeGreaterThan(
       prompt.indexOf("ORG-RULE-A"),
