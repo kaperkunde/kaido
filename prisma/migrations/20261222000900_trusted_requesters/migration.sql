@@ -7,6 +7,9 @@ ADD COLUMN "authorLogin" TEXT,
 ADD COLUMN "authorAssociation" TEXT,
 ADD COLUMN "postedVia" TEXT,
 ADD COLUMN "vouchedHash" TEXT,
+ADD COLUMN "openedAt" TIMESTAMP(3),
+ADD COLUMN "editedByOtherAt" TIMESTAMP(3),
+ADD COLUMN "repliedAt" TIMESTAMP(3),
 ADD COLUMN "adminId" TEXT;
 
 ALTER TABLE "Verdict" ADD COLUMN "trustedRequesterId" TEXT,

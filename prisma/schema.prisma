@@ -657,6 +657,13 @@ model Report {
   /// SHA-256 of the text a signed delivery showed the author to have written.
   /// Null: never shown, or somebody else has edited it since.
   vouchedHash       String?
+  /// When the forge issue was opened, from the signed delivery that vouched.
+  openedAt          DateTime?
+  /// A signed delivery showed somebody else editing the text. It is never
+  /// vouched for again, whatever arrives later.
+  editedByOtherAt   DateTime?
+  /// The author commented on the issue after opening it: a person reads it.
+  repliedAt         DateTime?
   /// channel admin: the admin who filed it.
   adminId           String?
 
