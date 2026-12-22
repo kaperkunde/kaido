@@ -1,0 +1,260 @@
+import type { Db } from "@/lib/db"
+import { Prisma } from "@/lib/generated/prisma/client"
+import type {
+  Channel,
+  IssueStatus,
+  VerdictKind,
+} from "@/lib/generated/prisma/client"
+
+import {
+  issueTitle,
+  labelOfDecision,
+  decisionLabel,
+  readRecommended,
+  shortRepo,
+} from "./labels"
+
+/** What the lists show of an issue. */
+
+export const PAGE_SIZE = 25
+export const CSV_MAX = 5000
+
+export type IssueFilter = {
+  status?: "open" | "all" | IssueStatus
+  verdict?: "any" | "none" | VerdictKind
+  channel?: "any" | Channel
+  app?: string
+  maybeDuplicate?: boolean
+  search?: string
+}
+
+export const rowInclude = {
+  app: { select: { slug: true, name: true } },
+  reports: {
+    orderBy: { createdAt: "asc" },
+    select: { text: true, channel: true },
+  },
+  maybeDuplicateOf: { select: { number: true } },
+  verdicts: {
+    where: { state: { not: "replaced" } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 1,
+    include: {
+      repo: { select: { id: true, fullName: true } },
+      duplicateOf: { select: { number: true } },
+    },
+  },
+  _count: { select: { watchers: true } },
+} satisfies Prisma.IssueInclude
+
+type RawRow = Prisma.IssueGetPayload<{ include: typeof rowInclude }>
+
+export type VerdictSummary = {
+  kind: VerdictKind
+  label: string
+  /** For a suggestion that waits: what it suggests. */
+  suggests: string | null
+  state: string
+  source: string
+  reasoning: string
+  at: string
+}
+
+export type IssueRow = {
+  number: number
+  title: string
+  app: string
+  appName: string
+  status: IssueStatus
+  closeReason: string | null
+  maybeDuplicateOf: number | null
+  reports: number
+  watchers: number
+  channels: Channel[]
+  verdict: VerdictSummary | null
+  createdAt: string
+  lastReportAt: string
+}
+
+export async function repoNames(
+  db: Db,
+  orgId: string,
+): Promise<Map<string, string>> {
+  const repos = await db.repo.findMany({
+    where: { app: { orgId } },
+    select: { id: true, fullName: true },
+  })
+  return new Map(repos.map((repo) => [repo.id, repo.fullName]))
+}
+
+export function verdictSummary(
+  verdict: RawRow["verdicts"][number],
+  repos: ReadonlyMap<string, string>,
+): VerdictSummary {
+  const recommended = readRecommended(verdict.recommended)
+  return {
+    kind: verdict.kind,
+    label: decisionLabel({
+      kind: verdict.kind,
+      repo: verdict.repo ? shortRepo(verdict.repo.fullName) : null,
+      duplicateOf: verdict.duplicateOf?.number,
+      closeReason: verdict.closeReason,
+    }),
+    suggests:
+      verdict.state === "awaiting_review" && recommended
+        ? labelOfDecision(recommended, repos)
+        : null,
+    state: verdict.state,
+    source: verdict.source,
+    reasoning: verdict.reasoning,
+    at: verdict.createdAt.toISOString(),
+  }
+}
+
+export function issueRow(
+  row: RawRow,
+  repos: ReadonlyMap<string, string>,
+): IssueRow {
+  const [verdict] = row.verdicts
+  return {
+    number: row.number,
+    title: issueTitle(row.title, row.reports[0]?.text),
+    app: row.app.slug,
+    appName: row.app.name,
+    status: row.status,
+    closeReason: row.closeReason,
+    maybeDuplicateOf:
+      row.status === "closed" ? null : (row.maybeDuplicateOf?.number ?? null),
+    reports: row.reportCount,
+    watchers: row._count.watchers,
+    channels: [...new Set(row.reports.map((report) => report.channel))],
+    verdict: verdict ? verdictSummary(verdict, repos) : null,
+    createdAt: row.createdAt.toISOString(),
+    lastReportAt: row.lastReportAt.toISOString(),
+  }
+}
+
+/** Issues whose latest verdict is of this kind. */
+async function latestVerdictIs(
+  db: Db,
+  orgId: string,
+  kind: VerdictKind,
+): Promise<string[]> {
+  const rows = await db.$queryRaw<{ issueId: string }[]>`
+    SELECT "issueId" FROM (
+      SELECT DISTINCT ON (v."issueId") v."issueId", v."kind"::text AS "kind"
+      FROM "Verdict" v JOIN "Issue" i ON i."id" = v."issueId"
+      WHERE i."orgId" = ${orgId} AND v."state" <> 'replaced'
+      ORDER BY v."issueId", v."createdAt" DESC, v."id" DESC
+    ) latest
+    WHERE "kind" = ${kind}`
+  return rows.map((row) => row.issueId)
+}
+
+async function whereFor(
+  db: Db,
+  orgId: string,
+  filter: IssueFilter,
+): Promise<Prisma.IssueWhereInput> {
+  const and: Prisma.IssueWhereInput[] = [{ orgId }]
+  const status = filter.status ?? "open"
+  if (status === "open") and.push({ status: { not: "closed" } })
+  else if (status !== "all") and.push({ status })
+  if (filter.verdict === "none") and.push({ verdicts: { none: {} } })
+  else if (filter.verdict && filter.verdict !== "any") {
+    and.push({ id: { in: await latestVerdictIs(db, orgId, filter.verdict) } })
+  }
+  if (filter.channel && filter.channel !== "any") {
+    and.push({ reports: { some: { channel: filter.channel } } })
+  }
+  if (filter.app) and.push({ app: { slug: filter.app } })
+  if (filter.maybeDuplicate) {
+    and.push({ maybeDuplicateOfId: { not: null } })
+  }
+  const search = filter.search?.trim()
+  if (search) {
+    const number = /^#?(\d{1,9})$/.exec(search)?.[1]
+    const contains = { contains: search, mode: "insensitive" as const }
+    and.push({
+      OR: [
+        ...(number ? [{ number: Number(number) }] : []),
+        { title: contains },
+        { reports: { some: { text: contains } } },
+      ],
+    })
+  }
+  return { AND: and }
+}
+
+export async function listIssueRows(
+  db: Db,
+  orgId: string,
+  filter: IssueFilter,
+  { page = 1, size = PAGE_SIZE }: { page?: number; size?: number } = {},
+) {
+  const where = await whereFor(db, orgId, filter)
+  const [rows, matching, total, open, waiting, repos] = await Promise.all([
+    db.issue.findMany({
+      where,
+      include: rowInclude,
+      orderBy: { number: "desc" },
+      skip: (page - 1) * size,
+      take: size,
+    }),
+    db.issue.count({ where }),
+    db.issue.count({ where: { orgId } }),
+    db.issue.count({ where: { orgId, status: { not: "closed" } } }),
+    db.issue.count({ where: { orgId, status: "waiting_review" } }),
+    repoNames(db, orgId),
+  ])
+  return {
+    issues: rows.map((row) => issueRow(row, repos)),
+    matching,
+    total,
+    open,
+    waiting,
+    page,
+    pages: Math.max(1, Math.ceil(matching / size)),
+  }
+}
+
+/** A cell a spreadsheet will not run as a formula. */
+function cell(value: string | number | null): string {
+  let text = value === null ? "" : String(value)
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`
+  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+}
+
+export function toCsv(rows: IssueRow[]): string {
+  const head = [
+    "number",
+    "title",
+    "app",
+    "status",
+    "close_reason",
+    "reports",
+    "watchers",
+    "channels",
+    "latest_verdict",
+    "created_at",
+    "last_report_at",
+  ]
+  return [
+    head,
+    ...rows.map((row) => [
+      row.number,
+      row.title,
+      row.app,
+      row.status,
+      row.closeReason,
+      row.reports,
+      row.watchers,
+      row.channels.join(" "),
+      row.verdict?.label ?? null,
+      row.createdAt,
+      row.lastReportAt,
+    ]),
+  ]
+    .map((line) => line.map(cell).join(","))
+    .join("\r\n")
+}

@@ -1,12 +1,219 @@
+import { Button, ButtonLink } from "@kaperkunde/ui/button"
+import { Input, Select } from "@kaperkunde/ui/input"
+
+import { ExportButton } from "@/components/issues/export-button"
+import { NoOrganization, VerdictPill } from "@/components/issues/parts"
+import { TARGET } from "@/components/review/target"
+import { CardList } from "@/components/shared/card-list"
+import { ChannelChip } from "@/components/shared/channel-chip"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
+import { StatusBadge } from "@/components/shared/status-badge"
+import { getRules, listIssues } from "@/lib/core/actions/review"
+import { VERDICT_KINDS } from "@/lib/core/contracts/verdict"
+import { paths } from "@/lib/core/urls"
+import { runQuery } from "@/lib/server/action"
+import { UI } from "@/lib/strings/review"
 
-// TODO(seam:review)
-export default function IssuesPage() {
+type Params = Record<string, string | string[] | undefined>
+
+/** The filters in the address, keeping only what is valid. */
+function filterFrom(params: Params) {
+  const { shape } = listIssues.input
+  return {
+    status: shape.status.safeParse(params.status || undefined).data,
+    verdict: shape.verdict.safeParse(params.verdict || undefined).data,
+    channel: shape.channel.safeParse(params.channel || undefined).data,
+    app: shape.app.safeParse(params.app || undefined).data,
+    maybeDuplicate: params.maybe === "1" || undefined,
+    search: shape.search.safeParse(params.q || undefined).data,
+  }
+}
+
+const SELECT = "min-h-11 md:min-h-9 md:w-auto"
+
+export default async function IssuesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Params>
+}) {
+  const params = await searchParams
+  const filter = filterFrom(params)
+  const page = Math.min(Math.max(Number(params.page) || 1, 1), 10_000)
+  const [result, rules] = await Promise.all([
+    runQuery(listIssues, { ...filter, page }),
+    runQuery(getRules, {}),
+  ])
+  if (!result.ok || !rules.ok) {
+    return (
+      <>
+        <PageHeader title={UI.issues} />
+        <NoOrganization />
+      </>
+    )
+  }
+
+  const href = (change: Record<string, string>) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries({ ...params, ...change })) {
+      if (typeof value === "string" && value) query.set(key, value)
+    }
+    return `${paths.issues()}?${query}`
+  }
+
+  const select = (
+    name: string,
+    label: string,
+    value: string,
+    options: [string, string][],
+  ) => (
+    <Select
+      name={name}
+      aria-label={label}
+      defaultValue={value}
+      className={SELECT}
+    >
+      {options.map(([key, text]) => (
+        <option key={key} value={key}>
+          {text}
+        </option>
+      ))}
+    </Select>
+  )
+
   return (
     <>
-      <PageHeader title="Issues" />
-      <EmptyState title="Nothing here yet" />
+      <PageHeader
+        title={UI.issues}
+        description={`${UI.allApps} · ${UI.total(result.total, result.open)}`}
+        actions={<ExportButton filter={filter} />}
+      />
+      <div>
+        <ButtonLink
+          href={`${paths.issues()}?status=waiting_review`}
+          variant={filter.status === "waiting_review" ? "default" : "secondary"}
+          className={TARGET}
+        >
+          {UI.waitingChip(result.waiting)}
+        </ButtonLink>
+      </div>
+      <form
+        action={paths.issues()}
+        className="grid grid-cols-2 gap-2 md:flex md:flex-wrap"
+      >
+        {select("status", "Status", filter.status ?? "open", [
+          ["open", "Status: open"],
+          ["all", "Status: all"],
+          ["new", "New"],
+          ["waiting_review", "Waiting for review"],
+          ["waiting_reporter", "Waiting for reporter"],
+          ["fix_running", "Fix running"],
+          ["closed", "Closed"],
+        ])}
+        {select("verdict", UI.verdict, filter.verdict ?? "any", [
+          ["any", "Verdict: any"],
+          ["none", UI.notDecided],
+          ...VERDICT_KINDS.map((kind): [string, string] => [
+            kind,
+            kind.replace("_", " "),
+          ]),
+        ])}
+        {select("channel", UI.columns.channel, filter.channel ?? "any", [
+          ["any", "Channel: any"],
+          ["api", "API"],
+          ["forge", "Forge"],
+          ["portal", "Portal"],
+        ])}
+        {select("app", "App", filter.app ?? "", [
+          ["", "App: all"],
+          ...rules.apps.map((app): [string, string] => [app.slug, app.name]),
+        ])}
+        {select("maybe", "Maybe-duplicate", filter.maybeDuplicate ? "1" : "", [
+          ["", "Maybe-duplicate: any"],
+          ["1", "Maybe-duplicates only"],
+        ])}
+        <Input
+          name="q"
+          type="search"
+          aria-label={UI.search}
+          placeholder={UI.search}
+          defaultValue={filter.search}
+          className={`${SELECT} md:w-56`}
+        />
+        <Button type="submit" variant="outline" className={TARGET}>
+          {UI.filter}
+        </Button>
+      </form>
+
+      <CardList
+        rows={result.issues}
+        rowKey={(row) => String(row.number)}
+        href={(row) => paths.issue(row.number)}
+        empty={<EmptyState title={result.total ? UI.noMatches : UI.noIssues} />}
+        columns={[
+          {
+            header: UI.columns.issue,
+            cell: (row) => (
+              <span className="break-words">
+                #{row.number} {row.title}
+                <span className="text-muted-foreground block text-xs font-normal">
+                  {row.appName} · {UI.reports(row.reports)},{" "}
+                  {UI.watchers(row.watchers)}
+                </span>
+              </span>
+            ),
+          },
+          {
+            header: UI.columns.channel,
+            cell: (row) => (
+              <span className="flex flex-wrap gap-1">
+                {row.channels.map((channel) => (
+                  <ChannelChip key={channel} channel={channel} />
+                ))}
+              </span>
+            ),
+          },
+          {
+            header: UI.columns.status,
+            cell: (row) => (
+              <StatusBadge
+                status={row.status}
+                maybeDuplicateOf={row.maybeDuplicateOf}
+              />
+            ),
+          },
+          {
+            header: UI.columns.verdict,
+            cell: (row) => <VerdictPill verdict={row.verdict} />,
+          },
+        ]}
+      />
+
+      <nav className="flex items-center justify-between gap-2">
+        <p className="text-muted-foreground">
+          {UI.showing(result.issues.length, result.matching)}
+        </p>
+        <span className="flex gap-2">
+          {result.page > 1 && (
+            <ButtonLink
+              href={href({ page: String(result.page - 1) })}
+              variant="outline"
+              className={TARGET}
+            >
+              {UI.newer}
+            </ButtonLink>
+          )}
+          {result.page < result.pages && (
+            <ButtonLink
+              href={href({ page: String(result.page + 1) })}
+              variant="outline"
+              className={TARGET}
+            >
+              {UI.older}
+            </ButtonLink>
+          )}
+        </span>
+      </nav>
     </>
   )
 }

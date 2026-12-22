@@ -1,5 +1,46 @@
 "use server"
 
-// TODO(seam:review): export one formAction(...) or callAction(...) from
-// "@/lib/server/action" for every action in lib/core/actions/review.ts.
-export {}
+import {
+  listIssues,
+  exportIssuesCsv,
+  getIssue,
+  listReviewQueue,
+  approveSuggestion,
+  setVerdict,
+  closeIssue,
+  reopenClosedIssue,
+  addTeamNote,
+  replyToAll,
+  runReviewer,
+  reviewOneIssue,
+  getRules,
+  updateOrgRules,
+  updateAppRules,
+  setAlwaysReviewFixes,
+  getReviewSchedule,
+  updateReviewSchedule,
+  listReviewRuns,
+  getOverview,
+} from "@/lib/core/actions/review"
+import { callAction } from "@/lib/server/action"
+
+export const listIssuesAction = callAction(listIssues)
+export const exportIssuesCsvAction = callAction(exportIssuesCsv)
+export const getIssueAction = callAction(getIssue)
+export const listReviewQueueAction = callAction(listReviewQueue)
+export const approveReviewAction = callAction(approveSuggestion)
+export const setVerdictAction = callAction(setVerdict)
+export const closeIssueAction = callAction(closeIssue)
+export const reopenIssueAction = callAction(reopenClosedIssue)
+export const addNoteAction = callAction(addTeamNote)
+export const replyToWatchersAction = callAction(replyToAll)
+export const runReviewerAction = callAction(runReviewer)
+export const reviewIssueAction = callAction(reviewOneIssue)
+export const getRulesAction = callAction(getRules)
+export const updateOrgRulesAction = callAction(updateOrgRules)
+export const updateAppRulesAction = callAction(updateAppRules)
+export const setAlwaysReviewFixesAction = callAction(setAlwaysReviewFixes)
+export const getReviewScheduleAction = callAction(getReviewSchedule)
+export const updateReviewScheduleAction = callAction(updateReviewSchedule)
+export const listReviewRunsAction = callAction(listReviewRuns)
+export const getOverviewAction = callAction(getOverview)

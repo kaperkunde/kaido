@@ -1,0 +1,185 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest"
+
+import { secretBox } from "@/lib/core/security/secrets"
+import { verifyWithTimestamp } from "@/lib/core/security/hmac"
+import { createTestDb, type TestDb } from "@/test/db"
+import {
+  makeApp,
+  makeIssue,
+  makeReport,
+  makeReporter,
+  makeRepo,
+} from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+
+import { notifyWatchers } from "."
+import { readReplyToken } from "./reply-link"
+import { sendDue, type SendDeps } from "./send"
+
+describe("notifications", () => {
+  let test: TestDb
+  let fakes: ReturnType<typeof useFakes>
+  beforeAll(async () => {
+    test = await createTestDb()
+  })
+  afterAll(() => test.close())
+  beforeEach(async () => {
+    fakes = useFakes()
+    await test.db.notification.deleteMany()
+  })
+  afterEach(resetOverrides)
+
+  async function setup() {
+    const app = await makeApp(test.db, {
+      webhookUrl: "https://app.example/hook",
+    })
+    await test.db.app.update({
+      where: { id: app.id },
+      data: {
+        webhookSecretBox: secretBox(`app-webhook:${app.id}`).seal("whsec_test"),
+      },
+    })
+    const repo = await makeRepo(test.db, { appId: app.id })
+    const issue = await makeIssue(test.db, {
+      appId: app.id,
+      forgeRepoId: repo.id,
+      forgeNumber: 4,
+    })
+    const watch = async (
+      channel: "webhook" | "email" | "forge" | "none",
+      data: Parameters<typeof makeReporter>[1] = {},
+    ) => {
+      const reporter = await makeReporter(test.db, { appId: app.id, ...data })
+      await test.db.watcher.create({
+        data: { issueId: issue.id, reporterId: reporter.id, channel },
+      })
+      return reporter
+    }
+    return { app, repo, issue, watch }
+  }
+
+  const calls: {
+    url: string
+    headers: Record<string, string>
+    body: string
+  }[] = []
+  const answering = (status: number): SendDeps => ({
+    fetch: async (url, init) => {
+      calls.push({ url, ...init })
+      return { status }
+    },
+  })
+
+  it("skips the anonymous and the unconfirmed", async () => {
+    const { issue, watch } = await setup()
+    await watch("none")
+    await watch("webhook", { trust: "anonymous" })
+    await watch("email", { email: "no@example.org" })
+    await watch("email", {
+      email: "yes@example.org",
+      emailVerifiedAt: new Date(),
+    })
+    const result = await notifyWatchers(test.db, {
+      issueId: issue.id,
+      kind: "question",
+      body: "Which browser?",
+    })
+    expect(result).toEqual({ ok: true, queued: 1 })
+    await sendDue(test.db, new Date(), answering(200))
+    expect(fakes.mail.map((mail) => mail.to)).toEqual(["yes@example.org"])
+    const token = new URL(fakes.mail[0]!.cta!.url).searchParams.get("reply")!
+    expect(readReplyToken(token)?.issueId).toBe(issue.id)
+  })
+
+  it("signs the webhook, retries after a failure and gives up", async () => {
+    calls.length = 0
+    const { app, issue, watch } = await setup()
+    await watch("webhook")
+    await notifyWatchers(test.db, {
+      issueId: issue.id,
+      kind: "reply",
+      body: "Hello",
+    })
+    let now = new Date()
+    expect(await sendDue(test.db, now, answering(500))).toEqual({
+      sent: 0,
+      failed: 1,
+    })
+    const [call] = calls
+    expect(
+      verifyWithTimestamp(
+        "whsec_test",
+        call!.body,
+        call!.headers["x-kaido-timestamp"],
+        call!.headers["x-kaido-signature"],
+        { now },
+      ),
+    ).toBe(true)
+    expect(JSON.parse(call!.body)).toMatchObject({
+      event: "issue.reply",
+      message: "Hello",
+    })
+    // Not due yet.
+    expect(await sendDue(test.db, now, answering(200))).toEqual({
+      sent: 0,
+      failed: 0,
+    })
+    now = new Date(now.getTime() + 2 * 60_000)
+    expect(await sendDue(test.db, now, answering(200))).toEqual({
+      sent: 1,
+      failed: 0,
+    })
+    const delivery = await test.db.webhookDelivery.findUniqueOrThrow({
+      where: { appId: app.id },
+    })
+    expect(delivery).toMatchObject({ ok: true, status: 200 })
+
+    await notifyWatchers(test.db, {
+      issueId: issue.id,
+      kind: "reply",
+      body: "Again",
+    })
+    for (let i = 0; i < 6; i++) {
+      now = new Date(now.getTime() + 24 * 60 * 60_000)
+      await sendDue(test.db, now, answering(500))
+    }
+    const last = await test.db.notification.findFirstOrThrow({
+      where: { issueId: issue.id, status: "failed" },
+    })
+    expect(last.attempts).toBe(6)
+  })
+
+  it("comments once on the forge for several watchers", async () => {
+    const { repo, issue, watch } = await setup()
+    await watch("forge")
+    await watch("forge")
+    const own = await watch("forge")
+    await makeReport(test.db, {
+      issueId: issue.id,
+      reporterId: own.id,
+      channel: "forge",
+      repoId: repo.id,
+      forgeRef: "issue:9",
+    })
+    await notifyWatchers(test.db, {
+      issueId: issue.id,
+      kind: "fixed",
+      body: "Fixed.",
+    })
+    await sendDue(test.db, new Date())
+    expect(
+      fakes.forge.comments.map((comment) => comment.number).sort(),
+    ).toEqual([4, 9])
+    expect(
+      await test.db.notification.count({ where: { status: "sent" } }),
+    ).toBe(3)
+  })
+})

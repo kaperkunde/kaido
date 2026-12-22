@@ -1,12 +1,132 @@
-import { EmptyState } from "@/components/shared/empty-state"
-import { PageHeader } from "@/components/shared/page-header"
+import { ButtonLink } from "@kaperkunde/ui/button"
 
-// TODO(seam:review)
-export default function RulesPage() {
+import { NoOrganization } from "@/components/issues/parts"
+import { RulesEditor } from "@/components/review/rules-editor"
+import { RunButton } from "@/components/review/run-button"
+import { ScheduleForm } from "@/components/review/schedule-form"
+import { TARGET } from "@/components/review/target"
+import { VerdictTable } from "@/components/review/verdict-table"
+import { PageHeader } from "@/components/shared/page-header"
+import { RelativeTime } from "@/components/shared/relative-time"
+import {
+  getReviewSchedule,
+  getRules,
+  listReviewRuns,
+} from "@/lib/core/actions/review"
+import { paths } from "@/lib/core/urls"
+import { runQuery } from "@/lib/server/action"
+import { REVIEWER, UI } from "@/lib/strings/review"
+
+function counted(counts: Record<string, number>): string {
+  return Object.entries(counts)
+    .map(
+      ([kind, count]) =>
+        `${count} ${kind.replace("close:", "close · ").replace("human_review", "human review")}`,
+    )
+    .join(", ")
+}
+
+export default async function RulesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ app?: string }>
+}) {
+  const [rules, schedule, runs] = await Promise.all([
+    runQuery(getRules, {}),
+    runQuery(getReviewSchedule, {}),
+    runQuery(listReviewRuns, { limit: 1 }),
+  ])
+  if (!rules.ok || !schedule.ok || !runs.ok) {
+    return (
+      <>
+        <PageHeader title={UI.rules} />
+        <NoOrganization />
+      </>
+    )
+  }
+  const wanted = (await searchParams).app
+  const app = rules.apps.find((row) => row.slug === wanted) ?? rules.apps[0]
+  const [last] = runs.runs
+
   return (
     <>
-      <PageHeader title="Rules" />
-      <EmptyState title="Nothing here yet" />
+      <PageHeader
+        title={UI.rules}
+        description={UI.rulesHint}
+        actions={<RunButton label={UI.runReviewer} />}
+      />
+      {!schedule.configured && (
+        <p className="bg-warning-soft text-warning rounded-card p-3">
+          {UI.noModel}
+        </p>
+      )}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <RulesEditor
+          title={UI.orgRules(rules.organization.name)}
+          hint={UI.orgRulesHint}
+          rules={rules.organization.rules}
+        />
+        {app && (
+          <div className="flex min-w-0 flex-col gap-2">
+            {rules.apps.length > 1 && (
+              <nav className="flex flex-wrap gap-2" aria-label="App">
+                {rules.apps.map((row) => (
+                  <ButtonLink
+                    key={row.slug}
+                    href={`${paths.rules()}?app=${row.slug}`}
+                    variant={row.slug === app.slug ? "default" : "secondary"}
+                    className={TARGET}
+                  >
+                    {row.name}
+                  </ButtonLink>
+                ))}
+              </nav>
+            )}
+            <RulesEditor
+              key={app.slug}
+              title={UI.appRules(app.name)}
+              hint={UI.appRulesHint}
+              rules={app.rules}
+              app={app}
+            />
+          </div>
+        )}
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <VerdictTable />
+        <section className="border-border bg-card rounded-card flex flex-col gap-3 border p-4">
+          <h2>{UI.schedule}</h2>
+          <ScheduleForm schedule={schedule} />
+          <div className="flex flex-wrap items-center gap-3">
+            <RunButton variant="outline" />
+            <span className="text-muted-foreground">
+              {UI.waitingCount(schedule.queued)}
+            </span>
+          </div>
+          {last && (
+            <p>
+              {UI.lastRun} · <RelativeTime date={last.startedAt} />
+              <span className="text-muted-foreground block">
+                {last.finishedAt
+                  ? `${UI.decided(last.issuesReviewed)} · ${counted(last.counts)}`
+                  : UI.stillRunning}
+              </span>
+              {last.error && (
+                <span className="text-destructive block">
+                  {REVIEWER}: {last.error}
+                </span>
+              )}
+            </p>
+          )}
+          <ButtonLink
+            href={`${paths.issues()}?status=all`}
+            variant="link"
+            className={`${TARGET} self-start`}
+          >
+            {UI.seeVerdicts}
+          </ButtonLink>
+        </section>
+      </div>
     </>
   )
 }
