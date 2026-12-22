@@ -12,7 +12,8 @@ the image uses it as its healthcheck.
 - **The image:** `ghcr.io/kaperkunde/kaido:main`, linux/amd64, built by GitHub
   Actions from each commit on `main` that passes its checks. `sha-<commit>`
   stays at one build. Expose port 3000 and give it a `pgvector/pgvector:pg17`
-  database in `DATABASE_URL`.
+  database in `DATABASE_URL`. A platform that only deploys Dockerfiles can use
+  `deploy/published.Dockerfile`; deploy after the image is published.
 - **Coolify, or any platform that builds a Dockerfile:** build
   `deploy/Dockerfile` with the repository root as context, expose port 3000 and
   give it a `pgvector/pgvector:pg17` database in `DATABASE_URL`.
