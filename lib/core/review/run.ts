@@ -194,7 +194,11 @@ async function reviewOne(
   })
   if (!issue) return ok({ skipped: true })
 
-  const repos = await fixRepos(db, issue.appId)
+  // Without rules nobody asked for a delivery, so none is offered.
+  const hasRules = Boolean(issue.org.rules.trim() || issue.app.rules.trim())
+  const repos = (await fixRepos(db, issue.appId)).map((repo) =>
+    hasRules ? repo : { ...repo, delivery: null },
+  )
   const repoIds = repos.map((repo) => repo.id)
   const canChooseDelivery = repos.some((repo) => repo.delivery)
   const canSync = issue.app.pushIssuesToForge && !issue.forgeUrl

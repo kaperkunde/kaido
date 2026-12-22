@@ -194,6 +194,15 @@ describe("the reviewer and how a fix lands", () => {
     expect(await runs(at.issue.id)).toMatchObject([{ strategy: lands }])
   })
 
+  it("offers no choice where there are no rules", async () => {
+    const at = await setUp({}, { rules: "  " })
+    await review(at, { delivery: "merge_dev" })
+    expect(sent()).not.toContain("merge_dev")
+    expect(await runs(at.issue.id)).toMatchObject([
+      { strategy: "pr", deliveryByRules: false },
+    ])
+  })
+
   it("treats a delivery that is not one as none", async () => {
     const at = await setUp()
     await review(at, { delivery: "production" })
