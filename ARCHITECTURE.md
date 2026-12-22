@@ -74,4 +74,8 @@ that fills a seam there must keep honouring its override.
 ## Reserved
 
 An app's slug may not be `new` (`/apps/new`), and an organization's slug may
-not be a top-level route (`about`, `legal`, `api`, `sign-in`, ...).
+not be a top-level route (`about`, `legal`, `api`, `sign-in`, `invite`, ...).
+
+## Copy
+
+English only. An area keeps its words in `lib/strings/<area>.ts`, not inline.

@@ -6,6 +6,7 @@ export const paths = {
   about: () => "/about",
   signIn: () => "/sign-in",
   setup: () => "/setup",
+  invite: (token: string) => `/invite?token=${encodeURIComponent(token)}`,
   legal: (doc: "terms" | "privacy") => `/legal/${doc}`,
   logo: () => "/branding/logo",
 

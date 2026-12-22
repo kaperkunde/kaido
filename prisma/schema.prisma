@@ -32,6 +32,7 @@ model User {
   oauthAccessTokens  OauthAccessToken[]
   oauthConsents      OauthConsent[]
   adminTokens        AdminToken[]
+  adminInvites       AdminInvite[]
 }
 
 model Session {
@@ -270,6 +271,22 @@ model InstallSettings {
   /// "provider:model:dims" of the vectors matched against.
   embeddingFingerprint String?
   updatedAt            DateTime @default(now()) @updatedAt
+}
+
+/// An invitation to become an admin. Inviting the address again replaces it.
+model AdminInvite {
+  id          String    @id @default(cuid())
+  /// Lower case.
+  email       String    @unique
+  /// SHA-256 hex of the token in the link. The token itself is never stored.
+  tokenHash   String    @unique
+  invitedById String?
+  invitedBy   User?     @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+
+  @@index([invitedById])
 }
 
 /// A hashed bearer token for the admin MCP, for agents without OAuth.
