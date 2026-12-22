@@ -1,4 +1,9 @@
-import { Placeholder } from "@/components/shared/placeholder"
+import { FormError } from "@kaperkunde/ui/form-status"
+
+import { listForgeConnections } from "@/lib/core/actions/forge"
+import { runQuery } from "@/lib/server/action"
+
+import { ConnectRepoFields } from "./connect-repo-fields"
 
 export type ConnectRepoFormProps = {
   appId: string
@@ -7,7 +12,16 @@ export type ConnectRepoFormProps = {
 }
 
 /** Connects a repository to an app (wizard 03c, app Repositories). */
-// TODO(seam:forge)
-export function ConnectRepoForm(_props: ConnectRepoFormProps) {
-  return <Placeholder label="Connecting a repository" />
+export async function ConnectRepoForm(props: ConnectRepoFormProps) {
+  const found = await runQuery(listForgeConnections, {})
+  if (!found.ok) return <FormError error={found.message} />
+  return (
+    <ConnectRepoFields
+      {...props}
+      githubApp={found.githubApp !== null}
+      urlProblem={found.urlProblem}
+      connections={found.connections}
+      installations={found.installations}
+    />
+  )
 }
