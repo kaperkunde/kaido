@@ -1,4 +1,380 @@
-import type { AnyAction } from "@/lib/core/contracts/action"
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+import { z } from "zod"
 
-// TODO(seam:admin): this area's actions, made with defineAction.
-export const actions: AnyAction[] = []
+import * as keys from "@/lib/core/apps/keys"
+import * as apps from "@/lib/core/apps/apps"
+import { integrationInstructions } from "@/lib/core/apps/integration"
+import { deliverWebhook } from "@/lib/core/apps/webhook"
+import {
+  defineAction,
+  requireOrg,
+  type ActionCtx,
+  type AnyAction,
+} from "@/lib/core/contracts/action"
+import { SLUG_MAX } from "@/lib/core/orgs/slug"
+import type { App } from "@/lib/generated/prisma/client"
+
+const app = z.string().min(1).describe("The app's slug.")
+const trust = z.enum([
+  "verified_email",
+  "unverified_email",
+  "anonymous",
+  "forge_account",
+])
+const acceptedTrust = z
+  .array(trust)
+  .min(1, "Accept at least one kind of reporter.")
+const threshold = z.coerce.number().min(0.5).max(1)
+const channelCounts = z.object({
+  api: z.number().int(),
+  forge: z.number().int(),
+  portal: z.number().int(),
+})
+
+const detail = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  acceptedTrust: z.array(trust),
+  dedupeLow: z.number(),
+  dedupeHigh: z.number(),
+  webhookUrl: z.string().nullable(),
+  webhookSecret: z.string().nullable(),
+  lastDelivery: z
+    .object({
+      ok: z.boolean(),
+      status: z.number().int().nullable(),
+      error: z.string().nullable(),
+      deliveredAt: z.string(),
+    })
+    .nullable(),
+  portalEnabled: z.boolean(),
+  portalAskEmail: z.boolean(),
+  portalRequireConfirmation: z.boolean(),
+  pushIssuesToForge: z.boolean(),
+  pullBotIssues: z.boolean(),
+  reportsLast30Days: channelCounts,
+})
+
+/** The app named in the input, inside the current organization. */
+async function inApp(
+  ctx: ActionCtx,
+  slug: string,
+): Promise<Result<{ app: App }>> {
+  const org = await requireOrg(ctx)
+  if (!org.ok) return org
+  return apps.findOrgApp(ctx.db, org.orgId, slug)
+}
+
+export const listApps = defineAction({
+  name: "list_apps",
+  title: "List apps",
+  description:
+    "Use this when you need the organization's apps, their repositories and open issue counts.",
+  kind: "read",
+  input: z.object({}),
+  output: z.object({
+    apps: z.array(
+      z.object({
+        slug: z.string(),
+        name: z.string(),
+        openIssues: z.number().int(),
+        acceptedTrust: z.array(trust),
+        portalEnabled: z.boolean(),
+        repositories: z.array(
+          z.object({
+            fullName: z.string(),
+            provider: z.enum(["github", "forgejo"]),
+            fixingEnabled: z.boolean(),
+          }),
+        ),
+      }),
+    ),
+  }),
+  async run(ctx) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    return ok({ apps: await apps.listApps(ctx.db, org.orgId) })
+  },
+})
+
+export const getApp = defineAction({
+  name: "get_app",
+  title: "Get app",
+  description:
+    "Use this when you need one app's settings, webhook status and report counts.",
+  kind: "read",
+  input: z.object({ app }),
+  output: z.object({ app: detail }),
+  async run(ctx, input) {
+    const found = await inApp(ctx, input.app)
+    if (!found.ok) return found
+    return ok({ app: await apps.appDetail(ctx.db, found.app, ctx.now) })
+  },
+})
+
+export const createApp = defineAction({
+  name: "create_app",
+  title: "Create app",
+  description:
+    "Use this when a product should start sending reports here. Creates an app in the organization.",
+  kind: "write",
+  input: z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Give it a name.")
+      .max(80)
+      .describe("The app's name."),
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(SLUG_MAX)
+      .optional()
+      .describe("Used in links. Made from the name when left out."),
+    acceptedTrust: acceptedTrust
+      .optional()
+      .describe("Who may report. Verified and unverified email by default."),
+  }),
+  output: z.object({ app: z.object({ slug: z.string(), name: z.string() }) }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const created = await apps.createApp(ctx.db, org.orgId, input)
+    if (!created.ok) return created
+    return ok({ app: { slug: created.app.slug, name: created.app.name } })
+  },
+})
+
+export const updateAppSettings = defineAction({
+  name: "update_app_settings",
+  title: "Update app settings",
+  description:
+    "Use this when an app's accepted reporters, duplicate thresholds, webhook URL, portal or forge switches should change. Only what is given changes.",
+  kind: "write",
+  destructive: true,
+  idempotent: true,
+  input: z.object({
+    app,
+    name: z
+      .string()
+      .trim()
+      .min(1, "Give it a name.")
+      .max(80)
+      .optional()
+      .describe("The app's name."),
+    acceptedTrust: acceptedTrust
+      .optional()
+      .describe("Which reporters are accepted."),
+    dedupeLow: threshold
+      .optional()
+      .describe("From this similarity a report is a maybe-duplicate."),
+    dedupeHigh: threshold
+      .optional()
+      .describe("From this similarity a report is merged by itself."),
+    webhookUrl: z
+      .string()
+      .trim()
+      .max(2000)
+      .optional()
+      .describe("Where signed notifications go. Empty removes it."),
+    portalEnabled: z
+      .boolean()
+      .optional()
+      .describe("Anyone can file an issue on the public portal."),
+    portalAskEmail: z
+      .boolean()
+      .optional()
+      .describe("The portal asks for an email address."),
+    portalRequireConfirmation: z
+      .boolean()
+      .optional()
+      .describe("A portal report waits until its address is confirmed."),
+    pushIssuesToForge: z
+      .boolean()
+      .optional()
+      .describe("New issues are also created on the forge."),
+    pullBotIssues: z
+      .boolean()
+      .optional()
+      .describe("Forge issues opened by bots are pulled in."),
+  }),
+  output: z.object({ app: detail }),
+  async run(ctx, { app: slug, ...settings }) {
+    const found = await inApp(ctx, slug)
+    if (!found.ok) return found
+    const updated = await apps.updateAppSettings(ctx.db, found.app, settings)
+    if (!updated.ok) return updated
+    return ok({ app: await apps.appDetail(ctx.db, updated.app, ctx.now) })
+  },
+})
+
+export const rotateWebhookSecret = defineAction({
+  name: "rotate_webhook_secret",
+  title: "Rotate webhook secret",
+  description:
+    "Use this when you need an app's webhook signing secret. Makes a new one, shown once; the old one stops working.",
+  kind: "write",
+  destructive: true,
+  input: z.object({ app }),
+  output: z.object({ secret: z.string() }),
+  async run(ctx, input) {
+    const found = await inApp(ctx, input.app)
+    if (!found.ok) return found
+    return ok({ secret: await apps.rotateWebhookSecret(ctx.db, found.app) })
+  },
+})
+
+export const sendTestWebhook = defineAction({
+  name: "send_test_webhook",
+  title: "Send test webhook",
+  description:
+    "Use this when you want to check that an app's webhook URL receives signed calls.",
+  kind: "write",
+  openWorld: true,
+  input: z.object({ app }),
+  output: z.object({
+    delivered: z.boolean(),
+    status: z.number().int().nullable(),
+    error: z.string().nullable(),
+  }),
+  async run(ctx, input) {
+    const found = await inApp(ctx, input.app)
+    if (!found.ok) return found
+    if (!found.app.webhookUrl) {
+      return fail("INVALID", "Set a webhook URL first.", {
+        field: "webhookUrl",
+      })
+    }
+    return ok(
+      await deliverWebhook(
+        ctx.db,
+        found.app,
+        { event: "test", app: found.app.slug, sentAt: ctx.now.toISOString() },
+        ctx.now,
+      ),
+    )
+  },
+})
+
+export const listApiKeys = defineAction({
+  name: "list_api_keys",
+  title: "List API keys",
+  description:
+    "Use this when you need an app's intake API keys, by their first characters.",
+  kind: "read",
+  input: z.object({ app }),
+  output: z.object({
+    keys: z.array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        prefix: z.string(),
+        createdAt: z.string(),
+        lastUsedAt: z.string().nullable(),
+        revokedAt: z.string().nullable(),
+      }),
+    ),
+  }),
+  async run(ctx, input) {
+    const found = await inApp(ctx, input.app)
+    if (!found.ok) return found
+    return ok({ keys: await keys.listApiKeys(ctx.db, found.app.id) })
+  },
+})
+
+export const createApiKey = defineAction({
+  name: "create_api_key",
+  title: "Create API key",
+  description:
+    "Use this when an app needs a key to send reports. The key is shown once; keep it server-side.",
+  kind: "write",
+  input: z.object({
+    app,
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .default("Production")
+      .describe("Where the key is used."),
+  }),
+  output: z.object({
+    id: z.string(),
+    label: z.string(),
+    prefix: z.string(),
+    key: z.string(),
+  }),
+  async run(ctx, input) {
+    const found = await inApp(ctx, input.app)
+    if (!found.ok) return found
+    return ok(await keys.createApiKey(ctx.db, found.app.id, input.label))
+  },
+})
+
+export const revokeApiKey = defineAction({
+  name: "revoke_api_key",
+  title: "Revoke API key",
+  description: "Use this when an intake API key should stop working, for good.",
+  kind: "write",
+  destructive: true,
+  input: z.object({
+    app,
+    id: z.string().min(1).describe("The key's id, from list_api_keys."),
+  }),
+  output: z.object({ done: z.boolean() }),
+  async run(ctx, input) {
+    const found = await inApp(ctx, input.app)
+    if (!found.ok) return found
+    const revoked = await keys.revokeApiKey(
+      ctx.db,
+      found.app.id,
+      input.id,
+      ctx.now,
+    )
+    return revoked.ok ? ok({ done: true }) : revoked
+  },
+})
+
+export const getIntegrationInstructions = defineAction({
+  name: "get_integration_instructions",
+  title: "Get integration instructions",
+  description:
+    "Use this when you are wiring a project to Kaido: the intake API, the environment variable for the key, a sample feedback widget and the steps.",
+  kind: "read",
+  input: z.object({
+    app: z
+      .string()
+      .optional()
+      .describe("App slug, when the app already exists."),
+  }),
+  output: z.object({
+    openapi: z.string(),
+    intake: z.string(),
+    intakeUrl: z.string(),
+    keyEnv: z.string(),
+    widget: z.string(),
+    steps: z.array(z.string()),
+  }),
+  async run(ctx, input) {
+    if (input.app) {
+      const found = await inApp(ctx, input.app)
+      if (!found.ok) return found
+    }
+    return ok(integrationInstructions(input.app))
+  },
+})
+
+export const actions: AnyAction[] = [
+  listApps,
+  getApp,
+  createApp,
+  updateAppSettings,
+  rotateWebhookSecret,
+  sendTestWebhook,
+  listApiKeys,
+  createApiKey,
+  revokeApiKey,
+  getIntegrationInstructions,
+]
