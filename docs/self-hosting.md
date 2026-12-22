@@ -9,6 +9,10 @@ the image uses it as its healthcheck.
 
 - **Compose:** `docker-compose.yaml` (see the README). It listens on
   `127.0.0.1:3000`; put a TLS proxy in front.
+- **The image:** `ghcr.io/kaperkunde/kaido:main`, linux/amd64, built by GitHub
+  Actions from each commit on `main` that passes its checks. `sha-<commit>`
+  stays at one build. Expose port 3000 and give it a `pgvector/pgvector:pg17`
+  database in `DATABASE_URL`.
 - **Coolify, or any platform that builds a Dockerfile:** build
   `deploy/Dockerfile` with the repository root as context, expose port 3000 and
   give it a `pgvector/pgvector:pg17` database in `DATABASE_URL`.
@@ -40,7 +44,7 @@ Every value is read as the container starts. Empty counts as unset.
 | `KAIDO_EMBEDDINGS_HEADERS`                                             | no                | JSON object of extra request headers                                         |
 | `KAIDO_EMBEDDINGS_RPM`                                                 | no                | Requests per minute                                                          |
 | `KAIDO_LEGAL`                                                          | no                | Leave at `links` (default). See [Terms and privacy](#terms-and-privacy)      |
-| `KAIDO_LEGAL_DOCS_VERSION`                                             | no                | Build argument, Kaperkunde's own install only                                |
+| `KAIDO_LEGAL_DOCS_VERSION`                                             | no                | Kaperkunde's own install only                                                |
 | `KAIDO_FIXER_MCP_URL`, `KAIDO_FIXER_MCP_TOKEN`                         | for fixes         | The fixer and its bearer token                                               |
 | `KAIDO_SCHEDULER`                                                      | no                | `off` stops scheduled work                                                   |
 
