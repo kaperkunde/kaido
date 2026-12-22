@@ -1,0 +1,135 @@
+import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
+import { duplicateTarget, fixRepos } from "@/lib/core/review/execute"
+import { ACTIVE_STATES, FINAL_STATES } from "@/lib/core/fix/states"
+import type { Db } from "@/lib/db"
+import type { Issue } from "@/lib/generated/prisma/client"
+import { trustNotes } from "@/lib/strings/trust"
+
+import { runsToday, trustedReports, type Requester } from "./evaluate"
+
+/**
+ * What a trusted request does to the reviewer's verdict. It may still ask, or
+ * point to a duplicate that will be worked on. It may not refuse, hold or hand
+ * it off: that becomes a fix. Where no fix may start, a person decides.
+ */
+
+export type Trusted = {
+  decision: VerdictInput
+  requester: Requester
+  /** What the reviewer had said, for the audit trail. */
+  reviewerSaid: string
+}
+
+function said(decision: VerdictInput): string {
+  if (decision.kind === "close") return `close · ${decision.reason}`
+  return decision.kind === "human_review" ? "human review" : decision.kind
+}
+
+/** The other issue will be worked on: it is trusted too, or being fixed. */
+async function worthPointingTo(
+  db: Db,
+  issue: Issue,
+  number: number,
+): Promise<boolean> {
+  const found = await duplicateTarget(db, issue, number)
+  if (!found.ok || found.target.status === "closed") return false
+  const { target } = found
+  if (target.status === "fix_running") return true
+  const running = await db.fixRun.count({
+    where: { issueId: target.id, state: { in: ACTIVE_STATES } },
+  })
+  return running > 0 || (await trustedReports(db, target)).length > 0
+}
+
+/** A trusted run ended and nothing newer was asked since. */
+async function triedAlready(
+  db: Db,
+  issueId: string,
+  requesters: Requester[],
+): Promise<boolean> {
+  const run = await db.fixRun.findFirst({
+    where: {
+      issueId,
+      trustedPerson: { not: null },
+      state: { in: FINAL_STATES },
+    },
+    orderBy: { createdAt: "desc" },
+  })
+  if (!run) return false
+  const newer = await db.report.count({
+    where: {
+      id: { in: requesters.map((row) => row.reportId) },
+      createdAt: { gt: run.createdAt },
+    },
+  })
+  return newer === 0
+}
+
+/** Null for a request nobody trusted filed: the verdict stands as usual. */
+export async function trustedVerdict(
+  db: Db,
+  issue: Issue,
+  decision: VerdictInput,
+  now: Date,
+): Promise<Trusted | null> {
+  const requesters = await trustedReports(db, issue)
+  const [first] = requesters
+  if (!first) return null
+  const reviewerSaid = said(decision)
+  const as = (next: VerdictInput, requester: Requester = first) => ({
+    decision: next,
+    requester,
+    reviewerSaid,
+  })
+
+  if (decision.kind === "ask") return as(decision)
+  if (
+    decision.kind === "duplicate" &&
+    (await worthPointingTo(db, issue, decision.duplicateOf))
+  ) {
+    return as(decision)
+  }
+
+  const repos = await fixRepos(db, issue.appId)
+  const offered = (id: string | null) =>
+    repos.some((repo) => repo.id === id) ? id : null
+  const suggested =
+    decision.kind === "human_review" ? decision.recommended : null
+  const repoId =
+    decision.kind === "fix"
+      ? decision.repoId
+      : (requesters.map((row) => offered(row.repoId)).find(Boolean) ??
+        (repos.length === 1 ? repos[0]!.id : null))
+  const toPerson = (note: string, recommended: Decision) =>
+    as({
+      kind: "human_review",
+      recommended,
+      reasoning: [note, decision.reasoning].filter(Boolean).join(" "),
+    })
+
+  if (!repoId) {
+    return toPerson(trustNotes.noRepo, suggested ?? { kind: "hold" })
+  }
+  const picked =
+    decision.kind === "fix"
+      ? decision.delivery
+      : suggested?.kind === "fix" && suggested.repoId === repoId
+        ? suggested.delivery
+        : undefined
+  const fix = {
+    kind: "fix" as const,
+    repoId,
+    ...(picked ? { delivery: picked } : {}),
+  }
+
+  if (await triedAlready(db, issue.id, requesters)) {
+    return toPerson(trustNotes.again, fix)
+  }
+  for (const requester of requesters) {
+    const used = await runsToday(db, issue.orgId, requester.person, now)
+    if (used < requester.dailyCap) {
+      return as({ ...fix, reasoning: decision.reasoning }, requester)
+    }
+  }
+  return toPerson(trustNotes.cap(first.dailyCap), fix)
+}

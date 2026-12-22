@@ -8,6 +8,7 @@ import { notifyWatchers } from "@/lib/core/notify"
 import { countCollapsed } from "@/lib/core/reporters/flood"
 import { appsUsing } from "@/lib/core/repos/links"
 import { chooseApp, type AppChoice } from "@/lib/core/review/route-app"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db, DbTx } from "@/lib/db"
 import type { App } from "@/lib/generated/prisma/client"
 import {
@@ -184,6 +185,9 @@ async function apply(
     ? routingActivity.chosen(label, app.name, choice.reason)
     : routingActivity.unlinked(label)
 
+  // As at intake: a trusted request keeps its own issue.
+  const ownIssue = (await trustedReports(db, { ...issue, appId })).length > 0
+
   const merged = await db.$transaction(async (tx) => {
     await lockApp(tx, appId)
     if (appId !== issue.appId) await moveReports(tx, issue, appId, now)
@@ -195,7 +199,7 @@ async function apply(
           now,
         })
       : null
-    if (match && app && match.similarity >= app.dedupeHigh) {
+    if (match && app && !ownIssue && match.similarity >= app.dedupeHigh) {
       const done = await mergeInto(
         tx,
         issue,

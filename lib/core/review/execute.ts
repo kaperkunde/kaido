@@ -26,16 +26,20 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { usedBy } from "@/lib/core/repos/links"
 import { recordSpam } from "@/lib/core/reporters/spam"
+import { trustedVerdict, type Trusted } from "@/lib/core/trust/verdict"
 import type { Db } from "@/lib/db"
 import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
 import { forgeErrors } from "@/lib/strings/forge"
 import { NOTICES } from "@/lib/strings/review"
+import { trustActivity } from "@/lib/strings/trust"
 
 export type ApplyOptions = {
   /** The issue's `updatedAt` when the reviewer read it. */
   expectedUpdatedAt?: Date
   /** A person asked for a new review of an issue that waits for them. */
   replaceAwaiting?: boolean
+  /** Kaido's own stand-in for an answer it could not use: no verdict at all. */
+  unanswered?: boolean
 }
 
 const STATUS_AFTER: Record<VerdictInput["kind"], IssueStatus> = {
@@ -224,6 +228,7 @@ async function apply(
     return changed()
   }
 
+  let trusted: Trusted | null = null
   if (input.source === "ai") {
     if (issue.status === "closed" || issue.status === "fix_running") {
       return changed()
@@ -231,7 +236,13 @@ async function apply(
     if (issue.status === "waiting_review" && !options.replaceAwaiting) {
       return changed()
     }
-    if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
+    if (!options.unanswered) {
+      trusted = await trustedVerdict(db, issue, decision, now)
+    }
+    // Trust goes before "always ask for review before fixing".
+    if (trusted) {
+      decision = trusted.decision
+    } else if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
     }
@@ -316,6 +327,9 @@ async function apply(
       reasoning: decision.reasoning,
       recommended,
       state: decision.kind === "human_review" ? "awaiting_review" : "executed",
+      trustedRequesterId: trusted?.requester.entryId ?? null,
+      trustedName: trusted?.requester.name ?? null,
+      reviewerSaid: trusted?.reviewerSaid ?? null,
       decidedById: input.by?.userId ?? null,
       decidedAt: input.by ? now : null,
       createdAt: now,
@@ -327,6 +341,7 @@ async function apply(
       issueId: issue.id,
       repoId: decision.repoId,
       verdictId: verdict.id,
+      mustBeTrusted: trusted !== null,
     })
     if (!queued.ok) {
       await db.verdict.delete({ where: { id: verdict.id } })
@@ -368,14 +383,21 @@ async function apply(
       type: input.source === "ai" ? "ai_review" : "status",
       authorId: input.by?.userId ?? null,
       authorName: input.by?.name ?? null,
-      body: decisionLabel({
-        kind: decision.kind,
-        repo: repoName,
-        duplicateOf: target?.number,
-        closeReason: verdict.closeReason,
-        delivery,
-        byRules: deliveryByRules,
-      }),
+      body: [
+        decisionLabel({
+          kind: decision.kind,
+          repo: repoName,
+          duplicateOf: target?.number,
+          closeReason: verdict.closeReason,
+          delivery,
+          byRules: deliveryByRules,
+        }),
+        trusted
+          ? trustActivity.verdict(trusted.requester.name, trusted.reviewerSaid)
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
       verdictId: verdict.id,
       createdAt: now,
     },

@@ -8,8 +8,10 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
+import { handToPerson, stillTrusted } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
+import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import { oneLine } from "./claude-sessions"
 import { getFixer } from "./fixer"
@@ -76,6 +78,18 @@ async function notReady(fixer: Fixer): Promise<string | null> {
   return status.signedIn ? null : "The fixer is not signed in to Claude."
 }
 
+/** A trusted run never changes the workflows that check it. */
+function protectedFor(run: FixRun, paths: string[]): string[] {
+  return run.trustedPerson && run.strategy !== "branch_only"
+    ? [...new Set([...paths, PROTECTED_WORKFLOWS])]
+    : paths
+}
+
+/** A trusted run whose trust is gone. */
+async function lostTrust(db: Db, run: FixRun): Promise<boolean> {
+  return run.trustedPerson !== null && (await stillTrusted(db, run)) === null
+}
+
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const issue = await db.issue.findUniqueOrThrow({
@@ -85,7 +99,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       reports: {
         where: { pendingEmail: false },
         orderBy: { createdAt: "asc" },
-        select: { text: true },
+        select: { id: true, text: true },
         take: 200,
       },
     },
@@ -96,6 +110,14 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   if (run.attempts === 0 && issue.status === "closed") {
     return cancel(db, run, now, "The issue was closed")
+  }
+  // A retry reads the reports afresh, so only the person has to hold.
+  const trusted = run.trustedPerson
+    ? await stillTrusted(db, { ...run, trustedReportIds: [] })
+    : null
+  if (run.trustedPerson && !trusted) {
+    await cancel(db, run, now, trustNotes.lapsed)
+    return handToPerson(db, run, now)
   }
   const fixer = getFixer()
   const reason = await notReady(fixer)
@@ -110,16 +132,23 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const verdict = run.verdictId
     ? await db.verdict.findUnique({ where: { id: run.verdictId } })
     : null
+  // Trusted: only what trusted people wrote. Not the other reports, nor what
+  // the reviewer wrote after reading them.
+  const used = trusted
+    ? issue.reports.filter((report) =>
+        trusted.some((row) => row.reportId === report.id),
+      )
+    : issue.reports
   const task = buildTask({
     repo: repo.fullName,
     appName: issue.app.name,
     issueNumber: issue.number,
-    title: issue.title,
-    summary: issue.publicSummary,
-    reasoning: verdict?.reasoning || null,
-    reports: issue.reports.map((report) => report.text),
+    title: trusted ? null : issue.title,
+    summary: trusted ? null : issue.publicSummary,
+    reasoning: trusted ? null : verdict?.reasoning || null,
+    reports: used.map((report) => report.text),
     baseBranch: run.baseBranch,
-    protectedPaths: repo.protectedPaths,
+    protectedPaths: protectedFor(run, repo.protectedPaths),
   })
   // Stored before the call: a crash during it still counts as a try.
   const starting = await move(
@@ -129,6 +158,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       state: "starting",
       attempts: run.attempts + 1,
       taskText: task,
+      trustedReportIds: trusted ? used.map((report) => report.id) : [],
       sessionId: null,
       sessionUrl: null,
       branch: null,
@@ -305,9 +335,10 @@ async function guard(
 ): Promise<
   { ok: true; violation: string | null } | { ok: false; message: string }
 > {
-  const { protectedPaths } = await db.repo.findUniqueOrThrow({
+  const stored = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
+  const protectedPaths = protectedFor(run, stored.protectedPaths)
   if (protectedPaths.length === 0) return { ok: true, violation: null }
   const diff = await forge.compare(repo, run.baseBranch, branch)
   if (!diff.ok) return { ok: false, message: diff.message }
@@ -335,12 +366,16 @@ async function words(db: Db, run: FixRun) {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
   })
-  const title = issue.title ? inert(oneLine(scrub(issue.title), 150)) : ""
+  // The reviewer wrote the title after reading every report.
+  const title =
+    issue.title && !run.trustedPerson
+      ? inert(oneLine(scrub(issue.title), 150))
+      : ""
   return {
     title: title
       ? `Fix: ${title} (Kaido issue ${issue.number})`
       : `Fix Kaido issue ${issue.number}`,
-    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from public reports: review it as such.`,
+    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : "public reports"}: review it as such.`,
   }
 }
 
@@ -467,6 +502,12 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) {
     const result = await forHuman(db, run, now, linked, checked.violation)
+    if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
+    return
+  }
+
+  if (run.strategy !== "branch_only" && (await lostTrust(db, run))) {
+    const result = await forHuman(db, run, now, linked, trustNotes.lapsed)
     if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
     return
   }
@@ -601,6 +642,8 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
   if (pr?.number === run.prNumber && pr.merged) {
     return merged(db, run, now, pr, target)
   }
+  // The last look: removed or edited since it was queued, it waits.
+  if (await lostTrust(db, run)) return toHuman(trustNotes.lapsed, "passed")
   const result = await linked.forge.mergePullRequest(
     linked.repo,
     run.prNumber!,

@@ -78,7 +78,9 @@ async function apply(
   now: Date,
 ): Promise<void> {
   if (event.type === "issue") {
-    await handleForgeIssue(db, repo, event.action, event.issue, now)
+    await handleForgeIssue(db, repo, event.action, event.issue, now, {
+      delivery: event.delivery,
+    })
   } else if (event.type === "issue_comment") {
     await handleForgeComment(db, repo, event.issueNumber, event.comment, now)
   } else if (event.merged) {

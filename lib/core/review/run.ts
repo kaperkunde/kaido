@@ -6,6 +6,8 @@ import { jsonSchema, tool, type ModelMessage } from "ai"
 import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
 import { syncIssueToForge } from "@/lib/core/forge"
+import { fromLines } from "@/lib/core/trust/describe"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import { issueTitle } from "@/lib/core/issues/labels"
 import type { Db } from "@/lib/db"
 import type { ReviewRun, ReviewTrigger } from "@/lib/generated/prisma/client"
@@ -186,7 +188,10 @@ async function reviewOne(
     include: {
       app: true,
       org: true,
-      reports: { orderBy: { createdAt: "asc" } },
+      reports: {
+        orderBy: { createdAt: "asc" },
+        include: { reporter: { select: { externalId: true } } },
+      },
       activity: { where: { type: "note" }, orderBy: { createdAt: "asc" } },
       verdicts: { orderBy: { createdAt: "desc" }, take: 5 },
       _count: { select: { watchers: true } },
@@ -202,6 +207,7 @@ async function reviewOne(
   const repoIds = repos.map((repo) => repo.id)
   const canChooseDelivery = repos.some((repo) => repo.delivery)
   const canSync = issue.app.pushIssuesToForge && !issue.forgeUrl
+  const requesters = await trustedReports(db, issue)
   const messages = reviewMessages(
     rulesMessage(issue.org.rules, issue.app.rules),
     issueMessage({
@@ -216,7 +222,13 @@ async function reviewOne(
         watchers: issue._count.watchers,
         reporters: new Set(issue.reports.map((row) => row.reporterId)).size,
         title: issue.title,
-        reports: issue.reports,
+        reports: issue.reports.map((report) => ({
+          ...report,
+          from: fromLines(
+            report,
+            requesters.find((row) => row.reportId === report.id),
+          ),
+        })),
         notes: issue.activity.map((entry) => entry.body),
         earlier: issue.verdicts.reverse(),
       },
@@ -274,6 +286,7 @@ async function reviewOne(
     {
       expectedUpdatedAt: issue.updatedAt,
       replaceAwaiting: run.trigger === "single",
+      unanswered: !answer,
     },
   )
   if (!applied.ok) {

@@ -10,9 +10,12 @@ import {
 import { notifyWatchers } from "@/lib/core/notify"
 import { countCollapsed } from "@/lib/core/reporters/flood"
 import { hashToken } from "@/lib/core/security/tokens"
+import { listedEntries } from "@/lib/core/trust/evaluate"
+import { textHash } from "@/lib/core/trust/text"
 import { setIssueEmbedding, setReportEmbedding } from "@/lib/core/vectors"
 import type { Db, DbTx } from "@/lib/db"
 import { forgeNames } from "@/lib/strings/forge"
+import { trustActivity } from "@/lib/strings/trust"
 import type {
   App,
   Issue,
@@ -58,6 +61,8 @@ function externalIdFor(input: IngestInput): string {
 
 function trustFor(input: IngestInput): TrustLevel {
   if (input.channel === "forge") return "forge_account"
+  // A signed-in admin: their address is the one they sign in with.
+  if (input.channel === "admin") return "verified_email"
   const { emailTrusted, emailConfirmed } = input.reporter
   if (!emailOf(input)) return "anonymous"
   return emailTrusted || emailConfirmed ? "verified_email" : "unverified_email"
@@ -70,6 +75,8 @@ function channelFor(
   trust: TrustLevel,
 ): WatcherChannel {
   if (input.channel === "forge") return "forge"
+  // They watch it in Kaido.
+  if (input.channel === "admin") return "none"
   if (trust === "anonymous") return "none"
   if (input.channel === "api") return app.webhookUrl ? "webhook" : "none"
   return input.reporter.emailConfirmed ? "email" : "none"
@@ -168,6 +175,8 @@ async function place(
     forge,
     undecided,
     routing,
+    ownIssue,
+    filedBy,
     now,
   }: {
     app: App
@@ -178,6 +187,9 @@ async function place(
     forge?: IngestInput["forge"]
     undecided?: IngestInput["appUndecided"]
     routing?: boolean
+    /** Never merged into another issue, only flagged as maybe the same. */
+    ownIssue?: boolean
+    filedBy?: string
     now: Date
   },
 ): Promise<Placed> {
@@ -191,7 +203,8 @@ async function place(
           now,
         })
       : null
-  const merged = match !== null && match.similarity >= app.dedupeHigh
+  const merged =
+    !ownIssue && match !== null && match.similarity >= app.dedupeHigh
   const maybe = match !== null && !merged && match.similarity >= app.dedupeLow
 
   let issue: Issue
@@ -235,7 +248,7 @@ async function place(
       data: {
         issueId: issue.id,
         type: "created",
-        body: `From ${source} report`,
+        body: filedBy ?? `From ${source} report`,
         createdAt: now,
       },
     })
@@ -378,6 +391,7 @@ export async function ingestReport(
   const trust = trustFor(input)
   const accepted =
     input.channel === "forge" ||
+    input.channel === "admin" ||
     app.acceptedTrust.includes(trust) ||
     // A held report may still become a verified one.
     (held && app.acceptedTrust.includes("verified_email"))
@@ -392,6 +406,23 @@ export async function ingestReport(
   // Outside the transaction: it is a call to another service.
   const embedded = held || replyTo ? null : await embedSafely(text)
   const channel = channelFor(app, input, trust)
+  const { author, admin } = input
+  // A trusted request keeps its own issue: merged into another, it could land
+  // on one that is closed, or be lost among somebody else's words.
+  const ownIssue =
+    input.channel === "admin" ||
+    Boolean(
+      author?.vouched &&
+      author.id &&
+      (
+        await listedEntries(db, { orgId: app.orgId, appId: app.id }, [
+          author.id,
+        ])
+      ).length > 0,
+    )
+  const filedBy = admin
+    ? trustActivity.filed(admin.name, admin.throughMcp)
+    : undefined
 
   const data = {
     appId: app.id,
@@ -403,6 +434,24 @@ export async function ingestReport(
     metadata: cleanMetadata(input.metadata),
     ipHash: input.ipHash ?? null,
     createdAt: now,
+    ...(input.channel === "forge" && author
+      ? {
+          authorId: author.id ?? null,
+          authorLogin: clean(author.login),
+          authorAssociation: author.association
+            ? clean(author.association)
+            : null,
+          postedVia: author.viaApp ? clean(`app:${author.viaApp}`) : null,
+          vouchedHash: author.vouched && author.id ? textHash(text) : null,
+        }
+      : {}),
+    ...(input.channel === "admin" && admin
+      ? {
+          adminId: admin.id,
+          authorLogin: clean(admin.name),
+          postedVia: admin.throughMcp ? "mcp" : null,
+        }
+      : {}),
   }
 
   const stored = await db.$transaction(async (tx) => {
@@ -469,6 +518,8 @@ export async function ingestReport(
         forge,
         undecided: input.appUndecided,
         routing: input.appRouting,
+        ownIssue,
+        filedBy,
         now,
       }),
     }
