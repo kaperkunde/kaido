@@ -1,6 +1,7 @@
 import { fail, ok } from "@kaperkunde/next-kit"
 
 import type {
+  ForgeAccount,
   ForgeAdapter,
   ForgeCheckRun,
   ForgeIssue,
@@ -26,7 +27,11 @@ export type FakeForge = ForgeAdapter & {
     body: string
     labels: string[]
   })[]
-  /** Checks by ref; passed when not set. */
+  /** Accounts by lower-case login. */
+  users: Map<string, ForgeAccount>
+  /** A branch's head when it moved, as "repo:branch"; "sha:<branch>" else. */
+  heads: Map<string, string>
+  /** Checks by branch or commit; passed when not set. */
   checks: Map<string, ForgeCheckRun[]>
   sign(body: string, secret: string): string
 }
@@ -38,6 +43,10 @@ export function fakeForge(): FakeForge {
     forge.issues.set(repo, list)
     return list
   }
+  const headOf = (repo: string, branch: string) =>
+    forge.heads.get(`${repo}:${branch}`) ?? `sha:${branch}`
+  /** A commit is read as the branch it is the head of. */
+  const branchOf = (ref: string) => ref.replace(/^sha:/, "")
   const record = (method: string, repo: string, ...args: unknown[]) =>
     forge.calls.push({ method, repo, args })
 
@@ -49,6 +58,8 @@ export function fakeForge(): FakeForge {
     diffs: new Map(),
     pullRequests: [],
     checks: new Map(),
+    users: new Map(),
+    heads: new Map(),
     sign: (body, secret) => signBody(secret, body),
 
     async listRepositories() {
@@ -113,14 +124,14 @@ export function fakeForge(): FakeForge {
       record("getBranch", repo, name)
       return ok({
         branch: forge.branches.has(`${repo}:${name}`)
-          ? { name, sha: "abc123" }
+          ? { name, sha: headOf(repo, name) }
           : null,
       })
     },
     async compare(repo, base, head) {
       record("compare", repo, base, head)
       return ok(
-        forge.diffs.get(`${repo}:${head}`) ?? {
+        forge.diffs.get(`${repo}:${branchOf(head)}`) ?? {
           files: ["src/index.ts"],
           additions: 1,
           deletions: 1,
@@ -153,7 +164,8 @@ export function fakeForge(): FakeForge {
     },
     async getChecks(repo, ref) {
       record("getChecks", repo, ref)
-      const runs = forge.checks.get(ref) ?? []
+      const runs =
+        forge.checks.get(ref) ?? forge.checks.get(branchOf(ref)) ?? []
       const state = runs.some((run) => run.state === "failed")
         ? "failed"
         : runs.some((run) => run.state === "pending")
@@ -161,10 +173,13 @@ export function fakeForge(): FakeForge {
           : "passed"
       return ok({ state, runs })
     },
-    async mergePullRequest(repo, number) {
-      record("mergePullRequest", repo, number)
+    async mergePullRequest(repo, number, headSha) {
+      record("mergePullRequest", repo, number, headSha)
       const pr = forge.pullRequests.find((row) => row.number === number)
       if (!pr) return fail("NOT_FOUND", "No such pull request.")
+      if (headOf(repo, pr.head) !== headSha) {
+        return fail("CONFLICT", "The branch moved.")
+      }
       pr.merged = true
       pr.state = "closed"
       return ok({ sha: "merged123" })
@@ -175,6 +190,10 @@ export function fakeForge(): FakeForge {
         .find((row) => row.number === number)
         ?.labels.push(...labels)
       return ok()
+    },
+    async findUser(login) {
+      record("findUser", "", login)
+      return ok({ account: forge.users.get(login.toLowerCase()) ?? null })
     },
   }
   return forge

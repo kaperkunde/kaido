@@ -181,6 +181,32 @@ describe("merge to dev when CI passes", () => {
     expect(fixRunSettled).toHaveBeenCalledTimes(1)
   })
 
+  it("merges only the commit whose checks it read", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("passed")])
+    await pass(3)
+    expect((await read(id)).state).toBe("merged")
+    expect(
+      fakes.forge.calls
+        .filter((call) => call.method === "mergePullRequest")
+        .filter((call) => call.repo === repo)
+        .map((call) => call.args[1]),
+    ).toEqual([`sha:${branch}`])
+  })
+
+  it("leaves a branch that moved between the check and the merge", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("passed")])
+    const merge = fakes.forge.mergePullRequest
+    fakes.forge.mergePullRequest = (...args) => {
+      fakes.forge.heads.set(`${repo}:${branch}`, "pushed-since")
+      return merge(...args)
+    }
+    await pass(3)
+    expect((await read(id)).state).toBe("pr_for_human")
+    expect(prsOf(repo)[0]).toMatchObject({ base: "dev", merged: false })
+  })
+
   it("leaves a failing change to a person, with the failing run linked", async () => {
     const { id, branch, repo } = await toCi()
     fakes.forge.checks.set(branch, [check("failed")])

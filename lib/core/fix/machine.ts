@@ -554,7 +554,19 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!result.ok) await forgeTrouble(db, noted, now, result.message, giveUp)
   }
 
-  const checks = await linked.forge.getChecks(linked.repo, branch)
+  // Checked, compared and merged: one and the same commit.
+  const head = await linked.forge.getBranch(linked.repo, branch)
+  if (!head.ok) return forgeTrouble(db, run, now, head.message, giveUp)
+  const sha = head.branch?.sha
+  if (!sha) {
+    const found = await linked.forge.findPullRequest(linked.repo, branch)
+    const gone = found.ok ? found.pullRequest : null
+    if (gone?.number === run.prNumber && gone?.merged) {
+      return merged(db, run, now, gone, `Merged into ${run.targetBranch}`)
+    }
+    return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
+  }
+  const checks = await linked.forge.getChecks(linked.repo, sha)
   const { requiredChecks } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
@@ -578,8 +590,8 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
 
-  // The branch may have moved since it was checked.
-  const checked = await guard(db, run, linked, branch)
+  // The branch may have moved since it was last compared.
+  const checked = await guard(db, run, linked, sha)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) return toHuman(checked.violation, "passed")
   const found = await linked.forge.findPullRequest(linked.repo, branch)
@@ -589,7 +601,11 @@ async function watchChecks(db: Db, run: FixRun, now: Date): Promise<void> {
   if (pr?.number === run.prNumber && pr.merged) {
     return merged(db, run, now, pr, target)
   }
-  const result = await linked.forge.mergePullRequest(linked.repo, run.prNumber!)
+  const result = await linked.forge.mergePullRequest(
+    linked.repo,
+    run.prNumber!,
+    sha,
+  )
   if (!result.ok) {
     if (result.code === "UNAVAILABLE" && age <= CI_TIMEOUT_MS) {
       return waitWith(db, run, now, result.message)

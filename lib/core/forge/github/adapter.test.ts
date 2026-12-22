@@ -267,9 +267,39 @@ describe("the GitHub adapter", () => {
         labels: ["kaido"],
       }),
     ).toMatchObject({ ok: true, pullRequest: { number: 7 } })
-    expect(await forge.mergePullRequest("acme/web", 7)).toEqual({
+    expect(await forge.mergePullRequest("acme/web", 7, "abc123")).toEqual({
       ok: true,
       sha: "m1",
+    })
+    // The merge names the commit that was checked.
+    expect(server.requests.at(-1)?.body).toEqual({ sha: "abc123" })
+  })
+
+  it("looks an account up by login", async () => {
+    route = () => ({
+      body: {
+        id: 42,
+        login: "Sam",
+        type: "User",
+        avatar_url: "https://avatars.example/42",
+        created_at: "2020-01-02T00:00:00Z",
+      },
+    })
+    expect(await adapter().findUser("sam")).toEqual({
+      ok: true,
+      account: {
+        id: "42",
+        login: "Sam",
+        type: "User",
+        avatarUrl: "https://avatars.example/42",
+        createdAt: new Date("2020-01-02T00:00:00Z"),
+      },
+    })
+    expect(server.requests[0]?.url).toBe("/users/sam")
+    route = () => ({ status: 404 })
+    expect(await adapter().findUser("nobody")).toEqual({
+      ok: true,
+      account: null,
     })
   })
 

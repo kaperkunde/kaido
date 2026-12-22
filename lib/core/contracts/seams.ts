@@ -29,6 +29,17 @@ export type IngestInput = {
     emailConfirmed?: boolean
     forgeLogin?: string | null
   }
+  /** A repository account, as a signed delivery or a read of the forge told. */
+  author?: {
+    id?: string
+    login: string
+    association?: string
+    viaApp?: string
+    /** A signed "opened" delivery whose sender is the author. */
+    vouched: boolean
+  }
+  /** channel "admin": who filed it, and through which door. */
+  admin?: { id: string; name: string; throughMcp: boolean }
   /** A reply to this issue (its number in the app's organization). */
   issueNumber?: number | null
   metadata?: Record<string, string | number | boolean | null>
