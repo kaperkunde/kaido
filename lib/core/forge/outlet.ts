@@ -48,7 +48,7 @@ export async function syncIssueToForge(
       (
         await db.repo.findFirst({
           where: { appId: issue.appId },
-          orderBy: { createdAt: "asc" },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         })
       )?.id
     if (!repoId) return ok({ url: null })

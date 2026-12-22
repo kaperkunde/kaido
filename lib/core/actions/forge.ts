@@ -327,7 +327,7 @@ export const listRepositories = defineAction({
     const [rows, github] = await Promise.all([
       ctx.db.repo.findMany({
         where: { app: { orgId: org.orgId }, appId },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: { app: true, connection: true },
       }),
       ctx.db.githubApp.findUnique({ where: { id: "install" } }),
