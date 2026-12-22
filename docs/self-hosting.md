@@ -1,0 +1,113 @@
+# Self-hosting
+
+One container (Next.js, scheduled work included) and one Postgres with
+pgvector. Migrations run each time the container starts; a failed one stops the
+start. `GET /api/health` checks the database, the migrations and `vector`, and
+the image uses it as its healthcheck.
+
+## Run it
+
+- **Compose:** `docker-compose.yaml` (see the README). It listens on
+  `127.0.0.1:3000`; put a TLS proxy in front.
+- **Coolify, or any platform that builds a Dockerfile:** build
+  `deploy/Dockerfile` with the repository root as context, expose port 3000 and
+  give it a `pgvector/pgvector:pg17` database in `DATABASE_URL`.
+  `docker-compose.coolify.yml` is the whole stack as one resource.
+
+## Settings
+
+Every value is read as the container starts. Empty counts as unset.
+
+| Variable                                                               | Needed            | What it is                                                                   |
+| ---------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                         | yes               | Postgres with pgvector. Compose sets it                                      |
+| `POSTGRES_PASSWORD`                                                    | compose           | The bundled database's password                                              |
+| `KAIDO_URL`                                                            | yes               | The public address. https outside localhost                                  |
+| `KAIDO_AUTH_SECRET`                                                    | yes               | 32+ random characters, signs sessions and links                              |
+| `KAIDO_SECRET_KEY`                                                     | yes               | Base64 of 32 random bytes, encrypts stored secrets. **Losing it loses them** |
+| `KAIDO_SETUP_TOKEN`                                                    | no                | Guards `/setup`. Unset: one is printed at start                              |
+| `KAIDO_TRUSTED_PROXY_HOPS`                                             | no                | Proxies in front, for the caller's address. Default 1                        |
+| `KAIDO_MAIL_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_FROM`, `_REPLY_TO` | for mail          | SMTP. Unset: `localhost:1025`                                                |
+| `KAIDO_LLM_PROVIDER`                                                   | for reviews       | `anthropic` or `openai-compatible`                                           |
+| `KAIDO_LLM_BASE_URL`                                                   | openai-compatible | The API's `/v1` address                                                      |
+| `KAIDO_LLM_API_KEY`, `KAIDO_LLM_MODEL`                                 | for reviews       | Key and model (a comma-separated list gives fallbacks)                       |
+| `KAIDO_EMBEDDINGS_PROVIDER`                                            | no                | `openai-compatible` (default), or `fake` for development                     |
+| `KAIDO_EMBEDDINGS_BASE_URL`                                            | no                | Default `https://api.openai.com/v1`. http only on a local network            |
+| `KAIDO_EMBEDDINGS_API_KEY`                                             | for duplicates    | Its key                                                                      |
+| `KAIDO_EMBEDDINGS_MODEL`                                               | no                | Default `text-embedding-3-small`                                             |
+| `KAIDO_EMBEDDINGS_DIMENSIONS`                                          | no                | Default and maximum 1024                                                     |
+| `KAIDO_EMBEDDINGS_HEADERS`                                             | no                | JSON object of extra request headers                                         |
+| `KAIDO_EMBEDDINGS_RPM`                                                 | no                | Requests per minute                                                          |
+| `KAIDO_LEGAL`                                                          | no                | `links` (default) or `kaperkunde`                                            |
+| `KAIDO_LEGAL_DOCS_VERSION`                                             | no                | Build argument, Kaperkunde's own install only                                |
+| `KAIDO_FIXER_MCP_URL`, `KAIDO_FIXER_MCP_TOKEN`                         | for fixes         | The fixer and its bearer token                                               |
+| `KAIDO_SCHEDULER`                                                      | no                | `off` stops scheduled work                                                   |
+
+Terms and privacy links are two URLs under Settings > Branding. Self-hosters
+need nothing else; `KAIDO_LEGAL=kaperkunde` renders documents that are not open
+source.
+
+## Models and embeddings
+
+> **This release ships without the embeddings client**: duplicates are not
+> merged automatically yet. Reports are stored and marked for embedding.
+> Settings for it are below.
+
+The default is OpenAI's `text-embedding-3-small` at 1024 dimensions. A metered
+gateway that wants its own header works the same way:
+
+```bash
+KAIDO_EMBEDDINGS_BASE_URL=https://gateway.example/v1
+KAIDO_EMBEDDINGS_API_KEY=...
+KAIDO_EMBEDDINGS_HEADERS={"x-gateway-account":"support"}
+```
+
+After changing model or dimensions, re-embed (MCP tool `reembed_all`).
+
+## Forges
+
+- **GitHub:** Kaido creates a GitHub App for your install (connect a repository
+  in the wizard or an app's repositories tab). There are no token settings. The
+  App's webhook needs `KAIDO_URL` to be reachable from GitHub; without it,
+  issues are polled.
+- **Forgejo:** a base URL and an access token. Issues, comments and webhooks
+  work; fixing is GitHub only.
+
+## The fixer
+
+Fixes run as Claude Code cloud sessions through
+[claude-sessions-mcp](https://github.com/kaperkunde/claude-sessions-mcp), the
+`fixer` compose profile:
+
+```bash
+KAIDO_FIXER_MCP_URL=http://claude-sessions:8080/mcp
+KAIDO_FIXER_MCP_TOKEN=...   # openssl rand -hex 24
+docker compose --profile fixer up -d
+```
+
+Then sign in under Settings > Fixer. Know this first: it uses your **personal
+Claude account** through an **unofficial API** that can change without notice,
+and **one container owns the login** (do not share the volume or run two).
+Never publish its port.
+
+## What leaves your server
+
+| To                        | What                                                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| The model (`KAIDO_LLM_*`) | Report text, metadata, rules, titles                                                                            |
+| The embeddings service    | Report text                                                                                                     |
+| The fixer and the forge   | A task holding report text, quoted as untrusted data, with addresses and secrets scrubbed; titles and summaries |
+| Your SMTP server          | Addresses and notices                                                                                           |
+| Your app's webhook        | Issue number, title, status, your reporter id, the notice                                                       |
+
+## Limits
+
+Run one container: rate limits are kept in memory, and the scheduler runs in the
+app process.
+
+## Backups and upgrades
+
+Back up Postgres (`docker compose exec postgres pg_dump -U kaido kaido`) **and**
+`KAIDO_SECRET_KEY`; with the fixer, its login volume too (or sign in again).
+To upgrade: back up, `git pull`, `docker compose up -d --build`. Migrations
+apply on start.
