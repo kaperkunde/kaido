@@ -30,7 +30,7 @@ function filterFrom(params: Params) {
   }
 }
 
-const SELECT = "min-h-11 md:min-h-9"
+const SELECT = "min-h-11 md:min-h-9 md:w-auto"
 
 export default async function IssuesPage({
   searchParams,

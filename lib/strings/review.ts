@@ -202,7 +202,8 @@ export const UI = {
   timezone: "Time zone",
   model: "Model",
   defaultModel: "Default",
-  waitingCount: (count: number) => `${count} issues waiting`,
+  waitingCount: (count: number) =>
+    `${count} ${count === 1 ? "issue" : "issues"} waiting`,
   lastRun: "Last run",
   stillRunning: "Running…",
   decided: (count: number) => `${count} decided`,
