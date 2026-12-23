@@ -231,8 +231,11 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
     })
-    // A run can ask more than once: a second question finds the issue at work.
-    const again = run.state === "paused" && issue.status === "fix_running"
+    // A run can ask, or reach a person, more than once: the second time finds
+    // the issue at work.
+    const again =
+      (run.state === "paused" || run.state === "pr_for_human") &&
+      issue.status === "fix_running"
     if (seen && !again) return
     await db.activityEntry.create({
       data: { issueId: issue.id, type: "fix_run", fixRunId: run.id, body },

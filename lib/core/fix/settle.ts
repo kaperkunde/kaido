@@ -13,10 +13,13 @@ export async function archiveSession(run: Pick<FixRun, "sessionId">) {
 
 /**
  * A run is over, or paused: tell the reviewer's side, and put the session
- * away. A paused run keeps its session.
+ * away. A paused run keeps its session, and so does one whose pull request is
+ * with a person: a comment can send it on until that is merged or closed.
  */
 export async function settle(db: Db, run: FixRun): Promise<void> {
-  if (run.state !== "paused") await archiveSession(run)
+  if (run.state !== "paused" && run.state !== "pr_for_human") {
+    await archiveSession(run)
+  }
   try {
     await fixRunSettled(db, run.id)
   } catch (error) {

@@ -10,10 +10,18 @@ import type {
 import { forgeFor } from "@/lib/core/forge"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
+import { quoteUntrusted } from "@/lib/core/security/quote"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { ABANDON, INSTRUCTIONS, LIMIT, RESUME, WAIT } from "@/lib/strings/fix"
+import {
+  ABANDON,
+  CHECKS,
+  INSTRUCTIONS,
+  LIMIT,
+  RESUME,
+  WAIT,
+} from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
@@ -81,6 +89,8 @@ export const CI_TIMEOUT_MS = 60 * MINUTE
 export const NO_CHECKS_MS = 10 * MINUTE
 /** Checks appear one by one: with no list of them, wait before believing. */
 export const CI_SETTLE_MS = 2 * MINUTE
+/** How often failed checks go back to the session before a person gets them. */
+export const MAX_CI_RETURNS = 2
 /** How long the forge may keep refusing a step. */
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 /** GitHub's compare lists no more files than this. */
@@ -482,18 +492,46 @@ async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
   )
 }
 
+/** The branch Kaido itself merges the run into once checks pass, or null. */
+const mergesInto = (run: FixRun) =>
+  run.strategy === "merge_dev" ? run.targetBranch : null
+
+/** The failed checks the session has yet to be told of. */
+function untoldChecks(run: FixRun): string | null {
+  const last = timelineOf(run).findLast(({ event }) =>
+    [CHECKS.sentBack, RESUME.resumed].includes(event),
+  )
+  return last?.event === CHECKS.sentBack ? (last.detail ?? "") : null
+}
+
+/** Not after a turn that pushed nothing: the same commit would fail again. */
+function mayReturn(run: FixRun): boolean {
+  const events = timelineOf(run).map((entry) => entry.event)
+  const returns = events.filter((event) => event === CHECKS.sentBack).length
+  return (
+    run.sessionId !== null &&
+    returns < MAX_CI_RETURNS &&
+    (returns === 0 ||
+      events.lastIndexOf(PUSHED) > events.lastIndexOf(CHECKS.sentBack))
+  )
+}
+
 /** What a session is told when it goes on. */
 function resumeMessage(
   run: FixRun,
   comments: string[],
   waited: WaitEnded | null,
 ): string {
+  const checks = untoldChecks(run)
   return [
     ...(run.limitedAt ? [LIMIT.words] : []),
+    ...(checks !== null
+      ? [CHECKS.words, quoteUntrusted(checks, { label: "failed checks" })]
+      : []),
     ...(waited ? [waited.words] : []),
     ...(comments.length > 0
       ? [RESUME.words]
-      : run.limitedAt || waited
+      : run.limitedAt || waited || checks !== null
         ? []
         : [RESUME.noWords]),
     ...comments,
@@ -501,6 +539,9 @@ function resumeMessage(
     ...(run.prNumber ? [RESUME.samePull] : []),
   ].join("\n\n")
 }
+
+/** The timeline event for a branch with something new to judge. */
+const PUSHED = "Branch pushed"
 
 /** The timeline event that says since when the session cannot be reached. */
 export const NO_SESSION = "Waiting for the session"
@@ -519,6 +560,17 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   if (run.startedAt && now.getTime() - +run.startedAt > RESUME_MAX_MS) {
     return notResumed(db, run, now, RESUME.tooOld)
+  }
+  if (run.prNumber) {
+    // Settled while it waited its turn: nobody is woken for it.
+    const linked = await forgeFor(db, run.repoId)
+    const pr = linked.ok ? await ownPull(run, linked) : linked
+    if (pr.ok && pr.pr.merged) {
+      return merged(db, run, now, pr.pr, "Pull request merged")
+    }
+    if (pr.ok && pr.pr.state === "closed") {
+      return cancel(db, run, now, "Closed without merging")
+    }
   }
   const poll = await fixer.poll(run.sessionId!)
   // An archived one may be allowed back.
@@ -646,7 +698,10 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
       run,
       // What a session that did get the message pushed is checked first.
       {
-        state: run.state === "queued" ? "pr_open" : "branch_pushed",
+        state:
+          run.state === "queued" && !mergesInto(run)
+            ? "pr_open"
+            : "branch_pushed",
         limitedAt: null,
         blockedOn: null,
       },
@@ -894,11 +949,17 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!found.branch) return nothing("No branch was pushed.")
   const { sha } = found.branch
   if (run.prNumber && sha === run.headSha) {
-    // Answered in words, or nothing was asked: nothing new to check.
+    // Answered in words, or nothing was asked: nothing new to check. Where
+    // Kaido merges, the checks still decide.
     await move(
       db,
       run,
-      { state: "pr_open", summary, blockedOn: null, error: null },
+      {
+        state: mergesInto(run) ? "branch_pushed" : "pr_open",
+        summary,
+        blockedOn: null,
+        error: null,
+      },
       now,
       RESUME.noCommits,
     )
@@ -944,7 +1005,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       error: null,
     },
     now,
-    "Branch pushed",
+    PUSHED,
     `${own.files.length} file${own.files.length === 1 ? "" : "s"}, +${own.additions} −${own.deletions}`,
   )
 }
@@ -1249,6 +1310,28 @@ async function words(db: Db, run: FixRun) {
   }
 }
 
+async function issueClosed(db: Db, run: FixRun): Promise<boolean> {
+  const { status } = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { status: true },
+  })
+  return status === "closed"
+}
+
+/** The run's own pull request, by its number: its branch can have another. */
+async function ownPull(
+  run: FixRun,
+  { forge, repo }: Forge,
+): Promise<
+  { ok: true; pr: ForgePullRequest } | { ok: false; message: string }
+> {
+  const found = await forge.getPullRequest(repo, run.prNumber!)
+  if (!found.ok) return found
+  const { state, merged, head, base } = found.pullRequest
+  const pr = { number: run.prNumber!, url: run.prUrl!, state, merged }
+  return { ok: true, pr: { ...pr, head, base } }
+}
+
 /** The branch's pull request into `base`, opened if there is none. */
 async function pullRequestInto(
   db: Db,
@@ -1260,9 +1343,14 @@ async function pullRequestInto(
 ): Promise<
   { ok: true; pr: ForgePullRequest } | { ok: false; message: string }
 > {
-  const found = await forge.findPullRequest(repo, branch)
-  if (!found.ok) return { ok: false, message: found.message }
-  const existing = found.pullRequest
+  const own = run.prNumber ? await ownPull(run, { forge, repo }) : null
+  if (own && !own.ok) return own
+  let existing = own?.pr ?? null
+  if (existing?.base !== base) {
+    const found = await forge.findPullRequest(repo, branch)
+    if (!found.ok) return { ok: false, message: found.message }
+    existing = found.pullRequest
+  }
   if (
     existing &&
     existing.base === base &&
@@ -1337,7 +1425,17 @@ async function forHuman(
     "Pull request for a person",
     failing[0]?.url ? `${reason} ${failing[0].url}` : reason,
   )
-  if (done) await settle(db, done)
+  if (done) {
+    await settle(db, done)
+    // Written while the checks ran, when no session was listening.
+    if (
+      done.sessionId &&
+      (await unsentComments(db, done)).length > 0 &&
+      !(await issueClosed(db, done))
+    ) {
+      await resumeRun(db, done, RESUME.waited, now)
+    }
+  }
   return { ok: true }
 }
 
@@ -1515,10 +1613,9 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   const branch = run.branch!
   if (run.prNumber) {
     // Closed while the session worked on it: no other one is opened.
-    const found = await linked.forge.findPullRequest(linked.repo, branch)
-    if (!found.ok) return forgeTrouble(db, run, now, found.message, giveUp)
-    const pr = found.pullRequest
-    if (pr?.number === run.prNumber && pr.state === "closed" && !pr.merged) {
+    const own = await ownPull(run, linked)
+    if (!own.ok) return forgeTrouble(db, run, now, own.message, giveUp)
+    if (own.pr.state === "closed" && !own.pr.merged) {
       return cancel(db, run, now, "Closed without merging")
     }
   }
@@ -1555,8 +1652,8 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
 
-  const toTarget = run.strategy === "merge_dev" && run.targetBranch
-  const base = toTarget ? run.targetBranch! : run.baseBranch
+  const toTarget = mergesInto(run)
+  const base = toTarget ?? run.baseBranch
   const opened = await pullRequestInto(db, run, linked, branch, base)
   if (!opened.ok) return forgeTrouble(db, run, now, opened.message, giveUp)
   const { pr } = opened
@@ -1578,9 +1675,9 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     `#${pr.number} into ${base}`,
   )
   if (!next) return
-  // Nothing more may be pushed to a branch that is being judged. One that a
-  // person merges can still be worked on: its session is kept.
-  if (toTarget) return archiveSession(next)
+  // The session is kept: failed checks or a comment can send it on. But nothing
+  // more is asked of it while the checks judge what is there.
+  if (toTarget) return
   if ((await unsentComments(db, next)).length > 0) {
     await resumeRun(db, next, RESUME.waited, now)
   }
@@ -1612,12 +1709,16 @@ export function judgeChecks(
     : { state: "pending" }
 }
 
+/** As many failed checks are named to the session. */
+const FAILING_MAX = 20
+
 /** The timeline event that says which commit the checks are read on. */
 const WATCHING = "Waiting for checks"
 
 async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   let run = current
-  const since = eventAt(run, "Pull request opened") ?? now
+  const since =
+    eventAt(run, RESUME.rechecked) ?? eventAt(run, "Pull request opened") ?? now
   const age = now.getTime() - since.getTime()
   const giveUp = age > CI_TIMEOUT_MS + FORGE_TIMEOUT_MS
   const linked = await forgeFor(db, run.repoId)
@@ -1648,7 +1749,8 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   }
   // With no required checks named, the wait for them to appear counts from
   // when this commit was first seen. The time limit still counts from the
-  // pull request, so pushing cannot stretch it.
+  // pull request, or the session's last turn on it, so pushing cannot stretch
+  // it.
   if (timelineOf(run).findLast((e) => e.event === WATCHING)?.detail !== sha) {
     const noted = await move(db, run, {}, now, WATCHING, sha)
     if (!noted) return
@@ -1664,6 +1766,27 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     : { state: "pending" }
 
   if (verdict.state === "failed") {
+    // Without its trust, a person decides before the session does more.
+    if (
+      mayReturn(run) &&
+      !(await issueClosed(db, run)) &&
+      !(await lostTrust(db, run))
+    ) {
+      await resumeRun(
+        db,
+        run,
+        CHECKS.sentBack,
+        now,
+        { headSha: sha, ciState: "failed" },
+        verdict.failing
+          .slice(0, FAILING_MAX)
+          .map((check) =>
+            `${oneLine(check.name, 100)} ${check.url ?? ""}`.trim(),
+          )
+          .join(", "),
+      )
+      return
+    }
     return toHuman("CI failed.", "failed", verdict.failing)
   }
   if (verdict.state === "pending") {

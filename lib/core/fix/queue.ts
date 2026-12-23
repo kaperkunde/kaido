@@ -39,8 +39,10 @@ export async function wakeRepo(db: Db, repoId: string, reason: string) {
 
 /**
  * A run that waits goes on in its own session: one that asked (`waitingRun`),
- * or `pr_open` with something new to do. It takes its turn in the repository's queue, and then
- * the session gets every comment it has not had. `event` says why it goes on.
+ * or one whose pull request is open and has something new to do. It takes its
+ * turn in the repository's queue, and then the session gets every comment it has
+ * not had. `event` says why it goes on. What was handed to a person stays with
+ * one: Kaido does not merge it any more.
  */
 export async function resumeRun(
   db: Db,
@@ -56,13 +58,18 @@ export async function resumeRun(
     | "sessionId"
     | "sessionUrl"
     | "attempts"
+    | "headSha"
+    | "ciState"
   > = {},
+  detail?: string,
 ): Promise<FixRun | null> {
+  const handed = run.state === "pr_for_human"
   const queued = await move(
     db,
     run,
     {
       ...change,
+      ...(handed ? { strategy: "pr", deliveryByRules: false } : {}),
       state: "queued",
       abandonReason: null,
       outcome: null,
@@ -71,7 +78,14 @@ export async function resumeRun(
     },
     now,
     event,
+    detail,
   )
+  if (queued && handed) {
+    await db.issue.updateMany({
+      where: { id: run.issueId, status: "open" },
+      data: { status: "fix_running" },
+    })
+  }
   if (queued) await wakeRepo(db, run.repoId, `fix run ${run.number} goes on`)
   return queued
 }

@@ -356,7 +356,17 @@ describe("merge to dev when CI passes", () => {
   it("leaves a failing change to a person, with the failing run linked", async () => {
     const { id, branch, repo } = await toCi()
     fakes.forge.checks.set(branch, [check("failed")])
+    // The session looks at it first, and has nothing to add.
     await pass()
+    await pass()
+    const { sessionId } = await read(id)
+    expect(fakes.fixer.sessions.get(sessionId!)?.messages).toHaveLength(1)
+    fakes.fixer.set(sessionId!, {
+      state: "turn_ended",
+      branch,
+      lastMessage: { text: "Not mine.", at: now.toISOString() },
+    })
+    for (let turn = 0; turn < 3; turn++) await pass()
     const run = await read(id)
     expect(run).toMatchObject({ state: "pr_for_human", ciState: "failed" })
     const [dev, main] = prsOf(repo)

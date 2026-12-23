@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Where Kaido merges once checks pass, failed checks go back to the fixer first,
+  in its own session, twice at most. A person gets the pull request after that,
+  or at once when the fixer has nothing to change.
+- A comment on an issue reaches the fixer also while its pull request is with a
+  person and open. A person still merges that one.
 - Several fixes at once in one repository: "Fixes at once" in the fix setup, 1
   to 5, or `parallelFixes` over MCP. It stays 1 until you change it. Each fix
   sees what else is under way. One that depends on another waits for it, gives

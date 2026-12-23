@@ -156,7 +156,8 @@ export async function markFailed(db: Db, runId: string, ids: string[]) {
 
 /**
  * A comment is an answer to the run that asked, and something new to do for a
- * run with an open pull request. Called with the issue's lock.
+ * run with an open pull request, also one that was handed to a person. Called
+ * with the issue's lock.
  */
 async function resumeWith(
   db: Db,
@@ -171,7 +172,10 @@ async function resumeWith(
   const runs = await db.fixRun.findMany({
     where: {
       issueId,
-      OR: [{ state: "pr_open" }, { id: asking?.id ?? "" }],
+      OR: [
+        { state: { in: ["pr_open", "pr_for_human"] } },
+        { id: asking?.id ?? "" },
+      ],
       sessionId: { not: null },
       deliveries: { none: { commentId } },
     },
@@ -181,7 +185,19 @@ async function resumeWith(
     ? (await fixRepos(db, issue.appId)).map((repo) => repo.id)
     : []
   for (const run of runs) {
-    if (run.state === "pr_open") {
+    if (run.state === "pr_for_human") {
+      // A later run took its place.
+      const later = await db.fixRun.count({
+        where: {
+          issueId,
+          repoId: run.repoId,
+          reproduceOnly: false,
+          number: { gt: run.number },
+        },
+      })
+      if (later > 0) continue
+    }
+    if (run.state === "pr_open" || run.state === "pr_for_human") {
       await resumeRun(db, run, RESUME.commented(by.name), now)
       continue
     }
