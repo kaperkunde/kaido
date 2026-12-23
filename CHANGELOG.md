@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- A merge you asked for stays asked for when Renovate or Dependabot rebases its
-  own pull request. Kaido waits for the checks on the new commit and then
-  merges. It still stops when the update is another one (a new title, more
-  files), or when anybody else pushed or has a commit on it.
+- A public status page opens only with its private link, which whoever reported
+  or follows the issue gets after sending and by mail; the webhook's `issue.url`
+  has it too. Without it, the address answers as if there were no such issue,
+  and following and "+1" are refused. Signed-in admins can open every one.
+  Status links in mails sent before this stop working; the next mail has the new
+  one.
 - An app can be removed, at the bottom of its settings or with `remove_app` over
   MCP. One without issues or reports is deleted with its keys and its links to
   repositories; the repositories stay. Any other is archived: it leaves the
@@ -37,6 +39,10 @@
   before. It comes back to you, with the reason and "Try again", when two tries
   in a row fail for the same reason or only you can put it right.
   Conflicts no longer need a second press. New migration.
+- A merge you asked for stays asked for when Renovate or Dependabot rebases its
+  own pull request. Kaido waits for the checks on the new commit and then
+  merges. It still stops when the update is another one (a new title, more
+  files), or when anybody else pushed or has a commit on it.
 - The fixer can say that a pull request has no use any more. The card then shows
   why, with "Close pull request", also `close_pull_request` over MCP. Where the
   fixer is sure that nothing useful is left in it, Kaido closes it by itself,

@@ -10,6 +10,7 @@ import {
 
 import { secretBox } from "@/lib/core/security/secrets"
 import { verifyWithTimestamp } from "@/lib/core/security/hmac"
+import { statusKey } from "@/lib/core/portal/status-link"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeApp,
@@ -155,6 +156,30 @@ describe("notifications", () => {
       where: { issueId: issue.id, status: "failed" },
     })
     expect(last.attempts).toBe(6)
+  })
+
+  it("gives the private status link by mail and webhook, with the portal on", async () => {
+    calls.length = 0
+    const { app, issue, watch } = await setup()
+    await test.db.app.update({
+      where: { id: app.id },
+      data: { portalEnabled: true },
+    })
+    await watch("webhook")
+    await watch("email", {
+      email: "yes@example.org",
+      emailVerifiedAt: new Date(),
+    })
+    await notifyWatchers(test.db, {
+      issueId: issue.id,
+      kind: "fixed",
+      body: "Fixed.",
+    })
+    await sendDue(test.db, new Date(), answering(200))
+    const url = fakes.mail[0]!.cta!.url
+    expect(new URL(url).searchParams.get("key")).toBe(statusKey(issue.id))
+    const sent = JSON.parse(calls[0]!.body) as { issue: { url: string } }
+    expect(sent.issue.url).toBe(url)
   })
 
   it("comments once on the forge for several watchers", async () => {

@@ -4,13 +4,14 @@ import { forgeFor } from "@/lib/core/forge"
 import { sendMail } from "@/lib/core/mail"
 import { confirmedEmail } from "@/lib/core/notify"
 import { replyLink } from "@/lib/core/notify/reply-link"
+import { statusPath } from "@/lib/core/portal/status-link"
 import { secretBox } from "@/lib/core/security/secrets"
 import {
   SIGNATURE_HEADER,
   signWithTimestamp,
   TIMESTAMP_HEADER,
 } from "@/lib/core/security/hmac"
-import { absolute, paths } from "@/lib/core/urls"
+import { absolute } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { MAIL } from "@/lib/strings/review"
@@ -46,7 +47,7 @@ const bodyOf = (row: Row) =>
 const statusUrl = (row: Row) =>
   row.issue.app.portalEnabled
     ? absolute(
-        paths.status(row.issue.org.slug, row.issue.app.slug, row.issue.number),
+        statusPath({ slug: row.issue.app.slug, org: row.issue.org }, row.issue),
       )
     : null
 
