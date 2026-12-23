@@ -1102,6 +1102,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         summary,
         blockedOn: null,
         error: null,
+        // Another wait counts from its own start.
+        ...NOT_OUTSIDE,
       },
       now,
       RESUME.noCommits,
@@ -1489,6 +1491,7 @@ async function pause(
       outcome: ABANDON.waiting,
       blockedOn: null,
       error: null,
+      ...NOT_OUTSIDE,
     },
     now,
     ABANDON.asked,

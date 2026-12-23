@@ -479,6 +479,28 @@ describe("a fix's own pull request", () => {
     expect(await heard(id)).toContain("lint")
   })
 
+  it.each([
+    ["an answer in words", "Nothing to change."],
+    ["a question", "KAIDO-ABANDON: needs_person\nSet the token in CI."],
+  ])("counts 3 new days after %s", async (_, words) => {
+    const { id } = await setUp({ strategy: "pr", targetBranch: null })
+    // Its pull request is open, and somebody asked for something.
+    await test.db.fixRun.update({
+      where: { id },
+      data: {
+        state: "session_running",
+        outsideSince: new Date(+now - 2 * HOUR),
+        outsideAt: new Date(+now - HOUR),
+        outsideTries: 2,
+      },
+    })
+    await say(id, words, "claude/fix")
+    expect(await read(id)).toMatchObject({
+      outsideSince: null,
+      outsideTries: 0,
+    })
+  })
+
   it("is left for a person to merge where they do", async () => {
     const { id, orgId, number } = await setUp({
       strategy: "pr",
