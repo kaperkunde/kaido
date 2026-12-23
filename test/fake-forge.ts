@@ -32,6 +32,8 @@ export type FakeForge = ForgeAdapter & {
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
   /** By "repo:base...head". Null: they cannot be read. */
   commits: Map<string, ForgeCommit[] | null>
+  /** Who pushed a branch's head last, as "repo:branch"; nobody known else. */
+  pushers: Map<string, string>
   pullRequests: (ForgePullRequest & {
     repo: string
     title: string
@@ -104,6 +106,7 @@ export function fakeForge(): FakeForge {
     branches: new Set(),
     diffs: new Map(),
     commits: new Map(),
+    pushers: new Map(),
     pullRequests: [],
     checks: new Map(),
     openPulls: new Map(),
@@ -252,6 +255,11 @@ export function fakeForge(): FakeForge {
               },
             ],
           })
+    },
+    async readLastPush(repo, branch) {
+      record("readLastPush", repo, branch)
+      const by = forge.pushers.get(`${repo}:${branch}`)
+      return ok({ push: by ? { sha: headOf(repo, branch), by } : null })
     },
     async readPullStanding(repo, number) {
       record("readPullStanding", repo, number)

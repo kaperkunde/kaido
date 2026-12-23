@@ -256,6 +256,24 @@ describe("the GitHub adapter", () => {
     expect(await read()).toMatchObject({ ok: false, code: "TOO_LARGE" })
   })
 
+  it("tells who pushed to a branch last", async () => {
+    route = () => ({
+      body: [{ after: "abc", actor: { login: "renovate[bot]" } }],
+    })
+    const read = () => adapter().readLastPush("acme/web", "renovate/ws-8.x")
+    expect(await read()).toEqual({
+      ok: true,
+      push: { sha: "abc", by: "renovate[bot]" },
+    })
+    expect(server.requests[0]?.url).toBe(
+      "/repos/acme/web/activity?ref=refs%2Fheads%2Frenovate%2Fws-8.x&direction=desc&per_page=1",
+    )
+    route = () => ({ body: [{ after: "abc", actor: null }] })
+    expect(await read()).toEqual({ ok: true, push: { sha: "abc", by: null } })
+    route = () => ({ body: [] })
+    expect(await read()).toEqual({ ok: true, push: null })
+  })
+
   it("compares branches, counting both paths of a rename", async () => {
     route = () => ({
       body: {
