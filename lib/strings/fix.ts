@@ -140,7 +140,7 @@ export const OUTCOMES = [
   ["PR for human", "CI failed, a protected file, or strategy is review"],
   ["Branch pushed", "branch only"],
   ["Failed", "session error, retried once"],
-  ["Abandoned", "the fixer says why: no change is needed or possible"],
+  ["Abandoned", "the fixer says why"],
 ] as const
 
 /** Why a fixer may end without a change. */

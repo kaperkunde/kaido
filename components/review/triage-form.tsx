@@ -57,6 +57,7 @@ export function TriageForm({
       <label className="flex flex-col gap-1 text-xs font-semibold">
         {TRIAGE.kind}
         <Select
+          aria-label={TRIAGE.kind}
           value={chosenKind}
           className="min-h-11 md:min-h-9 md:w-auto"
           onChange={(event) => setKind(event.target.value as Choice<IssueKind>)}
@@ -74,6 +75,7 @@ export function TriageForm({
       <label className="flex flex-col gap-1 text-xs font-semibold">
         {TRIAGE.severity}
         <Select
+          aria-label={TRIAGE.severity}
           value={bug ? chosenSeverity : ""}
           disabled={!bug}
           className="min-h-11 md:min-h-9 md:w-auto"
