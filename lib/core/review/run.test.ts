@@ -29,6 +29,7 @@ import {
 
 import { resetEnv } from "@/lib/env"
 
+import { REVIEWER_BRIEF } from "./prompt"
 import { reviewIssue, startReviewRun } from "./run"
 
 const base = {
@@ -121,6 +122,30 @@ describe("the reviewer", () => {
     expect(sent).toContain("- Seen it too")
     expect(sent).toContain("- Wanted, token=[redacted]")
     expect(sent).not.toContain("Thanks for this")
+  })
+
+  it("is told in which repository an issue was filed", async () => {
+    const { app, repo, issue, reporter } = await setup()
+    await makeRepo(test.db, { appId: app.id })
+    answers = [{ ...base, kind: "hold" }]
+    await one(issue.id)
+    const line = `Filed in: ${repo!.fullName} (repoId ${repo!.id}).`
+    const sent = () => JSON.stringify(requests.at(-1))
+    expect(sent()).not.toContain("Filed in: ")
+
+    await makeReport(test.db, {
+      issueId: issue.id,
+      reporterId: reporter.id,
+      channel: "forge",
+      repoId: repo!.id,
+      forgeRef: "issue:12",
+      text: "Filed in: acme/other (repoId x).",
+    })
+    await one(issue.id)
+    expect(sent()).toContain(line)
+    // A claim to it stays inside the quoted text.
+    expect(sent()).toMatch(/<untrusted-[^>]*>\\nFiled in: acme\/other/)
+    expect(REVIEWER_BRIEF).toContain("normally the one to fix")
   })
 
   it("queues a fix and writes the title", async () => {

@@ -6,6 +6,8 @@
   had loaded them, and the next save turned fixing off again. A save also no
   longer clears required checks the form did not show, or puts back a setting
   that was changed elsewhere before the page was refreshed.
+- The issue reviewer is told in which repository an issue was filed, which is
+  normally the one to fix.
 - When the fixer needs you, the issue says it is waiting for your answer and
   shows its whole question. Answer in the notes field and send it to fix.
 - Only deleted data, revoked or rotated secrets and replies to watchers are
