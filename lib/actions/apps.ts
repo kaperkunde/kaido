@@ -5,6 +5,8 @@ import {
   getApp,
   createApp,
   updateAppSettings,
+  removeApp,
+  restoreApp,
   rotateWebhookSecret,
   sendTestWebhook,
   listApiKeys,
@@ -18,6 +20,8 @@ export const listAppsAction = callAction(listApps)
 export const getAppAction = callAction(getApp)
 export const createAppAction = callAction(createApp)
 export const updateAppSettingsAction = callAction(updateAppSettings)
+export const removeAppAction = callAction(removeApp)
+export const restoreAppAction = callAction(restoreApp)
 export const rotateWebhookSecretAction = callAction(rotateWebhookSecret)
 export const sendTestWebhookAction = callAction(sendTestWebhook)
 export const listApiKeysAction = callAction(listApiKeys)

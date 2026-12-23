@@ -33,6 +33,9 @@ const INTRO = [
 /** Where the other run is, in Kaido's words. */
 function whereabouts(run: FixRun): string {
   if (run.state === "paused") return "waits for a person"
+  if (run.state === "waiting_outside") {
+    return "waits for something outside the code"
+  }
   if (run.waitingForId) {
     return run.state === "queued" ? "waits for another fix" : "is ready"
   }

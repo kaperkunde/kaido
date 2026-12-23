@@ -1,5 +1,10 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import type {
+  ForgeAdapter,
+  ForgePullRequestState,
+  RepoName,
+} from "@/lib/core/contracts/forge"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { getFixer } from "@/lib/core/fix/fixer"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
@@ -9,9 +14,11 @@ import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
 import { MERGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { sharedHead } from "./care"
-import { fixClaim } from "./claims"
-import { checksBefore, finishMerge, look } from "./run"
-import { activeKey, isOver, movePull } from "./store"
+import { fixClaim, mergesItself } from "./claims"
+import { startOver } from "./failures"
+import { look } from "./look"
+import { checksBefore, finishMerge } from "./run"
+import { activeKey, isOver, isStuck, movePull } from "./store"
 
 /**
  * A person presses Merge. What they approve is the head commit they saw, and
@@ -26,7 +33,7 @@ export type MergeInput = {
   /** The head commit and base branch the person saw. */
   head: string
   base: string
-  /** The person was told that the fixer may work first, and then it merges. */
+  /** The person was told that the fixer works first, and then it merges. */
   fix: boolean
   /** The person was told that there are no checks. */
   acceptNoChecks: boolean
@@ -72,15 +79,32 @@ export async function requestMerge(
     number: input.number,
     head: pr.head,
   })
-  if (claimed) return fail("CONFLICT", PULL_RUN.claimed(claimed.number))
+  if (claimed && mergesItself(claimed, { ...input, base: pr.base })) {
+    return fail("CONFLICT", MERGE.byFix(claimed.number))
+  }
+  // On screen the button says what it does. Where that is no longer so, nothing
+  // happens. Another assistant is told what the person has to agree to.
+  const confirm = (what: string) =>
+    fail("CONFLICT", input.mcp ? what : MERGE.changed)
 
-  if (existing?.merge) return answer(existing, true)
-  if (existing && existing.headSha !== sha) {
-    if (existing.state !== "queued") return fail("CONFLICT", MERGE.older)
+  const stuck = existing?.merge && isStuck(existing)
+  // They saw the head with the protected files the fixer changed: that is the
+  // press these wait for.
+  const seenNow =
+    existing?.headSha === sha && existing.protectedFiles.length > 0
+  if (existing?.merge && !stuck && !seenNow) return answer(existing, true)
+  // One that waits for a person has no session: a new press takes its place
+  // where they pushed what was missing themselves.
+  const older =
+    existing !== null &&
+    (existing.headSha !== sha || (stuck && existing.baseRef !== pr.base))
+  if (existing && older) {
+    if (existing.state !== "queued" && !stuck)
+      return fail("CONFLICT", MERGE.older)
     await movePull(
       db,
       existing,
-      { state: "cancelled", outcome: PULL_RUN.pushed },
+      { state: "cancelled", outcome: PULL_RUN.pushed, blockedOn: null },
       input.now,
       PULL_RUN.state.cancelled,
     )
@@ -88,33 +112,57 @@ export async function requestMerge(
     if (existing.sessionId) await getFixer().archive(existing.sessionId)
     existing = null
   }
+  // The fixer would have closed it, and a person wants it in.
+  const keep =
+    (await db.pullRun.count({
+      where: {
+        repoId: repo.id,
+        prNumber: input.number,
+        closeWhy: { not: null },
+      },
+    })) > 0
   const by = PULL_RUN.by(input.by, input.mcp)
   if (existing) {
     // The fixer is at it already: merge when it is green.
-    if (!input.fix) return fail("CONFLICT", MERGE.confirmWorking)
+    if (!input.fix) return confirm(MERGE.confirmWorking)
     const attached = await movePull(
       db,
       existing,
       {
+        ...(stuck
+          ? {
+              ...(await afresh(linked, repo, pr, existing)),
+              failures: startOver(existing),
+            }
+          : {}),
         merge: true,
         mergeBy: input.by,
+        keep,
         mayFix: true,
         fresh: true,
         acceptNoChecks: input.acceptNoChecks,
+        protectedFiles: [],
+        protectedWhy: null,
       },
       input.now,
       PULL_RUN.asked,
       by,
     )
-    return attached ? answer(attached) : fail("CONFLICT", MERGE.again)
+    if (!attached) return fail("CONFLICT", MERGE.again)
+    if (stuck) await wakeRepo(db, repo.id, "pull request to merge")
+    return answer(attached)
   }
 
   const checks = await linked.forge.getChecks(linked.repo, sha)
   if (!checks.ok) return checks
+  if (claimed && !input.fix) return confirm(MERGE.confirmWorking)
+  // What is wrong with it is the fix run's until that is done.
   const red =
-    pr.mergeable === false ||
-    checks.runs.some((check) => check.state === "failed")
+    !claimed &&
+    (pr.mergeable === false ||
+      checks.runs.some((check) => check.state === "failed"))
   const running =
+    claimed !== null ||
     pr.mergeable === null ||
     checks.runs.some((check) => check.state === "pending") ||
     repo.requiredChecks.some(
@@ -131,9 +179,9 @@ export async function requestMerge(
     if (!repo.fixingEnabled) {
       return fail("CONFLICT", MERGE.fixingOff(repo.fullName))
     }
-    if (!input.fix) return fail("CONFLICT", MERGE.confirmFix)
+    if (!input.fix) return confirm(MERGE.confirmFix)
   } else if (!running && checks.runs.length === 0 && !input.acceptNoChecks) {
-    return fail("CONFLICT", MERGE.confirmNoChecks)
+    return confirm(MERGE.confirmNoChecks)
   }
 
   // A run gave up on checks that never ran on this head: they are named, and
@@ -152,8 +200,8 @@ export async function requestMerge(
     (name) => !checks.runs.some((check) => check.name === name),
   )
   const told = input.acceptMissing ?? []
-  if (!red && absent.some((name) => !told.includes(name))) {
-    return fail("CONFLICT", MERGE.confirmMissing(oneLine(absent.join(", "))))
+  if (!red && !claimed && absent.some((name) => !told.includes(name))) {
+    return confirm(MERGE.confirmMissing(oneLine(absent.join(", "))))
   }
   const accepted = red ? [] : absent
 
@@ -182,9 +230,13 @@ export async function requestMerge(
       askedBy: input.by,
       merge: true,
       mergeBy: input.by,
-      mayFix: input.fix && fixable,
+      keep,
+      // A press on screen stays wanted, also where checks fail after it.
+      mayFix: (input.fix || !input.mcp) && fixable,
+      conflicted: pr.mergeable === false,
+      heldById: claimed?.id,
       acceptNoChecks: input.acceptNoChecks,
-      acceptedChecks: accepted,
+      acceptedChecks: claimed ? [] : accepted,
       fresh: true,
       startSha: sha,
       headSha: sha,
@@ -213,7 +265,9 @@ export async function requestMerge(
   }
   const before = await checksBefore(db, linked, run)
   if (!before.ok) return before
-  const expected = before.names.filter((name) => !accepted.includes(name))
+  const expected = [...before.names, ...before.held].filter(
+    (name) => !accepted.includes(name),
+  )
   if (expected.some((name) => !checks.runs.some((c) => c.name === name))) {
     return answer(run)
   }
@@ -223,6 +277,27 @@ export async function requestMerge(
   return after.state === "stopped"
     ? fail("CONFLICT", after.outcome ?? MERGE.again)
     : answer(after)
+}
+
+/** Where a merge that needed a person starts from, when they press again. */
+async function afresh(
+  { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
+  { fixingEnabled }: { fixingEnabled: boolean },
+  pr: ForgePullRequestState,
+  run: PullRun,
+) {
+  const checks = await forge.getChecks(repo, run.headSha)
+  const red =
+    pr.mergeable === false ||
+    (checks.ok && checks.runs.some((check) => check.state === "failed"))
+  const fixes = red && pr.ownBranch && fixingEnabled
+  return {
+    state: fixes ? ("queued" as const) : ("checking" as const),
+    checkingAt: fixes ? null : run.checkingAt,
+    attempts: 0,
+    blockedOn: null,
+    error: null,
+  }
 }
 
 /**
@@ -261,7 +336,7 @@ export async function cancelMerge(
             outcome: PULL_RUN.cancelledBy(input.by),
             blockedOn: null,
           }
-        : { merge: false, mergeBy: null },
+        : { merge: false, mergeBy: null, blockedOn: null, heldById: null },
       input.now,
       PULL_RUN.cancelledMerge,
       by,

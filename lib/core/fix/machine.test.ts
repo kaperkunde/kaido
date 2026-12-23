@@ -341,6 +341,18 @@ describe("merge to dev when CI passes", () => {
     await pass(5)
     // A new push, with only its first check in so far.
     fakes.forge.heads.set(`${repo}:${branch}`, "pushed-since")
+    const sessionId = (await read(id)).sessionId!.replace(/^\w+?_/, "")
+    for (const base of ["dev", "main", `sha:${branch}`]) {
+      fakes.forge.commits.set(`${repo}:${base}...pushed-since`, [
+        {
+          sha: "pushed-since",
+          author: "claude",
+          committer: "claude",
+          verified: true,
+          message: `More\n\nClaude-Session: https://claude.ai/code/session_${sessionId}`,
+        },
+      ])
+    }
     fakes.forge.checks.set("pushed-since", [check("passed", "lint")])
     fakes.forge.diffs.set(`${repo}:pushed-since`, {
       files: ["src/a.ts"],
@@ -508,7 +520,7 @@ describe("a fix for a failing main branch", () => {
       await pass()
       const { taskText } = await read(id)
       expect(taskText).toContain("`.github/**`")
-      expect(taskText?.includes("you may change files matching")).toBe(
+      expect(taskText?.includes("make it yourself: do not ask")).toBe(
         source === "human",
       )
       const { repo } = await push(id, [".github/workflows/ci.yml"])
@@ -517,6 +529,46 @@ describe("a fix for a failing main branch", () => {
       expect(await read(id)).toMatchObject({
         state: "pr_for_human",
         outcome: expect.stringContaining(".github/workflows/ci.yml"),
+      })
+      expect(prsOf(repo)).toMatchObject([{ base: "main", merged: false }])
+    },
+  )
+})
+
+describe("a workflow changed for work a person wanted", () => {
+  it.each(["human", "ai"] as const)(
+    "waits for a person, and says which file and why (decided by %s)",
+    async (source) => {
+      const at = await setUp({
+        strategy: "merge_dev",
+        targetBranch: "dev",
+        protectedPaths: [".github/**"],
+      })
+      const id = await queue(at)
+      const { issueId } = await read(id)
+      const verdict = await test.db.verdict.create({
+        data: { issueId, source, kind: "fix", state: "executed" },
+      })
+      await test.db.fixRun.update({
+        where: { id },
+        data: { verdictId: verdict.id },
+      })
+      await pass()
+      const { taskText } = await read(id)
+      expect(taskText?.includes("make it yourself: do not ask")).toBe(
+        source === "human",
+      )
+      const { repo } = await push(
+        id,
+        [".github/workflows/ci.yml", "a.ts"],
+        "KAIDO-NOTE\nProtected: ci.yml needs Node 24.\nCause: old Node.",
+      )
+      await pass()
+      await pass()
+      expect(await read(id)).toMatchObject({
+        state: "pr_for_human",
+        protectedFiles: [".github/workflows/ci.yml"],
+        protectedWhy: "ci.yml needs Node 24.",
       })
       expect(prsOf(repo)).toMatchObject([{ base: "main", merged: false }])
     },
@@ -638,7 +690,7 @@ describe("sessions that block, fail or push nothing", () => {
 
 describe("the queue", () => {
   it("works one repository's runs in order, and other repositories beside it", async () => {
-    const one = await setUp()
+    const one = await setUp({ parallelFixes: 1 })
     const two = await setUp()
     const first = await queue(one)
     const second = await queue(one)

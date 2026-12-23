@@ -27,7 +27,6 @@ type Entry = {
   accountCreatedAt: string | null
   appName: string | null
   allApps: boolean
-  dailyCap: number
   status: "proposed" | "trusted" | "removed"
   proposedBy: string
   proposedThroughAgent: boolean
@@ -101,7 +100,6 @@ export function TrustedRequesters({
                       entry.accountCreatedAt?.slice(0, 10) ?? "—",
                     ],
                     [words.columns.app, appliesTo(entry)],
-                    [words.columns.cap, entry.dailyCap],
                     [
                       words.columns.proposed,
                       entry.proposedThroughAgent
@@ -157,7 +155,6 @@ export function TrustedRequesters({
             },
             { header: words.columns.id, cell: (entry) => entry.githubId },
             { header: words.columns.app, cell: appliesTo },
-            { header: words.columns.cap, cell: (entry) => entry.dailyCap },
             {
               header: words.columns.added,
               cell: (entry) =>
@@ -200,7 +197,6 @@ export function TrustedRequesters({
                 login: String(data.get("login") ?? ""),
                 label: String(data.get("label") ?? "") || undefined,
                 app: String(data.get("app") ?? "") || undefined,
-                dailyCap: Number(data.get("cap") || 5),
               },
               () => form.reset(),
             )
@@ -245,17 +241,6 @@ export function TrustedRequesters({
                 </option>
               ))}
             </Select>
-          </Field>
-          <Field label={words.cap} htmlFor="trust-cap">
-            <Input
-              id="trust-cap"
-              name="cap"
-              type="number"
-              min={1}
-              max={100}
-              defaultValue={5}
-              className="h-11 md:w-24"
-            />
           </Field>
           <Button
             type="submit"

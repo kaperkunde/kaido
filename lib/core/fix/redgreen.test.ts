@@ -387,8 +387,8 @@ describe("reproduce, then fix", () => {
     })
   })
 
-  it("takes one run per repository at a time", async () => {
-    const at = await setUp()
+  it("takes one run at a time where the limit is one", async () => {
+    const at = await setUp({ redGreen: true, parallelFixes: 1 })
     const first = await queue(at)
     const other = await makeIssue(test.db, {
       appId: at.app.id,
@@ -572,7 +572,7 @@ describe("trusted requests", () => {
     expect(started(1).task).not.toContain("date.")
   })
 
-  it("is one run for the daily limit, with both sessions trusted", async () => {
+  it("is one run, with both sessions trusted", async () => {
     const at = await trusted()
     await fixIt(at)
     await pass()

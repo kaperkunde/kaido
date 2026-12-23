@@ -137,6 +137,35 @@ describe("the list of open pull requests", () => {
     ])
   })
 
+  it("says when a fix run merges it by itself", async () => {
+    const { app, repo, orgId } = await setup()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "waiting_ci",
+      strategy: "merge_dev",
+      targetBranch: "main",
+      prNumber: 1,
+    })
+    await stored(repo.id, [pull(1)])
+    const list = async () => (await listOpenPulls(test.db, orgId)).items[0]
+    expect(await list()).toMatchObject({
+      ready: false,
+      waitsFor: "Merges by itself once the checks are in",
+      fixRun: { number: run.number, working: true, merges: true },
+    })
+    // Handed over: a person merges that one.
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { state: "pr_open", strategy: "pr" },
+    })
+    expect(await list()).toMatchObject({
+      ready: true,
+      fixRun: { working: false, merges: false },
+    })
+  })
+
   it("puts what is ready first, and says what the others wait for", async () => {
     const { repo, orgId } = await setup()
     await test.db.repo.update({
@@ -286,6 +315,24 @@ describe("the list of open pull requests", () => {
       },
     ])
     expect(result.notReadYet).toEqual([never.fullName])
+  })
+
+  it("leaves out what was just merged when asked, before it pages", async () => {
+    const { app, repo, orgId } = await setup()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      prNumber: 9,
+      state: "merged",
+    })
+    await stored(repo.id, [pull(9, kaido), pull(1)])
+    const numbers = async (hideMerged: boolean) =>
+      (await listOpenPulls(test.db, orgId, { hideMerged, limit: 1 })).items.map(
+        (item) => item.number,
+      )
+    expect(await numbers(false)).toEqual([9])
+    expect(await numbers(true)).toEqual([1])
   })
 
   it("is an MCP tool, with the words as the forge wrote them", async () => {

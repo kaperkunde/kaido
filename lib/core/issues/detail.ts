@@ -1,4 +1,4 @@
-import { openQuestion } from "@/lib/core/fix/abandon"
+import { openQuestion, readCloseAdvice } from "@/lib/core/fix/abandon"
 import { questionOf } from "@/lib/core/fix/question"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { currentId, fixRepos } from "@/lib/core/review/execute"
@@ -130,6 +130,8 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
   const awaiting = row.verdicts.find(
     (verdict) => verdict.state === "awaiting_review",
   )
+  // The session's own words: shown as plain text, to the team.
+  const said = readCloseAdvice(awaiting?.fixerNote ?? null)
 
   return {
     appChoice: await appChoiceOf(db, row),
@@ -176,14 +178,15 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
             label: verdictLabelOf(awaiting.recommended, names),
             // A trusted request's "pull request" is Kaido's own choice.
             byRules: !awaiting.trustedName,
-            // The session's own words: shown as plain text, to the team.
             question:
               awaiting.fixerNote !== null && awaiting.fixerNote === asked?.note,
             askedBy:
               awaiting.fixerNote !== null && awaiting.fixerNote === asked?.note
                 ? asked.run
                 : null,
-            fixerNote: awaiting.fixerNote,
+            fixerNote: said.note,
+            closeAdvice:
+              asked?.note === awaiting.fixerNote ? said.advice : null,
             fixerNoteStep: awaiting.fixerNoteStep,
             ...readsShown(
               awaiting,

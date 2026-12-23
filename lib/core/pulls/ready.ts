@@ -1,11 +1,12 @@
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
-import { WAITS } from "@/lib/strings/pulls"
+import { OUTSIDE } from "@/lib/strings/fix"
+import { CLOSE, WAITS } from "@/lib/strings/pulls"
 
-import { WORKING } from "./claims"
+import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
-import { isOver } from "./store"
+import { isOver, isStuck, waitsOutside } from "./store"
 
 /**
  * Whether a pull request can be merged now, and if not, what it waits for and
@@ -14,12 +15,28 @@ import { isOver } from "./store"
 
 type Run = Pick<
   PullRun,
-  "state" | "merge" | "acceptNoChecks" | "checkingAt" | "startSha" | "headSha"
+  | "state"
+  | "merge"
+  | "acceptNoChecks"
+  | "checkingAt"
+  | "startSha"
+  | "headSha"
+  | "blockedOn"
+  | "closeWhy"
+  | "awaits"
+  | "outsideAt"
+  | "outsideNote"
+  | "protectedFiles"
 > & { missingChecks: string[] }
 
 export type Around = {
-  /** The state of Kaido's fix run it came from. */
-  fix: FixState | undefined
+  /** Kaido's fix run that still works on its branch or judges it. */
+  fixRun: {
+    number: number
+    state: FixState
+    /** It merges it without a press. */
+    merges: boolean
+  } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
   requiredChecks: string[]
@@ -28,44 +45,17 @@ export type Around = {
   now: Date
 }
 
-/** What a merge that was pressed waits for. */
-function merging(
-  pull: StoredPull,
-  run: Run,
-  absent: string[],
-  now: Date,
-): string {
-  if (run.state === "merging") return WAITS.merging
-  if (run.state !== "checking") return WAITS.fixerThenMerge
-  // What is stored is about another commit than the one that waits.
-  if (pull.headSha !== run.headSha) return WAITS.thenMerge([])
-  const names = [...new Set([...pull.pending, ...absent])]
-  const since = run.checkingAt ?? now
-  const minutes = Math.ceil((+since + CI_SETTLE_MS - +now) / 60_000)
-  if (names.length === 0) {
-    if (pull.checks === "passed") return WAITS.passedSoFar(minutes)
-    // Accepted for the commit they saw, not for one the fixer made.
-    if (
-      pull.checks === "none" &&
-      run.acceptNoChecks &&
-      run.headSha === run.startSha
-    ) {
-      return WAITS.noChecksYet(minutes)
-    }
-  }
-  return WAITS.thenMerge(names)
-}
-
-/** The repository's required checks that did not start on it. */
-export function notStarted(
-  { ran }: Pick<StoredPull, "ran">,
-  required: string[],
-): string[] {
-  return ran ? required.filter((name) => !ran.includes(name)) : []
+/** The checks that the last look at this commit missed. Null: no look yet. */
+function awaited(run: Pick<PullRun, "awaits" | "headSha">): string[] | null {
+  const { head, names } = Object(run.awaits) as Record<string, unknown>
+  return head === run.headSha && Array.isArray(names) ? names.map(String) : null
 }
 
 export type Standing = {
-  /** Null: it is ready. The names of checks in it are untrusted. */
+  /**
+   * Null: it is ready. The names of checks in it are untrusted, and so is what
+   * the fixer says that it waits for.
+   */
   waitsFor: string | null
   /** Nothing goes on until a person does or chooses something. */
   needsYou: boolean
@@ -78,21 +68,108 @@ const you = (waitsFor: string | null): Standing => ({
 /** The fixer, checks, a merge that was pressed or the next read goes on. */
 const others = (waitsFor: string): Standing => ({ waitsFor, needsYou: false })
 
-export function standing(pull: StoredPull, around: Around): Standing {
-  const found = judge(pull, around)
-  // Its session is about to go on, so there is nothing to do for now.
-  return around.fix === "queued" ? { ...found, needsYou: false } : found
+/** What a merge that was pressed waits for. */
+function merging(
+  pull: StoredPull,
+  run: Run,
+  absent: string[],
+  now: Date,
+): Standing {
+  if (run.state === "merging") return others(WAITS.merging)
+  const asks = run.protectedFiles.length > 0
+  const fixer = asks ? WAITS.fixerThenPress : WAITS.fixerThenMerge
+  if (run.state !== "checking") return others(fixer)
+  if (isStuck(run)) return you(WAITS.you)
+  // What is stored is about another commit than the one that waits.
+  if (pull.headSha !== run.headSha) return others(WAITS.thenMerge([]))
+  // The next look sends it to the fixer.
+  if (pull.checks === "failed" || pull.conflicts) return others(fixer)
+  if (asks) return others(WAITS.thenPress)
+  const missed = awaited(run)
+  // What is stored about the pull request can be the newer of the two.
+  const late = missed?.filter((name) => !pull.ran?.includes(name)) ?? []
+  const names = [...new Set([...pull.pending, ...absent, ...late])]
+  const since = run.checkingAt ?? now
+  const minutes = Math.ceil((+since + CI_SETTLE_MS - +now) / 60_000)
+  // It says when only once it is known that nothing is missing.
+  if (missed && names.length === 0) {
+    if (pull.conflicts === null) return others(WAITS.conflictsUnknown)
+    if (pull.checks === "passed") return others(WAITS.passedSoFar(minutes))
+    // Accepted for the commit they saw, not for one the fixer made.
+    if (
+      pull.checks === "none" &&
+      run.acceptNoChecks &&
+      run.headSha === run.startSha
+    ) {
+      return others(WAITS.noChecksYet(minutes))
+    }
+  }
+  return others(WAITS.thenMerge(names))
 }
 
-function judge(pull: StoredPull, { run, now, ...around }: Around): Standing {
+/** The repository's required checks that did not start on it. */
+export function notStarted(
+  { ran }: Pick<StoredPull, "ran">,
+  required: string[],
+): string[] {
+  return ran ? required.filter((name) => !ran.includes(name)) : []
+}
+
+/** While a fix run has its branch. */
+function fixing(
+  { number, state, merges }: NonNullable<Around["fixRun"]>,
+  pressed: boolean,
+): Standing {
+  if (state === "paused" || state === "blocked") {
+    return you(WAITS.fixAsks(number))
+  }
+  if (pressed) return others(WAITS.fixThenMerge(number))
+  if (!merges) return others(WAITS.fixer)
+  return others(
+    ["waiting_ci", "branch_pushed", "waiting_outside"].includes(state)
+      ? WAITS.mergesItself
+      : WAITS.fixesAndMerges,
+  )
+}
+
+/**
+ * Why it can be closed, or null. The fixer's words are untrusted. `older`: it
+ * looked at another commit than the newest, so it is only an offer.
+ */
+export function closeWhy(
+  pull: Pick<StoredPull, "title" | "author" | "isBot" | "headSha">,
+  run: Pick<PullRun, "headSha" | "closeWhy"> | undefined,
+): { why: string; older: boolean } | null {
+  if (droppedByRenovate(pull)) return { why: CLOSE.dropped, older: false }
+  return run?.closeWhy
+    ? { why: run.closeWhy, older: run.headSha !== pull.headSha }
+    : null
+}
+
+export function standing(
+  pull: StoredPull,
+  { run, now, ...around }: Around,
+): Standing {
   const required = notStarted(pull, around.requiredChecks)
   if (run && !isOver(run.state)) {
     if (run.state === "blocked") return you(WAITS.fixerAsks)
-    return others(run.merge ? merging(pull, run, required, now) : WAITS.fixer)
+    if (run.merge && run.state === "checking" && around.fixRun) {
+      return fixing(around.fixRun, true)
+    }
+    if (waitsOutside(run)) {
+      return others(
+        WAITS.outside(
+          run.outsideNote ?? OUTSIDE.noReason,
+          run.merge && run.protectedFiles.length === 0,
+        ),
+      )
+    }
+    return run.merge ? merging(pull, run, required, now) : others(WAITS.fixer)
   }
+  if (droppedByRenovate(pull)) return you(CLOSE.dropped)
   if (pull.draft) return others(WAITS.draft)
-  if (around.fix === "blocked") return you(WAITS.fixerAsks)
-  if (around.fix && WORKING.includes(around.fix)) return others(WAITS.fixer)
+  if (around.fixRun) return fixing(around.fixRun, false)
+  if (closeWhy(pull, run)?.older === false) return you(WAITS.close)
   if (pull.conflicts) return you(WAITS.conflicts(pull.base))
   if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
   if (pull.checks === "held") return others(WAITS.held)

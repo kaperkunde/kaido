@@ -18,7 +18,9 @@ import {
   type GithubIssue,
 } from "./events"
 import { describeGithubFailure, readGithubBranches } from "./branches"
+import { readGithubHistory } from "./history"
 import { listGithubPulls } from "./pulls"
+import { readGithubStanding } from "./standing"
 
 /** GitHub caps a comparison's file list here; a longer one is incomplete. */
 const COMPARE_FILES_MAX = 300
@@ -253,18 +255,51 @@ export function githubAdapter({
       })
     },
 
+    async commitsSince(repo, base, head) {
+      type Commit = {
+        sha: string
+        author: { login?: string } | null
+        committer: { login?: string } | null
+        commit: { message: string; verification?: { verified: boolean } }
+      }
+      const result = await list<Commit>(
+        repo,
+        `/compare/${refPath(base)}...${refPath(head)}?per_page=100`,
+        (data) => (data as { commits: Commit[] }).commits,
+      )
+      if (!result.ok) return result
+      if (result.truncated) {
+        return fail("TOO_LARGE", "There are too many commits to read.")
+      }
+      return ok({
+        commits: result.rows.map((row) => ({
+          sha: row.sha,
+          author: row.author?.login ?? null,
+          committer: row.committer?.login ?? null,
+          verified: row.commit.verification?.verified ?? false,
+          message: row.commit.message,
+        })),
+      })
+    },
+
     listOpenPullRequests: (repo) => listGithubPulls(client, repo),
+
+    readPullStanding: (repo, number) =>
+      readGithubStanding(client, repo, number),
+
+    readCheckHistory: (repo, input) => readGithubHistory(client, repo, input),
 
     readBranchRuns: (repo, input) => readGithubBranches(client, repo, input),
 
     describeFailure: (_repo, suiteId, check) =>
       describeGithubFailure(client, suiteId, check),
 
-    async findPullRequest(repo, headBranch) {
+    async findPullRequest(repo, headBranch, base) {
       const owner = repo.split("/")[0]
       const query = new URLSearchParams({
         state: "all",
         head: `${owner}:${headBranch}`,
+        ...(base ? { base } : {}),
       })
       const result = await call<GithubPull[]>("GET", repo, `/pulls?${query}`)
       if (!result.ok) return result
@@ -286,6 +321,7 @@ export function githubAdapter({
       const at = `/commits/${refPath(ref)}`
       type Run = {
         name: string
+        node_id?: string
         status: string
         conclusion: string | null
         html_url: string | null
@@ -314,6 +350,8 @@ export function githubAdapter({
         ...checks.rows.map((run) => ({
           name: run.name,
           url: run.html_url,
+          // REST gives no id of the suite that GraphQL takes.
+          suiteId: run.node_id ?? null,
           state:
             run.status !== "completed"
               ? ("pending" as const)
@@ -324,6 +362,7 @@ export function githubAdapter({
         ...statuses.rows.map((status) => ({
           name: status.context,
           url: status.target_url,
+          suiteId: null,
           state:
             status.state === "success"
               ? ("passed" as const)
@@ -387,6 +426,13 @@ export function githubAdapter({
       )
       // Without a body: it had everything already.
       return result.ok ? ok({ sha: result.data?.sha ?? null }) : result
+    },
+
+    async closePullRequest(repo, number) {
+      const result = await call("PATCH", repo, `/pulls/${number}`, {
+        state: "closed",
+      })
+      return result.ok ? ok() : result
     },
 
     async mergePullRequest(repo, number, headSha, options) {

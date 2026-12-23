@@ -5,7 +5,7 @@ import type { Db } from "@/lib/db"
 import type { Issue } from "@/lib/generated/prisma/client"
 import { trustNotes } from "@/lib/strings/trust"
 
-import { runsToday, trustedReports, type Requester } from "./evaluate"
+import { trustedReports, type Requester } from "./evaluate"
 
 /**
  * What a trusted request does to the reviewer's verdict. It may still ask, or
@@ -76,15 +76,14 @@ export async function trustedVerdict(
   db: Db,
   issue: Issue,
   decision: VerdictInput,
-  now: Date,
 ): Promise<Trusted | null> {
   const requesters = await trustedReports(db, issue)
   const [first] = requesters
   if (!first) return null
   const reviewerSaid = said(decision)
-  const as = (next: VerdictInput, requester: Requester = first) => ({
+  const as = (next: VerdictInput) => ({
     decision: next,
-    requester,
+    requester: first,
     reviewerSaid,
   })
 
@@ -149,11 +148,5 @@ export async function trustedVerdict(
   if (await triedAlready(db, issue.id, requesters)) {
     return toPerson(trustNotes.again, fix)
   }
-  for (const requester of requesters) {
-    const used = await runsToday(db, issue.orgId, requester.person, now)
-    if (used < requester.dailyCap) {
-      return as({ ...fix, reasoning: decision.reasoning }, requester)
-    }
-  }
-  return toPerson(trustNotes.cap(first.dailyCap), fix)
+  return as({ ...fix, reasoning: decision.reasoning })
 }

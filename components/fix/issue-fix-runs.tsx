@@ -6,7 +6,7 @@ import { runInclude, runSummary } from "@/lib/core/fix/read"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { requireAdmin } from "@/lib/server/session"
-import { RUNS } from "@/lib/strings/fix"
+import { OUTSIDE, RUNS } from "@/lib/strings/fix"
 
 export type IssueFixRunsProps = { issueId: string }
 
@@ -42,6 +42,12 @@ export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
                   outOfUsage={run.outOfUsage}
                   waitingFor={run.waitingFor}
                 />
+                {run.waitsOutside && (
+                  // The session's own words: plain text only.
+                  <span className="text-muted-foreground w-full text-sm break-words">
+                    {OUTSIDE.line(run.waitsOutside.note)}
+                  </span>
+                )}
               </Link>
             </li>
           ))}

@@ -1,4 +1,5 @@
-import { openQuestion } from "@/lib/core/fix/abandon"
+import { LIVE, OF_LIVE_APP } from "@/lib/core/apps/live"
+import { openQuestion, readCloseAdvice } from "@/lib/core/fix/abandon"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
 import { issuesToReview } from "@/lib/core/review/select"
@@ -22,6 +23,7 @@ const RUNNING: FixState[] = [
   "branch_pushed",
   "pr_open",
   "waiting_ci",
+  "waiting_outside",
 ]
 
 /** Issues that wait for a person, oldest first. */
@@ -68,6 +70,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
       // Only while the suggestion on screen is the one that asks.
       const open =
         asked && asked.note === row.verdicts[0]?.fixerNote ? asked : null
+      const said = readCloseAdvice(row.verdicts[0]?.fixerNote ?? null)
       const recommended = readRecommended(row.verdicts[0]?.recommended)
       const readRepos = row.appUndecided ? [] : readsOfApp(row.appId)
       return {
@@ -75,7 +78,8 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
         appChoice: choices.get(row.id) ?? null,
         question: open !== null,
         askedBy: open?.run ?? null,
-        fixerNote: row.verdicts[0]?.fixerNote ?? null,
+        fixerNote: said.note,
+        closeAdvice: open && said.advice,
         fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
         ...readsShown(row.verdicts[0], recommended, readRepos),
         readRepos,
@@ -109,7 +113,7 @@ export async function overview(db: Db, orgId: string, now: Date) {
   const [apps, repositories, newIssues, maybeDuplicates, fixing, waiting] =
     await Promise.all([
       db.app.findMany({
-        where: { orgId },
+        where: { ...LIVE, orgId },
         orderBy: { createdAt: "asc" },
         select: { id: true, slug: true, name: true },
       }),
@@ -122,6 +126,7 @@ export async function overview(db: Db, orgId: string, now: Date) {
       }),
       db.issue.count({
         where: {
+          ...OF_LIVE_APP,
           orgId,
           status: { not: "closed" },
           maybeDuplicateOfId: { not: null },

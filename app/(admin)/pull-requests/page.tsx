@@ -2,6 +2,11 @@ import { Button, ButtonLink } from "@kaperkunde/ui/button"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { Select } from "@kaperkunde/ui/input"
 
+import {
+  COMPLETED,
+  CompletedToggle,
+  hidesCompleted,
+} from "@/components/fix/completed-toggle"
 import { NoOrganization } from "@/components/issues/parts"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
 import { PullCards } from "@/components/pulls/pull-cards"
@@ -35,10 +40,12 @@ export default async function PullRequestsPage({
   const { shape } = listPullRequests.input
   const repoId = shape.repoId.safeParse(params.repo || undefined).data
   const openedBy = shape.openedBy.safeParse(params.by || undefined).data
+  const hideMerged = hidesCompleted(params)
   const page = Math.min(Math.max(Math.trunc(Number(params.page)) || 1, 1), 200)
   const result = await runQuery(listPullRequests, {
     repoId,
     openedBy,
+    hideMerged,
     offset: (page - 1) * PER_PAGE,
     limit: PER_PAGE,
   })
@@ -52,17 +59,28 @@ export default async function PullRequestsPage({
   }
   const { pullRequests, total, unreadable, notReadYet } = result
   const from = (page - 1) * PER_PAGE
-  // A merged one leaves the list: what became of each press stays in sight.
+  // A merged one leaves the list: what became of each press stays in sight,
+  // unless what is completed is hidden.
   const runs = await runQuery(listPullRuns, { limit: 50 })
   const rule = await runQuery(getPullRule, {})
-  const merges = runs.ok
-    ? runs.runs.filter((run) => run.mergeAsked && isOver(run.state)).slice(0, 5)
-    : []
+  const merges =
+    runs.ok && !hideMerged
+      ? runs.runs
+          .filter(
+            (run) =>
+              run.state === "closed" || (run.mergeAsked && isOver(run.state)),
+          )
+          .slice(0, 5)
+      : []
 
+  const filters = {
+    ...(repoId ? { repo: repoId } : {}),
+    ...(openedBy ? { by: openedBy } : {}),
+  }
   const href = (to: number) => {
     const query = new URLSearchParams({
-      ...(repoId ? { repo: repoId } : {}),
-      ...(openedBy ? { by: openedBy } : {}),
+      ...filters,
+      ...(hideMerged ? { [COMPLETED.name]: COMPLETED.hidden } : {}),
       page: String(to),
     })
     return `${paths.pullRequests()}?${query}`
@@ -86,7 +104,16 @@ export default async function PullRequestsPage({
         ]
           .filter(Boolean)
           .join(" · ")}
-        actions={<RunFixerButton />}
+        actions={
+          <>
+            <CompletedToggle
+              path={paths.pullRequests()}
+              hidden={hideMerged}
+              query={filters}
+            />
+            <RunFixerButton />
+          </>
+        }
       />
       <KeepFresh />
       {rule.ok && rule.enabled && rule.capReached && (
@@ -105,6 +132,13 @@ export default async function PullRequestsPage({
           action={paths.pullRequests()}
           className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] md:flex md:flex-wrap"
         >
+          {hideMerged && (
+            <input
+              type="hidden"
+              name={COMPLETED.name}
+              value={COMPLETED.hidden}
+            />
+          )}
           <Select
             key={`repo-${repoId ?? ""}`}
             name="repo"

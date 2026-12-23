@@ -86,8 +86,8 @@ async function upcoming(
 
 /**
  * Reads once what holds for an organization, and answers for each of its
- * issues. Null: not new, its app is not chosen yet, or it is a failing main
- * branch, which goes to a person.
+ * issues. Null: not new, its app is not chosen yet or archived, or it is a
+ * failing main branch, which goes to a person.
  */
 export async function reviewProgress(
   db: Db,
@@ -99,6 +99,7 @@ export async function reviewProgress(
     status: IssueStatus
     appUndecided: boolean
     mainBranch?: boolean
+    app?: { archivedAt: Date | null }
   }) => ReviewProgress | null
 > {
   const runs = await db.reviewRun.findMany({
@@ -113,7 +114,12 @@ export async function reviewProgress(
     runs.some((run) => run.trigger !== "single"),
   )
   return (issue) => {
-    if (issue.status !== "new" || issue.appUndecided || issue.mainBranch) {
+    if (
+      issue.status !== "new" ||
+      issue.appUndecided ||
+      issue.mainBranch ||
+      issue.app?.archivedAt
+    ) {
       return null
     }
     return inHand.has(issue.id) ? { state: "running", at: null } : other

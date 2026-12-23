@@ -101,6 +101,31 @@ export type ForgeCheckRun = {
   name: string
   state: "pending" | "passed" | "failed"
   url: string | null
+  /**
+   * What `describeFailure` takes, for this one check: its suite's id, or its
+   * own. Without one it cannot be asked for.
+   */
+  suiteId?: string | null
+}
+
+/**
+ * Who made a commit. `verified`: the forge checked the committer's signature,
+ * so the names are not only claimed. The message is untrusted.
+ */
+export type ForgeCommit = {
+  sha: string
+  author: string | null
+  committer: string | null
+  verified: boolean
+  message: string
+}
+
+/** Which checks ran where nothing kept them from it. Names are untrusted. */
+export type ForgeCheckHistory = {
+  /** On the pull request's newest commit without conflicts. Null: none seen. */
+  own: string[] | null
+  /** On each of the last ones merged into the same branch, newest first. */
+  merged: string[][]
 }
 
 /** One run on a branch of one workflow, or of one check without a workflow. */
@@ -236,6 +261,15 @@ export interface ForgeAdapter {
       CompareErrorCode
     >
   >
+  /**
+   * The commits of `head` that `base` does not have. TOO_LARGE: not all of
+   * them can be listed.
+   */
+  commitsSince(
+    repo: RepoName,
+    base: string,
+    head: string,
+  ): Promise<Result<{ commits: ForgeCommit[] }, CompareErrorCode>>
   /** Every open one, newest first. `truncated` when the list was cut off. */
   listOpenPullRequests(repo: RepoName): Promise<
     Result<{
@@ -245,6 +279,11 @@ export interface ForgeAdapter {
       defaultBranch: string | null
     }>
   >
+  /** `except`: a commit to leave out, as its checks may still be to come. */
+  readCheckHistory(
+    repo: RepoName,
+    input: { number: number; base: string; except: string },
+  ): Promise<Result<ForgeCheckHistory>>
   /**
    * The runs on the newest commits of the default branch and of `second`, and
    * those of `again` as they are now. `missing`: of `again`, deleted since.
@@ -259,15 +298,20 @@ export interface ForgeAdapter {
       missing: string[]
     }>
   >
-  /** Why a run failed, as far as the App may read it. `check`: only that one. */
+  /**
+   * Why a run failed, as far as the App may read it. `suiteId` can be one
+   * check's own id. `check`: only that one.
+   */
   describeFailure(
     repo: RepoName,
     suiteId: string,
     check: string | null,
   ): Promise<Result<{ step: string | null; output: string | null }>>
+  /** The newest one from this branch, or the newest into `base`. */
   findPullRequest(
     repo: RepoName,
     headBranch: string,
+    base?: string,
   ): Promise<Result<{ pullRequest: ForgePullRequest | null }>>
   openPullRequest(
     repo: RepoName,
@@ -297,6 +341,16 @@ export interface ForgeAdapter {
     repo: RepoName,
     input: { into: string; from: string },
   ): Promise<Result<{ sha: string | null }>>
+  /**
+   * `byTeam`: whoever opened it may write to the repository. `reopened`: it was
+   * closed before, and somebody opened it again.
+   */
+  readPullStanding(
+    repo: RepoName,
+    number: number,
+  ): Promise<Result<{ byTeam: boolean; reopened: boolean }>>
+  /** Without a merge. Its branch stays. */
+  closePullRequest(repo: RepoName, number: number): Promise<Result>
   /**
    * Merges only while the pull request's head is still `headSha`. With
    * `squashFirst`, by the first of squash, merge commit and rebase that the

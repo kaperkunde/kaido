@@ -1,9 +1,22 @@
 import type { Db } from "@/lib/db"
 import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
 
+import type { FailedCheck } from "./failures"
 import { isFinal } from "./states"
 
-export type TimelineEntry = { at: string; event: string; detail?: string }
+export type TimelineEntry = {
+  at: string
+  event: string
+  detail?: string
+} & TimelineFacts
+
+/** What a later step reads back (`returns.ts`). The screens do not get it. */
+export type TimelineFacts = {
+  /** What failed, for the session and to compare with the next failure. */
+  failed?: { key: string; checks: FailedCheck[] }
+  /** What the session said it did. Untrusted. */
+  said?: string
+}
 
 export function timelineOf(run: Pick<FixRun, "timeline">): TimelineEntry[] {
   return Array.isArray(run.timeline)
@@ -33,6 +46,7 @@ export async function move(
   now: Date,
   event?: string,
   detail?: string,
+  facts?: TimelineFacts,
 ): Promise<FixRun | null> {
   const state = (change.state as FixRun["state"] | undefined) ?? run.state
   const { count } = await db.fixRun.updateMany({
@@ -48,13 +62,20 @@ export async function move(
             waitingSince: null,
             buildsOnId: null,
             buildsOnSha: null,
+            outsideSince: null,
+            outsideAt: null,
           }
         : {}),
       ...(event
         ? {
             timeline: [
               ...timelineOf(run),
-              { at: now.toISOString(), event, ...(detail ? { detail } : {}) },
+              {
+                at: now.toISOString(),
+                event,
+                ...(detail ? { detail } : {}),
+                ...facts,
+              },
             ],
           }
         : {}),
