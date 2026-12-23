@@ -101,7 +101,12 @@ export type ApplyDecisionInput = {
 }
 
 /** What kind of issue it is and, for a bug, how bad. */
-export type Triage = { kind: IssueKind | null; severity: Severity | null }
+export type Triage = {
+  kind: IssueKind | null
+  severity: Severity | null
+  /** A bug that a failing test can prove. */
+  testable?: boolean
+}
 
 export type AppliedDecision = { verdict: Verdict }
 
@@ -111,6 +116,10 @@ export type QueueFixInput = {
   verdictId?: string | null
   /** The verdict counts on trust: fail rather than run without it. */
   mustBeTrusted?: boolean
+  /** The review this comes from, which the issue may not show yet. */
+  triage?: Triage
+  /** Only reproduce: no fix follows. */
+  reproduceOnly?: boolean
 }
 
 export type QueuedFix = { fixRun: FixRun }
