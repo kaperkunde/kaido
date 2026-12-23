@@ -96,12 +96,17 @@ async function stopped(db: Db, issueId: string, except?: string) {
   return merged > 0 ? null : found
 }
 
-/** The question the fixer is waiting on for an issue, if it is. */
-export async function openQuestion(
-  db: Db,
-  issueId: string,
-): Promise<string | null> {
-  return (await stopped(db, issueId))?.abandonNote ?? null
+/**
+ * The question the fixer is waiting on for an issue, if it is, with the
+ * repository and strategy of the run that asked: an answer goes back there.
+ */
+export async function openQuestion(db: Db, issueId: string) {
+  const found = await stopped(db, issueId)
+  if (!found?.abandonNote) return null
+  return {
+    note: found.abandonNote,
+    run: { repoId: found.repoId, strategy: found.strategy },
+  }
 }
 
 /**

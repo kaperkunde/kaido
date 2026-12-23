@@ -168,7 +168,11 @@ export async function issueDetail(db: Db, issueId: string) {
             byRules: !awaiting.trustedName,
             // The session's own words: shown as plain text, to the team.
             question:
-              awaiting.fixerNote !== null && awaiting.fixerNote === asked,
+              awaiting.fixerNote !== null && awaiting.fixerNote === asked?.note,
+            askedBy:
+              awaiting.fixerNote !== null && awaiting.fixerNote === asked?.note
+                ? asked.run
+                : null,
             fixerNote: awaiting.fixerNote,
             fixerNoteStep: awaiting.fixerNoteStep,
           }

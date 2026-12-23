@@ -28,6 +28,7 @@ export function ReviewActions({
   fixRepos,
   byRules = true,
   question = false,
+  askedBy = null,
   recommendation,
 }: {
   number: number
@@ -37,6 +38,8 @@ export function ReviewActions({
   fixRepos: FixRepo[]
   /** The fixer waits for an answer: it goes in the notes. */
   question?: boolean
+  /** The run that asked: the answer goes back to its repository. */
+  askedBy?: { repoId: string; strategy: Delivery | "branch_only" } | null
   /** Names the suggestion on screen: approving another one does nothing. */
   recommendation?: string
 }) {
@@ -44,21 +47,41 @@ export function ReviewActions({
   const [picked, setPicked] = useState<Delivery | null>(null)
   const [notes, setNotes] = useState("")
   const [changed, setChanged] = useState(false)
-  const [repoId, setRepoId] = useState(fixRepos[0]?.id ?? "")
+  const askedHere = fixRepos.some((row) => row.id === askedBy?.repoId)
+  // Where the asking repository no longer allows fixing, the person chooses.
+  const [repoId, setRepoId] = useState(
+    question ? (askedHere ? askedBy!.repoId : "") : (fixRepos[0]?.id ?? ""),
+  )
   const suggested = fixRepos.find(
     (row) => recommended?.kind === "fix" && row.id === recommended.repoId,
   )
   // Where the notes go: the suggested fix, or one chosen over the suggestion.
   const repo = suggested ?? fixRepos.find((row) => row.id === repoId)
+  const asked =
+    askedBy && repo?.id === askedBy.repoId && askedBy.strategy !== "branch_only"
+      ? askedBy.strategy
+      : null
   const lands =
     picked ??
-    (!suggested && !byRules && repo?.delivery
-      ? "pr"
-      : landsAs(repo, recommended))
+    (!suggested && asked
+      ? asked
+      : !suggested && !byRules && repo?.delivery
+        ? "pr"
+        : landsAs(repo, recommended))
   const written = notes.trim()
   return (
     <div className="flex flex-col gap-2">
-      {!suggested && fixRepos.length > 1 && (
+      {question && askedHere && (
+        <p className="text-muted-foreground text-xs">
+          {QUEUE.askedIn(
+            fixRepos.find((row) => row.id === askedBy!.repoId)!.fullName,
+          )}
+        </p>
+      )}
+      {question && !askedHere && fixRepos.length > 0 && (
+        <p className="text-sm">{QUEUE.askedGone}</p>
+      )}
+      {!suggested && !askedHere && (question || fixRepos.length > 1) && (
         <label className="flex flex-col gap-1 text-xs font-semibold">
           {COMMENTS.fixRepository}
           <Select
@@ -69,6 +92,7 @@ export function ReviewActions({
               setPicked(null)
             }}
           >
+            {!repoId && <option value="">{QUEUE.chooseRepo}</option>}
             {fixRepos.map((row) => (
               <option key={row.id} value={row.id}>
                 {row.fullName}
@@ -77,7 +101,7 @@ export function ReviewActions({
           </Select>
         </label>
       )}
-      {repo && (
+      {(repo || (question && fixRepos.length > 0)) && (
         <FixNotes value={notes} onChange={setNotes} question={question} />
       )}
       {choosable(repo) && lands && (
@@ -120,12 +144,13 @@ export function ReviewActions({
             {UI.approve}
           </Button>
         )}
-        {!suggested && repo && (
+        {!suggested && (repo || question) && fixRepos.length > 0 && (
           <Button
             variant="outline"
             className={TARGET}
-            disabled={pending}
+            disabled={pending || !repo}
             onClick={() =>
+              repo &&
               run(() =>
                 setVerdictAction({
                   number,

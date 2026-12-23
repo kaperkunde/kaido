@@ -73,6 +73,16 @@ const isAsking = z
     "The fixer is waiting for an answer to the question in fixerNote. Answer with set_verdict: a fix, with the person's answer in notes.",
   )
 
+const askedBy = z
+  .object({
+    repoId: z.string(),
+    strategy: z.enum(["pr", "merge_dev", "branch_only"]),
+  })
+  .nullable()
+  .describe(
+    "With question: the run that asked. Answer with a fix on its repository, with its strategy as delivery, unless that repository is no longer in fixRepos.",
+  )
+
 const fixerNoteStep = z
   .enum(["reproduce", "fix"])
   .describe("Which session wrote fixerNote.")
@@ -332,6 +342,7 @@ export const getIssue = defineAction({
           .string()
           .describe("Names this suggestion, for approve_review."),
         question: isAsking,
+        askedBy,
         fixerNote: z
           .string()
           .nullable()
@@ -416,6 +427,7 @@ export const listReviewQueue = defineAction({
       issueRow.extend({
         appChoice: appChoice.nullable(),
         question: isAsking,
+        askedBy,
         fixerNote: z
           .string()
           .nullable()

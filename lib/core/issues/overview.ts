@@ -61,13 +61,16 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
   return {
     total,
     items: rows.map((row) => {
+      const asked = questions.get(row.id)
+      // Only while the suggestion on screen is the one that asks.
+      const open =
+        asked && asked.note === row.verdicts[0]?.fixerNote ? asked : null
       const recommended = readRecommended(row.verdicts[0]?.recommended)
       return {
         ...issueRow(row, names),
         appChoice: choices.get(row.id) ?? null,
-        question:
-          Boolean(row.verdicts[0]?.fixerNote) &&
-          row.verdicts[0]?.fixerNote === questions.get(row.id),
+        question: open !== null,
+        askedBy: open?.run ?? null,
         fixerNote: row.verdicts[0]?.fixerNote ?? null,
         fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
         recommended,

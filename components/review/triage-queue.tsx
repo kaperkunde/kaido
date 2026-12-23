@@ -43,8 +43,11 @@ type Lands = { kind: DeliveryRepo["strategy"]; branch: string }
 /** The same choice the server makes, for the words on the card. */
 function landing(item: QueueItem, repoId: string, repos: RepoLanding): Lands {
   const fix = item.recommended
+  const asked = item.askedBy?.repoId === repoId ? item.askedBy : null
+  // A suggestion's delivery first: a trusted request's never merges.
   const picked =
-    fix?.kind === "fix" && fix.repoId === repoId ? fix.delivery : undefined
+    (fix?.kind === "fix" && fix.repoId === repoId ? fix.delivery : undefined) ??
+    (asked && asked.strategy !== "branch_only" ? asked.strategy : undefined)
   const setup = repos[repoId] ?? {
     strategy: "pr",
     targetBranch: null,
@@ -153,6 +156,8 @@ export function TriageQueue({
           <li key={item.number}>
             {waiting.has(item.number) ? (
               <Card
+                // A question that arrives later picks its repository afresh.
+                key={item.askedBy?.repoId ?? ""}
                 item={item}
                 repos={repos}
                 finish={(text, closed) =>
@@ -258,17 +263,19 @@ function Card({
   const [note, setNote] = useState<string>()
   const [error, setError] = useState<string>()
   const [confirming, setConfirming] = useState<"approve" | "notes" | null>(null)
-  // Nothing suggested: a repository whose fix waits as a pull request first.
-  const [repoId, setRepoId] = useState(
-    () =>
-      (recommended?.kind === "fix"
-        ? recommended.repoId
-        : (
-            fixRepos.find(
-              (row) => landing(item, row.id, repos).kind !== "merge_dev",
-            ) ?? fixRepos[0]
-          )?.id) ?? "",
-  )
+  // An answer goes back to the repository that asked. Where it no longer
+  // allows fixing, the person chooses: no default.
+  const askedHere = fixRepos.some((row) => row.id === item.askedBy?.repoId)
+  const [repoId, setRepoId] = useState(() => {
+    if (item.question) return askedHere ? item.askedBy!.repoId : ""
+    return recommended?.kind === "fix"
+      ? recommended.repoId
+      : ((
+          fixRepos.find(
+            (row) => landing(item, row.id, repos).kind !== "merge_dev",
+          ) ?? fixRepos[0]
+        )?.id ?? "")
+  })
   const [pending, start] = useTransition()
   const busy = useRef(false)
 
@@ -327,7 +334,11 @@ function Card({
   const fixWithNotes = () =>
     act(async () => {
       const choosable = fixRepos.find((row) => row.id === repoId)?.delivery
-      const delivery = choosable ? (notesLands!.kind as Delivery) : undefined
+      const delivery =
+        (choosable || item.askedBy?.repoId === repoId) &&
+        notesLands!.kind !== "branch_only"
+          ? notesLands!.kind
+          : undefined
       const notes = text.trim() || undefined
       const suggested =
         recommended?.kind === "fix" && recommended.repoId === repoId
@@ -391,7 +402,7 @@ function Card({
       ? setConfirming("notes")
       : fixWithNotes()
 
-  const repoSelect = fixRepos.length > 1 && (
+  const repoSelect = (fixRepos.length > 1 || (item.question && !askedHere)) && (
     <label className="flex flex-col gap-1 text-xs font-semibold">
       {QUEUE.repo}
       <Select
@@ -402,6 +413,7 @@ function Card({
           setConfirming(null)
         }}
       >
+        {!repoId && <option value="">{QUEUE.chooseRepo}</option>}
         {fixRepos.map((repo) => (
           <option key={repo.id} value={repo.id}>
             {repo.fullName}
@@ -514,7 +526,18 @@ function Card({
       {item.question && fixable && (
         <div className="flex flex-col gap-2">
           <FixNotes value={text} onChange={setText} question />
-          {repoSelect}
+          {askedHere ? (
+            <p className="text-muted-foreground text-xs">
+              {QUEUE.askedIn(
+                fixRepos.find((row) => row.id === repoId)!.fullName,
+              )}
+            </p>
+          ) : (
+            <>
+              <p className="text-sm">{QUEUE.askedGone}</p>
+              {repoSelect}
+            </>
+          )}
           {notesLands && (
             <p className="text-sm font-medium">
               {fixEffect(repoName(item, repoId), notesLands)}
@@ -548,7 +571,7 @@ function Card({
             <Button
               size="lg"
               className={`${BUTTON} flex-1 md:flex-none`}
-              disabled={pending || !text.trim()}
+              disabled={pending || !text.trim() || !repoId}
               onClick={fixMerging}
             >
               {confirming === "notes"
@@ -652,7 +675,7 @@ function Card({
           {QUEUE.more}
         </summary>
         <div className="flex flex-col items-start gap-3 pt-1">
-          {!appChoice && approvable && (
+          {!appChoice && (approvable || item.question) && (
             <VerdictPicker
               number={number}
               fixRepos={fixRepos}
