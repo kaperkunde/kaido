@@ -849,6 +849,10 @@ model Report {
   /// The forge's id for what this came from, e.g. "issue:12" or "comment:3".
   forgeRef     String?
   ipHash       String?
+  /// SHA-256 of the Idempotency-Key the API got with it: sent again, the report
+  /// is not stored twice. Not unique, because a report can move to another app;
+  /// the app's intake lock keeps two apart.
+  sendKeyHash  String?
   pendingEmail Boolean    @default(false)
   confirmedAt  DateTime?
   createdAt    DateTime   @default(now())
@@ -876,6 +880,7 @@ model Report {
   @@unique([repoId, forgeRef])
   @@index([issueId, createdAt])
   @@index([appId, createdAt])
+  @@index([appId, sendKeyHash])
   @@index([reporterId, createdAt])
 }
 

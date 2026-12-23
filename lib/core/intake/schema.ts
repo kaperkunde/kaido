@@ -8,6 +8,10 @@ import { z } from "zod"
 export const MAX_TEXT_CHARS = 10_000
 export const MAX_METADATA_KEYS = 20
 
+/** A header, not a field: an older Kaido refuses a field it does not know. */
+export const SEND_KEY_HEADER = "Idempotency-Key"
+export const MAX_SEND_KEY_CHARS = 200
+
 export const reportRequestSchema = z.strictObject({
   reporter: z
     .string()

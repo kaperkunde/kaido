@@ -50,6 +50,8 @@ export type IngestInput = {
   issueNumber?: number | null
   metadata?: Record<string, string | number | boolean | null>
   ipHash?: string | null
+  /** API: the sender's name for this one report. Sent again, it is a no-op. */
+  sendKey?: string | null
   /** A forge inlet: `ref` makes a second delivery a no-op. */
   forge?: {
     repoId: string

@@ -11,9 +11,16 @@ import {
 import { verifyApiKey } from "@/lib/core/apps/keys"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
+import type { Report } from "@/lib/generated/prisma/client"
 
 import { ingestReport } from "./ingest"
-import { reportRequestSchema, type Problem } from "./schema"
+import {
+  MAX_SEND_KEY_CHARS,
+  reportRequestSchema,
+  SEND_KEY_HEADER,
+  type Problem,
+  type ReportResponse,
+} from "./schema"
 
 /** `POST /api/v1/reports`, without the framework. */
 
@@ -39,6 +46,7 @@ const TITLES: Record<number, string> = {
   401: "Unauthorized",
   403: "Forbidden",
   404: "Not found",
+  409: "Conflict",
   413: "Content too large",
   429: "Too many requests",
   500: "Internal server error",
@@ -98,6 +106,13 @@ async function readBody(request: Request): Promise<string | null> {
   return Buffer.concat(chunks).toString("utf8")
 }
 
+/** What a report was answered with the first time it was sent. */
+function firstOutcome(report: Report): ReportResponse["outcome"] {
+  if (report.kind === "reply") return "reply"
+  if (report.mergeKind === "auto_merged") return "merged"
+  return report.mergeKind === "maybe" ? "maybe_duplicate" : "new"
+}
+
 export async function handleReport(
   db: Db,
   request: Request,
@@ -143,6 +158,14 @@ export async function handleReport(
     })
   }
   const input = parsed.data
+  const sendKey = request.headers.get(SEND_KEY_HEADER)
+  if (sendKey !== null && (!sendKey || sendKey.length > MAX_SEND_KEY_CHARS)) {
+    return problemResponse(
+      400,
+      "INVALID",
+      `${SEND_KEY_HEADER} takes 1 to ${MAX_SEND_KEY_CHARS} characters.`,
+    )
+  }
   const byReporter = limited(
     `intake:reporter:${found.app.id}:${input.reporter}`,
     LIMITS.reporter,
@@ -161,6 +184,7 @@ export async function handleReport(
     issueNumber: input.issueId,
     metadata: input.metadata,
     ipHash,
+    sendKey,
   })
   if (!result.ok) {
     return problemResponse(
@@ -174,7 +198,10 @@ export async function handleReport(
     {
       id: result.report.id,
       issue: result.issue!.number,
-      outcome: result.outcome,
+      outcome:
+        result.outcome === "already_received"
+          ? firstOutcome(result.report)
+          : result.outcome,
     },
     { status: 201 },
   )
