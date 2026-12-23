@@ -138,6 +138,10 @@ export function fakeForge(): FakeForge {
         },
       )
     },
+    async listOpenPullRequests(repo) {
+      record("listOpenPullRequests", repo)
+      return ok({ pullRequests: [], truncated: false })
+    },
     async findPullRequest(repo, headBranch) {
       record("findPullRequest", repo, headBranch)
       return ok({

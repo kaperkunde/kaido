@@ -535,9 +535,28 @@ model Repo {
   verdicts Verdict[]
   fixRuns  FixRun[]
 
+  pullRequestSnapshot PullRequestSnapshot?
+
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
   @@index([orgId])
+}
+
+/// A repository's open pull requests as last read (lib/core/pulls). Each read
+/// replaces the list.
+model PullRequestSnapshot {
+  repoId    String    @id
+  repo      Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  /// Titles, branches and logins in here are untrusted.
+  items     Json      @default("[]")
+  /// When `items` were read.
+  readAt    DateTime?
+  triedAt   DateTime?
+  /// A webhook said something changed.
+  staleAt   DateTime?
+  /// Why the last try failed.
+  error     String?
+  truncated Boolean   @default(false)
 }
 
 model AppRepo {

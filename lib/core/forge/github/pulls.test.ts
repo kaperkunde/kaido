@@ -1,0 +1,188 @@
+import { ok } from "@kaperkunde/next-kit"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import type { ForgeClient } from "../http"
+import { fakeServer, type FakeReply, type FakeRequest } from "../test-server"
+import { parseGithubEvent } from "./events"
+import { graphqlUrl, listGithubPulls } from "./pulls"
+
+const node = (number: number, extra: object = {}) => ({
+  number,
+  title: `Change ${number}`,
+  isDraft: false,
+  createdAt: "2026-12-01T10:00:00Z",
+  baseRefName: "main",
+  headRefName: `topic-${number}`,
+  isCrossRepository: false,
+  mergeable: "MERGEABLE",
+  author: { login: "sam", __typename: "User" },
+  labels: { nodes: [{ name: "bug" }] },
+  commits: {
+    nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }],
+  },
+  ...extra,
+})
+
+const rollup = (state: string | null) => ({
+  commits: {
+    nodes: [{ commit: { statusCheckRollup: state ? { state } : null } }],
+  },
+})
+
+const page = (nodes: object[], next: string | null = null) => ({
+  data: {
+    repository: {
+      pullRequests: {
+        pageInfo: { hasNextPage: next !== null, endCursor: next },
+        nodes,
+      },
+    },
+  },
+})
+
+describe("GitHub's open pull requests", () => {
+  let server: Awaited<ReturnType<typeof fakeServer>>
+  let route: (request: FakeRequest) => FakeReply = () => ({})
+  beforeAll(async () => {
+    server = await fakeServer((request) => route(request))
+  })
+  afterAll(() => server.close())
+  beforeEach(() => {
+    server.requests.length = 0
+  })
+
+  const client = (): ForgeClient => ({
+    name: "GitHub",
+    base: server.base,
+    userGiven: false,
+    authorization: async () => ok({ value: "Bearer token" }),
+  })
+  const list = () => listGithubPulls(client(), "acme/web")
+  const after = (request: FakeRequest) =>
+    (request.body as { variables: { after: string | null } }).variables.after
+
+  it("reads every page with one request each", async () => {
+    route = (request) => ({
+      body: after(request) ? page([node(1)]) : page([node(2)], "next"),
+    })
+    const result = await list()
+    expect(result).toMatchObject({
+      ok: true,
+      truncated: false,
+      pullRequests: [{ number: 2 }, { number: 1 }],
+    })
+    expect(server.requests).toHaveLength(2)
+    expect(server.requests[0]).toMatchObject({
+      method: "POST",
+      url: "/graphql",
+    })
+  })
+
+  it("says when the list was cut off", async () => {
+    route = () => ({ body: page([node(1)], "more") })
+    expect(await list()).toMatchObject({ truncated: true })
+    expect(server.requests).toHaveLength(10)
+  })
+
+  it("reads checks, conflicts, drafts and bots", async () => {
+    route = () => ({
+      body: page([
+        node(1, { ...rollup("FAILURE"), mergeable: "CONFLICTING" }),
+        node(2, { ...rollup("PENDING"), mergeable: "UNKNOWN" }),
+        node(3, { ...rollup(null), isDraft: true, author: null }),
+        node(4, {
+          ...rollup("ERROR"),
+          author: { login: "renovate", __typename: "Bot" },
+          isCrossRepository: true,
+        }),
+      ]),
+    })
+    const result = await list()
+    expect(result.ok && result.pullRequests).toMatchObject([
+      { checks: "failed", conflicts: true },
+      { checks: "running", conflicts: null },
+      { checks: "none", draft: true, author: "ghost", isBot: false },
+      { checks: "failed", isBot: true, ownBranch: false },
+    ])
+    expect(result.ok && result.pullRequests[0]).toMatchObject({
+      title: "Change 1",
+      base: "main",
+      head: "topic-1",
+      labels: ["bug"],
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    })
+  })
+
+  it("keeps the list when only the checks are refused", async () => {
+    route = () => ({
+      body: {
+        ...page([node(1, rollup(null))]),
+        errors: [
+          {
+            type: "FORBIDDEN",
+            path: ["repository", "pullRequests", "nodes", 0, "commits"].concat(
+              "nodes",
+              "0",
+              "commit",
+              "statusCheckRollup",
+            ),
+          },
+        ],
+      },
+    })
+    expect(await list()).toMatchObject({
+      ok: true,
+      pullRequests: [{ checks: "unknown" }],
+    })
+  })
+
+  it("returns a refusal, never the forge's words", async () => {
+    route = () => ({
+      body: { errors: [{ type: "RATE_LIMITED", message: "SECRET" }] },
+    })
+    expect(await list()).toMatchObject({ ok: false, code: "RATE_LIMITED" })
+    route = () => ({
+      body: {
+        data: { repository: null },
+        errors: [{ type: "NOT_FOUND", message: "SECRET" }],
+      },
+    })
+    const gone = await list()
+    expect(gone).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    expect(JSON.stringify(gone)).not.toContain("SECRET")
+    route = () => ({ status: 500 })
+    expect(await list()).toMatchObject({ ok: false, code: "UNAVAILABLE" })
+  })
+
+  it("asks a GitHub Enterprise server at its GraphQL address", () => {
+    expect(graphqlUrl("https://api.github.com")).toBe(
+      "https://api.github.com/graphql",
+    )
+    expect(graphqlUrl("https://git.example/api/v3")).toBe(
+      "https://git.example/api/graphql",
+    )
+  })
+
+  it("hears that a pull request changed", () => {
+    const event = (action: string) =>
+      parseGithubEvent(
+        new Headers({
+          "x-github-event": "pull_request",
+          "x-github-delivery": "d1",
+        }),
+        {
+          action,
+          repository: { full_name: "acme/web" },
+          pull_request: { number: 7 },
+        },
+      )
+    for (const action of ["opened", "synchronize", "ready_for_review"]) {
+      expect(event(action)).toMatchObject({
+        type: "pull_request_changed",
+        number: 7,
+      })
+    }
+    expect(event("assigned")).toBeNull()
+    expect(event("closed")).toMatchObject({ type: "pull_request_closed" })
+  })
+})

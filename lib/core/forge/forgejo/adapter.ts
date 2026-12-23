@@ -9,6 +9,7 @@ import { marked } from "../marker"
 import { parseRepoName } from "../repo-name"
 import { toIssue, type GithubComment, type GithubIssue } from "../github/events"
 import { parseForgejoEvent } from "./events"
+import { listForgejoPulls } from "./pulls"
 
 /** Forgejo and Gitea: issues, comments and webhooks. No fixing. */
 
@@ -169,6 +170,13 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
         state: "closed",
       })
       return result.ok ? ok() : result
+    },
+
+    async listOpenPullRequests(repo) {
+      const name = parseRepoName(repo)
+      return name
+        ? listForgejoPulls(client, name)
+        : fail("INVALID", "That is not a repository name.")
     },
 
     getBranch: unavailable,
