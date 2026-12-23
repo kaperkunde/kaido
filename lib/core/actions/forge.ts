@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { endPaused } from "@/lib/core/fix/settle"
 import { PULL_BUSY } from "@/lib/core/pulls/store"
 
 import {
@@ -666,6 +667,7 @@ export const removeRepository = defineAction({
     if (running > 0 || onPulls > 0) {
       return fail("CONFLICT", forgeErrors.fixRunning)
     }
+    await endPaused(ctx.db, { repoId: repositoryId }, ctx.now)
     await ctx.db.repo.delete({ where: { id: repositoryId } })
     return ok({ removed: repositoryId })
   },

@@ -1,4 +1,5 @@
 import { openQuestion } from "@/lib/core/fix/abandon"
+import { questionOf } from "@/lib/core/fix/question"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { currentId, fixRepos } from "@/lib/core/review/execute"
 import { reviewProgress } from "@/lib/core/review/progress"
@@ -106,6 +107,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
   const runs = await db.fixRun.findMany({
     where: { issueId },
     orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+    include: { verdict: { select: { source: true } } },
   })
   const tried = runs.find((run) => run.reproduceOnly || run.testResult)
   const canReproduce =
@@ -218,6 +220,13 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
           note: tried.testNote,
           abandonReason: tried.abandonReason,
           abandonNote: tried.abandonNote,
+          question: questionOf(tried, {
+            status: row.status,
+            fixRuns: runs,
+            activity: activity.filter(
+              (entry) => entry.type === "fixer_comment",
+            ),
+          }),
         }
       : null,
     canReproduce,

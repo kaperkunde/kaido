@@ -12,7 +12,7 @@ import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { ABANDON, INSTRUCTIONS } from "@/lib/strings/fix"
+import { ABANDON, INSTRUCTIONS, RESUME } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import { askedBefore, readAbandon, type Abandoned } from "./abandon"
@@ -21,10 +21,14 @@ import {
   claimForTask,
   deliverWaiting,
   issueComments,
+  markFailed,
   markSent,
+  sendWaiting,
+  unsentComments,
 } from "./comments"
 import { getFixer } from "./fixer"
 import { inert, noteSection, readNote } from "./note"
+import { resumeRun } from "./queue"
 import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
@@ -41,6 +45,10 @@ const MINUTE = 60_000
 export const MAX_ATTEMPTS = 2
 /** How long a session may work. A blocked one waits as long as it takes. */
 export const SESSION_TIMEOUT_MS = 6 * 60 * MINUTE
+/** A session that waited longer than this is not gone back to. */
+export const RESUME_MAX_MS = 30 * 24 * 60 * MINUTE
+/** How long a resumed session may say nothing before it counts as lost. */
+export const UNHEARD_MS = 10 * MINUTE
 export const CI_TIMEOUT_MS = 60 * MINUTE
 /** No check at all this long after a commit was seen: there will be none. */
 export const NO_CHECKS_MS = 10 * MINUTE
@@ -184,12 +192,15 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (run.attempts === 0 && issue.status === "closed") {
     return cancel(db, run, now, "The issue was closed")
   }
-  // A retry reads the reports afresh, so only the person has to hold. What a
-  // reproducer left was written from its reports: those have to hold too.
+  // A retry reads the reports afresh, so only the person has to hold. What an
+  // earlier session of the run left was written from its reports: those have to
+  // hold too.
   const checked = run.trustedPerson
     ? await stillTrusted(
         db,
-        run.testResult ? run : { ...run, trustedReportIds: [] },
+        run.testResult || run.abandonNote
+          ? run
+          : { ...run, trustedReportIds: [] },
       )
     : null
   if (checked && "lost" in checked) {
@@ -239,11 +250,12 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     testNote: run.testNote,
     instructions: repo.fixerInstructions,
     targetBranch: run.targetBranch ?? repo.targetBranch,
-    question: await askedBefore(
-      db,
-      run,
-      trusted?.map((row) => row.reportId) ?? null,
-    ),
+    // This run's own question first: its session could not be gone back to.
+    question:
+      run.abandonNote ??
+      (await askedBefore(db, run, trusted?.map((row) => row.reportId) ?? null)),
+    pushed:
+      run.abandonNote && run.branch !== run.testBranch ? run.branch : null,
   }
   // Said out loud, not sent short.
   if (doesNotFit(input)) {
@@ -263,6 +275,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       sessionId: null,
       sessionUrl: null,
       branch: null,
+      heardAt: null,
       blockedOn: null,
       error: null,
     },
@@ -314,12 +327,203 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   await markSent(db, run.id, commentIds, now)
 }
 
+/** What a session is told when it goes on. */
+function resumeMessage(run: FixRun, comments: string[]): string {
+  return [
+    comments.length > 0 ? RESUME.words : RESUME.noWords,
+    ...comments,
+    RESUME.goOn,
+    ...(run.prNumber ? [RESUME.samePull] : []),
+  ].join("\n\n")
+}
+
+/** The timeline event that says since when the session cannot be reached. */
+const NO_SESSION = "Waiting for the session"
+
+/** The run's turn has come: its own session goes on, with what is new. */
+async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
+  const issue = await db.issue.findUniqueOrThrow({ where: { id: run.issueId } })
+  if (issue.status === "closed" && !run.prNumber) {
+    return cancel(db, run, now, "The issue was closed")
+  }
+  const fixer = getFixer()
+  const reason = await notReady(fixer)
+  if (reason) {
+    await move(db, run, { blockedOn: reason }, now)
+    return
+  }
+  if (run.startedAt && now.getTime() - +run.startedAt > RESUME_MAX_MS) {
+    return notResumed(db, run, now, RESUME.tooOld)
+  }
+  const poll = await fixer.poll(run.sessionId!)
+  // An archived one may be allowed back.
+  const there =
+    poll.ok && poll.state === "gone"
+      ? await fixer.unarchive(run.sessionId!)
+      : poll
+  if (!there.ok && there.code === "UNAVAILABLE") {
+    const { message } = there
+    if (timelineOf(run).at(-1)?.event !== NO_SESSION) {
+      await move(db, run, { blockedOn: message }, now, NO_SESSION, message)
+    } else if (stuck(run, NO_SESSION, now, UNHEARD_MS)) {
+      await notResumed(db, run, now, message)
+    }
+    return
+  }
+  if (!poll.ok) return notResumed(db, run, now, poll.message)
+  if (!there.ok) {
+    return notResumed(db, run, now, `${RESUME.gone} ${there.message}`)
+  }
+  // Stored before the call: after a crash during it, `advance` finds a session
+  // that may be at work, and gives it up before anything else starts.
+  const starting = await move(
+    db,
+    run,
+    { state: "starting", blockedOn: null, error: null },
+    now,
+  )
+  if (!starting) return
+  const sent = await sendWaiting(db, starting, (comments) =>
+    resumeMessage(starting, comments),
+  )
+  // It may have arrived all the same, so that session is put away.
+  if (!sent.ok) return notResumed(db, starting, now, sent.message)
+  const running = await move(
+    db,
+    starting,
+    {
+      state: "session_running",
+      startedAt: now,
+      heardAt: timeOf(poll.lastMessage?.at) ?? now,
+    },
+    now,
+    RESUME.resumed,
+  )
+  // Stopped while the message went in, which woke it.
+  if (!running) {
+    await fixer.stop(run.sessionId!)
+    await archiveSession(run)
+  }
+}
+
+/**
+ * Stops and archives a session that may have got the message, so that it is
+ * not at work beside the next one. False while the fixer does not answer: the
+ * run keeps its repository until then.
+ */
+async function putAway(db: Db, run: FixRun, now: Date): Promise<boolean> {
+  const fixer = getFixer()
+  const reason = await notReady(fixer)
+  if (reason) {
+    await move(db, run, { blockedOn: reason }, now)
+    return false
+  }
+  await fixer.stop(run.sessionId!)
+  const archived = await fixer.archive(run.sessionId!)
+  // Refused: it is gone, or archived already.
+  if (archived.ok || archived.code !== "UNAVAILABLE") return true
+  const { message } = archived
+  if (timelineOf(run).at(-1)?.event !== NO_SESSION) {
+    await move(db, run, { blockedOn: message }, now, NO_SESSION, message)
+    return false
+  }
+  return stuck(run, NO_SESSION, now, UNHEARD_MS)
+}
+
+/**
+ * The session cannot go on. A new one starts, with the question and the answer
+ * in its task; a pull request that is open stays as it is.
+ */
+async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
+  // Still queued: it was sent nothing.
+  if (run.state !== "queued" && !(await putAway(db, run, now))) return
+  if (run.prNumber) {
+    const waiting = await unsentComments(db, run)
+    await markFailed(
+      db,
+      run.id,
+      waiting.map((comment) => comment.id),
+    )
+    await move(
+      db,
+      run,
+      // What a session that did get the message pushed is checked first.
+      {
+        state: run.state === "queued" ? "pr_open" : "branch_pushed",
+        blockedOn: null,
+      },
+      now,
+      RESUME.failed,
+      why,
+    )
+    return
+  }
+  const again = await move(
+    db,
+    run,
+    {
+      state: "starting",
+      attempts: 0,
+      sessionId: null,
+      sessionUrl: null,
+      blockedOn: null,
+    },
+    now,
+    RESUME.failed,
+    `${why} ${RESUME.startsNew}`,
+  )
+  if (again && run.state === "queued") await archiveSession(run)
+}
+
+const timeOf = (at: string | undefined): Date | null => {
+  const time = at ? new Date(at) : null
+  return time && !Number.isNaN(time.getTime()) ? time : null
+}
+
+/** Whether a resumed session has said something since. */
+function heard(run: FixRun, { lastMessage }: FixerPoll): boolean {
+  if (!run.heardAt) return true
+  if (!lastMessage) return false
+  const at = timeOf(lastMessage.at)
+  if (at) return at > run.heardAt
+  // Without a time: anything but the question it had.
+  const asked = readAbandon(lastMessage.text)?.note
+  return asked === undefined || asked !== run.abandonNote
+}
+
+/**
+ * The session works on an open pull request and its turn brought nothing to
+ * judge. The pull request stays, once what is on it was checked.
+ */
+async function recheck(db: Db, run: FixRun, now: Date, reason: string) {
+  await move(
+    db,
+    run,
+    { state: "branch_pushed", blockedOn: null, error: null },
+    now,
+    reason,
+  )
+}
+
+async function giveUp(db: Db, run: FixRun, now: Date, reason: string) {
+  return run.prNumber
+    ? recheck(db, run, now, reason)
+    : fail(db, run, now, reason)
+}
+
 async function retryOrFail(db: Db, run: FixRun, now: Date, reason: string) {
+  if (run.prNumber) return recheck(db, run, now, reason)
   if (run.attempts >= MAX_ATTEMPTS) return fail(db, run, now, reason)
   const again = await move(
     db,
     run,
-    { state: "starting", error: reason, blockedOn: null },
+    {
+      state: "starting",
+      sessionId: null,
+      sessionUrl: null,
+      error: reason,
+      blockedOn: null,
+    },
     now,
     "Trying once more",
     reason,
@@ -368,7 +572,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const poll = await fixer.poll(run.sessionId)
   if (!poll.ok) {
     return overdue
-      ? fail(db, run, now, poll.message)
+      ? giveUp(db, run, now, poll.message)
       : waitWith(db, run, now, poll.message)
   }
   const summary = poll.summary ? oneLine(poll.summary, 500) : run.summary
@@ -396,29 +600,41 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         run,
         { state: "session_running", blockedOn: null, summary, startedAt: now },
         now,
-        "Session resumed",
+        RESUME.resumed,
       )
     } else if (overdue) {
       await fixer.stop(run.sessionId)
-      await fail(db, run, now, "The session ran too long.")
+      await giveUp(db, run, now, "The session ran too long.")
     } else {
       await move(db, run, { summary, error: null }, now)
     }
     return
   }
 
-  // The turn ended, or the session was archived: what did it push? A branch
-  // with changes counts whatever it said; without one it may have abandoned.
+  // The turn that ended is the one before it was resumed.
+  if (!heard(run, poll)) {
+    const lost =
+      poll.state === "gone" ||
+      now.getTime() - (run.startedAt ?? now).getTime() > UNHEARD_MS
+    return lost ? notResumed(db, run, now, RESUME.silent) : undefined
+  }
+
+  // The turn ended, or the session was archived. A question pauses the run,
+  // whatever is on its branch by then.
+  const abandoned = readAbandon(poll.lastMessage?.text)
+  if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
+    return pause(db, run, now, abandoned, poll)
+  }
+  // Else, what did it push? A branch with changes counts whatever it said;
+  // without one it may have abandoned.
   if (run.step === "reproduce") {
     return reproductionEnded(db, run, now, poll, overdue)
   }
-  const nothing = (reason: string) => {
-    const abandoned = readAbandon(poll.lastMessage?.text)
-    return abandoned
+  const nothing = (reason: string) =>
+    abandoned && !run.prNumber
       ? abandon(db, run, now, abandoned, poll.lastMessage?.at)
       : retryOrFail(db, run, now, reason)
-  }
-  const branch = usableBranch(poll.branch, run)
+  const branch = run.prNumber ? run.branch : usableBranch(poll.branch, run)
   if (!branch || (await othersBranch(db, run, branch))) {
     return nothing("No branch was pushed.")
   }
@@ -427,6 +643,18 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const found = await linked.forge.getBranch(linked.repo, branch)
   if (!found.ok) return forgeTrouble(db, run, now, found.message, overdue)
   if (!found.branch) return nothing("No branch was pushed.")
+  const { sha } = found.branch
+  if (run.prNumber && sha === run.headSha) {
+    // Answered in words, or nothing was asked: nothing new to check.
+    await move(
+      db,
+      run,
+      { state: "pr_open", summary, blockedOn: null, error: null },
+      now,
+      RESUME.noCommits,
+    )
+    return
+  }
   const diff = await linked.forge.compare(linked.repo, run.baseBranch, branch)
   if (!diff.ok) return forgeTrouble(db, run, now, diff.message, overdue)
   if (diff.files.length === 0) {
@@ -448,8 +676,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     {
       state: "branch_pushed",
       branch,
+      headSha: sha,
       summary,
-      mergeNote: readNote(poll.lastMessage?.text),
+      mergeNote: readNote(poll.lastMessage?.text) ?? run.mergeNote,
       blockedOn: null,
       error: null,
     },
@@ -585,6 +814,38 @@ async function afterTest(
   if (next) await archiveSession(run)
 }
 
+/**
+ * The run waits and its session is kept, so that it can go on where it was.
+ * `reason` says for what; `resumeRun` lets it go on.
+ */
+async function pause(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  { reason, note }: Abandoned,
+  poll: FixerPoll,
+) {
+  const paused = await move(
+    db,
+    run,
+    {
+      state: "paused",
+      abandonReason: reason,
+      abandonNote: note,
+      abandonSaidAt: timeOf(poll.lastMessage?.at),
+      // What it finished first, for a new session if this one is lost.
+      branch: run.branch ?? usableBranch(poll.branch, run),
+      outcome: ABANDON.waiting,
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    ABANDON.asked,
+    oneLine(note, 300),
+  )
+  if (paused) await settle(db, paused)
+}
+
 /** The session ended without a change, and said which of the reasons. */
 async function abandon(
   db: Db,
@@ -593,7 +854,6 @@ async function abandon(
   { reason, note }: Abandoned,
   saidAt: string | undefined,
 ) {
-  const at = saidAt ? new Date(saidAt) : null
   const label = ABANDON.reason[reason]
   const asked = reason === "needs_person"
   const done = await move(
@@ -603,7 +863,7 @@ async function abandon(
       state: "abandoned",
       abandonReason: reason,
       abandonNote: note,
-      abandonSaidAt: at && !Number.isNaN(at.getTime()) ? at : null,
+      abandonSaidAt: timeOf(saidAt),
       outcome: asked ? ABANDON.waiting : ABANDON.outcome(label),
       blockedOn: null,
       error: null,
@@ -799,10 +1059,21 @@ async function merged(
 }
 
 async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
-  const giveUp = stuck(run, "Branch pushed", now, FORGE_TIMEOUT_MS)
+  // Its last event is what brought it here.
+  const { event } = timelineOf(run).at(-1)!
+  const giveUp = stuck(run, event, now, FORGE_TIMEOUT_MS)
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, giveUp)
   const branch = run.branch!
+  if (run.prNumber) {
+    // Closed while the session worked on it: no other one is opened.
+    const found = await linked.forge.findPullRequest(linked.repo, branch)
+    if (!found.ok) return forgeTrouble(db, run, now, found.message, giveUp)
+    const pr = found.pullRequest
+    if (pr?.number === run.prNumber && pr.state === "closed" && !pr.merged) {
+      return cancel(db, run, now, "Closed without merging")
+    }
+  }
   const checked = await guard(db, run, linked, branch)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) {
@@ -850,11 +1121,16 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       error: null,
     },
     now,
-    "Pull request opened",
+    run.prNumber ? RESUME.rechecked : "Pull request opened",
     `#${pr.number} into ${base}`,
   )
-  // Nothing more may be pushed to a branch that is being judged.
-  if (next) await archiveSession(next)
+  if (!next) return
+  // Nothing more may be pushed to a branch that is being judged. One that a
+  // person merges can still be worked on: its session is kept.
+  if (toTarget) return archiveSession(next)
+  if ((await unsentComments(db, next)).length > 0) {
+    await resumeRun(db, next, RESUME.waited, now)
+  }
 }
 
 type Verdict =
@@ -1000,8 +1276,12 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
 export async function advance(db: Db, run: FixRun, now: Date): Promise<void> {
   switch (run.state) {
     case "queued":
+      return run.sessionId ? resume(db, run, now) : start(db, run, now)
     case "starting":
-      return start(db, run, now)
+      // With a session: interrupted while that one was sent on.
+      return run.sessionId
+        ? notResumed(db, run, now, RESUME.silent)
+        : start(db, run, now)
     case "session_running":
     case "blocked":
       return watchSession(db, run, now)

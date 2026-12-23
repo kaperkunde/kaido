@@ -49,7 +49,10 @@ export async function fixPass(
 
   const after = await db.fixRun.findUnique({ where: { id: fix.id } })
   if (!after) return "gone"
-  const freed = isFinal(after.state) || after.state === "pr_open"
+  const freed =
+    isFinal(after.state) ||
+    after.state === "pr_open" ||
+    after.state === "paused"
   const goOn =
     after.state !== fix.state &&
     (after.state === "starting" || after.state === "branch_pushed")

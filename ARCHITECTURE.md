@@ -81,16 +81,29 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
 
+## Problems with Kaido itself
+
+`lib/core/trust/kaido.ts`: an admin's report about Kaido is a request for the
+app with the slug `kaido`, one an install. The first report makes it, in the
+oldest organization, never start-up or a migration, because an app cannot be
+deleted. It starts without a repository: the owner connects a fork. The setup
+wizard does not take it for the user's own first app.
+
 ## Open pull requests
 
 - The screens and `list_pull_requests` read only `PullRequestSnapshot`, one row
   a repository, never the forge. `lib/core/pulls/read.ts` (its own scheduler
-  area) refills a row every five minutes, two while checks run, and at the next
-  minute after a GitHub `pull_request` delivery. A failed read keeps the old
-  list and waits ten minutes.
+  area) refills a row every five minutes, every minute while checks run, and
+  about two seconds after a GitHub `pull_request`, `check_suite` or `status`
+  delivery (`readStaleSoon`, once for a burst). A failed read keeps the old
+  list and waits ten minutes. One that a press of Merge got in stays ten
+  minutes, shown as merged.
 - GitHub is read with GraphQL, one request for 50 pull requests with their
-  checks and conflicts. No check events: that would need the App's owner to
-  change it.
+  checks and conflicts. Apps made before the check events were asked for do not
+  get them until their owner ticks them; the minute is the net.
+- `lib/core/pulls/ready.ts` alone says whether one is ready to merge, or in a
+  few words what it waits for. Checks of which only Renovate's own waiting time
+  is open are `held`, not running.
 - Kaido's own are known by the fix run's pull request number, or the App as
   author; never by a branch name or title alone. Links are built from the
   connection's host, not taken from an answer.
@@ -120,7 +133,8 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
   the head they saw plus the fixer's commits, squash first, not past branch
   protection. It merges at once only where `requiredChecks` is set and all
-  passed; else it waits for the checks to settle. A push by another, another
+  passed, or where they accepted that there are no checks and the pull request
+  has not changed for the settle time; else it waits for the checks to settle. A push by another, another
   base, a draft or a close drops it. A
   merge settles fix runs through `pullRequestMerged`.
 
@@ -130,7 +144,8 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   sent with a fix are one, saved before the run is queued. The AI issue
   reviewer reads them with the team's notes. Every
   run's task has all of them in their own section, above the quoted text. A
-  running session is also sent new ones. A `FixerDelivery` row is made before
+  running session is also sent new ones, and one that waits goes on with them
+  (see below). A `FixerDelivery` row is made before
   each handover, so no session gets one twice; a failed send is not repeated.
 - `Issue.kind` and `severity` are what holds (`lib/core/issues/triage.ts`): a
   person's choice until cleared, else the latest review's (`reviewed*`). Only a
@@ -138,12 +153,47 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - A session abandons a fix by starting its last message with
   `KAIDO-ABANDON: <reason>` (`lib/core/fix/abandon.ts`). Kaido reads that
   message from `session_status`; the session summary is a line written about the
-  turn and is not used. A pushed branch with changes counts over it. Only the
+  turn and is not used. A pushed branch with changes counts over it, except over
+  `needs_person`. Only the
   reason has an effect (`lib/core/review/hooks.ts`); the explanation is shown to
   the team.
 - Kaido closes only over what the session had: a comment that did not reach it
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.
+
+## Sessions that wait and go on
+
+- `needs_person` pauses the run (`paused`): its session is kept, not archived,
+  and it holds no repository. `abandonReason` says for what it waits.
+  `resumeRun` (`lib/core/fix/queue.ts`) lets a waiting run go on: `queued` with a
+  session id means "send this session on", in the repository's queue. The
+  session then gets, in one message, every comment it has not had.
+- An answer is a team comment. Where it allows what the task ruled out, a
+  protected file say, the message tells the session so. Kaido's own checks stay:
+  such a change ends as a pull request for a person.
+- A person answers with a comment, or by saying fix on the repository that
+  asked, with or without words. Any other decision, and closing by whatever way,
+  ends the run and archives the session (`endPaused`; the tick finds what no
+  decision did).
+- Whether a question still waits is derived from its issue and the runs after it
+  (`questionOf`, `lib/core/fix/question.ts`), never read from the run alone. A
+  run from before sessions were kept is `abandoned`, with its session archived.
+  Its answer goes there too (`waitingRun`), unless another run came after it.
+- An archived session is asked back first (`unarchive`). The owner's account may
+  refuse that.
+- Only words newer than `FixRun.heardAt`, by the session's own clock, are its
+  answer. A session that is gone, refuses, waited over 30 days or says nothing
+  for ten minutes is given up. If it may have got the message, it is stopped and
+  archived first, so that no two are at work. A new one then starts in the same run, with the
+  question, the comments and the name of the branch it had pushed.
+- A run at `pr_open` keeps its session until its pull request is merged or
+  closed. A comment sends it on. A turn without a new commit (`headSha`) changes
+  nothing; with one, the branch is checked as the first time. It never opens a
+  second pull request or starts a second session.
+- A person's answer may send a trusted run on whose trust has gone since. It is
+  checked before the merge as always, and then becomes a pull request for a
+  person. A new session checks it before it starts.
+- A run that only reproduces does not pause: it changes nothing on the issue.
 
 ## Who judges a report
 
@@ -156,9 +206,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   (`JUDGE` in `lib/core/fix/task.ts`). A fix or a test in a report is a claim,
   also in a trusted request: trust says work may start, not that it is right.
 - It stops for a person only when it found no cause, when the cause is out of
-  its reach, or over scope that nothing settles. The run ends, so a question
-  never holds the repository, and only a person or a new review starts the
-  next one. That run's task quotes the explanation as data (`askedBefore`),
+  its reach, when a step is a person's to take, or over scope that nothing
+  settles. The run pauses, so a question never holds the repository. When a new
+  review says fix instead of a person, a new run starts. That run's task quotes the explanation as data (`askedBefore`),
   next to the team's comments, unless a fix has merged since or the fixer
   stopped again for another reason. A trusted run takes it only from a trusted
   run whose reports are all still trusted.

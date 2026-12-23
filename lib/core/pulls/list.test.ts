@@ -125,8 +125,6 @@ describe("the list of open pull requests", () => {
       fixRun: { id: run.id, number: run.number },
     }
     expect(items).toMatchObject([
-      { number: 8, ...linked },
-      { number: 7, ...linked },
       {
         number: 9,
         openedBy: "people",
@@ -134,7 +132,60 @@ describe("the list of open pull requests", () => {
         issueNumber: null,
         fixRun: null,
       },
+      { number: 8, ...linked },
+      { number: 7, ...linked },
     ])
+  })
+
+  it("puts what is ready first, and says what the others wait for", async () => {
+    const { repo, orgId } = await setup()
+    await test.db.repo.update({
+      where: { id: repo.id },
+      data: { requiredChecks: ["test"] },
+    })
+    const ran = ["test"]
+    await stored(repo.id, [
+      { ...pull(1, renovate), ran },
+      { ...pull(2, { checks: "running" }), ran, pending: ["build"] },
+      { ...pull(3), ran: ["preview"] },
+      { ...pull(4), ran },
+    ])
+    const result = await listOpenPulls(test.db, orgId)
+    expect(
+      result.items.map((item) => [item.number, item.ready, item.waitsFor]),
+    ).toEqual([
+      [4, true, null],
+      [1, true, null],
+      [3, false, "Waits for checks that did not run: test"],
+      [2, false, "Waits for build"],
+    ])
+    expect(result.ready).toBe(2)
+  })
+
+  it("shows one that was merged as merged, and does not count it", async () => {
+    const { repo, orgId } = await setup()
+    await stored(repo.id, [pull(1), pull(2)])
+    await test.db.pullRun.create({
+      data: {
+        orgId,
+        repoId: repo.id,
+        prNumber: 1,
+        title: "Change 1",
+        headRef: "topic-1",
+        baseRef: "main",
+        startSha: "head-1",
+        headSha: "head-1",
+        trigger: "merge",
+        merge: true,
+        state: "merged",
+      },
+    })
+    const result = await listOpenPulls(test.db, orgId)
+    expect(result.items).toMatchObject([
+      { number: 2, ready: true, merged: false },
+      { number: 1, ready: false, merged: true, waitsFor: null },
+    ])
+    expect(result).toMatchObject({ total: 1, ready: 1, counts: { people: 1 } })
   })
 
   it("does not take a bot called like the App for Kaido", async () => {

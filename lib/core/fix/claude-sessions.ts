@@ -244,5 +244,17 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       )
       return result.ok ? ok() : result
     },
+
+    async unarchive(externalId) {
+      const result = await call(
+        "unarchive_session",
+        { session_id: externalId },
+        z.object({ unarchived: z.boolean() }),
+      )
+      if (!result.ok) return result
+      return result.data.unarchived
+        ? ok()
+        : fail("INVALID", "The session did not come back.")
+    },
   }
 }

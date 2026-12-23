@@ -11,20 +11,61 @@ import { kaidoJobs } from "@/lib/core/jobs"
 import { usedBy } from "@/lib/core/repos/links"
 import { runsToday, trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
-import type { Issue, Repo, VerdictSource } from "@/lib/generated/prisma/client"
-import { ABANDON } from "@/lib/strings/fix"
+import type {
+  FixRun,
+  Issue,
+  Prisma,
+  Repo,
+  VerdictSource,
+} from "@/lib/generated/prisma/client"
+import { ABANDON, RESUME } from "@/lib/strings/fix"
 import { trustActivity } from "@/lib/strings/trust"
 
-import { unanswered } from "./abandon"
+import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
 import { latestTest } from "./reproduce"
+import { endPaused } from "./settle"
 import { ACTIVE_STATES } from "./states"
+import { move } from "./store"
 
 class NoLongerTrusted extends Error {}
 
 /** Asks for the repository's queue to be looked at. */
 export async function wakeRepo(db: Db, repoId: string, reason: string) {
   await kaidoJobs(db).enqueue({ scope: repoId, source: "fix", reason })
+}
+
+/**
+ * A run that waits goes on in its own session: one that asked (`waitingRun`),
+ * or `pr_open` with something new to do. It takes its turn in the repository's queue, and then
+ * the session gets every comment it has not had. `event` says why it goes on.
+ */
+export async function resumeRun(
+  db: Db,
+  run: FixRun,
+  event: string,
+  now: Date,
+  change: Pick<
+    Prisma.FixRunUncheckedUpdateManyInput,
+    "verdictId" | "strategy" | "deliveryByRules"
+  > = {},
+): Promise<FixRun | null> {
+  const queued = await move(
+    db,
+    run,
+    {
+      ...change,
+      state: "queued",
+      abandonReason: null,
+      outcome: null,
+      error: null,
+      finishedAt: null,
+    },
+    now,
+    event,
+  )
+  if (queued) await wakeRepo(db, run.repoId, `fix run ${run.number} goes on`)
+  return queued
 }
 
 /**
@@ -104,6 +145,35 @@ export async function queueFixRun(
         },
       })
     : null
+  const now = new Date()
+  const asking = reproduceOnly ? null : await waitingRun(db, issue.id)
+  const paused = asking?.repoId === repo.id ? asking : null
+  if (paused && verdict?.source !== "ai") {
+    // A person says fix with the question in front of them: that is an answer.
+    const named = verdict?.delivery ?? paused.strategy
+    const lands = named === "branch_only" ? named : landing(repo, named)
+    const resumed = await resumeRun(
+      db,
+      paused,
+      RESUME.answered(input.by),
+      now,
+      {
+        ...(verdict ? { verdictId: verdict.id } : {}),
+        // Where its pull request goes is settled.
+        ...(paused.prNumber
+          ? {}
+          : {
+              strategy: lands,
+              deliveryByRules:
+                lands === named &&
+                (verdict?.delivery
+                  ? verdict.deliveryByRules
+                  : paused.deliveryByRules),
+            }),
+      },
+    )
+    if (resumed) return ok({ fixRun: resumed })
+  }
   const picked = verdict?.delivery === "branch_only" ? null : verdict?.delivery
   const strategy = landing(repo, picked)
   // What the fixer asked is then its own to decide: a person sees that before
@@ -129,7 +199,6 @@ export async function queueFixRun(
     ? { step: "reproduce" as const, testResult: null, testNote: null }
     : await firstStep(db, issue, repo, input.triage, verdict?.source)
 
-  const now = new Date()
   const create = db.$transaction(async (tx) => {
     // Takes the organization's row, so the daily limit counts one at a time.
     const number = await nextFixRunNumber(tx, issue.orgId)
@@ -187,6 +256,8 @@ export async function queueFixRun(
     if (!(error instanceof NoLongerTrusted)) throw error
     return fail("CONFLICT", "The issue changed in the meantime. Look again.")
   }
+  // The new run has the question in its task.
+  if (paused) await endPaused(db, { id: paused.id }, now)
   await wakeRepo(db, repo.id, `fix run ${fixRun.number} queued`)
   return ok({ fixRun })
 }

@@ -1,6 +1,7 @@
 import { checkRateLimit } from "@kaperkunde/security"
 
 import { handleForgeWebhook } from "@/lib/core/forge/webhook"
+import { readStaleSoon } from "@/lib/core/pulls/read"
 import { kickJobs } from "@/lib/core/runner"
 import { getDb } from "@/lib/db"
 import { clientIp } from "@/lib/server/request"
@@ -49,6 +50,9 @@ export async function POST(
     connectionId: new URL(request.url).searchParams.get("connection"),
   })
   // What the delivery left for a job starts now, not at the next minute.
-  if (status < 300) kickJobs(getDb())
+  if (status < 300) {
+    kickJobs(getDb())
+    void readStaleSoon(getDb())
+  }
   return new Response(null, { status })
 }

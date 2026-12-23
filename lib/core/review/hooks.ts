@@ -1,3 +1,4 @@
+import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
 import { shortRepo } from "@/lib/core/issues/labels"
@@ -21,6 +22,7 @@ const ENDED: Partial<Record<FixState, string>> = {
   failed: "Failed",
   cancelled: "Cancelled",
   abandoned: "Abandoned",
+  paused: "Paused",
   reproduced: "Reproduced",
   not_reproduced: "Not reproduced",
 }
@@ -193,7 +195,7 @@ async function notReproduced(
   })
 }
 
-/** A fix run ended (merged, a PR for a person, failed, cancelled). */
+/** A fix run ended (merged, a PR for a person, failed, cancelled) or paused. */
 export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
   const run = await db.fixRun.findUnique({
     where: { id: fixRunId },
@@ -206,16 +208,18 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     const issue = await db.issue.findUniqueOrThrow({
       where: { id: run.issueId },
     })
-    const why = run.abandonReason
-      ? `, ${ABANDON.reason[run.abandonReason]}`
-      : ""
-    const ending =
-      run.abandonReason === "needs_person" ? ABANDON.asked : `${word}${why}`
+    const why =
+      run.state === "abandoned" && run.abandonReason
+        ? `, ${ABANDON.reason[run.abandonReason]}`
+        : ""
+    const ending = asksPerson(run) ? ABANDON.asked : `${word}${why}`
     const body = `${run.reproduceOnly ? "Reproduce" : "Fix"} run #${run.number} on ${shortRepo(run.repo.fullName)}: ${ending}`
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
     })
-    if (seen) return
+    // A run can ask more than once: a second question finds the issue at work.
+    const again = run.state === "paused" && issue.status === "fix_running"
+    if (seen && !again) return
     await db.activityEntry.create({
       data: { issueId: issue.id, type: "fix_run", fixRunId: run.id, body },
     })
@@ -250,7 +254,9 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       },
     })
     if (others > 0) return
-    if (run.state === "abandoned") return abandoned(db, run, issue)
+    if (run.state === "abandoned" || run.state === "paused") {
+      return abandoned(db, run, issue)
+    }
     if (run.state === "not_reproduced") return notReproduced(db, run, issue)
     await db.issue.update({
       where: { id: issue.id },

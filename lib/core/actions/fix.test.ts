@@ -96,6 +96,58 @@ describe("fix setup", () => {
     ).toMatchObject({ fixingEnabled: true, protectedPaths: ["infra/**"] })
   })
 
+  it("changes nothing that is left out, and clears what is given empty", async () => {
+    const { repo } = await setUp()
+    fakes.forge.branches.add(`${repo.fullName}:dev`)
+    const saved = () =>
+      test.db.repo.findUniqueOrThrow({ where: { id: repo.id } })
+    await on(repo.id, {
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      rulesChooseDelivery: true,
+      redGreen: true,
+      onlyReproduced: true,
+      requiredChecks: ["test"],
+      protectedPaths: ["infra/**"],
+      environmentId: "env_1",
+      instructions: "Offer it upstream too.",
+    })
+    const before = { ...(await saved()), updatedAt: null }
+
+    // Merging still works with the branch that is stored.
+    expect(await on(repo.id, { strategy: "merge_dev" })).toMatchObject({
+      ok: true,
+    })
+    expect({ ...(await saved()), updatedAt: null }).toEqual(before)
+    // Also through a strategy that has no use for the branch, and while off.
+    await on(repo.id, { enabled: false, strategy: "branch_only" })
+    await on(repo.id, { strategy: "merge_dev" })
+    expect({ ...(await saved()), updatedAt: null }).toEqual(before)
+
+    await on(repo.id, {
+      targetBranch: null,
+      protectedPaths: [],
+      environmentId: null,
+    })
+    expect(await saved()).toMatchObject({
+      targetBranch: null,
+      protectedPaths: [],
+      fixerEnvironmentId: null,
+    })
+  })
+
+  it("turns on with the protected paths it showed when they are left out", async () => {
+    const { repo } = await setUp()
+    const shown = await executeAction(getFixSetup, ctx, { repoId: repo.id })
+    if (!shown.ok) throw new Error(shown.message)
+    const { protectedPaths } = shown.repos[0]!
+    expect(protectedPaths).toContain(".github/**")
+    await on(repo.id)
+    expect(
+      await test.db.repo.findUniqueOrThrow({ where: { id: repo.id } }),
+    ).toMatchObject({ fixingEnabled: true, protectedPaths })
+  })
+
   it("keeps the required checks when they are left out", async () => {
     const { repo } = await setUp()
     const saved = async () =>

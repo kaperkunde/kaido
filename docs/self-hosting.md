@@ -88,7 +88,9 @@ it does not merge issues that already exist.
 - **GitHub:** Kaido creates a GitHub App for your install (connect a repository
   in the wizard or an app's repositories tab). There are no token settings. The
   App's webhook needs `KAIDO_URL` to be reachable from GitHub; without it,
-  issues are polled.
+  issues are polled. An App made before Kaido asked for check events shows a
+  finished check after a minute or so. For seconds, open the App's settings on
+  GitHub, Permissions & events, and tick **Check suite** and **Status**.
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.
 
@@ -209,6 +211,18 @@ Two boxes in a repository's fix setup, both off at first.
 stays as it is, and a later fix starts from the branch. The branch with only
 a failing test is never merged and gets no pull request. Kaido does not run
 the test itself: it takes the session's word that it fails.
+
+## A problem with Kaido itself
+
+**Report a problem with Kaido**, by the version number in the menu, files an
+issue in your own install; nothing is sent to anybody else's Kaido. The first
+report adds an app named Kaido to your first organization, or uses the app you
+already have with the slug `kaido`.
+
+To have such issues fixed, fork Kaido, give your GitHub App access to the fork,
+connect it on the app's repositories tab and turn fixing on. A fix reaches your
+install when you build and deploy it from the fork: the published image does not
+have it.
 
 ## What leaves your server
 

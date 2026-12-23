@@ -6,6 +6,7 @@ import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
+import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { FixStateBadge } from "@/components/shared/status-badge"
@@ -110,7 +111,7 @@ export default async function FixRunPage({
           <FixStateBadge
             state={run.state}
             step={run.step}
-            reason={run.abandonReason}
+            question={run.question}
           />
           {run.trustedBy && (
             <Pill tone="success">
@@ -130,6 +131,8 @@ export default async function FixRunPage({
         </p>
         {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
       </div>
+
+      <LinkedPulls fixRunId={run.id} />
 
       <Card>
         <CardContent className="flex flex-col gap-3">
@@ -176,8 +179,12 @@ export default async function FixRunPage({
           )}
           {run.abandonReason && (
             <div>
-              {run.abandonReason === "needs_person" ? (
-                <p className="font-semibold">{ABANDON.waitingTitle}</p>
+              {run.question ? (
+                <p className="font-semibold">
+                  {run.question === "waiting"
+                    ? ABANDON.waitingTitle
+                    : ABANDON.question[run.question]}
+                </p>
               ) : (
                 <>
                   <p className="text-muted-foreground text-sm">
@@ -191,7 +198,7 @@ export default async function FixRunPage({
               <FixerNote
                 note={run.abandonNote}
                 step={run.step}
-                question={run.abandonReason === "needs_person"}
+                question={run.question === "waiting"}
               />
             </div>
           )}

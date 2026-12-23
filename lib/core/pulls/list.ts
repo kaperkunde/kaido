@@ -5,6 +5,8 @@ import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 
+import { WORKING } from "./claims"
+import { notStarted, waitsFor } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 
 /** The organization's open pull requests, from the snapshots alone. */
@@ -16,6 +18,8 @@ export type Opener = (typeof OPENERS)[number]
 export type OpenPullsFilter = {
   repoId?: string
   openedBy?: Opener
+  /** Only this one. */
+  number?: number
   offset?: number
   limit?: number
 }
@@ -36,8 +40,11 @@ const runBrief = {
   note: true,
   blockedOn: true,
   updatedAt: true,
+  startSha: true,
   headSha: true,
   missingChecks: true,
+  acceptNoChecks: true,
+  checkingAt: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>
@@ -78,7 +85,8 @@ function linkFor(
 export async function listOpenPulls(
   db: Db,
   orgId: string,
-  { repoId, openedBy, offset = 0, limit = 50 }: OpenPullsFilter = {},
+  { repoId, openedBy, number, offset = 0, limit = 50 }: OpenPullsFilter = {},
+  now = new Date(),
 ) {
   const [repos, app] = await Promise.all([
     db.repo.findMany({
@@ -88,6 +96,7 @@ export async function listOpenPulls(
         id: true,
         fullName: true,
         fixingEnabled: true,
+        requiredChecks: true,
         connection: { select: { provider: true, baseUrl: true } },
         pullRequestSnapshot: true,
       },
@@ -97,17 +106,23 @@ export async function listOpenPulls(
   const chosen = repoId ? repos.filter((repo) => repo.id === repoId) : repos
   const githubWeb = githubHost(app?.htmlUrl).web
 
-  const found: (Found & { provider: ForgeProvider; fixing: boolean })[] =
-    chosen.flatMap((repo) =>
-      storedPulls(repo.pullRequestSnapshot?.items).map((pull) => ({
+  const found: (Found & {
+    provider: ForgeProvider
+    fixing: boolean
+    requiredChecks: string[]
+  })[] = chosen.flatMap((repo) =>
+    storedPulls(repo.pullRequestSnapshot?.items)
+      .filter((pull) => number === undefined || pull.number === number)
+      .map((pull) => ({
         ...pull,
         repoId: repo.id,
         repo: repo.fullName,
         provider: repo.connection.provider,
         fixing: repo.fixingEnabled,
+        requiredChecks: repo.requiredChecks,
         url: linkFor(repo.connection, githubWeb, repo.fullName, pull.number),
       })),
-    )
+  )
 
   const runs = await db.fixRun.findMany({
     where: {
@@ -168,6 +183,23 @@ export async function listOpenPulls(
         : undefined)
     const opener: Opener =
       run || byApp ? "kaido" : pull.isBot ? "bots" : "people"
+    const needsPerson =
+      opener === "kaido" &&
+      (run?.state === "pr_for_human" || pull.labels.includes(NEEDS_HUMAN_LABEL))
+    const pullRun = pullRuns.get(`${pull.repoId}#${pull.number}`)
+    // It stays a while (./read), so that who pressed Merge sees it happen.
+    const merged =
+      pullRun?.state === "merged" ||
+      (run?.state === "merged" && run.prNumber === pull.number)
+    const waits = merged
+      ? null
+      : waitsFor(pull, {
+          fixRunning: Boolean(run && WORKING.includes(run.state)),
+          needsPerson,
+          requiredChecks: pull.requiredChecks,
+          run: pullRun,
+          now,
+        })
     return {
       repoId: pull.repoId,
       repo: pull.repo,
@@ -180,10 +212,11 @@ export async function listOpenPulls(
       base: pull.base,
       checks: pull.checks,
       conflicts: pull.conflicts,
-      needsPerson:
-        opener === "kaido" &&
-        (run?.state === "pr_for_human" ||
-          pull.labels.includes(NEEDS_HUMAN_LABEL)),
+      merged,
+      ready: !merged && waits === null,
+      notStarted: notStarted(pull, pull.requiredChecks),
+      waitsFor: waits,
+      needsPerson,
       issueNumber: run?.issue.number ?? null,
       fixRun: run ? { id: run.id, number: run.number } : null,
       createdAt: pull.createdAt,
@@ -191,11 +224,13 @@ export async function listOpenPulls(
       ownBranch: pull.ownBranch,
       fixing: pull.fixing,
       github: pull.provider === "github",
-      fixer: brief(pullRuns.get(`${pull.repoId}#${pull.number}`), pull.headSha),
+      fixer: brief(pullRun, pull.headSha),
     }
   })
   all.sort(
     (a, b) =>
+      // A merged one keeps its place among those it was pressed in.
+      Number(b.ready || b.merged) - Number(a.ready || a.merged) ||
       OPENERS.indexOf(a.openedBy) - OPENERS.indexOf(b.openedBy) ||
       b.createdAt.localeCompare(a.createdAt) ||
       a.repo.localeCompare(b.repo) ||
@@ -205,11 +240,12 @@ export async function listOpenPulls(
     ? all.filter((pull) => pull.openedBy === openedBy)
     : all
   const count = (opener: Opener) =>
-    all.filter((pull) => pull.openedBy === opener).length
+    all.filter((pull) => pull.openedBy === opener && !pull.merged).length
 
   return {
     items: matching.slice(offset, offset + limit),
-    total: matching.length,
+    total: matching.filter((pull) => !pull.merged).length,
+    ready: matching.filter((pull) => pull.ready).length,
     counts: {
       kaido: count("kaido"),
       people: count("people"),

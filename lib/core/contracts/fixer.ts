@@ -46,4 +46,6 @@ export interface Fixer {
   send(externalId: string, message: string): Promise<Result>
   stop(externalId: string): Promise<Result>
   archive(externalId: string): Promise<Result>
+  /** Brings an archived session back, where the owner's account allows it. */
+  unarchive(externalId: string): Promise<Result>
 }

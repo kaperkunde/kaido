@@ -454,6 +454,12 @@ describe("what the fixer asked", () => {
     const id = await running(at)
     await say(id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
     expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+    // Without a session to go back to, so the answer starts a new run. One
+    // that goes on is in resume.test.ts.
+    await test.db.fixRun.update({
+      where: { id },
+      data: { state: "abandoned", sessionId: null },
+    })
     return id
   }
 

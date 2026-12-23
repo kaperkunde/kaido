@@ -7,7 +7,7 @@ import { forgeFor } from "@/lib/core/forge"
 import { runJobs } from "@/lib/core/runner"
 import { pullRequestMerged } from "./hooks"
 import { wakeRepo } from "./queue"
-import { settle } from "./settle"
+import { endPaused, settle } from "./settle"
 import { BUSY_STATES } from "./states"
 import { move } from "./store"
 
@@ -83,6 +83,12 @@ export async function tick(db: Db, now: Date): Promise<string> {
   })
   const waiting = [...new Set([...fixes, ...pulls].map((row) => row.repoId))]
   for (const repoId of waiting) await wakeRepo(db, repoId, "tick")
+  // Closed or moved on without an answer, by whatever way.
+  await endPaused(
+    db,
+    { issue: { status: { notIn: ["waiting_review", "fix_running"] } } },
+    now,
+  )
   await runJobs(db, now)
   await watchPullRequests(db, now)
   await watchPullChecks(db, now)

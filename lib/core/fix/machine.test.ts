@@ -122,7 +122,8 @@ describe("the pr strategy", () => {
     run = await read(id)
     expect(run.state).toBe("pr_open")
     expect(prsOf(repo)).toMatchObject([{ head: branch, base: "main" }])
-    expect(fakes.fixer.sessions.get(run.sessionId!)?.archived).toBe(true)
+    // Kept: a comment can still send it on.
+    expect(fakes.fixer.sessions.get(run.sessionId!)?.archived).toBe(false)
     expect(fixRunSettled).not.toHaveBeenCalled()
 
     await pullRequestMerged(test.db, {

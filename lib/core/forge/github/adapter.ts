@@ -43,6 +43,7 @@ type GithubPullState = {
   mergeable?: boolean | null
   mergeable_state?: string
   created_at: string
+  updated_at: string
 }
 
 const toPull = (pr: GithubPull): ForgePullRequest => ({
@@ -356,6 +357,7 @@ export function githubAdapter({
           mergeable: pr.mergeable ?? null,
           blocked: pr.mergeable_state === "blocked",
           createdAt: new Date(pr.created_at),
+          updatedAt: new Date(pr.updated_at),
         },
       })
     },

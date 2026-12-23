@@ -8,6 +8,8 @@ import { usePathname } from "next/navigation"
 import { useState } from "react"
 
 import { signOut } from "@/lib/actions/session"
+import { paths } from "@/lib/core/urls"
+import { kaidoCopy } from "@/lib/strings/trust"
 
 import { isActive, MORE_ICON, MORE_ITEMS, TAB_ITEMS } from "./nav"
 import { OrgSwitcher } from "./org-switcher"
@@ -115,6 +117,12 @@ export function MobileTabs(props: ShellProps) {
               Sign out
             </button>
           </form>
+          <Link
+            href={paths.reportKaido()}
+            className={cn(ROW, "text-muted-foreground hover:bg-muted text-sm")}
+          >
+            {kaidoCopy.link}
+          </Link>
           <p className="text-muted-foreground text-xs">
             {props.host} · v{props.version}
           </p>

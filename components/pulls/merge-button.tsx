@@ -19,6 +19,7 @@ function plan(pull: PullRow) {
   const red = pull.checks === "failed" || pull.conflicts === true
   const running =
     pull.checks === "running" ||
+    pull.checks === "held" ||
     pull.checks === "unknown" ||
     pull.conflicts === null
   const no = (why: string) => ({ refused: why })
@@ -58,14 +59,31 @@ function plan(pull: PullRow) {
       acceptNoChecks: pull.checks === "none",
     })
   }
+  if (pull.notStarted.length > 0) {
+    return yes(
+      [
+        MERGE.ask.required(pull.notStarted.join(", ")),
+        fixable ? MERGE.ask.waitFix : MERGE.ask.waitStop,
+      ],
+      MERGE.whenGreen,
+      { fix: fixable },
+    )
+  }
   if (running) {
     // Whether it conflicts may still be open where there are no checks.
     const bare = pull.checks === "none"
     return yes(
       bare
         ? [MERGE.ask.none, ...(fixable ? [MERGE.ask.noneFix] : [])]
-        : [MERGE.ask.wait, fixable ? MERGE.ask.waitFix : MERGE.ask.waitStop],
-      MERGE.whenGreen,
+        : [
+            pull.checks === "held"
+              ? MERGE.ask.held
+              : pull.checks === "running"
+                ? MERGE.ask.wait
+                : MERGE.ask.look,
+            fixable ? MERGE.ask.waitFix : MERGE.ask.waitStop,
+          ],
+      bare ? MERGE.confirm : MERGE.whenGreen,
       { fix: fixable, acceptNoChecks: bare },
     )
   }
@@ -77,7 +95,9 @@ function plan(pull: PullRow) {
 
 /** Merge, asked once more in place; or take a waiting merge back. */
 export function MergeButton({ pull }: { pull: PullRow }) {
-  const [asked, setAsked] = useState(false)
+  // As it was when they pressed: the page refreshes itself, and what they
+  // confirm must not change under their finger. The server compares the head.
+  const [asked, setAsked] = useState<PullRow | null>(null)
   const { pending, error, run } = useRun()
   const fixer = pull.fixer
   const waiting = fixer && fixer.merge && !isOver(fixer.state)
@@ -85,7 +105,6 @@ export function MergeButton({ pull }: { pull: PullRow }) {
   if (waiting) {
     return (
       <div className="flex flex-col items-start gap-1">
-        <p className="text-sm font-medium">{MERGE.waits}</p>
         {fixer.state !== "merging" && (
           <Button
             variant="destructive-soft"
@@ -103,16 +122,17 @@ export function MergeButton({ pull }: { pull: PullRow }) {
     )
   }
 
-  const next = plan(pull)
+  const seen = asked ?? pull
+  const next = plan(seen)
   const merge = () => {
     if (next.refused !== null) return
-    setAsked(false)
+    setAsked(null)
     run(() =>
       mergePullAction({
-        repoId: pull.repoId,
-        number: pull.number,
-        head: pull.head,
-        base: pull.base,
+        repoId: seen.repoId,
+        number: seen.number,
+        head: seen.head,
+        base: seen.base,
         fix: next.fix,
         acceptNoChecks: next.acceptNoChecks,
         acceptMissing: next.acceptMissing,
@@ -126,7 +146,7 @@ export function MergeButton({ pull }: { pull: PullRow }) {
         <Button
           className={`${TARGET} self-stretch md:self-start`}
           disabled={pending}
-          onClick={() => setAsked(true)}
+          onClick={() => setAsked(pull)}
         >
           {pending ? MERGE.merging : MERGE.button}
         </Button>
@@ -142,10 +162,10 @@ export function MergeButton({ pull }: { pull: PullRow }) {
             <>
               <p className="font-medium wrap-anywhere">
                 {MERGE.ask.target(
-                  pull.title,
-                  pull.repo,
-                  pull.number,
-                  pull.base,
+                  seen.title,
+                  seen.repo,
+                  seen.number,
+                  seen.base,
                 )}
               </p>
               {next.asks.map((line) => (
@@ -162,7 +182,7 @@ export function MergeButton({ pull }: { pull: PullRow }) {
             <Button
               variant="outline"
               className={TARGET}
-              onClick={() => setAsked(false)}
+              onClick={() => setAsked(null)}
             >
               {MERGE.close}
             </Button>
