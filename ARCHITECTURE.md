@@ -83,6 +83,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   turn and is not used. A pushed branch with changes counts over it. Only the
   reason has an effect (`lib/core/review/hooks.ts`); the explanation is shown to
   the team and never put in a prompt.
+- Kaido closes only over what the session had: a comment that did not reach it
+  goes to a person, and a report that came in after it started sends the issue
+  back to the reviewer.
 
 ## Seams between areas
 

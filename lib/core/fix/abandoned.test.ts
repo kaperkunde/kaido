@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { issueDetail } from "@/lib/core/issues/detail"
-import { applyDecision } from "@/lib/core/review/execute"
+import { applyDecision, approveReview } from "@/lib/core/review/execute"
+import { issuesToReview } from "@/lib/core/review/select"
 import { createRequest } from "@/lib/core/trust/request"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -247,6 +248,99 @@ describe("a fixer that abandons", () => {
     })
     await pass()
     expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+  })
+
+  it("does not close when nobody knows which came first, its word or a comment", async () => {
+    // A comment is stamped with the real time, so the session starts before it.
+    now = new Date(Date.now() - 5 * 60_000)
+    const at = await setUp()
+    const id = await running(at)
+    await addFixerComment(test.db, {
+      issueId: at.issue.id,
+      body: "Wait",
+      by,
+      now,
+    })
+    const { sessionId } = await read(id)
+    fakes.fixer.set(sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text: abandon("not_a_bug") },
+    })
+    await pass()
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+  })
+
+  it("closes on a word without a time when the comments were in its task", async () => {
+    const at = await setUp()
+    await addFixerComment(test.db, {
+      issueId: at.issue.id,
+      body: "Look at the tests",
+      by,
+      now,
+    })
+    const id = await running(at)
+    const { sessionId } = await read(id)
+    fakes.fixer.set(sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text: abandon("not_a_bug") },
+    })
+    await pass()
+    expect((await issueOf(at.issue.id)).status).toBe("closed")
+  })
+
+  it("does not close over a report the session never had", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    await makeReport(test.db, {
+      issueId: at.issue.id,
+      text: "It happens with every file, here is how",
+      createdAt: new Date(now.getTime() + 1000),
+    })
+    await say(id, abandon("not_a_bug"))
+    // Open with news: the reviewer looks at it again.
+    expect(await issueOf(at.issue.id)).toMatchObject({
+      status: "open",
+      closeReason: null,
+    })
+    expect(await notices(at.issue.id)).toEqual([])
+    expect(
+      (await issuesToReview(test.db, at.app.orgId)).map((row) => row.id),
+    ).toEqual([at.issue.id])
+  })
+
+  it("does not close what was a trusted request before its trust went", async () => {
+    const app = await makeApp(test.db)
+    const repo = await makeRepo(test.db, { appId: app.id })
+    const issue = await makeIssue(test.db, {
+      appId: app.id,
+      status: "waiting_review",
+    })
+    await makeReport(test.db, { issueId: issue.id })
+    // How a run that lost its trust leaves the issue; a person approves it.
+    await test.db.verdict.create({
+      data: {
+        issueId: issue.id,
+        source: "ai",
+        kind: "human_review",
+        recommended: { kind: "fix", repoId: repo.id, delivery: "pr" },
+        reasoning: "",
+        trustedName: "@sam",
+        state: "awaiting_review",
+      },
+    })
+    const approved = await approveReview(test.db, {
+      issueId: issue.id,
+      by,
+      now,
+    })
+    if (!approved.ok) throw new Error(approved.message)
+    await pass()
+    const run = await test.db.fixRun.findFirstOrThrow({
+      where: { issueId: issue.id },
+    })
+    expect(run.trustedName).toBeNull()
+    await say(run.id, abandon("not_a_bug"))
+    expect((await issueOf(issue.id)).status).toBe("waiting_review")
   })
 
   it("closes when the session answered the comment", async () => {

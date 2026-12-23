@@ -1,3 +1,4 @@
+import { eventAt } from "@/lib/core/fix/store"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
@@ -26,17 +27,35 @@ const ACTIVE: FixState[] = [
   "waiting_ci",
 ]
 
+/** When the run's last session started, with the task as it was then. */
+const sessionStart = (run: FixRun) => eventAt(run, "Session started")
+
 /** Whether an admin's comment for the fixer did not reach a run in time. */
 async function unreadComment(db: Db, run: FixRun): Promise<boolean> {
   const comments = await db.activityEntry.findMany({
     where: { issueId: run.issueId, type: "fixer_comment" },
     select: { deliveries: { where: { fixRunId: run.id } } },
   })
-  return comments.some(({ deliveries: [delivery] }) => {
-    if (!delivery?.sentAt) return true
-    // Sent after the session had written its last word.
-    return run.abandonSaidAt !== null && delivery.sentAt > run.abandonSaidAt
+  // Its last word answers what was sent before it. Without a time for that,
+  // only what was in its task counts as read.
+  const read = run.abandonSaidAt ?? sessionStart(run)
+  return comments.some(
+    ({ deliveries: [delivery] }) =>
+      !delivery?.sentAt || !read || delivery.sentAt > read,
+  )
+}
+
+/** Whether a report came in after the session was given its task. */
+async function unreadReport(db: Db, run: FixRun): Promise<boolean> {
+  const since = sessionStart(run)
+  if (!since) return false
+  const count = await db.report.count({
+    where: {
+      issueId: run.issueId,
+      OR: [{ createdAt: { gt: since } }, { confirmedAt: { gt: since } }],
+    },
   })
+  return count > 0
 }
 
 /** Whose trusted request this is or was; null for an ordinary one. */
@@ -46,10 +65,12 @@ async function trustedRequest(
   issue: Issue,
 ): Promise<string | null> {
   if (run.trustedName) return run.trustedName
-  const verdict = run.verdictId
-    ? await db.verdict.findUnique({ where: { id: run.verdictId } })
-    : null
-  if (verdict?.trustedName) return verdict.trustedName
+  // A person's approval is a verdict of its own, without the name.
+  const verdict = await db.verdict.findFirst({
+    where: { issueId: issue.id, trustedName: { not: null } },
+    orderBy: { createdAt: "desc" },
+  })
+  if (verdict) return verdict.trustedName
   return (await trustedReports(db, issue))[0]?.name ?? null
 }
 
@@ -75,6 +96,14 @@ async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
   })
 
   if (why === null && reason !== "needs_person") {
+    // The session did not judge what it never had: the reviewer looks again.
+    if (await unreadReport(db, run)) {
+      await db.issue.update({
+        where: { id: issue.id },
+        data: { status: "open" },
+      })
+      return
+    }
     const closeReason = reason === "already_fixed" ? "fixed" : "not_a_bug"
     await db.issue.update({
       where: { id: issue.id },

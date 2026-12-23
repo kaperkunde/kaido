@@ -143,7 +143,8 @@ gets it at once, and every later fix run of the issue has it. It starts no run.
 
 A session may end without a change. "Already fixed" and "not a bug" close the
 issue and tell the watchers; "needs a person" sends it to your review. It never
-closes a trusted request, or an issue with a comment it had not received. The
+closes a trusted request, or an issue with a comment it had not received. An
+issue that got a new report after the session started is reviewed again. The
 session has read what the public wrote, so check closed issues if that matters
 to you.
 
