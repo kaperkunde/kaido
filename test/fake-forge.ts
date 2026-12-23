@@ -50,6 +50,8 @@ export type FakeForge = ForgeAdapter & {
       blocked: boolean
       updatedAt?: Date
       headByPerson: boolean
+      labels?: string[]
+      review?: "changes" | "required"
     }
   >
   refuseAdvance: boolean
@@ -163,6 +165,9 @@ export function fakeForge(): FakeForge {
       record("closeIssue", repo, number)
       const issue = issuesOf(repo).find((row) => row.number === number)
       if (issue) issue.state = "closed"
+      // A forge takes a pull request for an issue here.
+      const pull = forge.openPulls.get(`${repo}#${number}`)
+      if (pull) pull.state = "closed"
       return ok()
     },
     async getBranch(repo, name) {
@@ -207,7 +212,8 @@ export function fakeForge(): FakeForge {
             ownBranch: pr.ownBranch,
             headSha: headOf(repo, pr.head),
             headByPerson: pr.headByPerson,
-            labels: [],
+            labels: pr.labels ?? [],
+            review: pr.review ?? null,
             checks: runs.some((run) => run.state === "failed")
               ? ("failed" as const)
               : runs.some((run) => run.state === "pending")
