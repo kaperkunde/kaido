@@ -189,6 +189,10 @@ describe("the list of open pull requests", () => {
       [2, false, "Waits for build"],
     ])
     expect(result.ready).toBe(2)
+    // All but the one whose check still runs, also when none is asked for.
+    expect(result.needYou).toBe(3)
+    const counted = await listOpenPulls(test.db, orgId, { limit: 0 })
+    expect(counted).toMatchObject({ items: [], needYou: 3 })
   })
 
   it("shows one that was merged as merged, and does not count it", async () => {
@@ -214,7 +218,12 @@ describe("the list of open pull requests", () => {
       { number: 2, ready: true, merged: false },
       { number: 1, ready: false, merged: true, waitsFor: null },
     ])
-    expect(result).toMatchObject({ total: 1, ready: 1, counts: { people: 1 } })
+    expect(result).toMatchObject({
+      total: 1,
+      ready: 1,
+      needYou: 1,
+      counts: { people: 1 },
+    })
   })
 
   it("does not take a bot called like the App for Kaido", async () => {

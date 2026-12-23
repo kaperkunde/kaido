@@ -10,7 +10,7 @@ import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason } from "./hold"
 import { judgedAs, leftFor } from "./judge"
-import { closeWhy, notStarted, waitsFor } from "./ready"
+import { closeWhy, notStarted, standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 import { isOver, isStuck } from "./store"
 
@@ -280,10 +280,10 @@ export async function listOpenPulls(
       !isOver(pullRun.state) &&
       pullRun.acceptedHold === reason
     const hold = accepted ? null : reason
-    const waits =
+    const { waitsFor, needsYou } =
       merged || closed
-        ? null
-        : waitsFor(pull, {
+        ? { waitsFor: null, needsYou: false }
+        : standing(pull, {
             fixRun: holder && {
               number: holder.number,
               state: holder.state,
@@ -310,9 +310,10 @@ export async function listOpenPulls(
       conflicts: pull.conflicts,
       merged,
       closed,
-      ready: !merged && !closed && waits === null,
+      ready: !merged && !closed && waitsFor === null,
       notStarted: notStarted(pull, pull.requiredChecks),
-      waitsFor: waits,
+      waitsFor,
+      needsYou,
       hold,
       protectedChange:
         touched && !merged && !closed
@@ -357,6 +358,7 @@ export async function listOpenPulls(
     items: matching.slice(offset, offset + limit),
     total: matching.filter(isOpen).length,
     ready: matching.filter((pull) => pull.ready).length,
+    needYou: matching.filter((pull) => pull.needsYou).length,
     counts: {
       kaido: count("kaido"),
       people: count("people"),

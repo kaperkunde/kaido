@@ -9,6 +9,10 @@
   reviews, failing checks and what a fix run opened always stay with you. The
   default rule now covers Renovate, and an app can add to the rule. Over MCP:
   `mayMergeAndClose` and `app` for `update_pull_rule`. New migration.
+- Pull requests comes right after Issues, on a phone in the bar at the bottom,
+  where Apps moved to More. Its badge counts the ones that need you to do or
+  choose something, as `needsYou` in `list_pull_requests` says. Those that the
+  fixer, checks or a merge you pressed still work on do not count.
 - A public status page opens only with its private link, which whoever reported
   or follows the issue gets after sending and by mail; the webhook's `issue.url`
   has it too. Without it, the address answers as if there were no such issue,

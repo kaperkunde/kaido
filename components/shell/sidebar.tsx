@@ -10,14 +10,20 @@ import { signOut } from "@/lib/actions/session"
 import { paths } from "@/lib/core/urls"
 import { kaidoCopy } from "@/lib/strings/trust"
 
-import { isActive, SETTINGS_ITEM, SIDEBAR_ITEMS, type NavItem } from "./nav"
+import {
+  isActive,
+  SETTINGS_ITEM,
+  SIDEBAR_ITEMS,
+  type NavItem,
+  type Waiting,
+} from "./nav"
 import { OrgSwitcher, type ShellOrg } from "./org-switcher"
 
 export type ShellProps = {
   orgs: ShellOrg[]
   org: ShellOrg | null
   adminName: string
-  waiting: number
+  waiting: Waiting
   host: string
   version: string
 }
@@ -58,7 +64,7 @@ export function Sidebar(props: ShellProps) {
           <Item
             key={item.href}
             item={item}
-            count={item.counts ? props.waiting : undefined}
+            count={item.counts && props.waiting[item.counts]}
           />
         ))}
       </nav>

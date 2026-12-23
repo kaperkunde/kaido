@@ -45,6 +45,7 @@ const pull: PullRow = {
   ready: true,
   notStarted: [],
   waitsFor: null,
+  needsYou: true,
   needsPerson: false,
   hold: null,
   protectedChange: null,
