@@ -561,6 +561,8 @@ model Repo {
   fixRuns  FixRun[]
 
   pullRequestSnapshot PullRequestSnapshot?
+  mainBranchRead      MainBranchRead?
+  mainBranchChecks    MainBranchCheck[]
   pullRuns            PullRun[]
 
   /// The migration also makes (connectionId, lower(fullName)) unique.
@@ -583,6 +585,58 @@ model PullRequestSnapshot {
   /// Why the last try failed.
   error     String?
   truncated Boolean   @default(false)
+}
+
+/// When a repository's main branch was last read (lib/core/main).
+model MainBranchRead {
+  repoId  String    @id
+  repo    Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  readAt  DateTime?
+  triedAt DateTime?
+  /// A webhook said something was merged.
+  staleAt DateTime?
+  /// Why the last try failed.
+  error   String?
+}
+
+enum MainCheckState {
+  passing
+  failing
+  /// Its first run is under way.
+  running
+}
+
+/// One workflow on a main branch, or one check where there is no workflow.
+/// Names, titles and output are untrusted.
+model MainBranchCheck {
+  id         String         @id @default(cuid())
+  repoId     String
+  repo       Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  branch     String
+  /// What it is from one run to the next.
+  key        String
+  name       String
+  workflow   Boolean
+  /// What its latest finished run says.
+  state      MainCheckState
+  /// A newer run is under way.
+  running    Boolean        @default(false)
+  /// The forge's id for the latest run, to ask after it again.
+  suiteId    String?
+  /// { sha, title, pull, url, startedAt, finishedAt }
+  latest     Json
+  /// The run it has been failing since, in the same shape.
+  first      Json?
+  /// The step that failed, and what the forge shows of its errors.
+  step       String?
+  output     String?
+  issueId    String?
+  issue      Issue?         @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  /// `latest.finishedAt` of the last failure written on the issue.
+  recordedAt DateTime?
+
+  @@unique([repoId, branch, key])
+  @@index([issueId])
 }
 
 /// One go at one open pull request: a fixer session, a waiting merge, or
@@ -864,6 +918,8 @@ model Issue {
   reviewedSeverity   Severity?
   /// The latest review says a failing test can prove this bug.
   testable           Boolean      @default(false)
+  /// Kaido made it for a failing main branch (lib/core/main). Never public.
+  mainBranch         Boolean      @default(false)
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)
   maybeDuplicates    Issue[]      @relation("maybeDuplicate")
@@ -896,6 +952,7 @@ model Issue {
   activity      ActivityEntry[]
   fixRuns       FixRun[]
   notifications Notification[]
+  mainChecks    MainBranchCheck[]
 
   @@unique([orgId, number])
   @@unique([forgeRepoId, forgeNumber])

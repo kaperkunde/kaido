@@ -172,6 +172,10 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
       return result.ok ? ok() : result
     },
 
+    // Main branches are read on GitHub only (lib/core/main).
+    readBranchRuns: async () => fail("INVALID", "Only read on GitHub."),
+    describeFailure: async () => fail("INVALID", "Only read on GitHub."),
+
     async listOpenPullRequests(repo) {
       const name = parseRepoName(repo)
       return name

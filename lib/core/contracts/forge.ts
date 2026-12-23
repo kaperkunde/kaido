@@ -103,6 +103,27 @@ export type ForgeCheckRun = {
   url: string | null
 }
 
+/** One run on a branch of one workflow, or of one check without a workflow. */
+export type ForgeBranchRun = {
+  /** The same for every run of that workflow or check. */
+  key: string
+  name: string
+  workflow: boolean
+  /** "ignored": cancelled or skipped, which says nothing. */
+  state: "running" | "passed" | "failed" | "ignored"
+  /** What `again` and `describeFailure` take. Null: it cannot be asked for. */
+  suiteId: string | null
+  sha: string
+  title: string
+  /** The pull request that brought the commit. */
+  pull: number | null
+  url: string | null
+  startedAt: Date
+  finishedAt: Date | null
+  /** The workflow was deleted or turned off since. */
+  gone: boolean
+}
+
 /**
  * What only a signed delivery says about an issue event. A later read of the
  * forge does not show who did what, so this travels from the webhook alone.
@@ -144,7 +165,7 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
   /** Opened, pushed to, retitled and the like: the list of them is old. */
   | { type: "pull_request_changed"; number: number }
   /** Checks on some commit finished: what the list says of them is old. */
-  | { type: "checks_finished" }
+  | { type: "checks_finished"; branches: string[] }
 )
 
 export type ForgeRepository = {
@@ -224,6 +245,26 @@ export interface ForgeAdapter {
       defaultBranch: string | null
     }>
   >
+  /**
+   * The runs on the newest commits of the default branch and of `second`, and
+   * those of `again` as they are now. `missing`: of `again`, deleted since.
+   */
+  readBranchRuns(
+    repo: RepoName,
+    input: { second: string | null; again: string[] },
+  ): Promise<
+    Result<{
+      branches: { name: string; runs: ForgeBranchRun[] }[]
+      again: ForgeBranchRun[]
+      missing: string[]
+    }>
+  >
+  /** Why a run failed, as far as the App may read it. `check`: only that one. */
+  describeFailure(
+    repo: RepoName,
+    suiteId: string,
+    check: string | null,
+  ): Promise<Result<{ step: string | null; output: string | null }>>
   findPullRequest(
     repo: RepoName,
     headBranch: string,

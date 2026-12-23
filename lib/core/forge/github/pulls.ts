@@ -167,7 +167,7 @@ function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
 }
 
 /** A GraphQL refusal comes with status 200. Its words are never passed on. */
-function refusal(errors: NonNullable<Answer["errors"]>) {
+export function refusal(errors: NonNullable<Answer["errors"]>, what: string) {
   const types = errors.map((error) => error.type)
   if (types.includes("RATE_LIMITED")) {
     return fail("RATE_LIMITED", "GitHub is rate limiting. Try again later.")
@@ -178,7 +178,7 @@ function refusal(errors: NonNullable<Answer["errors"]>) {
   if (types.includes("FORBIDDEN")) {
     return fail("FORBIDDEN", "GitHub does not allow that: check permissions.")
   }
-  return fail("UNAVAILABLE", "GitHub could not list the pull requests.")
+  return fail("UNAVAILABLE", `GitHub could not list ${what}.`)
 }
 
 // Its own function: the cursor it takes comes from what it last answered.
@@ -216,7 +216,7 @@ export async function listGithubPulls(
     const onlyChecks = errors.every((error) =>
       error.path?.includes("statusCheckRollup"),
     )
-    if (!found || !onlyChecks) return refusal(errors)
+    if (!found || !onlyChecks) return refusal(errors, "the pull requests")
     defaultBranch = data?.repository?.defaultBranchRef?.name ?? defaultBranch
     pullRequests.push(
       ...found.nodes.map((node) => toPull(node, errors.length > 0)),

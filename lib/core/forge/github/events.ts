@@ -86,6 +86,9 @@ export type GithubPayload = {
   pull_request?: { number: number; merged?: boolean }
   /** Of a `status` delivery. */
   state?: string
+  branches?: { name?: string }[]
+  check_suite?: { head_branch?: string | null }
+  check_run?: { check_suite?: { head_branch?: string | null } }
   repository?: { full_name?: string }
   installation?: { id?: number }
   repositories_added?: { full_name: string }[]
@@ -173,7 +176,16 @@ export function parseGithubEvent(
       payload.action === "completed") ||
     (event === "status" && payload.state !== "pending")
   ) {
-    return { ...base, type: "checks_finished" }
+    const suite = payload.check_suite ?? payload.check_run?.check_suite
+    const named = [
+      suite?.head_branch,
+      ...(payload.branches ?? []).map((branch) => branch.name),
+    ]
+    return {
+      ...base,
+      type: "checks_finished",
+      branches: named.filter((name) => typeof name === "string"),
+    }
   }
   return null
 }
