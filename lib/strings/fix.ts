@@ -152,6 +152,7 @@ export const ABANDON = {
   },
   title: "Why the fixer stopped",
   said: "The fixer wrote",
+  by: "Fixer",
   timeline: "Abandoned",
   outcome: (reason: string) => `Abandoned: ${reason}`,
   review: {
