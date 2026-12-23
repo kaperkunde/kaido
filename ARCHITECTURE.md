@@ -219,6 +219,38 @@ wizard does not take it for the user's own first app.
 - A person can pause the queue too (`set_fixer_pause`); that only stops what
   has not started, and only a person ends it.
 
+## Several fixes at once
+
+- `Repo.parallelFixes` (1 to 5) is how many places a repository has. Fix and
+  pull request sessions share them. `fixPass` works all that hold a place side
+  by side, then fills the free ones one by one: half done for the usage limit,
+  then waited, then new fix runs, then pull request runs. With 1 the task says
+  nothing of other work and a wait is not read. Never two at once on one issue
+  or one pull request.
+- Overlap is repaired afterwards, not predicted. A task lists the other work
+  (`lib/core/fix/inflight.ts`): at most 3,000 characters, the first to go when
+  the task is full. Public words in it are quoted, and a trusted run gets
+  numbers, states and branches only.
+- A session that depends on another fix ends with `KAIDO-WAIT: <issue> merged`
+  or `pull_request` (`lib/core/fix/wait.ts`). Only the number and the word have
+  an effect, and a pushed change counts over them. It is not offered to a test
+  writing session, or where the other fix lands in another branch than this
+  run's base.
+- `FixRun.waitingForId` says that a run waits, whatever its state: it holds no
+  place, and no person is asked. It is not `paused`, which is a question on the
+  issue: `queued` is a session to send on, `branch_pushed` a finished change.
+- `endWaits` ends a wait when the other run merged, has a pull request where
+  that was enough, ended, or waits itself, and after 3 days. Nobody waits for a
+  run that waits and one job works a repository, so no circle forms. A run
+  waits at most twice, and once for each issue. What the session is told is
+  worked out again when it goes on (`afterWait`).
+- Work built on an open pull request (`buildsOnSha`) holds that one's commits.
+  Its own opens after the first has merged and the base branch was merged in
+  through the forge, so that only its own change is checked. When they clash it
+  opens all the same, for a person where Kaido would merge it. If the first is
+  closed, a new session starts from the base. A trusted run waits only for a
+  merge.
+
 ## Sessions that wait and go on
 
 - `needs_person` pauses the run (`paused`): its session is kept, not archived,

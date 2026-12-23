@@ -22,6 +22,7 @@ import {
   REPRODUCE,
   RUNS,
   STRATEGY,
+  WAIT,
 } from "@/lib/strings/fix"
 import { trustCopy } from "@/lib/strings/trust"
 
@@ -103,11 +104,13 @@ export default async function FixRunPage({
               runId={run.id}
               canStop={!isFinal(run.state)}
               canRetry={run.state === "failed" || run.state === "cancelled"}
+              canStart={run.state === "queued" && run.waitingFor !== null}
             />
           </>
         }
       />
-      {(run.state === "queued" || run.state === "starting") && <FixerPause />}
+      {(run.state === "queued" || run.state === "starting") &&
+        !run.waitingFor && <FixerPause />}
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
           <FixStateBadge
@@ -115,6 +118,7 @@ export default async function FixRunPage({
             step={run.step}
             question={run.question}
             outOfUsage={run.outOfUsage}
+            waitingFor={run.waitingFor}
           />
           {run.trustedBy && (
             <Pill tone="success">
@@ -134,6 +138,28 @@ export default async function FixRunPage({
         </p>
         {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
       </div>
+
+      {run.waitingFor && (
+        <Card>
+          <CardContent className="flex flex-col gap-2">
+            <h2>
+              {run.state === "queued"
+                ? WAIT.title(
+                    run.waitingFor.issueNumber,
+                    run.waitingFor.until === "pull_request",
+                  )
+                : WAIT.ready(run.waitingFor.issueNumber)}
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              {WAIT.since} {clock.format(new Date(run.waitingFor.since))}.{" "}
+              {WAIT.itself}
+            </p>
+            {run.state === "queued" && (
+              <FixerNote note={run.waitNote} step={run.step} />
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <LinkedPulls fixRunId={run.id} />
 
@@ -205,6 +231,12 @@ export default async function FixRunPage({
               />
             </div>
           )}
+          {run.waitNote && !(run.waitingFor && run.state === "queued") && (
+            <div>
+              <h3 className="font-semibold">{WAIT.waited}</h3>
+              <FixerNote note={run.waitNote} step={run.step} />
+            </div>
+          )}
           {run.mergeNote && (
             <div>
               <h3 className="font-semibold">{RUNS.mergeNote}</h3>
@@ -246,7 +278,7 @@ export default async function FixRunPage({
           ))}
         </dl>
         <h2>{RUNS.queue}</h2>
-        <p>{RUNS.queueRule}</p>
+        <p>{RUNS.queueRule(run.parallelFixes)}</p>
       </Disclosure>
     </>
   )

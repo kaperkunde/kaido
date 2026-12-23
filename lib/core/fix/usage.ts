@@ -293,7 +293,10 @@ export async function endIdlePause(db: Db, now: Date): Promise<void> {
   if (!row?.nextStartAt || row.nextStartAt > now || row.limitTriedAt) return
   const waiting = { state: { in: ["queued" as const, "starting" as const] } }
   if (
-    (await db.fixRun.count({ where: waiting })) > 0 ||
+    (await db.fixRun.count({
+      // One that waits for another fix has nothing to start yet.
+      where: { ...waiting, waitingForId: null },
+    })) > 0 ||
     (await db.pullRun.count({ where: waiting })) > 0
   ) {
     return

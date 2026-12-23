@@ -1,6 +1,9 @@
 import type { AbandonReason, FixState } from "@/lib/generated/prisma/enums"
 
-/** A run in one of these holds its repository: the next one waits. */
+/**
+ * A run in one of these holds one of its repository's places, unless it waits
+ * for another fix (`waitingForId`).
+ */
 export const BUSY_STATES: FixState[] = [
   "starting",
   "session_running",

@@ -46,7 +46,10 @@ export const SETUP = {
   on: "Fixing on",
   off: "Fixing off",
   fixer: "Claude Code cloud session",
-  fixerHint: "Your own Claude account · 1 run at a time per repository",
+  fixerHint: "Your own Claude account",
+  atOnce: "Fixes at once",
+  atOnceHint:
+    "They share your Claude account's limits. A fix that depends on another one waits for it by itself.",
   strategy: "Strategy",
   rules: "Let the rules choose",
   rulesHint:
@@ -158,7 +161,10 @@ export const RUNS = {
   said: "The session says",
   mergeNote: "For whoever merges",
   queue: "Queue",
-  queueRule: "One run per repository at a time.",
+  queueRule: (atOnce: number) =>
+    atOnce === 1
+      ? "One fix at once in this repository."
+      : `Up to ${atOnce} fixes at once in this repository.`,
   next: "Next in line",
   none_: "none",
   outcomes: "Possible outcomes",
@@ -272,6 +278,57 @@ export const LIMIT = {
   /** To the session. */
   words:
     "You stopped because the Claude account had reached its usage limit. It has usage again. If you had not begun, begin with your task.",
+}
+
+/** A fix that waits for another fix. */
+export const WAIT = {
+  chip: (issue: number) => `Waiting for #${issue}`,
+  title: (issue: number, forPull: boolean) =>
+    forPull
+      ? `Waiting until the fix for #${issue} has a pull request`
+      : `Waiting until the fix for #${issue} has merged`,
+  itself: "It goes on by itself.",
+  since: "Since",
+  waited: "Why it waited",
+  ready: (issue: number) =>
+    `Ready. Its pull request opens when #${issue} has merged.`,
+  startNow: "Start now",
+  starting: "Starting…",
+  notWaiting: "That run is not waiting for another fix.",
+  noReason: "It gave no reason.",
+  /** In a run's timeline. */
+  waits: (issue: number) => `Waiting for #${issue}`,
+  refused: "Goes on without waiting",
+  again: "It asked again for a wait that is not possible.",
+  over: "The wait is over",
+  merged: (issue: number) => `#${issue} has merged.`,
+  hasPull: (issue: number) => `#${issue} has a pull request.`,
+  closed: (issue: number) => `The pull request of #${issue} was closed.`,
+  without: (issue: number) => `It goes on without #${issue}.`,
+  tooLong: (issue: number) =>
+    `It waited 3 days, and goes on without #${issue}.`,
+  startedBy: (by: string) => `Started by ${by}`,
+  issueClosed: "The issue was closed",
+  held: "Ready, waiting for the other pull request",
+  heldDetail: (issue: number) =>
+    `Its pull request opens when #${issue} has merged.`,
+  brought: "The other fix has merged",
+  broughtDetail: (branch: string) => `${branch} was merged into its branch.`,
+  clash: "It has conflicts with what was merged before it.",
+  restarted: "Starts again from the base branch",
+  restartedDetail:
+    "The pull request it was built on was closed without merging.",
+  startsNew: "A new one starts, with what this one wrote.",
+  nothingAdded: "Nothing was changed beyond the other fix.",
+  /** To the session. */
+  afterMerge: (issue: number, base: string) =>
+    `The wait is over: the fix for Kaido issue ${issue} has merged. First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then look again, as the problem may be gone or look different.`,
+  build: (issue: number, sha: string) =>
+    `The wait is over: the fix for Kaido issue ${issue} has a pull request. First fetch commit \`${sha}\` and merge it into your own branch, which is the one merge you do. Then build on it, and change only what your own issue needs. Kaido opens your pull request once the other one has merged. The commit is on this branch:`,
+  alone:
+    "There is nothing to wait for any more, or it cannot be waited for. Go on without it, from the code as it is, and do not wait for it again. If the two changes clash, that is solved afterwards.",
+  earlier:
+    "An earlier session of this run stopped to wait for another fix, and wrote this.",
 }
 
 /** Writing a failing test for a bug. */

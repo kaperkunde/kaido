@@ -40,6 +40,7 @@ export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
                   step={run.step}
                   question={run.question}
                   outOfUsage={run.outOfUsage}
+                  waitingFor={run.waitingFor}
                 />
               </Link>
             </li>

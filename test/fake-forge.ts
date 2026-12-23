@@ -54,6 +54,8 @@ export type FakeForge = ForgeAdapter & {
   >
   refuseAdvance: boolean
   refuseMerge: boolean
+  /** While true, one branch cannot be merged into another. */
+  clash: boolean
   /** Runs while a comparison is under way. */
   whileComparing?: () => Promise<unknown>
   /** Accounts by lower-case login. */
@@ -96,6 +98,7 @@ export function fakeForge(): FakeForge {
     openPulls: new Map(),
     refuseAdvance: false,
     refuseMerge: false,
+    clash: false,
     users: new Map(),
     heads: new Map(),
     branchRuns: new Map(),
@@ -300,6 +303,13 @@ export function fakeForge(): FakeForge {
       if (forge.refuseAdvance) return fail("INVALID", "Not a fast forward.")
       forge.heads.set(`${repo}:${branch}`, sha)
       return ok()
+    },
+    async mergeBranch(repo, input) {
+      record("mergeBranch", repo, input)
+      if (forge.clash) return fail("CONFLICT", "The branches clash.")
+      const sha = `merged:${input.into}`
+      forge.heads.set(`${repo}:${input.into}`, sha)
+      return ok({ sha })
     },
     async mergePullRequest(repo, number, headSha, options) {
       record("mergePullRequest", repo, number, headSha, options)

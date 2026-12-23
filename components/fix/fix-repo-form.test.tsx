@@ -24,6 +24,7 @@ const repo: FixRepo = {
   protectedPaths: [],
   environmentId: null,
   instructions: "",
+  parallelFixes: 1,
 }
 
 it("is not put back as the page loaded it after a save", () => {

@@ -312,6 +312,20 @@ describe("the GitHub adapter", () => {
     })
   })
 
+  it("merges one branch into another, and says when they clash", async () => {
+    const merge = () =>
+      adapter().mergeBranch("acme/web", { into: "claude/x", from: "main" })
+    route = () => ({ status: 201, body: { sha: "m2" } })
+    expect(await merge()).toEqual({ ok: true, sha: "m2" })
+    expect(server.requests[0]).toMatchObject({
+      method: "POST",
+      url: "/repos/acme/web/merges",
+      body: { base: "claude/x", head: "main" },
+    })
+    route = () => ({ status: 409, body: { message: "Merge conflict" } })
+    expect(await merge()).toMatchObject({ ok: false, code: "CONFLICT" })
+  })
+
   it("merges by the first method the repository allows, squash first", async () => {
     for (const [allowed, method] of [
       [{ allow_squash_merge: true }, "squash"],

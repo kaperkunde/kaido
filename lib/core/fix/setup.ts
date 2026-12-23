@@ -21,6 +21,9 @@ export const protectedPathsOf = (repo: {
     ? SUGGESTED_PROTECTED_PATHS
     : repo.protectedPaths
 
+/** Every session runs on one Claude account. */
+export const PARALLEL_MAX = 5
+
 /** What is left out stays as it is. */
 export type FixSetupInput = {
   repoId: string
@@ -36,6 +39,8 @@ export type FixSetupInput = {
   requiredChecks?: string[]
   protectedPaths?: string[]
   environmentId?: string | null
+  /** 1 to 5. */
+  parallelFixes?: number
   instructions?: string
 }
 
@@ -109,6 +114,7 @@ export async function saveFixSetup(
       protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
       fixerEnvironmentId: input.environmentId,
       fixerInstructions: input.instructions,
+      parallelFixes: input.parallelFixes,
     },
   })
   return ok({ repoId: repo.id })

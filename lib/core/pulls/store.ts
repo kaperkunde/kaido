@@ -6,7 +6,7 @@ import type {
   PullRunState,
 } from "@/lib/generated/prisma/client"
 
-/** A run in one of these holds its repository, as a fix run does. */
+/** A run in one of these holds a place of its repository, as a fix run does. */
 export const PULL_BUSY: PullRunState[] = ["starting", "running", "blocked"]
 /** Waits for the forge; holds nothing. */
 export const PULL_WAITING: PullRunState[] = ["checking", "merging"]
