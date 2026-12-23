@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- When Claude's usage limit is reached, the fixer pauses instead of failing.
+  Sessions that stopped on it go on by themselves after the reset, on the same
+  branch, and the queue follows one by one. From 95% of the limit on no new
+  session starts, so that running ones can finish. Overview, Fix runs and the
+  issue say when it goes on, with a Try now button. You can also pause the queue
+  by hand on Fix runs, or with `set_fixer_pause` over MCP. New migration.
 - Report a problem with Kaido, by the version number: admins file it in their
   own install, under an app named Kaido that the first report makes. Connect
   your fork to it to have it fixed. Also `report_kaido_problem` over MCP.

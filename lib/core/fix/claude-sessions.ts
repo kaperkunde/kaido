@@ -43,7 +43,23 @@ const sessionStatus = z.object({
     .catch(undefined),
 })
 const getSession = z.object({
-  session: z.object({ branch: text, summary: text }),
+  session: z.object({
+    branch: text,
+    summary: text,
+    // Older servers do not give it.
+    usage_limit: z
+      .object({ status: z.string(), resets_at: text })
+      .nullish()
+      .catch(undefined),
+  }),
+})
+const usageWindow = z.object({ used_percent: z.number(), resets_at: text })
+const planUsage = z.object({
+  five_hour: usageWindow.nullish(),
+  weekly: z.array(usageWindow.extend({ key: text })).nullish(),
+  extra_usage: z
+    .object({ enabled: z.boolean(), used_percent: z.number().nullish() })
+    .nullish(),
 })
 
 /** One line, cut short: for what a session or the server said. */
@@ -53,6 +69,11 @@ export function oneLine(value: string, max = 300): string {
     .replace(/\s+/g, " ")
     .trim()
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
+}
+
+const timeOf = (value: string | null | undefined): Date | null => {
+  const time = new Date(value ?? NaN)
+  return Number.isNaN(time.getTime()) ? null : time
 }
 
 const BLOCKED: Record<string, string> = {
@@ -114,6 +135,26 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       return ok({
         signedIn: signed_in,
         ...(signed_in && detail ? { detail: oneLine(detail, 120) } : {}),
+      })
+    },
+
+    async usage() {
+      const result = await call("plan_usage", {}, planUsage)
+      if (!result.ok) return result
+      const { five_hour, weekly, extra_usage } = result.data
+      const windows = [
+        ...(five_hour ? [{ ...five_hour, key: "five_hour" }] : []),
+        ...(weekly ?? []),
+      ]
+      return ok({
+        windows: windows.map(({ key, used_percent, resets_at }) => ({
+          usedPercent: used_percent,
+          resetsAt: timeOf(resets_at),
+          shared: key === "five_hour" || key === "seven_day",
+        })),
+        extra:
+          extra_usage?.enabled === true &&
+          (extra_usage.used_percent ?? 100) < 100,
       })
     },
 
@@ -194,7 +235,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             : reported in BLOCKED
               ? "blocked"
               : "working"
-      const { branch, summary } = session.data.session
+      const { branch, summary, usage_limit: limit } = session.data.session
       const last =
         state === "turn_ended" || state === "gone"
           ? status.data.messages?.[0]
@@ -209,6 +250,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             }
           : {}),
         state,
+        ...(limit?.status === "rejected" && limit.resets_at
+          ? { limitedUntil: limit.resets_at }
+          : {}),
         ...(branch ? { branch } : {}),
         ...(summary ? { summary: oneLine(summary, 500) } : {}),
         ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),

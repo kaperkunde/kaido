@@ -9,6 +9,7 @@ import { ABANDON, COMMENTS, RESUME } from "@/lib/strings/fix"
 
 import { waitingRun } from "./abandon"
 import { getFixer } from "./fixer"
+import { limitInError } from "./limit"
 import { resumeRun } from "./queue"
 import { scrub } from "./scrub"
 import { eventAt } from "./store"
@@ -88,6 +89,11 @@ async function send(
     run.sessionId!,
     `${COMMENTS.message}\n\n${scrub(comment.body)}`,
   )
+  // Refused, not lost: it goes in with the message that lets the session go on.
+  if (!sent.ok && limitInError(sent.message, new Date())) {
+    await unclaim(db, run.id, [comment.id])
+    return null
+  }
   await db.fixerDelivery.update({
     where: { commentId_fixRunId: key },
     // The time it went in, or later: a session's message from before it did
@@ -95,6 +101,13 @@ async function send(
     data: sent.ok ? { sentAt: new Date() } : { failed: true },
   })
   return sent.ok
+}
+
+/** They were not taken: the run can be tried with them again. */
+async function unclaim(db: Db, runId: string, ids: string[]) {
+  await db.fixerDelivery.deleteMany({
+    where: { fixRunId: runId, commentId: { in: ids }, sentAt: null },
+  })
 }
 
 /** The comments this run has not had, nor was tried with. */
@@ -125,7 +138,9 @@ export async function sendWaiting(
       message(comments.map((comment) => scrub(comment.body))),
     )
     if (sent.ok) await markSent(db, run.id, ids, new Date())
-    else await markFailed(db, run.id, ids)
+    else if (limitInError(sent.message, new Date())) {
+      await unclaim(db, run.id, ids)
+    } else await markFailed(db, run.id, ids)
     return sent
   })
 }

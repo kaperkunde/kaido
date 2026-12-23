@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 
 import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
+import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { Reproduction } from "@/components/fix/reproduction"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
@@ -276,6 +277,7 @@ export default async function IssuePage({
       )}
 
       <LinkedPulls issueId={issue.id} />
+      <FixerPause issueId={issue.id} />
 
       {/* Always in sight: not inside a tab. */}
       <Composer

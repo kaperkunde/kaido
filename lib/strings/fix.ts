@@ -236,6 +236,44 @@ export const RESUME = {
     "Your branch has an open pull request. If a change is needed, push it to that same branch: the pull request follows. Do not open another one. If no change is needed, push nothing and answer in a short message.",
 }
 
+const utc = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "UTC",
+})
+
+/** Out of usage on the Claude account, or paused by a person. */
+export const LIMIT = {
+  label: "Fixes are paused",
+  reached: "Paused: Claude’s usage limit is reached.",
+  near: (percent: number) =>
+    `Paused: ${percent}% of Claude’s usage limit is used. The rest is for fixes at work.`,
+  goesOn: "Goes on at",
+  triesAgain: "Tries again at",
+  trying: "Kaido is trying whether it works again.",
+  tryNow: "Try now",
+  tryingNow: "Trying…",
+  byPerson: (name: string | null) =>
+    `Paused${name ? ` by ${name}` : ""}. New fixes wait in the queue. Sessions at work go on.`,
+  pause: "Pause fixes",
+  pausing: "Pausing…",
+  resume: "Resume",
+  resuming: "Resuming…",
+  chip: "Paused: usage limit",
+  /** In a run's timeline. */
+  stopped: "Paused: usage limit reached",
+  stoppedDetail: "The same session goes on when Claude has usage again.",
+  refused: "Not started: usage limit reached",
+  refusedDetail: "It stays in the queue.",
+  resumed: "Session resumed",
+  still: (resetsAt: Date | null) =>
+    `Claude’s usage limit is still reached.${resetsAt ? ` It resets ${utc.format(resetsAt)} UTC.` : ""}`,
+  /** To the session. */
+  words:
+    "You stopped because the Claude account had reached its usage limit. It has usage again. If you had not begun, begin with your task.",
+}
+
 /** Writing a failing test for a bug. */
 export const REPRODUCE = {
   title: "Reproduce",

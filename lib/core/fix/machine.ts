@@ -12,7 +12,7 @@ import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { ABANDON, INSTRUCTIONS, RESUME } from "@/lib/strings/fix"
+import { ABANDON, INSTRUCTIONS, LIMIT, RESUME } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import { askedBefore, readAbandon, type Abandoned } from "./abandon"
@@ -27,12 +27,21 @@ import {
   unsentComments,
 } from "./comments"
 import { getFixer } from "./fixer"
+import {
+  endedOnLimit,
+  limitInError,
+  recordedLimit,
+  saysLimit,
+  wentOnAlone,
+  type Limit,
+} from "./limit"
 import { inert, noteSection, readNote } from "./note"
 import { resumeRun } from "./queue"
 import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
+import { noteLimit, PROOF_MS, sessionWorks } from "./usage"
 
 /**
  * One step of one fix run: look, decide, store. Waiting is stored state, so a
@@ -276,6 +285,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       sessionUrl: null,
       branch: null,
       heardAt: null,
+      limitedAt: null,
       blockedOn: null,
       error: null,
     },
@@ -292,6 +302,11 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     environmentId: repo.fixerEnvironmentId,
   })
   if (!session.ok) {
+    const limit = limitInError(session.message, now)
+    if (limit) {
+      await noteLimit(db, limit, now, now)
+      return notTaken(db, starting, run, now)
+    }
     if (starting.attempts >= MAX_ATTEMPTS) {
       return fail(db, starting, now, session.message)
     }
@@ -327,10 +342,54 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   await markSent(db, run.id, commentIds, now)
 }
 
+/**
+ * The account had no usage left for it: the run is where it was, and has not
+ * used up a try. Said once, however often it is tried.
+ */
+async function notTaken(db: Db, run: FixRun, before: FixRun, now: Date) {
+  const said = timelineOf(run).at(-1)?.event === LIMIT.refused
+  await move(
+    db,
+    run,
+    {
+      state: before.state,
+      attempts: before.attempts,
+      branch: before.branch,
+      limitedAt: before.limitedAt,
+      heardAt: before.heardAt,
+      error: null,
+    },
+    now,
+    said ? undefined : LIMIT.refused,
+    LIMIT.refusedDetail,
+  )
+}
+
+/**
+ * The session stopped on the usage limit. The run waits in the queue, where no
+ * time limit counts and nobody is asked, and the same session goes on.
+ */
+async function hold(db: Db, run: FixRun, now: Date, limit: Limit) {
+  await noteLimit(db, limit, run.startedAt, now)
+  await move(
+    db,
+    run,
+    { state: "queued", limitedAt: now, blockedOn: null, error: null },
+    now,
+    LIMIT.stopped,
+    LIMIT.stoppedDetail,
+  )
+}
+
 /** What a session is told when it goes on. */
 function resumeMessage(run: FixRun, comments: string[]): string {
   return [
-    comments.length > 0 ? RESUME.words : RESUME.noWords,
+    ...(run.limitedAt ? [LIMIT.words] : []),
+    ...(comments.length > 0
+      ? [RESUME.words]
+      : run.limitedAt
+        ? []
+        : [RESUME.noWords]),
     ...comments,
     RESUME.goOn,
     ...(run.prNumber ? [RESUME.samePull] : []),
@@ -371,6 +430,23 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
   if (!poll.ok) return notResumed(db, run, now, poll.message)
+  // It went on by itself when the limit reset: nothing to tell it.
+  if (run.limitedAt && wentOnAlone(poll, run.limitedAt)) {
+    await move(
+      db,
+      run,
+      {
+        state: "session_running",
+        startedAt: now,
+        heardAt: null,
+        limitedAt: null,
+        blockedOn: null,
+      },
+      now,
+      LIMIT.resumed,
+    )
+    return
+  }
   if (!there.ok) {
     return notResumed(db, run, now, `${RESUME.gone} ${there.message}`)
   }
@@ -386,6 +462,11 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   const sent = await sendWaiting(db, starting, (comments) =>
     resumeMessage(starting, comments),
   )
+  const limit = sent.ok ? null : limitInError(sent.message, now)
+  if (limit) {
+    await noteLimit(db, limit, now, now)
+    return notTaken(db, starting, run, now)
+  }
   // It may have arrived all the same, so that session is put away.
   if (!sent.ok) return notResumed(db, starting, now, sent.message)
   const running = await move(
@@ -394,6 +475,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     {
       state: "session_running",
       startedAt: now,
+      limitedAt: null,
       heardAt: timeOf(poll.lastMessage?.at) ?? now,
     },
     now,
@@ -450,6 +532,7 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
       // What a session that did get the message pushed is checked first.
       {
         state: run.state === "queued" ? "pr_open" : "branch_pushed",
+        limitedAt: null,
         blockedOn: null,
       },
       now,
@@ -466,6 +549,7 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
       attempts: 0,
       sessionId: null,
       sessionUrl: null,
+      limitedAt: null,
       blockedOn: null,
     },
     now,
@@ -486,7 +570,8 @@ function heard(run: FixRun, { lastMessage }: FixerPoll): boolean {
   if (!lastMessage) return false
   const at = timeOf(lastMessage.at)
   if (at) return at > run.heardAt
-  // Without a time: anything but the question it had.
+  // Without a time: anything but the limit or the question it had.
+  if (saysLimit(lastMessage.text)) return false
   const asked = readAbandon(lastMessage.text)?.note
   return asked === undefined || asked !== run.abandonNote
 }
@@ -576,6 +661,33 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       : waitWith(db, run, now, poll.message)
   }
   const summary = poll.summary ? oneLine(poll.summary, 500) : run.summary
+  const recorded = recordedLimit(poll, now)
+  const ended = poll.state === "turn_ended" || poll.state === "gone"
+  const fresh = heard(run, poll)
+  const last = poll.lastMessage?.text
+  const limit =
+    ended && fresh
+      ? endedOnLimit(
+          poll,
+          Boolean(
+            readAbandon(last) || readReproduction(last) || readNote(last),
+          ),
+          now,
+        )
+      : null
+  if (limit) return hold(db, run, now, limit)
+  // Right after it was woken, its record can still be the one from before.
+  const tells =
+    (ended && fresh) ||
+    (poll.state === "working" &&
+      run.startedAt !== null &&
+      now.getTime() - run.startedAt.getTime() >= PROOF_MS)
+  if (recorded && tells) {
+    // It finished, or waits in there for the reset: no new ones for now.
+    await noteLimit(db, recorded, run.startedAt, now)
+  } else if (!recorded && (tells || poll.state === "blocked")) {
+    await sessionWorks(db, run.startedAt, now)
+  }
   // Before anything is judged: a comment that came in while it started.
   if (poll.state === "blocked" || poll.state === "working") {
     if (!overdue) await deliverWaiting(db, run)
@@ -602,6 +714,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         now,
         RESUME.resumed,
       )
+    } else if (recorded) {
+      // Its time does not run while the account is out of usage.
+      await move(db, run, { summary, startedAt: now, error: null }, now)
     } else if (overdue) {
       await fixer.stop(run.sessionId)
       await giveUp(db, run, now, "The session ran too long.")
@@ -612,10 +727,14 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   }
 
   // The turn that ended is the one before it was resumed.
-  if (!heard(run, poll)) {
+  if (!fresh) {
     const lost =
       poll.state === "gone" ||
       now.getTime() - (run.startedAt ?? now).getTime() > UNHEARD_MS
+    // Refused again without a word, or in the same words.
+    const again =
+      recorded ?? (poll.lastMessage?.at ? null : endedOnLimit(poll, false, now))
+    if (lost && again) return hold(db, run, now, again)
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
 

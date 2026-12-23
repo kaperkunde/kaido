@@ -27,10 +27,26 @@ export type FixerPoll = {
    * words whole, and when it wrote them.
    */
   lastMessage?: { text: string; at?: string }
+  /** The account is out of usage until then, as the session's record says. */
+  limitedUntil?: string
+}
+
+/** What the account's plan still allows. */
+export type FixerUsage = {
+  windows: {
+    usedPercent: number
+    resetsAt: Date | null
+    /** It counts for every model, so for every session. */
+    shared: boolean
+  }[]
+  /** Paid extra usage goes on where the plan stops. */
+  extra: boolean
 }
 
 export interface Fixer {
   status(): Promise<Result<{ signedIn: boolean; detail?: string }>>
+  /** Not every fixer can say: a failure means nothing. */
+  usage(): Promise<Result<FixerUsage>>
   /** Begins a sign-in: the person signs in at `url` and is shown a code. */
   loginStart(): Promise<Result<{ url: string; expiresAt: Date }>>
   /** Takes that code. It is a secret: never stored or logged. */

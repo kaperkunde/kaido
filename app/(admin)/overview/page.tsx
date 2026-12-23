@@ -1,5 +1,6 @@
 import { ButtonLink } from "@kaperkunde/ui/button"
 
+import { FixerPause } from "@/components/fix/fixer-pause"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
@@ -71,6 +72,8 @@ export default async function OverviewPage() {
           <p className="text-muted-foreground">
             {counters.map(([value, label]) => `${label}: ${value}`).join(" · ")}
           </p>
+
+          <FixerPause />
 
           <OverviewPulls />
 

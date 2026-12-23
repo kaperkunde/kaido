@@ -161,6 +161,29 @@ wizard does not take it for the user's own first app.
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.
 
+## Out of usage
+
+- Every session runs on one Claude account, so there is one pause for all of
+  them, on the `FixerConnection` row (`lib/core/fix/usage.ts`). `fixPass` asks
+  `mayStart` before a run's next step starts a session or sends one on. Steps
+  without a session (checks, merges, pull requests) go on.
+- Known from the fixer's `usage()` (`plan_usage`), from the words Claude Code
+  leaves where it stopped, from the session's record, and from a refusal
+  (`lib/core/fix/limit.ts`). A session could write those words itself: all it
+  would get is a pause.
+- From `STOP_STARTING_AT` percent of a limit that all sessions share, none
+  starts; those at work go on.
+- A run whose session stopped on the limit is `queued` with `limitedAt` and its
+  session id: no time limit counts, no try is used up and nobody is asked. It
+  goes on by the same way as one that waited for an answer, before the rest of
+  the queue. A refused start leaves the run where it was.
+- The pause ends when `usage()` says there is room. Where the fixer cannot tell,
+  one session goes first, two minutes after the reset or every 30 minutes, and
+  the others follow once it is seen to work. Then one starts per minute until
+  the queue is empty.
+- A person can pause the queue too (`set_fixer_pause`); that only stops what
+  has not started, and only a person ends it.
+
 ## Sessions that wait and go on
 
 - `needs_person` pauses the run (`paused`): its session is kept, not archived,

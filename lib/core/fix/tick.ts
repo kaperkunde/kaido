@@ -10,6 +10,7 @@ import { wakeRepo } from "./queue"
 import { endPaused, settle } from "./settle"
 import { BUSY_STATES } from "./states"
 import { move } from "./store"
+import { endIdlePause } from "./usage"
 
 const PR_EVERY_MS = 10 * 60_000
 const STATUS_EVERY_MS = 10 * 60_000
@@ -90,6 +91,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
     now,
   )
   await runJobs(db, now)
+  await endIdlePause(db, now)
   await watchPullRequests(db, now)
   await watchPullChecks(db, now)
   await fixerStatus(db, now, STATUS_EVERY_MS)

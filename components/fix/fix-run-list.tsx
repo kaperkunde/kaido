@@ -19,6 +19,7 @@ export type FixRunRow = {
   issueNumber: number
   repo: string
   question?: QuestionState | null
+  outOfUsage?: boolean
 }
 
 export function FixRunList({ runs }: { runs: FixRunRow[] }) {
@@ -45,6 +46,7 @@ export function FixRunList({ runs }: { runs: FixRunRow[] }) {
               state={run.state}
               step={run.step}
               question={run.question}
+              outOfUsage={run.outOfUsage}
             />
           ),
         },

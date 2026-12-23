@@ -60,6 +60,7 @@ vi.mock("@/components/review/triage-form", () => ({ TriageForm: nothing }))
 vi.mock("@/components/forge/forge-issue-link", () => ({
   ForgeIssueLink: nothing,
 }))
+vi.mock("@/components/fix/fixer-pause", () => ({ FixerPause: nothing }))
 vi.mock("@/components/fix/issue-fix-runs", () => ({ IssueFixRuns: nothing }))
 vi.mock("@/components/fix/reproduction", () => ({ Reproduction: nothing }))
 vi.mock("@/components/issues/header-actions", () => ({

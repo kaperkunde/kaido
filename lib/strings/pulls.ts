@@ -137,6 +137,7 @@ export const PULL_RUN = {
     cancelled: "Cancelled",
   },
   green: "Checks passed. A person merges.",
+  goneSession: "The session could not go on. A new one starts.",
   toFixer: "Checks failed: the fixer gets it green first",
   notMerged: (why: string) => `Not merged. ${why}`,
   mergedInto: (branch: string) => `Merged into ${branch}.`,

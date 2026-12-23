@@ -21,6 +21,7 @@ export function getFixer(): Fixer {
     fail("UNAVAILABLE", "The fixer is not configured.")
   return {
     status: unconfigured,
+    usage: unconfigured,
     loginStart: unconfigured,
     loginFinish: unconfigured,
     start: unconfigured,

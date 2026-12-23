@@ -11,6 +11,7 @@ type Row = {
   repo: string
   number: number
   state: PullRunState
+  outOfUsage?: boolean
 }
 
 /** The fixer's runs on pull requests, beside the fix runs. */
@@ -33,7 +34,9 @@ export function PullRunList({
           { header: RUNS.repo, cell: (run) => run.repo },
           {
             header: RUNS.state,
-            cell: (run) => <PullStatePill state={run.state} />,
+            cell: (run) => (
+              <PullStatePill state={run.state} outOfUsage={run.outOfUsage} />
+            ),
           },
         ]}
       />

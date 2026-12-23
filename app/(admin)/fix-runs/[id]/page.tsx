@@ -2,6 +2,7 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
+import { FixerPause } from "@/components/fix/fixer-pause"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
@@ -106,12 +107,14 @@ export default async function FixRunPage({
           </>
         }
       />
+      {(run.state === "queued" || run.state === "starting") && <FixerPause />}
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
           <FixStateBadge
             state={run.state}
             step={run.step}
             question={run.question}
+            outOfUsage={run.outOfUsage}
           />
           {run.trustedBy && (
             <Pill tone="success">

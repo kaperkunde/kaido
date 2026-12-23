@@ -300,6 +300,19 @@ model FixerConnection {
   /// While a sign-in waits for its code.
   loginUrl       String?
   loginExpiresAt DateTime?
+  /// Paused by a person: no session starts until somebody resumes.
+  pausedAt       DateTime?
+  pausedBy       String?
+  /// The account's usage limit was reached, and when it resets, if known.
+  limitedAt      DateTime?
+  limitResetsAt  DateTime?
+  /// Paused ahead of the limit, at this much of it. Null: it is reached.
+  limitPercent   Int?
+  /// One session was let go to see whether it works again.
+  limitTriedAt   DateTime?
+  /// The next session may start from here on. Also set for a while after a
+  /// pause, so that the queue goes on one by one.
+  nextStartAt    DateTime?
   updatedAt      DateTime  @default(now()) @updatedAt
 }
 
@@ -611,6 +624,9 @@ model PullRun {
   headSha        String
   /// A session was started: it counts as a try.
   worked         Boolean        @default(false)
+  /// As in FixRun.
+  heardAt        DateTime?
+  limitedAt      DateTime?
   attempts       Int            @default(0)
   sessionId      String?
   sessionUrl     String?
@@ -1182,6 +1198,9 @@ model FixRun {
   /// A resumed session: when it wrote what it had said until then. Only newer
   /// words are an answer.
   heardAt            DateTime?
+  /// Its session stopped on the account's usage limit: queued again, and the
+  /// same session goes on.
+  limitedAt          DateTime?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
   summary            String?
   /// The session's note for the person who merges, also shown in the pull

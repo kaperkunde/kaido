@@ -20,6 +20,7 @@ import {
   saveFixSetup,
 } from "@/lib/core/fix/setup"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
+import { pauseView, setPause, type PauseView } from "@/lib/core/fix/usage"
 import { FixState, FixStrategy } from "@/lib/generated/prisma/enums"
 
 const id = z.string().min(1).max(64)
@@ -52,6 +53,39 @@ const view = (status: Awaited<ReturnType<typeof fixerStatus>>) => ({
   loginExpiresAt: status.loginExpiresAt?.toISOString() ?? null,
 })
 
+const pauseOut = z
+  .object({
+    reason: z.enum(["usage", "person"]),
+    by: z.string().nullable(),
+    since: z.string(),
+    percent: z
+      .number()
+      .int()
+      .nullable()
+      .describe(
+        "Set when it paused ahead of the usage limit, at this much of it, so that sessions at work can finish.",
+      ),
+    resetsAt: z
+      .string()
+      .nullable()
+      .describe("When the usage limit resets, if known."),
+    triesAt: z
+      .string()
+      .nullable()
+      .describe("When the queue goes on, or is tried again, by itself."),
+    trying: z.boolean().describe("It is being tried right now."),
+  })
+  .nullable()
+  .describe("Why no session starts now. Null: not paused.")
+
+const pauseOf = (pause: PauseView | null) =>
+  pause && {
+    ...pause,
+    since: pause.since.toISOString(),
+    resetsAt: pause.resetsAt?.toISOString() ?? null,
+    triesAt: pause.triesAt?.toISOString() ?? null,
+  }
+
 const summary = z.object({
   id: z.string(),
   number: z.number().int(),
@@ -82,6 +116,11 @@ const summary = z.object({
     .nullable()
     .describe(
       "What has become of a needs_person question. waiting: it still needs an answer. ended: decided or closed without one.",
+    ),
+  outOfUsage: z
+    .boolean()
+    .describe(
+      "Its session stopped on Claude's usage limit. It goes on by itself; nobody has to do anything.",
     ),
   createdAt: z.string(),
 })
@@ -438,12 +477,32 @@ export const getFixerStatus = defineAction({
   name: "get_fixer_status",
   title: "Get fixer status",
   description:
-    "Use this when you need to know whether the fixer is configured and signed in to Claude.",
+    "Use this when you need to know whether the fixer is configured and signed in to Claude, or why no fix starts (pause).",
   kind: "read",
   input: z.object({}),
-  output: z.object({ fixer: fixerView }),
+  output: z.object({ fixer: fixerView, pause: pauseOut }),
   async run(ctx) {
-    return ok({ fixer: view(await fixerStatus(ctx.db, ctx.now, 0)) })
+    return ok({
+      fixer: view(await fixerStatus(ctx.db, ctx.now, 0)),
+      pause: pauseOf(await pauseView(ctx.db, ctx.now)),
+    })
+  },
+})
+
+export const setFixerPause = defineAction({
+  name: "set_fixer_pause",
+  title: "Pause or resume the fixer",
+  description:
+    "Use this when no new fix should start for now (paused true), or when the queue should go on (paused false). Sessions at work go on either way. Kaido pauses by itself when Claude's usage limit is near or reached, and goes on after it resets; paused false then tries at once. It covers every fix, reproduction and pull request run on this Kaido.",
+  kind: "write",
+  openWorld: true,
+  input: z.object({
+    paused: z.boolean().describe("true: pause. false: resume, or try now."),
+  }),
+  output: z.object({ pause: pauseOut }),
+  async run(ctx, input) {
+    const result = await setPause(ctx.db, input.paused, ctx.admin.name, ctx.now)
+    return result.ok ? ok({ pause: pauseOf(result.pause) }) : result
   },
 })
 
@@ -495,6 +554,7 @@ export const actions: AnyAction[] = [
   retryRun,
   reproduceBug,
   getFixerStatus,
+  setFixerPause,
   startLogin,
   finishLogin,
 ]
