@@ -263,9 +263,9 @@ export const updateFixSetup = defineAction({
         "With redGreen: a bug that could not be reproduced goes to a person at once. Off: a fixer looks for the cause, and it goes to a person if there is none to find. Left out: unchanged.",
       ),
     requiredChecks: list(30)
-      .default([])
+      .optional()
       .describe(
-        "Check names that must pass before a merge. Empty: every check.",
+        "Check names that must pass before a merge. Empty: every check. Left out: unchanged.",
       ),
     protectedPaths: list(50)
       .default([])

@@ -1,0 +1,40 @@
+import type { ReactElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { expect, it, vi } from "vitest"
+
+import { FixRepoForm, type FixRepo } from "./fix-repo-form"
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }))
+vi.mock("@/lib/actions/fix", () => ({ updateFixSetupAction: vi.fn() }))
+// The package imports "next/link" without its extension, which Node refuses.
+vi.mock("@kaperkunde/ui/submit-button", () => ({
+  SubmitButton: () => <button type="submit" />,
+}))
+
+const repo: FixRepo = {
+  id: "r1",
+  enabled: false,
+  strategy: "pr",
+  baseBranch: "main",
+  targetBranch: null,
+  rulesChooseDelivery: false,
+  redGreen: false,
+  onlyReproduced: false,
+  requiredChecks: [],
+  protectedPaths: [],
+  environmentId: null,
+  instructions: "",
+}
+
+it("is not put back as the page loaded it after a save", () => {
+  let form: ReactElement<{ onReset?: (event: unknown) => void }> | undefined
+  function Page() {
+    form = FixRepoForm({ repo })
+    return form
+  }
+  renderToStaticMarkup(<Page />)
+  // What React sends the form once its action is done.
+  const reset = new Event("reset", { cancelable: true })
+  form?.props.onReset?.(reset)
+  expect(reset.defaultPrevented).toBe(true)
+})

@@ -16,10 +16,16 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   strategy: String(form.get("strategy") ?? "pr"),
   baseBranch: String(form.get("baseBranch") ?? ""),
   targetBranch: String(form.get("targetBranch") ?? "").trim() || null,
-  rulesChooseDelivery: form.get("rulesChooseDelivery") === "on",
+  // What the form does not show for a strategy stays as it is.
+  rulesChooseDelivery:
+    form.get("strategy") === "branch_only"
+      ? undefined
+      : form.get("rulesChooseDelivery") === "on",
   redGreen: form.get("redGreen") === "on",
   onlyReproduced: form.get("onlyReproduced") === "on",
-  requiredChecks: lines(form.get("requiredChecks"), /[,\n]/),
+  requiredChecks: form.has("requiredChecks")
+    ? lines(form.get("requiredChecks"), /[,\n]/)
+    : undefined,
   protectedPaths: lines(form.get("protectedPaths"), /\n/),
   environmentId: String(form.get("environmentId") ?? "").trim() || null,
   // A form sends line ends as two characters; the limit counts one.

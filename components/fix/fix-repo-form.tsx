@@ -38,8 +38,9 @@ export function FixRepoForm({
 }) {
   const [state, action] = useActionState(updateFixSetupAction, IDLE)
   const router = useRouter()
-  // Controlled, so a refused save keeps what was typed.
-  const [form, setForm] = useState({
+  // Controlled, so a refused save keeps what was typed. Only what was changed
+  // here is kept: the rest follows the repository as it is saved now.
+  const stored = {
     enabled: repo.enabled,
     strategy: repo.strategy,
     baseBranch: repo.baseBranch,
@@ -52,9 +53,11 @@ export function FixRepoForm({
     protectedPaths: repo.protectedPaths.join("\n"),
     environmentId: repo.environmentId ?? "",
     instructions: repo.instructions,
-  })
+  }
+  const [changed, setChanged] = useState<Partial<typeof stored>>({})
+  const form = { ...stored, ...changed }
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
-    setForm((current) => ({ ...current, [key]: value }))
+    setChanged((current) => ({ ...current, [key]: value }))
 
   const saved = state.status === "ok"
   useEffect(() => {
@@ -108,7 +111,14 @@ export function FixRepoForm({
   )
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form
+      action={action}
+      // React resets a form after its action. That puts switches and radios
+      // back as the page loaded them, whatever `checked` says, and the next
+      // save would send that.
+      onReset={(event) => event.preventDefault()}
+      className="flex flex-col gap-4"
+    >
       <input type="hidden" name="repoId" value={repo.id} />
       <label className="flex min-h-11 items-center justify-between gap-3 font-medium">
         {form.enabled ? SETUP.on : SETUP.off}
