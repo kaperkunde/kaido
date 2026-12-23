@@ -50,3 +50,23 @@ export async function setIssueEmbedding(
         "embeddingDims" = ${provider.dimensions}::integer
     WHERE "id" = ${issueId}`
 }
+
+/**
+ * Gives a report the vector of one with the same text. Where that one has
+ * none, this one stays marked as needing one.
+ */
+export async function copyReportEmbedding(
+  db: DbTx,
+  fromId: string,
+  toId: string,
+): Promise<void> {
+  await db.$executeRaw`
+    UPDATE "Report" AS r
+    SET "embedding" = source."embedding",
+        "embeddingModel" = source."embeddingModel",
+        "embeddingDims" = source."embeddingDims",
+        "needsEmbedding" = false
+    FROM "Report" AS source
+    WHERE r."id" = ${toId} AND source."id" = ${fromId}
+      AND source."embedding" IS NOT NULL`
+}

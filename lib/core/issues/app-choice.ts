@@ -2,6 +2,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { Decider } from "@/lib/core/contracts/seams"
 import { embedSafely } from "@/lib/core/embeddings/safe"
+import { exactIssue } from "@/lib/core/intake/exact"
 import { nearestIssue } from "@/lib/core/intake/match"
 import { appUses } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
@@ -136,17 +137,24 @@ export async function setIssueApp(
     const open = issue.status !== "closed"
     // Matching works per app, so it happens now that there is one.
     const first = issue.reports[0]?.text
-    const embedded = open && first ? await embedSafely(first) : null
-    const match = embedded
-      ? await nearestIssue(db, {
-          appId,
-          vector: embedded.vector,
-          provider: embedded.provider,
-          now,
-        })
-      : null
+    // The same text as a report of that app needs no model.
+    const exact =
+      open && first ? await exactIssue(db, { appId, text: first, now }) : null
+    const embedded = open && first && !exact ? await embedSafely(first) : null
+    const match = exact
+      ? { issueId: exact.issueId, similarity: 1 }
+      : embedded
+        ? await nearestIssue(db, {
+            appId,
+            vector: embedded.vector,
+            provider: embedded.provider,
+            now,
+          })
+        : null
     const maybe =
-      match && match.issueId !== issueId && match.similarity >= app.dedupeLow
+      match &&
+      match.issueId !== issueId &&
+      (exact || match.similarity >= app.dedupeLow)
         ? match.issueId
         : null
 

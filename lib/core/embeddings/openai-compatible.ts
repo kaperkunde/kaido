@@ -8,9 +8,9 @@ import { parseHeaders } from "@/lib/core/headers"
 import type { Env } from "@/lib/env"
 
 /**
- * The one file that knows `@kaperkunde/ai/embeddings`: it turns Kaido's
- * settings into that package's options. Requests, batching, retries, pacing
- * and the cache are the package's.
+ * Turns Kaido's settings into the options of `openAICompatibleEmbeddings`, as
+ * `@kaperkunde/ai/embeddings` shapes them. Requests, batching, retries and
+ * pacing belong to the client it is given (`./client` for now).
  */
 
 export type PackageOptions = {
@@ -73,10 +73,10 @@ export function packageOptions(config: Env): PackageOptions {
 /** The package's provider as Kaido's seam: a network failure is returned. */
 export function openAICompatible(
   config: Env,
-  create: PackageFactory | undefined,
+  create: PackageFactory,
 ): EmbeddingsProvider {
   const options = packageOptions(config)
-  const inner = create?.(options)
+  const inner = create(options)
   const unavailable = (message: string) => ({
     ...fail("UNAVAILABLE", message),
     usage: { tokens: 0, requests: 0 },
@@ -86,9 +86,6 @@ export function openAICompatible(
     model: options.model,
     dimensions: options.dimensions,
     async embed(texts, call) {
-      if (!inner) {
-        return unavailable("This build has no embeddings client yet.")
-      }
       try {
         return await inner.embed(texts, call)
       } catch {
