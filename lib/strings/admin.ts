@@ -92,6 +92,30 @@ export const appStrings = {
   viewIssues: "View issues",
 }
 
+export const removalStrings = {
+  title: "Remove app",
+  text: {
+    delete:
+      "It has no issues or reports, so it is deleted, with its keys and its links to repositories. The repositories stay.",
+    archive:
+      "It has issues or reports, so it is archived: its portal closes and its keys stop working. Its issues stay readable, and you can bring it back.",
+  },
+  button: { delete: "Delete app", archive: "Archive app" },
+  confirm: {
+    delete: (name: string) => `Delete ${name}? This cannot be undone.`,
+    archive: (name: string) => `Archive ${name}?`,
+  },
+  archivedTitle: "Archived apps",
+  archived: "This app is archived",
+  archivedText:
+    "Its portal is closed and its keys do not work. Nothing new comes in, and its open issues are not worked on.",
+  restore: "Bring back",
+  viewIssues: "View its issues",
+  archivedFirst: (name: string) => `${name} is archived. Bring it back first.`,
+  fixRunning:
+    "A fix is under way for one of its issues. Cancel it or let it finish first.",
+}
+
 export const webhookStrings = {
   title: "Notifications",
   url: "Webhook URL",

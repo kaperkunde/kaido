@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import { LIVE } from "@/lib/core/apps/live"
 import type { Decider } from "@/lib/core/contracts/seams"
 import { embedSafely } from "@/lib/core/embeddings/safe"
 import { exactIssue } from "@/lib/core/intake/exact"
@@ -45,7 +46,7 @@ export async function appChoices(
   const repoId = await repoOf(db, issue)
   if (!repoId) return []
   return db.app.findMany({
-    where: { repos: { some: { repoId } } },
+    where: { ...LIVE, repos: { some: { repoId } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, slug: true, name: true },
   })
@@ -116,7 +117,7 @@ export async function setIssueApp(
     }
     const repoId = await repoOf(db, issue)
     const app = await db.app.findFirst({
-      where: { id: appId, orgId: issue.orgId },
+      where: { ...LIVE, id: appId, orgId: issue.orgId },
     })
     if (!app || !repoId || !(await appUses(db, appId, repoId))) {
       return fail("INVALID", forgeErrors.noOtherApp, { field: "app" })

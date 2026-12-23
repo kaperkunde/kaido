@@ -1,5 +1,6 @@
 import { ok, type Result } from "@kaperkunde/next-kit"
 
+import { appsUsing } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
 
 import { forgeFor } from "./adapters"
@@ -16,7 +17,7 @@ export async function syncRepo(
   now: Date,
 ): Promise<Result<{ read: number }>> {
   // No app uses it: nothing to pull until one does.
-  if ((await db.appRepo.count({ where: { repoId: repo.id } })) === 0) {
+  if ((await appsUsing(db, repo.id)).length === 0) {
     return ok({ read: 0 })
   }
   // One that was never finished is asked for again.

@@ -9,7 +9,12 @@ import { listApps } from "@/lib/core/actions/apps"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
-import { appStrings, orgStrings, trustStrings } from "@/lib/strings/admin"
+import {
+  appStrings,
+  orgStrings,
+  removalStrings,
+  trustStrings,
+} from "@/lib/strings/admin"
 
 export default async function AppsPage() {
   const org = await currentOrg(await requireAdmin())
@@ -21,7 +26,10 @@ export default async function AppsPage() {
       </>
     )
   }
-  const result = await runQuery(listApps, {})
+  const [result, archived] = await Promise.all([
+    runQuery(listApps, {}),
+    runQuery(listApps, { archived: true }),
+  ])
   if (!result.ok) return <FormError error={result.message} />
 
   return (
@@ -87,6 +95,23 @@ export default async function AppsPage() {
           },
         ]}
       />
+      {archived.ok && archived.apps.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2>{removalStrings.archivedTitle}</h2>
+          <CardList
+            rows={archived.apps}
+            rowKey={(app) => app.slug}
+            href={(app) => paths.app(app.slug)}
+            columns={[
+              { header: appStrings.columns.app, cell: (app) => app.name },
+              {
+                header: appStrings.columns.open,
+                cell: (app) => app.openIssues,
+              },
+            ]}
+          />
+        </section>
+      )}
       <Card>
         <CardContent className="flex flex-col items-start gap-2">
           <h2>{appStrings.agentsTitle}</h2>

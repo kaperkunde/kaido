@@ -1,3 +1,4 @@
+import { IN_USE } from "@/lib/core/apps/live"
 import { kaidoJobs } from "@/lib/core/jobs"
 import { appsUsing } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
@@ -32,7 +33,7 @@ export async function queuePendingImports(db: Db, now: Date): Promise<number> {
     where: {
       importedAt: null,
       pullIssues: true,
-      apps: { some: {} },
+      ...IN_USE,
       OR: [
         { importError: null },
         { importTriedAt: { lte: new Date(now.getTime() - RETRY_MS) } },

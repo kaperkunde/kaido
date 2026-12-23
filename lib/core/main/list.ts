@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import { landing } from "@/lib/core/fix/delivery"
 import { pauseView } from "@/lib/core/fix/usage"
 import { listOpenPulls } from "@/lib/core/pulls/list"
@@ -91,6 +92,7 @@ export async function listMainBranches(
     orderBy: { fullName: "asc" },
     include: {
       apps: {
+        where: { app: LIVE },
         orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
         select: { app: { select: { slug: true } } },
       },

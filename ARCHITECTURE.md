@@ -102,9 +102,21 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 
 `lib/core/trust/kaido.ts`: an admin's report about Kaido is a request for the
 app with the slug `kaido`, one an install. The first report makes it, in the
-oldest organization, never start-up or a migration, because an app cannot be
-deleted. It starts without a repository: the owner connects a fork. The setup
+oldest organization, never start-up or a migration, so nobody gets it unasked.
+It starts without a repository: the owner connects a fork. The setup
 wizard does not take it for the user's own first app.
+
+## Removing an app
+
+- `remove_app` deletes an app without issues or reports and archives any other
+  (`App.archivedAt`). An archived app keeps its keys, links and settings, so
+  `restore_app` only clears that field.
+- Whatever lists apps, takes something in or starts work asks for a live app
+  (`lib/core/apps/live.ts`; `appsUsing` and `usedBy` do). Its issues are off the
+  open lists, the reviewer and Triage, and still open by number, by naming the
+  app, or under all and closed.
+- It is refused while a fix is under way. A question that waits is kept, and
+  asked again once the app is back.
 
 ## Open pull requests
 
