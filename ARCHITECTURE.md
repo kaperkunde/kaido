@@ -102,7 +102,9 @@ wizard does not take it for the user's own first app.
   checks and conflicts. Apps made before the check events were asked for do not
   get them until their owner ticks them; the minute is the net.
 - `lib/core/pulls/ready.ts` alone says whether one is ready to merge, or in a
-  few words what it waits for. Checks of which only Renovate's own waiting time
+  few words what it waits for and whether that is a person's move (`needsYou`),
+  which is what the badge on the tab counts. One with failed checks or conflicts
+  that no run works on is a person's move. A draft is not. Checks of which only Renovate's own waiting time
   is open are `held`, not running.
 - Kaido's own are known by the fix run's pull request number, or the App as
   author; never by a branch name or title alone. Links are built from the

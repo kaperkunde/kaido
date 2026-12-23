@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pull requests comes right after Issues, on a phone in the bar at the bottom,
+  where Apps moved to More. Its badge counts the ones that need you to do or
+  choose something, as `needsYou` in `list_pull_requests` says. Those that the
+  fixer, checks or a merge you pressed still work on do not count.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
   in its own session, twice at most. A person gets the pull request after that,
   or at once when the fixer has nothing to change.

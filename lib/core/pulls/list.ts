@@ -5,8 +5,7 @@ import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 
-import { WORKING } from "./claims"
-import { notStarted, waitsFor } from "./ready"
+import { notStarted, standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 
 /** The organization's open pull requests, from the snapshots alone. */
@@ -191,10 +190,10 @@ export async function listOpenPulls(
     const merged =
       pullRun?.state === "merged" ||
       (run?.state === "merged" && run.prNumber === pull.number)
-    const waits = merged
-      ? null
-      : waitsFor(pull, {
-          fixRunning: Boolean(run && WORKING.includes(run.state)),
+    const { waitsFor, needsYou } = merged
+      ? { waitsFor: null, needsYou: false }
+      : standing(pull, {
+          fix: run?.state,
           needsPerson,
           requiredChecks: pull.requiredChecks,
           run: pullRun,
@@ -213,9 +212,10 @@ export async function listOpenPulls(
       checks: pull.checks,
       conflicts: pull.conflicts,
       merged,
-      ready: !merged && waits === null,
+      ready: !merged && waitsFor === null,
       notStarted: notStarted(pull, pull.requiredChecks),
-      waitsFor: waits,
+      waitsFor,
+      needsYou,
       needsPerson,
       issueNumber: run?.issue.number ?? null,
       fixRun: run ? { id: run.id, number: run.number } : null,
@@ -246,6 +246,7 @@ export async function listOpenPulls(
     items: matching.slice(offset, offset + limit),
     total: matching.filter((pull) => !pull.merged).length,
     ready: matching.filter((pull) => pull.ready).length,
+    needYou: matching.filter((pull) => pull.needsYou).length,
     counts: {
       kaido: count("kaido"),
       people: count("people"),

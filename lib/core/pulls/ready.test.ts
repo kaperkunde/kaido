@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { waitsFor, type Around } from "./ready"
+import { standing, type Around } from "./ready"
 import type { StoredPull } from "./snapshot"
 
 const now = new Date("2026-12-10T12:00:00Z")
@@ -35,11 +35,11 @@ const run: NonNullable<Around["run"]> = {
   headSha: "a",
   missingChecks: [],
 }
-const waits = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
-  waitsFor(
+const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
+  standing(
     { ...pull, ...change },
     {
-      fixRunning: false,
+      fix: undefined,
       needsPerson: false,
       requiredChecks: [],
       run: undefined,
@@ -47,6 +47,7 @@ const waits = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
       ...around,
     },
   )
+const waits = (...given: Parameters<typeof stands>) => stands(...given).waitsFor
 
 describe("whether a pull request is ready to merge", () => {
   it("is ready when it is green and nothing holds it", () => {
@@ -79,7 +80,8 @@ describe("whether a pull request is ready to merge", () => {
     ["you to look", {}, { needsPerson: true }],
     ["GitHub blocks it", { rules: "blocked" }],
     ["newest changes", { rules: "behind" }],
-    ["the fixer", {}, { fixRunning: true }],
+    ["the fixer", {}, { fix: "session_running" }],
+    ["needs an answer", {}, { fix: "blocked" }],
     ["the fixer", {}, { run: { ...run, merge: false, state: "running" } }],
     ["needs an answer", {}, { run: { ...run, state: "blocked" } }],
   ])("says: %s", (words, change, around) => {
@@ -113,5 +115,46 @@ describe("whether a pull request is ready to merge", () => {
     expect(waits({}, { run: { ...run, state: "merging" } })).toContain(
       "being merged",
     )
+  })
+})
+
+describe("whether it is your move", () => {
+  it.each<[string, Partial<StoredPull>, Partial<Around>?]>([
+    ["ready to merge", {}],
+    ["conflicts", { conflicts: true }],
+    ["failed checks nobody works on", { checks: "failed" }],
+    ["no checks", { checks: "none", ran: [] }],
+    ["a required check that did not run", {}, { requiredChecks: ["e2e"] }],
+    ["a review", { review: "required" }],
+    ["handed over by Kaido", {}, { needsPerson: true, fix: "pr_for_human" }],
+    ["blocked by GitHub", { rules: "blocked" }],
+    ["a question of the fixer", {}, { run: { ...run, state: "blocked" } }],
+    ["a question of the fix run", {}, { fix: "blocked" }],
+    [
+      "the fixer gave up",
+      { checks: "failed" },
+      { run: { ...run, state: "stopped" } },
+    ],
+  ])("is: %s", (_, change, around) => {
+    expect(stands(change, around).needsYou).toBe(true)
+  })
+
+  it.each<[string, Partial<StoredPull>, Partial<Around>?]>([
+    ["a draft", { draft: true }],
+    ["running checks", { checks: "running" }],
+    ["Renovate's waiting time", { checks: "held" }],
+    ["checks to be read again", { checks: "unknown" }],
+    ["conflicts not known yet", { conflicts: null }],
+    ["a fix run at work", { checks: "failed" }, { fix: "waiting_ci" }],
+    ["a fix run about to go on", {}, { fix: "queued" }],
+    [
+      "the fixer at work",
+      { checks: "failed" },
+      { run: { ...run, merge: false, state: "queued" } },
+    ],
+    ["a merge that was pressed", {}, { run }],
+    ["a merge under way", {}, { run: { ...run, state: "merging" } }],
+  ])("is not: %s", (_, change, around) => {
+    expect(stands(change, around).needsYou).toBe(false)
   })
 })

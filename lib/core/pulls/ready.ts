@@ -1,11 +1,16 @@
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
+import type { FixState } from "@/lib/generated/prisma/enums"
 import { WAITS } from "@/lib/strings/pulls"
 
+import { WORKING } from "./claims"
 import type { StoredPull } from "./snapshot"
 import { isOver } from "./store"
 
-/** Whether a pull request can be merged now, and if not, what it waits for. */
+/**
+ * Whether a pull request can be merged now, and if not, what it waits for and
+ * whose move that is.
+ */
 
 type Run = Pick<
   PullRun,
@@ -13,8 +18,8 @@ type Run = Pick<
 > & { missingChecks: string[] }
 
 export type Around = {
-  /** Kaido's fix run still works on its branch or judges it. */
-  fixRunning: boolean
+  /** The state of Kaido's fix run it came from. */
+  fix: FixState | undefined
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
   requiredChecks: string[]
@@ -59,29 +64,46 @@ export function notStarted(
   return ran ? required.filter((name) => !ran.includes(name)) : []
 }
 
-/** Null: it is ready. The names of checks in it are untrusted. */
-export function waitsFor(
-  pull: StoredPull,
-  { run, now, ...around }: Around,
-): string | null {
+export type Standing = {
+  /** Null: it is ready. The names of checks in it are untrusted. */
+  waitsFor: string | null
+  /** Nothing goes on until a person does or chooses something. */
+  needsYou: boolean
+}
+
+const you = (waitsFor: string | null): Standing => ({
+  waitsFor,
+  needsYou: true,
+})
+/** The fixer, checks, a merge that was pressed or the next read goes on. */
+const others = (waitsFor: string): Standing => ({ waitsFor, needsYou: false })
+
+export function standing(pull: StoredPull, around: Around): Standing {
+  const found = judge(pull, around)
+  // Its session is about to go on, so there is nothing to do for now.
+  return around.fix === "queued" ? { ...found, needsYou: false } : found
+}
+
+function judge(pull: StoredPull, { run, now, ...around }: Around): Standing {
   const required = notStarted(pull, around.requiredChecks)
   if (run && !isOver(run.state)) {
-    if (run.state === "blocked") return WAITS.fixerAsks
-    return run.merge ? merging(pull, run, required, now) : WAITS.fixer
+    if (run.state === "blocked") return you(WAITS.fixerAsks)
+    return others(run.merge ? merging(pull, run, required, now) : WAITS.fixer)
   }
-  if (pull.draft) return WAITS.draft
-  if (around.fixRunning) return WAITS.fixer
-  if (pull.conflicts) return WAITS.conflicts(pull.base)
-  if (pull.checks === "failed") return WAITS.failed(pull.failed)
-  if (pull.checks === "held") return WAITS.held
-  if (pull.checks === "running") return WAITS.running(pull.pending)
-  if (pull.checks === "unknown") return WAITS.unknown
+  if (pull.draft) return others(WAITS.draft)
+  if (around.fix === "blocked") return you(WAITS.fixerAsks)
+  if (around.fix && WORKING.includes(around.fix)) return others(WAITS.fixer)
+  if (pull.conflicts) return you(WAITS.conflicts(pull.base))
+  if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
+  if (pull.checks === "held") return others(WAITS.held)
+  if (pull.checks === "running") return others(WAITS.running(pull.pending))
+  if (pull.checks === "unknown") return others(WAITS.unknown)
   const missing = run?.headSha === pull.headSha ? run.missingChecks : []
   const absent = [...new Set([...required, ...missing])]
-  if (absent.length > 0) return WAITS.absent(absent)
-  if (pull.checks === "none") return WAITS.none
-  if (pull.review) return WAITS.review[pull.review]
-  if (around.needsPerson) return WAITS.person
-  if (pull.rules) return WAITS.rules[pull.rules]
-  return pull.conflicts === null ? WAITS.conflictsUnknown : null
+  if (absent.length > 0) return you(WAITS.absent(absent))
+  if (pull.checks === "none") return you(WAITS.none)
+  if (pull.review) return you(WAITS.review[pull.review])
+  if (around.needsPerson) return you(WAITS.person)
+  if (pull.rules) return you(WAITS.rules[pull.rules])
+  return pull.conflicts === null ? others(WAITS.conflictsUnknown) : you(null)
 }
