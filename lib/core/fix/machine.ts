@@ -28,12 +28,7 @@ import { inert, noteSection, readNote } from "./note"
 import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
-import {
-  buildTask,
-  EXTRA_BRANCH_PREFIX,
-  instructionsCrowdOut,
-  scrub,
-} from "./task"
+import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
 
 /**
  * One step of one fix run: look, decide, store. Waiting is stored state, so a
@@ -249,7 +244,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     ),
   }
   // Said out loud, not sent short.
-  if (instructionsCrowdOut(input)) {
+  if (doesNotFit(input)) {
     return fail(db, run, now, INSTRUCTIONS.noRoom)
   }
   const task = buildTask(input)

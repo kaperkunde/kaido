@@ -154,8 +154,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
-- A run whose instructions would cut the task's rules, or leave a trusted
-  request out, fails and says so.
+- A run whose instructions or comments would cut the task's rules, leave a
+  trusted request out or leave no report, fails and says so. The first public
+  report is shortened before that.
 
 ## Seams between areas
 

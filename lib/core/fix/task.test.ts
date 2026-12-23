@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 
 import { COMMENTS_MAX } from "./comments"
-import { buildTask, instructionsCrowdOut, scrub, type TaskInput } from "./task"
+import { buildTask, doesNotFit, scrub, type TaskInput } from "./task"
 
 const input: TaskInput = {
   repo: "acme/app",
@@ -113,6 +113,45 @@ describe("the fixer's task", () => {
       expect(task.length).toBeLessThan(FIXER_TASK_MAX)
     },
   )
+
+  it("keeps the report beside the longest instructions, comments and notes", () => {
+    const full = {
+      ...input,
+      title: "t".repeat(120),
+      summary: "s".repeat(500),
+      reasoning: "w".repeat(2000),
+      reports: [`It starts here ${"r".repeat(4000)}`, "The newest"],
+      instructions: "b".repeat(4000),
+      comments: ["c".repeat(COMMENTS_MAX)],
+      question: "q".repeat(1000),
+      testNote: "n".repeat(1000),
+    }
+    const task = buildTask(full)
+    expect(task).toContain("It starts here")
+    expect(task).toContain("[trimmed]")
+    expect(task).toContain("(1 more report left out for length.)")
+    expect(task).toContain("Not checked:")
+    expect(outside(task)).not.toContain("It starts here")
+    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(doesNotFit(full)).toBe(false)
+  })
+
+  // Comments could be 8000 characters before, and those are still there.
+  it("says when a trusted request does not fit, also without instructions", () => {
+    const old = {
+      ...input,
+      trusted: true,
+      title: null,
+      summary: null,
+      reasoning: null,
+      reports: ["r".repeat(8000)],
+      comments: ["c".repeat(7900)],
+      question: "q".repeat(1000),
+      testNote: "n".repeat(1000),
+    }
+    expect(doesNotFit(old)).toBe(true)
+    expect(doesNotFit({ ...old, comments: ["c".repeat(4900)] })).toBe(false)
+  })
 
   it("cannot be closed by a report", () => {
     const task = buildTask({
@@ -269,15 +308,15 @@ describe("the team's instructions", () => {
     }
 
     it("fits a whole trusted request beside the longest instructions", () => {
-      expect(instructionsCrowdOut(trusted)).toBe(false)
+      expect(doesNotFit(trusted)).toBe(false)
       expect(buildTask(trusted)).toContain("the end")
       expect(buildTask(trusted)).toContain("b".repeat(4000))
     })
 
     it("says when they would push a trusted request out", () => {
       const full = { ...trusted, comments: ["c ".repeat(3900)] }
-      expect(instructionsCrowdOut(full)).toBe(true)
-      expect(instructionsCrowdOut({ ...full, instructions: "" })).toBe(false)
+      expect(doesNotFit(full)).toBe(true)
+      expect(doesNotFit({ ...full, instructions: "" })).toBe(false)
     })
 
     it("says when they would cut the rules off the end", () => {
@@ -290,14 +329,12 @@ describe("the team's instructions", () => {
         protectedPaths: paths,
         comments: ["c".repeat(7000)],
       }
-      expect(
-        instructionsCrowdOut({ ...long, instructions: "b".repeat(4000) }),
-      ).toBe(true)
+      expect(doesNotFit({ ...long, instructions: "b".repeat(4000) })).toBe(true)
     })
 
     it("only leaves out public reports with a note, as before", () => {
       const reports = Array.from({ length: 40 }, () => "x".repeat(5000))
-      expect(instructionsCrowdOut({ ...given, reports })).toBe(false)
+      expect(doesNotFit({ ...given, reports })).toBe(false)
       expect(buildTask({ ...given, reports })).toContain("left out for length")
     })
   })

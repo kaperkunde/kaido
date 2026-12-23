@@ -51,6 +51,10 @@ export type TaskInput = {
 export const EXTRA_BRANCH_PREFIX = "claude/extra-"
 
 const REPORT_MAX = 4000
+/** Shorter than this says too little to work from. */
+const REPORT_MIN = 500
+/** Room for the words that say a report was trimmed. */
+const TRIMMED = 20
 const SUMMARY_MAX = 2000
 
 const quote = (text: string, label: string, maxLength: number) =>
@@ -143,15 +147,16 @@ export function buildTask(input: TaskInput): string {
 }
 
 /**
- * Whether the instructions leave too little room: the rules would be cut off
- * the end, or a trusted request, which has to go in whole, would be left out.
+ * Whether the team's words leave too little room: the rules would be cut off
+ * the end, no report would be left, or the instructions would push out a
+ * trusted request, which has to go in whole.
  */
-export function instructionsCrowdOut(input: TaskInput): boolean {
-  if (!input.instructions?.trim()) return false
+export function doesNotFit(input: TaskInput): boolean {
   const given = assemble(input)
   if (given.cut) return true
+  if (given.leftOut > 0 && given.leftOut === input.reports.length) return true
   return (
-    Boolean(input.trusted) &&
+    Boolean(input.trusted && input.instructions?.trim()) &&
     given.leftOut > assemble({ ...input, instructions: "" }).leftOut
   )
 }
@@ -234,11 +239,19 @@ function assemble(input: TaskInput) {
   let used = 0
   let trimmed = 0
   for (const [index, report] of wanted.entries()) {
-    const block = quote(
+    const label = `report ${index + 1}`
+    let block = quote(
       report,
-      `report ${index + 1}`,
+      label,
       input.trusted ? FIXER_TASK_MAX : REPORT_MAX,
     )
+    // The first one is what it is all about: rather short than left out.
+    const over = block.length + 1 - room
+    if (index === 0 && !input.trusted && over > 0) {
+      const length = Math.min(scrub(report).length, REPORT_MAX)
+      const left = length - over - TRIMMED
+      if (left >= REPORT_MIN) block = quote(report, label, left)
+    }
     if (used + block.length + 1 > room) {
       trimmed = wanted.length - index
       break
