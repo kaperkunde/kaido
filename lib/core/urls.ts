@@ -26,6 +26,7 @@ export const paths = {
   pullRequests: () => "/pull-requests",
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,
+  pullRun: (id: string) => `/fix-runs/pulls/${id}`,
   apps: () => "/apps",
   newApp: () => "/apps/new",
   app: (

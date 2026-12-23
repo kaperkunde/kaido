@@ -49,6 +49,23 @@ export const PULLS = {
   previous: "← Previous",
   next: "Next →",
   careOff: "Work on pull requests is off. Turn it on in Settings, Fixer.",
+  noRun: "That run does not exist.",
+  ended: "That run has ended.",
+  busy: "It is being merged now.",
+  run: "Run the fixer",
+  running: "Looking…",
+  started: (count: number) =>
+    count === 0
+      ? "Nothing for the fixer to do."
+      : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
+  notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
+  note: "What the fixer wrote",
+  details: "Details",
+  runs: "Pull request runs",
+  stop: "Stop run",
+  stopping: "Stopping…",
+  stopConfirm: "Stop this run? Nothing more is added or merged.",
+  askedBy: (name: string) => `asked by ${name}`,
 }
 
 /** One run of the fixer on a pull request. */
@@ -92,4 +109,20 @@ export const PULL_RUN = {
   lost: "The session was lost.",
   tooLong: "The session ran too long.",
   stoppedBy: (name: string) => `Stopped by ${name}.`,
+}
+
+/** Settings, Fixer: what it does with open pull requests. */
+export const PULL_RULE = {
+  title: "Pull requests",
+  on: "Fixer works on open pull requests",
+  label: "Rule",
+  hint: "Kaido picks ones with failing checks or conflicts, not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
+  when: "Runs with the scheduled review, or from Pull requests. It adds commits and never merges.",
+  repos: (names: string[]) =>
+    names.length
+      ? `Applies to ${names.join(", ")}.`
+      : "No repository has fixing on, so nothing happens.",
+  reset: "Reset to default",
+  save: "Save",
+  saved: "Saved.",
 }

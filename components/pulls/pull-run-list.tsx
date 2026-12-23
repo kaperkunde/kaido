@@ -1,0 +1,36 @@
+import { CardList } from "@/components/shared/card-list"
+import { paths } from "@/lib/core/urls"
+import type { PullRunState } from "@/lib/generated/prisma/enums"
+import { RUNS } from "@/lib/strings/fix"
+import { PULLS } from "@/lib/strings/pulls"
+
+import { PullStatePill } from "./pull-state"
+
+type Row = {
+  id: string
+  repo: string
+  number: number
+  state: PullRunState
+}
+
+/** The fixer's runs on pull requests, beside the fix runs. */
+export function PullRunList({ runs }: { runs: Row[] }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2>{PULLS.runs}</h2>
+      <CardList
+        rows={runs}
+        rowKey={(run) => run.id}
+        href={(run) => paths.pullRun(run.id)}
+        columns={[
+          { header: RUNS.run, cell: (run) => `#${run.number}` },
+          { header: RUNS.repo, cell: (run) => run.repo },
+          {
+            header: RUNS.state,
+            cell: (run) => <PullStatePill state={run.state} />,
+          },
+        ]}
+      />
+    </section>
+  )
+}

@@ -4,6 +4,7 @@ import { Select } from "@kaperkunde/ui/input"
 import { NoOrganization } from "@/components/issues/parts"
 import { PullCards } from "@/components/pulls/pull-cards"
 import { PullNotices } from "@/components/pulls/pull-notices"
+import { RunFixerButton } from "@/components/pulls/run-fixer-button"
 import { TARGET } from "@/components/review/target"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
@@ -63,7 +64,11 @@ export default async function PullRequestsPage({
 
   return (
     <>
-      <PageHeader title={PULLS.title} description={PULLS.openCount(total)} />
+      <PageHeader
+        title={PULLS.title}
+        description={PULLS.openCount(total)}
+        actions={<RunFixerButton />}
+      />
       <form
         action={paths.pullRequests()}
         className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] md:flex md:flex-wrap"

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { PULL_BUSY } from "@/lib/core/pulls/store"
+
 import {
   defineAction,
   requireOrg,
@@ -658,7 +660,12 @@ export const removeRepository = defineAction({
     const running = await ctx.db.fixRun.count({
       where: { repoId: repositoryId, state: { in: [...ACTIVE_FIX] } },
     })
-    if (running > 0) return fail("CONFLICT", forgeErrors.fixRunning)
+    const onPulls = await ctx.db.pullRun.count({
+      where: { repoId: repositoryId, state: { in: PULL_BUSY } },
+    })
+    if (running > 0 || onPulls > 0) {
+      return fail("CONFLICT", forgeErrors.fixRunning)
+    }
     await ctx.db.repo.delete({ where: { id: repositoryId } })
     return ok({ removed: repositoryId })
   },

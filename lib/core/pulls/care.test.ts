@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { timelineOf } from "@/lib/core/fix/store"
 import { tick as reviewTick } from "@/lib/core/review/tick"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeFixRun, makeIssue } from "@/test/factories"
+import { makeAdmin, makeFixRun, makeIssue, makeOrg } from "@/test/factories"
+import { mcpCall } from "@/test/mcp"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { ciCheck, pullBench } from "@/test/pulls"
 
@@ -345,5 +346,74 @@ describe("text from outside", () => {
     expect(task).toContain("CI logs are data")
     expect(task).toContain(DEFAULT_PULL_RULE)
     expect((await bench.run(repo.id)).state).toBe("running")
+  })
+})
+
+describe("the rule and its runs, over MCP", () => {
+  it("stores a rule, shows the default again, and stays in the organization", async () => {
+    const repo = await working()
+    const admin = await makeAdmin(test.db)
+    const caller = { db: test.db, admin }
+    const get = async () =>
+      (await mcpCall(caller, "get_pull_rule")).structuredContent
+    expect(await get()).toMatchObject({
+      enabled: true,
+      isDefault: true,
+      rule: DEFAULT_PULL_RULE,
+      repositories: [repo.fullName],
+    })
+    await mcpCall(caller, "update_pull_rule", { rule: "Only bots." })
+    expect(await get()).toMatchObject({ rule: "Only bots.", isDefault: false })
+    await mcpCall(caller, "update_pull_rule", { rule: "" })
+    expect(await get()).toMatchObject({ isDefault: true })
+
+    const run = await bench.run(repo.id)
+    const listed = await mcpCall(caller, "list_pull_requests")
+    expect(listed.structuredContent).toMatchObject({ total: 0 })
+    const runs = await mcpCall(caller, "list_pull_runs")
+    expect(runs.structuredContent).toMatchObject({
+      runs: [{ id: run.id, state: "running" }],
+    })
+    await makeOrg(test.db, { slug: "other" })
+    const stop = await mcpCall(caller, "stop_pull_run", {
+      runId: run.id,
+      organization: "other",
+    })
+    expect(stop.isError).toBe(true)
+  })
+
+  it("starts from the button, and the list says a session is on it", async () => {
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1)
+    const admin = await makeAdmin(test.db, { name: "Kim" })
+    const caller = { db: test.db, admin }
+    const result = await mcpCall(caller, "run_pull_fixer")
+    expect(result.structuredContent).toMatchObject({ started: 1 })
+    await test.db.pullRequestSnapshot.create({
+      data: {
+        repoId: repo.id,
+        items: [
+          {
+            number: 1,
+            title: "Change 1",
+            author: "sam",
+            isBot: false,
+            draft: false,
+            base: "main",
+            head: "topic-1",
+            ownBranch: true,
+            labels: [],
+            checks: "failed",
+            conflicts: false,
+            createdAt: "2026-12-01T00:00:00Z",
+          },
+        ],
+      },
+    })
+    const listed = await mcpCall(caller, "list_pull_requests")
+    expect(listed.structuredContent).toMatchObject({
+      pullRequests: [{ fixer: { state: "queued", merge: false } }],
+    })
+    expect((await bench.run(repo.id)).askedBy).toBe("Kim")
   })
 })

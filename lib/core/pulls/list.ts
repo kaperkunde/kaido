@@ -2,6 +2,7 @@ import { githubHost } from "@/lib/core/forge/github/app"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import type { Db } from "@/lib/db"
+import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 
 import { storedPulls, type StoredPull } from "./snapshot"
@@ -23,6 +24,34 @@ type Found = StoredPull & {
   repoId: string
   repo: string
   url: string | null
+}
+
+const runBrief = {
+  id: true,
+  repoId: true,
+  prNumber: true,
+  state: true,
+  merge: true,
+  outcome: true,
+  note: true,
+  blockedOn: true,
+  updatedAt: true,
+} as const
+
+type Brief = Pick<PullRun, keyof typeof runBrief>
+
+/** What the list says about the fixer's run. */
+function brief(run: Brief | undefined) {
+  return run
+    ? {
+        runId: run.id,
+        state: run.state,
+        merge: run.merge,
+        outcome: run.outcome ?? run.blockedOn,
+        note: run.note,
+        at: run.updatedAt.toISOString(),
+      }
+    : null
 }
 
 function linkFor(
@@ -55,6 +84,7 @@ export async function listOpenPulls(
       select: {
         id: true,
         fullName: true,
+        fixingEnabled: true,
         connection: { select: { provider: true, baseUrl: true } },
         pullRequestSnapshot: true,
       },
@@ -64,16 +94,17 @@ export async function listOpenPulls(
   const chosen = repoId ? repos.filter((repo) => repo.id === repoId) : repos
   const githubWeb = githubHost(app?.htmlUrl).web
 
-  const found: (Found & { provider: ForgeProvider })[] = chosen.flatMap(
-    (repo) =>
+  const found: (Found & { provider: ForgeProvider; fixing: boolean })[] =
+    chosen.flatMap((repo) =>
       storedPulls(repo.pullRequestSnapshot?.items).map((pull) => ({
         ...pull,
         repoId: repo.id,
         repo: repo.fullName,
         provider: repo.connection.provider,
+        fixing: repo.fixingEnabled,
         url: linkFor(repo.connection, githubWeb, repo.fullName, pull.number),
       })),
-  )
+    )
 
   const runs = await db.fixRun.findMany({
     where: {
@@ -95,6 +126,20 @@ export async function listOpenPulls(
       issue: { select: { number: true } },
     },
   })
+  // The newest run of the fixer on each.
+  const pullRuns = new Map(
+    (
+      await db.pullRun.findMany({
+        where: {
+          orgId,
+          repoId: { in: chosen.map((repo) => repo.id) },
+          prNumber: { in: found.map((pull) => pull.number) },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: runBrief,
+      })
+    ).map((run) => [`${run.repoId}#${run.prNumber}`, run] as const),
+  )
   const byPull = new Map(
     runs.flatMap((run) =>
       run.prNumber ? [[`${run.repoId}#${run.prNumber}`, run] as const] : [],
@@ -139,6 +184,11 @@ export async function listOpenPulls(
       issueNumber: run?.issue.number ?? null,
       fixRun: run ? { id: run.id, number: run.number } : null,
       createdAt: pull.createdAt,
+      head: pull.headSha,
+      ownBranch: pull.ownBranch,
+      fixing: pull.fixing,
+      github: pull.provider === "github",
+      fixer: brief(pullRuns.get(`${pull.repoId}#${pull.number}`)),
     }
   })
   all.sort(
