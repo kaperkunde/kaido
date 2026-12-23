@@ -140,7 +140,8 @@ wizard does not take it for the user's own first app.
 - The fixer is told that the cause may be a permission, a secret or a setting
   elsewhere, to say then what a person must do and where, and never to run or
   re-run a workflow, release or deploy. `.github/**` is always protected for it,
-  so a person merges a change to a workflow.
+  so a person merges a change to a workflow. It may make one where a person chose
+  the fix.
 
 ## The fixer on pull requests
 

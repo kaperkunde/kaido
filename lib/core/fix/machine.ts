@@ -265,6 +265,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),
     mainBranch: issue.mainBranch,
+    mayChangeWorkflows: verdict?.source === "human",
     comments: comments.map((comment) => comment.body),
     step: run.step,
     ...(run.step === "fix" && run.testBranch
