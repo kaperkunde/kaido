@@ -1,3 +1,5 @@
+import { advancePull } from "@/lib/core/pulls/run"
+import { PULL_BUSY, PULL_WAITING } from "@/lib/core/pulls/store"
 import type { Db } from "@/lib/db"
 
 import { fixerStatus } from "./connection"
@@ -48,16 +50,42 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
   }
 }
 
+/** Pull request runs that wait for the forge: they hold no repository. */
+async function watchPullChecks(db: Db, now: Date): Promise<void> {
+  const runs = await db.pullRun.findMany({
+    where: { state: { in: PULL_WAITING } },
+    orderBy: { updatedAt: "asc" },
+    take: 20,
+  })
+  for (const run of runs) {
+    try {
+      await advancePull(db, run, now)
+    } catch (error) {
+      console.error(
+        "[pulls] run failed",
+        error instanceof Error ? error.name : "error",
+      )
+    }
+  }
+}
+
 /** Once a minute: move fix runs along. */
 export async function tick(db: Db, now: Date): Promise<string> {
-  const waiting = await db.fixRun.findMany({
+  const fixes = await db.fixRun.findMany({
     where: { state: { in: ["queued", ...BUSY_STATES] } },
     distinct: ["repoId"],
     select: { repoId: true },
   })
-  for (const { repoId } of waiting) await wakeRepo(db, repoId, "tick")
+  const pulls = await db.pullRun.findMany({
+    where: { state: { in: ["queued", ...PULL_BUSY] } },
+    distinct: ["repoId"],
+    select: { repoId: true },
+  })
+  const waiting = [...new Set([...fixes, ...pulls].map((row) => row.repoId))]
+  for (const repoId of waiting) await wakeRepo(db, repoId, "tick")
   await runJobs(db, now)
   await watchPullRequests(db, now)
+  await watchPullChecks(db, now)
   await fixerStatus(db, now, STATUS_EVERY_MS)
   return waiting.length === 0 ? "idle" : `${waiting.length} repositories`
 }

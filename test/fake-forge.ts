@@ -251,6 +251,7 @@ export function fakeForge(): FakeForge {
           ownBranch: open?.ownBranch ?? true,
           mergeable: open ? open.mergeable : true,
           blocked: open?.blocked ?? false,
+          createdAt: new Date("2026-12-01T00:00:00Z"),
         },
       })
     },

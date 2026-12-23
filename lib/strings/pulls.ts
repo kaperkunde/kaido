@@ -48,4 +48,48 @@ export const PULLS = {
     `Showing ${from} to ${to} of ${total}`,
   previous: "← Previous",
   next: "Next →",
+  careOff: "Work on pull requests is off. Turn it on in Settings, Fixer.",
+}
+
+/** One run of the fixer on a pull request. */
+export const PULL_RUN = {
+  state: {
+    queued: "Queued",
+    starting: "Starting",
+    running: "Fixing",
+    blocked: "Needs you",
+    checking: "Waiting for checks",
+    merging: "Merging",
+    merged: "Merged",
+    passed: "Green",
+    stopped: "Stopped",
+    failed: "Failed",
+    cancelled: "Cancelled",
+  },
+  green: "Checks pass. A person merges.",
+  noChecks: "Commits added. No checks ran.",
+  stillRed: "Checks still fail.",
+  stillConflicts: "It still has conflicts.",
+  noResult: "The checks did not finish in time.",
+  leftAlone: "The fixer left it alone.",
+  nothing: "The fixer pushed no commits.",
+  refusedPush:
+    "Nothing was added: the forge refused to move the branch forward.",
+  protected: (files: string) =>
+    `Nothing was added: it changes protected files: ${files}`,
+  closed: "The pull request was closed.",
+  draft: "The pull request became a draft.",
+  rebased: "The base branch changed.",
+  pushed: "Somebody else pushed to it.",
+  fork: "It comes from a fork: the fixer does not work on those.",
+  mergedByOther: "It was merged.",
+  fine: "Nothing is wrong with it any more.",
+  claimed: (run: number) => `Fix run #${run} is working on this one.`,
+  fixingOff: "Fixing was turned off.",
+  careOff: "Work on pull requests was turned off.",
+  signedOut: "The fixer is not signed in to Claude.",
+  noSession: "The session could not be started.",
+  lost: "The session was lost.",
+  tooLong: "The session ran too long.",
+  stoppedBy: (name: string) => `Stopped by ${name}.`,
 }

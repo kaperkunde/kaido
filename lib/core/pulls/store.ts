@@ -1,0 +1,66 @@
+import { timelineOf } from "@/lib/core/fix/store"
+import type { Db } from "@/lib/db"
+import type {
+  Prisma,
+  PullRun,
+  PullRunState,
+} from "@/lib/generated/prisma/client"
+
+/** A run in one of these holds its repository, as a fix run does. */
+export const PULL_BUSY: PullRunState[] = ["starting", "running", "blocked"]
+/** Waits for the forge; holds nothing. */
+export const PULL_WAITING: PullRunState[] = ["checking", "merging"]
+export const PULL_FINAL: PullRunState[] = [
+  "merged",
+  "passed",
+  "stopped",
+  "failed",
+  "cancelled",
+]
+export const PULL_ACTIVE: PullRunState[] = [
+  "queued",
+  ...PULL_BUSY,
+  ...PULL_WAITING,
+]
+
+export const isOver = (state: PullRunState) => PULL_FINAL.includes(state)
+
+export const activeKey = (repoId: string, prNumber: number) =>
+  `${repoId}#${prNumber}`
+
+type Change = Omit<Prisma.PullRunUncheckedUpdateManyInput, "timeline">
+
+/**
+ * Changes a run, only if nobody has written to it since it was read, and
+ * appends to its timeline. Null when somebody else was first.
+ */
+export async function movePull(
+  db: Db,
+  run: PullRun,
+  change: Change,
+  now: Date,
+  event?: string,
+  detail?: string,
+): Promise<PullRun | null> {
+  const state = (change.state as PullRunState | undefined) ?? run.state
+  const ending = isOver(state) && !isOver(run.state)
+  const { count } = await db.pullRun.updateMany({
+    where: { id: run.id, version: run.version },
+    data: {
+      ...change,
+      version: run.version + 1,
+      updatedAt: now,
+      ...(ending ? { activeKey: null, finishedAt: now } : {}),
+      ...(event
+        ? {
+            timeline: [
+              ...timelineOf(run),
+              { at: now.toISOString(), event, ...(detail ? { detail } : {}) },
+            ],
+          }
+        : {}),
+    },
+  })
+  if (count === 0) return null
+  return db.pullRun.findUniqueOrThrow({ where: { id: run.id } })
+}

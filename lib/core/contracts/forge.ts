@@ -58,6 +58,7 @@ export type ForgePullRequestState = {
   mergeable: boolean | null
   /** Branch protection says no: a required review or check is missing. */
   blocked: boolean
+  createdAt: Date
 }
 
 /** An open pull request, as a forge lists it. Its words are untrusted. */
