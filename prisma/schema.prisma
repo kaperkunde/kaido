@@ -1087,9 +1087,12 @@ model FixRun {
   ciState            String?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
   summary            String?
+  /// The session's note for the person who merges, also shown in the pull
+  /// request. Untrusted: never put in a prompt.
+  mergeNote          String?
   blockedOn          String?
   abandonReason      AbandonReason?
-  /// The session's explanation. Untrusted: team only, never put in a prompt.
+  /// The session's explanation. Untrusted: a later task quotes it as data.
   abandonNote        String?
   /// When the session wrote the message that abandoned it.
   abandonSaidAt      DateTime?
