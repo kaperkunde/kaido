@@ -218,6 +218,30 @@ export const UI = {
   rulesLink: "Organization rules and schedule",
 }
 
+/** "in 5 hours". Never less than a minute. */
+function inTime(at: Date, now: Date): string {
+  const words = new Intl.RelativeTimeFormat("en-GB")
+  const minutes = Math.max(
+    1,
+    Math.ceil((at.getTime() - now.getTime()) / 60_000),
+  )
+  if (minutes < 60) return words.format(minutes, "minute")
+  const hours = Math.round(minutes / 60)
+  return hours < 48
+    ? words.format(hours, "hour")
+    : words.format(Math.round(hours / 24), "day")
+}
+
+/** What happens with a new issue. */
+export const PROGRESS = {
+  running: "Being reviewed",
+  soon: "Review about to start",
+  scheduled: (at: Date, now: Date) => `Review ${inTime(at, now)}`,
+  unscheduled: "Reviewed only when asked",
+  off: "No review: no language model is set up",
+  now: "Review now",
+}
+
 /** What kind of issue it is and, for a bug, how bad. */
 export const TRIAGE = {
   edit: "Kind and severity",

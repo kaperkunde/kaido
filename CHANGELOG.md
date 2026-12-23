@@ -8,6 +8,10 @@
   session starts, so that running ones can finish. Overview, Fix runs and the
   issue say when it goes on, with a Try now button. You can also pause the queue
   by hand on Fix runs, or with `set_fixer_pause` over MCP. New migration.
+- A new issue says what happens with it, in the list and on its page: "Being
+  reviewed", or when its review starts. Where neither is so, "Review now"
+  starts it. `list_issues` and `get_issue` have it as `review`. One issue
+  cannot be sent to the reviewer twice at once. New migration.
 - Report a problem with Kaido, by the version number: admins file it in their
   own install, under an app named Kaido that the first report makes. Connect
   your fork to it to have it fixed. Also `report_kaido_problem` over MCP.
