@@ -298,6 +298,64 @@ describe("the fixer's task", () => {
 /** The boundaries are random: without them two tasks can be compared. */
 const plain = (task: string) => task.replace(/untrusted-[0-9a-f]+/g, "q")
 
+describe("repositories to read", () => {
+  const reads = [
+    { repo: "acme/core", private: true, holds: "Billing\nrules" },
+    { repo: "acme/ui", private: false, holds: "" },
+  ]
+
+  it("names them with who can see them, and what may not leave them", () => {
+    const rules = outside(buildTask({ ...input, reads, fixedPrivate: false }))
+    expect(rules).toContain("`acme/core` (private): Billing rules")
+    expect(rules).toContain("`acme/ui` (public)")
+    expect(rules).toContain("push only in `acme/app`, which is public.")
+    expect(rules).toContain("Never copy anything from a repository that is not")
+    expect(rules).not.toContain("The one exception")
+  })
+
+  it("takes what nobody knows for the one that could leak", () => {
+    const unknown = [{ repo: "acme/core", private: null, holds: "" }]
+    const rules = buildTask({ ...input, reads: unknown, fixedPrivate: null })
+    expect(rules).toContain("`acme/core` (maybe private)")
+    expect(rules).toContain("`acme/app`, which is public.")
+  })
+
+  it("keeps the exception the team's instructions make", () => {
+    const task = buildTask({
+      ...input,
+      reads,
+      instructions: "Update the docs.",
+    })
+    expect(task).toContain("The one exception is what the team's instructions")
+  })
+
+  it("keeps what may not leave them when there is little room", () => {
+    const room: TaskInput = {
+      ...input,
+      reads: [{ ...reads[0]!, holds: "h".repeat(300) }],
+      fixedPrivate: false,
+      trusted: true,
+      reports: ["r".repeat(8000)],
+    }
+    // Leaves less than what may give way takes.
+    const left = FIXER_TASK_MAX - buildTask(room).length
+    const full = { ...room, comments: ["c".repeat(left - 250)] }
+    expect(doesNotFit(full)).toBe(false)
+    const task = buildTask(full)
+    expect(task).toContain("r".repeat(8000))
+    expect(task).toContain("`acme/core` (private)")
+    expect(task).not.toContain("hhh")
+    expect(task).not.toContain("KAIDO-REPOSITORY")
+    expect(task).toContain("Never copy anything from a repository that is not")
+  })
+
+  it("says how to ask for one, also when there are none", () => {
+    const task = buildTask(input)
+    expect(task).toContain("KAIDO-REPOSITORY: owner/name")
+    expect(task).not.toContain("to read only")
+  })
+})
+
 describe("the team's instructions", () => {
   const instructions =
     "Also offer the fix upstream.\nCommit as Fork Bot <bot@example.org>."

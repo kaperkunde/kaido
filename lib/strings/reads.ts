@@ -1,0 +1,59 @@
+/** The repositories a fix session gets to read beside the one it fixes. */
+
+const list = (names: string[]) => names.join(", ")
+const short = (names: string[]) =>
+  names.map((name) => name.slice(name.indexOf("/") + 1)).join(", ")
+
+export const READS = {
+  title: "The fixer may also read",
+  none: "Nothing else",
+  private: "private",
+  unknown: "may be private",
+  /** A private repository beside a fix that everybody can see. */
+  warning: (names: string[], repo: string) =>
+    `${short(names)} may be private and ${short([repo])} may be public. The fixer is told to copy nothing from it, but Kaido cannot check that.`,
+  give: (names: string[]) => `Give it ${short(names)} and go on`,
+  given: (names: string[]) => `You can read ${list(names)} now. Go on.`,
+
+  // The app's list
+  listTitle: "Repositories a fix may read",
+  listHint:
+    "Shared packages, or services that use this app. The AI issue reviewer picks from these, and from the organization’s linked repositories, only what a fix needs. Say what each holds: it chooses by that.",
+  repository: "Repository",
+  repositoryHint: "owner/name, on GitHub. The GitHub App needs access to it.",
+  holds: "What it holds",
+  holdsPlaceholder: "Shared UI components and sign-in",
+  add: "Add or update",
+  adding: "Checking…",
+  remove: (repo: string) => `Remove ${repo}`,
+  noHolds: "Not described",
+
+  notSeen: (names: string[]) =>
+    `Kaido’s GitHub App cannot see ${list(names)}. Give it access, or leave it out.`,
+  askedNotSeen:
+    "It asks for a repository that Kaido’s GitHub App cannot see. Give the App access to it first.",
+  approval:
+    "The fix would read a repository that needs your approval for a report like this.",
+  /** What the reviewer wrote for outside the team names a private repository. */
+  named: (where: ("question" | "title" | "publicSummary")[]) =>
+    [
+      where.includes("question")
+        ? "The question may name a private repository. Read it before you send it."
+        : null,
+      where.some((part) => part !== "question")
+        ? "The new title or summary may name a private repository, so it was not used."
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  leftOut: "Started without a repository",
+  leftOutWhy: (names: string[]) =>
+    `${list(names)}: no longer visible, or it needs a person’s approval now.`,
+  sessionReads: (names: string[]) => `Also reads ${list(names)}.`,
+  pullOpen:
+    "Its pull request is open, so this fix cannot get another repository. Answer without it, or close the pull request and fix again.",
+  mayStillRun: (names: string[]) =>
+    `A session started without ${list(names)} and could not be stopped. Archive it on claude.ai/code, then retry.`,
+  noAccess: (names: string[]) =>
+    `The fixer’s Claude account cannot open ${list(names)}. Give its GitHub access to it, or send the fix without it.`,
+}

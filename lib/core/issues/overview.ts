@@ -2,6 +2,7 @@ import { openQuestion } from "@/lib/core/fix/abandon"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
 import { issuesToReview } from "@/lib/core/review/select"
+import { readOptions, readsShown } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixState } from "@/lib/generated/prisma/client"
 
@@ -26,7 +27,7 @@ const RUNNING: FixState[] = [
 /** Issues that wait for a person, oldest first. */
 export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
   const where = waitingForYou(orgId)
-  const [rows, total, names, repos] = await Promise.all([
+  const [rows, total, names, readsOfApp, repos] = await Promise.all([
     db.issue.findMany({
       where,
       include: rowInclude,
@@ -35,6 +36,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
     }),
     db.issue.count({ where }),
     repoNames(db, orgId),
+    readOptions(db, orgId),
     db.repo.findMany({
       where: {
         orgId,
@@ -67,6 +69,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
       const open =
         asked && asked.note === row.verdicts[0]?.fixerNote ? asked : null
       const recommended = readRecommended(row.verdicts[0]?.recommended)
+      const readRepos = row.appUndecided ? [] : readsOfApp(row.appId)
       return {
         ...issueRow(row, names, null),
         appChoice: choices.get(row.id) ?? null,
@@ -74,6 +77,8 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
         askedBy: open?.run ?? null,
         fixerNote: row.verdicts[0]?.fixerNote ?? null,
         fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
+        ...readsShown(row.verdicts[0], recommended, readRepos),
+        readRepos,
         recommended,
         recommendation:
           row.verdicts[0]?.state === "awaiting_review"

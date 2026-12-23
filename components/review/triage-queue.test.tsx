@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
 import { COMMENTS } from "@/lib/strings/fix"
+import { READS } from "@/lib/strings/reads"
 import { QUEUE } from "@/lib/strings/review"
 
 import { TriageQueue, type QueueItem } from "./triage-queue"
@@ -19,10 +20,15 @@ vi.mock("./verdict-picker", () => ({ VerdictPicker: () => null }))
 const repo = (id: string) => ({
   id,
   fullName: `acme/${id}`,
+  private: false,
   delivery: null,
 })
 
-const item = (fixRepos: string[], resumes = false) =>
+const item = (
+  fixRepos: string[],
+  resumes = false,
+  over: Partial<QueueItem> = {},
+) =>
   ({
     number: 7,
     title: "Export leaves out attachments",
@@ -39,6 +45,10 @@ const item = (fixRepos: string[], resumes = false) =>
     recommendation: null,
     verdict: null,
     fixRepos: fixRepos.map(repo),
+    reads: [],
+    asks: [],
+    readRepos: [],
+    ...over,
   }) as unknown as QueueItem
 
 const held = (fixRepos: string[]) =>
@@ -56,9 +66,13 @@ const repos = {
   worker: { ...landing, rulesChooseDelivery: false },
 }
 
-const shown = (fixRepos: string[], resumes = true) =>
+const shown = (fixRepos: string[], resumes = true, over?: Partial<QueueItem>) =>
   renderToStaticMarkup(
-    <TriageQueue items={[item(fixRepos, resumes)]} total={1} repos={repos} />,
+    <TriageQueue
+      items={[item(fixRepos, resumes, over)]}
+      total={1}
+      repos={repos}
+    />,
   )
 
 describe("a fixer's question on a card", () => {
@@ -102,5 +116,31 @@ describe("a card whose suggestion is not a fix", () => {
     expect(html).not.toContain(`>${QUEUE.approve.fix}</button>`)
     expect(html).toContain(QUEUE.fixingOff("Study"))
     expect(html).toContain('href="/apps/study/fix"')
+  })
+})
+
+describe("the repositories a fix reads, on a card", () => {
+  const core = { repo: "acme/core", why: "Its rules.", private: true }
+
+  it("are out of the way when there are none", () => {
+    expect(shown(["web", "worker"])).not.toContain(READS.title)
+  })
+
+  it("show with the reason, and warn before something private can leak", () => {
+    const html = shown(["web"], false, {
+      question: false,
+      askedBy: null,
+      recommended: { kind: "fix", repoId: "web" },
+      reads: [core],
+    })
+    expect(html).toContain("acme/core")
+    expect(html).toContain("Its rules.")
+    expect(html).toContain(READS.warning(["acme/core"], "acme/web"))
+  })
+
+  it("are given with one tap when the fixer asks", () => {
+    const html = shown(["web", "worker"], true, { asks: [core] })
+    expect(html).toContain(READS.give(["acme/core"]))
+    expect(html).toContain(READS.warning(["acme/core"], "acme/worker"))
   })
 })

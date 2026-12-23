@@ -25,12 +25,14 @@ import {
 } from "@/lib/core/fix/delivery"
 import { paths } from "@/lib/core/urls"
 import { COMMENTS } from "@/lib/strings/fix"
+import { READS } from "@/lib/strings/reads"
 import { QUEUE } from "@/lib/strings/review"
 
 import { AppChoice } from "./app-choice"
 import { FixNotes } from "./fix-notes"
 import { FixingOff } from "./fixing-off"
 import { Rating } from "./rating"
+import { GiveButton, ReadsField, useReads } from "./reads-field"
 import { TARGET } from "./target"
 import { VerdictPicker } from "./verdict-picker"
 
@@ -279,6 +281,7 @@ function Card({
           ) ?? fixRepos[0]
         )?.id ?? "")
   })
+  const reads = useReads(item.reads)
   const [pending, start] = useTransition()
   const busy = useRef(false)
 
@@ -349,7 +352,7 @@ function Card({
    * A fix of the chosen repository, with what was typed. The suggested one is
    * an approval; any other is the person's own verdict.
    */
-  const fix = (words = text.trim()) =>
+  const fix = (words = text.trim(), names = reads.names) =>
     act(async () => {
       const choosable = fixRepos.find((row) => row.id === target)?.delivery
       const lands = notesLands!.kind
@@ -363,6 +366,7 @@ function Card({
               lands !== "branch_only"
                 ? lands
                 : undefined,
+            reads: names,
             notes,
             recommendation: item.recommendation ?? undefined,
           })
@@ -372,6 +376,7 @@ function Card({
               kind: "fix",
               repoId: target,
               ...(lands !== "branch_only" && { delivery: lands }),
+              ...(item.question && { reads: reads.withReasons(names) }),
             },
             notes,
           })
@@ -434,6 +439,29 @@ function Card({
 
   // Fix is on the card whatever is suggested.
   const otherFix = fixable && !item.question && approvable?.kind !== "fix"
+
+  /** One tap: what the fixer asks for, and the answer that it is there. */
+  const asked = item.asks.map((read) => read.repo)
+  function give() {
+    const names = [...new Set([...reads.names, ...asked])]
+    const words = text.trim() || READS.given(asked)
+    if (notesLands?.kind !== "merge_dev") return fix(words, names)
+    reads.set(names)
+    setText(words)
+    setConfirming(true)
+  }
+  const fixed = fixRepos.find((row) => row.id === target)
+  const readsField = (fixesSuggested || (item.question && fixable)) && (
+    <ReadsField
+      suggested={[
+        ...item.reads,
+        ...item.asks.filter((read) => reads.names.includes(read.repo)),
+      ]}
+      fixed={fixed}
+      value={reads.names}
+      onChange={reads.set}
+    />
+  )
 
   const repoSelect = (fixRepos.length > 1 || (item.question && !askedHere)) && (
     <label className="flex flex-col gap-1 text-xs font-semibold">
@@ -558,6 +586,7 @@ function Card({
           {approvable.kind === "ask" && <p>“{approvable.question}”</p>}
         </div>
       )}
+      {!item.question && readsField}
       {!recommended && !appChoice && !item.question && (
         <p className="text-muted-foreground text-sm">{QUEUE.noSuggestion}</p>
       )}
@@ -588,6 +617,15 @@ function Card({
             <p className="text-sm font-medium">
               {fixEffect(repoName(item, repoId), notesLands)}
             </p>
+          )}
+          {readsField}
+          {asked.length > 0 && !confirming && (
+            <GiveButton
+              asks={item.asks}
+              fixed={fixed}
+              disabled={pending || !repoId}
+              onClick={give}
+            />
           )}
         </div>
       )}
@@ -652,6 +690,8 @@ function Card({
                 <VerdictPicker
                   number={number}
                   fixRepos={fixRepos}
+                  readRepos={item.readRepos}
+                  reads={item.reads}
                   label={QUEUE.decide}
                   className={WIDE}
                   notes={text}
@@ -687,6 +727,8 @@ function Card({
               <VerdictPicker
                 number={number}
                 fixRepos={fixRepos}
+                readRepos={item.readRepos}
+                reads={item.reads}
                 suggested={recommended}
                 label={QUEUE.otherDecision}
                 className={WIDE}

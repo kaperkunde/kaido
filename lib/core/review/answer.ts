@@ -1,6 +1,7 @@
 import type { JSONSchema7 } from "ai"
 import { z } from "zod"
 
+import { READS_MAX } from "@/lib/core/contracts/reads"
 import type { Triage } from "@/lib/core/contracts/seams"
 import {
   closeReasonSchema,
@@ -25,6 +26,8 @@ export function verdictToolSchema(input: {
   repoIds: string[]
   /** Some repository offered lets the rules choose how a fix lands. */
   canChooseDelivery?: boolean
+  /** The repositories a fix may also be given to read. */
+  readNames?: string[]
   canSync: boolean
 }): JSONSchema7 {
   const decisions = [
@@ -51,6 +54,27 @@ export function verdictToolSchema(input: {
             enum: [...deliverySchema.options],
             description:
               "For fix: only when the rules say how it lands. Otherwise leave out.",
+          },
+        }
+      : {}),
+    ...(input.repoIds.length > 0 && input.readNames?.length
+      ? {
+          reads: {
+            type: "array" as const,
+            maxItems: READS_MAX,
+            description:
+              "For fix: other repositories it cannot do without. Usually leave out.",
+            items: {
+              type: "object" as const,
+              properties: {
+                repo: { type: "string" as const, enum: input.readNames },
+                why: {
+                  type: "string" as const,
+                  description: "What it needs there, in one sentence.",
+                },
+              },
+              required: ["repo", "why"],
+            },
           },
         }
       : {}),
@@ -132,6 +156,19 @@ export type Answer = {
   triage: Triage
 }
 
+/** What can be read of `reads`: a bad entry never costs the verdict. */
+function readable(value: unknown) {
+  if (!Array.isArray(value)) return []
+  return value
+    .flatMap((entry: unknown) => {
+      const { repo, why } = (entry ?? {}) as { repo?: unknown; why?: unknown }
+      if (typeof repo !== "string") return []
+      const said = typeof why === "string" ? why.trim().slice(0, 300) : ""
+      return [{ repo, ...(said ? { why: said } : {}) }]
+    })
+    .slice(0, READS_MAX)
+}
+
 /** Models send null for what they leave out. */
 function withoutNulls(value: unknown): unknown {
   if (Array.isArray(value)) return value
@@ -144,7 +181,10 @@ function withoutNulls(value: unknown): unknown {
         ([key, entry]) =>
           key !== "delivery" || deliverySchema.safeParse(entry).success,
       )
-      .map(([key, entry]) => [key, withoutNulls(entry)]),
+      .map(([key, entry]) => [
+        key,
+        key === "reads" ? readable(entry) : withoutNulls(entry),
+      ]),
   )
 }
 

@@ -15,6 +15,7 @@ import { useId, useState } from "react"
 
 import { setVerdictAction } from "@/lib/actions/review"
 import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
+import type { ReadOption } from "@/lib/core/repos/reads"
 import { UI } from "@/lib/strings/review"
 
 import { announce } from "@/components/shared/announcer"
@@ -26,6 +27,7 @@ import {
   type FixRepo,
 } from "./delivery-field"
 import { FixNotes } from "./fix-notes"
+import { ReadsField, useReads, type SuggestedRead } from "./reads-field"
 import { TARGET } from "./target"
 import { useRun } from "./use-run"
 
@@ -49,6 +51,8 @@ export function VerdictPicker({
   onNotes,
   className = TARGET,
   onApplied,
+  reads: suggestedReads = [],
+  readRepos = [],
 }: {
   number: number
   fixRepos: FixRepo[]
@@ -62,6 +66,9 @@ export function VerdictPicker({
   /** The trigger's, where it sits in a row of larger buttons. */
   className?: string
   onApplied?: (decision: Decision) => void
+  /** What a suggested fix reads, and what else one could. */
+  reads?: SuggestedRead[]
+  readRepos?: ReadOption[]
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -78,6 +85,7 @@ export function VerdictPicker({
   const written = notes ?? own
   const write = onNotes ?? setOwn
   const { pending, error, run } = useRun()
+  const reads = useReads(suggestedReads)
   const repo = fixRepos.find((row) => choice === `fix:${row.id}`)
   const lands = repo
     ? (picked[repo.id] ??
@@ -101,7 +109,12 @@ export function VerdictPicker({
   function decision(): Decision | null {
     const [kind, value = ""] = choice.split(":")
     if (kind === "fix") {
-      return { kind, repoId: value, ...(lands ? { delivery: lands } : {}) }
+      return {
+        kind,
+        repoId: value,
+        ...(lands ? { delivery: lands } : {}),
+        reads: reads.withReasons(),
+      }
     }
     if (kind === "close") {
       return { kind, reason: value as (typeof CLOSE)[number] }
@@ -164,6 +177,15 @@ export function VerdictPicker({
                 suggested.repoId === repo.id &&
                 suggested.delivery === lands
               }
+            />
+          )}
+          {repo && (
+            <ReadsField
+              suggested={suggestedReads}
+              options={readRepos}
+              fixed={repo}
+              value={reads.names}
+              onChange={reads.set}
             />
           )}
           {choice === "ask" && (

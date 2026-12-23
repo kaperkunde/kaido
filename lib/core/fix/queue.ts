@@ -9,6 +9,7 @@ import { nextFixRunNumber } from "@/lib/core/counters"
 import { reviewedRating } from "@/lib/core/issues/triage"
 import { kaidoJobs } from "@/lib/core/jobs"
 import { usedBy } from "@/lib/core/repos/links"
+import { readsAdded } from "@/lib/core/repos/reads"
 import { runsToday, trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type {
@@ -19,12 +20,13 @@ import type {
   VerdictSource,
 } from "@/lib/generated/prisma/client"
 import { ABANDON, RESUME } from "@/lib/strings/fix"
+import { READS } from "@/lib/strings/reads"
 import { trustActivity } from "@/lib/strings/trust"
 
 import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
 import { latestTest } from "./reproduce"
-import { endPaused } from "./settle"
+import { archiveSession, endPaused } from "./settle"
 import { ACTIVE_STATES } from "./states"
 import { move } from "./store"
 
@@ -47,7 +49,13 @@ export async function resumeRun(
   now: Date,
   change: Pick<
     Prisma.FixRunUncheckedUpdateManyInput,
-    "verdictId" | "strategy" | "deliveryByRules"
+    | "verdictId"
+    | "strategy"
+    | "deliveryByRules"
+    | "reads"
+    | "sessionId"
+    | "sessionUrl"
+    | "attempts"
   > = {},
 ): Promise<FixRun | null> {
   const queued = await move(
@@ -152,6 +160,11 @@ export async function queueFixRun(
     // A person says fix with the question in front of them: that is an answer.
     const named = verdict?.delivery ?? paused.strategy
     const lands = named === "branch_only" ? named : landing(repo, named)
+    // A running session cannot be given a repository without asking the owner
+    // again, so a new one starts, from the question, the answer and the branch
+    // pushed so far.
+    const more = readsAdded(paused.reads, verdict?.reads)
+    if (more && paused.prNumber) return fail("CONFLICT", READS.pullOpen)
     const resumed = await resumeRun(
       db,
       paused,
@@ -159,6 +172,14 @@ export async function queueFixRun(
       now,
       {
         ...(verdict ? { verdictId: verdict.id } : {}),
+        ...(more
+          ? {
+              reads: verdict!.reads!,
+              sessionId: null,
+              sessionUrl: null,
+              attempts: 0,
+            }
+          : {}),
         // Where its pull request goes is settled.
         ...(paused.prNumber
           ? {}
@@ -172,6 +193,7 @@ export async function queueFixRun(
             }),
       },
     )
+    if (resumed && more) await archiveSession(paused)
     if (resumed) return ok({ fixRun: resumed })
   }
   const picked = verdict?.delivery === "branch_only" ? null : verdict?.delivery
@@ -237,6 +259,7 @@ export async function queueFixRun(
         deliveryByRules: deliveryByRules && !lapsed,
         baseBranch: repo.baseBranch,
         targetBranch: repo.targetBranch,
+        reads: verdict?.reads ?? undefined,
         trustedPerson: requester?.person ?? null,
         trustedRequesterId: requester?.entryId ?? null,
         trustedName: requester?.name ?? null,

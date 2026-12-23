@@ -349,10 +349,20 @@ describe("a pull request a fix run owns", () => {
       state: "pr_open",
       prNumber: 1,
       branch: "claude/fix-1",
+      trustedPerson: "admin:1",
+      reads: [{ repo: "acme/ui", private: false }],
     })
+    fakes.forge.repositories = [
+      { fullName: repo.fullName, private: false, archived: false },
+      { fullName: "acme/ui", private: false, archived: false },
+    ]
     bench.open(repo.fullName, 1, { head: "claude/fix-1" })
     await care(repo.orgId, "schedule")
     await bench.pass()
+    // With what the fix was given to read.
+    expect([...fakes.fixer.sessions.values()].at(-1)?.run.readRepos).toEqual([
+      "acme/ui",
+    ])
     await bench.push(repo.id)
     await bench.pass()
     await bench.pass(3)

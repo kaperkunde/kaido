@@ -6,6 +6,7 @@ import {
 import { z } from "zod"
 
 import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
+import { READS } from "@/lib/strings/reads"
 
 /**
  * Claude Code cloud sessions through a claude-sessions-mcp server: one owner's
@@ -81,6 +82,9 @@ const BLOCKED: Record<string, string> = {
   needs_answer: "The session asks a question.",
   stalled: "The session lost contact with its environment.",
 }
+
+/** The server's error for a session that runs without one of its repositories. */
+const STARTED_WITHOUT = /^Session ([A-Za-z0-9_-]+) started \(/
 
 export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
   const timeout = options.timeoutMs ?? 45_000
@@ -192,6 +196,8 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
           repo: run.repo,
           task: run.task,
           branch: run.baseBranch,
+          // Only named when there are any: a server without it goes on working.
+          ...(run.readRepos?.length ? { extra_repos: run.readRepos } : {}),
           // The session gets none of the owner's connectors.
           connectors: false,
           title: oneLine(run.title, 200) || "Kaido fix",
@@ -199,7 +205,25 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         },
         startSession,
       )
-      if (!result.ok) return result
+      if (!result.ok) {
+        // It started without a repository it was to have, and works on: nobody
+        // would watch it.
+        const left = STARTED_WITHOUT.exec(result.message)?.[1]
+        if (!left || !run.readRepos?.length) return result
+        const stopped = await call(
+          "interrupt_session",
+          { session_id: left },
+          z.looseObject({}),
+        )
+        const archived = await call(
+          "archive_session",
+          { session_id: left },
+          z.object({ archived: z.boolean() }),
+        )
+        return stopped.ok && archived.ok && archived.data.archived
+          ? fail("INVALID", READS.noAccess(run.readRepos))
+          : fail("CONFLICT", READS.mayStillRun(run.readRepos))
+      }
       const { session_id: externalId, url } = result.data
       if (!externalId) {
         return fail("UNAVAILABLE", "The fixer did not name the new session.")

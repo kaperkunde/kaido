@@ -150,6 +150,18 @@ export async function trustedReports(
   })
 }
 
+/** Nobody else has a word in this issue. */
+export async function onlyTrustedReports(
+  db: Db,
+  issue: IssueKey,
+): Promise<boolean> {
+  const [trusted, all] = await Promise.all([
+    trustedReports(db, issue),
+    db.report.count({ where: { issueId: issue.id } }),
+  ])
+  return all > 0 && trusted.length === all
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** How many trusted runs this person had in the last 24 hours. */

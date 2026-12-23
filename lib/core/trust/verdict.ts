@@ -132,10 +132,17 @@ export async function trustedVerdict(
       : suggested?.kind === "fix" && suggested.repoId === repoId
         ? suggested.delivery
         : undefined
+  const reads =
+    decision.kind === "fix"
+      ? decision.reads
+      : suggested?.kind === "fix" && suggested.repoId === repoId
+        ? suggested.reads
+        : undefined
   const fix = {
     kind: "fix" as const,
     repoId,
     ...(picked ? { delivery: picked } : {}),
+    ...(reads ? { reads } : {}),
   }
 
   if (replied) return toPerson(trustNotes.replied, fix)

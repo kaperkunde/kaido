@@ -25,6 +25,7 @@ To wire up an app from its own repository, ask your agent to call
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
 - **fix:** `get_fix_setup`, `update_fix_setup`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
+- **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 
 Repositories belong to the organization: `add_repository` adds one, and
@@ -47,6 +48,14 @@ runs go with it), `reply_to_watchers`, `reset_branding` (the logo goes),
 
 Verdicts, fixes, closing an issue and changing settings can be undone or done
 again, so they are not marked. A verdict can still notify watchers.
+
+## What a fix may read
+
+A fix may carry `reads`: repositories its session gets beside the one it fixes.
+`get_issue` and `list_review_queue` show the suggested ones, those a fixer asks
+for (`asks`) and all on offer (`readRepos`). `approve_review` takes `reads` to
+replace the suggested ones, `set_verdict` takes them in the decision.
+`set_read_repository` says what an app's fixes may read and what it holds.
 
 ## How a fix lands
 

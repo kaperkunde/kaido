@@ -316,6 +316,39 @@ wizard does not take it for the user's own first app.
   trusted request out or leave no report, fails and says so. The first public
   report is shortened before that.
 
+## Repositories a fix may read
+
+A session has the repository it fixes, and those the issue needs to read
+(`lib/core/repos/reads.ts`), at most five. The AI issue reviewer picks them
+with its verdict, from two sources: the app's own list (`AppReadRepo`, with
+what each holds) and the organization's linked repositories. The app's own are
+those on its list and those linked to it.
+
+- Every name is held against the organization's GitHub connections, when a
+  decision is made and again when the session starts. A name from a report
+  never counts.
+- A report can steer the reviewer, and what a session reads can end up in what
+  it pushes. So unless every report of the issue is trusted, a person approves
+  a repository that is not the app's own, and a private one for a fix that may
+  be public. Not known counts as the worse. At the start of a run nobody
+  decided, one that fails this by now is left out, and the timeline says so.
+- Unless every report is trusted, the reviewer sees only the app's own. Before
+  its question, title or summary leaves the team, code looks for the names of
+  private repositories it was shown, full and short: a hit goes to a person, and
+  such a title or summary is not used. What it says about one in other words is
+  not found.
+- A person may name any repository the GitHub App sees; the screen warns.
+- A session that lacks one ends with `needs_person` and
+  `KAIDO-REPOSITORY: owner/name` on a line of its own. If the forge shows it,
+  the answer can give it. A running session cannot be given a repository
+  without another permission prompt, so the same run goes on in a new session,
+  with the question, the answer and the branch pushed so far. A run whose pull
+  request is open cannot get one. An answer in words goes to its own session.
+- Failing main branches are issues, so the same choice holds. A session on a
+  pull request has what its fix had, checked again; on anybody else's, none.
+- "Read only" and "copy nothing from a private repository" are instructions.
+  claude-sessions-mcp (`extra_repos`) cannot make a repository read-only.
+
 ## Seams between areas
 
 `grep -rn "TODO(seam" lib components app` lists what is still a stub. The

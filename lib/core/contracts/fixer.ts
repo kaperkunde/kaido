@@ -10,6 +10,8 @@ export type FixerStart = {
   /** "owner/name". */
   repo: string
   baseBranch: string
+  /** Repositories cloned beside it, to read. The task says read only. */
+  readRepos?: string[]
   /** At most FIXER_TASK_MAX characters. No secrets. */
   task: string
   title: string
@@ -51,6 +53,7 @@ export interface Fixer {
   loginStart(): Promise<Result<{ url: string; expiresAt: Date }>>
   /** Takes that code. It is a secret: never stored or logged. */
   loginFinish(code: string): Promise<Result>
+  /** CONFLICT: a session may be at work all the same. Never start again. */
   start(
     run: FixerStart,
   ): Promise<Result<{ externalId: string; url: string | null }>>
