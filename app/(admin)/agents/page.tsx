@@ -1,5 +1,6 @@
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import { CopyButton } from "@kaperkunde/ui/copy-button"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 
 import { AccessTokens } from "@/components/admin/access-tokens"
 import { CardList } from "@/components/shared/card-list"
@@ -51,8 +52,10 @@ export default async function AgentsPage() {
 
       {tokens.ok && <AccessTokens tokens={tokens.tokens} />}
 
-      <section className="flex flex-col gap-2">
-        <h2>{agentStrings.tools}</h2>
+      <Disclosure
+        title={agentStrings.tools}
+        description={agentStrings.count(registry.length)}
+      >
         <CardList
           rows={[...registry]}
           rowKey={(action) => action.name}
@@ -71,45 +74,41 @@ export default async function AgentsPage() {
             },
           ]}
         />
-        <p className="text-muted-foreground text-xs">
-          {agentStrings.count(registry.length)}
-        </p>
-      </section>
+      </Disclosure>
 
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          <h2>{agentStrings.onboarding}</h2>
-          <p className="text-muted-foreground">{agentStrings.onboardingText}</p>
-          <pre className={`${code} whitespace-pre-wrap`}>
-            {agentStrings.prompt}
-          </pre>
-          <CopyButton
-            value={agentStrings.prompt}
-            label={agentStrings.copyPrompt}
-            variant="outline"
-            size="lg"
-            className="self-start"
-          />
-          {sample.ok && (
-            <>
-              <h2>{agentStrings.sample}</h2>
-              <pre className={code}>
-                {JSON.stringify(
-                  {
-                    openapi: sample.openapi,
-                    intake: sample.intake,
-                    keyEnv: sample.keyEnv,
-                    widget: `${sample.widget.split("\n")[0]} …`,
-                    steps: sample.steps,
-                  },
-                  null,
-                  2,
-                )}
-              </pre>
-            </>
-          )}
-        </CardContent>
-      </Card>
+      <Disclosure
+        title={agentStrings.onboarding}
+        description={agentStrings.onboardingText}
+      >
+        <pre className={`${code} whitespace-pre-wrap`}>
+          {agentStrings.prompt}
+        </pre>
+        <CopyButton
+          value={agentStrings.prompt}
+          label={agentStrings.copyPrompt}
+          variant="outline"
+          size="lg"
+          className="self-start"
+        />
+        {sample.ok && (
+          <>
+            <h2>{agentStrings.sample}</h2>
+            <pre className={code}>
+              {JSON.stringify(
+                {
+                  openapi: sample.openapi,
+                  intake: sample.intake,
+                  keyEnv: sample.keyEnv,
+                  widget: `${sample.widget.split("\n")[0]} …`,
+                  steps: sample.steps,
+                },
+                null,
+                2,
+              )}
+            </pre>
+          </>
+        )}
+      </Disclosure>
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { ButtonLink } from "@kaperkunde/ui/button"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 
 import { NoOrganization } from "@/components/issues/parts"
 import { RulesEditor } from "@/components/review/rules-editor"
@@ -96,13 +97,24 @@ export default async function RulesPage({
         <VerdictTable />
         <section className="border-border bg-card rounded-card flex flex-col gap-3 border p-4">
           <h2>{UI.schedule}</h2>
-          <ScheduleForm schedule={schedule} />
-          <div className="flex flex-wrap items-center gap-3">
-            <RunButton variant="outline" />
-            <span className="text-muted-foreground">
-              {UI.waitingCount(schedule.queued)}
-            </span>
-          </div>
+          <p className="text-muted-foreground">
+            {UI.waitingCount(schedule.queued)}
+          </p>
+          <Disclosure
+            title={UI.editSchedule}
+            description={[
+              UI.frequencies[schedule.frequency],
+              schedule.frequency === "weekly" && UI.weekdays[schedule.weekday],
+              schedule.frequency !== "manual" &&
+                schedule.frequency !== "hourly" &&
+                `${schedule.time} ${schedule.timezone}`,
+              schedule.model ?? UI.defaultModel,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          >
+            <ScheduleForm schedule={schedule} />
+          </Disclosure>
           {last && (
             <p>
               {UI.lastRun} · <RelativeTime date={last.startedAt} />

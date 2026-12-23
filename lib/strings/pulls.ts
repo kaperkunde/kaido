@@ -18,6 +18,7 @@ export const PULLS = {
     people: "Opened by: people",
     bots: "Opened by: bots",
   },
+  filters: "Filters",
   filter: "Filter",
   by: (who: string) => `by ${who}`,
   byKaido: "Opened by Kaido",
@@ -137,6 +138,8 @@ export const PULL_RUN = {
 
 /** Settings, Fixer: what it does with open pull requests. */
 export const PULL_RULE = {
+  standard: "The standard rule",
+  own: "Your own",
   title: "Pull requests",
   on: "Fixer works on open pull requests",
   label: "Rule",

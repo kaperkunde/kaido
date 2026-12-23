@@ -13,8 +13,9 @@ export function LinkTabs({
 }) {
   const pathname = usePathname()
   return (
-    <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-      <NavTabsList label={label} className="h-12 md:h-control-md">
+    // Wraps on a phone: a tab scrolled off the edge is one nobody finds.
+    <div>
+      <NavTabsList label={label} className="md:h-control-md h-auto flex-wrap">
         {tabs.map((tab, i) => (
           <NavTabsTrigger
             key={tab.href}

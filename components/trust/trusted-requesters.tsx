@@ -1,6 +1,7 @@
 "use client"
 
 import { Button } from "@kaperkunde/ui/button"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { FormError } from "@kaperkunde/ui/form-status"
 import { Input, Select } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
@@ -184,79 +185,91 @@ export function TrustedRequesters({
         <FormError error={remove.error?.error} />
       </section>
 
-      <form
-        className="border-border bg-card rounded-card flex flex-col gap-3 border p-4 md:flex-row md:flex-wrap md:items-start"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const form = event.currentTarget
-          const data = new FormData(form)
-          propose.run(
-            {
-              login: String(data.get("login") ?? ""),
-              label: String(data.get("label") ?? "") || undefined,
-              app: String(data.get("app") ?? "") || undefined,
-              dailyCap: Number(data.get("cap") || 5),
-            },
-            () => form.reset(),
-          )
-        }}
+      <Disclosure
+        title={words.propose}
+        defaultOpen={of("trusted").length === 0 || Boolean(propose.error)}
       >
-        <h2 className="md:w-full">{words.propose}</h2>
-        <Field label={words.login} htmlFor="trust-login" className="md:flex-1">
-          <Input
-            id="trust-login"
-            name="login"
-            required
-            autoCapitalize="none"
-            autoCorrect="off"
-            className="h-11"
-          />
-        </Field>
-        <Field label={words.label} htmlFor="trust-label" className="md:flex-1">
-          <Input
-            id="trust-label"
-            name="label"
-            maxLength={40}
-            aria-describedby="trust-label-hint"
-            className="h-11"
-          />
-          <p id="trust-label-hint" className="text-muted-foreground text-xs">
-            {words.labelHint}
-          </p>
-        </Field>
-        <Field label={words.app} htmlFor="trust-app">
-          <Select id="trust-app" name="app" className="h-11">
-            <option value="">{words.allApps}</option>
-            {apps.map((app) => (
-              <option key={app.slug} value={app.slug}>
-                {app.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={words.cap} htmlFor="trust-cap">
-          <Input
-            id="trust-cap"
-            name="cap"
-            type="number"
-            min={1}
-            max={100}
-            defaultValue={5}
-            className="h-11 md:w-24"
-          />
-        </Field>
-        <Button
-          type="submit"
-          size="lg"
-          className="min-h-11 md:mt-5"
-          disabled={propose.pending}
+        <form
+          className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const form = event.currentTarget
+            const data = new FormData(form)
+            propose.run(
+              {
+                login: String(data.get("login") ?? ""),
+                label: String(data.get("label") ?? "") || undefined,
+                app: String(data.get("app") ?? "") || undefined,
+                dailyCap: Number(data.get("cap") || 5),
+              },
+              () => form.reset(),
+            )
+          }}
         >
-          {propose.pending ? words.lookingUp : words.lookUp}
-        </Button>
-        <div className="md:w-full">
-          <FormError error={propose.error?.error} />
-        </div>
-      </form>
+          <Field
+            label={words.login}
+            htmlFor="trust-login"
+            className="md:flex-1"
+          >
+            <Input
+              id="trust-login"
+              name="login"
+              required
+              autoCapitalize="none"
+              autoCorrect="off"
+              className="h-11"
+            />
+          </Field>
+          <Field
+            label={words.label}
+            htmlFor="trust-label"
+            className="md:flex-1"
+          >
+            <Input
+              id="trust-label"
+              name="label"
+              maxLength={40}
+              aria-describedby="trust-label-hint"
+              className="h-11"
+            />
+            <p id="trust-label-hint" className="text-muted-foreground text-xs">
+              {words.labelHint}
+            </p>
+          </Field>
+          <Field label={words.app} htmlFor="trust-app">
+            <Select id="trust-app" name="app" className="h-11">
+              <option value="">{words.allApps}</option>
+              {apps.map((app) => (
+                <option key={app.slug} value={app.slug}>
+                  {app.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label={words.cap} htmlFor="trust-cap">
+            <Input
+              id="trust-cap"
+              name="cap"
+              type="number"
+              min={1}
+              max={100}
+              defaultValue={5}
+              className="h-11 md:w-24"
+            />
+          </Field>
+          <Button
+            type="submit"
+            size="lg"
+            className="min-h-11 md:mt-5"
+            disabled={propose.pending}
+          >
+            {propose.pending ? words.lookingUp : words.lookUp}
+          </Button>
+          <div className="md:w-full">
+            <FormError error={propose.error?.error} />
+          </div>
+        </form>
+      </Disclosure>
 
       {seen.length > 0 && (
         <section className="flex flex-col gap-2">

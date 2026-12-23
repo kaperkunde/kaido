@@ -31,7 +31,12 @@ export function RunFixerButton() {
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <Button className={TARGET} disabled={pending} onClick={start}>
+      <Button
+        variant="outline"
+        className={TARGET}
+        disabled={pending}
+        onClick={start}
+      >
         {pending ? PULLS.running : PULLS.run}
       </Button>
       <FormStatus error={error} message={message} />
