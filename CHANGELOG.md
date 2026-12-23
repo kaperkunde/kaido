@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report a problem with Kaido, by the version number: admins file it in their
+  own install, under an app named Kaido that the first report makes. Connect
+  your fork to it to have it fixed. Also `report_kaido_problem` over MCP.
 - Fix setup: after a save, the switch and the boxes went back to how the page
   had loaded them, and the next save turned fixing off again. A save also no
   longer clears required checks the form did not show, or puts back a setting

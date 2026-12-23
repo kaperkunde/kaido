@@ -101,11 +101,24 @@ export const trustCopy = {
 export const requestCopy = {
   button: "New request",
   title: "New request",
-  lead: "What you ask for here is always fixed. It waits for the next review.",
+  lead: "What you ask for here is always fixed, if fixing is on for the app. It waits for the next review.",
   app: "App",
   text: "What do you want?",
   textHint: "The first line is the title.",
   send: "File request",
   sending: "Filing…",
   noApps: "Add an app first.",
+}
+
+/** Reporting a problem with Kaido itself. */
+export const kaidoCopy = {
+  appName: "Kaido",
+  link: "Report a problem with Kaido",
+  title: "Report a problem with Kaido",
+  lead: (app: string, organization: string) =>
+    `Filed in this install, under the app ${app} in ${organization}. It is not sent to Kaido's makers.`,
+  text: "What is wrong, or what do you want?",
+  send: "File report",
+  fork: "To have problems fixed, fork Kaido, give your GitHub App access to the fork and connect it to the app Kaido. A fix reaches this install when you deploy it from your fork.",
+  connect: "Connect your fork",
 }

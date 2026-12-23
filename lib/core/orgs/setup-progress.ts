@@ -1,4 +1,5 @@
 import { getFixer } from "@/lib/core/fix/fixer"
+import { KAIDO_APP_SLUG } from "@/lib/core/trust/kaido"
 import type { Db } from "@/lib/db"
 
 /**
@@ -24,7 +25,19 @@ export async function setupProgress(
 ) {
   const app = orgId
     ? await db.app.findFirst({
-        where: { orgId, ...(appSlug ? { slug: appSlug } : {}) },
+        where: {
+          orgId,
+          ...(appSlug
+            ? { slug: appSlug }
+            : // Kaido, made by a report about it, is not the app to set up.
+              {
+                NOT: {
+                  slug: KAIDO_APP_SLUG,
+                  apiKeys: { none: {} },
+                  reports: { some: { channel: "admin" as const } },
+                },
+              }),
+        },
         orderBy: { createdAt: "asc" },
         include: {
           repos: { select: { repo: { select: { fixingEnabled: true } } } },
