@@ -257,7 +257,9 @@ describe("the loop", () => {
     ).toHaveLength(1)
     expect(await db.notification.count({ where: { status: "failed" } })).toBe(0)
 
-    expect(await publicIssue(db, publicApp, first.issue)).toMatchObject({
+    expect(
+      await publicIssue(db, publicApp, first.issue, { admin: true }),
+    ).toMatchObject({
       status: "closed",
       closeReason: "fixed",
     })

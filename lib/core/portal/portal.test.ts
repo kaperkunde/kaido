@@ -16,6 +16,7 @@ import { changeAddress, resendLink } from "@/lib/core/portal/pending"
 import { portalReplyUrl, submitReply } from "@/lib/core/portal/reply"
 import { sign } from "@/lib/core/portal/shared"
 import { plusOne, publicIssue, requestFollow } from "@/lib/core/portal/status"
+import { statusKey, statusPath } from "@/lib/core/portal/status-link"
 import { submitReport, type SubmitInput } from "@/lib/core/portal/submit"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeReport } from "@/test/factories"
@@ -200,7 +201,7 @@ describe("confirmation", () => {
         return { ok: true, report: row, issue, outcome: "new" }
       })
     expect(await redeemLink(test.db, app, linkIn())).toMatchObject({
-      number: issue.number,
+      issue: { id: issue.id, number: issue.number },
     })
     expect(released).toHaveBeenCalledOnce()
     expect(
@@ -230,6 +231,76 @@ describe("confirmation", () => {
   })
 })
 
+const as = (issue: { id: string }) => ({ key: statusKey(issue.id) })
+
+describe("the private link", () => {
+  it("is the only way in, unless an admin is signed in", async () => {
+    const app = await portalApp()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    const other = await makeIssue(test.db, { appId: app.id })
+    const open = (access: Parameters<typeof publicIssue>[3]) =>
+      publicIssue(test.db, app, issue.number, access)
+    for (const key of [undefined, "", "x", [statusKey(issue.id)]]) {
+      expect(await open({ key })).toBeNull()
+    }
+    expect(await open(as(other))).toBeNull()
+    expect(await open(as(issue))).toMatchObject({ number: issue.number })
+    expect(await open({ admin: true })).toMatchObject({ number: issue.number })
+  })
+
+  it("is needed to follow and to +1", async () => {
+    const app = await portalApp()
+    const issue = await makeIssue(test.db, { appId: app.id, reportCount: 1 })
+    const input = { app, number: issue.number, key: "", ip: "203.0.113.9" }
+    const missing = { ...input, number: 999_999 }
+    const email = "fay@example.org"
+    expect(await plusOne(test.db, input)).toEqual(
+      await plusOne(test.db, missing),
+    )
+    expect(await requestFollow(test.db, { ...input, email })).toEqual(
+      await requestFollow(test.db, { ...missing, email }),
+    )
+    expect(mail).toEqual([])
+    expect(await test.db.watcher.count({ where: { issueId: issue.id } })).toBe(
+      0,
+    )
+  })
+
+  it("comes with sending a report and with confirming one", async () => {
+    const app = await portalApp()
+    const sent = await submit(app)
+    if (!sent.ok || sent.kind !== "sent") throw new Error("not sent")
+    const url = new URL(statusPath(app, sent.issue!), "https://kaido.example")
+    expect(
+      await publicIssue(test.db, app, sent.issue!.number, {
+        key: url.searchParams.get("key"),
+      }),
+    ).not.toBeNull()
+
+    await submit(app, { email: "gus@example.org", text: `${TEXT} Again.` })
+    const redeemed = await redeemLink(test.db, app, linkIn())
+    expect(redeemed).toMatchObject({
+      issue: { id: expect.any(String), number: expect.any(Number) },
+    })
+  })
+
+  it("leads from a duplicate to the issue it was closed into", async () => {
+    const app = await portalApp()
+    const target = await makeIssue(test.db, { appId: app.id })
+    const issue = await makeIssue(test.db, {
+      appId: app.id,
+      status: "closed",
+      closeReason: "duplicate",
+      duplicateOfId: target.id,
+    })
+    expect(
+      await publicIssue(test.db, app, issue.number, as(issue)),
+    ).toMatchObject({
+      duplicate: { number: target.number, path: statusPath(app, target) },
+    })
+  })
+})
+
 describe("the status page's forms", () => {
   it("adds a follower once, after confirming", async () => {
     const app = await portalApp()
@@ -238,6 +309,7 @@ describe("the status page's forms", () => {
       requestFollow(test.db, {
         app,
         number: issue.number,
+        key: statusKey(issue.id),
         email: "eve@example.org",
         ip: "203.0.113.2",
       })
@@ -255,7 +327,12 @@ describe("the status page's forms", () => {
     const app = await portalApp()
     const issue = await makeIssue(test.db, { appId: app.id, reportCount: 1 })
     const plus = (ip: string) =>
-      plusOne(test.db, { app, number: issue.number, ip })
+      plusOne(test.db, {
+        app,
+        number: issue.number,
+        key: statusKey(issue.id),
+        ip,
+      })
     expect(await plus("203.0.113.3")).toMatchObject({ counted: true })
     expect(await plus("203.0.113.3")).toMatchObject({ counted: false })
     expect(await plus("203.0.113.4")).toMatchObject({ counted: true })
@@ -275,20 +352,20 @@ describe("the status page's forms", () => {
       closeReason: "spam",
     })
     const issue = await makeIssue(test.db, { appId: app.id })
-    expect(await publicIssue(test.db, app, spam.number)).toBeNull()
-    expect(await publicIssue(test.db, app, 1e12)).toBeNull()
+    expect(await publicIssue(test.db, app, spam.number, as(spam))).toBeNull()
+    expect(await publicIssue(test.db, app, 1e12, as(issue))).toBeNull()
     expect(
-      await publicIssue(test.db, await portalApp(), issue.number),
+      await publicIssue(test.db, await portalApp(), issue.number, as(issue)),
     ).toBeNull()
     const off = { ...app, portalEnabled: false }
-    expect(await publicIssue(test.db, off, issue.number)).toBeNull()
+    expect(await publicIssue(test.db, off, issue.number, as(issue))).toBeNull()
   })
 
   it("carries no report text", async () => {
     const app = await portalApp()
     const issue = await makeIssue(test.db, { appId: app.id })
     await makeReport(test.db, { issueId: issue.id, text: "my secret words" })
-    const view = await publicIssue(test.db, app, issue.number)
+    const view = await publicIssue(test.db, app, issue.number, as(issue))
     expect(JSON.stringify(view)).not.toContain("secret words")
   })
 })
@@ -310,7 +387,7 @@ describe("the reply link", () => {
       text: "It happens on Firefox too.",
       ip: "203.0.113.5",
     })
-    expect(sent).toMatchObject({ number: issue.number })
+    expect(sent).toMatchObject({ issue: { id: issue.id } })
     expect(ingested.mock.calls[0]![1]).toMatchObject({
       issueNumber: issue.number,
       channel: "portal",

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A public status page opens only with its private link, which whoever reported
+  or follows the issue gets after sending and by mail; the webhook's `issue.url`
+  has it too. Without it, the address answers as if there were no such issue,
+  and following and "+1" are refused. Signed-in admins can open every one.
+  Status links in mails sent before this stop working; the next mail has the new
+  one.
 - An app can be removed, at the bottom of its settings or with `remove_app` over
   MCP. One without issues or reports is deleted with its keys and its links to
   repositories; the repositories stay. Any other is archived: it leaves the

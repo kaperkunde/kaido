@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { StatusView } from "@/components/public/status-view"
 import { findApp } from "@/lib/core/portal/apps"
 import { publicIssue } from "@/lib/core/portal/status"
+import { statusKey } from "@/lib/core/portal/status-link"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeReport, makeReporter } from "@/test/factories"
 
@@ -36,10 +37,10 @@ describe("the status page", () => {
       reporterId: reporter.id,
       text: "my password is hunter2",
     })
-    const view = (await publicIssue(test.db, app, issue.number))!
-    const html = renderToStaticMarkup(
-      <StatusView org={org.slug} app={app.slug} issue={view} />,
-    )
+    const view = (await publicIssue(test.db, app, issue.number, {
+      key: statusKey(issue.id),
+    }))!
+    const html = renderToStaticMarkup(<StatusView issue={view} />)
     expect(html).toContain("Sync fails")
     expect(html).toContain("We are fixing this")
     expect(html).toContain("6 people reported this")
