@@ -19,6 +19,7 @@ import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import type { Db } from "@/lib/db"
 import type { ReviewRun, ReviewTrigger } from "@/lib/generated/prisma/client"
+import { removalStrings } from "@/lib/strings/admin"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 
@@ -223,7 +224,8 @@ async function reviewOne(
       _count: { select: { watchers: true } },
     },
   })
-  if (!issue) return ok({ skipped: true })
+  // Archived since the run began.
+  if (!issue || issue.app.archivedAt) return ok({ skipped: true })
 
   // Without rules nobody asked for a delivery, so none is offered.
   const hasRules = Boolean(issue.org.rules.trim() || issue.app.rules.trim())
@@ -526,9 +528,12 @@ export async function reviewIssue(
   if (!config.enabled) return fail("UNAVAILABLE", OFF)
   const issue = await db.issue.findUnique({
     where: { id: input.issueId },
-    include: { org: true },
+    include: { org: true, app: true },
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  if (issue.app.archivedAt) {
+    return fail("CONFLICT", removalStrings.archivedFirst(issue.app.name))
+  }
   if (issue.appUndecided) return fail("CONFLICT", forgeErrors.chooseApp)
   if (issue.status === "closed" || issue.status === "fix_running") {
     return fail(

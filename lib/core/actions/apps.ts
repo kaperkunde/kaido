@@ -13,6 +13,7 @@ import {
 } from "@/lib/core/contracts/action"
 import { SLUG_MAX } from "@/lib/core/orgs/slug"
 import type { App } from "@/lib/generated/prisma/client"
+import { removalStrings } from "@/lib/strings/admin"
 
 const app = z.string().min(1).describe("The app's slug.")
 const trust = z.enum([
@@ -36,6 +37,9 @@ const detail = z.object({
   id: z.string(),
   slug: z.string(),
   name: z.string(),
+  archivedAt: z.string().nullable(),
+  /** What remove_app would do now. */
+  removal: z.enum(["delete", "archive"]),
   acceptedTrust: z.array(trust),
   dedupeLow: z.number(),
   dedupeHigh: z.number(),
@@ -57,7 +61,7 @@ const detail = z.object({
 })
 
 /** The app named in the input, inside the current organization. */
-async function inApp(
+async function anyApp(
   ctx: ActionCtx,
   slug: string,
 ): Promise<Result<{ app: App }>> {
@@ -66,13 +70,31 @@ async function inApp(
   return apps.findOrgApp(ctx.db, org.orgId, slug)
 }
 
+/** The same, for what an archived app has no use for. */
+async function inApp(
+  ctx: ActionCtx,
+  slug: string,
+): Promise<Result<{ app: App }>> {
+  const found = await anyApp(ctx, slug)
+  return found.ok && found.app.archivedAt
+    ? fail("CONFLICT", removalStrings.archivedFirst(found.app.name), {
+        field: "app",
+      })
+    : found
+}
+
 export const listApps = defineAction({
   name: "list_apps",
   title: "List apps",
   description:
     "Use this when you need the organization's apps, their repositories and open issue counts.",
   kind: "read",
-  input: z.object({}),
+  input: z.object({
+    archived: z
+      .boolean()
+      .default(false)
+      .describe("True: the archived apps, instead of those in use."),
+  }),
   output: z.object({
     apps: z.array(
       z.object({
@@ -91,10 +113,10 @@ export const listApps = defineAction({
       }),
     ),
   }),
-  async run(ctx) {
+  async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    return ok({ apps: await apps.listApps(ctx.db, org.orgId) })
+    return ok({ apps: await apps.listApps(ctx.db, org.orgId, input.archived) })
   },
 })
 
@@ -107,7 +129,7 @@ export const getApp = defineAction({
   input: z.object({ app }),
   output: z.object({ app: detail }),
   async run(ctx, input) {
-    const found = await inApp(ctx, input.app)
+    const found = await anyApp(ctx, input.app)
     if (!found.ok) return found
     return ok({ app: await apps.appDetail(ctx.db, found.app, ctx.now) })
   },
@@ -205,6 +227,39 @@ export const updateAppSettings = defineAction({
   },
 })
 
+export const removeApp = defineAction({
+  name: "remove_app",
+  title: "Remove app",
+  description:
+    "Use this when an app should go, such as one added by mistake. Without issues or reports it is deleted for good, with its keys and repository links; the repositories stay. Otherwise it is archived: its portal closes, its keys stop working, its issues stay readable, and restore_app brings it back. get_app says which under removal. Ask the person first, by the app's name.",
+  kind: "write",
+  destructive: true,
+  input: z.object({ app }),
+  output: z.object({ outcome: z.enum(["deleted", "archived"]) }),
+  async run(ctx, input) {
+    const found = await anyApp(ctx, input.app)
+    if (!found.ok) return found
+    return apps.removeApp(ctx.db, found.app, ctx.now)
+  },
+})
+
+export const restoreApp = defineAction({
+  name: "restore_app",
+  title: "Bring back app",
+  description:
+    "Use this when an archived app should be used again, as it was: its keys, portal, settings and repositories. list_apps with archived lists them.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({ app }),
+  output: z.object({ done: z.boolean() }),
+  async run(ctx, input) {
+    const found = await anyApp(ctx, input.app)
+    if (!found.ok) return found
+    await apps.restoreApp(ctx.db, found.app)
+    return ok({ done: true })
+  },
+})
+
 export const rotateWebhookSecret = defineAction({
   name: "rotate_webhook_secret",
   title: "Rotate webhook secret",
@@ -277,7 +332,7 @@ export const listApiKeys = defineAction({
     ),
   }),
   async run(ctx, input) {
-    const found = await inApp(ctx, input.app)
+    const found = await anyApp(ctx, input.app)
     if (!found.ok) return found
     return ok({ keys: await keys.listApiKeys(ctx.db, found.app.id) })
   },
@@ -324,7 +379,7 @@ export const revokeApiKey = defineAction({
   }),
   output: z.object({ done: z.boolean() }),
   async run(ctx, input) {
-    const found = await inApp(ctx, input.app)
+    const found = await anyApp(ctx, input.app)
     if (!found.ok) return found
     const revoked = await keys.revokeApiKey(
       ctx.db,
@@ -370,6 +425,8 @@ export const actions: AnyAction[] = [
   getApp,
   createApp,
   updateAppSettings,
+  removeApp,
+  restoreApp,
   rotateWebhookSecret,
   sendTestWebhook,
   listApiKeys,

@@ -432,7 +432,9 @@ describe("main branches", () => {
         data: { portalEnabled: true },
         include: { org: true },
       })
-      expect(await publicIssue(test.db, app, issue.number)).toBeNull()
+      expect(
+        await publicIssue(test.db, app, issue.number, { admin: true }),
+      ).toBeNull()
     })
 
     it("asks which app where several use the repository", async () => {
@@ -462,6 +464,27 @@ describe("main branches", () => {
         status: "waiting_review",
       })
       expect(await shown()).toMatchObject([{ fix: "ready" }])
+    })
+
+    it("moves on to another app once its own is archived", async () => {
+      const first = await broken()
+      await test.db.app.update({
+        where: { id: first.appId },
+        data: { archivedAt: at(11) },
+      })
+      // Nobody else uses the repository: it stays where it is.
+      await pass(15)
+      expect(await issues()).toHaveLength(1)
+      const other = await makeApp(test.db, { orgId: repo.orgId })
+      await test.db.appRepo.create({
+        data: { appId: other.id, repoId: repo.id },
+      })
+      await pass(20)
+      await pass(25)
+      expect(await issues()).toMatchObject([
+        { id: first.id },
+        { appId: other.id, status: "waiting_review", appUndecided: false },
+      ])
     })
   })
 

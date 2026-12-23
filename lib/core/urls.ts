@@ -16,8 +16,9 @@ export const paths = {
     `/${org}/${app}/confirm?token=${encodeURIComponent(token)}`,
   portalReply: (org: string, app: string, token: string) =>
     `/${org}/${app}?reply=${encodeURIComponent(token)}`,
-  status: (org: string, app: string, number: number) =>
-    `/${org}/${app}/issues/${number}`,
+  /** Through `statusPath`, which knows the key. */
+  status: (org: string, app: string, number: number, key: string) =>
+    `/${org}/${app}/issues/${number}?key=${encodeURIComponent(key)}`,
 
   overview: () => "/overview",
   issues: () => "/issues",

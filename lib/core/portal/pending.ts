@@ -26,10 +26,10 @@ export async function pendingReport(
   if (!value) return null
   const report = await db.report.findFirst({
     where: { id: value.r, appId: app.id },
-    include: { issue: { select: { number: true } }, reporter: true },
+    include: { issue: { select: { id: true, number: true } }, reporter: true },
   })
   if (!report || report.reporter.externalId !== `email:${value.e}`) return null
-  return { report, email: value.e, number: report.issue?.number ?? null }
+  return { report, email: value.e, issue: report.issue }
 }
 
 export async function resendLink(

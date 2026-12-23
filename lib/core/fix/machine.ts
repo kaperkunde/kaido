@@ -11,6 +11,7 @@ import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { onlyOurs } from "@/lib/core/pulls/authors"
 import { whatFails } from "@/lib/core/pulls/failures"
+import { readHold } from "@/lib/core/pulls/hold"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
@@ -87,6 +88,7 @@ import {
   tookOver,
   untold,
 } from "./returns"
+import { readProtectedWhy } from "./protected"
 import { archiveSession, settle } from "./settle"
 import { CI } from "./states"
 import { eventAt, move, timelineOf } from "./store"
@@ -175,8 +177,9 @@ async function notReady(fixer: Fixer): Promise<string | null> {
 }
 
 /**
- * A trusted run never changes the workflows that check it, and nor does one for
- * a failing main branch: green could then mean that the check is gone.
+ * A trusted run that changes the workflows that check it is never merged by
+ * Kaido, and nor is one for a failing main branch: green could then mean that
+ * the check is gone.
  */
 function protectedFor(
   run: FixRun,
@@ -375,7 +378,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),
     mainBranch: issue.mainBranch,
-    mayChangeWorkflows: verdict?.source === "human",
+    wanted: verdict?.source === "human",
     comments: comments.map((comment) => comment.body),
     step: run.step,
     ...(run.step === "fix" && run.testBranch
@@ -1557,7 +1560,8 @@ async function guard(
   { forge, repo }: Forge,
   branch: string,
 ): Promise<
-  { ok: true; violation: string | null } | { ok: false; message: string }
+  | { ok: true; violation: string | null; files: string[] }
+  | { ok: false; message: string }
 > {
   const stored = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
@@ -1571,7 +1575,9 @@ async function guard(
     stored.protectedPaths,
     issue.mainBranch,
   )
-  if (protectedPaths.length === 0) return { ok: true, violation: null }
+  if (protectedPaths.length === 0) {
+    return { ok: true, violation: null, files: [] }
+  }
   // After a conflict its branch holds the target branch too: what is not there
   // yet is the run's own, and what it took back from it.
   const from = tookOver(run) ?? run.baseBranch
@@ -1581,6 +1587,7 @@ async function guard(
     return {
       ok: true,
       violation: "The change is too large to check for protected files.",
+      files: [],
     }
   }
   const isProtected = picomatch(protectedPaths, { dot: true })
@@ -1591,6 +1598,7 @@ async function guard(
       hit.length > 0
         ? oneLine(`It changes protected files: ${hit.join(", ")}`)
         : null,
+    files: hit,
   }
 }
 
@@ -1695,6 +1703,7 @@ async function forHuman(
   reason: string,
   failing: ForgeCheckRun[] = [],
   ciState: string | null = null,
+  protectedFiles: string[] = [],
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const links = failing
     .map((check) => `- ${oneLine(check.name, 100)}: ${check.url ?? "no link"}`)
@@ -1725,6 +1734,10 @@ async function forHuman(
       prNumber: opened.pr.number,
       prUrl: opened.pr.url,
       ciState,
+      protectedFiles,
+      protectedWhy: protectedFiles.length
+        ? readProtectedWhy(run.mergeNote)
+        : null,
       outcome: reason,
       blockedOn: null,
       error: null,
@@ -1955,7 +1968,16 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   const checked = await guard(db, run, linked, branch)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) {
-    const result = await forHuman(db, run, now, linked, checked.violation)
+    const result = await forHuman(
+      db,
+      run,
+      now,
+      linked,
+      checked.violation,
+      [],
+      null,
+      checked.files,
+    )
     if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
     return
   }
@@ -2061,6 +2083,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     reason: string,
     ciState: string | null,
     failing?: ForgeCheckRun[],
+    protectedFiles?: string[],
   ) => {
     const noted = await move(db, run, { ciState }, now)
     if (!noted) return
@@ -2072,6 +2095,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
       reason,
       failing,
       ciState,
+      protectedFiles,
     )
     if (!result.ok) await forgeTrouble(db, noted, now, result.message, giveUp)
   }
@@ -2187,7 +2211,16 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   // The branch may have moved since it was last compared.
   const checked = await guard(db, run, linked, sha)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
-  if (checked.violation) return toHuman(checked.violation, CI.passed)
+  if (checked.violation) {
+    return toHuman(checked.violation, CI.passed, undefined, checked.files)
+  }
+  // Green, but a step outside the code comes first.
+  const held = await readHold(db, linked, {
+    repoId: run.repoId,
+    number: run.prNumber!,
+  })
+  if (!held.ok) return forgeTrouble(db, run, now, held.message, giveUp)
+  if (held.why) return toHuman(held.why, CI.passed)
   // The last look: removed, edited or replied to since it was queued, it waits.
   const lost = await lostTrust(db, run)
   if (lost) return toHuman(trustNotes[lost], CI.passed)

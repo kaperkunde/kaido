@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto"
 
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { isUniqueViolation } from "@/lib/core/orgs/organizations"
 import { chooseSlug, RESERVED_APP_SLUGS } from "@/lib/core/orgs/slug"
 import { secretBox } from "@/lib/core/security/secrets"
 import { newSigningSecret } from "@/lib/core/security/hmac"
-import type { Db } from "@/lib/db"
+import type { Db, DbTx } from "@/lib/db"
 import type { App, TrustLevel } from "@/lib/generated/prisma/client"
+import { removalStrings } from "@/lib/strings/admin"
 
 /** The defaults of boards 03b and 04b. */
 export const DEFAULT_ACCEPTED_TRUST: TrustLevel[] = [
@@ -148,9 +150,9 @@ export async function rotateWebhookSecret(db: Db, app: App): Promise<string> {
   return secret
 }
 
-export async function listApps(db: Db, orgId: string) {
+export async function listApps(db: Db, orgId: string, archived = false) {
   const rows = await db.app.findMany({
-    where: { orgId },
+    where: { orgId, archivedAt: archived ? { not: null } : null },
     orderBy: { createdAt: "asc" },
     include: {
       repos: {
@@ -182,16 +184,63 @@ export async function listApps(db: Db, orgId: string) {
   }))
 }
 
+/** Issues or reports, which deleting the app would take along. */
+async function hasHistory(db: Db | DbTx, appId: string): Promise<boolean> {
+  const where = { appId }
+  return (
+    (await db.issue.count({ where })) > 0 ||
+    (await db.report.count({ where })) > 0
+  )
+}
+
+/**
+ * Deletes an app that never got anything, with its keys and its links to
+ * repositories. One with issues or reports is archived instead.
+ */
+export async function removeApp(
+  db: Db,
+  app: App,
+  now: Date,
+): Promise<Result<{ outcome: "deleted" | "archived" }>> {
+  return db.$transaction(async (tx) => {
+    // Every new row of the app needs this one: a report on its way is stored
+    // before it is counted here, or finds no app.
+    await tx.$queryRaw`SELECT "id" FROM "App" WHERE "id" = ${app.id} FOR UPDATE`
+    if (!(await hasHistory(tx, app.id))) {
+      await tx.app.deleteMany({ where: { id: app.id } })
+      return ok({ outcome: "deleted" as const })
+    }
+    const running = await tx.fixRun.count({
+      where: { issue: { appId: app.id }, state: { in: ACTIVE_STATES } },
+    })
+    if (running > 0) return fail("CONFLICT", removalStrings.fixRunning)
+    await tx.app.updateMany({
+      where: { id: app.id, archivedAt: null },
+      data: { archivedAt: now },
+    })
+    return ok({ outcome: "archived" as const })
+  })
+}
+
+/**
+ * Its keys, links and settings were kept, so they hold again. The next poll
+ * reads what changed on its repositories in the meantime.
+ */
+export async function restoreApp(db: Db, app: App): Promise<void> {
+  await db.app.update({ where: { id: app.id }, data: { archivedAt: null } })
+}
+
 /** An app's settings. Never a secret: the webhook secret is only masked. */
 export async function appDetail(db: Db, app: App, now = new Date()) {
   const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
-  const [delivery, channels] = await Promise.all([
+  const [delivery, channels, used] = await Promise.all([
     db.webhookDelivery.findUnique({ where: { appId: app.id } }),
     db.report.groupBy({
       by: ["channel"],
       where: { appId: app.id, createdAt: { gte: since } },
       _count: true,
     }),
+    hasHistory(db, app.id),
   ])
   const count = (channel: string) =>
     channels.find((row) => row.channel === channel)?._count ?? 0
@@ -199,6 +248,8 @@ export async function appDetail(db: Db, app: App, now = new Date()) {
     id: app.id,
     slug: app.slug,
     name: app.name,
+    archivedAt: app.archivedAt?.toISOString() ?? null,
+    removal: used ? ("archive" as const) : ("delete" as const),
     acceptedTrust: app.acceptedTrust,
     dedupeLow: app.dedupeLow,
     dedupeHigh: app.dedupeHigh,

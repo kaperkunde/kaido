@@ -39,6 +39,7 @@ export const publicStrings = {
     number
       ? `Report #${number} is saved. Until you confirm, it counts as unverified.`
       : "Your report is saved. It is sent when you confirm.",
+  seeStatus: "See its status",
   checkSpam: "No email within 5 minutes? Check spam.",
   checkNothing: "Open the link we emailed you to confirm your address.",
   resend: "Resend link",
@@ -80,7 +81,7 @@ export const publicStrings = {
   progress: "Progress",
   steps: ["Received", "Understood", "Fix in progress", "Released"],
   summaryOnly:
-    "The public page shows a summary only. Report text stays private.",
+    "This page opens only with its private link, so keep the link. It shows a summary; report text stays private.",
   updatesTitle: "Get updates",
   updatesIntro: "Add your email and we tell you when this changes.",
   follow: "Follow this issue",

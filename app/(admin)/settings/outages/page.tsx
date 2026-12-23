@@ -10,11 +10,16 @@ import { runQuery } from "@/lib/server/action"
 import { OUTAGES } from "@/lib/strings/outages"
 
 export default async function OutagesPage() {
-  const [settings, list] = await Promise.all([
+  const [settings, list, archived] = await Promise.all([
     runQuery(getOutageSettings, {}),
     runQuery(listApps, {}),
+    runQuery(listApps, { archived: true }),
   ])
   if (!settings.ok || !list.ok) return <NoOrganization />
+  // One a monitor still belongs to is shown, so that it does not look unset.
+  const kept = (archived.ok ? archived.apps : []).filter(({ slug }) =>
+    settings.monitors.some((monitor) => monitor.app === slug),
+  )
   return (
     <>
       <PageHeader title={OUTAGES.title} description={OUTAGES.lead} />
@@ -34,7 +39,13 @@ export default async function OutagesPage() {
       <OutageKeys keys={settings.keys} />
       <OutageMonitors
         monitors={settings.monitors}
-        apps={list.apps.map(({ slug, name }) => ({ slug, name }))}
+        apps={[
+          ...list.apps.map(({ slug, name }) => ({ slug, name })),
+          ...kept.map(({ slug, name }) => ({
+            slug,
+            name: OUTAGES.archived(name),
+          })),
+        ]}
       />
     </>
   )

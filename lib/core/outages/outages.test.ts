@@ -439,6 +439,46 @@ describe("outages", () => {
     expect((await settings()).monitors[0]).toMatchObject({ app: "blog" })
   })
 
+  it("makes no issue for an archived app, and never chooses one", async () => {
+    const archive = (id: string, archivedAt: Date | null) =>
+      test.db.app.update({ where: { id }, data: { archivedAt } })
+    // All went down together, so the issue is the shop's.
+    const blog = await makeApp(test.db, { orgId, slug: "blog", name: "Blog" })
+    const site = { ...mail, name: "Blog site" }
+    await down(web, 0)
+    await down(backup, 0)
+    await down(site, 0)
+    await test.db.outageMonitor.updateMany({
+      where: { name: backup.name },
+      data: { appId, appByHand: true },
+    })
+    await pass(3)
+    const first = await only()
+    expect(first.appId).toBe(appId)
+    for (const monitor of [web, backup, site]) await up(monitor, 5)
+
+    await archive(appId, at(6))
+    await down(web, 10)
+    await down(site, 10)
+    await pass(13)
+    // The blog's is not put on the shop's issue, which nobody sees.
+    expect(await issues()).toMatchObject([
+      { id: first.id, status: "closed" },
+      { appId: blog.id, reportCount: 1 },
+    ])
+    // A new one goes to the only app that is left.
+    await down({ ...web, id: 9, name: "Search" }, 20)
+    await pass(23)
+    expect((await issues())[2]).toMatchObject({
+      appId: blog.id,
+      appUndecided: false,
+    })
+
+    await archive(appId, null)
+    await pass(24)
+    expect((await issues())[3]).toMatchObject({ appId })
+  })
+
   it("keeps a monitor when its key is replaced, not when there are two", async () => {
     await down(web, 0)
     await pass(3)

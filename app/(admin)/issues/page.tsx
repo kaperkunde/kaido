@@ -214,6 +214,11 @@ export default async function IssuesPage({
                     app.slug,
                     app.name,
                   ]),
+                  // An archived app is not listed, but its issues can be.
+                  ...(filter.app &&
+                  !rules.apps.some((app) => app.slug === filter.app)
+                    ? [[filter.app, filter.app] as [string, string]]
+                    : []),
                 ])}
                 {select("severity", TRIAGE.severity, filter.severity ?? "", [
                   ["", TRIAGE.anySeverity],

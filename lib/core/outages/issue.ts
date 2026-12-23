@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import { nextIssueNumber } from "@/lib/core/counters"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { queueRouting } from "@/lib/core/forge/route"
@@ -68,7 +69,7 @@ function appOf(outages: Down[]): string | null {
   return best
 }
 
-/** False while the organization has no app: an issue belongs to one. */
+/** False while the organization has no live app: an issue belongs to one. */
 export async function createIssue(
   db: Db,
   orgId: string,
@@ -76,7 +77,7 @@ export async function createIssue(
   now: Date,
 ): Promise<boolean> {
   const apps = await db.app.findMany({
-    where: { orgId },
+    where: { ...LIVE, orgId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
     take: 2,

@@ -1,6 +1,7 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { findOrgApp } from "@/lib/core/apps/apps"
+import { LIVE } from "@/lib/core/apps/live"
 import { withLock } from "@/lib/core/forge/lock"
 import {
   hashToken,
@@ -116,7 +117,7 @@ export async function seenMonitor(
     ? null
     : clearApp(
         await db.app.findMany({
-          where: { orgId: key.orgId },
+          where: { ...LIVE, orgId: key.orgId },
           select: { id: true, name: true, slug: true },
         }),
         event,

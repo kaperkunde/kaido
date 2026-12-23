@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import type { Db } from "@/lib/db"
 
 /** Which apps the public can see. */
@@ -7,7 +8,7 @@ const WITH_ORG = { org: { select: { slug: true, name: true } } } as const
 /** The app at /{org}/{app}, whether or not its portal is on. */
 export async function findApp(db: Db, orgSlug: string, appSlug: string) {
   return db.app.findFirst({
-    where: { slug: appSlug, org: { slug: orgSlug } },
+    where: { ...LIVE, slug: appSlug, org: { slug: orgSlug } },
     include: WITH_ORG,
   })
 }
@@ -16,7 +17,7 @@ export type PublicApp = NonNullable<Awaited<ReturnType<typeof findApp>>>
 
 export async function listPortalApps(db: Db) {
   return db.app.findMany({
-    where: { portalEnabled: true },
+    where: { ...LIVE, portalEnabled: true },
     include: WITH_ORG,
     orderBy: [{ org: { createdAt: "asc" } }, { name: "asc" }],
   })

@@ -14,7 +14,7 @@ export async function verifyApiKey(
     where: { keyHash: hashToken(bearer) },
     include: { app: true },
   })
-  if (!found || found.revokedAt) return null
+  if (!found || found.revokedAt || found.app.archivedAt) return null
   const { app, ...key } = found
   const now = new Date()
   // Once a minute is enough for "last used", and spares a write per request.

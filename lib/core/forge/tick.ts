@@ -1,3 +1,4 @@
+import { IN_USE, LIVE } from "@/lib/core/apps/live"
 import { runJobs } from "@/lib/core/runner"
 import type { Db } from "@/lib/db"
 import { forgeActivity, forgeNames, forgeStateLines } from "@/lib/strings/forge"
@@ -67,7 +68,7 @@ async function closeCopies(db: Db, now: Date): Promise<number> {
 async function pushNew(db: Db, now: Date): Promise<number> {
   const issues = await db.issue.findMany({
     where: {
-      app: { pushIssuesToForge: true, repos: { some: {} } },
+      app: { ...LIVE, pushIssuesToForge: true, repos: { some: {} } },
       // It names a repository, maybe a private one, and is there already.
       mainBranch: false,
       // It names a service of the team, maybe a private one.
@@ -91,7 +92,7 @@ async function pushNew(db: Db, now: Date): Promise<number> {
 
 async function poll(db: Db, now: Date): Promise<number> {
   const repos = await db.repo.findMany({
-    where: { apps: { some: {} } },
+    where: IN_USE,
     include: { connection: { select: { provider: true } } },
     orderBy: { syncedAt: { sort: "asc", nulls: "first" } },
   })

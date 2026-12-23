@@ -54,6 +54,9 @@ AI issue reviewer decides when there is an issue, or asks you, and the answer
 holds from then on. An issue that names several monitors goes to the app most of
 them belong to. You can change the app of a monitor, or ignore it.
 
+The monitors of an archived app make no issues until you bring the app back or
+give them another one.
+
 ## More than one, or a new key
 
 Each Uptime Kuma needs a key of its own, because their monitors have the same

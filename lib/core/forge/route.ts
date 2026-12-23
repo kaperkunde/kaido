@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import { embedSafely } from "@/lib/core/embeddings/safe"
 import { lockApp } from "@/lib/core/intake/ingest"
 import { exactIssue } from "@/lib/core/intake/exact"
@@ -271,7 +272,7 @@ export async function routeIssue(
   // An outage came from no repository: any of the apps can be it.
   const apps = issue.outage
     ? await db.app.findMany({
-        where: { orgId: issue.orgId },
+        where: { ...LIVE, orgId: issue.orgId },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       })
     : repoId

@@ -405,6 +405,9 @@ model App {
   portalAskEmail            Boolean      @default(true)
   portalRequireConfirmation Boolean      @default(false)
   pushIssuesToForge         Boolean      @default(false)
+  /// Removed while it had issues or reports: kept, but nothing lists it or
+  /// works for it (lib/core/apps/live.ts).
+  archivedAt                DateTime?
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @default(now()) @updatedAt
 
@@ -689,9 +692,18 @@ model PullRun {
   /// A person pressed Merge although an earlier run said that: Kaido never
   /// closes it by itself.
   keep           Boolean        @default(false)
+  /// The fixer says which step outside the code has to come before a merge. It
+  /// holds until a person merges anyway. Untrusted.
+  holdWhy        String?
+  /// The reason not to merge yet that a person was shown, and merges anyway.
+  acceptedHold   String?
   /// In state checking: the checks that have yet to show on one commit, as the
   /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
   awaits         Json?
+  /// Protected files the fixer changed since the last press of Merge: the merge
+  /// waits for another press. Why is in the session's words. Untrusted.
+  protectedFiles String[]       @default([])
+  protectedWhy   String?
   /// The fix run whose branch it is: a merge that was asked for waits for it.
   heldById       String?
   /// The head the run began at, and the one it stands at.
@@ -1439,6 +1451,10 @@ model FixRun {
   /// The session's note for the person who merges, also shown in the pull
   /// request. Untrusted: never put in a prompt.
   mergeNote          String?
+  /// The protected files it changed, which left it to a person, and why in the
+  /// session's words. Untrusted.
+  protectedFiles     String[]       @default([])
+  protectedWhy       String?
   blockedOn          String?
   abandonReason      AbandonReason?
   /// The session's explanation. Untrusted: a later task quotes it as data.

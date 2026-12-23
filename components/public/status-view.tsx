@@ -2,7 +2,6 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import Link from "next/link"
 
 import type { PublicIssue } from "@/lib/core/portal/status"
-import { paths } from "@/lib/core/urls"
 import { publicStrings as t } from "@/lib/strings/public"
 
 const day = new Intl.DateTimeFormat("en-GB", {
@@ -35,15 +34,7 @@ function steps(issue: PublicIssue) {
 }
 
 /** The public view of an issue: a summary, never report text. */
-export function StatusView({
-  org,
-  app,
-  issue,
-}: {
-  org: string
-  app: string
-  issue: PublicIssue
-}) {
+export function StatusView({ issue }: { issue: PublicIssue }) {
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -53,12 +44,12 @@ export function StatusView({
         <h1 className="break-words">{issue.title || t.received}</h1>
         {issue.summary && <p className="break-words">{issue.summary}</p>}
         <p className="text-primary font-semibold">{headline(issue)}</p>
-        {issue.duplicateNumber && (
+        {issue.duplicate && (
           <Link
-            href={paths.status(org, app, issue.duplicateNumber)}
+            href={issue.duplicate.path}
             className="inline-flex min-h-11 items-center underline"
           >
-            {t.duplicateOf(issue.duplicateNumber)}
+            {t.duplicateOf(issue.duplicate.number)}
           </Link>
         )}
         <p className="text-muted-foreground">

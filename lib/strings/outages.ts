@@ -102,6 +102,7 @@ export const OUTAGES = {
   monitor: "Monitor",
   app: "App",
   appOf: (name: string) => `App of ${name}`,
+  archived: (name: string) => `${name} (archived)`,
   reviewer: "The AI issue reviewer decides",
   state: "State",
   down: "Down",

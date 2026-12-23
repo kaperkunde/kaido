@@ -4,12 +4,14 @@ import { parseRepoName } from "@/lib/core/forge/repo-name"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
+import { PULLS } from "@/lib/strings/pulls"
 
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
+import { holdReason } from "./hold"
 import { closeWhy, notStarted, waitsFor } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
-import { isStuck } from "./store"
+import { isOver, isStuck } from "./store"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -49,10 +51,14 @@ const runBrief = {
   missingChecks: true,
   acceptNoChecks: true,
   closeWhy: true,
+  holdWhy: true,
+  acceptedHold: true,
   checkingAt: true,
   awaits: true,
   outsideAt: true,
   outsideNote: true,
+  protectedFiles: true,
+  protectedWhy: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>
@@ -71,6 +77,8 @@ function brief(run: Brief | undefined, head: string, closed: boolean) {
             : run.state,
         merge: run.merge,
         stuck: run.merge && isStuck(run),
+        asks:
+          run.merge && run.headSha === head && run.protectedFiles.length > 0,
         missing: run.headSha === head ? run.missingChecks : [],
         outcome: reopened ? run.closeWhy : (run.outcome ?? run.blockedOn),
         note: run.note,
@@ -165,22 +173,28 @@ export async function listOpenPulls(
       branch: true,
       strategy: true,
       targetBranch: true,
+      protectedFiles: true,
+      protectedWhy: true,
       issue: { select: { number: true } },
     },
   })
-  // The newest run of the fixer on each.
-  const pullRuns = new Map(
-    (
-      await db.pullRun.findMany({
-        where: {
-          orgId,
-          repoId: { in: chosen.map((repo) => repo.id) },
-          prNumber: { in: found.map((pull) => pull.number) },
-        },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: runBrief,
-      })
-    ).map((run) => [`${run.repoId}#${run.prNumber}`, run] as const),
+  const allPullRuns = (
+    await db.pullRun.findMany({
+      where: {
+        orgId,
+        repoId: { in: chosen.map((repo) => repo.id) },
+        prNumber: { in: found.map((pull) => pull.number) },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: runBrief,
+    })
+  ).map((run) => [`${run.repoId}#${run.prNumber}`, run] as const)
+  // The newest run of the fixer on each, and the last step one asked for.
+  const pullRuns = new Map(allPullRuns)
+  const steps = new Map(
+    allPullRuns.flatMap(([key, run]) =>
+      run.holdWhy ? [[key, run.holdWhy] as const] : [],
+    ),
   )
   const byPull = new Map(
     runs.flatMap((run) =>
@@ -218,6 +232,24 @@ export async function listOpenPulls(
     const holder = run && holds(run) ? run : null
     const merges = holder !== null && mergesItself(holder, pull)
     const { closed } = pull
+    // The newest that says so about what is there now.
+    const touched = [
+      pullRun?.headSha === pull.headSha ? pullRun : undefined,
+      run?.state === "pr_for_human" ? run : undefined,
+    ].find((row) => row && row.protectedFiles.length > 0)
+    const reason =
+      merged || closed || pull.draft
+        ? null
+        : holdReason(
+            pull.databases ?? [],
+            steps.get(`${pull.repoId}#${pull.number}`),
+          )
+    // A person was shown it and merges anyway.
+    const accepted =
+      pullRun?.merge &&
+      !isOver(pullRun.state) &&
+      pullRun.acceptedHold === reason
+    const hold = accepted ? null : reason
     const waits =
       merged || closed
         ? null
@@ -228,6 +260,7 @@ export async function listOpenPulls(
               merges,
             },
             needsPerson,
+            hold,
             requiredChecks: pull.requiredChecks,
             run: pullRun,
             now,
@@ -250,6 +283,11 @@ export async function listOpenPulls(
       ready: !merged && !closed && waits === null,
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor: waits,
+      hold,
+      protectedChange:
+        touched && !merged && !closed
+          ? PULLS.protected(touched.protectedFiles, touched.protectedWhy)
+          : null,
       needsPerson,
       close: close?.why ?? null,
       closeOlder: close?.older ?? false,

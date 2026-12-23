@@ -84,13 +84,48 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
 
+## Status pages
+
+An issue's number can be guessed, so its public page opens only with the key in
+its private link (`lib/core/portal/status-link.ts`), or for a signed-in admin.
+Follow and +1 need the key too. It is made from the issue's id and
+`KAIDO_AUTH_SECRET`, one for each issue, without an end. Give `statusPath` only
+to who reported or follows the issue: right after sending, by mail, in the app's
+webhook. Never put it on the forge or in the public API's answer.
+
+## Protected files
+
+- Kaido never merges a change to one by itself. The tasks say what a session may
+  change (`lib/core/fix/protected.ts`), Kaido's own checks see to the rest.
+- Where a person wanted the work (a trusted request, a fix a person chose, or
+  Merge pressed on a pull request), the session changes `.github/**` itself
+  where the solution needs it, without asking. For a public report that the
+  reviewer sent on, only a team comment allows it: a pushed workflow can run
+  with secrets before anybody looked.
+- Other protected files change only where the team or the trusted request asks
+  for that change, and never in a pull request run. Those under `.env` never.
+- `protectedFiles` and `protectedWhy` on both kinds of run are for the card. The
+  reason is the session's (`Protected:` in its note), so untrusted.
+
 ## Problems with Kaido itself
 
 `lib/core/trust/kaido.ts`: an admin's report about Kaido is a request for the
 app with the slug `kaido`, one an install. The first report makes it, in the
-oldest organization, never start-up or a migration, because an app cannot be
-deleted. It starts without a repository: the owner connects a fork. The setup
+oldest organization, never start-up or a migration, so nobody gets it unasked.
+It starts without a repository: the owner connects a fork. The setup
 wizard does not take it for the user's own first app.
+
+## Removing an app
+
+- `remove_app` deletes an app without issues or reports and archives any other
+  (`App.archivedAt`). An archived app keeps its keys, links and settings, so
+  `restore_app` only clears that field.
+- Whatever lists apps, takes something in or starts work asks for a live app
+  (`lib/core/apps/live.ts`; `appsUsing` and `usedBy` do). Its issues are off the
+  open lists, the reviewer and Triage, and still open by number, by naming the
+  app, or under all and closed.
+- It is refused while a fix is under way. A question that waits is kept, and
+  asked again once the app is back.
 
 ## Open pull requests
 
@@ -144,8 +179,7 @@ wizard does not take it for the user's own first app.
   elsewhere, and to say then what a person must do and where. It starts no
   workflow, release or deploy; it may run failed jobs again ("Checks that fail
   for a reason outside the code"). `.github/**` is always protected for it,
-  so a person merges a change to a workflow. It may make one where a person chose
-  the fix.
+  so a person merges a change to a workflow ("Protected files").
 
 ## Outages
 
@@ -165,7 +199,8 @@ wizard does not take it for the user's own first app.
   of recovery only, so one a person reopens stays open.
 - An issue whose app is not known takes the route of a shared repository's
   (`forge/route`), among all apps of the organization. The answer is kept on the
-  monitor when the issue is about one.
+  monitor when the issue is about one. Only live apps are chosen from, and the
+  monitors of an archived app make no issues.
 - Monitor numbers are per Uptime Kuma, so monitors belong to a key. A new key
   takes over those of a revoked one by number and name.
 
@@ -183,7 +218,8 @@ wizard does not take it for the user's own first app.
   repository's queue with fix runs. Rows are kept: the timeline says who asked,
   cancelled and merged.
 - The session commits on its own `claude/` branch. Kaido checks what it changed
-  (protected paths, always with `.github/**`) and then fast-forwards the pull
+  (protected paths, always with `.github/**`, which only a press of Merge opens)
+  and then fast-forwards the pull
   request's branch, never forcing. So a push by anybody else stops the run, and
   nothing unchecked reaches the branch. A session that pushed there itself is
   checked all the same.
@@ -204,9 +240,21 @@ wizard does not take it for the user's own first app.
   has not changed for the settle time; else it waits for the checks to settle. A
   push by another, another base, a draft or a close drops it. A merge settles
   fix runs through `pullRequestMerged`.
+- Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
+  longer merges: the run goes on until it is green and then ends, for one more
+  press. A press at that head while it goes on counts as that one.
 - The button says what the press does. Where that changed before the press
   arrived, the server refuses. An assistant is told which flag to send instead,
   and without `fix` the fixer never starts for it.
+- However green, one is held where a step outside the code comes first
+  (`lib/core/pulls/hold.ts`). Kaido sees one kind in the diff: a database image
+  of another major version, as checks start with an empty database
+  (`database.ts`; CI and test files do not count). The fixer names any other
+  with `KAIDO-FIRST:` (`PullRun.holdWhy`), which stays through later pushes.
+  `requestMerge`, `finishMerge` and a fix run that merges by itself each read
+  the diff again. Only a person who sends the same reason back (`acceptHold`)
+  gets past it, so a new reason holds again. The list keeps what a diff showed
+  for each head commit in the snapshot, 30 diffs a read.
 - A press stays wanted. `PullRun.failures` (`lib/core/pulls/failures.ts`) keeps
   what failed and what each session did; the next task quotes it. The run goes
   back to the fixer for failed checks, new conflicts, a refused merge or a lost

@@ -58,13 +58,14 @@ import {
 } from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { saidByBot } from "@/lib/core/forge/bots"
+import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
 import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
-import { CLOSE, PULL_RUN } from "@/lib/strings/pulls"
+import { CLOSE, HOLD, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
@@ -81,12 +82,13 @@ import {
   withTry,
   type PullFailure,
 } from "./failures"
+import { readHold } from "./hold"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { effectiveRule } from "./rule"
 import { archive } from "./stop"
 import { isOver, isStuck, movePull, waitsOutside } from "./store"
-import { buildPullTask, readClose, readLeft } from "./task"
+import { buildPullTask, readClose, readLeft, readStep } from "./task"
 
 /**
  * One step of one run on an open pull request. The session commits on a branch
@@ -271,9 +273,17 @@ async function failingOn(linked: Linked, sha: string) {
 }
 
 const protectedFor = (repo: Repo) => [
-  // A session that reads public words never changes what runs the checks.
+  // Nothing that runs the checks is merged without a person who saw it.
   ...new Set([...repo.protectedPaths, PROTECTED_WORKFLOWS]),
 ]
+
+/** What the next press of Merge has to know, beside what it had to before. */
+const changedToo = (run: PullRun, files: string[], note: string | null) => ({
+  protectedFiles: [...new Set([...run.protectedFiles, ...files])],
+  protectedWhy:
+    [run.protectedWhy, readProtectedWhy(note)].filter(Boolean).join(" ") ||
+    null,
+})
 
 /** A branch a session may have pushed: never one of the pull request's. */
 function usableBranch(
@@ -562,6 +572,7 @@ async function start(
     baseRef: run.baseRef,
     rule: effectiveRule(repo.org.pullRule),
     askedFor: run.merge,
+    knownStep: run.merge ? run.acceptedHold : null,
     draft: pr.draft,
     conflicts,
     failing: wrong.filter(
@@ -749,7 +760,8 @@ async function watchOutside(
   return null
 }
 
-async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
+async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
+  let run = current
   const fixer = getFixer()
   const overdue =
     run.startedAt !== null &&
@@ -768,13 +780,18 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const close = readClose(message)
   const abandoned = readAbandon(message)
   const left = close?.why ?? readLeft(message) ?? abandoned?.note
+  const step = left ? null : readStep(message)
   const outside = left ? null : readOutside(message)
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const fresh = heard(run, poll)
   const limit = await confirmLimit(
     ended && fresh
-      ? endedOnLimit(poll, Boolean(left || outside || readNote(message)), now)
+      ? endedOnLimit(
+          poll,
+          Boolean(left || step || outside || readNote(message)),
+          now,
+        )
       : null,
     now,
   )
@@ -860,7 +877,13 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     })
     return
   }
-  const note = readNote(message)
+  if (step && run.holdWhy !== step.why) {
+    // Kept whatever becomes of what it pushed.
+    const kept = await movePull(db, run, { holdWhy: step.why }, now)
+    if (!kept) return
+    run = kept
+  }
+  const note = step ? step.note : readNote(message)
   const said = note ?? outside ?? (message ? plain([message]) : null)
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const branch = usableBranch(poll.branch, run, repo)
@@ -887,6 +910,10 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   // Another commit counts over it: that one is judged anew.
   if (nothing && outside && (await onGithub(db, run.repoId))) {
     return waitOutside(db, run, now, outside)
+  }
+  if (nothing && step) {
+    await end(db, run, now, "stopped", HOLD.said, { note, detail: step.why })
+    return
   }
   if (nothing && run.merge) {
     // The checks say whether that was right: some fail only now and then.
@@ -935,8 +962,10 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const own = new Set([...after.files, ...before.files])
   const isProtected = picomatch(protectedFor(repo), { dot: true })
   const hit = since.files.filter((file) => own.has(file) && isProtected(file))
-  if (hit.length > 0) {
-    const files = oneLine(hit.join(", "))
+  // A person who pressed Merge wanted the work, and presses again for these.
+  const barred = run.merge ? hit.filter((file) => !isWorkflow(file)) : hit
+  if (barred.length > 0) {
+    const files = oneLine(barred.join(", "))
     const why = added
       ? PULL_RUN.protectedAdded(files)
       : PULL_RUN.protected(files)
@@ -971,13 +1000,16 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       checkingAt: now,
       failures: withTry(run, { files: since.files, said }),
       note,
+      ...(hit.length > 0 ? changedToo(run, hit, note) : {}),
       blockedOn: null,
       error: null,
       ...NOT_OUTSIDE,
     },
     now,
     "Commits added",
-    pushed.slice(0, 7),
+    [pushed.slice(0, 7), hit.length > 0 && oneLine(PULLS.protected(hit, null))]
+      .filter(Boolean)
+      .join(". "),
   )
   if (checking) {
     await archive(checking)
@@ -1052,6 +1084,19 @@ export async function finishMerge(
     head: run.headRef,
   })
   if (claimed) return waitFor(db, run, claimed, false, now)
+  const held = await readHold(db, linked, {
+    repoId: run.repoId,
+    number: run.prNumber,
+  })
+  if (!held.ok) return forgeTrouble(db, run, now, held.message)
+  if (held.why && held.why !== run.acceptedHold) {
+    await end(db, run, now, "stopped", held.why)
+    return
+  }
+  if (run.protectedFiles.length > 0) {
+    await end(db, run, now, "passed", PULL_RUN.pressAgain)
+    return
+  }
   // Branch protection is never gone around, also where the App could.
   if (pr.blocked) {
     // Right after a push the forge may not have caught up.

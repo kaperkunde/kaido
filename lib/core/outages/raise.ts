@@ -1,3 +1,4 @@
+import { LIVE, OF_LIVE_APP } from "@/lib/core/apps/live"
 import type { Db } from "@/lib/db"
 import type { OutageKey } from "@/lib/generated/prisma/client"
 
@@ -18,6 +19,16 @@ export const WAIT_MS = 3 * MINUTE
 export const TOGETHER_MS = 2 * MINUTE
 /** Down again this soon after the issue closed: the same issue. */
 export const SAME_ISSUE_MS = 7 * 24 * 60 * MINUTE
+
+/**
+ * The monitors that make issues. One of an archived app waits: it makes its
+ * issue if it is still down when the app is brought back.
+ */
+const WATCHED = {
+  ignored: false,
+  key: { revokedAt: null },
+  OR: [{ appId: null }, { app: LIVE }],
+}
 
 export async function handleEvent(
   db: Db,
@@ -81,6 +92,7 @@ async function closedBefore(
 ): Promise<string | null> {
   const issues = await db.issue.findMany({
     where: {
+      ...OF_LIVE_APP,
       orgId,
       outage: true,
       status: "closed",
@@ -111,7 +123,7 @@ async function raise(db: Db, orgId: string, now: Date): Promise<number> {
     where: {
       endedAt: null,
       issueId: null,
-      monitor: { orgId, ignored: false, key: { revokedAt: null } },
+      monitor: { ...WATCHED, orgId },
     },
     orderBy: [{ startedAt: "asc" }, { id: "asc" }],
     include: { monitor: true },
@@ -126,6 +138,8 @@ async function raise(db: Db, orgId: string, now: Date): Promise<number> {
   for (const outage of waiting) {
     const open = await db.issue.findFirst({
       where: {
+        // Nobody sees an archived app's.
+        ...OF_LIVE_APP,
         orgId,
         outage: true,
         status: { not: "closed" },
@@ -164,7 +178,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
       endedAt: null,
       issueId: null,
       startedAt: { lte: new Date(now.getTime() - WAIT_MS) },
-      monitor: { ignored: false, key: { revokedAt: null } },
+      monitor: WATCHED,
     },
     select: { monitor: { select: { orgId: true } } },
   })

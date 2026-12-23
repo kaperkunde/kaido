@@ -12,6 +12,14 @@ vi.mock("@kaperkunde/ui/button", () => ({
   }: React.ComponentProps<"button"> & { variant?: string }) => (
     <button data-variant={variant} {...props} />
   ),
+  buttonVariants: () => "",
+}))
+// Closed, it draws nothing on the server.
+vi.mock("@kaperkunde/ui/menu", () => ({
+  Menu: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  MenuContent: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  MenuTrigger: (props: React.ComponentProps<"button">) => <button {...props} />,
+  MenuItem: (props: React.ComponentProps<"button">) => <button {...props} />,
 }))
 vi.mock("@/lib/actions/pulls", () => ({
   mergePullAction: vi.fn(),
@@ -37,6 +45,8 @@ const pull: PullRow = {
   notStarted: [],
   waitsFor: null,
   needsPerson: false,
+  hold: null,
+  protectedChange: null,
   close: null,
   closeOlder: false,
   dropped: false,
@@ -54,6 +64,7 @@ const fixer: NonNullable<PullRow["fixer"]> = {
   state: "running",
   merge: false,
   stuck: false,
+  asks: false,
   missing: [],
   outcome: null,
   note: null,
@@ -96,8 +107,8 @@ describe("the button on a pull request", () => {
     ["From a fork", { checks: "failed", ownBranch: false }],
     ["Fixing is off for acme/web", { conflicts: true, fixing: false }],
     [
-      "no longer a draft",
-      { draft: true, waitsFor: "Waits until it is no longer a draft" },
+      "On hold: it is a draft",
+      { draft: true, ready: false, waitsFor: "On hold: it is a draft" },
     ],
     [
       "Merges by itself",
@@ -142,11 +153,57 @@ describe("the button on a pull request", () => {
     expect(html(change)).not.toMatch(/>Closed</)
   })
 
+  describe("one that must not be merged yet", () => {
+    const hold = "Don't merge this yet: move the data."
+    const held: Partial<PullRow> = { ready: false, hold, waitsFor: hold }
+    const times = (text: string, part: string) => text.split(part).length - 1
+
+    it("says why, offers to close it, and to merge only in the menu", () => {
+      const shown = html(held)
+      expect(times(shown, "move the data.")).toBe(1)
+      expect(shown).not.toContain("Ready to merge")
+      expect(buttons(held)).toEqual([
+        "Close pull request",
+        "More",
+        "Merge anyway",
+      ])
+    })
+
+    it("says it once where the fixer's run ended for it", () => {
+      const outcome = `Not merged. ${hold}`
+      const change = {
+        ...held,
+        close: "main has it.",
+        fixer: { ...fixer, state: "stopped" as const, outcome },
+      }
+      expect(times(html(change), "move the data.")).toBe(1)
+      expect(times(html(change), "Close pull request")).toBe(1)
+    })
+
+    it("offers no merge that cannot be, and no close under a fix run", () => {
+      const fork = { ...held, checks: "failed" as const, ownBranch: false }
+      expect(buttons(fork)).toEqual(["Close pull request"])
+      const run = { ...held, fixRun, waitsFor: "Waits for the fixer" }
+      expect(buttons(run)).toEqual(["More", "Merge anyway"])
+      expect(html(run)).toContain("Waits for the fixer")
+      expect(html(run)).toContain("move the data.")
+    })
+  })
+
   it("takes a merge that waits back", () => {
     expect(html({ fixer: { ...fixer, merge: true } })).toContain("Cancel merge")
     expect(
       html({ fixer: { ...fixer, merge: true, state: "merging" } }),
     ).not.toContain("<button")
+  })
+
+  it("says which protected files changed, and takes the press for them", () => {
+    const change = {
+      protectedChange: "Changes protected files: a.yml. It pins Node 24.",
+      fixer: { ...fixer, merge: true, asks: true },
+    }
+    expect(html(change)).toContain("a.yml. It pins Node 24.")
+    expect(buttons(change)).toEqual(["Merge when green", "Cancel merge"])
   })
 
   it("offers another try with the reason, the rest of it behind More", () => {

@@ -68,6 +68,9 @@ export const PULLS = {
       : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
   notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
   note: "What the fixer wrote",
+  /** `why` is in the fixer's words. */
+  protected: (files: string[], why: string | null) =>
+    `Changes protected files: ${files.join(", ")}.${why ? ` ${why}` : ""}`,
   more: "More",
   details: "Details",
   runs: "Pull request runs",
@@ -88,7 +91,7 @@ const within = (minutes: number) =>
 
 /** Why a pull request is not ready to merge. */
 export const WAITS = {
-  draft: "Waits until it is no longer a draft",
+  draft: "On hold: it is a draft",
   fixer: "Waits for the fixer",
   fixerAsks: "Waits for you: the fixer needs an answer",
   /** The merge is wanted, and something only a person can solve is in the way. */
@@ -123,6 +126,10 @@ export const WAITS = {
   /** Merge was pressed. */
   merging: "It is being merged.",
   fixerThenMerge: "The fixer works on it first. Then it merges.",
+  /** The fixer changed protected files since Merge was pressed. */
+  fixerThenPress:
+    "The fixer works on it first. Then it waits for one press on Merge.",
+  thenPress: "Waits for its checks and for one press on Merge",
   thenMerge: (names: string[]) =>
     names.length
       ? `Merges once these have passed: ${named(names)}`
@@ -153,6 +160,8 @@ export const PULL_RUN = {
     closed: "Closed",
   },
   green: "Checks passed. A person merges.",
+  pressAgain:
+    "Checks passed. The fixer changed protected files: look at them, then press Merge.",
   goneSession: "The session could not go on. A new one starts.",
   toFixer: "Back to the fixer, then it merges",
   conflictsWith: (base: string) => `Conflicts with ${base}`,
@@ -262,6 +271,26 @@ export const CLOSE = {
   noComment: "The reason could not be posted on it",
   dropped: "Renovate dropped this update. It can be closed.",
   github: "Closing needs a GitHub repository.",
+}
+
+/** A green one that must not be merged as it is. */
+export const HOLD = {
+  database: (moves: string[]) =>
+    `it moves the database from ${moves.join(" and from ")}, and its data has to be moved first.`,
+  /** `fixer` is in the fixer's words. */
+  reason: (seen: string | null, fixer: string | null) =>
+    [
+      seen ? `Don't merge this yet: ${seen}` : "Don't merge this yet.",
+      fixer && `The fixer says: ${fixer}`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  said: "The fixer says that a step outside the code comes first.",
+  anyway: "Merge anyway",
+  ask: (why: string) => `${why}\n\nMerge it anyway?`,
+  /** To another assistant. */
+  confirm: (why: string) =>
+    `${why}\nTell the person. If they merge it anyway, call this again with the text above as acceptHold.`,
 }
 
 /** The Merge button on a pull request. It says what it does. */

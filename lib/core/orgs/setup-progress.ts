@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import { getFixer } from "@/lib/core/fix/fixer"
 import { KAIDO_APP_SLUG } from "@/lib/core/trust/kaido"
 import type { Db } from "@/lib/db"
@@ -26,6 +27,7 @@ export async function setupProgress(
   const app = orgId
     ? await db.app.findFirst({
         where: {
+          ...LIVE,
           orgId,
           ...(appSlug
             ? { slug: appSlug }

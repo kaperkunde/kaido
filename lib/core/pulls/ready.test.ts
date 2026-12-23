@@ -25,6 +25,7 @@ const pull: StoredPull = {
   rules: null,
   conflicts: false,
   createdAt: now.toISOString(),
+  databases: null,
   closed: false,
 }
 const run: NonNullable<Around["run"]> = {
@@ -40,6 +41,7 @@ const run: NonNullable<Around["run"]> = {
   awaits: { head: "a", names: [] },
   outsideAt: null,
   outsideNote: null,
+  protectedFiles: [],
 }
 const fix = (
   state: NonNullable<Around["fixRun"]>["state"],
@@ -51,6 +53,7 @@ const waits = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
     {
       fixRun: null,
       needsPerson: false,
+      hold: null,
       requiredChecks: [],
       run: undefined,
       now,
