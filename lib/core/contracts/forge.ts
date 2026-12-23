@@ -290,7 +290,7 @@ export interface ForgeAdapter {
   /** Moves a branch forward to a commit. Never forces: history stays. */
   advanceBranch(repo: RepoName, branch: string, sha: string): Promise<Result>
   /**
-   * Merges one branch into another by a merge commit. CONFLICT: they clash.
+   * Merges a branch or a commit into a branch by a merge commit. CONFLICT: they clash.
    * `sha` is null when there was nothing to bring in.
    */
   mergeBranch(

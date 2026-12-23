@@ -245,8 +245,12 @@ wizard does not take it for the user's own first app.
   waits at most twice, and once for each issue. What the session is told is
   worked out again when it goes on (`afterWait`).
 - Work built on an open pull request (`buildsOnSha`) holds that one's commits.
-  Its own opens after the first has merged and the base branch was merged in
-  through the forge, so that only its own change is checked. When they clash it
+  They stay set, whatever it waits for later, until the first is settled, and
+  it builds on one at a time. Its own opens after the first has merged. Before
+  that the forge merges in the first one's last commit, so that nothing it
+  dropped comes back, and then the base branch, so that only its own change is
+  checked. Where the last commit cannot be merged in, or no longer has the one
+  built on in its history, a person gets it. When it clashes with the base it
   opens all the same, for a person where Kaido would merge it. If the first is
   closed, a new session starts from the base. A trusted run waits only for a
   merge.

@@ -119,8 +119,14 @@ export async function waitTarget(
   wait: Wait,
 ): Promise<FixRun | null> {
   if (run.waitedFor.length >= MAX_WAITS) return null
-  // What is merged on trust never stands on somebody else's unmerged code.
-  if (run.trustedPerson !== null && wait.until === "pull_request") return null
+  // What is merged on trust never stands on somebody else's unmerged code. And
+  // work holds at most one other pull request: Kaido follows only that one.
+  if (
+    wait.until === "pull_request" &&
+    (run.trustedPerson !== null || run.buildsOnSha !== null)
+  ) {
+    return null
+  }
   const rows = await db.fixRun.findMany({
     where: {
       repoId: run.repoId,

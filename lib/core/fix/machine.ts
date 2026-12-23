@@ -342,8 +342,11 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     question:
       run.abandonNote ??
       (await askedBefore(db, run, trusted?.map((row) => row.reportId) ?? null)),
+    // Nor one that holds another fix's code: this session starts without it.
     pushed:
-      run.abandonNote && run.branch !== run.testBranch ? run.branch : null,
+      run.abandonNote && run.branch !== run.testBranch && !run.buildsOnSha
+        ? run.branch
+        : null,
     waited: ended && { note: run.waitNote!, words: ended.words },
     // With one at a time there is nothing beside it.
     others:
@@ -453,6 +456,8 @@ async function notTaken(db: Db, run: FixRun, before: FixRun, now: Date) {
       branch: before.branch,
       limitedAt: before.limitedAt,
       heardAt: before.heardAt,
+      buildsOnId: before.buildsOnId,
+      buildsOnSha: before.buildsOnSha,
       error: null,
     },
     now,
@@ -558,7 +563,13 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   const starting = await move(
     db,
     run,
-    { state: "starting", blockedOn: null, error: null, ...waited?.change },
+    {
+      state: "starting",
+      blockedOn: null,
+      error: null,
+      // Its work still holds the first one's, whatever it waited for since.
+      ...(run.buildsOnSha ? {} : waited?.change),
+    },
     now,
   )
   if (!starting) return
@@ -1356,8 +1367,10 @@ async function merged(
 
 /**
  * The run's work contains another fix's pull request. That one merges first:
- * else this one would bring it in with itself. Then the base branch is merged
- * in, so that only the run's own change is left to judge. Null: not now.
+ * else this one would bring it in with itself. Then its last commit is merged
+ * in, as it may have dropped what this one took over, and then the base branch,
+ * so that only the run's own change is left to judge. Null: not now, or a
+ * person has it.
  */
 async function afterFirst(
   db: Db,
@@ -1365,7 +1378,7 @@ async function afterFirst(
   now: Date,
   linked: Forge,
   giveUp: boolean,
-): Promise<{ run: FixRun; clash: boolean } | null> {
+): Promise<FixRun | null> {
   const first = await firstPull(db, run)
   if (!first.ok) {
     await forgeTrouble(db, run, now, first.message, giveUp)
@@ -1418,6 +1431,19 @@ async function afterFirst(
     if (again) await archiveSession(run)
     return null
   }
+  // While `buildsOnSha` is set nothing here is merged by Kaido, so it is only
+  // cleared once everything was brought in.
+  const toHuman = async (reason: string) => {
+    const result = await forHuman(db, run, now, linked, reason)
+    if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
+    return null
+  }
+  const last = await bringLast(db, run, linked)
+  if (!last.ok) {
+    if (last.never) return toHuman(WAIT.leftovers)
+    await forgeTrouble(db, run, now, last.message, giveUp)
+    return null
+  }
   const brought = await linked.forge.mergeBranch(linked.repo, {
     into: run.branch!,
     from: run.baseBranch,
@@ -1426,20 +1452,58 @@ async function afterFirst(
     await forgeTrouble(db, run, now, brought.message, giveUp)
     return null
   }
-  const next = await move(
+  // No check runs on it like this. The fixer on pull requests may take it.
+  if (!brought.ok && run.strategy === "merge_dev") return toHuman(WAIT.clash)
+  return move(
     db,
     run,
     {
       buildsOnId: null,
       buildsOnSha: null,
-      headSha: (brought.ok && brought.sha) || run.headSha,
+      headSha: (brought.ok && brought.sha) || last.sha || run.headSha,
       error: null,
     },
     now,
     WAIT.brought,
     brought.ok ? WAIT.broughtDetail(run.baseBranch) : WAIT.clash,
   )
-  return next && { run: next, clash: !brought.ok }
+}
+
+/**
+ * Merges in the last commit of the pull request the run's work contains: what
+ * that one took back since goes here too. `never`: it cannot be done, for
+ * example because its history was rewritten.
+ */
+async function bringLast(
+  db: Db,
+  run: FixRun,
+  { forge, repo }: Forge,
+): Promise<
+  | { ok: true; sha: string | null }
+  | { ok: false; never: boolean; message: string }
+> {
+  const failed = ({ code, message }: { code: string; message: string }) => ({
+    ok: false as const,
+    never: ["CONFLICT", "NOT_FOUND", "INVALID", "TOO_LARGE"].includes(code),
+    message,
+  })
+  const first = await db.fixRun.findUnique({ where: { id: run.buildsOnId! } })
+  if (!first?.prNumber) return failed({ code: "NOT_FOUND", message: "" })
+  const found = await forge.getPullRequest(repo, first.prNumber)
+  if (!found.ok) return failed(found)
+  // Its branch may be gone, or have moved on after the merge.
+  const { headSha } = found.pullRequest
+  if (headSha !== run.buildsOnSha) {
+    const since = await forge.compare(repo, headSha, run.buildsOnSha!)
+    if (!since.ok) return failed(since)
+    // Not in its history: a merge would keep what it dropped.
+    if (since.files.length > 0) return failed({ code: "CONFLICT", message: "" })
+  }
+  const merged = await forge.mergeBranch(repo, {
+    into: run.branch!,
+    from: headSha,
+  })
+  return merged.ok ? { ok: true, sha: merged.sha } : failed(merged)
 }
 
 async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
@@ -1458,12 +1522,10 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       return cancel(db, run, now, "Closed without merging")
     }
   }
-  let clash = false
   if (run.buildsOnSha) {
-    const first = await afterFirst(db, run, now, linked, giveUp)
-    if (!first) return
-    run = first.run
-    clash = first.clash
+    const next = await afterFirst(db, run, now, linked, giveUp)
+    if (!next) return
+    run = next
   }
   const checked = await guard(db, run, linked, branch)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
@@ -1494,12 +1556,6 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   }
 
   const toTarget = run.strategy === "merge_dev" && run.targetBranch
-  // No check runs on it like this. The fixer on pull requests may take it.
-  if (clash && toTarget) {
-    const result = await forHuman(db, run, now, linked, WAIT.clash)
-    if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
-    return
-  }
   const base = toTarget ? run.targetBranch! : run.baseBranch
   const opened = await pullRequestInto(db, run, linked, branch, base)
   if (!opened.ok) return forgeTrouble(db, run, now, opened.message, giveUp)

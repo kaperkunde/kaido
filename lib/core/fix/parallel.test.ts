@@ -506,6 +506,11 @@ describe("building on an open pull request", () => {
     expect(fakes.forge.pullRequests).toHaveLength(1)
   }
 
+  const brought = () =>
+    fakes.forge.calls
+      .filter((call) => call.method === "mergeBranch")
+      .map((call) => (call.args[0] as { from: string }).from)
+
   it("opens its pull request once the first has merged", async () => {
     const { at, a, b } = await built()
     await held(at, a, b)
@@ -521,11 +526,7 @@ describe("building on an open pull request", () => {
     ).toMatchObject({ ok: false })
     await merge(at, a.id)
     await pass()
-    expect(fakes.forge.calls).toContainEqual({
-      method: "mergeBranch",
-      repo: at.repo.fullName,
-      args: [{ into: "claude/b", from: "main" }],
-    })
+    expect(brought()).toEqual(["sha:claude/a", "main"])
     expect(await read(b.id)).toMatchObject({
       state: "pr_open",
       prNumber: 2,
@@ -539,7 +540,7 @@ describe("building on an open pull request", () => {
   it("opens it all the same when the two clash", async () => {
     const { at, a, b } = await built()
     await held(at, a, b)
-    fakes.forge.clash = true
+    fakes.forge.clash = "main"
     await merge(at, a.id)
     await pass()
     expect((await read(b.id)).state).toBe("pr_open")
@@ -551,7 +552,7 @@ describe("building on an open pull request", () => {
       targetBranch: "main",
     })
     await held(at, a, b)
-    fakes.forge.clash = true
+    fakes.forge.clash = "main"
     await merge(at, a.id)
     await pass()
     expect((await read(b.id)).state).toBe("pr_for_human")
@@ -595,6 +596,149 @@ describe("building on an open pull request", () => {
     await pass(11)
     await pass()
     expect(await events(b.id)).toContain(WAIT.restarted)
+  })
+
+  it.each([
+    ["refused", 9999],
+    ["for a merge", null],
+  ])("still holds the first after another wait, %s", async (_, unknown) => {
+    const { at, a, b } = await built({
+      strategy: "merge_dev",
+      targetBranch: "main",
+      requiredChecks: ["test"],
+    })
+    const c = await fix(at)
+    await pass()
+    await wait(b.id, unknown ?? c.number)
+    await stopFixRun(test.db, c.id, "Kim", now)
+    await pass()
+    expect(await read(b.id)).toMatchObject({
+      state: "session_running",
+      buildsOnId: a.id,
+      buildsOnSha: "sha:claude/a",
+    })
+    const green = [{ name: "test", state: "passed" as const, url: null }]
+    fakes.forge.checks.set("claude/b", green)
+    await held(at, a, b)
+    await pass(5)
+    expect((await read(b.id)).state).toBe("branch_pushed")
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+  })
+
+  it("builds on one pull request at a time", async () => {
+    const { at, b } = await built()
+    const c = await fix(at)
+    const wanted = { issueNumber: c.number, note: "" }
+    const run = await read(b.id)
+    expect(
+      await waitTarget(test.db, run, { ...wanted, until: "pull_request" }),
+    ).toBeNull()
+    expect(
+      await waitTarget(test.db, run, { ...wanted, until: "merged" }),
+    ).toMatchObject({ id: c.id })
+  })
+
+  it("keeps the first when a limit stops the message, and names no old branch", async () => {
+    const { at, a, b } = await built()
+    const branch = `${at.repo.fullName}:claude/b`
+    fakes.forge.branches.add(branch)
+    await say(b.id, "KAIDO-ABANDON: needs_person\nWhich one?", "claude/b")
+    expect(await read(b.id)).toMatchObject({
+      state: "paused",
+      branch: "claude/b",
+    })
+    // Its session is lost: the new one starts without the first one's code.
+    await test.db.fixRun.update({
+      where: { id: a.id },
+      data: { state: "cancelled" },
+    })
+    fakes.fixer.set((await read(b.id)).sessionId!, { state: "gone" })
+    await test.db.fixRun.update({
+      where: { id: b.id },
+      data: { state: "queued" },
+    })
+    fakes.fixer.limit = "You've hit your session limit"
+    await pass()
+    await pass()
+    expect(await read(b.id)).toMatchObject({
+      branch: "claude/b",
+      buildsOnSha: "sha:claude/a",
+    })
+    fakes.fixer.limit = null
+    await pass(60)
+    await pass()
+    expect((await read(b.id)).buildsOnSha).toBeNull()
+    expect((await session(b.id)).run.task).not.toContain("claude/b")
+  })
+
+  it("takes over what the first dropped before it merged", async () => {
+    const { at, a, b } = await built()
+    await held(at, a, b)
+    const { fullName } = at.repo
+    fakes.forge.heads.set(`${fullName}:claude/a`, "a2")
+    fakes.forge.diffs.set(`${fullName}:a2...claude/a`, {
+      files: [],
+      additions: 0,
+      deletions: 0,
+    })
+    await merge(at, a.id)
+    await pass()
+    expect(brought()).toEqual(["a2", "main"])
+    expect((await read(b.id)).state).toBe("pr_open")
+  })
+
+  it.each(["rewritten", "clashing"])(
+    "gives it to a person when the first is %s by then",
+    async (how) => {
+      const { at, a, b } = await built({
+        strategy: "merge_dev",
+        targetBranch: "main",
+      })
+      await held(at, a, b)
+      const { fullName } = at.repo
+      fakes.forge.heads.set(`${fullName}:claude/a`, "a2")
+      fakes.forge.diffs.set(`${fullName}:a2...claude/a`, {
+        files: how === "rewritten" ? ["src/old.ts"] : [],
+        additions: 1,
+        deletions: 0,
+      })
+      if (how === "clashing") fakes.forge.clash = "a2"
+      await merge(at, a.id)
+      // The forge refuses once: it is not merged as if nothing was wrong.
+      const open = fakes.forge.openPullRequest
+      fakes.forge.openPullRequest = async () => {
+        fakes.forge.openPullRequest = open
+        return { ok: false, code: "UNAVAILABLE", message: "Later." }
+      }
+      await pass()
+      expect(await read(b.id)).toMatchObject({
+        state: "branch_pushed",
+        buildsOnId: a.id,
+      })
+      await pass()
+      expect(await read(b.id)).toMatchObject({
+        state: "pr_for_human",
+        outcome: WAIT.leftovers,
+        buildsOnSha: null,
+      })
+      expect(brought()).not.toContain("main")
+    },
+  )
+
+  it("says nothing of a pull request once it was stopped", async () => {
+    const { at, a, b } = await built()
+    await held(at, a, b)
+    await stopFixRun(test.db, b.id, "Kim", now)
+    const stopped = await read(b.id)
+    expect(stopped).toMatchObject({
+      state: "cancelled",
+      waitingForId: null,
+      waitingSince: null,
+    })
+    await pass()
+    await merge(at, a.id)
+    await pass()
+    expect((await read(b.id)).timeline).toEqual(stopped.timeline)
   })
 
   it("counts only what it added itself", async () => {

@@ -314,6 +314,8 @@ export const WAIT = {
     `Its pull request opens when #${issue} has merged.`,
   brought: "The other fix has merged",
   broughtDetail: (branch: string) => `${branch} was merged into its branch.`,
+  leftovers:
+    "The pull request it was built on changed later, and Kaido could not take that over. Look for leftovers of it in this one.",
   clash: "It has conflicts with what was merged before it.",
   restarted: "Starts again from the base branch",
   restartedDetail:
