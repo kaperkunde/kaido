@@ -143,6 +143,7 @@ export const RUNS = {
   duration: "Duration",
   soFar: "so far",
   said: "The session says",
+  mergeNote: "For whoever merges",
   queue: "Queue",
   queueRule: "One run per repository at a time.",
   next: "Next in line",

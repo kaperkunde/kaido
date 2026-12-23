@@ -24,6 +24,7 @@ import {
   markSent,
 } from "./comments"
 import { getFixer } from "./fixer"
+import { inert, noteSection, readNote } from "./note"
 import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
@@ -446,6 +447,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       state: "branch_pushed",
       branch,
       summary,
+      mergeNote: readNote(poll.lastMessage?.text),
       blockedOn: null,
       error: null,
     },
@@ -659,9 +661,6 @@ async function guard(
   }
 }
 
-/** Keeps mentions and "closes #1" in someone's words from doing anything. */
-const inert = (text: string) => text.replace(/([@#])(?=\w)/g, "$1\u200b")
-
 async function words(db: Db, run: FixRun) {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
@@ -713,7 +712,9 @@ async function pullRequestInto(
     head: branch,
     base,
     title,
-    body: extra ? `${body}\n\n${extra.note}` : body,
+    body: [body, extra?.note, run.mergeNote && noteSection(run.mergeNote)]
+      .filter(Boolean)
+      .join("\n\n"),
     labels: extra?.labels,
   })
   return opened.ok

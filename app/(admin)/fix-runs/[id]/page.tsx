@@ -179,6 +179,12 @@ export default async function FixRunPage({
               <FixerNote note={run.abandonNote} step={run.step} />
             </div>
           )}
+          {run.mergeNote && (
+            <div>
+              <h3 className="font-semibold">{RUNS.mergeNote}</h3>
+              <FixerNote note={run.mergeNote} step="fix" />
+            </div>
+          )}
           {run.summary && (
             <div>
               <p className="text-muted-foreground text-sm">{RUNS.said}</p>

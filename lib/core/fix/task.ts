@@ -2,6 +2,7 @@ import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 import { ABANDON_RULES } from "./abandon"
+import { NOTE_RULES } from "./note"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
 
@@ -134,7 +135,7 @@ function assemble(input: TaskInput) {
     "- Do not put secrets in the code or in commits.",
     "- Do not wait for an answer.",
     ABANDON_RULES,
-    reproducing ? REPRODUCE_END_RULES : null,
+    reproducing ? REPRODUCE_END_RULES : NOTE_RULES,
     input.trusted
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
       : null,
