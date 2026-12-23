@@ -201,7 +201,9 @@ export default async function IssuePage({
           </Pill>
         )}
         {issue.duplicateOf && <Pill>{UI.duplicate(issue.duplicateOf)}</Pill>}
-        <Pill>{UI.watchers(issue.watchers)}</Pill>
+        <span className="text-muted-foreground text-xs">
+          {UI.watchers(issue.watchers)}
+        </span>
         <ForgeIssueLink issueId={issue.id} />
         {!closed && !awaiting && !issue.appUndecided && (
           <VerdictPicker

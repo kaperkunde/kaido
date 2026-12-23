@@ -67,14 +67,10 @@ export default async function OverviewPage() {
             <p className="text-muted-foreground">{UI.nothingWaits}</p>
           )}
 
-          <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {counters.map(([value, label]) => (
-              <div key={label} className={`${CARD} flex flex-col`}>
-                <dd className="font-heading text-2xl font-bold">{value}</dd>
-                <dt className="text-muted-foreground text-xs">{label}</dt>
-              </div>
-            ))}
-          </dl>
+          {/* Plain text: nothing here waits for you, so nothing looks it. */}
+          <p className="text-muted-foreground">
+            {counters.map(([value, label]) => `${label}: ${value}`).join(" · ")}
+          </p>
 
           <OverviewPulls />
 

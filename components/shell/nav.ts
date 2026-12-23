@@ -19,7 +19,7 @@ export type NavItem = {
   href: string
   label: string
   icon: LucideIcon
-  /** Shows the open-issue count. */
+  /** Shows how many issues wait for you. */
   counts?: boolean
 }
 

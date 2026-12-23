@@ -18,6 +18,7 @@ import {
   readRecommended,
   shortRepo,
 } from "./labels"
+import { waitingForYou } from "./waiting"
 
 /** What the lists show of an issue. */
 
@@ -245,7 +246,7 @@ export async function listIssueRows(
     db.issue.count({ where }),
     db.issue.count({ where: { orgId } }),
     db.issue.count({ where: { orgId, status: { not: "closed" } } }),
-    db.issue.count({ where: { orgId, status: "waiting_review" } }),
+    db.issue.count({ where: waitingForYou(orgId) }),
     repoNames(db, orgId),
   ])
   return {

@@ -149,7 +149,7 @@ export function TriageQueue({
     <section aria-label={QUEUE.title} className="flex flex-col gap-2">
       <h2 className="flex items-center gap-2">
         {QUEUE.title}
-        <Pill tone={total ? "warning" : "success"}>{total}</Pill>
+        {total > 0 && <Pill tone="warning">{total}</Pill>}
       </h2>
       <ul className="flex flex-col gap-2">
         {shown.map((item) => (
