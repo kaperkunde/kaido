@@ -233,7 +233,8 @@ async function sessionFailed(db: Db, run: PullRun, now: Date, why: string) {
 /** The forge would not answer: wait, and in the end give up. */
 async function forgeTrouble(db: Db, run: PullRun, now: Date, message: string) {
   const since =
-    timelineOf(run).at(-1)?.event === FORGE_WAIT
+    // Without an error the last look went well.
+    run.error !== null && timelineOf(run).at(-1)?.event === FORGE_WAIT
       ? eventAt(run, FORGE_WAIT)
       : null
   if (since && now.getTime() - since.getTime() > FORGE_TIMEOUT_MS) {
@@ -248,6 +249,13 @@ async function forgeTrouble(db: Db, run: PullRun, now: Date, message: string) {
     since ? undefined : FORGE_WAIT,
     message,
   )
+}
+
+/** It answered, and there is nothing else to do for now. */
+async function forgeAnswered(db: Db, run: PullRun, now: Date) {
+  if (run.error !== null && timelineOf(run).at(-1)?.event === FORGE_WAIT) {
+    await movePull(db, run, { error: null }, now)
+  }
 }
 
 /** The names and links of the checks that failed on a commit. */
@@ -484,7 +492,7 @@ async function start(
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
   if (checks.failing.length === 0 && pr.mergeable !== false) {
     // The forge has not said yet whether it conflicts: the next pass asks.
-    if (pr.mergeable === null) return
+    if (pr.mergeable === null) return forgeAnswered(db, run, now)
     // Green after all, or on its way there: what a press waits for.
     if (run.merge || run.outsideSince) {
       await movePull(
@@ -506,14 +514,17 @@ async function start(
     return
   }
 
-  if (!allowed) return
+  if (!allowed) return forgeAnswered(db, run, now)
   const fixer = getFixer()
   const status = await fixer.status()
   if (!status.ok || !status.signedIn) {
     await movePull(
       db,
       run,
-      { blockedOn: status.ok ? PULL_RUN.signedOut : status.message },
+      {
+        blockedOn: status.ok ? PULL_RUN.signedOut : status.message,
+        error: null,
+      },
       now,
     )
     return

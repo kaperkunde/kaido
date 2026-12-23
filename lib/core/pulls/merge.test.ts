@@ -1,3 +1,4 @@
+import { fail } from "@kaperkunde/next-kit"
 import {
   afterAll,
   beforeAll,
@@ -10,6 +11,7 @@ import {
 
 import type { ForgeCheckRun, ForgeCommit } from "@/lib/core/contracts/forge"
 import { timelineOf } from "@/lib/core/fix/store"
+import { setPause } from "@/lib/core/fix/usage"
 import { tick as readPulls } from "@/lib/core/pulls/read"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -1449,5 +1451,55 @@ describe("a press while a fix run has the branch", () => {
     await bench.pass()
     await bench.pass(3)
     expect(merges()).toEqual([])
+  })
+})
+
+describe("a forge that does not answer now and then", () => {
+  const silent = () => {
+    const get = fakes.forge.getPullRequest
+    fakes.forge.getPullRequest = async () =>
+      fail("UNAVAILABLE", "The forge did not answer.")
+    return () => {
+      fakes.forge.getPullRequest = get
+    }
+  }
+  async function hiccup(minutes = 1) {
+    const back = silent()
+    await bench.pass(minutes)
+    back()
+    await bench.pass(minutes)
+  }
+
+  it("does not end a merge that waits, unless it stays silent", async () => {
+    const { repo } = await setUp({ checks: [ciCheck("failed")] })
+    await press(repo, { fix: true })
+    await bench.pass()
+    await finishes(repo, {
+      said: "KAIDO-ABANDON: needs_person\nSet the token.",
+    })
+    await hiccup(11)
+    await bench.pass(70)
+    await hiccup(11)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    silent()
+    for (let look = 0; look < 8; look++) await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("failed")
+  })
+
+  it.each([
+    ["the fixer is signed out", () => (fakes.fixer.signedIn = false)],
+    ["fixes are paused", () => setPause(test.db, true, "Kim", bench.now())],
+  ])("does not end one in the queue while %s", async (_, stop) => {
+    const { repo } = await setUp()
+    await stop()
+    await press(repo, { fix: true })
+    await bench.pass()
+    await hiccup()
+    await bench.pass(70)
+    await hiccup()
+    expect((await bench.run(repo.id)).state).toBe("queued")
+    silent()
+    for (let look = 0; look < 8; look++) await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("failed")
   })
 })
