@@ -65,6 +65,8 @@ export function FixRepoForm({
   const id = (name: string) => `${name}-${repo.id}`
   const errorOf = (name: string) =>
     failed?.field === name ? failed.error : undefined
+  const count = (value: string, by: string) =>
+    value.split(by).filter((part) => part.trim()).length
   const choosing = form.rulesChooseDelivery && form.strategy !== "branch_only"
   const merging = form.strategy === "merge_dev"
   const target = form.targetBranch ?? (merging ? "dev" : "")
@@ -164,65 +166,96 @@ export function FixRepoForm({
         </label>
       )}
 
-      {text("baseBranch", SETUP.base, SETUP.baseHint)}
-      {(merging || choosing) && (
-        <>
-          {text(
-            "targetBranch",
-            SETUP.target,
-            merging ? undefined : SETUP.targetRulesHint,
-          )}
-          {text("requiredChecks", SETUP.checks, SETUP.checksHint)}
-        </>
-      )}
       <p className="text-muted-foreground text-sm">
         {STRATEGY[form.strategy].onFail}
       </p>
-
-      {box("redGreen", SETUP.redGreen, SETUP.redGreenHint)}
-      {form.redGreen &&
-        box(
-          "onlyReproduced",
-          SETUP.onlyReproduced,
-          SETUP.onlyReproducedHint,
-          "ml-7",
-        )}
 
       <p className="bg-muted flex justify-between gap-3 rounded-lg px-3 py-2 text-sm">
         <span>{SETUP.secrets}</span>
         <span className="font-semibold">{SETUP.fixed}</span>
       </p>
-      <Field
-        label={SETUP.paths}
-        htmlFor={id("protectedPaths")}
-        hint={SETUP.pathsHint}
-        error={errorOf("protectedPaths")}
+      <Disclosure
+        title={SETUP.branches}
+        description={SETUP.branchesNow(
+          form.baseBranch,
+          merging || choosing ? target : null,
+          count(form.requiredChecks, ","),
+        )}
+        defaultOpen={["baseBranch", "targetBranch", "requiredChecks"].some(
+          errorOf,
+        )}
       >
-        <Textarea
-          id={id("protectedPaths")}
-          name="protectedPaths"
-          rows={4}
-          className="font-mono"
-          value={form.protectedPaths}
-          onChange={(event) => set("protectedPaths", event.target.value)}
-        />
-      </Field>
+        {text("baseBranch", SETUP.base, SETUP.baseHint)}
+        {(merging || choosing) && (
+          <>
+            {text(
+              "targetBranch",
+              SETUP.target,
+              merging ? undefined : SETUP.targetRulesHint,
+            )}
+            {text("requiredChecks", SETUP.checks, SETUP.checksHint)}
+          </>
+        )}
+      </Disclosure>
 
-      <Field
-        label={INSTRUCTIONS.label}
-        htmlFor={id("instructions")}
-        hint={INSTRUCTIONS.hint}
-        error={errorOf("instructions")}
+      <Disclosure
+        title={SETUP.redGreen}
+        description={SETUP.reproduceNow(form.redGreen, form.onlyReproduced)}
+        defaultOpen={["redGreen", "onlyReproduced"].some(errorOf)}
       >
-        <Textarea
-          id={id("instructions")}
-          name="instructions"
-          rows={5}
-          maxLength={4000}
-          value={form.instructions}
-          onChange={(event) => set("instructions", event.target.value)}
-        />
-      </Field>
+        {box("redGreen", SETUP.redGreen, SETUP.redGreenHint)}
+        {form.redGreen &&
+          box(
+            "onlyReproduced",
+            SETUP.onlyReproduced,
+            SETUP.onlyReproducedHint,
+            "ml-7",
+          )}
+      </Disclosure>
+
+      <Disclosure
+        title={SETUP.paths}
+        description={SETUP.pathsNow(count(form.protectedPaths, "\n"))}
+        defaultOpen={Boolean(errorOf("protectedPaths"))}
+      >
+        <Field
+          label={SETUP.paths}
+          htmlFor={id("protectedPaths")}
+          hint={SETUP.pathsHint}
+          error={errorOf("protectedPaths")}
+        >
+          <Textarea
+            id={id("protectedPaths")}
+            name="protectedPaths"
+            rows={4}
+            className="font-mono"
+            value={form.protectedPaths}
+            onChange={(event) => set("protectedPaths", event.target.value)}
+          />
+        </Field>
+      </Disclosure>
+
+      <Disclosure
+        title={INSTRUCTIONS.label}
+        description={form.instructions.trim() ? SETUP.set : SETUP.none}
+        defaultOpen={Boolean(errorOf("instructions"))}
+      >
+        <Field
+          label={INSTRUCTIONS.label}
+          htmlFor={id("instructions")}
+          hint={INSTRUCTIONS.hint}
+          error={errorOf("instructions")}
+        >
+          <Textarea
+            id={id("instructions")}
+            name="instructions"
+            rows={5}
+            maxLength={4000}
+            value={form.instructions}
+            onChange={(event) => set("instructions", event.target.value)}
+          />
+        </Field>
+      </Disclosure>
 
       <Disclosure
         title={SETUP.advanced}

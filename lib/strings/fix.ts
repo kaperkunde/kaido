@@ -28,6 +28,19 @@ export const STRATEGY: Record<
 }
 
 export const SETUP = {
+  branches: "Branches and checks",
+  branchesNow: (base: string, target: string | null, checks: number) =>
+    [
+      target ? `${base} → ${target}` : base,
+      target && `${checks} required ${checks === 1 ? "check" : "checks"}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  reproduceNow: (on: boolean, only: boolean) =>
+    !on ? "Off" : only ? "On · only reproduced bugs are fixed" : "On",
+  pathsNow: (count: number) => `${count} ${count === 1 ? "path" : "paths"}`,
+  set: "Set",
+  none: "None",
   intro:
     "The AI issue reviewer can choose fix only for repositories with fixing on. What a fixer may touch is set here, never by report text.",
   on: "Fixing on",
