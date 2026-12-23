@@ -4,7 +4,7 @@ import { timelineOf } from "@/lib/core/fix/store"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeFixRun, makeIssue, makeRepo } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
-import { mcpCall } from "@/test/mcp"
+import { mcpCall, mcpRequest } from "@/test/mcp"
 import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
 
 import { startPullCare } from "./care"
@@ -399,7 +399,18 @@ describe("a pull request a fix run owns", () => {
 })
 
 describe("over MCP", () => {
-  it("is destructive, records the door, and stays in the organization", async () => {
+  it("does not call merging or running the fixer destructive", async () => {
+    const admin = await makeAdmin(test.db)
+    const listed = await mcpRequest({ db: test.db, admin }, "tools/list")
+    const tools = listed.tools as { name: string; annotations: object }[]
+    for (const name of ["merge_pull_request", "run_pull_fixer"]) {
+      expect(
+        tools.find((tool) => tool.name === name)?.annotations,
+      ).toMatchObject({ destructiveHint: false, openWorldHint: true })
+    }
+  })
+
+  it("records the door, and stays in the organization", async () => {
     const { repo } = await setUp({ checks: [ciCheck("passed")] })
     const other = await makeRepo(test.db)
     const admin = await makeAdmin(test.db, { name: "Kim" })

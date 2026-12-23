@@ -235,7 +235,6 @@ export const stopPullFixer = defineAction({
   description:
     "Use this when the fixer should stop working on a pull request: the session is interrupted and nothing more is added or merged.",
   kind: "write",
-  destructive: true,
   openWorld: true,
   input: z.object({ runId: z.string().min(1).max(64).describe("The run.") }),
   output: z.object({ runId: z.string() }),
@@ -376,7 +375,7 @@ export const mergePull = defineAction({
   description:
     "Use this when a person wants an open pull request merged. Green ones merge at once. With fix, one with failing checks or conflicts is first got green by the fixer and then merged without asking again. Say which pull request, repository and target branch before you call it.",
   kind: "write",
-  destructive: true,
+  // Not destructive: a merge can be reverted in Git.
   idempotent: true,
   openWorld: true,
   input: z.object({
