@@ -408,6 +408,7 @@ model App {
 
   apiKeys         ApiKey[]
   repos           AppRepo[]
+  readRepos       AppReadRepo[]
   reporters       Reporter[]
   reports         Report[]
   issues          Issue[]
@@ -519,6 +520,8 @@ model Repo {
   connection          ForgeConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   /// "owner/name".
   fullName            String
+  /// As the forge last said; null until it was asked.
+  private             Boolean?
   syncState           SyncState       @default(none)
   syncError           String?
   /// The poll fallback reads forge issues changed since this.
@@ -733,6 +736,23 @@ model AppRepo {
 
   @@id([appId, repoId])
   @@index([repoId])
+}
+
+/// A repository a fix for this app may read. It need not be linked.
+model AppReadRepo {
+  id        String   @id @default(cuid())
+  appId     String
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  /// "owner/name" on GitHub.
+  fullName  String
+  /// What it holds, in an admin's words: the AI issue reviewer chooses by it.
+  holds     String   @default("")
+  /// As the forge last said.
+  private   Boolean?
+  createdAt DateTime @default(now())
+
+  /// The migration also makes (appId, lower(fullName)) unique.
+  @@index([appId])
 }
 
 /// Webhook deliveries already handled, by the forge's delivery id.
@@ -1064,6 +1084,9 @@ model Verdict {
   delivery           FixStrategy?
   /// The AI issue reviewer chose `delivery`, following the rules.
   deliveryByRules    Boolean       @default(false)
+  /// fix: what its session also gets to read. human_review with a fixer's
+  /// question: what that run had, and what it asks for (lib/core/repos/reads.ts).
+  reads              Json?
   state              VerdictState  @default(executed)
   /// A trusted request: the list entry that applied (null for an admin's own),
   /// who that is, and what the AI issue reviewer had said.
@@ -1250,6 +1273,8 @@ model FixRun {
   sessionId          String?
   sessionUrl         String?
   branch             String?
+  /// The repositories its sessions get beside this one, to read only.
+  reads              Json?
   prNumber           Int?
   prUrl              String?
   ciState            String?

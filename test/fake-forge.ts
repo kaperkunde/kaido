@@ -7,6 +7,7 @@ import type {
   ForgeCheckRun,
   ForgeIssue,
   ForgePullRequest,
+  ForgeRepository,
 } from "@/lib/core/contracts/forge"
 import { signBody, verifyBody } from "@/lib/core/security/hmac"
 
@@ -17,6 +18,10 @@ import { signBody, verifyBody } from "@/lib/core/security/hmac"
  */
 export type FakeForge = ForgeAdapter & {
   calls: { method: string; repo: string; args: unknown[] }[]
+  /** What the sign-in reaches. */
+  repositories: ForgeRepository[]
+  /** While true, the list of them cannot be read. */
+  refuseList: boolean
   issues: Map<string, ForgeIssue[]>
   comments: { repo: string; number: number; body: string }[]
   /** Branch names that exist, as "repo:branch". */
@@ -80,6 +85,8 @@ export function fakeForge(): FakeForge {
 
   const forge: FakeForge = {
     calls: [],
+    repositories: [],
+    refuseList: false,
     issues: new Map(),
     comments: [],
     branches: new Set(),
@@ -97,7 +104,9 @@ export function fakeForge(): FakeForge {
 
     async listRepositories() {
       record("listRepositories", "")
-      return ok({ repositories: [], truncated: false })
+      return forge.refuseList
+        ? fail("UNAVAILABLE", "The forge did not answer.")
+        : ok({ repositories: forge.repositories, truncated: false })
     },
     async verifyAccess(repo) {
       record("verifyAccess", repo)

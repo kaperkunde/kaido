@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { READS_MAX } from "./reads"
+
 /**
  * The fixed verdict set, shared by the AI issue reviewer (its forced tool),
  * the human picker and the MCP tools.
@@ -17,6 +19,16 @@ export type CloseReasonInput = z.infer<typeof closeReasonSchema>
 export const deliverySchema = z.enum(["pr", "merge_dev"])
 export type Delivery = z.infer<typeof deliverySchema>
 
+const reads = z
+  .array(
+    z.object({
+      repo: z.string().trim().min(3).max(201).describe('"owner/name".'),
+      why: z.string().trim().max(300).optional().describe("What for."),
+    }),
+  )
+  .max(READS_MAX)
+export type Reads = z.infer<typeof reads>
+
 const fix = z.object({
   kind: z.literal("fix").describe("Queue a fix run."),
   repoId: z.string().min(1).describe("A repository with fixing on."),
@@ -24,6 +36,11 @@ const fix = z.object({
     .optional()
     .describe(
       "How the fix lands. pr: a pull request a person merges. merge_dev: merged into the target branch once CI passes, only where the repository lets the rules choose. Left out: the recommendation's, else the repository's strategy.",
+    ),
+  reads: reads
+    .optional()
+    .describe(
+      "Repositories its session also gets, to read only: ones that get_issue lists in readRepos, or any other the GitHub App can see. Only what the fix cannot do without. Think twice about a private one for a fix in a public repository. Left out: those the run that asked a question had, else none.",
     ),
 })
 const ask = z.object({

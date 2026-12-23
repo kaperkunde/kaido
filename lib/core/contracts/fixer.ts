@@ -10,6 +10,8 @@ export type FixerStart = {
   /** "owner/name". */
   repo: string
   baseBranch: string
+  /** Repositories cloned beside it, to read. The task says read only. */
+  readRepos?: string[]
   /** At most FIXER_TASK_MAX characters. No secrets. */
   task: string
   title: string
