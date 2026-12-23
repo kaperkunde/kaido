@@ -52,24 +52,41 @@ describe("the fixer's task", () => {
     expect(buildTask(full)).toContain("It starts here")
   })
 
-  it("lets a workflow change only where a person sent its failure", () => {
-    const may = "you may change files matching `.github/**`"
+  it("lets a workflow change without asking where a person wanted the work", () => {
+    const may = "matching `.github/**`, make it yourself: do not ask"
     const only = "only where a team comment asks for that change"
     const rules = (extra: Partial<TaskInput>) =>
       outside(buildTask({ ...input, ...extra }))
-    const sent = { mainBranch: true, mayChangeWorkflows: true }
-    expect(rules(sent)).toContain(may)
-    expect(rules(sent)).not.toContain(only)
-    expect(rules(sent)).toContain("a person merges it")
+    const sent = { wanted: true }
+    for (const extra of [
+      sent,
+      { trusted: true },
+      { ...sent, mainBranch: true },
+    ]) {
+      expect(rules(extra)).toContain(may)
+      expect(rules(extra)).not.toContain(only)
+      expect(rules(extra)).toContain("A person merges it")
+      expect(rules(extra)).toContain("Never skip or weaken a check, widen")
+      expect(rules(extra)).toContain("least permissions")
+    }
     // The other protected files stay as they are.
     const more = rules({
       ...sent,
       protectedPaths: [".github/**", "infra/**"],
     })
-    expect(more).toContain("Protected files: `infra/**`. Change one only")
-    for (const extra of [{ mainBranch: true }, { mayChangeWorkflows: true }]) {
+    expect(more).toContain("protected files: `infra/**`. Change one only")
+    for (const extra of [{}, { mainBranch: true }]) {
       expect(rules(extra)).not.toContain(may)
       expect(rules(extra)).toContain(only)
+    }
+  })
+
+  it("keeps files under .env off limits in every case", () => {
+    const protectedPaths = [".github/**", "infra/**", "**/*.env*"]
+    for (const extra of [{}, { wanted: true }, { trusted: true }]) {
+      const rules = outside(buildTask({ ...input, protectedPaths, ...extra }))
+      expect(rules).toContain("- Never change files matching: `**/*.env*`,")
+      expect(rules.match(/\.env/g)).toHaveLength(1)
     }
   })
 
@@ -89,8 +106,9 @@ describe("the fixer's task", () => {
   })
 
   it("lets only the team or a trusted request change protected files", () => {
-    const open = outside(buildTask(input))
-    const trusted = outside(buildTask({ ...input, trusted: true }))
+    const infra = { ...input, protectedPaths: ["infra/**"] }
+    const open = outside(buildTask(infra))
+    const trusted = outside(buildTask({ ...infra, trusted: true }))
     expect(open).toContain(
       "Change one only where a team comment asks for that change:",
     )

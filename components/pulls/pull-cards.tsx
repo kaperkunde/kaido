@@ -131,6 +131,7 @@ export function PullCards({
               <bdi>{pull.waitsFor}</bdi>
             </p>
           )}
+          {pull.protectedChange && <Words text={pull.protectedChange} />}
           {pull.fixer && !pull.merged && <FixerRun run={pull.fixer} />}
           {merge && pull.github && !pull.merged && !pull.closed && (
             <>

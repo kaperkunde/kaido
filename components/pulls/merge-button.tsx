@@ -101,6 +101,15 @@ export function MergeButton({
               {MERGE.retry}
             </Button>
           )}
+          {fixer.asks && !fixer.stuck && (
+            <Button
+              className={TARGET}
+              disabled={pending}
+              onClick={() => merge({ label: MERGE.whenGreen, fix: true })}
+            >
+              {MERGE.whenGreen}
+            </Button>
+          )}
           <Button
             variant="destructive-soft"
             className={TARGET}

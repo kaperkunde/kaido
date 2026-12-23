@@ -68,6 +68,9 @@ export const PULLS = {
       : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
   notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
   note: "What the fixer wrote",
+  /** `why` is in the fixer's words. */
+  protected: (files: string[], why: string | null) =>
+    `Changes protected files: ${files.join(", ")}.${why ? ` ${why}` : ""}`,
   more: "More",
   details: "Details",
   runs: "Pull request runs",
@@ -123,6 +126,10 @@ export const WAITS = {
   /** Merge was pressed. */
   merging: "It is being merged.",
   fixerThenMerge: "The fixer works on it first. Then it merges.",
+  /** The fixer changed protected files since Merge was pressed. */
+  fixerThenPress:
+    "The fixer works on it first. Then it waits for one press on Merge.",
+  thenPress: "Waits for its checks and for one press on Merge",
   thenMerge: (names: string[]) =>
     names.length
       ? `Merges once these have passed: ${named(names)}`
@@ -153,6 +160,8 @@ export const PULL_RUN = {
     closed: "Closed",
   },
   green: "Checks passed. A person merges.",
+  pressAgain:
+    "Checks passed. The fixer changed protected files: look at them, then press Merge.",
   goneSession: "The session could not go on. A new one starts.",
   toFixer: "Back to the fixer, then it merges",
   conflictsWith: (base: string) => `Conflicts with ${base}`,

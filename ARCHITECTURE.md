@@ -84,6 +84,20 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
 
+## Protected files
+
+- Kaido never merges a change to one by itself. The tasks say what a session may
+  change (`lib/core/fix/protected.ts`), Kaido's own checks see to the rest.
+- Where a person wanted the work (a trusted request, a fix a person chose, or
+  Merge pressed on a pull request), the session changes `.github/**` itself
+  where the solution needs it, without asking. For a public report that the
+  reviewer sent on, only a team comment allows it: a pushed workflow can run
+  with secrets before anybody looked.
+- Other protected files change only where the team or the trusted request asks
+  for that change, and never in a pull request run. Those under `.env` never.
+- `protectedFiles` and `protectedWhy` on both kinds of run are for the card. The
+  reason is the session's (`Protected:` in its note), so untrusted.
+
 ## Problems with Kaido itself
 
 `lib/core/trust/kaido.ts`: an admin's report about Kaido is a request for the
@@ -144,8 +158,7 @@ wizard does not take it for the user's own first app.
   elsewhere, and to say then what a person must do and where. It starts no
   workflow, release or deploy; it may run failed jobs again ("Checks that fail
   for a reason outside the code"). `.github/**` is always protected for it,
-  so a person merges a change to a workflow. It may make one where a person chose
-  the fix.
+  so a person merges a change to a workflow ("Protected files").
 
 ## The fixer on pull requests
 
@@ -161,7 +174,8 @@ wizard does not take it for the user's own first app.
   repository's queue with fix runs. Rows are kept: the timeline says who asked,
   cancelled and merged.
 - The session commits on its own `claude/` branch. Kaido checks what it changed
-  (protected paths, always with `.github/**`) and then fast-forwards the pull
+  (protected paths, always with `.github/**`, which only a press of Merge opens)
+  and then fast-forwards the pull
   request's branch, never forcing. So a push by anybody else stops the run, and
   nothing unchecked reaches the branch. A session that pushed there itself is
   checked all the same.
@@ -182,6 +196,9 @@ wizard does not take it for the user's own first app.
   has not changed for the settle time; else it waits for the checks to settle. A
   push by another, another base, a draft or a close drops it. A merge settles
   fix runs through `pullRequestMerged`.
+- Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
+  longer merges: the run goes on until it is green and then ends, for one more
+  press. A press at that head while it goes on counts as that one.
 - The button says what the press does. Where that changed before the press
   arrived, the server refuses. An assistant is told which flag to send instead,
   and without `fix` the fixer never starts for it.

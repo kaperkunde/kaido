@@ -76,6 +76,8 @@ export async function resumeRun(
     run,
     {
       ...change,
+      protectedFiles: [],
+      protectedWhy: null,
       ...(handed && !stillMerges
         ? { strategy: "pr", deliveryByRules: false }
         : {}),

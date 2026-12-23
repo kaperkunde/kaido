@@ -7,6 +7,11 @@ import {
 } from "@/lib/core/fix/failures"
 import { NOTE_MARK } from "@/lib/core/fix/note"
 import { outsideRules } from "@/lib/core/fix/outside"
+import {
+  isWorkflow,
+  PUSHED_WORKFLOW_RULE,
+  WORKFLOW_RULE,
+} from "@/lib/core/fix/protected"
 import { scrub } from "@/lib/core/fix/scrub"
 import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
@@ -59,6 +64,9 @@ export function buildPullTask(input: PullTaskInput): string {
     input.ageDays === null ? null : `it was opened ${input.ageDays} days ago`,
   ].filter(Boolean)
   const earlier = earlierFailures(input.earlier ?? [])
+  const closed = input.protectedPaths.filter(
+    (glob) => !(input.askedFor && isWorkflow(glob)),
+  )
 
   return [
     `Look into pull request #${input.number} of the repository ${input.repo}.`,
@@ -111,8 +119,9 @@ export function buildPullTask(input: PullTaskInput): string {
     "- Never get a check green by skipping, deleting or weakening a test or a check.",
     "- First find the cause yourself. How to solve it is your decision: make the smallest change that does.",
     "- Nobody answers while you work, so do not wait or ask.",
-    input.protectedPaths.length > 0
-      ? `- Do not change files matching: ${input.protectedPaths.map((glob) => `\`${glob}\``).join(", ")}. What a merge of the base branch brings in is fine.`
+    ...(input.askedFor ? [WORKFLOW_RULE, PUSHED_WORKFLOW_RULE] : []),
+    closed.length > 0
+      ? `- Do not change files matching: ${closed.map((glob) => `\`${glob}\``).join(", ")}. What a merge of the base branch brings in is fine.`
       : null,
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",

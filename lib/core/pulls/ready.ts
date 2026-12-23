@@ -23,6 +23,7 @@ type Run = Pick<
   | "awaits"
   | "outsideAt"
   | "outsideNote"
+  | "protectedFiles"
 > & { missingChecks: string[] }
 
 export type Around = {
@@ -55,12 +56,15 @@ function merging(
   now: Date,
 ): string {
   if (run.state === "merging") return WAITS.merging
-  if (run.state !== "checking") return WAITS.fixerThenMerge
+  const asks = run.protectedFiles.length > 0
+  const fixer = asks ? WAITS.fixerThenPress : WAITS.fixerThenMerge
+  if (run.state !== "checking") return fixer
   if (isStuck(run)) return WAITS.you
   // What is stored is about another commit than the one that waits.
   if (pull.headSha !== run.headSha) return WAITS.thenMerge([])
   // The next look sends it to the fixer.
-  if (pull.checks === "failed" || pull.conflicts) return WAITS.fixerThenMerge
+  if (pull.checks === "failed" || pull.conflicts) return fixer
+  if (asks) return WAITS.thenPress
   const missed = awaited(run)
   // What is stored about the pull request can be the newer of the two.
   const late = missed?.filter((name) => !pull.ran?.includes(name)) ?? []
@@ -133,7 +137,10 @@ export function waitsFor(
       return fixing(around.fixRun, true)
     }
     if (waitsOutside(run)) {
-      return WAITS.outside(run.outsideNote ?? OUTSIDE.noReason, run.merge)
+      return WAITS.outside(
+        run.outsideNote ?? OUTSIDE.noReason,
+        run.merge && run.protectedFiles.length === 0,
+      )
     }
     return run.merge ? merging(pull, run, required, now) : WAITS.fixer
   }

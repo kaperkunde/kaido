@@ -343,14 +343,91 @@ describe("fixing first", () => {
   })
 
   it.each([
-    ["touches a protected path", { files: [".github/workflows/ci.yml"] }],
+    ["touches a file with secrets", { files: [".github/ci.env"] }],
+    [
+      "touches another protected path",
+      { files: [".github/workflows/ci.yml", "infra/main.tf"] },
+    ],
   ])("does not merge when the fixer %s", async (_what, push) => {
-    const { repo } = await fixing()
+    const { repo } = await setUp({}, { protectedPaths: ["infra/**"] })
+    await press(repo, { fix: true })
+    await bench.pass()
     await finishes(repo, push)
     const run = await bench.run(repo.id)
     expect(run.state).toBe("stopped")
     expect(run.outcome).toContain("Not merged.")
+    expect(bench.calls("advanceBranch")).toEqual([])
     expect(merges()).toEqual([])
+  })
+
+  describe("where the fixer changed a workflow", () => {
+    const ci = ".github/workflows/ci.yml"
+    const said = "KAIDO-NOTE\nProtected: ci.yml needs Node 24.\nCause: Node."
+    const card = async (repo: Repo) => {
+      await readPulls(test.db, bench.now())
+      return (await listOpenPulls(test.db, repo.orgId, {}, bench.now()))
+        .items[0]!
+    }
+
+    it("adds it to the pull request, and merges at one more press", async () => {
+      const { repo } = await fixing()
+      expect(bench.sessions()[0]!.run.task).toContain("make it yourself")
+      const { sha } = await finishes(repo, { files: [ci, "a.ts"], said })
+      expect(bench.calls("advanceBranch")).toMatchObject([
+        { args: ["topic-1", sha] },
+      ])
+      expect(merges()).toEqual([])
+      expect(await bench.run(repo.id)).toMatchObject({
+        state: "passed",
+        outcome: expect.stringContaining("then press Merge"),
+        protectedFiles: [ci],
+      })
+      expect(await card(repo)).toMatchObject({
+        ready: true,
+        protectedChange: `Changes protected files: ${ci}. ci.yml needs Node 24.`,
+      })
+      await pressed(repo, { head: sha })
+      expect(merges()).toMatchObject([{ args: [1, sha, expect.anything()] }])
+    })
+
+    it("takes that press while its checks still run", async () => {
+      const { repo } = await fixing()
+      const { sha } = await bench.push(repo.id, {
+        files: [ci],
+        said,
+        checks: [ciCheck("pending")],
+      })
+      await bench.pass()
+      expect(await card(repo)).toMatchObject({
+        fixer: { asks: true },
+        waitsFor: "Waits for its checks and for one press on Merge",
+      })
+      expect(await press(repo, { head: sha, fix: true })).toMatchObject({
+        ok: true,
+        already: false,
+      })
+      fakes.forge.checks.set(sha, [ciCheck("passed")])
+      await bench.pass(3)
+      expect(merges()).toHaveLength(1)
+    })
+
+    it("still waits after a later session changed only code", async () => {
+      const { repo } = await fixing()
+      await finishes(repo, {
+        files: [ci],
+        said,
+        checks: [ciCheck("failed", "lint")],
+      })
+      await bench.pass()
+      expect(bench.sessions()).toHaveLength(2)
+      await finishes(repo)
+      expect(merges()).toEqual([])
+      expect(await bench.run(repo.id)).toMatchObject({
+        state: "passed",
+        protectedFiles: [ci],
+        protectedWhy: "ci.yml needs Node 24.",
+      })
+    })
   })
 
   it("does not merge when the fixer's commit has no checks", async () => {
