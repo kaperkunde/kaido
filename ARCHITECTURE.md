@@ -166,15 +166,36 @@ wizard does not take it for the user's own first app.
   checked all the same.
 - Green means the required checks and every check of the commit the fixer
   started from. One that never registers times out as not green.
+- With conflicts GitHub runs no `pull_request` workflows, so that commit does not
+  say which checks to expect. Without `requiredChecks`, `readCheckHistory` does:
+  the newest commit of the pull request on which such a workflow ran, else what
+  ran on most of the last five merged into the same branch. No checks is fine
+  only where those had none. Where nothing tells, it stops; where the forge does
+  not answer, it waits.
 - Two tries a pull request, until a person pushes to it or asks again. A bot's
   push does not count as that.
 - Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
   the head they saw plus the fixer's commits, squash first, not past branch
   protection. It merges at once only where `requiredChecks` is set and all
   passed, or where they accepted that there are no checks and the pull request
-  has not changed for the settle time; else it waits for the checks to settle. A push by another, another
-  base, a draft or a close drops it. A
-  merge settles fix runs through `pullRequestMerged`.
+  has not changed for the settle time; else it waits for the checks to settle. A
+  push by another, another base, a draft or a close drops it. A merge settles
+  fix runs through `pullRequestMerged`.
+- The button says what the press does. Where that changed before the press
+  arrived, the server refuses. An assistant is told which flag to send instead,
+  and without `fix` the fixer never starts for it.
+- A press stays wanted. `PullRun.failures` (`lib/core/pulls/failures.ts`) keeps
+  what failed and what each session did; the next task quotes it. The run goes
+  back to the fixer for failed checks, new conflicts, a refused merge or a lost
+  session. When two tries in a row fail for the same reason, after six failures,
+  or when the session says that something outside is in the way
+  (`KAIDO-ABANDON: needs_person`), it waits in `checking` with the reason in
+  `blockedOn` (`isStuck`). It is looked at every ten minutes and still merges
+  once green; a press gives it new tries.
+- One run at a time has a branch. A press while a fix run has it (`fixClaim`)
+  waits (`heldById`), and takes over the commits that run checked. It ends where
+  the fix run leaves it to a person. A fix run that merges by itself takes no
+  press.
 
 ## Comments, severity and abandoning
 

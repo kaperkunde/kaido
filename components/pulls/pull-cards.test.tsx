@@ -1,0 +1,133 @@
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+
+import { PullCards, type PullRow } from "./pull-cards"
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }))
+// The package imports "next/link" without its extension, which Node refuses.
+vi.mock("@kaperkunde/ui/button", () => ({
+  Button: ({
+    variant,
+    ...props
+  }: React.ComponentProps<"button"> & { variant?: string }) => (
+    <button data-variant={variant} {...props} />
+  ),
+}))
+vi.mock("@/lib/actions/pulls", () => ({
+  mergePullAction: vi.fn(),
+  cancelPullMergeAction: vi.fn(),
+}))
+
+const pull: PullRow = {
+  repoId: "r",
+  repo: "acme/web",
+  number: 1,
+  title: "Change",
+  url: null,
+  author: "sam",
+  openedBy: "people",
+  draft: false,
+  base: "main",
+  checks: "passed",
+  conflicts: false,
+  merged: false,
+  ready: true,
+  notStarted: [],
+  waitsFor: null,
+  needsPerson: false,
+  issueNumber: null,
+  fixRun: null,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  head: "a",
+  ownBranch: true,
+  fixing: true,
+  github: true,
+  fixer: null,
+}
+const fixer: NonNullable<PullRow["fixer"]> = {
+  runId: "p",
+  state: "running",
+  merge: false,
+  stuck: false,
+  missing: [],
+  outcome: null,
+  note: null,
+  at: "2026-12-01T00:00:00.000Z",
+}
+const fixRun = { id: "f", number: 28, working: true, merges: false }
+
+const html = (change: Partial<PullRow>) =>
+  renderToStaticMarkup(<PullCards pulls={[{ ...pull, ...change }]} merge />)
+const buttons = (change: Partial<PullRow>) =>
+  [...html(change).matchAll(/>([^<]*)<\/button>/g)].map((match) => match[1])
+
+describe("the button on a pull request", () => {
+  it.each<[string, Partial<PullRow>]>([
+    ["Merge", {}],
+    ["Fix, then merge", { checks: "failed" }],
+    ["Fix, then merge", { conflicts: true }],
+    ["Merge when green", { checks: "running" }],
+    ["Merge when green", { checks: "held" }],
+    ["Merge when green", { checks: "unknown" }],
+    ["Merge when green", { conflicts: null }],
+    ["Merge when green", { notStarted: ["test"] }],
+    ["Merge when green", { fixer, checks: "failed" }],
+    ["Merge when green", { fixRun, checks: "failed" }],
+    ["Merge without checks", { checks: "none" }],
+    ["Merge without checks", { checks: "none", conflicts: null }],
+  ])("says %s", (label, change) => {
+    expect(buttons(change)).toEqual([label])
+  })
+
+  it("names the checks that never ran beside it", () => {
+    const change = {
+      fixer: { ...fixer, state: "stopped" as const, missing: ["e2e"] },
+    }
+    expect(buttons(change)).toEqual(["Merge without them"])
+    expect(html(change)).toContain("Never ran: e2e")
+  })
+
+  it.each<[string, Partial<PullRow>]>([
+    ["From a fork", { checks: "failed", ownBranch: false }],
+    ["Fixing is off for acme/web", { conflicts: true, fixing: false }],
+    [
+      "no longer a draft",
+      { draft: true, waitsFor: "Waits until it is no longer a draft" },
+    ],
+    [
+      "Merges by itself",
+      {
+        fixRun: { ...fixRun, merges: true },
+        waitsFor: "Merges by itself once the checks are in",
+      },
+    ],
+  ])("gives way to the reason: %s", (why, change) => {
+    expect(buttons(change)).toEqual([])
+    expect(html(change)).toContain(why)
+    expect(html(change)).not.toContain("alert")
+  })
+
+  it("takes a merge that waits back", () => {
+    expect(html({ fixer: { ...fixer, merge: true } })).toContain("Cancel merge")
+    expect(
+      html({ fixer: { ...fixer, merge: true, state: "merging" } }),
+    ).not.toContain("<button")
+  })
+
+  it("offers another try with the reason, the rest of it behind More", () => {
+    const reason = `No runner is online. ${"Look there. ".repeat(40)}The end.`
+    const shown = html({
+      fixer: {
+        ...fixer,
+        merge: true,
+        stuck: true,
+        state: "blocked",
+        outcome: reason,
+      },
+    })
+    expect(shown).toContain("Needs you")
+    expect(shown).toContain("Try again")
+    expect(shown).toContain("Cancel merge")
+    expect(shown.indexOf("More")).toBeLessThan(shown.indexOf("The end."))
+  })
+})

@@ -1,3 +1,10 @@
+import { ABANDON_MARK } from "@/lib/core/fix/abandon"
+import {
+  currentFailure,
+  earlierFailures,
+  type Failure,
+  type FailedCheck,
+} from "@/lib/core/fix/failures"
 import { NOTE_MARK } from "@/lib/core/fix/note"
 import { scrub } from "@/lib/core/fix/scrub"
 import { readRules, type TaskInput } from "@/lib/core/fix/task"
@@ -24,7 +31,9 @@ export type PullTaskInput = {
   askedFor: boolean
   draft: boolean
   conflicts: boolean
-  failing: { name: string; url: string | null }[]
+  failing: FailedCheck[]
+  /** What failed before this try, and what was done about it. */
+  earlier?: Failure[]
   ageDays: number | null
   protectedPaths: string[]
   /** The admins' standing instructions for this repository. */
@@ -32,8 +41,6 @@ export type PullTaskInput = {
   reads: TaskInput["reads"]
   fixedPrivate: boolean | null
 }
-
-const FAILING_MAX = 20
 
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
@@ -46,10 +53,7 @@ export function buildPullTask(input: PullTaskInput): string {
     input.draft ? "it is a draft" : null,
     input.ageDays === null ? null : `it was opened ${input.ageDays} days ago`,
   ].filter(Boolean)
-  const failing = input.failing
-    .slice(0, FAILING_MAX)
-    .map((check) => `${check.name} ${check.url ?? ""}`.trim())
-    .join("\n")
+  const earlier = earlierFailures(input.earlier ?? [])
 
   return [
     `Look into pull request #${input.number} of the repository ${input.repo}.`,
@@ -81,7 +85,17 @@ export function buildPullTask(input: PullTaskInput): string {
     quote(input.author, "pull request author", 100),
     quote(input.headRef, "branch of the pull request", 200),
     quote(input.baseRef, "base branch", 200),
-    ...(failing ? [quote(failing, "failing checks", 3000)] : []),
+    ...(input.failing.length > 0
+      ? [currentFailure({ checks: input.failing })]
+      : []),
+    ...(earlier
+      ? [
+          "",
+          "Earlier tries did not get it merged. What failed each time, and what the session then did:",
+          earlier,
+          "Do not try the same again. If the same failure came back, find out first whether something outside the code causes it.",
+        ]
+      : []),
     "",
     "Rules:",
     "- This session starts from the pull request's branch. Commit on top of it and push only to your session's claude/ branch. Kaido adds your commits to the pull request.",
@@ -97,6 +111,9 @@ export function buildPullTask(input: PullTaskInput): string {
       : null,
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",
+    "- Something outside the code may stop it: no runner for the checks, an expired key, a service that is down, a setting or a right only a person has. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:",
+    `${ABANDON_MARK} needs_person`,
+    "<in one or two plain sentences: what is in the way, and what the person must do and where>",
     `- If nothing should be done, or you cannot or should not fix it, push nothing and start your last message with \`${LEFT_MARK}\` and why, in a few sentences.`,
     "- When you have pushed commits, make your last message a short note for the person who merges, in plain text like this, with nothing before it. Put the same in the commit message, without its first line, and leave out @names, issue numbers, links and addresses there.",
     NOTE_MARK,

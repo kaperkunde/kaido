@@ -1,20 +1,32 @@
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
+import type { FixState } from "@/lib/generated/prisma/enums"
 import { WAITS } from "@/lib/strings/pulls"
 
 import type { StoredPull } from "./snapshot"
-import { isOver } from "./store"
+import { isOver, isStuck } from "./store"
 
 /** Whether a pull request can be merged now, and if not, what it waits for. */
 
 type Run = Pick<
   PullRun,
-  "state" | "merge" | "acceptNoChecks" | "checkingAt" | "startSha" | "headSha"
+  | "state"
+  | "merge"
+  | "acceptNoChecks"
+  | "checkingAt"
+  | "startSha"
+  | "headSha"
+  | "blockedOn"
 > & { missingChecks: string[] }
 
 export type Around = {
-  /** Kaido's fix run still works on its branch or judges it. */
-  fixRunning: boolean
+  /** Kaido's fix run that still works on its branch or judges it. */
+  fixRun: {
+    number: number
+    state: FixState
+    /** It merges it without a press. */
+    merges: boolean
+  } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
   requiredChecks: string[]
@@ -32,8 +44,11 @@ function merging(
 ): string {
   if (run.state === "merging") return WAITS.merging
   if (run.state !== "checking") return WAITS.fixerThenMerge
+  if (isStuck(run)) return WAITS.you
   // What is stored is about another commit than the one that waits.
   if (pull.headSha !== run.headSha) return WAITS.thenMerge([])
+  // The next look sends it to the fixer.
+  if (pull.checks === "failed" || pull.conflicts) return WAITS.fixerThenMerge
   const names = [...new Set([...pull.pending, ...absent])]
   const since = run.checkingAt ?? now
   const minutes = Math.ceil((+since + CI_SETTLE_MS - +now) / 60_000)
@@ -59,6 +74,19 @@ export function notStarted(
   return ran ? required.filter((name) => !ran.includes(name)) : []
 }
 
+/** While a fix run has its branch. */
+function fixing(
+  { number, state, merges }: NonNullable<Around["fixRun"]>,
+  pressed: boolean,
+): string {
+  if (state === "paused") return WAITS.fixAsks(number)
+  if (pressed) return WAITS.fixThenMerge(number)
+  if (!merges) return WAITS.fixer
+  return state === "waiting_ci" || state === "branch_pushed"
+    ? WAITS.mergesItself
+    : WAITS.fixesAndMerges
+}
+
 /** Null: it is ready. The names of checks in it are untrusted. */
 export function waitsFor(
   pull: StoredPull,
@@ -67,10 +95,13 @@ export function waitsFor(
   const required = notStarted(pull, around.requiredChecks)
   if (run && !isOver(run.state)) {
     if (run.state === "blocked") return WAITS.fixerAsks
+    if (run.merge && run.state === "checking" && around.fixRun) {
+      return fixing(around.fixRun, true)
+    }
     return run.merge ? merging(pull, run, required, now) : WAITS.fixer
   }
   if (pull.draft) return WAITS.draft
-  if (around.fixRunning) return WAITS.fixer
+  if (around.fixRun) return fixing(around.fixRun, false)
   if (pull.conflicts) return WAITS.conflicts(pull.base)
   if (pull.checks === "failed") return WAITS.failed(pull.failed)
   if (pull.checks === "held") return WAITS.held

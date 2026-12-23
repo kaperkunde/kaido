@@ -25,6 +25,10 @@ export const PULL_ACTIVE: PullRunState[] = [
 
 export const isOver = (state: PullRunState) => PULL_FINAL.includes(state)
 
+/** The merge is wanted, but only a person can get it on: `blockedOn` says. */
+export const isStuck = (run: Pick<PullRun, "state" | "blockedOn">) =>
+  run.state === "checking" && run.blockedOn !== null
+
 export const activeKey = (repoId: string, prNumber: number) =>
   `${repoId}#${prNumber}`
 

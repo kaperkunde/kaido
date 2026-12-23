@@ -707,8 +707,12 @@ describe("a pull request run", () => {
     return repo
   }
 
-  it("is held at the limit, and the same session goes on", async () => {
+  it.each([
+    ["the same session goes on", false],
+    ["a merge stays wanted", true],
+  ])("is held at the limit, and %s", async (_, merge) => {
     const repo = await working()
+    await test.db.pullRun.updateMany({ data: { merge } })
     const before = await bench.run(repo.id)
     expect(before.state).toBe("running")
     fakes.fixer.set(before.sessionId!, {
@@ -741,6 +745,8 @@ describe("a pull request run", () => {
     await pass()
     expect((await bench.run(repo.id)).state).toBe("checking")
     expect(await pause()).toBeNull()
+    for (let minute = 0; minute < 3; minute++) await pass()
+    expect((await bench.run(repo.id)).state).toBe(merge ? "merged" : "passed")
   })
 
   it("gives up a session it cannot read, and frees its repository", async () => {

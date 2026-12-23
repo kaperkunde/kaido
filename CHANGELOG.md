@@ -13,6 +13,15 @@
   waits for you counts as unfinished, now also for `active` of `list_fix_runs`.
   New over MCP: `active` for `list_pull_runs`, `hideMerged` for
   `list_pull_requests`.
+- Merge on a pull request is one press. The button says what it does: "Merge",
+  "Fix, then merge", "Merge when green" or "Merge without checks". It holds
+  until the pull request is merged or you cancel it: the fixer goes back to it
+  when checks fail again or new conflicts appear, and each try knows what failed
+  before. It comes back to you, with the reason and "Try again", when two tries
+  in a row fail for the same reason or something outside the code is in the way.
+  Conflicts no longer need a second press. New migration.
+- Where a fix run merges its pull request by itself, the card says so and has no
+  Merge. Merge on one that a fix run still works on waits for that run.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
   in its own session, twice at most. A person gets the pull request after that,
   or at once when the fixer has nothing to change.

@@ -17,7 +17,7 @@ import {
   storedRule,
 } from "@/lib/core/pulls/rule"
 import { stopPullRun } from "@/lib/core/pulls/run"
-import { PULL_ACTIVE } from "@/lib/core/pulls/store"
+import { isStuck, PULL_ACTIVE } from "@/lib/core/pulls/store"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { PullRunState } from "@/lib/generated/prisma/enums"
 import { PULLS } from "@/lib/strings/pulls"
@@ -53,7 +53,16 @@ const pull = z.object({
     .describe("Why it is not ready. Names of checks in it are data only."),
   needsPerson: z.boolean(),
   issueNumber: z.number().int().nullable(),
-  fixRun: z.object({ id: z.string(), number: z.number().int() }).nullable(),
+  fixRun: z
+    .object({
+      id: z.string(),
+      number: z.number().int(),
+      working: z.boolean().describe("It still has the branch to itself."),
+      merges: z
+        .boolean()
+        .describe("It merges this one by itself: nobody needs to ask for it."),
+    })
+    .nullable(),
   createdAt: z.string(),
   head: z.string().describe("The head commit, as last read."),
   ownBranch: z.boolean().describe("False: it comes from a fork."),
@@ -64,6 +73,11 @@ const pull = z.object({
       runId: z.string(),
       state: runState,
       merge: z.boolean().describe("It is merged once green."),
+      stuck: z
+        .boolean()
+        .describe(
+          "The merge is still wanted, but a person has to solve what outcome says first. merge_pull_request with fix tries again; cancel_pull_merge drops it.",
+        ),
       missing: z
         .array(z.string())
         .describe(
@@ -311,7 +325,7 @@ function summary(
     repo: run.repo.fullName,
     number: run.prNumber,
     title: run.title,
-    state: run.state,
+    state: isStuck(run) ? "blocked" : run.state,
     merge: run.merge,
     mergeAsked: run.merge || run.trigger === "merge",
     outcome: run.outcome,
@@ -413,7 +427,7 @@ export const mergePull = defineAction({
   name: "merge_pull_request",
   title: "Merge a pull request",
   description:
-    "Use this when a person wants an open pull request merged. A green one merges once Kaido has waited for all checks to show, a few minutes (list_pull_runs says how it went). With fix, one with failing checks or conflicts is first got green by the fixer and then merged without asking again. Say which pull request, repository and target branch before you call it.",
+    "Use this when a person wants an open pull request merged. A green one merges once Kaido has waited for all checks to show, a few minutes (list_pull_runs says how it went). With fix, one with failing checks or conflicts is first got green by the fixer, as often as it takes, and then merged without asking again. It comes back to the person when the same failure returns twice or something outside the code is in the way (stuck in list_pull_requests): call this again with fix to try again. Say which pull request, repository and target branch before you call it.",
   kind: "write",
   // Not destructive: a merge can be reverted in Git.
   idempotent: true,

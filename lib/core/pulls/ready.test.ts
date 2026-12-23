@@ -34,12 +34,17 @@ const run: NonNullable<Around["run"]> = {
   startSha: "a",
   headSha: "a",
   missingChecks: [],
+  blockedOn: null,
 }
+const fix = (
+  state: NonNullable<Around["fixRun"]>["state"],
+  merges = false,
+) => ({ number: 28, state, merges })
 const waits = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
   waitsFor(
     { ...pull, ...change },
     {
-      fixRunning: false,
+      fixRun: null,
       needsPerson: false,
       requiredChecks: [],
       run: undefined,
@@ -79,7 +84,29 @@ describe("whether a pull request is ready to merge", () => {
     ["you to look", {}, { needsPerson: true }],
     ["GitHub blocks it", { rules: "blocked" }],
     ["newest changes", { rules: "behind" }],
-    ["the fixer", {}, { fixRunning: true }],
+    ["the fixer", {}, { fixRun: fix("waiting_ci") }],
+    ["needs an answer", {}, { fixRun: fix("paused") }],
+    [
+      "Merges by itself once the checks are in",
+      { checks: "running" },
+      { fixRun: fix("waiting_ci", true) },
+    ],
+    [
+      "The fixer works on it. Then it merges by itself.",
+      {},
+      { fixRun: fix("session_running", true) },
+    ],
+    [
+      "Fix run #28 works on it first. Then it merges.",
+      {},
+      { run, fixRun: fix("session_running") },
+    ],
+    [
+      "The fixer works on it first",
+      { checks: "failed", failed: ["test"] },
+      { run },
+    ],
+    ["Waits for you", {}, { run: { ...run, blockedOn: "No runner." } }],
     ["the fixer", {}, { run: { ...run, merge: false, state: "running" } }],
     ["needs an answer", {}, { run: { ...run, state: "blocked" } }],
   ])("says: %s", (words, change, around) => {

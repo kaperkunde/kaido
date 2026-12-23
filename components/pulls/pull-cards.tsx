@@ -25,21 +25,38 @@ const CHECK_TONES: Record<PullRow["checks"], Tone> = {
 const LINK =
   "text-primary inline-flex min-h-11 min-w-11 items-center font-medium hover:underline md:min-h-8"
 
+const SHORT = 180
+
+/** Somebody else's words: plain text, a long one with the rest behind "More". */
+function Words({ text }: { text: string }) {
+  if (text.length <= SHORT) {
+    return <span className="min-w-0 text-sm wrap-anywhere">{text}</span>
+  }
+  return (
+    <div className="min-w-0 text-sm">
+      <p className="wrap-anywhere">
+        {text.slice(0, SHORT).replace(/\s+\S*$/, "")}…
+      </p>
+      <Disclosure title={PULLS.more}>
+        <p className="wrap-anywhere whitespace-pre-wrap">{text}</p>
+      </Disclosure>
+    </div>
+  )
+}
+
 /** The fixer's latest run on it. Its note is plain text. */
 function FixerRun({ run }: { run: NonNullable<PullRow["fixer"]> }) {
   return (
     <div className="border-border mt-2 flex flex-col gap-1 border-t pt-2">
-      <p className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* A merge that waits says above what for. */}
         {run.merge && run.state === "checking" ? (
           <Pill tone="primary">{PULL_RUN.asked}</Pill>
         ) : (
           <PullStatePill state={run.state} />
         )}
-        {run.outcome && (
-          <span className="min-w-0 text-sm wrap-anywhere">{run.outcome}</span>
-        )}
-      </p>
+        {run.outcome && <Words text={run.outcome} />}
+      </div>
       {run.note && (
         <Disclosure title={PULLS.note}>
           <p className="text-sm wrap-anywhere whitespace-pre-wrap">

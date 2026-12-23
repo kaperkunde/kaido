@@ -8,8 +8,9 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
-import { readAbandon } from "@/lib/core/fix/abandon"
+import { plain, readAbandon } from "@/lib/core/fix/abandon"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
+import type { FailedCheck } from "@/lib/core/fix/failures"
 import { getFixer } from "@/lib/core/fix/fixer"
 import {
   CI_SETTLE_MS,
@@ -51,9 +52,19 @@ import { PULL_RUN } from "@/lib/strings/pulls"
 
 import { sharedHead } from "./care"
 import { fixClaim } from "./claims"
+import {
+  failuresOf,
+  inWords,
+  untried,
+  usualChecks,
+  whatFails,
+  withFailure,
+  withTry,
+  type PullFailure,
+} from "./failures"
 import { markPullsStale } from "./read"
 import { effectiveRule } from "./rule"
-import { isOver, movePull } from "./store"
+import { isOver, isStuck, movePull } from "./store"
 import { buildPullTask, readLeft } from "./task"
 
 /**
@@ -67,6 +78,18 @@ const MINUTE = 60_000
 /** How long the forge may keep refusing a step. */
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 const FORGE_WAIT = "Waiting for the forge"
+/** Once one check failed: how long the others may take to show theirs too. */
+const ALL_CHECKS_MS = 15 * MINUTE
+/** Queued for a new session, as if none had been there. */
+const FROM_THE_START = {
+  state: "queued",
+  attempts: 0,
+  checkingAt: null,
+  limitedAt: null,
+  heardAt: null,
+  blockedOn: null,
+  error: null,
+} as const
 
 type Linked = { forge: ForgeAdapter; repo: RepoName }
 
@@ -112,6 +135,72 @@ async function end(
     await wakeRepo(db, done.repoId, "pull request run over")
   }
   return done
+}
+
+/**
+ * The merge is still wanted, but only a person can get it on. The run waits in
+ * `checking`: it merges once it is green, whoever got it there.
+ */
+async function needsPerson(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  why: string,
+  extra: { failures?: PullFailure[]; note?: string | null } = {},
+): Promise<void> {
+  const waits = await movePull(
+    db,
+    run,
+    {
+      ...extra,
+      state: "checking",
+      blockedOn: why,
+      checkingAt: now,
+      limitedAt: null,
+      error: null,
+    },
+    now,
+    PULL_RUN.needsYou,
+    why,
+  )
+  if (waits) {
+    await archive(waits)
+    await wakeRepo(db, waits.repoId, "pull request session over")
+  }
+}
+
+/** Something failed: what to keep of it, or null where a person is due. */
+async function failed(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  kind: PullFailure["kind"],
+  checks: FailedCheck[],
+): Promise<PullFailure[] | null> {
+  const { failures, goOn, tooMany } = withFailure(run, kind, checks)
+  if (goOn) return failures
+  const why = inWords(checks)
+  const said = tooMany ? PULL_RUN.tooOften(why) : PULL_RUN.sameTwice(why)
+  await needsPerson(db, run, now, said, { failures })
+  return null
+}
+
+/** The session came to nothing. A merge that was asked for tries another. */
+async function sessionFailed(db: Db, run: PullRun, now: Date, why: string) {
+  if (!run.merge) return end(db, run, now, "failed", why)
+  const failures = await failed(db, run, now, "session", [
+    { name: PULL_RUN.session, url: null, step: null, error: why },
+  ])
+  if (!failures) return
+  const again = await movePull(
+    db,
+    run,
+    { ...FROM_THE_START, failures },
+    now,
+    PULL_RUN.goneSession,
+    why,
+  )
+  if (again) await putAway(run)
 }
 
 /** The forge would not answer: wait, and in the end give up. */
@@ -369,7 +458,11 @@ async function start(
     head: run.headRef,
   })
   if (claimed) {
-    await end(db, run, now, "cancelled", PULL_RUN.claimed(claimed.number))
+    if (run.merge) {
+      await waitFor(db, run, claimed, pr.mergeable === false, now)
+    } else {
+      await end(db, run, now, "cancelled", PULL_RUN.claimed(claimed.number))
+    }
     return
   }
   const checks = await failingOn(linked, run.headSha)
@@ -409,7 +502,7 @@ async function start(
     return goOn(db, run, run.sessionId, run.limitedAt, now)
   }
   if (run.attempts >= MAX_ATTEMPTS) {
-    await end(db, run, now, "failed", run.error ?? PULL_RUN.noSession)
+    await sessionFailed(db, run, now, run.error ?? PULL_RUN.noSession)
     return
   }
   const extra = await readsForPull(db, run, repo)
@@ -417,6 +510,15 @@ async function start(
   const names = extra.reads.map((read) => read.repo)
   // Interrupted while that one was sent on.
   await putAway(run)
+  const conflicts = pr.mergeable === false
+  const wrong = await whatFails(
+    linked,
+    checks.failing,
+    conflicts ? run.baseRef : null,
+  )
+  const failures = untried(run)
+    ? failuresOf(run)
+    : withFailure(run, "code", wrong, true).failures
   const task = buildPullTask({
     repo: repo.fullName,
     number: run.prNumber,
@@ -427,8 +529,12 @@ async function start(
     rule: effectiveRule(repo.org.pullRule),
     askedFor: run.merge,
     draft: pr.draft,
-    conflicts: pr.mergeable === false,
-    failing: checks.failing,
+    conflicts,
+    failing: wrong.filter(
+      (row) => row.name !== PULL_RUN.conflictsWith(run.baseRef),
+    ),
+    // The one it is about now is above.
+    earlier: failures.filter((row) => row.kind !== "code" || row.tried),
     ageDays: Math.max(
       0,
       Math.floor((now.getTime() - pr.createdAt.getTime()) / DAY),
@@ -445,7 +551,8 @@ async function start(
     {
       state: "starting",
       attempts: run.attempts + 1,
-      conflicted: run.conflicted || pr.mergeable === false,
+      conflicted: run.conflicted || conflicts,
+      failures,
       taskText: task,
       sessionId: null,
       sessionUrl: null,
@@ -474,7 +581,7 @@ async function start(
       return notTaken(db, starting, run, now)
     }
     if (starting.attempts >= MAX_ATTEMPTS || session.code === "CONFLICT") {
-      await end(db, starting, now, "failed", session.message)
+      await sessionFailed(db, starting, now, session.message)
       return
     }
     await movePull(
@@ -530,12 +637,12 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     run.startedAt !== null &&
     now.getTime() - run.startedAt.getTime() > SESSION_TIMEOUT_MS
   if (!run.sessionId) {
-    await end(db, run, now, "failed", PULL_RUN.lost)
+    await sessionFailed(db, run, now, PULL_RUN.lost)
     return
   }
   const poll = await fixer.poll(run.sessionId)
   if (!poll.ok) {
-    if (overdue) await end(db, run, now, "failed", poll.message)
+    if (overdue) await sessionFailed(db, run, now, poll.message)
     else await movePull(db, run, { error: poll.message }, now)
     return
   }
@@ -588,7 +695,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       await movePull(db, run, { startedAt: now }, now)
     } else if (overdue) {
       await fixer.stop(run.sessionId)
-      await end(db, run, now, "failed", PULL_RUN.tooLong)
+      await sessionFailed(db, run, now, PULL_RUN.tooLong)
     }
     return
   }
@@ -610,6 +717,12 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   }
 
   // The turn ended. Words that say "leave it" count over anything pushed.
+  if (left && run.merge) {
+    // What stops it is outside the code, or for a person to decide.
+    const failures = withTry(run, { files: [], said: left })
+    await needsPerson(db, run, now, left, { failures })
+    return
+  }
   if (left) {
     await end(db, run, now, "stopped", PULL_RUN.leftAlone, {
       note: left,
@@ -618,6 +731,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     return
   }
   const note = readNote(message)
+  const said = note ?? (message ? plain([message]) : null)
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const branch = usableBranch(poll.branch, run, repo)
   const seen = await look(db, run)
@@ -637,6 +751,28 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const moved = changed(pr, sha, run, added ? pushed! : run.headSha)
   if (moved) {
     await end(db, run, now, "stopped", moved, { note })
+    return
+  }
+  if ((!branch || !pushed || pushed === run.headSha) && run.merge) {
+    // The checks say whether that was right: some fail only now and then.
+    const looks = await movePull(
+      db,
+      run,
+      {
+        state: "checking",
+        checkingAt: now,
+        failures: withTry(run, { files: [], said }),
+        note,
+        blockedOn: null,
+        error: null,
+      },
+      now,
+      PULL_RUN.nothing,
+    )
+    if (looks) {
+      await archive(looks)
+      await wakeRepo(db, looks.repoId, "pull request session over")
+    }
     return
   }
   if (!branch || !pushed || pushed === run.headSha) {
@@ -697,6 +833,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       state: "checking",
       headSha: pushed,
       checkingAt: now,
+      failures: withTry(run, { files: since.files, said }),
       note,
       blockedOn: null,
       error: null,
@@ -770,10 +907,7 @@ export async function finishMerge(
     number: run.prNumber,
     head: run.headRef,
   })
-  if (claimed) {
-    await end(db, run, now, "stopped", PULL_RUN.claimed(claimed.number))
-    return
-  }
+  if (claimed) return waitFor(db, run, claimed, false, now)
   // Branch protection is never gone around, also where the App could.
   if (pr.blocked) {
     // Right after a push the forge may not have caught up.
@@ -782,7 +916,12 @@ export async function finishMerge(
     return
   }
   // From here a cancel comes too late, and only one pass gets this far.
-  const merging = await movePull(db, run, { state: "merging" }, now)
+  const merging = await movePull(
+    db,
+    run,
+    { state: "merging", blockedOn: null },
+    now,
+  )
   if (!merging) return
   const result = await linked.forge.mergePullRequest(
     linked.repo,
@@ -802,12 +941,23 @@ export async function finishMerge(
       )
       return
     }
-    await end(
+    // Often it came to conflict a moment ago: the next look tells.
+    const failures = await failed(db, merging, now, "forge", [
+      {
+        name: PULL_RUN.refusal,
+        url: null,
+        step: null,
+        error: result.message,
+      },
+    ])
+    if (!failures) return
+    await movePull(
       db,
       merging,
+      { state: "checking", checkingAt: now, failures },
       now,
-      "stopped",
-      PULL_RUN.refusedMerge(result.message),
+      PULL_RUN.refusal,
+      result.message,
     )
     return
   }
@@ -823,6 +973,66 @@ async function settleMerged(db: Db, run: PullRun, now: Date) {
   await markPullsStale(db, run.repoId, now)
 }
 
+/** The fix run whose branch it is goes first. The merge stays wanted. */
+async function waitFor(
+  db: Db,
+  run: PullRun,
+  fix: { id: string; number: number },
+  conflicted: boolean,
+  now: Date,
+): Promise<void> {
+  const known = run.heldById === fix.id
+  await movePull(
+    db,
+    run,
+    {
+      state: "checking",
+      heldById: fix.id,
+      // The time its checks may take starts when the fix run is done.
+      checkingAt: now,
+      conflicted: run.conflicted || conflicted,
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    known ? undefined : PULL_RUN.heldBy(fix.number),
+  )
+}
+
+/**
+ * The fix run has let go of the branch. What it pushed since the press is what
+ * was asked for, but only where the run checked it and leaves it at that.
+ */
+async function takeOver(
+  db: Db,
+  run: PullRun,
+  fixId: string,
+  sha: string | null,
+  now: Date,
+): Promise<void> {
+  const fix = await db.fixRun.findUnique({ where: { id: fixId } })
+  if (fix?.state === "pr_for_human") {
+    const why = PULL_RUN.heldForPerson(fix.number, fix.outcome ?? "")
+    await end(db, run, now, "stopped", why.trim())
+    return
+  }
+  if (sha === null || (sha !== run.headSha && sha !== fix?.headSha)) {
+    await end(db, run, now, "stopped", PULL_RUN.pushed)
+    return
+  }
+  if (sha !== run.headSha && fix && fix.state !== "pr_open") {
+    await end(db, run, now, "stopped", PULL_RUN.heldEnded(fix.number))
+    return
+  }
+  await movePull(
+    db,
+    run,
+    { heldById: null, headSha: sha, checkingAt: now },
+    now,
+    fix ? PULL_RUN.heldDone(fix.number) : undefined,
+  )
+}
+
 /** After a push, or while a press waits: did it get green? */
 async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   const since = run.checkingAt ?? run.createdAt
@@ -835,11 +1045,23 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
     await settleMerged(db, run, now)
     return
   }
-  const moved = changed(pr, sha, run, run.headSha)
+  const claimed = run.merge
+    ? await fixClaim(db, run.repoId, {
+        number: run.prNumber,
+        head: run.headRef,
+      })
+    : null
+  // Until the fix run is done with its branch, its head is not looked at.
+  const held = claimed !== null || run.heldById !== null
+  const moved = changed(pr, held ? run.headSha : sha, run, run.headSha)
   if (moved) {
     await end(db, run, now, "stopped", moved)
     return
   }
+  if (claimed) {
+    return waitFor(db, run, claimed, pr.mergeable === false, now)
+  }
+  if (run.heldById) return takeOver(db, run, run.heldById, sha, now)
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const checks = await failingOn(linked, run.headSha)
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
@@ -848,29 +1070,55 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   // What a person accepted holds for the head they saw, not the fixer's.
   const own = run.headSha === run.startSha
   const accepted = own ? run.acceptedChecks : []
+  let usual: string[] | null = []
+  if (
+    !own &&
+    repo.requiredChecks.length === 0 &&
+    (run.conflicted || before.names.length === 0)
+  ) {
+    // With conflicts no checks run, so the commit it started from does not say
+    // which should.
+    const history = await linked.forge.readCheckHistory(linked.repo, {
+      number: run.prNumber,
+      base: run.baseRef,
+      except: run.headSha,
+    })
+    if (!history.ok) return forgeTrouble(db, run, now, history.message)
+    usual = usualChecks(history)
+  }
   const expected = [
-    ...new Set([...repo.requiredChecks, ...before.names]),
+    ...new Set([...repo.requiredChecks, ...before.names, ...(usual ?? [])]),
   ].filter((name) => !accepted.includes(name))
   let verdict = judge(checks.runs, expected, waited)
   // The forge needs a moment after a push to work out the conflicts.
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
   else if (pr.mergeable !== true && verdict !== "failed") verdict = "pending"
 
+  if (isStuck(run) && (verdict === "failed" || verdict === "pending")) {
+    // Looked at: not again for a while.
+    await movePull(db, run, { error: null }, now)
+    return
+  }
   if (verdict === "failed") {
-    // A press that waited on running checks goes to the fixer.
-    if (
-      run.merge &&
-      run.mayFix &&
-      !run.worked &&
-      repo.fixingEnabled &&
-      pr.ownBranch
-    ) {
+    // What a press asks for stays asked: the fixer gets it green again.
+    if (run.merge && run.mayFix && repo.fixingEnabled && pr.ownBranch) {
+      const conflicts = pr.mergeable === false
+      const more = checks.runs.some((row) => row.state === "pending")
+      if (!conflicts && more && waited < ALL_CHECKS_MS) return
+      const wrong = await whatFails(
+        linked,
+        checks.failing,
+        conflicts ? run.baseRef : null,
+      )
+      const failures = await failed(db, run, now, "code", wrong)
+      if (!failures) return
       const queued = await movePull(
         db,
         run,
-        { state: "queued", checkingAt: null, error: null },
+        { ...FROM_THE_START, failures },
         now,
         PULL_RUN.toFixer,
+        wrong.map((row) => `${row.name} ${row.url ?? ""}`.trim()).join(", "),
       )
       if (queued) await wakeRepo(db, run.repoId, "pull request to fix")
       return
@@ -913,14 +1161,16 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
     )
     return
   }
-  // No checks is not green: only a person decides that.
-  if (verdict === "none" && !(run.acceptNoChecks && own)) {
+  // No checks is not green: a person decides that, or what was merged before
+  // had none either.
+  const bare = own
+    ? run.acceptNoChecks
+    : usual !== null && expected.length === 0
+  if (verdict === "none" && !bare) {
     await end(db, run, now, "stopped", PULL_RUN.noChecksMerge)
     return
   }
-  // With conflicts no checks run, so the commit it started from does not say
-  // which should. A person looks and presses again.
-  if (!own && run.conflicted && repo.requiredChecks.length === 0) {
+  if (usual === null) {
     await end(db, run, now, "stopped", PULL_RUN.unknownChecks)
     return
   }

@@ -5,9 +5,10 @@ import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 
-import { WORKING } from "./claims"
+import { holds, mergesItself } from "./claims"
 import { notStarted, waitsFor } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
+import { isStuck } from "./store"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -56,8 +57,9 @@ function brief(run: Brief | undefined, head: string) {
   return run
     ? {
         runId: run.id,
-        state: run.state,
+        state: isStuck(run) ? ("blocked" as const) : run.state,
         merge: run.merge,
+        stuck: run.merge && isStuck(run),
         missing: run.headSha === head ? run.missingChecks : [],
         outcome: run.outcome ?? run.blockedOn,
         note: run.note,
@@ -150,6 +152,8 @@ export async function listOpenPulls(
       repoId: true,
       prNumber: true,
       branch: true,
+      strategy: true,
+      targetBranch: true,
       issue: { select: { number: true } },
     },
   })
@@ -200,10 +204,16 @@ export async function listOpenPulls(
     const merged =
       pullRun?.state === "merged" ||
       (run?.state === "merged" && run.prNumber === pull.number)
+    const holder = run && holds(run) ? run : null
+    const merges = holder !== null && mergesItself(holder, pull)
     const waits = merged
       ? null
       : waitsFor(pull, {
-          fixRunning: Boolean(run && WORKING.includes(run.state)),
+          fixRun: holder && {
+            number: holder.number,
+            state: holder.state,
+            merges,
+          },
           needsPerson,
           requiredChecks: pull.requiredChecks,
           run: pullRun,
@@ -227,7 +237,9 @@ export async function listOpenPulls(
       waitsFor: waits,
       needsPerson,
       issueNumber: run?.issue.number ?? null,
-      fixRun: run ? { id: run.id, number: run.number } : null,
+      fixRun: run
+        ? { id: run.id, number: run.number, working: holder !== null, merges }
+        : null,
       createdAt: pull.createdAt,
       head: pull.headSha,
       ownBranch: pull.ownBranch,

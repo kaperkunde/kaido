@@ -66,6 +66,7 @@ export const PULLS = {
       : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
   notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
   note: "What the fixer wrote",
+  more: "More",
   details: "Details",
   runs: "Pull request runs",
   stop: "Stop run",
@@ -88,6 +89,14 @@ export const WAITS = {
   draft: "Waits until it is no longer a draft",
   fixer: "Waits for the fixer",
   fixerAsks: "Waits for you: the fixer needs an answer",
+  /** The merge is wanted, and something only a person can solve is in the way. */
+  you: "Waits for you",
+  /** A fix run has its branch. */
+  fixAsks: (run: number) => `Waits for you: fix run #${run} needs an answer`,
+  fixThenMerge: (run: number) =>
+    `Fix run #${run} works on it first. Then it merges.`,
+  mergesItself: "Merges by itself once the checks are in",
+  fixesAndMerges: "The fixer works on it. Then it merges by itself.",
   conflicts: (base: string) => `Waits for its conflicts with ${base} to go`,
   conflictsUnknown: "Waits for a look at conflicts",
   failed: (names: string[]) =>
@@ -138,12 +147,25 @@ export const PULL_RUN = {
   },
   green: "Checks passed. A person merges.",
   goneSession: "The session could not go on. A new one starts.",
-  toFixer: "Checks failed: the fixer gets it green first",
+  toFixer: "Back to the fixer, then it merges",
+  conflictsWith: (base: string) => `Conflicts with ${base}`,
+  sameTwice: (why: string) =>
+    `It failed twice in a row for the same reason: ${why}`,
+  tooOften: (why: string) =>
+    `The fixer tried several times, and it still fails: ${why}`,
+  needsYou: "Needs you",
+  heldBy: (run: number) => `Fix run #${run} works on it first`,
+  heldDone: (run: number) => `Fix run #${run} is done with it`,
+  heldForPerson: (run: number, why: string) =>
+    `Fix run #${run} left it to a person. ${why}`,
+  heldEnded: (run: number) =>
+    `Fix run #${run} ended before its change was checked.`,
   notMerged: (why: string) => `Not merged. ${why}`,
   mergedInto: (branch: string) => `Merged into ${branch}.`,
   atRequest: (name: string) => `At the request of ${name}`,
   blocked: "GitHub blocks this merge: a required review or check is missing.",
-  refusedMerge: (why: string) => `The forge refused the merge. ${why}`,
+  refusal: "The forge refused the merge",
+  session: "The fixer's session",
   noChecksMerge:
     "No checks ran, so Kaido did not merge. Press Merge to decide.",
   asked: "Merge asked",
@@ -171,7 +193,7 @@ export const PULL_RUN = {
     "Its branch is one that others merge into, so the fixer does not push to it.",
   missing: (names: string) => `Not green: these checks never ran: ${names}`,
   unknownChecks:
-    "GitHub runs no checks while there are conflicts, so Kaido cannot tell which should have run. Look at the checks, then press Merge again.",
+    "GitHub runs no checks while there are conflicts, and nothing merged before shows which normally run. Look at the checks that ran, then press Merge.",
   tooLarge: "Nothing was added: the change is too large to check.",
   tooLargeAdded:
     "Its commits are on the branch, but the change is too large to check. Look at it before you merge.",
@@ -205,16 +227,17 @@ export const PULL_RULE = {
   saved: "Saved.",
 }
 
-/** The Merge button on a pull request. */
+/** The Merge button on a pull request. It says what it does. */
 export const MERGE = {
   button: "Merge",
   merging: "Merging…",
-  confirm: "Merge",
   fixAndMerge: "Fix, then merge",
   whenGreen: "Merge when green",
-  close: "Not now",
+  noChecks: "Merge without checks",
+  mergeWithout: "Merge without them",
+  retry: "Try again",
+  neverRan: (names: string[]) => `Never ran: ${names.join(", ")}`,
   cancel: "Cancel merge",
-  cancelling: "Cancelling…",
   draft: "A draft cannot be merged.",
   noRepo: "That repository does not exist.",
   github: "Merging needs a GitHub repository.",
@@ -223,9 +246,11 @@ export const MERGE = {
   older: "The fixer is working on an older commit of it. Stop that run first.",
   again: "It changed meanwhile. Press again.",
   nothingWaits: "No merge is waiting.",
-  fork: "It comes from a fork, so the fixer does not work on it. It can be merged once it is green.",
+  byFix: (run: number) =>
+    `Fix run #${run} merges it by itself once the checks are in.`,
+  fork: "From a fork, so the fixer cannot get it green.",
   fixingOff: (repo: string) =>
-    `Fixing is off for ${repo}, so the fixer cannot get it green. It can be merged once it is.`,
+    `Fixing is off for ${repo}, so the fixer cannot get it green.`,
   shared:
     "Its branch is one that others merge into, so the fixer does not work on it. It can be merged once it is green.",
   confirmFix:
@@ -234,33 +259,7 @@ export const MERGE = {
     "The fixer is working on it. Confirm that it merges once green (fix).",
   confirmMissing: (names: string) =>
     `These checks never ran on it: ${names}. Confirm that you merge without them (acceptMissing).`,
-  mergeWithout: "Merge without them",
   confirmNoChecks:
     "There are no checks on it. Confirm that you merge without (acceptNoChecks).",
   recent: "Recent merges",
-  /** What is asked before a press counts. */
-  ask: {
-    target: (title: string, repo: string, number: number, base: string) =>
-      `“${title}” (${repo} #${number}) into ${base}.`,
-    green:
-      "Checks passed. Kaido makes sure that no more start, then merges. This can take a few minutes.",
-    none: "It has no checks. Kaido merges without them. After a push in the last 2 minutes it first waits for one to start.",
-    fix: "The fixer first gets it green. It then merges without asking again.",
-    working:
-      "The fixer is working on it. Merge once green, without asking again?",
-    missing: (names: string) =>
-      `These checks never ran on it: ${names}. Kaido waits for the rest, then merges without them.`,
-    conflicts:
-      "With conflicts, it may ask you to press Merge once more after the fix.",
-    noneFix:
-      "If it conflicts, the fixer goes first and adds commits. If they have no checks, nothing is merged and you are asked again.",
-    wait: "Checks are still running. It merges once they pass.",
-    look: "Kaido looks at its checks and conflicts first. It merges once they are fine.",
-    required: (names: string) =>
-      `These required checks have not started on it: ${names}. It merges once they pass. Kaido waits an hour at most.`,
-    held: "Renovate holds this update until it is old enough. Kaido waits an hour at most, then you press again.",
-    waitFix:
-      "If they fail, the fixer gets it green first, and it then merges without asking again.",
-    waitStop: "If they fail, nothing is merged.",
-  },
 }
