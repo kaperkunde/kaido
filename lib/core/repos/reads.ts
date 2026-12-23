@@ -1,6 +1,7 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { LIVE } from "@/lib/core/apps/live"
 import { READS_MAX } from "@/lib/core/contracts/reads"
 import type { Reads } from "@/lib/core/contracts/verdict"
 import { adapterFor } from "@/lib/core/forge/adapters"
@@ -67,7 +68,12 @@ export async function readOptions(
     db.repo.findMany({
       where: { orgId, connection: { provider: "github" } },
       orderBy: { fullName: "asc" },
-      include: { apps: { include: { app: { select: { name: true } } } } },
+      include: {
+        apps: {
+          where: { app: LIVE },
+          include: { app: { select: { name: true } } },
+        },
+      },
     }),
     db.appReadRepo.findMany({
       where: { app: { orgId } },

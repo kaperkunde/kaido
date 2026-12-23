@@ -297,11 +297,21 @@ async function failing(
   if (!issueId) return start()
 
   const next = await withIssueLock(issueId, async () => {
-    let issue = await db.issue.findUniqueOrThrow({ where: { id: issueId } })
+    const { app, ...found } = await db.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: { app: true },
+    })
+    let issue: Issue = found
+    // Nobody sees an archived app's: another app of the repository gets one.
+    const elsewhere =
+      app.archivedAt !== null &&
+      !issue.appUndecided &&
+      (await appsUsing(db, repo.id)).length > 0
     if (issue.status === "closed") {
       const what = afterClosing(check, issue)
       if (what !== "reopen") return what
       if (!settled || check.running) return "leave"
+      if (elsewhere) return "new"
       issue = await db.issue.update({
         where: { id: issueId },
         data: {
@@ -313,6 +323,8 @@ async function failing(
       })
       const line = MAIN_ISSUE.reopened(check.latestRun)
       await record(db, repo, check, issue, line, now)
+    } else if (elsewhere) {
+      return "new"
     } else if (check.recordedAt?.getTime() !== at(check.latestRun).getTime()) {
       const line = MAIN_ISSUE.again(check.latestRun)
       await record(db, repo, check, issue, line, now)

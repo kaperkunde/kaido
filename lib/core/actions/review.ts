@@ -1,6 +1,7 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { LIVE } from "@/lib/core/apps/live"
 import {
   defineAction,
   requireOrg,
@@ -952,7 +953,7 @@ export const getRules = defineAction({
       where: { id: org.orgId },
       include: {
         apps: {
-          where: input.app ? { slug: input.app } : {},
+          where: input.app ? { slug: input.app } : LIVE,
           orderBy: { createdAt: "asc" },
         },
       },

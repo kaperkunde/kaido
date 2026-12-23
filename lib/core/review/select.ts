@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import { hasNews } from "@/lib/core/intake/exact"
 import type { Db } from "@/lib/db"
 import type { IssueStatus } from "@/lib/generated/prisma/client"
@@ -15,6 +16,7 @@ export async function issuesToReview(
     // A failing main branch is facts, and goes to a person (lib/core/main).
     where: {
       orgId,
+      app: LIVE,
       status: { in: REVIEWABLE },
       appUndecided: false,
       mainBranch: false,

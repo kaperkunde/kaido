@@ -403,6 +403,9 @@ model App {
   portalAskEmail            Boolean      @default(true)
   portalRequireConfirmation Boolean      @default(false)
   pushIssuesToForge         Boolean      @default(false)
+  /// Removed while it had issues or reports: kept, but nothing lists it or
+  /// works for it (lib/core/apps/live.ts).
+  archivedAt                DateTime?
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @default(now()) @updatedAt
 

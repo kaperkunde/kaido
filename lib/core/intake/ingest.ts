@@ -399,7 +399,9 @@ export async function ingestReport(
   input: IngestInput,
 ): Promise<Result<IngestResult>> {
   const app = await db.app.findUnique({ where: { id: input.appId } })
-  if (!app) return fail("NOT_FOUND", "That app does not exist.")
+  if (!app || app.archivedAt) {
+    return fail("NOT_FOUND", "That app does not exist.")
+  }
   const text = clean(input.text)
   if (!text.trim()) {
     return fail("INVALID", "The report is empty.", { field: "text" })
@@ -634,6 +636,7 @@ export async function confirmReport(
   if (!report.pendingEmail) {
     return ok({ report, issue, outcome: "already_received" as const })
   }
+  if (app.archivedAt) return fail("NOT_FOUND", "That app does not exist.")
   if (reporter.blockedAt) return fail("FORBIDDEN", BLOCKED)
   if (!app.acceptedTrust.includes("verified_email")) {
     return fail("FORBIDDEN", NOT_ACCEPTED)

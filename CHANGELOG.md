@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An app can be removed, at the bottom of its settings or with `remove_app` over
+  MCP. One without issues or reports is deleted with its keys and its links to
+  repositories; the repositories stay. Any other is archived: it leaves the
+  lists and the portal, its keys stop working, and its issues stay readable.
+  "Bring back" or `restore_app` undoes that. New migration.
 - An app can send a report again without it being stored twice: give each try
   the same `Idempotency-Key` header. docs/intake-api.md says what else a client
   should do. New migration.

@@ -1,3 +1,4 @@
+import { OF_LIVE_APP } from "@/lib/core/apps/live"
 import type { Delivery } from "@/lib/core/contracts/verdict"
 import { reviewProgress, type ReviewProgress } from "@/lib/core/review/progress"
 import type { Db } from "@/lib/db"
@@ -37,7 +38,7 @@ export type IssueFilter = {
 }
 
 export const rowInclude = {
-  app: { select: { slug: true, name: true } },
+  app: { select: { slug: true, name: true, archivedAt: true } },
   reports: {
     orderBy: { createdAt: "asc" },
     select: {
@@ -214,6 +215,9 @@ async function whereFor(
   }
   if (filter.app) {
     and.push({ app: { slug: filter.app }, appUndecided: false })
+  } else if (status !== "all" && status !== "closed") {
+    // An archived app's are found by naming it, or in the whole history.
+    and.push(OF_LIVE_APP)
   }
   if (filter.severity) and.push({ severity: filter.severity })
   if (filter.maybeDuplicate) {
@@ -256,7 +260,9 @@ export async function listIssueRows(
       }),
       db.issue.count({ where }),
       db.issue.count({ where: { orgId } }),
-      db.issue.count({ where: { orgId, status: { not: "closed" } } }),
+      db.issue.count({
+        where: { ...OF_LIVE_APP, orgId, status: { not: "closed" } },
+      }),
       db.issue.count({ where: waitingForYou(orgId) }),
       repoNames(db, orgId),
       reviewProgress(db, orgId, now),

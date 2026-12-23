@@ -11,6 +11,6 @@ export const findApp = cache(async (slug: string) => {
   if (!org) return null
   return getDb().app.findUnique({
     where: { orgId_slug: { orgId: org.id, slug } },
-    select: { id: true, orgId: true, slug: true, name: true },
+    select: { id: true, orgId: true, slug: true, name: true, archivedAt: true },
   })
 })
