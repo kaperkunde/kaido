@@ -415,6 +415,13 @@ wizard does not take it for the user's own first app.
   `KAIDO-CLOSE: <wont_fix|not_a_bug|already_fixed> <why>`. That line stays the
   first of `abandonNote`, and `readCloseAdvice` takes it apart as `closeAdvice`.
   It is a button for a person and has no effect of its own.
+- The question stands apart from the technical note, as the last lines of that
+  message (`KAIDO-ASK:`, `lib/core/fix/ask.ts`): what is asked, what is done, and
+  the answers with what follows from each. They stay in `abandonNote`, at the end
+  that `keepEnd` keeps, and `readSaid` takes them apart as `ask`. Screens show
+  them first and fold the note. A note without them is shown as it is. An answer
+  is the session's words until a person presses it: the button sends exactly what
+  is on it, as a team comment.
 - Closing the issue ends a paused run and archives its session, also with a pull
   request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
   the same and leaves the issue open, with nothing waiting.

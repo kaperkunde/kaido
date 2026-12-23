@@ -9,6 +9,7 @@ import {
   keepEnd,
   NOTE_MAX,
   REPRODUCER_ABANDON_RULES,
+  SHORT_ABANDON_RULES,
 } from "./abandon"
 import type { OtherWork } from "./inflight"
 import { NOTE_RULES } from "./note"
@@ -320,8 +321,8 @@ export function doesNotFit(input: TaskInput): boolean {
 }
 
 /**
- * `short` leaves out what each repository holds, how to ask for one and how to
- * recommend closing the issue.
+ * `short` leaves out what each repository holds, how to ask for one, how to
+ * recommend closing the issue and how to set a question apart.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -349,7 +350,7 @@ function assemble(input: TaskInput, short: boolean) {
     ...(reproducing
       ? [REPRODUCER_ABANDON_RULES, REPRODUCE_END_RULES]
       : [
-          ABANDON_RULES,
+          short ? SHORT_ABANDON_RULES : ABANDON_RULES,
           ...(short ? [] : [CLOSE_RULE, NEEDS_REPO_RULE]),
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
