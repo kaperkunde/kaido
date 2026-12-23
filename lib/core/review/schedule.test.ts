@@ -5,7 +5,7 @@ import { makeOrg } from "@/test/factories"
 import { createFakeLlm, useLlmEnv } from "@/test/fakes"
 
 import { reviewsIdle } from "./run"
-import { dueKey, type Schedule } from "./schedule"
+import { dueKey, nextDue, type Schedule } from "./schedule"
 import { tick } from "./tick"
 
 const daily: Schedule = {
@@ -39,6 +39,46 @@ describe("the schedule", () => {
     )
     const manual = { ...daily, reviewFrequency: "manual" as const }
     expect(dueKey(manual, new Date("2026-12-22T01:00:00Z"))).toBeNull()
+  })
+})
+
+describe("the next planned time", () => {
+  const next = (schedule: Partial<Schedule>, now: string) =>
+    nextDue({ ...daily, ...schedule }, new Date(now))?.toISOString()
+
+  it("is later today, or else tomorrow", () => {
+    expect(next({}, "2026-12-22T00:59:30Z")).toBe("2026-12-22T01:00:00.000Z")
+    expect(next({}, "2026-12-22T01:00:00Z")).toBe("2026-12-23T01:00:00.000Z")
+  })
+
+  it("keeps to the weekday and the hour", () => {
+    const weekly = { reviewFrequency: "weekly" as const }
+    expect(next(weekly, "2026-12-21T02:00:00Z")).toBe(
+      "2026-12-28T01:00:00.000Z",
+    )
+    const hourly = { reviewFrequency: "hourly" as const, reviewTime: "02:15" }
+    expect(next(hourly, "2026-12-22T10:05:20Z")).toBe(
+      "2026-12-22T10:15:00.000Z",
+    )
+    expect(next(hourly, "2026-12-22T10:15:00Z")).toBe(
+      "2026-12-22T11:15:00.000Z",
+    )
+    expect(next({ reviewFrequency: "manual" }, "2026-12-22T10:00:00Z")).toBe(
+      undefined,
+    )
+  })
+
+  it.each([
+    ["Europe/Amsterdam", "2026-03-28T12:00:00Z"],
+    ["Europe/Amsterdam", "2026-10-24T12:00:00Z"],
+    ["America/New_York", "2026-03-07T12:00:00Z"],
+    ["America/New_York", "2026-10-31T12:00:00Z"],
+  ])("is when the run becomes due where clocks change: %s %s", (zone, now) => {
+    const schedule = { ...daily, reviewTimezone: zone }
+    const at = nextDue(schedule, new Date(now))!
+    const key = dueKey(schedule, at)
+    expect(key).not.toBeNull()
+    expect(dueKey(schedule, new Date(at.getTime() - 60_000))).not.toBe(key)
   })
 })
 

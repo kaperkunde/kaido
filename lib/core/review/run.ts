@@ -10,6 +10,7 @@ import { syncIssueToForge } from "@/lib/core/forge"
 import { fromLines } from "@/lib/core/trust/describe"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import { issueTitle } from "@/lib/core/issues/labels"
+import { withIssueLock } from "@/lib/core/issues/lock"
 import type { Db } from "@/lib/db"
 import type { ReviewRun, ReviewTrigger } from "@/lib/generated/prisma/client"
 import { forgeErrors } from "@/lib/strings/forge"
@@ -29,14 +30,13 @@ import {
   rulesMessage,
   type PromptCandidate,
 } from "./prompt"
+import { isBeingReviewed, STALE_MS } from "./progress"
 import { issuesToReview } from "./select"
 
 const CANDIDATES = 8
 /** Room for the verdict and for a model that thinks within the same limit. */
 const MAX_OUTPUT_TOKENS = 16_000
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000
-/** A run older than this that never finished is taken for dead. */
-const STALE_MS = 60 * 60 * 1000
 const FAILURES_IN_A_ROW = 3
 
 const OFF = "No language model is configured (KAIDO_LLM_*)."
@@ -331,8 +331,14 @@ async function carryOut(
   let reviewed = 0
   let error: string | null = null
   let failures = 0
-  for (const { id, number } of issues) {
+  for (const [i, { id, number }] of issues.entries()) {
     try {
+      if (i > 0) {
+        await db.reviewRun.update({
+          where: { id: run.id },
+          data: { pending: issues.slice(i).map((issue) => issue.id) },
+        })
+      }
       const result = await reviewOne(db, id, run, model, now ?? new Date())
       failures = 0
       if (!result.ok) {
@@ -411,7 +417,12 @@ export async function startReviewRun(
     const issues = await issuesToReview(db, org.id)
     const model = modelOf(config, org.model)
     const run = await db.reviewRun.create({
-      data: { orgId: org.id, trigger: input.trigger, model: model.model },
+      data: {
+        orgId: org.id,
+        trigger: input.trigger,
+        model: model.model,
+        pending: issues.map((issue) => issue.id),
+      },
     })
     const done = carryOut(db, run, issues, model, input.now).finally(() =>
       running.delete(org.id),
@@ -454,9 +465,20 @@ export async function reviewIssue(
     )
   }
   const model = modelOf(config, issue.org.model)
-  const run = await db.reviewRun.create({
-    data: { orgId: issue.orgId, trigger: "single", model: model.model },
-  })
+  // Under the lock, so that a second press finds the first one's run.
+  const run = await withIssueLock(issue.id, async () =>
+    (await isBeingReviewed(db, issue, new Date()))
+      ? null
+      : db.reviewRun.create({
+          data: {
+            orgId: issue.orgId,
+            trigger: "single",
+            model: model.model,
+            pending: [issue.id],
+          },
+        }),
+  )
+  if (!run) return fail("CONFLICT", "This issue is being reviewed already.")
   let result: Result<Reviewed>
   try {
     result = await reviewOne(db, issue.id, run, model, input.now ?? new Date())

@@ -68,7 +68,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
         asked && asked.note === row.verdicts[0]?.fixerNote ? asked : null
       const recommended = readRecommended(row.verdicts[0]?.recommended)
       return {
-        ...issueRow(row, names),
+        ...issueRow(row, names, null),
         appChoice: choices.get(row.id) ?? null,
         question: open !== null,
         askedBy: open?.run ?? null,

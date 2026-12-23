@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A new issue says what happens with it, in the list and on its page: "Being
+  reviewed", or when its review starts. Where neither is so, "Review now"
+  starts it. `list_issues` and `get_issue` have it as `review`. One issue
+  cannot be sent to the reviewer twice at once. New migration.
 - Report a problem with Kaido, by the version number: admins file it in their
   own install, under an app named Kaido that the first report makes. Connect
   your fork to it to have it fixed. Also `report_kaido_problem` over MCP.

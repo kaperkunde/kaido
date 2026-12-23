@@ -1,0 +1,117 @@
+import type { Db } from "@/lib/db"
+import { env } from "@/lib/env"
+import type { IssueStatus } from "@/lib/generated/prisma/client"
+
+import { llmConfig } from "./llm"
+import { dueKey, nextDue } from "./schedule"
+
+/** Where the AI issue reviewer is with a new issue. */
+
+/** A run older than this that never finished is taken for dead. */
+export const STALE_MS = 60 * 60 * 1000
+/** The same for a review of one issue, which is at most two questions. */
+const SINGLE_STALE_MS = 10 * 60 * 1000
+/** From this long before a scheduled run, there is no point in asking. */
+const SOON_MS = 5 * 60 * 1000
+
+export const PROGRESS_STATES = [
+  "running",
+  "soon",
+  "scheduled",
+  "unscheduled",
+  "off",
+] as const
+
+export type ReviewProgress = {
+  state: (typeof PROGRESS_STATES)[number]
+  /** scheduled: when the run starts. */
+  at: string | null
+}
+
+/** The scheduler's claim on an organization's review of one period. */
+export const claimName = (orgId: string) => `review:${orgId}`
+
+function unfinishedRuns(orgId: string, now: Date) {
+  const since = (ms: number) => ({ gt: new Date(now.getTime() - ms) })
+  return {
+    orgId,
+    finishedAt: null,
+    OR: [
+      { trigger: { not: "single" as const }, startedAt: since(STALE_MS) },
+      { trigger: "single" as const, startedAt: since(SINGLE_STALE_MS) },
+    ],
+  }
+}
+
+/** A run is looking at this issue now, or will before it ends. */
+export async function isBeingReviewed(
+  db: Db,
+  issue: { id: string; orgId: string },
+  now: Date,
+): Promise<boolean> {
+  const runs = await db.reviewRun.count({
+    where: { ...unfinishedRuns(issue.orgId, now), pending: { has: issue.id } },
+  })
+  return runs > 0
+}
+
+/** What holds for a new issue that no run has in hand. */
+async function upcoming(
+  db: Db,
+  orgId: string,
+  now: Date,
+  runGoesOn: boolean,
+): Promise<ReviewProgress> {
+  if (!llmConfig().enabled) return { state: "off", at: null }
+  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } })
+  const next = nextDue(org, now)
+  if (!next || env().KAIDO_SCHEDULER === "off") {
+    return { state: "unscheduled", at: null }
+  }
+  const key = dueKey(org, now)
+  if (key && !runGoesOn) {
+    const claim = await db.jobRun.findUnique({
+      where: { name_runKey: { name: claimName(orgId), runKey: key } },
+    })
+    // Not taken yet: the next tick does. Taken a moment ago: it is starting.
+    const starting =
+      !claim ||
+      (!claim.finishedAt && now.getTime() - claim.startedAt.getTime() < SOON_MS)
+    if (starting) return { state: "soon", at: null }
+  }
+  return next.getTime() - now.getTime() <= SOON_MS
+    ? { state: "soon", at: null }
+    : { state: "scheduled", at: next.toISOString() }
+}
+
+/**
+ * Reads once what holds for an organization, and answers for each of its
+ * issues. Null: not new, or its app is not chosen yet.
+ */
+export async function reviewProgress(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<
+  (issue: {
+    id: string
+    status: IssueStatus
+    appUndecided: boolean
+  }) => ReviewProgress | null
+> {
+  const runs = await db.reviewRun.findMany({
+    where: unfinishedRuns(orgId, now),
+    select: { trigger: true, pending: true },
+  })
+  const inHand = new Set(runs.flatMap((run) => run.pending))
+  const other = await upcoming(
+    db,
+    orgId,
+    now,
+    runs.some((run) => run.trigger !== "single"),
+  )
+  return (issue) => {
+    if (issue.status !== "new" || issue.appUndecided) return null
+    return inHand.has(issue.id) ? { state: "running", at: null } : other
+  }
+}
