@@ -22,7 +22,7 @@ import { activeKey, movePull } from "./store"
 type Seen = Extract<Awaited<ReturnType<typeof look>>, { ok: true }>
 
 /** Why Kaido does not close it without being asked, or null. */
-async function leftToPerson(
+export async function leftToPerson(
   db: Db,
   run: PullRun,
   { pr, linked, sha }: Seen,
@@ -108,8 +108,21 @@ export async function closePull(
       )
     }
   }
-  // On the screen at once, not only at the next read: gone for who pressed,
-  // and with the reason where nobody did.
+  await showClosed(db, repoId, number, !already && typeof by !== "string", now)
+  return ok({ already })
+}
+
+/**
+ * On the screen at once, not only at the next read: gone for who pressed, and
+ * with the reason where nobody did.
+ */
+export async function showClosed(
+  db: Db,
+  repoId: string,
+  number: number,
+  stays: boolean,
+  now: Date,
+): Promise<void> {
   const list = await db.pullRequestSnapshot.findUnique({ where: { repoId } })
   if (list) {
     await db.pullRequestSnapshot.updateMany({
@@ -118,15 +131,14 @@ export async function closePull(
         items: storedPulls(list.items).flatMap((row) =>
           row.number !== number
             ? [row]
-            : already || typeof by === "string"
-              ? []
-              : [{ ...row, closed: true }],
+            : stays
+              ? [{ ...row, closed: true }]
+              : [],
         ),
       },
     })
   }
   await markPullsStale(db, repoId, now)
-  return ok({ already })
 }
 
 /**

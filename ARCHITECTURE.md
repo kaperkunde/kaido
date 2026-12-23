@@ -140,7 +140,9 @@ wizard does not take it for the user's own first app.
   checks and conflicts. Apps made before the check events were asked for do not
   get them until their owner ticks them; the minute is the net.
 - `lib/core/pulls/ready.ts` alone says whether one is ready to merge, or in a
-  few words what it waits for. Checks of which only Renovate's own waiting time
+  few words what it waits for and whether that is a person's move (`needsYou`),
+  which is what the badge on the tab counts. One with failed checks or conflicts
+  that no run works on is a person's move. A draft is not. Checks of which only Renovate's own waiting time
   is open are `held`, not running.
 - Kaido's own are known by the fix run's pull request number, or the App as
   author; never by a branch name or title alone. Links are built from the
@@ -233,13 +235,21 @@ wizard does not take it for the user's own first app.
   not answer, it waits.
 - Two tries a pull request, until a person pushes to it or asks again. A bot's
   push does not count as that.
-- Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
-  the head they saw plus the fixer's commits, squash first, not past branch
+- A merge comes from a person's press (`requestMerge`, which sets `mergeBy`) or
+  from a verdict (below). A press merges at the head they saw plus the fixer's commits, squash first, not past branch
   protection. It merges at once only where `requiredChecks` is set and all
   passed, or where they accepted that there are no checks and the pull request
   has not changed for the settle time; else it waits for the checks to settle. A
   push by another, another base, a draft or a close drops it. A merge settles
   fix runs through `pullRequestMerged`.
+- One push by another does not drop a press: Renovate or Dependabot rebasing the
+  update it opened (`lib/core/pulls/rebase.ts`). The bot made the push, every
+  commit beyond the base is signed as its own or was added by the fixer in this
+  run, and title, branch and base are the same, with no file more than on the
+  commit the person saw. The run goes on at the new head and waits for the
+  checks that ran before (`startSha` stays). The title is compared until the
+  merge, as a bot writes it after the push. Where the fixer's commits are gone,
+  what they were tried for no longer counts.
 - Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
   longer merges: the run goes on until it is green and then ends, for one more
   press. A press at that head while it goes on counts as that one.
@@ -285,6 +295,23 @@ wizard does not take it for the user's own first app.
   `onlyOurs` finds each one signed by a session of Kaido's or by its App: the
   branch is open to the team. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
   press.
+- With `Organization.pullJudge` (off by default) a session also judges those that
+  need no fix, by the rule and what the repository's apps add (`App.pullRule`).
+  Its last message starts with a verdict from a closed list and a sentence
+  (`lib/core/pulls/judge.ts`); only the verdict has an effect. `whyPerson` in
+  `run.ts` decides what is a person's whatever the verdict: forks, missing
+  reviews, `needs-human`, protected files anywhere in the pull request, and what
+  a fix run opened, whose strategy says who merges. It is asked before the
+  session and again right before the merge or close. Failing checks stop both, no
+  checks stop the merge. A close also asks `leftToPerson`. A held
+  one (`hold.ts`) is not merged by a verdict. A verdict has no press
+  behind it, so what goes wrong ends the merge: it never goes back to the fixer.
+- A person's press counts over the verdict. One to close then only offers it, as
+  `KAIDO-CLOSE:` does.
+- A head is judged once, until it changes or a person presses "Run the fixer". A
+  person who stops the run or takes the merge back settles that head too.
+- What Kaido writes on a pull request it closes is fixed text: the session's
+  sentence is only shown in Kaido.
 
 ## Comments, severity and abandoning
 
@@ -411,6 +438,13 @@ wizard does not take it for the user's own first app.
   `KAIDO-CLOSE: <wont_fix|not_a_bug|already_fixed> <why>`. That line stays the
   first of `abandonNote`, and `readCloseAdvice` takes it apart as `closeAdvice`.
   It is a button for a person and has no effect of its own.
+- The question stands apart from the technical note, as the last lines of that
+  message (`KAIDO-ASK:`, `lib/core/fix/ask.ts`): what is asked, what is done, and
+  the answers with what follows from each. They stay in `abandonNote`, at the end
+  that `keepEnd` keeps, and `readSaid` takes them apart as `ask`. Screens show
+  them first and fold the note. A note without them is shown as it is. An answer
+  is the session's words until a person presses it: the button sends exactly what
+  is on it, as a team comment.
 - Closing the issue ends a paused run and archives its session, also with a pull
   request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
   the same and leaves the issue open, with nothing waiting.

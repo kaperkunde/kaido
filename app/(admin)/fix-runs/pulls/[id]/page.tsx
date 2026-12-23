@@ -5,7 +5,7 @@ import { notFound } from "next/navigation"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { WaitsOutside } from "@/components/fix/waits-outside"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
-import { PullStatePill } from "@/components/pulls/pull-state"
+import { Judged, PullStatePill } from "@/components/pulls/pull-state"
 import { StopRunButton } from "@/components/pulls/stop-run-button"
 import { PageHeader } from "@/components/shared/page-header"
 import { getPullRun } from "@/lib/core/actions/pulls"
@@ -66,7 +66,10 @@ export default async function PullRunPage({
               .join(" · ")}
           </span>
         </p>
-        {run.outcome && <p className="wrap-anywhere">{run.outcome}</p>}
+        {run.judged && <Judged {...run.judged} />}
+        {run.outcome && run.outcome !== run.judged?.reason && (
+          <p className="wrap-anywhere">{run.outcome}</p>
+        )}
         {waits && !isOver(run.state) && <p className="break-words">{waits}</p>}
       </div>
 

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
 
-import { ok, type Result } from "@kaperkunde/next-kit"
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
 import type {
@@ -61,20 +61,26 @@ import { saidByBot } from "@/lib/core/forge/bots"
 import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
-import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
+import type {
+  PullRun,
+  PullRunState,
+  PullVerdict,
+  Repo,
+} from "@/lib/generated/prisma/client"
 import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
-import { CLOSE, HOLD, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { CLOSE, HOLD, JUDGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
 import { fixClaim } from "./claims"
-import { closeByItself } from "./close"
+import { closeByItself, leftToPerson, showClosed } from "./close"
 import {
   failuresOf,
   inWords,
   sameAsLast,
+  startOver,
   untried,
   usualChecks,
   whatFails,
@@ -85,7 +91,9 @@ import {
 import { readHold } from "./hold"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
-import { effectiveRule } from "./rule"
+import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
+import { readRebase, sameTitle } from "./rebase"
+import { appRules, effectiveRule } from "./rule"
 import { archive } from "./stop"
 import { isOver, isStuck, movePull, waitsOutside } from "./store"
 import { buildPullTask, readClose, readLeft, readStep } from "./task"
@@ -101,6 +109,7 @@ const MINUTE = 60_000
 /** How long the forge may keep refusing a step. */
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 const FORGE_WAIT = "Waiting for the forge"
+const COMMITS_ADDED = "Commits added"
 /** How often a merge is tried that the forge refuses again and again. */
 const REFUSED_EVERY_MS = 60 * MINUTE
 /** Once one check failed: how long the others may take to show theirs too. */
@@ -132,6 +141,8 @@ async function end(
     note?: string | null
     detail?: string
     missingChecks?: string[]
+    verdict?: PullVerdict
+    reason?: string
     closeWhy?: string
   } = {},
 ): Promise<PullRun | null> {
@@ -148,6 +159,8 @@ async function end(
       error: null,
       ...(extra.note === undefined ? {} : { note: extra.note }),
       missingChecks: extra.missingChecks,
+      verdict: extra.verdict,
+      reason: extra.reason,
       closeWhy: extra.closeWhy,
     },
     now,
@@ -276,6 +289,89 @@ const protectedFor = (repo: Repo) => [
   // Nothing that runs the checks is merged without a person who saw it.
   ...new Set([...repo.protectedPaths, PROTECTED_WORKFLOWS]),
 ]
+
+/**
+ * Why Kaido may not merge or close this one without a person, or null. Asked
+ * before a session judges it and again right before the verdict is carried out,
+ * whatever that verdict says.
+ */
+async function whyPerson(
+  db: Db,
+  run: PullRun,
+  linked: Linked,
+): Promise<Result<{ why: string | null }>> {
+  const repo = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    include: { org: { select: { pullCare: true, pullJudge: true } } },
+  })
+  if (!repo.fixingEnabled) return ok({ why: PULL_RUN.fixingOff })
+  if (!repo.org.pullCare || !repo.org.pullJudge) return ok({ why: JUDGE.off })
+  const fix = await ownFixRun(db, repo.id, {
+    number: run.prNumber,
+    head: run.headRef,
+  })
+  if (fix) return ok({ why: JUDGE.ownFix(fix.number) })
+  const listed = await linked.forge.listOpenPullRequests(linked.repo)
+  if (!listed.ok) return listed
+  const pull = listed.pullRequests.find((row) => row.number === run.prNumber)
+  if (!pull) return ok({ why: JUDGE.unseen })
+  const stays = staysWith(pull)
+  if (stays) return ok({ why: stays })
+  if (sharedHead(run.headRef, repo, listed)) {
+    return ok({ why: PULL_RUN.shared })
+  }
+  const diff = await linked.forge.compare(linked.repo, run.baseRef, run.headSha)
+  if (!diff.ok) {
+    return diff.code === "TOO_LARGE"
+      ? ok({ why: JUDGE.tooLarge })
+      : fail(diff.code, diff.message)
+  }
+  const isProtected = picomatch(protectedFor(repo), { dot: true })
+  const hit = diff.files.filter((file) => isProtected(file))
+  return ok({
+    why: hit.length > 0 ? JUDGE.protected(oneLine(hit.join(", "))) : null,
+  })
+}
+
+/** Closes what was judged out of date, unless it is a person's after all. */
+async function closeJudged(
+  db: Db,
+  run: PullRun,
+  seen: Extract<Awaited<ReturnType<typeof look>>, { ok: true }>,
+  { reason, note }: Said,
+  now: Date,
+): Promise<void> {
+  const said = { note, reason, verdict: "close" as const }
+  const { linked } = seen
+  const checks = await failingOn(linked, run.headSha)
+  if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
+  const may = await whyPerson(db, run, linked)
+  if (!may.ok) return forgeTrouble(db, run, now, may.message)
+  const why =
+    may.why ??
+    (checks.failing.length > 0 ? JUDGE.red : null) ??
+    (await leftToPerson(db, run, seen))
+  if (why) {
+    await end(db, run, now, "stopped", JUDGE.notClosed(why), said)
+    return
+  }
+  // The last look before it: a stop or another write wins over it.
+  const held = await movePull(db, run, {}, now)
+  if (!held) return
+  const closed = await linked.forge.closePullRequest(linked.repo, run.prNumber)
+  if (!closed.ok) {
+    if (closed.code === "UNAVAILABLE" || closed.code === "RATE_LIMITED") {
+      return forgeTrouble(db, held, now, closed.message)
+    }
+    const refused = JUDGE.refusedClose(closed.message)
+    await end(db, held, now, "stopped", refused, said)
+    return
+  }
+  await end(db, held, now, "closed", JUDGE.closed, { ...said, detail: reason })
+  await showClosed(db, run.repoId, run.prNumber, true, now)
+  // It is closed either way: a comment that fails changes nothing.
+  await linked.forge.commentOnIssue(linked.repo, run.prNumber, JUDGE.comment)
+}
 
 /** What the next press of Merge has to know, beside what it had to before. */
 const changedToo = (run: PullRun, files: string[], note: string | null) => ({
@@ -450,6 +546,67 @@ async function startAgain(db: Db, run: PullRun, now: Date, why: string) {
   if (again) await putAway(run)
 }
 
+/**
+ * The pull request is not what the run was for any more: the run ends, or goes
+ * on at the new head where a bot only rebased the update somebody wants merged.
+ * False: nothing changed.
+ */
+async function overtaken(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  {
+    pr,
+    linked,
+    sha,
+  }: { pr: ForgePullRequestState; linked: Linked; sha: string | null },
+  { expected = run.headSha, note }: { expected?: string; note?: string | null },
+): Promise<boolean> {
+  const why = changed(pr, sha, run, expected)
+  // A verdict is for the head it judged: only a person's press outlives this.
+  if (why === PULL_RUN.pushed && run.merge && run.mergeBy !== null) {
+    const rebase = await readRebase(linked, run, pr, sha)
+    if (!rebase.ok) {
+      await forgeTrouble(db, run, now, rebase.message)
+      return true
+    }
+    if (rebase.same) {
+      const { dropped, kept } = rebase
+      const moved = await movePull(
+        db,
+        run,
+        {
+          ...FROM_THE_START,
+          // Red again, it goes back to the fixer from there.
+          state: "checking",
+          checkingAt: now,
+          // `startSha` stays: what ran on the commit they saw has to run here.
+          headSha: sha!,
+          ...(dropped ? { failures: startOver(run), note: null } : {}),
+          ...(dropped && !kept
+            ? { protectedFiles: [], protectedWhy: null }
+            : {}),
+        },
+        now,
+        PULL_RUN.rebasedByBot,
+        PULL_RUN.rebasedTo(pr.author, sha!.slice(0, 7), dropped),
+      )
+      if (moved) {
+        // A session at work has the old commits.
+        await putAway(run)
+        await wakeRepo(db, run.repoId, "pull request rebased")
+      }
+      return true
+    }
+  }
+  // A bot pushes first and writes the new title after that.
+  const other =
+    !why && eventAt(run, PULL_RUN.rebasedByBot) && !sameTitle(pr, run)
+  if (!why && !other) return false
+  await end(db, run, now, "stopped", why ?? PULL_RUN.otherUpdate, { note })
+  return true
+}
+
 /** `allowed`: whether a session may start or go on in this pass. */
 async function start(
   db: Db,
@@ -474,18 +631,16 @@ async function start(
   }
   const seen = await look(db, run)
   if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
-  const { pr, linked, sha } = seen
+  const { pr, linked } = seen
   if (pr.merged) {
     await end(db, run, now, "cancelled", PULL_RUN.mergedByOther)
     return
   }
-  const moved = pr.ownBranch
-    ? changed(pr, sha, run, run.headSha)
-    : PULL_RUN.fork
-  if (moved) {
-    await end(db, run, now, "stopped", moved)
+  if (!pr.ownBranch) {
+    await end(db, run, now, "stopped", PULL_RUN.fork)
     return
   }
+  if (await overtaken(db, run, now, seen, {})) return
   const claimed = await fixClaim(db, run.repoId, {
     number: run.prNumber,
     head: run.headRef,
@@ -500,7 +655,10 @@ async function start(
   }
   const checks = await failingOn(linked, run.headSha)
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
-  if (checks.failing.length === 0 && pr.mergeable !== false) {
+  const fine = checks.failing.length === 0 && pr.mergeable !== false
+  // After a person's press there is nothing left to judge.
+  let judging = run.judging && !run.merge
+  if (fine) {
     // The forge has not said yet whether it conflicts: the next pass asks.
     if (pr.mergeable === null) return forgeAnswered(db, run, now)
     // Green after all, or on its way there: what a press waits for.
@@ -513,8 +671,10 @@ async function start(
       )
       return
     }
-    await end(db, run, now, "cancelled", PULL_RUN.fine)
-    return
+    if (!judging) {
+      await end(db, run, now, "cancelled", PULL_RUN.fine)
+      return
+    }
   }
 
   const listed = await linked.forge.listOpenPullRequests(linked.repo)
@@ -522,6 +682,25 @@ async function start(
   if (sharedHead(run.headRef, repo, listed)) {
     await end(db, run, now, "stopped", PULL_RUN.shared)
     return
+  }
+
+  if (judging) {
+    const may = await whyPerson(db, run, linked)
+    if (!may.ok) return forgeTrouble(db, run, now, may.message)
+    if (may.why && fine) {
+      await end(db, run, now, "stopped", may.why, {
+        verdict: "person",
+        reason: may.why,
+      })
+      return
+    }
+    if (may.why) {
+      // It is still got green, for a person to merge.
+      const plain = await movePull(db, run, { judging: false }, now)
+      if (!plain) return
+      run = plain
+      judging = false
+    }
   }
 
   if (!allowed) return forgeAnswered(db, run, now)
@@ -571,9 +750,12 @@ async function start(
     headRef: run.headRef,
     baseRef: run.baseRef,
     rule: effectiveRule(repo.org.pullRule),
+    appRules: await appRules(db, repo.id),
+    judge: judging,
     askedFor: run.merge,
     knownStep: run.merge ? run.acceptedHold : null,
     draft: pr.draft,
+    running: checks.runs.some((check) => check.state === "pending"),
     conflicts,
     failing: wrong.filter(
       (row) => row.name !== PULL_RUN.conflictsWith(run.baseRef),
@@ -777,7 +959,15 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   const message = poll.lastMessage?.text
-  const close = readClose(message)
+  // A person's press or cancel meanwhile counts over the verdict.
+  const acts = run.judging && !run.merge
+  const verdict = readVerdict(message)
+  // Then it only says that it can be closed.
+  const close =
+    readClose(message) ??
+    (verdict?.verdict === "close" && !acts
+      ? { why: verdict.reason, sure: false }
+      : null)
   const abandoned = readAbandon(message)
   const left = close?.why ?? readLeft(message) ?? abandoned?.note
   const step = left ? null : readStep(message)
@@ -789,7 +979,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     ended && fresh
       ? endedOnLimit(
           poll,
-          Boolean(left || step || outside || readNote(message)),
+          Boolean(left || verdict || step || outside || readNote(message)),
           now,
         )
       : null,
@@ -883,8 +1073,11 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     if (!kept) return
     run = kept
   }
-  const note = step ? step.note : readNote(message)
-  const said = note ?? outside ?? (message ? plain([message]) : null)
+  const note = (verdict ?? step ?? { note: readNote(message) }).note
+  const said =
+    note ?? outside ?? verdict?.reason ?? (message ? plain([message]) : null)
+  const judged =
+    verdict && acts ? { verdict: verdict.verdict, reason: verdict.reason } : {}
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const branch = usableBranch(poll.branch, run, repo)
   const seen = await look(db, run)
@@ -894,6 +1087,9 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await end(db, run, now, "cancelled", PULL_RUN.mergedByOther, { note })
     return
   }
+  if (verdict?.verdict === "close") {
+    return closeJudged(db, run, seen, verdict, now)
+  }
   const found = branch
     ? await linked.forge.getBranch(linked.repo, branch)
     : null
@@ -901,11 +1097,8 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const pushed = found?.branch?.sha
   // Already added: Kaido stopped before it could say so.
   const added = Boolean(pushed) && sha === pushed && pushed !== run.headSha
-  const moved = changed(pr, sha, run, added ? pushed! : run.headSha)
-  if (moved) {
-    await end(db, run, now, "stopped", moved, { note })
-    return
-  }
+  const expected = added ? pushed! : run.headSha
+  if (await overtaken(db, run, now, seen, { expected, note })) return
   const nothing = !branch || !pushed || pushed === run.headSha
   // Another commit counts over it: that one is judged anew.
   if (nothing && outside && (await onGithub(db, run.repoId))) {
@@ -915,7 +1108,8 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await end(db, run, now, "stopped", HOLD.said, { note, detail: step.why })
     return
   }
-  if (nothing && run.merge) {
+  const byRule = acts && verdict?.verdict === "merge"
+  if (nothing && (run.merge || byRule)) {
     // The checks say whether that was right: some fail only now and then.
     const looks = await movePull(
       db,
@@ -923,6 +1117,8 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       {
         state: "checking",
         checkingAt: now,
+        merge: true,
+        ...judged,
         failures: withTry(run, { files: [], said }),
         note,
         blockedOn: null,
@@ -930,7 +1126,8 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
         ...NOT_OUTSIDE,
       },
       now,
-      PULL_RUN.nothing,
+      byRule ? JUDGE.verdict.merge : PULL_RUN.nothing,
+      byRule ? verdict.reason : undefined,
     )
     if (looks) {
       await archive(looks)
@@ -938,8 +1135,12 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     }
     return
   }
+  // By a verdict to merge, also where it took a push to get there.
+  const wanted = run.merge || byRule || (acts && verdict?.verdict === "fix")
   if (!branch || !pushed || pushed === run.headSha) {
-    await end(db, run, now, "stopped", PULL_RUN.nothing, { note })
+    const why =
+      verdict?.verdict === "person" ? PULL_RUN.leftAlone : PULL_RUN.nothing
+    await end(db, run, now, "stopped", why, { note, ...judged })
     return
   }
   // What the session changed, not what a merge of the base brought in. Looked
@@ -998,6 +1199,8 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       state: "checking",
       headSha: pushed,
       checkingAt: now,
+      merge: wanted,
+      ...judged,
       failures: withTry(run, { files: since.files, said }),
       note,
       ...(hit.length > 0 ? changedToo(run, hit, note) : {}),
@@ -1006,7 +1209,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       ...NOT_OUTSIDE,
     },
     now,
-    "Commits added",
+    COMMITS_ADDED,
     [pushed.slice(0, 7), hit.length > 0 && oneLine(PULLS.protected(hit, null))]
       .filter(Boolean)
       .join(". "),
@@ -1069,7 +1272,8 @@ function judge(
 }
 
 /**
- * Merges what a person asked to be merged, at the one commit that was judged.
+ * Merges what a person asked to be merged, or what was judged so by the team's
+ * rule, at the one commit that was checked.
  * The caller has looked: it is open, no draft, and green.
  */
 export async function finishMerge(
@@ -1146,6 +1350,11 @@ export async function finishMerge(
       )
       return
     }
+    if (run.mergeBy === null) {
+      const why = `${PULL_RUN.refusal}. ${result.message}`
+      await end(db, merging, now, "stopped", why)
+      return
+    }
     // Often it came to conflict a moment ago: the next look tells.
     const failures = await failed(db, merging, now, "forge", [refusal])
     if (!failures) return
@@ -1160,7 +1369,8 @@ export async function finishMerge(
     return
   }
   await end(db, merging, now, "merged", PULL_RUN.mergedInto(run.baseRef), {
-    detail: PULL_RUN.atRequest(run.mergeBy ?? ""),
+    detail:
+      run.mergeBy === null ? JUDGE.byRule : PULL_RUN.atRequest(run.mergeBy),
   })
   await settleMerged(db, run, now)
 }
@@ -1276,11 +1486,8 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     : null
   // Until the fix run is done with its branch, its head is not looked at.
   const waits = claimed !== null || run.heldById !== null
-  const moved = changed(pr, waits ? run.headSha : sha, run, run.headSha)
-  if (moved) {
-    await end(db, run, now, "stopped", moved)
-    return
-  }
+  const at = { pr, linked, sha: waits ? run.headSha : sha }
+  if (await overtaken(db, run, now, at, {})) return
   if (claimed) {
     return waitFor(db, run, claimed, pr.mergeable === false, now)
   }
@@ -1319,6 +1526,18 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   // The forge needs a moment after a push to work out the conflicts.
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
   else if (pr.mergeable !== true && verdict !== "failed") verdict = "pending"
+  // On its own commit the bot says again what it waits for, and a new title
+  // comes a moment after the push.
+  const rebased = eventAt(run, PULL_RUN.rebasedByBot)
+  const onBots =
+    rebased !== null && rebased >= (eventAt(run, COMMITS_ADDED) ?? rebased)
+  if (
+    onBots &&
+    verdict !== "failed" &&
+    (held.length > 0 || waited < CI_SETTLE_MS)
+  ) {
+    verdict = "pending"
+  }
 
   if (waitsOutside(run)) {
     // Not what a bot says of an update's age: no job that runs again.
@@ -1363,8 +1582,15 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   if (verdict === "failed") {
-    // What a press asks for stays asked: the fixer gets it green again.
-    if (run.merge && run.mayFix && repo.fixingEnabled && pr.ownBranch) {
+    // What a press asks for stays asked: the fixer gets it green again. A
+    // verdict has no press behind it: then it is a person's.
+    if (
+      run.merge &&
+      run.mergeBy !== null &&
+      run.mayFix &&
+      repo.fixingEnabled &&
+      pr.ownBranch
+    ) {
       const conflicts = pr.mergeable === false
       const more = checks.runs.some((row) => row.state === "pending")
       if (!conflicts && more && waited < ALL_CHECKS_MS) return
@@ -1437,10 +1663,10 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   // No checks is not green: a person decides that, or what was merged before
-  // had none either.
-  const bare = own
-    ? run.acceptNoChecks
-    : usual !== null && expected.length === 0
+  // had none either. A verdict decides neither.
+  const bare =
+    run.mergeBy !== null &&
+    (own ? run.acceptNoChecks : usual !== null && expected.length === 0)
   if (verdict === "none" && !bare) {
     await end(db, run, now, "stopped", PULL_RUN.noChecksMerge)
     return
@@ -1448,6 +1674,14 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   if (usual === null) {
     await end(db, run, now, "stopped", PULL_RUN.unknownChecks)
     return
+  }
+  if (run.mergeBy === null) {
+    const may = await whyPerson(db, run, linked)
+    if (!may.ok) return forgeTrouble(db, run, now, may.message)
+    if (may.why) {
+      await end(db, run, now, "stopped", may.why)
+      return
+    }
   }
   await finishMerge(db, run, { pr, linked }, now)
 }

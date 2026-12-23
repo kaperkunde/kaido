@@ -8,6 +8,23 @@
   `create_outage_key`; docs/uptime-kuma.md has the steps. New over MCP:
   `get_outage_settings`, `create_outage_key`, `revoke_outage_key`,
   `set_outage_monitor`. Intake numbers now count outages too. New migration.
+- Where the fixer waits for your answer, its question comes first, with the
+  answers it offers as buttons, the one it would take marked, and what happens
+  with each. You can still write another. Its technical note is folded below.
+  You can answer on the page of the fix run too. A question asked before this
+  shows as it did. Over MCP: `ask` on `get_issue`, `list_review_queue` and
+  `get_fix_run`; `fixerNote` and `abandonNote` then hold only the note.
+- Kaido may merge and close open pull requests by itself, by your rule for them.
+  Off until you turn it on under Settings, Fixer. The fixer then judges each one:
+  merge it, get it green and merge it, close it as out of date, or leave it for
+  you, with one sentence why on its card. Forks, protected files, missing
+  reviews, failing checks and what a fix run opened always stay with you. The
+  default rule now covers Renovate, and an app can add to the rule. Over MCP:
+  `mayMergeAndClose` and `app` for `update_pull_rule`. New migration.
+- Pull requests comes right after Issues, on a phone in the bar at the bottom,
+  where Apps moved to More. Its badge counts the ones that need you to do or
+  choose something, as `needsYou` in `list_pull_requests` says. Those that the
+  fixer, checks or a merge you pressed still work on do not count.
 - A public status page opens only with its private link, which whoever reported
   or follows the issue gets after sending and by mail; the webhook's `issue.url`
   has it too. Without it, the address answers as if there were no such issue,
@@ -45,6 +62,10 @@
   before. It comes back to you, with the reason and "Try again", when two tries
   in a row fail for the same reason or only you can put it right.
   Conflicts no longer need a second press. New migration.
+- A merge you asked for stays asked for when Renovate or Dependabot rebases its
+  own pull request. Kaido waits for the checks on the new commit and then
+  merges. It still stops when the update is another one (a new title, more
+  files), or when anybody else pushed or has a commit on it.
 - The fixer can say that a pull request has no use any more. The card then shows
   why, with "Close pull request", also `close_pull_request` over MCP. Where the
   fixer is sure that nothing useful is left in it, Kaido closes it by itself,

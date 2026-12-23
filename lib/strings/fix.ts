@@ -193,6 +193,8 @@ export const ABANDON = {
   title: "Why the fixer stopped",
   said: "The fixer wrote",
   asks: "The fixer asks",
+  recommended: "recommended",
+  done: "Done already",
   asked: "Asked you a question",
   waiting: "Waiting for your answer",
   /** What has become of a question. */
@@ -283,8 +285,13 @@ export const OUTSIDE = {
       ...(url ? [`See ${url}`] : []),
       `Look there for what is missing: a machine, a key that expired, a permission, or a limit of your plan. ${then}`,
     ].join("\n"),
-  answer:
-    "Put that right and answer “retry”. To give it 3 more days, answer “wait”.",
+  /** The question itself, as `readAsk` takes it apart. */
+  answer: [
+    "",
+    "KAIDO-ASK: The checks have not passed in 3 days. Can you put right what is missing?",
+    "Recommended: Retry | Choose this once you have put it right. The fixer runs the failed jobs again.",
+    "Option: Wait | The fixer gives it 3 more days, without a change.",
+  ].join("\n"),
   /** To the session. */
   rules:
     "These rules hold from now on, also where your task forbids to run a job again:",
@@ -460,6 +467,7 @@ export const COMMENTS = {
   reviewAgain: "Review again",
   notes: "What to build or change (optional)",
   answer: "Your answer, and anything to build or change (optional)",
+  otherAnswer: "Another answer, or more to build or change (optional)",
   notesHint:
     "The fixer puts this before the report and the suggestion. Saved as a comment.",
   notesNeedFix: "Notes go with a fix.",

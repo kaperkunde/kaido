@@ -16,16 +16,28 @@ export function FixerNote({
   note,
   step,
   question = false,
+  folded = false,
 }: {
   note: string | null
   /** Which session wrote it. */
   step: FixStep | null
   /** The fixer waits for an answer to it. */
   question?: boolean
+  /** The question is shown apart from it. */
+  folded?: boolean
 }) {
   if (!note) return null
   const long = note.length > LONG || note.split("\n").length > LONG_LINES
   const whole = <p className="break-words whitespace-pre-wrap">{note}</p>
+  const inPlace = (
+    <details>
+      <summary className="flex min-h-11 cursor-pointer items-center underline md:min-h-8">
+        {ABANDON.whole}
+      </summary>
+      {whole}
+    </details>
+  )
+  if (folded) return inPlace
   return (
     <div>
       <p className="text-muted-foreground text-sm">
@@ -37,12 +49,7 @@ export function FixerNote({
       </p>
       {long ? (
         <>
-          <details>
-            <summary className="flex min-h-11 cursor-pointer items-center underline md:min-h-8">
-              {ABANDON.whole}
-            </summary>
-            {whole}
-          </details>
+          {inPlace}
           <p className="break-words whitespace-pre-wrap">{ending(note)}</p>
         </>
       ) : (

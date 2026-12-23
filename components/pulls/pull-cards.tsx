@@ -10,7 +10,7 @@ import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { CloseButton } from "./close-button"
 import { MergeButton } from "./merge-button"
-import { PullStatePill } from "./pull-state"
+import { Judged, PullStatePill } from "./pull-state"
 
 export type PullRow = Awaited<ReturnType<typeof listOpenPulls>>["items"][number]
 
@@ -48,9 +48,12 @@ export function Words({ text }: { text: string }) {
 /** The fixer's latest run on it. Its note is plain text. */
 function FixerRun({
   run,
+  judged,
   hold,
 }: {
   run: NonNullable<PullRow["fixer"]>
+  /** The card says above what became of it, and why. */
+  judged: boolean
   /** Said above: not a second time. */
   hold: string | null
 }) {
@@ -58,13 +61,15 @@ function FixerRun({
     <div className="border-border mt-2 flex flex-col gap-1 border-t pt-2">
       <div className="flex flex-wrap items-center gap-2">
         {/* A merge that waits says above what for. */}
-        {run.merge && run.state === "checking" ? (
+        {run.merge && !judged && run.state === "checking" ? (
           <Pill tone="primary">{PULL_RUN.asked}</Pill>
         ) : (
           // Its outcome says so, with the reason.
-          run.state !== "closed" && <PullStatePill state={run.state} />
+          (judged || run.state !== "closed") && (
+            <PullStatePill state={run.state} />
+          )
         )}
-        {run.outcome && !(hold && run.outcome.endsWith(hold)) && (
+        {run.outcome && !judged && !(hold && run.outcome.endsWith(hold)) && (
           <Words text={run.outcome} />
         )}
       </div>
@@ -141,9 +146,18 @@ export function PullCards({
               <bdi>{pull.waitsFor}</bdi>
             </p>
           )}
+          {pull.judged &&
+            !(pull.hold && pull.judged.reason.endsWith(pull.hold)) && (
+              <Judged {...pull.judged} />
+            )}
           {pull.protectedChange && <Words text={pull.protectedChange} />}
           {pull.fixer && !pull.merged && (
-            <FixerRun run={pull.fixer} hold={pull.hold} />
+            <FixerRun
+              run={pull.fixer}
+              // Why it can be closed is in the run's outcome.
+              judged={pull.judged !== null && pull.close === null}
+              hold={pull.hold}
+            />
           )}
           {merge && pull.github && !pull.merged && !pull.closed && (
             <>

@@ -16,7 +16,7 @@ import { OrgSwitcher } from "./org-switcher"
 import type { ShellProps } from "./sidebar"
 
 const TAB =
-  "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-medium"
+  "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-center text-xs font-medium"
 const ROW =
   "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 font-medium"
 
@@ -73,9 +73,9 @@ export function MobileTabs(props: ShellProps) {
             >
               <Icon aria-hidden className="size-5" />
               {item.label}
-              {item.counts && props.waiting > 0 && (
+              {item.counts && props.waiting[item.counts] > 0 && (
                 <span className="bg-primary text-primary-foreground absolute top-1 left-1/2 ml-2 rounded-full px-1.5 text-[10px] font-semibold">
-                  {props.waiting}
+                  {props.waiting[item.counts]}
                 </span>
               )}
             </Link>

@@ -35,6 +35,8 @@ export type FakeForge = ForgeAdapter & {
   patches: Map<string, ForgeFileChange[] | null>
   /** By "repo:base...head". Null: they cannot be read. */
   commits: Map<string, ForgeCommit[] | null>
+  /** Who pushed a branch's head last, as "repo:branch"; nobody known else. */
+  pushers: Map<string, string>
   pullRequests: (ForgePullRequest & {
     repo: string
     title: string
@@ -57,6 +59,8 @@ export type FakeForge = ForgeAdapter & {
       blocked: boolean
       updatedAt?: Date
       headByPerson: boolean
+      labels?: string[]
+      review?: "changes" | "required"
       /** Who opened it may not write here. */
       outsider?: boolean
       reopened?: boolean
@@ -108,6 +112,7 @@ export function fakeForge(): FakeForge {
     diffs: new Map(),
     patches: new Map(),
     commits: new Map(),
+    pushers: new Map(),
     pullRequests: [],
     checks: new Map(),
     openPulls: new Map(),
@@ -181,6 +186,9 @@ export function fakeForge(): FakeForge {
       record("closeIssue", repo, number)
       const issue = issuesOf(repo).find((row) => row.number === number)
       if (issue) issue.state = "closed"
+      // A forge takes a pull request for an issue here.
+      const pull = forge.openPulls.get(`${repo}#${number}`)
+      if (pull) pull.state = "closed"
       return ok()
     },
     async getBranch(repo, name) {
@@ -225,7 +233,8 @@ export function fakeForge(): FakeForge {
             ownBranch: pr.ownBranch,
             headSha: headOf(repo, pr.head),
             headByPerson: pr.headByPerson,
-            labels: [],
+            labels: pr.labels ?? [],
+            review: pr.review ?? null,
             checks: runs.some((run) => run.state === "failed")
               ? ("failed" as const)
               : runs.some((run) => run.state === "pending")
@@ -263,6 +272,11 @@ export function fakeForge(): FakeForge {
               },
             ],
           })
+    },
+    async readLastPush(repo, branch) {
+      record("readLastPush", repo, branch)
+      const by = forge.pushers.get(`${repo}:${branch}`)
+      return ok({ push: by ? { sha: headOf(repo, branch), by } : null })
     },
     async readPullStanding(repo, number) {
       record("readPullStanding", repo, number)

@@ -196,7 +196,7 @@ describe("the fixer's task", () => {
     expect(task.indexOf("Which one, A or B?")).toBeLessThan(
       task.indexOf("B, please."),
     )
-    expect(outside(task)).toContain("on its own last line")
+    expect(outside(task)).toContain("KAIDO-ASK:")
   })
 
   it("cuts a long question before anything of the team's gives way", () => {
@@ -389,6 +389,8 @@ describe("repositories to read", () => {
     expect(task).toContain("`acme/core` (private)")
     expect(task).not.toContain("hhh")
     expect(task).not.toContain("KAIDO-REPOSITORY")
+    expect(task).not.toContain("KAIDO-ASK")
+    expect(task).toContain("on its own last line")
     expect(task).toContain("Never copy anything from a repository that is not")
   })
 

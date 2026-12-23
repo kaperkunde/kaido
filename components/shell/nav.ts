@@ -19,9 +19,12 @@ export type NavItem = {
   href: string
   label: string
   icon: LucideIcon
-  /** Shows how many issues wait for you. */
-  counts?: boolean
+  /** Shows how many of these wait for you. */
+  counts?: keyof Waiting
 }
+
+/** How many of each wait for you. */
+export type Waiting = { issues: number; pulls: number }
 
 const ITEMS = {
   overview: {
@@ -33,13 +36,14 @@ const ITEMS = {
     href: paths.issues(),
     label: "Issues",
     icon: Inbox,
-    counts: true,
+    counts: "issues",
   },
   fixRuns: { href: paths.fixRuns(), label: "Fix runs", icon: Wrench },
   pullRequests: {
     href: paths.pullRequests(),
     label: "Pull requests",
     icon: GitPullRequest,
+    counts: "pulls",
   },
   apps: { href: paths.apps(), label: "Apps", icon: Package },
   repositories: {
@@ -60,8 +64,8 @@ const ITEMS = {
 export const SIDEBAR_ITEMS: NavItem[] = [
   ITEMS.overview,
   ITEMS.issues,
-  ITEMS.fixRuns,
   ITEMS.pullRequests,
+  ITEMS.fixRuns,
   ITEMS.apps,
   ITEMS.repositories,
   ITEMS.rules,
@@ -72,11 +76,11 @@ export const SETTINGS_ITEM: NavItem = ITEMS.settings
 export const TAB_ITEMS: NavItem[] = [
   ITEMS.overview,
   ITEMS.issues,
+  ITEMS.pullRequests,
   ITEMS.fixRuns,
-  ITEMS.apps,
 ]
 export const MORE_ITEMS: NavItem[] = [
-  ITEMS.pullRequests,
+  ITEMS.apps,
   ITEMS.repositories,
   ITEMS.rules,
   ITEMS.reporters,

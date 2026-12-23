@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { issueDetail } from "@/lib/core/issues/detail"
+import { reviewQueue } from "@/lib/core/issues/overview"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { issuesToReview } from "@/lib/core/review/select"
 import { createRequest } from "@/lib/core/trust/request"
@@ -142,6 +143,40 @@ describe("a fixer that abandons", () => {
       fixerNote: WHY,
     })
     expect(detail.awaiting!.reasoning).not.toContain("evil.example")
+  })
+
+  it("shows its question apart from the note, everywhere it waits", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    await say(
+      id,
+      "KAIDO-ABANDON: needs_person\nI looked.\nKAIDO-ASK: Which one?\nRecommended: A | It is A.\nOption: B | It is B.",
+    )
+    const ask = {
+      question: "Which one?",
+      done: null,
+      answers: [
+        { answer: "A", then: "It is A.", recommended: true },
+        { answer: "B", then: "It is B.", recommended: false },
+      ],
+    }
+    const shown = { question: true, ask, fixerNote: "I looked." }
+    const detail = await issueDetail(test.db, at.issue.id)
+    expect(detail.awaiting).toMatchObject(shown)
+    const queue = await reviewQueue(test.db, at.app.orgId)
+    expect(queue.items).toMatchObject([shown])
+    const run = await runDetail(
+      test.db,
+      await test.db.fixRun.findUniqueOrThrow({
+        where: { id },
+        include: runInclude,
+      }),
+    )
+    expect(run).toMatchObject({ ask, abandonNote: "I looked." })
+    expect(run.timeline.at(-1)).toMatchObject({
+      event: ABANDON.asked,
+      detail: "Which one?",
+    })
   })
 
   it("does not take the order of a report", async () => {

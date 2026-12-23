@@ -39,6 +39,7 @@ const item = (
     appChoice: null,
     app: "study",
     fixerNote: "Which limit?",
+    ask: null,
     fixerNoteStep: "fix",
     question: true,
     askedBy: { runId: "run", repoId: "worker", strategy: "pr", resumes },
@@ -97,6 +98,53 @@ describe("a fixer's question on a card", () => {
     expect(html).toContain(QUEUE.askedGone)
     expect(html).toContain(QUEUE.chooseRepo)
     expect(html).not.toContain(QUEUE.effect.pr("web"))
+  })
+})
+
+describe("a question that stands apart from the note", () => {
+  const ask = {
+    question: "Follow the <b>system</b>?",
+    done: "The colours are pushed.",
+    answers: [
+      { answer: "Follow it", then: "The toggle goes.", recommended: true },
+      { answer: "Keep it", then: "The toggle stays.", recommended: false },
+    ],
+  }
+
+  it("comes first, with its answers, and the note is folded below", () => {
+    const html = shown(["worker"], true, { ask, fixerNote: "A long story." })
+    const order = [
+      "Follow the &lt;b&gt;system&lt;/b&gt;?",
+      "Follow it",
+      `(${ABANDON.recommended})`,
+      "The toggle goes.",
+      "Keep it",
+      "The toggle stays.",
+      COMMENTS.otherAnswer,
+      ABANDON.whole,
+      "A long story.",
+      ABANDON.cancelFix,
+    ].map((words) => html.indexOf(words))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    // "I did it" answers no choice.
+    expect(html).not.toContain(COMMENTS.goOn)
+  })
+
+  it("keeps the one tap for a step", () => {
+    const html = shown(["worker"], true, { ask: { ...ask, answers: [] } })
+    expect(html).toContain(COMMENTS.goOn)
+    expect(html).not.toContain(COMMENTS.otherAnswer)
+  })
+
+  it("keeps the advice to close above the answer", () => {
+    const html = shown(["worker"], true, {
+      ask,
+      closeAdvice: { reason: "wont_fix", why: "Meant so." },
+    })
+    expect(html.indexOf(ABANDON.closeIssue)).toBeLessThan(
+      html.indexOf(COMMENTS.otherAnswer),
+    )
   })
 })
 
