@@ -4,13 +4,19 @@ import { Input, Select } from "@kaperkunde/ui/input"
 import { ExportButton } from "@/components/issues/export-button"
 import { NoOrganization, VerdictPill } from "@/components/issues/parts"
 import { TARGET } from "@/components/review/target"
+import { TriageQueue } from "@/components/review/triage-queue"
 import { CardList } from "@/components/shared/card-list"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
 import { SeverityBadge } from "@/components/shared/severity-badge"
 import { StatusBadge } from "@/components/shared/status-badge"
-import { getRules, listIssues } from "@/lib/core/actions/review"
+import { getFixSetup } from "@/lib/core/actions/fix"
+import {
+  getRules,
+  listIssues,
+  listReviewQueue,
+} from "@/lib/core/actions/review"
 import { VERDICT_KINDS } from "@/lib/core/contracts/verdict"
 import { paths } from "@/lib/core/urls"
 import { Severity } from "@/lib/generated/prisma/enums"
@@ -44,11 +50,13 @@ export default async function IssuesPage({
   const params = await searchParams
   const filter = filterFrom(params)
   const page = Math.min(Math.max(Number(params.page) || 1, 1), 10_000)
-  const [result, rules] = await Promise.all([
+  const [result, rules, queue, setup] = await Promise.all([
     runQuery(listIssues, { ...filter, page }),
     runQuery(getRules, {}),
+    runQuery(listReviewQueue, {}),
+    runQuery(getFixSetup, {}),
   ])
-  if (!result.ok || !rules.ok) {
+  if (!result.ok || !rules.ok || !queue.ok || !setup.ok) {
     return (
       <>
         <PageHeader title={UI.issues} />
@@ -56,6 +64,21 @@ export default async function IssuesPage({
       </>
     )
   }
+
+  // What waits is worked through on top, unless a search is under way. The
+  // "waiting for review" filter shows nothing else.
+  const onlyWaiting = filter.status === "waiting_review"
+  const triaging =
+    page === 1 &&
+    Object.entries(filter).every(
+      ([key, value]) =>
+        value === undefined ||
+        (key === "status" && (value === "waiting_review" || value === "open")),
+    )
+  const rows = triaging
+    ? result.issues.filter((issue) => issue.status !== "waiting_review")
+    : result.issues
+  const repos = Object.fromEntries(setup.repos.map((r) => [r.id, r]))
 
   const href = (change: Record<string, string>) => {
     const query = new URLSearchParams()
@@ -99,145 +122,175 @@ export default async function IssuesPage({
           </>
         }
       />
-      <div>
+      {triaging && (
+        <TriageQueue items={queue.items} total={queue.total} repos={repos} />
+      )}
+      {!triaging && result.waiting > 0 && (
         <ButtonLink
           href={`${paths.issues()}?status=waiting_review`}
-          variant={filter.status === "waiting_review" ? "default" : "secondary"}
-          className={TARGET}
+          variant="secondary"
+          className={`${TARGET} self-start`}
         >
           {UI.waitingChip(result.waiting)}
         </ButtonLink>
-      </div>
-      <form
-        action={paths.issues()}
-        className="grid grid-cols-2 gap-2 md:flex md:flex-wrap"
-      >
-        {select("status", "Status", filter.status ?? "open", [
-          ["open", "Status: open"],
-          ["all", "Status: all"],
-          ["new", "New"],
-          ["waiting_review", "Waiting for review"],
-          ["waiting_reporter", "Waiting for reporter"],
-          ["fix_running", "Fix running"],
-          ["closed", "Closed"],
-        ])}
-        {select("verdict", UI.verdict, filter.verdict ?? "any", [
-          ["any", "Verdict: any"],
-          ["none", UI.notDecided],
-          ...VERDICT_KINDS.map((kind): [string, string] => [
-            kind,
-            kind.replace("_", " "),
-          ]),
-        ])}
-        {select("channel", UI.columns.channel, filter.channel ?? "any", [
-          ["any", "Channel: any"],
-          ["api", "API"],
-          ["forge", "Forge"],
-          ["portal", "Portal"],
-          ["admin", "Admin"],
-        ])}
-        {select("app", "App", filter.app ?? "", [
-          ["", "App: all"],
-          ...rules.apps.map((app): [string, string] => [app.slug, app.name]),
-        ])}
-        {select("severity", TRIAGE.severity, filter.severity ?? "", [
-          ["", TRIAGE.anySeverity],
-          ...Object.values(Severity).map((value): [string, string] => [
-            value,
-            TRIAGE.severities[value],
-          ]),
-        ])}
-        {select("maybe", "Maybe-duplicate", filter.maybeDuplicate ? "1" : "", [
-          ["", "Maybe-duplicate: any"],
-          ["1", "Maybe-duplicates only"],
-        ])}
-        <Input
-          name="q"
-          type="search"
-          aria-label={UI.search}
-          placeholder={UI.search}
-          defaultValue={filter.search}
-          className={`${SELECT} md:w-56`}
-        />
-        <Button type="submit" variant="outline" className={TARGET}>
-          {UI.filter}
-        </Button>
-      </form>
+      )}
+      {triaging && onlyWaiting ? (
+        <ButtonLink
+          href={paths.issues()}
+          variant="link"
+          className={`${TARGET} self-start`}
+        >
+          {UI.allIssues}
+        </ButtonLink>
+      ) : (
+        <>
+          <form
+            action={paths.issues()}
+            className="grid grid-cols-2 gap-2 md:flex md:flex-wrap"
+          >
+            {select("status", "Status", filter.status ?? "open", [
+              ["open", "Status: open"],
+              ["all", "Status: all"],
+              ["new", "New"],
+              ["waiting_review", "Waiting for review"],
+              ["waiting_reporter", "Waiting for reporter"],
+              ["fix_running", "Fix running"],
+              ["closed", "Closed"],
+            ])}
+            {select("verdict", UI.verdict, filter.verdict ?? "any", [
+              ["any", "Verdict: any"],
+              ["none", UI.notDecided],
+              ...VERDICT_KINDS.map((kind): [string, string] => [
+                kind,
+                kind.replace("_", " "),
+              ]),
+            ])}
+            {select("channel", UI.columns.channel, filter.channel ?? "any", [
+              ["any", "Channel: any"],
+              ["api", "API"],
+              ["forge", "Forge"],
+              ["portal", "Portal"],
+              ["admin", "Admin"],
+            ])}
+            {select("app", "App", filter.app ?? "", [
+              ["", "App: all"],
+              ...rules.apps.map((app): [string, string] => [
+                app.slug,
+                app.name,
+              ]),
+            ])}
+            {select("severity", TRIAGE.severity, filter.severity ?? "", [
+              ["", TRIAGE.anySeverity],
+              ...Object.values(Severity).map((value): [string, string] => [
+                value,
+                TRIAGE.severities[value],
+              ]),
+            ])}
+            {select(
+              "maybe",
+              "Maybe-duplicate",
+              filter.maybeDuplicate ? "1" : "",
+              [
+                ["", "Maybe-duplicate: any"],
+                ["1", "Maybe-duplicates only"],
+              ],
+            )}
+            <Input
+              name="q"
+              type="search"
+              aria-label={UI.search}
+              placeholder={UI.search}
+              defaultValue={filter.search}
+              className={`${SELECT} md:w-56`}
+            />
+            <Button type="submit" variant="outline" className={TARGET}>
+              {UI.filter}
+            </Button>
+          </form>
 
-      <CardList
-        rows={result.issues}
-        rowKey={(row) => String(row.number)}
-        href={(row) => paths.issue(row.number)}
-        empty={<EmptyState title={result.total ? UI.noMatches : UI.noIssues} />}
-        columns={[
-          {
-            header: UI.columns.issue,
-            cell: (row) => (
-              <span className="break-words">
-                #{row.number} {row.title}{" "}
-                <SeverityBadge severity={row.severity} />
-                <span className="text-muted-foreground block text-xs font-normal">
-                  {row.appName} · {UI.reports(row.reports)},{" "}
-                  {UI.watchers(row.watchers)}
-                </span>
-              </span>
-            ),
-          },
-          {
-            header: UI.columns.channel,
-            cell: (row) => (
-              <span className="flex flex-wrap gap-1">
-                {row.channels.map((channel) => (
-                  <ChannelChip
-                    key={channel}
-                    channel={channel}
-                    provider={row.provider ?? undefined}
-                  />
-                ))}
-              </span>
-            ),
-          },
-          {
-            header: UI.columns.status,
-            cell: (row) => (
-              <StatusBadge
-                status={row.status}
-                maybeDuplicateOf={row.maybeDuplicateOf}
-              />
-            ),
-          },
-          {
-            header: UI.columns.verdict,
-            cell: (row) => <VerdictPill verdict={row.verdict} />,
-          },
-        ]}
-      />
+          {triaging && queue.total > 0 && rows.length > 0 && (
+            <h2>{UI.otherIssues}</h2>
+          )}
+          {(rows.length > 0 || result.issues.length === 0) && (
+            <CardList
+              rows={rows}
+              rowKey={(row) => String(row.number)}
+              href={(row) => paths.issue(row.number)}
+              empty={
+                <EmptyState title={result.total ? UI.noMatches : UI.noIssues} />
+              }
+              columns={[
+                {
+                  header: UI.columns.issue,
+                  cell: (row) => (
+                    <span className="break-words">
+                      #{row.number} {row.title}{" "}
+                      <SeverityBadge severity={row.severity} />
+                      <span className="text-muted-foreground block text-xs font-normal">
+                        {row.appName} · {UI.reports(row.reports)},{" "}
+                        {UI.watchers(row.watchers)}
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  header: UI.columns.channel,
+                  cell: (row) => (
+                    <span className="flex flex-wrap gap-1">
+                      {row.channels.map((channel) => (
+                        <ChannelChip
+                          key={channel}
+                          channel={channel}
+                          provider={row.provider ?? undefined}
+                        />
+                      ))}
+                    </span>
+                  ),
+                },
+                {
+                  header: UI.columns.status,
+                  cell: (row) => (
+                    <StatusBadge
+                      status={row.status}
+                      maybeDuplicateOf={row.maybeDuplicateOf}
+                    />
+                  ),
+                },
+                {
+                  header: UI.columns.verdict,
+                  cell: (row) => <VerdictPill verdict={row.verdict} />,
+                },
+              ]}
+            />
+          )}
 
-      <nav className="flex items-center justify-between gap-2">
-        <p className="text-muted-foreground">
-          {UI.showing(result.issues.length, result.matching)}
-        </p>
-        <span className="flex gap-2">
-          {result.page > 1 && (
-            <ButtonLink
-              href={href({ page: String(result.page - 1) })}
-              variant="outline"
-              className={TARGET}
-            >
-              {UI.newer}
-            </ButtonLink>
-          )}
-          {result.page < result.pages && (
-            <ButtonLink
-              href={href({ page: String(result.page + 1) })}
-              variant="outline"
-              className={TARGET}
-            >
-              {UI.older}
-            </ButtonLink>
-          )}
-        </span>
-      </nav>
+          <nav className="flex items-center justify-between gap-2">
+            <p className="text-muted-foreground">
+              {UI.showing(rows.length, result.matching)}
+            </p>
+            <span className="flex gap-2">
+              {result.page > 1 && (
+                <ButtonLink
+                  href={href({ page: String(result.page - 1) })}
+                  variant="outline"
+                  className={TARGET}
+                >
+                  {UI.newer}
+                </ButtonLink>
+              )}
+              {result.page < result.pages && (
+                <ButtonLink
+                  href={href({ page: String(result.page + 1) })}
+                  variant="outline"
+                  className={TARGET}
+                >
+                  {UI.older}
+                </ButtonLink>
+              )}
+            </span>
+          </nav>
+        </>
+      )}
     </>
   )
 }
