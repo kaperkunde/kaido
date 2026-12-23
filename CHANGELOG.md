@@ -2,15 +2,12 @@
 
 ## Unreleased
 
-- A green pull request that must not be merged as it is says so. One that moves
-  a database image to another major version, such as Postgres 16 to 19, shows
-  "Don't merge this yet" with the reason in place of Merge, as its checks only
-  ever saw an empty database. It has "Close pull request" and, under "More",
-  "Merge anyway", which asks once. It does not count as ready to merge, and
-  neither a fix run nor `merge_pull_request` merges it without that. The fixer
-  can say the same of any other step outside the code. A draft shows "On hold:
-  it is a draft". New over MCP: `hold` in `list_pull_requests`, `acceptHold` for
-  `merge_pull_request`. New migration.
+- A public status page opens only with its private link, which whoever reported
+  or follows the issue gets after sending and by mail; the webhook's `issue.url`
+  has it too. Without it, the address answers as if there were no such issue,
+  and following and "+1" are refused. Signed-in admins can open every one.
+  Status links in mails sent before this stop working; the next mail has the new
+  one.
 - An app can be removed, at the bottom of its settings or with `remove_app` over
   MCP. One without issues or reports is deleted with its keys and its links to
   repositories; the repositories stay. Any other is archived: it leaves the
@@ -50,6 +47,15 @@
   pressing Merge or by opening it again. The branch stays. An update that
   Renovate gave up on but left open gets the button too, and no session. New
   migration.
+- A green pull request that must not be merged as it is says so. One that moves
+  a database image to another major version, such as Postgres 16 to 19, shows
+  "Don't merge this yet" with the reason in place of Merge, as its checks only
+  ever saw an empty database. It has "Close pull request" and, under "More",
+  "Merge anyway", which asks once. It does not count as ready to merge, and
+  neither a fix run nor `merge_pull_request` merges it without that. The fixer
+  can say the same of any other step outside the code. A draft shows "On hold:
+  it is a draft". New over MCP: `hold` in `list_pull_requests`, `acceptHold` for
+  `merge_pull_request`. New migration.
 - A merge no longer waits an hour for what Renovate says about its own commits
   (`renovate/stability-days`, `renovate/artifacts`) after the fixer added one.
   Merges that wait like this go through after the upgrade. Where Renovate still
