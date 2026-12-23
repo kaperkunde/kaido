@@ -28,6 +28,8 @@ export type FixSetupInput = {
   requiredChecks: string[]
   protectedPaths: string[]
   environmentId: string | null
+  /** Left out: as they are. */
+  instructions?: string
 }
 
 export async function saveFixSetup(
@@ -97,6 +99,7 @@ export async function saveFixSetup(
       requiredChecks: input.requiredChecks,
       protectedPaths: input.protectedPaths,
       fixerEnvironmentId: input.environmentId,
+      fixerInstructions: input.instructions,
     },
   })
   return ok({ repoId: repo.id })

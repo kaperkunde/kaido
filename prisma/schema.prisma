@@ -530,6 +530,8 @@ model Repo {
   redGreen            Boolean         @default(false)
   /// With redGreen: a bug that was not reproduced goes to a person.
   onlyReproduced      Boolean         @default(false)
+  /// Admins' standing instructions, in every fix task of this repository.
+  fixerInstructions   String          @default("")
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @default(now()) @updatedAt
 

@@ -139,6 +139,31 @@ until you clear it.
 On an issue, choose **For the fixer** where you write a note. A running session
 gets it at once, and every later fix run of the issue has it. It starts no run.
 
+### Instructions for the fixer
+
+Under a repository's fix setup you can write instructions that every fix there
+gets, up to 4000 characters. They are your own words and the fixer follows
+them, so put no secrets in them; email addresses are kept, for commit authors.
+Without them a fix session pushes its one branch and opens nothing. With them
+it may also, if they ask, push one more branch whose name starts with
+`claude/extra-` and open a pull request in another repository. Kaido never
+takes that branch for the fix, and does not check or merge it or the pull
+request: review them yourself. Those rules are what the session is told, not a
+lock: what it can reach is what your Claude account and its GitHub access
+allow.
+
+For example, for a fork:
+
+> When a fix is also useful upstream (owner/name), open one small pull request
+> there. Make its branch, `claude/extra-` and a short name, from upstream's
+> development branch. Put only that fix on it, in upstream's style and wording.
+> Leave out anything private and anything copied from a report, also in commit
+> messages and the description. If you cannot open the pull request, push the
+> branch and give the compare link in your last message.
+
+The session can open a pull request upstream only if its GitHub access allows
+it. Read its last message from the fix run's Claude session.
+
 ### When the fixer stops
 
 A session may end without a change. "Already fixed" and "not a bug" close the

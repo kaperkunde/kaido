@@ -1,8 +1,8 @@
 import { redact } from "@kaperkunde/security"
 
 /** Takes out what looks like a secret or an address, from text people wrote. */
-export function scrub(text: string): string {
-  return redact(text)
+export function scrub(text: string, { keepEmails = false } = {}): string {
+  const clean = redact(text)
     .replace(
       /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
       "[redacted]",
@@ -20,5 +20,7 @@ export function scrub(text: string): string {
       "$1[redacted]",
     )
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, "$1[redacted]@")
-    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
+  return keepEmails
+    ? clean
+    : clean.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
 }

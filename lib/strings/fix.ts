@@ -64,6 +64,14 @@ export const SETUP = {
   noRepo: "No repository linked yet, so there is nothing to fix.",
 }
 
+/** A repository's standing instructions for its fixer. */
+export const INSTRUCTIONS = {
+  label: "Instructions for the fixer",
+  hint: "Every fix here gets them. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
+  noRoom:
+    "The task is too long. Shorten the instructions for the fixer or the comments, then retry.",
+}
+
 /** How a fix lands, where a verdict picked it. */
 export const DELIVERY = {
   title: "How it lands",

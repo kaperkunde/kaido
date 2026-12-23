@@ -12,7 +12,7 @@ import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { ABANDON } from "@/lib/strings/fix"
+import { ABANDON, INSTRUCTIONS } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import { readAbandon, type Abandoned } from "./abandon"
@@ -27,7 +27,12 @@ import { getFixer } from "./fixer"
 import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
-import { buildTask, scrub } from "./task"
+import {
+  buildTask,
+  EXTRA_BRANCH_PREFIX,
+  instructionsCrowdOut,
+  scrub,
+} from "./task"
 
 /**
  * One step of one fix run: look, decide, store. Waiting is stored state, so a
@@ -217,7 +222,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
     : issue.reports
   const comments = await issueComments(db, issue.id)
-  const task = buildTask({
+  const input = {
     repo: repo.fullName,
     appName: issue.app.name,
     issueNumber: issue.number,
@@ -234,7 +239,14 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       ? { test: { branch: run.testBranch } }
       : {}),
     testNote: run.testNote,
-  })
+    instructions: repo.fixerInstructions,
+    targetBranch: run.targetBranch ?? repo.targetBranch,
+  }
+  // Said out loud, not sent short.
+  if (instructionsCrowdOut(input)) {
+    return fail(db, run, now, INSTRUCTIONS.noRoom)
+  }
+  const task = buildTask(input)
   const commentIds = comments.map((comment) => comment.id)
   // Stored before the call: a crash during it still counts as a try.
   const starting = await move(
@@ -317,6 +329,7 @@ function usableBranch(branch: string | undefined, run: FixRun) {
   return branch &&
     /^[\w][\w./-]{0,199}$/.test(branch) &&
     !branch.includes("..") &&
+    !branch.toLowerCase().startsWith(EXTRA_BRANCH_PREFIX) &&
     branch !== run.baseBranch &&
     branch !== run.targetBranch &&
     branch !== run.testBranch

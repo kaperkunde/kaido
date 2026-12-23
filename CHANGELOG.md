@@ -5,6 +5,8 @@
 - Red/green, per repository and off until ticked: a session writes a failing
   test before the fix, and you can require it. You can also reproduce any
   reviewed bug without fixing it. New migration.
+- Instructions for the fixer, per repository, in every fix task. They may ask
+  for one more branch and a pull request in another repository. New migration.
 - Comments for the fixer: a running session gets one at once, later fix runs
   have it in their task.
 - The issue reviewer says what kind each issue is and gives bugs a severity, S1

@@ -176,6 +176,31 @@ describe("fix setup", () => {
     expect(await test.db.fixRun.count()).toBe(0)
   })
 
+  it("keeps instructions for the fixer until they are changed", async () => {
+    const { repo } = await setUp()
+    const read = async () =>
+      executeAction(getFixSetup, ctx, { repoId: repo.id })
+    expect(await read()).toMatchObject({ repos: [{ instructions: "" }] })
+
+    await on(repo.id, { instructions: "  Offer it upstream too.\n" })
+    expect(await read()).toMatchObject({
+      repos: [{ instructions: "Offer it upstream too." }],
+    })
+    // Left out: unchanged.
+    await on(repo.id)
+    expect(await read()).toMatchObject({
+      repos: [{ instructions: "Offer it upstream too." }],
+    })
+    expect(await on(repo.id, { instructions: "x".repeat(4001) })).toMatchObject(
+      { ok: false, field: "instructions" },
+    )
+    expect(await on(repo.id, { instructions: "x".repeat(4000) })).toMatchObject(
+      { ok: true },
+    )
+    await on(repo.id, { instructions: "" })
+    expect(await read()).toMatchObject({ repos: [{ instructions: "" }] })
+  })
+
   it("does not reach another organization's repository", async () => {
     const other = await setUp()
     await setUp()

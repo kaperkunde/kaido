@@ -152,6 +152,7 @@ export const getFixSetup = defineAction({
         requiredChecks: z.array(z.string()),
         protectedPaths: z.array(z.string()),
         environmentId: z.string().nullable(),
+        instructions: z.string(),
         /** Names of the apps using it: the settings are theirs together. */
         apps: z.array(z.string()),
       }),
@@ -205,6 +206,7 @@ export const getFixSetup = defineAction({
             ? SUGGESTED_PROTECTED_PATHS
             : repo.protectedPaths,
           environmentId: repo.fixerEnvironmentId,
+          instructions: repo.fixerInstructions,
           apps: repo.apps.map((link) => link.app.name).sort(),
         }
       }),
@@ -268,6 +270,14 @@ export const updateFixSetup = defineAction({
       .nullable()
       .default(null)
       .describe("The fixer's cloud environment; its default if empty."),
+    instructions: z
+      .string()
+      .trim()
+      .max(4000)
+      .optional()
+      .describe(
+        "The team's instructions for every fix of this repository, followed by the fixer. No secrets. They may ask for one more branch and a pull request in another repository. Empty clears them. Left out: unchanged.",
+      ),
   }),
   output: z.object({ repoId: z.string() }),
   async run(ctx, input) {

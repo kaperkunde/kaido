@@ -22,6 +22,10 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   requiredChecks: lines(form.get("requiredChecks"), /[,\n]/),
   protectedPaths: lines(form.get("protectedPaths"), /\n/),
   environmentId: String(form.get("environmentId") ?? "").trim() || null,
+  // A form sends line ends as two characters; the limit counts one.
+  instructions: form.has("instructions")
+    ? String(form.get("instructions")).replace(/\r\n/g, "\n")
+    : undefined,
 }))
 
 export const getFixSetupAction = callAction(fix.getFixSetup)
