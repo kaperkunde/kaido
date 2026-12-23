@@ -4,20 +4,17 @@ import { Button } from "@kaperkunde/ui/button"
 import { FormError } from "@kaperkunde/ui/form-status"
 import { Select, Textarea } from "@kaperkunde/ui/input"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { useEffect, useId, useRef, useState, useTransition } from "react"
 import type { z } from "zod"
 
 import { FixerNote } from "@/components/fix/fixer-words"
 import { Pill } from "@/components/shared/pill"
 import { SeverityBadge } from "@/components/shared/severity-badge"
-import { getFixSetupAction } from "@/lib/actions/fix"
 import {
   addNoteAction,
   approveReviewAction,
   commentToFixerAction,
   getIssueAction,
-  listReviewQueueAction,
   reopenIssueAction,
   reviewIssueAction,
   setVerdictAction,
@@ -61,16 +58,6 @@ function landing(item: QueueItem, repoId: string, repos: RepoLanding): Lands {
 
 const repoName = (item: QueueItem, repoId: string) =>
   item.fixRepos.find((row) => row.id === repoId)?.fullName.split("/")[1] ?? ""
-
-/** What was on screen: anything here that differs means "look again". */
-const seen = (item: QueueItem, repos: RepoLanding) =>
-  JSON.stringify([
-    item.recommended,
-    item.verdict?.at,
-    item.recommended?.kind === "fix"
-      ? landing(item, item.recommended.repoId, repos)
-      : null,
-  ])
 
 function approveLabel(decision: Decision, lands: Lands | null): string {
   const words = QUEUE.approve
@@ -263,7 +250,6 @@ function Card({
   finish: (text: string, closed?: boolean) => void
 }) {
   const id = useId()
-  const router = useRouter()
   const { number, recommended, fixRepos, appChoice } = item
   const [open, setOpen] = useState<"back" | "comment" | null>(null)
   const [text, setText] = useState("")
@@ -306,37 +292,22 @@ function Card({
     })
   }
 
-  /** False, with a word on the card, when it is not what was on screen. */
-  async function unchanged(): Promise<boolean> {
-    const [queue, setup] = await Promise.all([
-      listReviewQueueAction({}),
-      getFixSetupAction({}),
-    ])
-    if (queue.status !== "ok" || setup.status !== "ok") {
-      const failed = [queue, setup].find((state) => state.status === "error")
-      if (failed?.status === "error") setError(failed.error)
-      return false
-    }
-    const fresh = queue.items.find((row) => row.number === number)
-    const now = Object.fromEntries(setup.repos.map((repo) => [repo.id, repo]))
-    if (fresh && seen(fresh, now) === seen(item, repos)) return true
-    setError(QUEUE.changed)
-    setConfirming(null)
-    router.refresh()
-    return false
-  }
-
   const approve = () =>
     act(async () => {
-      if (!(await unchanged())) return
       const choosable = fixRepos.find(
         (row) => recommended?.kind === "fix" && row.id === recommended.repoId,
       )?.delivery
       const state = await approveReviewAction({
         number,
         delivery: choosable ? (lands!.kind as Delivery) : undefined,
+        recommendation: item.recommendation ?? undefined,
       })
       if (state.status === "error") return setError(state.error)
+      // The list reloads with it: show that, and decide nothing.
+      if ("changed" in state && state.changed) {
+        setConfirming(null)
+        return setError(QUEUE.changed)
+      }
       finish(
         doneWord(recommended!),
         recommended!.kind === "close" || recommended!.kind === "duplicate",
@@ -345,7 +316,6 @@ function Card({
 
   const fixWithNotes = () =>
     act(async () => {
-      if (!(await unchanged())) return
       const saved = await commentToFixerAction({ number, text })
       if (saved.status === "error") return setError(saved.error)
       const choosable = fixRepos.find((row) => row.id === repoId)?.delivery

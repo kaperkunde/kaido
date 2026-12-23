@@ -421,6 +421,10 @@ export const listReviewQueue = defineAction({
           ),
         fixerNoteStep: fixerNoteStep.nullable(),
         recommended: decisionSchema.nullable(),
+        recommendation: z
+          .string()
+          .nullable()
+          .describe("Names this suggestion, for approve_review."),
         suggestion: z.string().nullable(),
         fixRepos: z.array(fixRepo),
       }),
@@ -509,8 +513,22 @@ export const approveSuggestion = defineAction({
         "For a suggested fix: how it lands, instead of what is suggested. merge_dev only where get_issue's fixRepos offers it.",
       ),
     notes: fixNotes,
+    recommendation: z
+      .string()
+      .max(200)
+      .optional()
+      .describe(
+        "list_review_queue's recommendation for the suggestion the person saw. If it is no longer that one, nothing is done and changed says what it is now.",
+      ),
   }),
-  output: decided,
+  output: decided.extend({
+    changed: z
+      .object({ recommendation: z.string().nullable() })
+      .optional()
+      .describe(
+        "The suggestion is not the one that was seen: nothing was done. Null: nothing waits any more.",
+      ),
+  }),
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
@@ -527,6 +545,7 @@ export const approveSuggestion = defineAction({
         issueId: issue.id,
         by: decider(ctx),
         delivery: input.delivery,
+        seen: input.recommendation,
         now: ctx.now,
       }),
     )
@@ -534,6 +553,7 @@ export const approveSuggestion = defineAction({
     return ok({
       ...(await outcomeOf(ctx, issue.id)),
       already: approved.already,
+      ...(approved.changed ? { changed: approved.changed } : {}),
     })
   },
 })
