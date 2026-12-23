@@ -95,6 +95,27 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   author; never by a branch name or title alone. Links are built from the
   connection's host, not taken from an answer.
 
+## The fixer on pull requests
+
+- `lib/core/pulls/care.ts` picks by facts: failing checks or conflicts, no
+  draft, a branch of the same repository that nothing else merges into, no
+  run or working fix run on it. The organization's rule (`pullRule`, empty for
+  the default) goes into the task and can only narrow that. It runs when the
+  scheduled review starts, or by hand.
+- A `PullRun` is one go at one pull request. Its sessions share the
+  repository's queue with fix runs. Rows are kept: the timeline says who asked,
+  cancelled and merged.
+- The session commits on its own `claude/` branch. Kaido checks what it changed
+  (protected paths, always with `.github/**`) and then fast-forwards the pull
+  request's branch, never forcing. So a push by anybody else stops the run, and
+  nothing unchecked reaches the branch.
+- Two tries a pull request, until a person pushes to it or asks again. A bot's
+  push does not count as that.
+- Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
+  the head they saw plus the fixer's commits, squash first, not past branch
+  protection. A push by another, another base, a draft or a close drops it. A
+  merge settles fix runs through `pullRequestMerged`.
+
 ## Comments, severity and abandoning
 
 - A comment on an issue is an `ActivityEntry` of type `fixer_comment`; notes

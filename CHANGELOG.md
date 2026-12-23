@@ -10,6 +10,13 @@
   fixer both read what you write there.
 - Choosing fix takes notes on what to build or change. They go in the run's
   first task, before the report and the suggestion.
+- The fixer works on open pull requests with failing checks or conflicts, in
+  repositories with fixing on, by a rule you can edit. It runs with the
+  scheduled review or from Pull requests, adds commits to the pull request's
+  branch and never merges. On by default. New migration.
+- A Merge button on each pull request. With failing checks or conflicts the
+  fixer gets it green first, then it is merged. Also `merge_pull_request` over
+  MCP.
 - The fixer checks a report before it changes anything, finds the cause and
   chooses its own fix. The reviewer no longer calls a report valid or passes on
   a proposed fix. What the fixer asks is in the next run's task with your
