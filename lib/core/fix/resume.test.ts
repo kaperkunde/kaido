@@ -288,7 +288,7 @@ describe("a fixer that needs a person", () => {
   })
 
   it("does not hold the repository, and waits its turn after the answer", async () => {
-    const at = await setUp()
+    const at = await setUp({ parallelFixes: 1 })
     const next = await another(at)
     await asked(at)
     await pass()

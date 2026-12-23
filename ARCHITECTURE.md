@@ -221,12 +221,12 @@ wizard does not take it for the user's own first app.
 
 ## Several fixes at once
 
-- `Repo.parallelFixes` (1 to 5) is how many places a repository has. Fix and
-  pull request sessions share them. `fixPass` works all that hold a place side
-  by side, then fills the free ones one by one: half done for the usage limit,
-  then waited, then new fix runs, then pull request runs. With 1 the task says
-  nothing of other work and a wait is not read. Never two at once on one issue
-  or one pull request.
+- `Repo.parallelFixes` (1 to 5, 3 for a new repository) is how many places a
+  repository has. Fix and pull request sessions share them. `fixPass` works all
+  that hold a place side by side, then fills the free ones one by one: half done
+  for the usage limit, then waited, then new fix runs, then pull request runs.
+  With 1 the task says nothing of other work and a wait is not read. Never two
+  at once on one issue or one pull request.
 - Overlap is repaired afterwards, not predicted. A task lists the other work
   (`lib/core/fix/inflight.ts`): at most 3,000 characters, the first to go when
   the task is full. Public words in it are quoted, and a trusted run gets

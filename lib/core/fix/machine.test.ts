@@ -638,7 +638,7 @@ describe("sessions that block, fail or push nothing", () => {
 
 describe("the queue", () => {
   it("works one repository's runs in order, and other repositories beside it", async () => {
-    const one = await setUp()
+    const one = await setUp({ parallelFixes: 1 })
     const two = await setUp()
     const first = await queue(one)
     const second = await queue(one)

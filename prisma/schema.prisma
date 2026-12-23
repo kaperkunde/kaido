@@ -555,7 +555,7 @@ model Repo {
   /// Admins' standing instructions, in every fix task of this repository.
   fixerInstructions   String          @default("")
   /// How many sessions, fixes and pull request runs together, work at once.
-  parallelFixes       Int             @default(1)
+  parallelFixes       Int             @default(3)
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @default(now()) @updatedAt
 

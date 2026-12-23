@@ -42,8 +42,11 @@ const care = async (orgId: string, trigger: "schedule" | "button") => {
 }
 
 /** A repository with one red pull request, and its session running. */
-async function working(pull: Parameters<typeof bench.open>[2] = {}) {
-  const repo = await bench.repo()
+async function working(
+  pull: Parameters<typeof bench.open>[2] = {},
+  settings: Parameters<typeof bench.repo>[0] = {},
+) {
+  const repo = await bench.repo(settings)
   bench.open(repo.fullName, 1, pull)
   await care(repo.orgId, "schedule")
   await bench.pass()
@@ -277,8 +280,8 @@ describe("a session on a pull request", () => {
     expect((await bench.run(repo.id)).state).toBe("cancelled")
   })
 
-  it("can be stopped, and holds its repository until then", async () => {
-    const repo = await working()
+  it("can be stopped, and holds its place until then", async () => {
+    const repo = await working({}, { parallelFixes: 1 })
     bench.open(repo.fullName, 2)
     await care(repo.orgId, "button")
     await bench.pass()
@@ -468,7 +471,7 @@ describe("the rule and its runs, over MCP", () => {
 
 describe("fix runs first", () => {
   it("starts a queued fix run before an older pull request run", async () => {
-    const repo = await bench.repo()
+    const repo = await bench.repo({ parallelFixes: 1 })
     bench.open(repo.fullName, 1)
     await care(repo.orgId, "schedule")
     const link = await test.db.appRepo.findFirstOrThrow({
