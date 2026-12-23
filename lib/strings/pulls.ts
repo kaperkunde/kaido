@@ -18,6 +18,7 @@ export const PULLS = {
     people: "Opened by: people",
     bots: "Opened by: bots",
   },
+  filters: "Filters",
   filter: "Filter",
   by: (who: string) => `by ${who}`,
   byKaido: "Opened by Kaido",

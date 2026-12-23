@@ -124,8 +124,7 @@ export function MergeButton({ pull }: { pull: PullRow }) {
     <div className="flex flex-col items-start gap-2">
       {!asked && (
         <Button
-          variant="outline"
-          className={TARGET}
+          className={`${TARGET} self-stretch md:self-start`}
           disabled={pending}
           onClick={() => setAsked(true)}
         >

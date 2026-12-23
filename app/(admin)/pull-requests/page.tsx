@@ -1,4 +1,5 @@
 import { Button, ButtonLink } from "@kaperkunde/ui/button"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { Select } from "@kaperkunde/ui/input"
 
 import { NoOrganization } from "@/components/issues/parts"
@@ -84,42 +85,52 @@ export default async function PullRequestsPage({
       {rule.ok && rule.enabled && rule.capReached && (
         <p className="text-sm">{PULLS.capReached}</p>
       )}
-      <form
-        action={paths.pullRequests()}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] md:flex md:flex-wrap"
+      <Disclosure
+        title={PULLS.filters}
+        description={[
+          result.repositories.find((repo) => repo.id === repoId)?.fullName ??
+            PULLS.anyRepository,
+          PULLS.openedBy[openedBy ?? "any"],
+        ].join(" · ")}
+        defaultOpen={Boolean(repoId || openedBy)}
       >
-        <Select
-          key={`repo-${repoId ?? ""}`}
-          name="repo"
-          aria-label={PULLS.repository}
-          defaultValue={repoId ?? ""}
-          className={SELECT}
+        <form
+          action={paths.pullRequests()}
+          className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] md:flex md:flex-wrap"
         >
-          <option value="">{PULLS.anyRepository}</option>
-          {result.repositories.map((repo) => (
-            <option key={repo.id} value={repo.id}>
-              {repo.fullName}
-            </option>
-          ))}
-        </Select>
-        <Select
-          key={`by-${openedBy ?? ""}`}
-          name="by"
-          aria-label={PULLS.openedByLabel}
-          defaultValue={openedBy ?? ""}
-          className={SELECT}
-        >
-          <option value="">{PULLS.openedBy.any}</option>
-          {shape.openedBy.unwrap().options.map((key) => (
-            <option key={key} value={key}>
-              {PULLS.openedBy[key]}
-            </option>
-          ))}
-        </Select>
-        <Button type="submit" variant="outline" className={TARGET}>
-          {PULLS.filter}
-        </Button>
-      </form>
+          <Select
+            key={`repo-${repoId ?? ""}`}
+            name="repo"
+            aria-label={PULLS.repository}
+            defaultValue={repoId ?? ""}
+            className={SELECT}
+          >
+            <option value="">{PULLS.anyRepository}</option>
+            {result.repositories.map((repo) => (
+              <option key={repo.id} value={repo.id}>
+                {repo.fullName}
+              </option>
+            ))}
+          </Select>
+          <Select
+            key={`by-${openedBy ?? ""}`}
+            name="by"
+            aria-label={PULLS.openedByLabel}
+            defaultValue={openedBy ?? ""}
+            className={SELECT}
+          >
+            <option value="">{PULLS.openedBy.any}</option>
+            {shape.openedBy.unwrap().options.map((key) => (
+              <option key={key} value={key}>
+                {PULLS.openedBy[key]}
+              </option>
+            ))}
+          </Select>
+          <Button type="submit" variant="outline" className={TARGET}>
+            {PULLS.filter}
+          </Button>
+        </form>
+      </Disclosure>
 
       <PullNotices
         unreadable={unreadable}
