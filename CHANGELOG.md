@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Comments for the fixer: a running session gets one at once, later fix runs
+  have it in their task.
+- The issue reviewer says what kind each issue is and gives bugs a severity, S1
+  to S4. You can change both.
+- A fixer may end without a change: already fixed, not a bug, or needs a
+  person. New migration.
 - Trusted requesters: what a listed GitHub account asks for in its own issue is
   always fixed, and merged where fixes are merged. Admins can file requests
   too, under Issues, New request. New migration; a new "admin" channel.

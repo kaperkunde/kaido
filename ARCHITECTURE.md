@@ -63,9 +63,26 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   else on GitHub. Trust is checked again when the run starts and before the
   merge; `.github/**` is protected; each person has a daily limit.
 - Confirming a proposed person looks their account up again by its id.
+- A fixer that abandons a trusted request never closes it: a person decides.
 - Reporter ids starting `admin:` belong to Kaido; the API refuses them.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
+
+## Comments, severity and abandoning
+
+- A comment for the fixer is an `ActivityEntry` of type `fixer_comment`. Every
+  run's task has all of them in their own section, above the quoted text. A
+  running session is also sent new ones. A `FixerDelivery` row is made before
+  each handover, so no session gets one twice; a failed send is not repeated.
+- `Issue.kind` and `severity` are what holds (`lib/core/issues/triage.ts`): a
+  person's choice until cleared, else the latest review's (`reviewed*`). Only a
+  bug has a severity. A rating the reviewer got wrong is left empty.
+- A session abandons a fix by starting its last message with
+  `KAIDO-ABANDON: <reason>` (`lib/core/fix/abandon.ts`). Kaido reads that
+  message from `session_status`; the session summary is a line written about the
+  turn and is not used. A pushed branch with changes counts over it. Only the
+  reason has an effect (`lib/core/review/hooks.ts`); the explanation is shown to
+  the team and never put in a prompt.
 
 ## Seams between areas
 

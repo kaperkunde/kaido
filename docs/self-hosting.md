@@ -127,6 +127,26 @@ request for you to judge. Reports are written by the public, and the model reads
 them: with the box ticked, a report that sways it could get a change merged
 into that branch, so point it at a branch you test before releasing.
 
+### Severity
+
+The AI issue reviewer says what kind each issue is and rates bugs from S1 (down,
+data lost or people exposed) to S4 (small or cosmetic). Your rules can define
+the levels differently. You can change both on the issue; your choice stays
+until you clear it.
+
+### Telling the fixer something
+
+On an issue, choose **For the fixer** where you write a note. A running session
+gets it at once, and every later fix run of the issue has it. It starts no run.
+
+### When the fixer stops
+
+A session may end without a change. "Already fixed" and "not a bug" close the
+issue and tell the watchers; "needs a person" sends it to your review. It never
+closes a trusted request, or an issue with a comment it had not received. The
+session has read what the public wrote, so check closed issues if that matters
+to you.
+
 ## What leaves your server
 
 | To                        | What                                                                                                            |
