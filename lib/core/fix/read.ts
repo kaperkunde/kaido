@@ -41,6 +41,7 @@ export function runSummary(run: Row) {
     reproduceOnly: run.reproduceOnly,
     abandonReason: run.abandonReason,
     question: questionOf(run, run.issue),
+    outOfUsage: run.state === "queued" && run.limitedAt !== null,
     createdAt: run.createdAt.toISOString(),
   }
 }

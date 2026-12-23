@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type { Db } from "@/lib/db"
 
 import { fixerConfigured, getFixer } from "./fixer"
+import { tryAgain } from "./usage"
 
 /**
  * What was last seen of the fixer's account (the one FixerConnection row).
@@ -107,6 +108,7 @@ export async function finishFixerLogin(
   const result = await getFixer().loginFinish(code)
   if (!result.ok) return fail(result.code, result.message)
   await save(db, { loginUrl: null, loginExpiresAt: null, checkedAt: null })
+  await tryAgain(db, now)
   const status = await fixerStatus(db, now, 0)
   return ok({ state: status.state })
 }

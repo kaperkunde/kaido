@@ -1,6 +1,11 @@
 import { fail, ok } from "@kaperkunde/next-kit"
 
-import type { Fixer, FixerPoll, FixerStart } from "@/lib/core/contracts/fixer"
+import type {
+  Fixer,
+  FixerPoll,
+  FixerStart,
+  FixerUsage,
+} from "@/lib/core/contracts/fixer"
 
 /** A fixer whose sessions a test moves along by hand. */
 export type FakeFixer = Fixer & {
@@ -19,6 +24,10 @@ export type FakeFixer = Fixer & {
   >
   /** While true, sending a message fails. */
   refuseSend: boolean
+  /** While set, no session starts and none takes a message, with these words. */
+  limit: string | null
+  /** What it says of the plan. Null: it cannot say. */
+  plan: FixerUsage | null
   /** While true, an archived session can be brought back. */
   allowUnarchive: boolean
   set(externalId: string, poll: FixerPoll): void
@@ -30,6 +39,8 @@ export function fakeFixer(): FakeFixer {
     signedIn: true,
     down: false,
     refuseSend: false,
+    limit: null,
+    plan: null,
     allowUnarchive: false,
     sessions: new Map(),
     set(externalId, poll) {
@@ -38,6 +49,9 @@ export function fakeFixer(): FakeFixer {
     },
     async status() {
       return fixer.down ? unavailable() : ok({ signedIn: fixer.signedIn })
+    },
+    async usage() {
+      return fixer.down || !fixer.plan ? unavailable() : ok(fixer.plan)
     },
     async loginStart() {
       if (fixer.down) return unavailable()
@@ -55,6 +69,7 @@ export function fakeFixer(): FakeFixer {
     },
     async start(run) {
       if (fixer.down) return unavailable()
+      if (fixer.limit) return fail("INVALID", fixer.limit)
       const externalId = `session_${fixer.sessions.size + 1}`
       fixer.sessions.set(externalId, {
         run,
@@ -75,6 +90,7 @@ export function fakeFixer(): FakeFixer {
     async send(externalId, message) {
       const session = fixer.sessions.get(externalId)
       if (fixer.down || fixer.refuseSend || !session) return unavailable()
+      if (fixer.limit) return fail("INVALID", fixer.limit)
       session.messages.push(message)
       return ok()
     },

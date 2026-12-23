@@ -84,6 +84,8 @@ export async function requestMerge(
       input.now,
       PULL_RUN.state.cancelled,
     )
+    // One that waited for usage still has its session.
+    if (existing.sessionId) await getFixer().archive(existing.sessionId)
     existing = null
   }
   const by = PULL_RUN.by(input.by, input.mcp)

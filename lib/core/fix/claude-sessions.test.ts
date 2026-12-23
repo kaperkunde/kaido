@@ -28,6 +28,19 @@ function fakeServer() {
     send_message: { sent: true, interrupted: null },
     archive_session: { archived: true },
     unarchive_session: { unarchived: true },
+    plan_usage: {
+      summary: "…",
+      five_hour: {
+        key: "five_hour",
+        used_percent: 57,
+        resets_at: "2030-01-01T18:40:00.000Z",
+      },
+      weekly: [
+        { key: "seven_day", used_percent: 85.5, resets_at: null },
+        { key: "seven_day_opus", used_percent: 100, resets_at: "soon" },
+      ],
+      extra_usage: { enabled: true, used_percent: 100 },
+    },
   }
   const errors: Record<string, string> = {}
   const seen: (string | null)[] = []
@@ -78,6 +91,50 @@ const run = {
 }
 
 describe("the claude-sessions fixer", () => {
+  it("reads what the plan still allows", async () => {
+    const { fixer, answers, errors } = fakeServer()
+    expect(await fixer.usage()).toEqual({
+      ok: true,
+      extra: false,
+      windows: [
+        {
+          usedPercent: 57,
+          resetsAt: new Date("2030-01-01T18:40:00.000Z"),
+          shared: true,
+        },
+        { usedPercent: 85.5, resetsAt: null, shared: true },
+        { usedPercent: 100, resetsAt: null, shared: false },
+      ],
+    })
+    answers.plan_usage = {
+      five_hour: null,
+      weekly: [],
+      extra_usage: { enabled: true, used_percent: 12 },
+    }
+    expect(await fixer.usage()).toMatchObject({ extra: true, windows: [] })
+    errors.plan_usage = "Tool plan_usage not found"
+    expect(await fixer.usage()).toMatchObject({ ok: false })
+  })
+
+  it("passes on that a session is out of usage, where the server says so", async () => {
+    const { fixer, answers } = fakeServer()
+    const say = (status: string) => {
+      answers.get_session = {
+        session: {
+          branch: null,
+          summary: null,
+          usage_limit: { status, resets_at: "2030-01-01T18:40:00.000Z" },
+        },
+      }
+    }
+    say("allowed_warning")
+    expect(await fixer.poll("cse_1")).not.toHaveProperty("limitedUntil")
+    say("rejected")
+    expect(await fixer.poll("cse_1")).toMatchObject({
+      limitedUntil: "2030-01-01T18:40:00.000Z",
+    })
+  })
+
   it("starts a session with no connectors, with the bearer token", async () => {
     const server = fakeServer()
     expect(await server.fixer.start(run)).toEqual({

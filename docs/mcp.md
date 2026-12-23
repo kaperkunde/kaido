@@ -22,7 +22,7 @@ To wire up an app from its own repository, ask your agent to call
 - **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `get_review_schedule`, `update_review_schedule`, `list_review_runs`, `get_overview`
 - **pull requests:** `list_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
-- **fix:** `get_fix_setup`, `update_fix_setup`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `start_fixer_login`, `finish_fixer_login`
+- **fix:** `get_fix_setup`, `update_fix_setup`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 

@@ -1,3 +1,4 @@
+import { FixerPause, PauseFixes } from "@/components/fix/fixer-pause"
 import { FixRunList } from "@/components/fix/fix-run-list"
 import { PullRunList } from "@/components/pulls/pull-run-list"
 import { EmptyState } from "@/components/shared/empty-state"
@@ -15,7 +16,8 @@ export default async function FixRunsPage() {
   const pulls = await runQuery(listPullRuns, { limit: 20 })
   return (
     <>
-      <PageHeader title={RUNS.title} />
+      <PageHeader title={RUNS.title} actions={<PauseFixes />} />
+      <FixerPause />
       {runs.length === 0 ? (
         <EmptyState title={RUNS.none} description={RUNS.noneHint} />
       ) : (

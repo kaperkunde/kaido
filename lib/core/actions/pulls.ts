@@ -288,6 +288,9 @@ const runSummary = z.object({
   merge: z.boolean(),
   mergeAsked: z.boolean().describe("A person pressed Merge for it."),
   outcome: z.string().nullable(),
+  outOfUsage: z
+    .boolean()
+    .describe("Its session stopped on Claude's usage limit. It goes on."),
   createdAt: z.string(),
 })
 
@@ -307,6 +310,7 @@ function summary(
     merge: run.merge,
     mergeAsked: run.merge || run.trigger === "merge",
     outcome: run.outcome,
+    outOfUsage: run.state === "queued" && run.limitedAt !== null,
     createdAt: run.createdAt.toISOString(),
   }
 }

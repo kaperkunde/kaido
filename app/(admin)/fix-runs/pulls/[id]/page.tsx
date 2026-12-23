@@ -55,7 +55,7 @@ export default async function PullRunPage({
           <bdi>{run.title}</bdi>
         </p>
         <p className="flex flex-wrap items-center gap-2">
-          <PullStatePill state={run.state} />
+          <PullStatePill state={run.state} outOfUsage={run.outOfUsage} />
           <span className="text-muted-foreground text-sm wrap-anywhere">
             {[
               PULLS.into(run.base),

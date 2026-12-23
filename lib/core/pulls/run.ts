@@ -7,6 +7,7 @@ import type {
   ForgePullRequestState,
   RepoName,
 } from "@/lib/core/contracts/forge"
+import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { readAbandon } from "@/lib/core/fix/abandon"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { getFixer } from "@/lib/core/fix/fixer"
@@ -15,16 +16,34 @@ import {
   CI_TIMEOUT_MS,
   judgeChecks,
   MAX_ATTEMPTS,
+  NO_SESSION,
   SESSION_TIMEOUT_MS,
+  UNHEARD_MS,
 } from "@/lib/core/fix/machine"
+import {
+  endedOnLimit,
+  limitInError,
+  recordedLimit,
+  saysLimit,
+  wentOnAlone,
+} from "@/lib/core/fix/limit"
 import { readNote } from "@/lib/core/fix/note"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
 import { eventAt, timelineOf } from "@/lib/core/fix/store"
+import {
+  confirmLimit,
+  noteLimit,
+  noteRefusal,
+  PROOF_MS,
+  sessionWorks,
+  type MetLimit,
+} from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
+import { LIMIT, RESUME } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 import { PULL_RUN } from "@/lib/strings/pulls"
 
@@ -177,7 +196,143 @@ function usableBranch(
     : null
 }
 
-async function start(db: Db, run: PullRun, now: Date): Promise<void> {
+/** Refused for the usage limit: the run is where it was, no try used up. */
+async function notTaken(db: Db, run: PullRun, before: PullRun, now: Date) {
+  const said = timelineOf(run).at(-1)?.event === LIMIT.refused
+  await movePull(
+    db,
+    run,
+    {
+      state: before.state,
+      attempts: before.attempts,
+      limitedAt: before.limitedAt,
+      error: null,
+    },
+    now,
+    said ? undefined : LIMIT.refused,
+    LIMIT.refusedDetail,
+  )
+}
+
+/** The session stopped on the usage limit: it goes on when that has reset. */
+async function hold(db: Db, run: PullRun, now: Date, limit: MetLimit) {
+  await noteLimit(db, limit, run.startedAt, now)
+  await movePull(
+    db,
+    run,
+    { state: "queued", limitedAt: now, blockedOn: null, error: null },
+    now,
+    LIMIT.stopped,
+    LIMIT.stoppedDetail,
+  )
+}
+
+/** The same session goes on, or a new one starts when it is lost. */
+async function goOn(
+  db: Db,
+  run: PullRun,
+  sessionId: string,
+  limitedAt: Date,
+  now: Date,
+): Promise<void> {
+  const fixer = getFixer()
+  const poll = await fixer.poll(sessionId)
+  const there =
+    poll.ok && poll.state === "gone" ? await fixer.unarchive(sessionId) : poll
+  if (!there.ok && there.code === "UNAVAILABLE") {
+    // It must not hold its repository for good.
+    const noted = eventAt(run, NO_SESSION)
+    const since = noted && noted > limitedAt ? noted : null
+    if (since && now.getTime() - since.getTime() > UNHEARD_MS) {
+      return startAgain(db, run, now, there.message)
+    }
+    await movePull(
+      db,
+      run,
+      { error: there.message },
+      now,
+      since ? undefined : NO_SESSION,
+      there.message,
+    )
+    return
+  }
+  const alone = poll.ok && wentOnAlone(poll, limitedAt)
+  // Stored before the call: after a crash during it, a new session starts.
+  const starting = await movePull(
+    db,
+    run,
+    { state: "starting", limitedAt: null, blockedOn: null, error: null },
+    now,
+  )
+  if (!starting) return
+  if (!alone) {
+    const sent = there.ok
+      ? await fixer.send(sessionId, `${LIMIT.words}\n\n${RESUME.goOn}`)
+      : there
+    if (!sent.ok) {
+      const limit = limitInError(sent.message, now)
+      if (limit) {
+        await noteRefusal(db, limit, now)
+        return notTaken(db, starting, run, now)
+      }
+      return startAgain(db, starting, now, sent.message)
+    }
+  }
+  const last = poll.ok ? new Date(poll.lastMessage?.at ?? NaN) : null
+  const running = await movePull(
+    db,
+    starting,
+    {
+      state: "running",
+      startedAt: now,
+      heardAt: alone ? null : last && !Number.isNaN(+last) ? last : now,
+    },
+    now,
+    LIMIT.resumed,
+  )
+  if (!running) {
+    // Stopped, or written to, while the message went in.
+    const current = await db.pullRun.findUnique({ where: { id: run.id } })
+    if (current && !isOver(current.state)) return
+    await fixer.stop(sessionId)
+    await fixer.archive(sessionId)
+  }
+}
+
+/** A session that may still be at work never runs beside the next one. */
+async function putAway(run: PullRun) {
+  if (run.sessionId) await getFixer().stop(run.sessionId)
+  await archive(run)
+}
+
+/** The session is lost: a new one starts. */
+async function startAgain(db: Db, run: PullRun, now: Date, why: string) {
+  const again = await movePull(
+    db,
+    run,
+    {
+      state: "starting",
+      attempts: Math.max(0, run.attempts - 1),
+      sessionId: null,
+      sessionUrl: null,
+      limitedAt: null,
+      heardAt: null,
+      blockedOn: null,
+    },
+    now,
+    PULL_RUN.goneSession,
+    why,
+  )
+  if (again) await putAway(run)
+}
+
+/** `allowed`: whether a session may start or go on in this pass. */
+async function start(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  allowed: boolean,
+): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
     include: { org: { select: { pullCare: true, pullRule: true } } },
@@ -236,6 +391,7 @@ async function start(db: Db, run: PullRun, now: Date): Promise<void> {
     return
   }
 
+  if (!allowed) return
   const fixer = getFixer()
   const status = await fixer.status()
   if (!status.ok || !status.signedIn) {
@@ -247,10 +403,15 @@ async function start(db: Db, run: PullRun, now: Date): Promise<void> {
     )
     return
   }
+  if (run.limitedAt && run.sessionId) {
+    return goOn(db, run, run.sessionId, run.limitedAt, now)
+  }
   if (run.attempts >= MAX_ATTEMPTS) {
     await end(db, run, now, "failed", run.error ?? PULL_RUN.noSession)
     return
   }
+  // Interrupted while that one was sent on.
+  await putAway(run)
   const task = buildPullTask({
     repo: repo.fullName,
     number: run.prNumber,
@@ -296,6 +457,11 @@ async function start(db: Db, run: PullRun, now: Date): Promise<void> {
     environmentId: repo.fixerEnvironmentId,
   })
   if (!session.ok) {
+    const limit = limitInError(session.message, now)
+    if (limit) {
+      await noteRefusal(db, limit, now)
+      return notTaken(db, starting, run, now)
+    }
     if (starting.attempts >= MAX_ATTEMPTS) {
       await end(db, starting, now, "failed", session.message)
       return
@@ -321,6 +487,8 @@ async function start(db: Db, run: PullRun, now: Date): Promise<void> {
         sessionId: session.externalId,
         sessionUrl: session.url,
         startedAt: now,
+        heardAt: null,
+        limitedAt: null,
         worked: true,
       },
       now,
@@ -333,6 +501,16 @@ async function start(db: Db, run: PullRun, now: Date): Promise<void> {
   // Stopped while it was starting.
   await fixer.stop(session.externalId)
   await fixer.archive(session.externalId)
+}
+
+/** Whether a session that was woken has said something since. */
+function heard(run: PullRun, { lastMessage }: FixerPoll): boolean {
+  if (!run.heardAt) return true
+  if (!lastMessage) return false
+  const at = Date.parse(lastMessage.at ?? "")
+  return Number.isNaN(at)
+    ? !saysLimit(lastMessage.text)
+    : at > run.heardAt.getTime()
 }
 
 async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
@@ -349,6 +527,29 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     if (overdue) await end(db, run, now, "failed", poll.message)
     else await movePull(db, run, { error: poll.message }, now)
     return
+  }
+  const message = poll.lastMessage?.text
+  const left = readLeft(message) ?? readAbandon(message)?.note
+  const recorded = await confirmLimit(recordedLimit(poll, now), now)
+  const ended = poll.state === "turn_ended" || poll.state === "gone"
+  const fresh = heard(run, poll)
+  const limit = await confirmLimit(
+    ended && fresh
+      ? endedOnLimit(poll, Boolean(left || readNote(message)), now)
+      : null,
+    now,
+  )
+  if (limit) return hold(db, run, now, limit)
+  // Right after it was woken, its record can still be the one from before.
+  const tells =
+    (ended && fresh) ||
+    (poll.state === "working" &&
+      run.startedAt !== null &&
+      now.getTime() - run.startedAt.getTime() >= PROOF_MS)
+  if (recorded && tells) {
+    await noteLimit(db, recorded, run.startedAt, now)
+  } else if (!recorded && (tells || poll.state === "blocked")) {
+    await sessionWorks(db, run.startedAt, now)
   }
   if (poll.state === "blocked") {
     const blockedOn = oneLine(poll.blockedOn ?? "The session waits for you.")
@@ -371,6 +572,9 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
         now,
         "Session resumed",
       )
+    } else if (recorded) {
+      // Its time does not run while the account is out of usage.
+      await movePull(db, run, { startedAt: now }, now)
     } else if (overdue) {
       await fixer.stop(run.sessionId)
       await end(db, run, now, "failed", PULL_RUN.tooLong)
@@ -378,9 +582,23 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     return
   }
 
+  // The turn that ended is the one before it was woken.
+  if (!fresh) {
+    const lost =
+      poll.state === "gone" ||
+      now.getTime() - (run.startedAt ?? now).getTime() > UNHEARD_MS
+    if (!lost) return
+    const again =
+      recorded ??
+      (poll.lastMessage?.at
+        ? null
+        : await confirmLimit(endedOnLimit(poll, false, now), now))
+    return again
+      ? hold(db, run, now, again)
+      : startAgain(db, run, now, RESUME.silent)
+  }
+
   // The turn ended. Words that say "leave it" count over anything pushed.
-  const message = poll.lastMessage?.text
-  const left = readLeft(message) ?? readAbandon(message)?.note
   if (left) {
     await end(db, run, now, "stopped", PULL_RUN.leftAlone, {
       note: left,
@@ -703,12 +921,13 @@ export async function advancePull(
   db: Db,
   run: PullRun,
   now: Date,
+  { session = true }: { session?: boolean } = {},
 ): Promise<void> {
   if (isOver(run.state)) return
   switch (run.state) {
     case "queued":
     case "starting":
-      return start(db, run, now)
+      return start(db, run, now, session)
     case "running":
     case "blocked":
       return watch(db, run, now)
