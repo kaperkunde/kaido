@@ -28,7 +28,15 @@ export async function stopPullRun(
     const stopped = await movePull(
       db,
       run,
-      { state: "cancelled", outcome: PULL_RUN.stoppedBy(by), blockedOn: null },
+      {
+        state: "cancelled",
+        outcome: PULL_RUN.stoppedBy(by),
+        blockedOn: null,
+        // It is not judged again until it changes.
+        ...(run.judging
+          ? { verdict: "person", reason: PULL_RUN.stoppedBy(by) }
+          : {}),
+      },
       now,
       "Stopped",
       `by ${by}`,

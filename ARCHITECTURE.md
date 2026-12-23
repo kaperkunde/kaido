@@ -212,8 +212,8 @@ wizard does not take it for the user's own first app.
   not answer, it waits.
 - Two tries a pull request, until a person pushes to it or asks again. A bot's
   push does not count as that.
-- Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
-  the head they saw plus the fixer's commits, squash first, not past branch
+- A merge comes from a person's press (`requestMerge`, which sets `mergeBy`) or
+  from a verdict (below). A press merges at the head they saw plus the fixer's commits, squash first, not past branch
   protection. It merges at once only where `requiredChecks` is set and all
   passed, or where they accepted that there are no checks and the pull request
   has not changed for the settle time; else it waits for the checks to settle. A
@@ -264,6 +264,23 @@ wizard does not take it for the user's own first app.
   `onlyOurs` finds each one signed by a session of Kaido's or by its App: the
   branch is open to the team. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
   press.
+- With `Organization.pullJudge` (off by default) a session also judges those that
+  need no fix, by the rule and what the repository's apps add (`App.pullRule`).
+  Its last message starts with a verdict from a closed list and a sentence
+  (`lib/core/pulls/judge.ts`); only the verdict has an effect. `whyPerson` in
+  `run.ts` decides what is a person's whatever the verdict: forks, missing
+  reviews, `needs-human`, protected files anywhere in the pull request, and what
+  a fix run opened, whose strategy says who merges. It is asked before the
+  session and again right before the merge or close. Failing checks stop both, no
+  checks stop the merge. A close also asks `leftToPerson`. A held
+  one (`hold.ts`) is not merged by a verdict. A verdict has no press
+  behind it, so what goes wrong ends the merge: it never goes back to the fixer.
+- A person's press counts over the verdict. One to close then only offers it, as
+  `KAIDO-CLOSE:` does.
+- A head is judged once, until it changes or a person presses "Run the fixer". A
+  person who stops the run or takes the merge back settles that head too.
+- What Kaido writes on a pull request it closes is fixed text: the session's
+  sentence is only shown in Kaido.
 
 ## Comments, severity and abandoning
 

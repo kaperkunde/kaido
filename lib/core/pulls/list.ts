@@ -4,11 +4,12 @@ import { parseRepoName } from "@/lib/core/forge/repo-name"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
-import { PULLS } from "@/lib/strings/pulls"
+import { JUDGE, PULLS } from "@/lib/strings/pulls"
 
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason } from "./hold"
+import { judgedAs, leftFor } from "./judge"
 import { closeWhy, notStarted, standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 import { isOver, isStuck } from "./store"
@@ -44,6 +45,8 @@ const runBrief = {
   merge: true,
   outcome: true,
   note: true,
+  verdict: true,
+  reason: true,
   blockedOn: true,
   updatedAt: true,
   startSha: true,
@@ -118,7 +121,11 @@ export async function listOpenPulls(
   }: OpenPullsFilter = {},
   now = new Date(),
 ) {
-  const [repos, app] = await Promise.all([
+  const [org, repos, app] = await Promise.all([
+    db.organization.findUnique({
+      where: { id: orgId },
+      select: { pullCare: true, pullJudge: true },
+    }),
     db.repo.findMany({
       where: { orgId },
       orderBy: { fullName: "asc" },
@@ -208,6 +215,8 @@ export async function listOpenPulls(
   )
   const appLogin = app?.slug.toLowerCase()
 
+  const judges = Boolean(org?.pullCare && org.pullJudge)
+
   const all = found.map((pull) => {
     const byApp =
       pull.provider === "github" &&
@@ -232,6 +241,27 @@ export async function listOpenPulls(
     const holder = run && holds(run) ? run : null
     const merges = holder !== null && mergesItself(holder, pull)
     const { closed } = pull
+    // A verdict is about the head it was made for.
+    const verdict =
+      pullRun && (!isOver(pullRun.state) || pullRun.headSha === pull.headSha)
+        ? judgedAs(pullRun)
+        : null
+    // What no session judges, as it is a person's by the facts.
+    const why =
+      judges &&
+      pull.fixing &&
+      pull.provider === "github" &&
+      !pull.draft &&
+      !closed &&
+      !(pullRun && !isOver(pullRun.state)) &&
+      !holder
+        ? (leftFor(pull) ?? (run ? JUDGE.ownFix(run.number) : null))
+        : null
+    const judged =
+      verdict && pullRun?.state === "closed" && !closed
+        ? { verdict: "person" as const, reason: JUDGE.reopened }
+        : (verdict ??
+          (why ? { verdict: "person" as const, reason: why } : null))
     // The newest that says so about what is there now.
     const touched = [
       pullRun?.headSha === pull.headSha ? pullRun : undefined,
@@ -290,6 +320,7 @@ export async function listOpenPulls(
           ? PULLS.protected(touched.protectedFiles, touched.protectedWhy)
           : null,
       needsPerson,
+      judged: merged ? null : judged,
       close: close?.why ?? null,
       closeOlder: close?.older ?? false,
       dropped: droppedByRenovate(pull),

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Kaido may merge and close open pull requests by itself, by your rule for them.
+  Off until you turn it on under Settings, Fixer. The fixer then judges each one:
+  merge it, get it green and merge it, close it as out of date, or leave it for
+  you, with one sentence why on its card. Forks, protected files, missing
+  reviews, failing checks and what a fix run opened always stay with you. The
+  default rule now covers Renovate, and an app can add to the rule. Over MCP:
+  `mayMergeAndClose` and `app` for `update_pull_rule`. New migration.
 - Pull requests comes right after Issues, on a phone in the bar at the bottom,
   where Apps moved to More. Its badge counts the ones that need you to do or
   choose something, as `needsYou` in `list_pull_requests` says. Those that the

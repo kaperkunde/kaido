@@ -41,6 +41,7 @@ const pull: PullRow = {
   conflicts: false,
   merged: false,
   closed: false,
+  judged: null,
   ready: true,
   notStarted: [],
   waitsFor: null,
