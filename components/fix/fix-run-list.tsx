@@ -2,6 +2,7 @@ import { CardList } from "@/components/shared/card-list"
 import { FixStateBadge } from "@/components/shared/status-badge"
 import { paths } from "@/lib/core/urls"
 import type {
+  AbandonReason,
   FixState,
   FixStep,
   FixStrategy,
@@ -17,6 +18,7 @@ export type FixRunRow = {
   reproduceOnly: boolean
   issueNumber: number
   repo: string
+  abandonReason?: AbandonReason | null
 }
 
 export function FixRunList({ runs }: { runs: FixRunRow[] }) {
@@ -38,7 +40,13 @@ export function FixRunList({ runs }: { runs: FixRunRow[] }) {
         },
         {
           header: RUNS.state,
-          cell: (run) => <FixStateBadge state={run.state} step={run.step} />,
+          cell: (run) => (
+            <FixStateBadge
+              state={run.state}
+              step={run.step}
+              reason={run.abandonReason}
+            />
+          ),
         },
       ]}
     />

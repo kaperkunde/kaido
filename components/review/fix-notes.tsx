@@ -10,13 +10,20 @@ import { COMMENTS } from "@/lib/strings/fix"
 export function FixNotes({
   value,
   onChange,
+  question = false,
 }: {
   value: string
   onChange: (value: string) => void
+  /** It answers what the fixer asked. */
+  question?: boolean
 }) {
   const id = useId()
   return (
-    <Field label={COMMENTS.notes} htmlFor={id} hint={COMMENTS.notesHint}>
+    <Field
+      label={question ? COMMENTS.answer : COMMENTS.notes}
+      htmlFor={id}
+      hint={COMMENTS.notesHint}
+    >
       <Textarea
         id={id}
         aria-describedby={`${id}-hint`}

@@ -27,12 +27,15 @@ export function ReviewActions({
   recommended,
   fixRepos,
   byRules = true,
+  question = false,
 }: {
   number: number
   /** Whether a suggested delivery came from the rules. */
   byRules?: boolean
   recommended: Decision | null
   fixRepos: FixRepo[]
+  /** The fixer waits for an answer: it goes in the notes. */
+  question?: boolean
 }) {
   const { pending, error, run } = useRun()
   const [picked, setPicked] = useState<Delivery | null>(null)
@@ -70,7 +73,9 @@ export function ReviewActions({
           </Select>
         </label>
       )}
-      {repo && <FixNotes value={notes} onChange={setNotes} />}
+      {repo && (
+        <FixNotes value={notes} onChange={setNotes} question={question} />
+      )}
       {choosable(repo) && lands && (
         <div className="max-w-xs">
           <DeliveryField

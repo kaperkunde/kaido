@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- When the fixer needs you, the issue says it is waiting for your answer and
+  shows its whole question. Answer in the notes field and send it to fix.
+- Only deleted data, revoked or rotated secrets and replies to watchers are
+  marked destructive for agents.
 - A comment box on every issue, outside the tabs. The AI issue reviewer and the
   fixer both read what you write there.
 - Choosing fix takes notes on what to build or change. They go in the run's

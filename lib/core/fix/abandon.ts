@@ -3,7 +3,6 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import type { AbandonReason } from "@/lib/generated/prisma/enums"
 import { ABANDON } from "@/lib/strings/fix"
 
-import { oneLine } from "./claude-sessions"
 import { scrub } from "./scrub"
 import { eventAt } from "./store"
 
@@ -14,7 +13,9 @@ import { eventAt } from "./store"
  */
 
 export const ABANDON_MARK = "KAIDO-ABANDON:"
-const NOTE_MAX = 1000
+/** Room for findings, a recommendation and the question itself. */
+export const NOTE_MAX = 4000
+export const NOTE_CUT = "[The start was cut for length.]"
 
 const FIRST_LINE =
   /^KAIDO-ABANDON: (already_fixed|not_a_bug|needs_person)[ \t]*$/
@@ -22,7 +23,7 @@ const FIRST_LINE =
 const HOW = [
   "- End without a change only for a reason below. Then push nothing, and make your last message exactly this, with nothing before it and no code block around it:",
   `${ABANDON_MARK} <reason>`,
-  "<one to five sentences: what you checked and what you found>",
+  "<what you checked and found>",
   "  already_fixed: the code you started from no longer has the problem, or already has what is asked for.",
   "  not_a_bug: the report says something is broken, and you found that it works as it is meant to. Never for a request for something new.",
 ]
@@ -31,7 +32,8 @@ const OWN =
 
 export const ABANDON_RULES = [
   ...HOW,
-  "  needs_person: only when (a) you could not make the problem happen and found no cause in the code: say what you tried; (b) the cause is outside this repository, or these rules forbid the change it needs: say where or which; or (c) there is a choice about scope that the code, its docs and the team's comments do not settle, and it changes what users get, breaks what others rely on, or goes well beyond the issue: ask one question, with the options and the one you would take.",
+  "  needs_person: only when (a) you could not make the problem happen and found no cause in the code: say what you tried; (b) the cause is outside this repository, or these rules forbid the change it needs: say where or which; or (c) there is a choice about scope that the code, its docs and the team's comments do not settle, and it changes what users get, breaks what others rely on, or goes well beyond the issue, or the team asked to be asked: ask one question, with the options and the one you would take.",
+  "  Put the question on its own last line, its options named.",
   "  A hard problem, or a choice between ways to solve it, is never a reason: decide it yourself.",
   OWN,
 ].join("\n")
@@ -41,13 +43,38 @@ export const REPRODUCER_ABANDON_RULES = [...HOW, OWN].join("\n")
 
 export type Abandoned = { reason: AbandonReason; note: string }
 
+/** The end of a text that is too long: that is where the question is. */
+export function keepEnd(text: string, max: number): string {
+  if (text.length <= max) return text
+  const tail = text.slice(-(max - NOTE_CUT.length - 1))
+  // From a whole line, unless that would lose most of it.
+  const line = tail.indexOf("\n")
+  const whole =
+    line >= 0 && line < tail.length / 4 ? tail.slice(line + 1) : tail
+  return `${NOTE_CUT}\n${whole}`
+}
+
+/** A session's words with their line breaks, without secrets. */
+function plain(lines: string[]): string {
+  return scrub(
+    lines
+      .join("\n")
+      // Invisible characters go first: they could hide a secret.
+      .replace(/\t/g, " ")
+      .replace(/(?!\n)[\p{Cc}\p{Cf}]/gu, ""),
+  )
+    .replace(/[ ]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
 /** What the session's last message abandons with, or null. */
 export function readAbandon(message: string | undefined): Abandoned | null {
   if (!message) return null
-  const [first = "", ...rest] = message.trim().split(/\r?\n/)
+  const [first = "", ...rest] = message.trim().split(/\r\n?|\n|\u2028|\u2029/)
   const reason = FIRST_LINE.exec(first)?.[1] as AbandonReason | undefined
   if (!reason) return null
-  const note = oneLine(scrub(rest.join("\n")), NOTE_MAX)
+  const note = keepEnd(plain(rest), NOTE_MAX)
   return note ? { reason, note } : null
 }
 
@@ -67,6 +94,14 @@ async function stopped(db: Db, issueId: string, except?: string) {
     where: { issueId, state: "merged", updatedAt: { gte: found.createdAt } },
   })
   return merged > 0 ? null : found
+}
+
+/** The question the fixer is waiting on for an issue, if it is. */
+export async function openQuestion(
+  db: Db,
+  issueId: string,
+): Promise<string | null> {
+  return (await stopped(db, issueId))?.abandonNote ?? null
 }
 
 /**

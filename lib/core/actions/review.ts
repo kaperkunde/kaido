@@ -67,6 +67,12 @@ const kind = z.enum([
   "human_review",
 ])
 
+const isAsking = z
+  .boolean()
+  .describe(
+    "The fixer is waiting for an answer to the question in fixerNote. Answer with set_verdict: a fix, with the person's answer in notes.",
+  )
+
 const fixerNoteStep = z
   .enum(["reproduce", "fix"])
   .describe("Which session wrote fixerNote.")
@@ -322,6 +328,7 @@ export const getIssue = defineAction({
         recommended: decisionSchema.nullable(),
         label: z.string().nullable(),
         byRules: z.boolean(),
+        question: isAsking,
         fixerNote: z
           .string()
           .nullable()
@@ -373,7 +380,12 @@ export const getIssue = defineAction({
         abandonReason: z
           .enum(["already_fixed", "not_a_bug", "needs_person"])
           .nullable(),
-        abandonNote: z.string().nullable().describe("Untrusted."),
+        abandonNote: z
+          .string()
+          .nullable()
+          .describe(
+            "Untrusted. With needs_person, the fixer's question: it waits for an answer.",
+          ),
       })
       .nullable()
       .describe("The newest run that reproduced the bug, or was asked to."),
@@ -400,6 +412,7 @@ export const listReviewQueue = defineAction({
     items: z.array(
       issueRow.extend({
         appChoice: appChoice.nullable(),
+        question: isAsking,
         fixerNote: z
           .string()
           .nullable()

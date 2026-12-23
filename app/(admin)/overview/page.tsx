@@ -15,6 +15,7 @@ import { Pill } from "@/components/shared/pill"
 import { SeverityBadge } from "@/components/shared/severity-badge"
 import { getOverview, listReviewQueue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
+import { ABANDON } from "@/lib/strings/fix"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { UI } from "@/lib/strings/review"
@@ -96,9 +97,15 @@ export default async function OverviewPage() {
                     <p className="mt-1 break-words">
                       {item.appChoice?.reason ?? item.verdict?.reasoning}
                     </p>
+                    {item.question && (
+                      <p className="mt-1 font-semibold">
+                        {ABANDON.waitingTitle}
+                      </p>
+                    )}
                     <FixerNote
                       note={item.fixerNote}
                       step={item.fixerNoteStep}
+                      question={item.question}
                     />
                   </div>
                   {item.appChoice ? (
@@ -109,6 +116,7 @@ export default async function OverviewPage() {
                     />
                   ) : (
                     <ReviewActions
+                      question={item.question}
                       number={item.number}
                       recommended={item.recommended}
                       fixRepos={item.fixRepos}

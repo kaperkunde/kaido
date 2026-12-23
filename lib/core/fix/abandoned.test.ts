@@ -20,6 +20,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import { retryFixRun } from "./control"
 import { addFixerComment } from "./comments"
 import { queueFixRun } from "./queue"
+import { runDetail, runInclude } from "./read"
 import { tick } from "./tick"
 
 /** A session that ends without a change, and what that does to the issue. */
@@ -455,6 +456,24 @@ describe("what the fixer asked", () => {
     expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
     return id
   }
+
+  it("shows as a question that waits for an answer", async () => {
+    const at = await setUp()
+    const id = await asked(at)
+    const { awaiting } = await issueDetail(test.db, at.issue.id)
+    expect(awaiting).toMatchObject({ question: true, fixerNote: QUESTION })
+    const row = await test.db.fixRun.findUniqueOrThrow({
+      where: { id },
+      include: runInclude,
+    })
+    // As stored before the words changed.
+    const view = await runDetail(test.db, {
+      ...row,
+      outcome: "Abandoned: needs a person",
+    })
+    expect(view.outcome).toBe(ABANDON.waiting)
+    expect(view.timeline.at(-1)?.event).toBe(ABANDON.asked)
+  })
 
   it("is in the next run, quoted, with the team's answer", async () => {
     const at = await setUp()

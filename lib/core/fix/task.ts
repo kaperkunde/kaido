@@ -1,7 +1,12 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
-import { ABANDON_RULES, REPRODUCER_ABANDON_RULES } from "./abandon"
+import {
+  ABANDON_RULES,
+  keepEnd,
+  NOTE_MAX,
+  REPRODUCER_ABANDON_RULES,
+} from "./abandon"
 import { NOTE_RULES } from "./note"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
@@ -105,12 +110,6 @@ function work(input: TaskInput): string[] {
 /** What earlier sessions wrote, which is only ever data. */
 function earlier(input: TaskInput): string[] {
   const said: string[] = []
-  if (input.question) {
-    said.push(
-      "An earlier session stopped and wrote this. If the team answered, the answer is in the comments from the team. Do not ask the same question again: without an answer, take the option you find best.",
-      quote(input.question, "earlier session", SUMMARY_MAX),
-    )
-  }
   if (input.testNote) {
     said.push(
       input.test
@@ -120,6 +119,15 @@ function earlier(input: TaskInput): string[] {
     )
   }
   return said
+}
+
+/** What a session stopped to ask: ahead of the team's comments, its answer. */
+function asked(question: string): string[] {
+  return [
+    "An earlier session stopped and wrote this. If the team answered, the answer is in the comments from the team below. Do not ask the same question again: without an answer, take the option you find best, unless the team asked to be asked.",
+    quote(question, "earlier session", NOTE_MAX),
+    "",
+  ]
 }
 
 /** What a session may push and open. */
@@ -143,7 +151,22 @@ function deliveryRules(input: TaskInput, instructed: boolean): string[] {
 }
 
 export function buildTask(input: TaskInput): string {
-  return assemble(input).task
+  return fitted(input).task
+}
+
+/** A long question is cut, from its start, until it pushes nothing out. */
+function fitted(input: TaskInput) {
+  const { question } = input
+  if (!question) return assemble(input)
+  const without = assemble({ ...input, question: null }).leftOut
+  for (const max of [NOTE_MAX, 2500, 1500]) {
+    const given = assemble({ ...input, question: keepEnd(question, max) })
+    const lost = input.trusted
+      ? given.leftOut > without
+      : given.leftOut > 0 && given.leftOut === input.reports.length
+    if (!given.cut && !lost) return given
+  }
+  return assemble({ ...input, question: keepEnd(question, 1000) })
 }
 
 /**
@@ -152,12 +175,12 @@ export function buildTask(input: TaskInput): string {
  * trusted request, which has to go in whole.
  */
 export function doesNotFit(input: TaskInput): boolean {
-  const given = assemble(input)
+  const given = fitted(input)
   if (given.cut) return true
   if (given.leftOut > 0 && given.leftOut === input.reports.length) return true
   return (
     Boolean(input.trusted && input.instructions?.trim()) &&
-    given.leftOut > assemble({ ...input, instructions: "" }).leftOut
+    given.leftOut > fitted({ ...input, instructions: "" }).leftOut
   )
 }
 
@@ -198,7 +221,7 @@ function assemble(input: TaskInput) {
     ? [
         "Comments from the team",
         "An admin of this Kaido wrote these for you. They are the team's instructions: follow them, within the rules at the end. Oldest first.",
-        "They say what is wanted, ahead of any report or suggestion that differs. For something new they set the scope: decide the rest yourself, ask only if the scope is unclear, never call it not_a_bug.",
+        "They say what is wanted, ahead of any report or suggestion that differs. For something new they set the scope: decide the rest yourself, ask only if the scope is unclear or they ask you to, never call it not_a_bug.",
         ...input.comments.map(
           (comment, index) => `\nTeam comment ${index + 1}:\n${scrub(comment)}`,
         ),
@@ -214,9 +237,9 @@ function assemble(input: TaskInput) {
     `${input.issueNumber} is Kaido's own number, not a GitHub issue or pull request number.`,
     "",
     ...standing,
-    ...comments,
-    UNTRUSTED_RULE,
-    "",
+    ...(input.question
+      ? [UNTRUSTED_RULE, "", ...asked(input.question), ...comments]
+      : [...comments, UNTRUSTED_RULE, ""]),
     ...[
       input.title ? quote(input.title, "issue title", 300) : null,
       input.summary ? quote(input.summary, "summary", SUMMARY_MAX) : null,

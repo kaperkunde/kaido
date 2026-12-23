@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { ABANDON_RULES, readAbandon } from "./abandon"
+import { ABANDON_RULES, NOTE_CUT, NOTE_MAX, readAbandon } from "./abandon"
 
 describe("reading how a session abandons a fix", () => {
   it.each(["already_fixed", "not_a_bug", "needs_person"] as const)(
@@ -12,7 +12,7 @@ describe("reading how a session abandons a fix", () => {
         ),
       ).toEqual({
         reason,
-        note: "The export already handles this. See the test.",
+        note: "The export already handles this.\nSee the test.",
       })
     },
   )
@@ -31,11 +31,28 @@ describe("reading how a session abandons a fix", () => {
     expect(readAbandon(message)).toBeNull()
   })
 
-  it("keeps the explanation short, plain and free of secrets", () => {
+  it("keeps the whole note and its lines", () => {
+    const note = `I looked.\n\nA) a toggle\nB) follow the system\n\n${"w".repeat(3000)}\nWhich one, A or B?`
+    expect(readAbandon(`KAIDO-ABANDON: needs_person\r\n${note}`)?.note).toBe(
+      note,
+    )
+  })
+
+  it("cuts a long note at its start, keeps the question and says so", () => {
+    const read = readAbandon(
+      `KAIDO-ABANDON: needs_person\nStart here.\n${"finding\n".repeat(900)}Which one, A or B?`,
+    )
+    expect(read?.note.length).toBeLessThanOrEqual(NOTE_MAX)
+    expect(read?.note.startsWith(`${NOTE_CUT}\n`)).toBe(true)
+    expect(read?.note.endsWith("Which one, A or B?")).toBe(true)
+    expect(read?.note).not.toContain("Start here.")
+  })
+
+  it("keeps the explanation plain and free of secrets", () => {
     const read = readAbandon(
       `KAIDO-ABANDON: needs_person\nAsk sam@example.org\u202e about token=abc123def456. ${"x".repeat(3000)}`,
     )
-    expect(read?.note.length).toBeLessThanOrEqual(1000)
+    expect(read?.note.length).toBeLessThanOrEqual(NOTE_MAX)
     expect(read?.note).not.toContain("example.org")
     expect(read?.note).not.toContain("abc123def456")
     expect(read?.note).not.toContain("\u202e")

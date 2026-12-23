@@ -593,6 +593,7 @@ async function abandon(
 ) {
   const at = saidAt ? new Date(saidAt) : null
   const label = ABANDON.reason[reason]
+  const asked = reason === "needs_person"
   const done = await move(
     db,
     run,
@@ -601,13 +602,14 @@ async function abandon(
       abandonReason: reason,
       abandonNote: note,
       abandonSaidAt: at && !Number.isNaN(at.getTime()) ? at : null,
-      outcome: ABANDON.outcome(label),
+      outcome: asked ? ABANDON.waiting : ABANDON.outcome(label),
       blockedOn: null,
       error: null,
     },
     now,
     ABANDON.timeline,
-    `${label}: ${note}`,
+    // The note is shown whole beside the timeline: here a line of it will do.
+    `${label}: ${oneLine(note, 300)}`,
   )
   if (done) await settle(db, done)
 }

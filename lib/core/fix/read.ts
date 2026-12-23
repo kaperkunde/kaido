@@ -1,6 +1,8 @@
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
+import { ABANDON } from "@/lib/strings/fix"
+
 import { timelineOf } from "./store"
 
 /** Fix runs as the screens and agents see them. */
@@ -61,10 +63,16 @@ export async function runDetail(db: Db, run: Row) {
     testBranch: run.testBranch,
     testNote: run.testNote,
     blockedOn: run.blockedOn,
-    outcome: run.outcome,
+    // Also for runs stored before these words.
+    outcome:
+      run.abandonReason === "needs_person" ? ABANDON.waiting : run.outcome,
     error: run.error,
     attempts: run.attempts,
-    timeline: timelineOf(run),
+    timeline: timelineOf(run).map((entry) =>
+      run.abandonReason === "needs_person" && entry.event === ABANDON.timeline
+        ? { ...entry, event: ABANDON.asked }
+        : entry,
+    ),
     testTaskText: run.testTaskText,
     taskText: run.taskText,
     startedAt: run.startedAt?.toISOString() ?? null,

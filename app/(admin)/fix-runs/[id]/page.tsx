@@ -107,7 +107,11 @@ export default async function FixRunPage({
       />
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
-          <FixStateBadge state={run.state} step={run.step} />
+          <FixStateBadge
+            state={run.state}
+            step={run.step}
+            reason={run.abandonReason}
+          />
           {run.trustedBy && (
             <Pill tone="success">
               {trustCopy.chip}: {run.trustedBy}
@@ -172,11 +176,23 @@ export default async function FixRunPage({
           )}
           {run.abandonReason && (
             <div>
-              <p className="text-muted-foreground text-sm">{ABANDON.title}</p>
-              <p className="font-semibold">
-                {ABANDON.reason[run.abandonReason]}
-              </p>
-              <FixerNote note={run.abandonNote} step={run.step} />
+              {run.abandonReason === "needs_person" ? (
+                <p className="font-semibold">{ABANDON.waitingTitle}</p>
+              ) : (
+                <>
+                  <p className="text-muted-foreground text-sm">
+                    {ABANDON.title}
+                  </p>
+                  <p className="font-semibold">
+                    {ABANDON.reason[run.abandonReason]}
+                  </p>
+                </>
+              )}
+              <FixerNote
+                note={run.abandonNote}
+                step={run.step}
+                question={run.abandonReason === "needs_person"}
+              />
             </div>
           )}
           {run.mergeNote && (
