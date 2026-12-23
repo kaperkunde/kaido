@@ -109,21 +109,30 @@ export async function addFixerComment(
     body: string
     by: Decider
     now: Date
-    /** The same words from this person, however old, are not added again. */
+    /**
+     * The same words from this person are not added again, however old, until
+     * a run of the issue ends: after that they answer something new.
+     */
     once?: boolean
   },
 ): Promise<Result<{ sentTo: number[]; failed: number[] }>> {
   const { issueId, body, by, now, once } = input
   return withIssueLock(issueId, async () => {
+    const ended = once
+      ? await db.fixRun.findFirst({
+          where: { issueId, finishedAt: { not: null } },
+          orderBy: { finishedAt: "desc" },
+          select: { finishedAt: true },
+        })
+      : null
+    const since = once ? ended?.finishedAt : new Date(now.getTime() - REPEAT_MS)
     const before = await db.activityEntry.findFirst({
       where: {
         issueId,
         type: "fixer_comment",
         body,
         authorId: by.userId,
-        ...(once
-          ? {}
-          : { createdAt: { gt: new Date(now.getTime() - REPEAT_MS) } }),
+        ...(since ? { createdAt: { gt: since } } : {}),
       },
       include: {
         deliveries: { include: { fixRun: { select: { number: true } } } },

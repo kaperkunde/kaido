@@ -171,6 +171,28 @@ describe("notes sent with a fix", () => {
     expect(await comments(at.issue.id)).toEqual([NOTES])
   })
 
+  it("answer a second question with the same word", async () => {
+    const { ctx, issue, fix, number } = await setUp()
+    const later = (minutes: number) => ({
+      ...ctx,
+      now: new Date(ctx.now.getTime() + minutes * 60_000),
+    })
+    const answer = { number, decision: fix, notes: "Yes" }
+
+    expect((await executeAction(setVerdict, ctx, answer)).ok).toBe(true)
+    await test.db.fixRun.updateMany({
+      where: { issueId: issue.id },
+      data: {
+        state: "abandoned",
+        abandonReason: "needs_person",
+        abandonNote: "And the next one?",
+        finishedAt: later(10).now,
+      },
+    })
+    expect((await executeAction(setVerdict, later(20), answer)).ok).toBe(true)
+    expect(await comments(issue.id)).toEqual(["Yes", "Yes"])
+  })
+
   it("change nothing when left empty", async () => {
     const at = await setUp()
     const sent = await executeAction(setVerdict, at.ctx, {
