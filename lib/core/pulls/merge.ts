@@ -88,7 +88,11 @@ export async function requestMerge(
     fail("CONFLICT", input.mcp ? what : MERGE.changed)
 
   const stuck = existing?.merge && isStuck(existing)
-  if (existing?.merge && !stuck) return answer(existing, true)
+  // They saw the head with the protected files the fixer changed: that is the
+  // press these wait for.
+  const seenNow =
+    existing?.headSha === sha && existing.protectedFiles.length > 0
+  if (existing?.merge && !stuck && !seenNow) return answer(existing, true)
   // One that waits for a person has no session: a new press takes its place
   // where they pushed what was missing themselves.
   const older =
@@ -137,6 +141,8 @@ export async function requestMerge(
         mayFix: true,
         fresh: true,
         acceptNoChecks: input.acceptNoChecks,
+        protectedFiles: [],
+        protectedWhy: null,
       },
       input.now,
       PULL_RUN.asked,

@@ -58,13 +58,14 @@ import {
 } from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { saidByBot } from "@/lib/core/forge/bots"
+import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
 import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
-import { CLOSE, PULL_RUN } from "@/lib/strings/pulls"
+import { CLOSE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
@@ -271,9 +272,17 @@ async function failingOn(linked: Linked, sha: string) {
 }
 
 const protectedFor = (repo: Repo) => [
-  // A session that reads public words never changes what runs the checks.
+  // Nothing that runs the checks is merged without a person who saw it.
   ...new Set([...repo.protectedPaths, PROTECTED_WORKFLOWS]),
 ]
+
+/** What the next press of Merge has to know, beside what it had to before. */
+const changedToo = (run: PullRun, files: string[], note: string | null) => ({
+  protectedFiles: [...new Set([...run.protectedFiles, ...files])],
+  protectedWhy:
+    [run.protectedWhy, readProtectedWhy(note)].filter(Boolean).join(" ") ||
+    null,
+})
 
 /** A branch a session may have pushed: never one of the pull request's. */
 function usableBranch(
@@ -935,8 +944,10 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const own = new Set([...after.files, ...before.files])
   const isProtected = picomatch(protectedFor(repo), { dot: true })
   const hit = since.files.filter((file) => own.has(file) && isProtected(file))
-  if (hit.length > 0) {
-    const files = oneLine(hit.join(", "))
+  // A person who pressed Merge wanted the work, and presses again for these.
+  const barred = run.merge ? hit.filter((file) => !isWorkflow(file)) : hit
+  if (barred.length > 0) {
+    const files = oneLine(barred.join(", "))
     const why = added
       ? PULL_RUN.protectedAdded(files)
       : PULL_RUN.protected(files)
@@ -971,13 +982,16 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       checkingAt: now,
       failures: withTry(run, { files: since.files, said }),
       note,
+      ...(hit.length > 0 ? changedToo(run, hit, note) : {}),
       blockedOn: null,
       error: null,
       ...NOT_OUTSIDE,
     },
     now,
     "Commits added",
-    pushed.slice(0, 7),
+    [pushed.slice(0, 7), hit.length > 0 && oneLine(PULLS.protected(hit, null))]
+      .filter(Boolean)
+      .join(". "),
   )
   if (checking) {
     await archive(checking)
@@ -1052,6 +1066,10 @@ export async function finishMerge(
     head: run.headRef,
   })
   if (claimed) return waitFor(db, run, claimed, false, now)
+  if (run.protectedFiles.length > 0) {
+    await end(db, run, now, "passed", PULL_RUN.pressAgain)
+    return
+  }
   // Branch protection is never gone around, also where the App could.
   if (pr.blocked) {
     // Right after a push the forge may not have caught up.

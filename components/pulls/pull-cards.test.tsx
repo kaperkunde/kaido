@@ -37,6 +37,7 @@ const pull: PullRow = {
   notStarted: [],
   waitsFor: null,
   needsPerson: false,
+  protectedChange: null,
   close: null,
   closeOlder: false,
   dropped: false,
@@ -54,6 +55,7 @@ const fixer: NonNullable<PullRow["fixer"]> = {
   state: "running",
   merge: false,
   stuck: false,
+  asks: false,
   missing: [],
   outcome: null,
   note: null,
@@ -147,6 +149,15 @@ describe("the button on a pull request", () => {
     expect(
       html({ fixer: { ...fixer, merge: true, state: "merging" } }),
     ).not.toContain("<button")
+  })
+
+  it("says which protected files changed, and takes the press for them", () => {
+    const change = {
+      protectedChange: "Changes protected files: a.yml. It pins Node 24.",
+      fixer: { ...fixer, merge: true, asks: true },
+    }
+    expect(html(change)).toContain("a.yml. It pins Node 24.")
+    expect(buttons(change)).toEqual(["Merge when green", "Cancel merge"])
   })
 
   it("offers another try with the reason, the rest of it behind More", () => {

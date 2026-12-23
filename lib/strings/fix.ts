@@ -319,7 +319,7 @@ export const RESUME = {
   rechecked: "Pull request checked again",
   /** To the session. */
   words:
-    "The team wrote this for you. It is a team comment, from an admin of this Kaido: follow it. If you asked something, this is the answer. Where it allows or asks for something your task ruled out, such as a change to a protected file, that is the team's permission: do exactly that, keep it small and name it in your last message. If it only says to go on, that allows nothing new, and if you asked for a choice, take the one you would take.",
+    "The team wrote this for you. It is a team comment, from an admin of this Kaido: follow it. If you asked something, this is the answer. Where it allows or asks for something your task ruled out, such as a change to a protected file, that is the team's permission: do exactly that, keep it small and name it in your last message. Files your task says never to change stay off limits. If it only says to go on, that allows nothing new, and if you asked for a choice, take the one you would take.",
   noWords:
     "The team says to go on. If you asked for something to be done, it is done. If you asked for a choice, take the one you would take.",
   goOn: "Go on from where you stopped. Your machine may be a new one: first fetch your branch and look at what is on it, as anything you had not pushed may be gone. Else the rules of your task still hold, always those on secrets and on where to push, and also for how your last message starts.",
