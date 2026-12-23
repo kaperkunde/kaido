@@ -23,16 +23,6 @@ export const failed = (checks: FailedCheck[]) => ({
   failed: { key: failureKey(checks), checks },
 })
 
-/** A branch that clashes with the one it goes into, as that one is now. */
-export const clashWith = (branch: string, sha: string): FailedCheck[] => [
-  {
-    name: CHECKS.conflicts(branch),
-    url: null,
-    step: `merging ${sha.slice(0, 12)}`,
-    error: null,
-  },
-]
-
 type Return = Failure & { key: string; clash: boolean; index: number }
 
 const isReturn = ({ event }: TimelineEntry) =>

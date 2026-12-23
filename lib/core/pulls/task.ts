@@ -1,4 +1,4 @@
-import { ABANDON_MARK } from "@/lib/core/fix/abandon"
+import { ABANDON_MARK, CLOSE_MARK } from "@/lib/core/fix/abandon"
 import {
   currentFailure,
   earlierFailures,
@@ -17,9 +17,7 @@ import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
  */
 
 export const LEFT_MARK = "KAIDO-LEFT:"
-/** Kaido asks a person. */
-export const CLOSE_MARK = "KAIDO-CLOSE:"
-/** Kaido closes it by itself, where nothing speaks against that. */
+/** Kaido closes it itself if nothing is against it. `CLOSE_MARK` asks first. */
 export const CLOSE_SURE_MARK = "KAIDO-CLOSE-SURE:"
 
 export type PullTaskInput = {

@@ -301,6 +301,9 @@ wizard does not take it for the user's own first app.
 
 - `needs_person` pauses the run (`paused`): its session is kept, not archived,
   and it holds no repository. `abandonReason` says for what it waits.
+  `resumeRun` (`lib/core/fix/queue.ts`) lets a waiting run go on: `queued` with a
+  session id means "send this session on", in the repository's queue. The
+  session then gets, in one message, every comment it has not had.
 - The other two reasons close an issue themselves, so they are narrow. With
   `needs_person` a fixer may recommend closing it, on its second line:
   `KAIDO-CLOSE: <wont_fix|not_a_bug|already_fixed> <why>`. That line stays the
@@ -309,9 +312,6 @@ wizard does not take it for the user's own first app.
 - Closing the issue ends a paused run and archives its session, also with a pull
   request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
   the same and leaves the issue open, with nothing waiting.
-  `resumeRun` (`lib/core/fix/queue.ts`) lets a waiting run go on: `queued` with a
-  session id means "send this session on", in the repository's queue. The
-  session then gets, in one message, every comment it has not had.
 - An answer is a team comment. Where it allows what the task ruled out, a
   protected file say, the message tells the session so. Kaido's own checks stay:
   such a change ends as a pull request for a person.

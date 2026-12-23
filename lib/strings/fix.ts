@@ -237,7 +237,6 @@ export const ABANDON = {
 export const CHECKS = {
   sentBack: "Checks failed, back to the fixer",
   clashed: "Conflicts, back to the fixer",
-  conflicts: (branch: string) => `Conflicts with ${branch}`,
   /** Why a person gets it. */
   outcome: {
     nothing: "CI failed.",

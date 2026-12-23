@@ -9,6 +9,7 @@ import type {
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
+import { whatFails } from "@/lib/core/pulls/failures"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
@@ -60,7 +61,6 @@ import { inert, noteSection, readNote } from "./note"
 import { resumeRun } from "./queue"
 import { keptTest, readReproduction } from "./reproduce"
 import {
-  clashWith,
   failed,
   mayNotReturn,
   PUSHED,
@@ -1834,12 +1834,8 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   if (!sha) return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
   // With conflicts it cannot merge, and often no check runs at all. Null: the
   // forge has not worked it out yet.
-  const clashes = async () => {
-    const target = await linked.forge.getBranch(linked.repo, run.targetBranch!)
-    if (!target.ok) return forgeTrouble(db, run, now, target.message, giveUp)
-    const at = target.branch?.sha ?? "unknown"
-    return sendBack(clashWith(run.targetBranch!, at), sha, null)
-  }
+  const clashes = async () =>
+    sendBack(await whatFails(linked, [], run.targetBranch!), sha, null)
   if (own.mergeable === false) return clashes()
   // With no required checks named, the wait for them to appear counts from
   // when this commit was first seen. The time limit still counts from the
