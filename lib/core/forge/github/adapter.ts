@@ -296,6 +296,22 @@ export function githubAdapter({
       })
     },
 
+    async readLastPush(repo, branch) {
+      const query = new URLSearchParams({
+        ref: `refs/heads/${branch}`,
+        direction: "desc",
+        per_page: "1",
+      })
+      const result = await call<
+        { after: string; actor: { login: string } | null }[]
+      >("GET", repo, `/activity?${query}`)
+      if (!result.ok) return result
+      const [last] = result.data
+      return ok({
+        push: last ? { sha: last.after, by: last.actor?.login ?? null } : null,
+      })
+    },
+
     listOpenPullRequests: (repo) => listGithubPulls(client, repo),
 
     readPullStanding: (repo, number) =>

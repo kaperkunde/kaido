@@ -50,6 +50,10 @@
   before. It comes back to you, with the reason and "Try again", when two tries
   in a row fail for the same reason or only you can put it right.
   Conflicts no longer need a second press. New migration.
+- A merge you asked for stays asked for when Renovate or Dependabot rebases its
+  own pull request. Kaido waits for the checks on the new commit and then
+  merges. It still stops when the update is another one (a new title, more
+  files), or when anybody else pushed or has a commit on it.
 - The fixer can say that a pull request has no use any more. The card then shows
   why, with "Close pull request", also `close_pull_request` over MCP. Where the
   fixer is sure that nothing useful is left in it, Kaido closes it by itself,

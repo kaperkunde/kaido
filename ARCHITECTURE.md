@@ -219,6 +219,14 @@ wizard does not take it for the user's own first app.
   has not changed for the settle time; else it waits for the checks to settle. A
   push by another, another base, a draft or a close drops it. A merge settles
   fix runs through `pullRequestMerged`.
+- One push by another does not drop a press: Renovate or Dependabot rebasing the
+  update it opened (`lib/core/pulls/rebase.ts`). The bot made the push, every
+  commit beyond the base is signed as its own or was added by the fixer in this
+  run, and title, branch and base are the same, with no file more than on the
+  commit the person saw. The run goes on at the new head and waits for the
+  checks that ran before (`startSha` stays). The title is compared until the
+  merge, as a bot writes it after the push. Where the fixer's commits are gone,
+  what they were tried for no longer counts.
 - Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
   longer merges: the run goes on until it is green and then ends, for one more
   press. A press at that head while it goes on counts as that one.
