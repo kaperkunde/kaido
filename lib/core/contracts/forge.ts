@@ -120,6 +120,8 @@ export type ForgeCommit = {
   message: string
 }
 
+export type ForgeFileChange = { path: string; patch: string | null }
+
 /** Which checks ran where nothing kept them from it. Names are untrusted. */
 export type ForgeCheckHistory = {
   /** On the pull request's newest commit without conflicts. Null: none seen. */
@@ -261,6 +263,14 @@ export interface ForgeAdapter {
       CompareErrorCode
     >
   >
+  /**
+   * What a pull request changes, with each file's patch: hunks of a unified
+   * diff. Null where the forge leaves it out. Paths and patches are untrusted.
+   */
+  readPullFiles(
+    repo: RepoName,
+    number: number,
+  ): Promise<Result<{ files: ForgeFileChange[] }>>
   /**
    * The commits of `head` that `base` does not have. TOO_LARGE: not all of
    * them can be listed.

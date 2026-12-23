@@ -7,6 +7,7 @@ import type {
   ForgeCheckHistory,
   ForgeCommit,
   ForgeCheckRun,
+  ForgeFileChange,
   ForgeIssue,
   ForgePullRequest,
   ForgeRepository,
@@ -30,6 +31,8 @@ export type FakeForge = ForgeAdapter & {
   branches: Set<string>
   /** By "repo:head", or "repo:base...head" for one comparison. */
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
+  /** What pull requests change, by "repo#number". Null: it cannot be read. */
+  patches: Map<string, ForgeFileChange[] | null>
   /** By "repo:base...head". Null: they cannot be read. */
   commits: Map<string, ForgeCommit[] | null>
   pullRequests: (ForgePullRequest & {
@@ -103,6 +106,7 @@ export function fakeForge(): FakeForge {
     comments: [],
     branches: new Set(),
     diffs: new Map(),
+    patches: new Map(),
     commits: new Map(),
     pullRequests: [],
     checks: new Map(),
@@ -234,6 +238,13 @@ export function fakeForge(): FakeForge {
           }
         })
       return ok({ pullRequests, truncated: false, defaultBranch: "main" })
+    },
+    async readPullFiles(repo, number) {
+      record("readPullFiles", repo, number)
+      const files = forge.patches.get(`${repo}#${number}`)
+      return files === null
+        ? fail("UNAVAILABLE", "The forge did not answer.")
+        : ok({ files: files ?? [] })
     },
     async commitsSince(repo, base, head) {
       record("commitsSince", repo, base, head)
