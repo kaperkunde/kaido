@@ -23,6 +23,7 @@ import {
   shortRepo,
 } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
+import { reviewedRating } from "@/lib/core/issues/triage"
 import { notifyWatchers } from "@/lib/core/notify"
 import { usedBy } from "@/lib/core/repos/links"
 import { recordSpam } from "@/lib/core/reporters/spam"
@@ -376,6 +377,7 @@ async function apply(
     data: {
       status: STATUS_AFTER[decision.kind],
       lastReviewedAt: now,
+      ...(input.triage ? reviewedRating(issue, input.triage) : {}),
       ...(closing
         ? {
             closedAt: now,

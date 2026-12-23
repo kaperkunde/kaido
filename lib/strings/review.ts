@@ -213,3 +213,28 @@ export const UI = {
   seeVerdicts: "See all verdicts",
   rulesLink: "Organization rules and schedule",
 }
+
+/** What kind of issue it is and, for a bug, how bad. */
+export const TRIAGE = {
+  kinds: {
+    bug: "Bug",
+    feature: "Feature",
+    question: "Question",
+    other: "Other",
+  },
+  severities: {
+    S1: "S1 · down, data lost or people exposed",
+    S2: "S2 · broken, no way around it",
+    S3: "S3 · broken, with a way around it",
+    S4: "S4 · small or cosmetic",
+  },
+  kind: "Kind",
+  severity: "Severity",
+  unrated: "Not rated",
+  fromReview: "From the review",
+  byHand: "Set by hand",
+  save: "Save rating",
+  bugOnly: "Only a bug has a severity.",
+  badge: (severity: string) => `Severity ${severity}`,
+  anySeverity: "Severity: any",
+}

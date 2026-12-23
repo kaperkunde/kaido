@@ -1,12 +1,17 @@
 import type { JSONSchema7 } from "ai"
 import { z } from "zod"
 
+import type { Triage } from "@/lib/core/contracts/seams"
 import {
   closeReasonSchema,
   deliverySchema,
   verdictInputSchema,
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
+import { IssueKind, Severity } from "@/lib/generated/prisma/enums"
+
+const ISSUE_KINDS = Object.values(IssueKind) as [IssueKind, ...IssueKind[]]
+const SEVERITIES = Object.values(Severity) as [Severity, ...Severity[]]
 
 /** The verdict tool: its schema for this issue, and the reading of its answer. */
 
@@ -74,6 +79,16 @@ export function verdictToolSchema(input: {
         },
         required: ["kind"],
       },
+      issueKind: {
+        type: "string",
+        enum: [...ISSUE_KINDS],
+        description: "What kind of issue this is.",
+      },
+      severity: {
+        type: "string",
+        enum: [...SEVERITIES],
+        description: "For a bug only: how bad. Otherwise leave out.",
+      },
       reasoning: { type: "string", description: "Why, for the team." },
       title: { type: "string", description: "A short title." },
       publicSummary: {
@@ -89,7 +104,7 @@ export function verdictToolSchema(input: {
           }
         : {}),
     },
-    required: ["kind", "reasoning", "title", "publicSummary"],
+    required: ["kind", "reasoning", "title", "publicSummary", "issueKind"],
   }
 }
 
@@ -97,6 +112,10 @@ const extras = z.object({
   title: z.string().trim().optional(),
   publicSummary: z.string().trim().optional(),
   syncToForge: z.boolean().optional(),
+  // A rating that is missing or not one of these is none: never a reason to
+  // throw the verdict away.
+  issueKind: z.enum(ISSUE_KINDS).optional().catch(undefined),
+  severity: z.enum(SEVERITIES).optional().catch(undefined),
 })
 
 export type Answer = {
@@ -104,6 +123,7 @@ export type Answer = {
   title?: string
   publicSummary?: string
   syncToForge: boolean
+  triage: Triage
 }
 
 /** Models send null for what they leave out. */
@@ -142,6 +162,11 @@ export function readAnswer(
       title: rest.data.title?.slice(0, 120) || undefined,
       publicSummary: rest.data.publicSummary?.slice(0, 500) || undefined,
       syncToForge: rest.data.syncToForge ?? false,
+      triage: {
+        kind: rest.data.issueKind ?? null,
+        severity:
+          rest.data.issueKind === "bug" ? (rest.data.severity ?? null) : null,
+      },
     },
   }
 }

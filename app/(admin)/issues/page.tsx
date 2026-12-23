@@ -8,12 +8,14 @@ import { CardList } from "@/components/shared/card-list"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
+import { SeverityBadge } from "@/components/shared/severity-badge"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { getRules, listIssues } from "@/lib/core/actions/review"
 import { VERDICT_KINDS } from "@/lib/core/contracts/verdict"
 import { paths } from "@/lib/core/urls"
+import { Severity } from "@/lib/generated/prisma/enums"
 import { runQuery } from "@/lib/server/action"
-import { UI } from "@/lib/strings/review"
+import { TRIAGE, UI } from "@/lib/strings/review"
 import { requestCopy } from "@/lib/strings/trust"
 
 type Params = Record<string, string | string[] | undefined>
@@ -26,6 +28,7 @@ function filterFrom(params: Params) {
     verdict: shape.verdict.safeParse(params.verdict || undefined).data,
     channel: shape.channel.safeParse(params.channel || undefined).data,
     app: shape.app.safeParse(params.app || undefined).data,
+    severity: shape.severity.safeParse(params.severity || undefined).data,
     maybeDuplicate: params.maybe === "1" || undefined,
     search: shape.search.safeParse(params.q || undefined).data,
   }
@@ -137,6 +140,13 @@ export default async function IssuesPage({
           ["", "App: all"],
           ...rules.apps.map((app): [string, string] => [app.slug, app.name]),
         ])}
+        {select("severity", TRIAGE.severity, filter.severity ?? "", [
+          ["", TRIAGE.anySeverity],
+          ...Object.values(Severity).map((value): [string, string] => [
+            value,
+            TRIAGE.severities[value],
+          ]),
+        ])}
         {select("maybe", "Maybe-duplicate", filter.maybeDuplicate ? "1" : "", [
           ["", "Maybe-duplicate: any"],
           ["1", "Maybe-duplicates only"],
@@ -164,7 +174,8 @@ export default async function IssuesPage({
             header: UI.columns.issue,
             cell: (row) => (
               <span className="break-words">
-                #{row.number} {row.title}
+                #{row.number} {row.title}{" "}
+                <SeverityBadge severity={row.severity} />
                 <span className="text-muted-foreground block text-xs font-normal">
                   {row.appName} · {UI.reports(row.reports)},{" "}
                   {UI.watchers(row.watchers)}

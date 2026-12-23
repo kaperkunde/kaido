@@ -5,6 +5,8 @@ import type {
   Channel,
   IssueStatus,
   ForgeProvider,
+  IssueKind,
+  Severity,
   VerdictKind,
 } from "@/lib/generated/prisma/client"
 import { appChoiceCopy } from "@/lib/strings/forge"
@@ -28,6 +30,7 @@ export type IssueFilter = {
   channel?: "any" | Channel
   app?: string
   maybeDuplicate?: boolean
+  severity?: Severity
   search?: string
 }
 
@@ -80,6 +83,12 @@ export type IssueRow = {
   /** Where its repository reports come from. */
   provider: ForgeProvider | null
   status: IssueStatus
+  kind: IssueKind | null
+  /** Bugs only. */
+  severity: Severity | null
+  /** A person set it: no review changes it. */
+  kindByHand: boolean
+  severityByHand: boolean
   closeReason: string | null
   maybeDuplicateOf: number | null
   reports: number
@@ -147,6 +156,10 @@ export function issueRow(
       row.reports.find((report) => report.repo)?.repo?.connection.provider ??
       null,
     status: row.status,
+    kind: row.kind,
+    severity: row.severity,
+    kindByHand: row.kindByHand,
+    severityByHand: row.severityByHand,
     closeReason: row.closeReason,
     maybeDuplicateOf:
       row.status === "closed" ? null : (row.maybeDuplicateOf?.number ?? null),
@@ -195,6 +208,7 @@ async function whereFor(
   if (filter.app) {
     and.push({ app: { slug: filter.app }, appUndecided: false })
   }
+  if (filter.severity) and.push({ severity: filter.severity })
   if (filter.maybeDuplicate) {
     and.push({ maybeDuplicateOfId: { not: null } })
   }
@@ -258,6 +272,8 @@ export function toCsv(rows: IssueRow[]): string {
     "title",
     "app",
     "status",
+    "kind",
+    "severity",
     "close_reason",
     "reports",
     "watchers",
@@ -273,6 +289,8 @@ export function toCsv(rows: IssueRow[]): string {
       row.title,
       row.app,
       row.status,
+      row.kind,
+      row.severity,
       row.closeReason,
       row.reports,
       row.watchers,
