@@ -36,6 +36,11 @@ const sessionStatus = z.object({
   state: z.string(),
   pending_permission: z.unknown().optional(),
   pending_question: z.unknown().optional(),
+  // Newest first. One it cannot read is as if there were none.
+  messages: z
+    .array(z.object({ text: z.string(), at: text }))
+    .optional()
+    .catch(undefined),
 })
 const getSession = z.object({
   session: z.object({ branch: text, summary: text }),
@@ -167,7 +172,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     async poll(externalId) {
       const status = await call(
         "session_status",
-        { session_id: externalId, events: 1, messages: 0 },
+        // messages: the session's own words, whole. get_session's summary is
+        // a line written about the turn, not what it said.
+        { session_id: externalId, events: 1, messages: 1 },
         sessionStatus,
       )
       if (!status.ok) return status
@@ -188,12 +195,36 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
               ? "blocked"
               : "working"
       const { branch, summary } = session.data.session
+      const last =
+        state === "turn_ended" || state === "gone"
+          ? status.data.messages?.[0]
+          : undefined
       return ok({
+        ...(last
+          ? {
+              lastMessage: {
+                text: last.text,
+                ...(last.at ? { at: last.at } : {}),
+              },
+            }
+          : {}),
         state,
         ...(branch ? { branch } : {}),
         ...(summary ? { summary: oneLine(summary, 500) } : {}),
         ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),
       })
+    },
+
+    async send(externalId, message) {
+      const result = await call(
+        "send_message",
+        { session_id: externalId, message },
+        z.object({ sent: z.boolean() }),
+      )
+      if (!result.ok) return result
+      return result.data.sent
+        ? ok()
+        : fail("UNAVAILABLE", "The session did not take the message.")
     },
 
     async stop(externalId) {

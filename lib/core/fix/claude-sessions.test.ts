@@ -25,6 +25,7 @@ function fakeServer() {
     session_status: { state: "working" },
     get_session: { session: { branch: "claude/task-abc", summary: null } },
     interrupt_session: { sent: true },
+    send_message: { sent: true, interrupted: null },
     archive_session: { archived: true },
   }
   const errors: Record<string, string> = {}
@@ -118,6 +119,57 @@ describe("the claude-sessions fixer", () => {
       "session_status",
       "get_session",
     ])
+  })
+
+  it("sends a message into a session", async () => {
+    const server = fakeServer()
+    expect(await server.fixer.send("cse_1", "Use the old API")).toEqual({
+      ok: true,
+    })
+    expect(server.calls).toEqual([
+      {
+        name: "send_message",
+        args: { session_id: "cse_1", message: "Use the old API" },
+      },
+    ])
+  })
+
+  it("says when a message did not go in", async () => {
+    const server = fakeServer()
+    server.answers.send_message = { sent: false, interrupted: null }
+    expect(await server.fixer.send("cse_1", "Hello")).toMatchObject({
+      ok: false,
+    })
+  })
+
+  it("reads the last thing the session wrote, once its turn ended", async () => {
+    const server = fakeServer()
+    server.answers.session_status = {
+      state: "waiting",
+      messages: [
+        {
+          text: "KAIDO-ABANDON: already_fixed\nFixed in an earlier change.",
+          at: "2030-01-01T00:00:00Z",
+        },
+      ],
+    }
+    expect(await server.fixer.poll("cse_1")).toMatchObject({
+      lastMessage: {
+        text: "KAIDO-ABANDON: already_fixed\nFixed in an earlier change.",
+        at: "2030-01-01T00:00:00Z",
+      },
+    })
+    expect(server.calls[0]!.args).toMatchObject({ messages: 1 })
+  })
+
+  it("reads no message of a session that is still at work", async () => {
+    const server = fakeServer()
+    server.answers.session_status = {
+      state: "working",
+      messages: [{ text: "Looking" }],
+    }
+    const poll = await server.fixer.poll("cse_1")
+    expect(poll).not.toHaveProperty("lastMessage")
   })
 
   it("signs in, stops and archives", async () => {
