@@ -15,7 +15,8 @@ import { scrub } from "./scrub"
  * sent, so no session gets a comment twice.
  */
 
-export const COMMENTS_MAX = 8000
+/** With a trusted request of the longest kind, these still fit one task. */
+export const COMMENTS_MAX = 5000
 /** What each one takes in a task besides its words. */
 const HEADING = 20
 const sizeOf = (body: string) => scrub(body).length + HEADING

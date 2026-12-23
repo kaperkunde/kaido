@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The fixer checks a report before it changes anything, finds the cause and
+  chooses its own fix. The reviewer no longer calls a report valid or passes on
+  a proposed fix. What the fixer asks is in the next run's task with your
+  answer. "Not a bug" on a fix you chose comes back to you.
+- Pull requests say what the fixer checked, what it did differently, what could
+  break and what it did not check. New migration.
+- The comments for the fixer on one issue can be 5000 characters in all, so
+  that the longest trusted request still fits beside them.
 - Red/green, per repository and off until ticked: a session writes a failing
   test before the fix, and you can require it. You can also reproduce any
   reviewed bug without fixing it. New migration.

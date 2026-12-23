@@ -15,7 +15,7 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import { ABANDON, INSTRUCTIONS } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
-import { readAbandon, type Abandoned } from "./abandon"
+import { askedBefore, readAbandon, type Abandoned } from "./abandon"
 import { oneLine } from "./claude-sessions"
 import {
   claimForTask,
@@ -24,15 +24,11 @@ import {
   markSent,
 } from "./comments"
 import { getFixer } from "./fixer"
+import { inert, noteSection, readNote } from "./note"
 import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
-import {
-  buildTask,
-  EXTRA_BRANCH_PREFIX,
-  instructionsCrowdOut,
-  scrub,
-} from "./task"
+import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
 
 /**
  * One step of one fix run: look, decide, store. Waiting is stored state, so a
@@ -241,9 +237,14 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     testNote: run.testNote,
     instructions: repo.fixerInstructions,
     targetBranch: run.targetBranch ?? repo.targetBranch,
+    question: await askedBefore(
+      db,
+      run,
+      trusted?.map((row) => row.reportId) ?? null,
+    ),
   }
   // Said out loud, not sent short.
-  if (instructionsCrowdOut(input)) {
+  if (doesNotFit(input)) {
     return fail(db, run, now, INSTRUCTIONS.noRoom)
   }
   const task = buildTask(input)
@@ -446,6 +447,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       state: "branch_pushed",
       branch,
       summary,
+      mergeNote: readNote(poll.lastMessage?.text),
       blockedOn: null,
       error: null,
     },
@@ -659,9 +661,6 @@ async function guard(
   }
 }
 
-/** Keeps mentions and "closes #1" in someone's words from doing anything. */
-const inert = (text: string) => text.replace(/([@#])(?=\w)/g, "$1\u200b")
-
 async function words(db: Db, run: FixRun) {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
@@ -713,7 +712,9 @@ async function pullRequestInto(
     head: branch,
     base,
     title,
-    body: extra ? `${body}\n\n${extra.note}` : body,
+    body: [body, extra?.note, run.mergeNote && noteSection(run.mergeNote)]
+      .filter(Boolean)
+      .join("\n\n"),
     labels: extra?.labels,
   })
   return opened.ok

@@ -96,10 +96,36 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   message from `session_status`; the session summary is a line written about the
   turn and is not used. A pushed branch with changes counts over it. Only the
   reason has an effect (`lib/core/review/hooks.ts`); the explanation is shown to
-  the team and never put in a prompt.
+  the team.
 - Kaido closes only over what the session had: a comment that did not reach it
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.
+
+## Who judges a report
+
+- The reviewer cannot see the code. It passes on what a report claims and what
+  nobody checked, never that it is right or how to fix it.
+- The fixer checks the problem, finds the cause and chooses the fix
+  (`JUDGE` in `lib/core/fix/task.ts`). A fix or a test in a report is a claim,
+  also in a trusted request: trust says work may start, not that it is right.
+- It stops for a person only when it found no cause, when the cause is out of
+  its reach, or over scope that nothing settles. The run ends, so a question
+  never holds the repository, and only a person or a new review starts the
+  next one. That run's task quotes the explanation as data (`askedBefore`),
+  next to the team's comments, unless a fix has merged since or the fixer
+  stopped again for another reason. A trusted run takes it only from a trusted
+  run whose reports are all still trusted.
+- While nobody commented on such a stop, a run the reviewer starts does not
+  merge: the fixer settles the question itself, so it is a pull request
+  (`unanswered`). A person who says fix has seen the question.
+- "Not a bug" on a fix a person chose goes back to them, with closing as the
+  suggestion. "Already fixed" closes.
+- A session that pushed ends with `KAIDO-NOTE` and a note for whoever merges
+  (`lib/core/fix/note.ts`, `FixRun.mergeNote`). Secrets are taken out before it
+  is stored. In the pull request it stands in a code block, capped, with
+  mentions, references and addresses broken up. It has no effect and is never
+  put in a prompt. Without the mark there is no section. The session also puts
+  the note in its commit message, which Kaido does not clean.
 
 ## Red/green
 
@@ -112,7 +138,10 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - A reproducer ends with `KAIDO-REPRODUCED` or `KAIDO-NOT-REPRODUCED`
   (`lib/core/fix/reproduce.ts`), or abandons. Its test counts when the branch
   has changes and touches no protected file. Kaido does not run it. A pushed
-  test counts over an abandon, as a pushed fix does.
+  test counts over an abandon, as a pushed fix does. It is not offered "needs a
+  person": whatever stops it is "not reproduced".
+- Not reproduced and `onlyReproduced` off: the second session fixes it only if
+  it finds the cause in the code, and else stops for a person.
 - The test branch is never merged and gets no pull request. A fix branch that
   changes nothing beyond the test's files counts as no change.
 - `reproduce_issue` runs the first session alone and leaves the issue as it
@@ -128,8 +157,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
-- A run whose instructions would cut the task's rules, or leave a trusted
-  request out, fails and says so.
+- A run whose instructions or comments would cut the task's rules, leave a
+  trusted request out or leave no report, fails and says so. The first public
+  report is shortened before that.
 
 ## Seams between areas
 

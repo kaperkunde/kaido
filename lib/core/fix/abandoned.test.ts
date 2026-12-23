@@ -4,10 +4,12 @@ import { issueDetail } from "@/lib/core/issues/detail"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { issuesToReview } from "@/lib/core/review/select"
 import { createRequest } from "@/lib/core/trust/request"
+import { ABANDON } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
   makeApp,
+  makeFixRun,
   makeIssue,
   makeReporter,
   makeRepo,
@@ -354,5 +356,248 @@ describe("a fixer that abandons", () => {
     })
     await say(id, abandon("not_a_bug"))
     expect((await issueOf(at.issue.id)).status).toBe("closed")
+  })
+})
+
+/** A person says fix: by approving a suggestion, or by picking it. */
+async function decidedByPerson(at: Awaited<ReturnType<typeof setUp>>) {
+  await test.db.issue.update({
+    where: { id: at.issue.id },
+    data: { status: "waiting_review" },
+  })
+  const decided = await applyDecision(test.db, {
+    issueId: at.issue.id,
+    source: "human",
+    by,
+    decision: { kind: "fix", repoId: at.repo.id, reasoning: "" },
+    now,
+  })
+  if (!decided.ok) throw new Error(decided.message)
+  await pass()
+  const run = await test.db.fixRun.findFirstOrThrow({
+    where: { issueId: at.issue.id },
+    orderBy: { number: "desc" },
+  })
+  return run.id
+}
+
+describe("a fix that a person decided on", () => {
+  it("goes back to them as not a bug, and closes when they agree", async () => {
+    const at = await setUp()
+    const id = await decidedByPerson(at)
+    const before = await notices(at.issue.id)
+    await say(id, abandon("not_a_bug"))
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+    expect(await notices(at.issue.id)).toEqual(before)
+    const { awaiting } = await issueDetail(test.db, at.issue.id)
+    expect(awaiting).toMatchObject({
+      recommended: { kind: "close", reason: "not_a_bug" },
+      fixerNote: WHY,
+    })
+    expect(awaiting!.reasoning).not.toContain("evil.example")
+
+    const agreed = await approveReview(test.db, {
+      issueId: at.issue.id,
+      by,
+      now,
+    })
+    expect(agreed.ok).toBe(true)
+    expect(await issueOf(at.issue.id)).toMatchObject({
+      status: "closed",
+      closeReason: "not_a_bug",
+    })
+  })
+
+  it("goes back to them when it was tried again", async () => {
+    const at = await setUp()
+    const first = await decidedByPerson(at)
+    await say(first, "Nothing.")
+    await say(first, "Nothing.")
+    expect((await read(first)).state).toBe("failed")
+    const again = await retryFixRun(test.db, first)
+    if (!again.ok) throw new Error(again.message)
+    await pass()
+    await say(again.runId, abandon("not_a_bug"))
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+  })
+
+  it("closes when it is already fixed", async () => {
+    const at = await setUp()
+    const id = await decidedByPerson(at)
+    await say(id, abandon("already_fixed"))
+    expect(await issueOf(at.issue.id)).toMatchObject({
+      status: "closed",
+      closeReason: "fixed",
+    })
+  })
+
+  it("suggests no close over a report the session never had", async () => {
+    const at = await setUp()
+    const id = await decidedByPerson(at)
+    await makeReport(test.db, {
+      issueId: at.issue.id,
+      text: "Here is how",
+      createdAt: new Date(now.getTime() + 1000),
+    })
+    await say(id, abandon("not_a_bug"))
+    const { awaiting } = await issueDetail(test.db, at.issue.id)
+    expect(awaiting).toMatchObject({ recommended: null })
+  })
+})
+
+describe("what the fixer asked", () => {
+  const QUESTION = "Keep old exports, or change them too? I would keep them."
+  const taskOf = async (id: string) => (await read(id)).taskText!
+
+  async function asked(at: Awaited<ReturnType<typeof setUp>>) {
+    const id = await running(at)
+    await say(id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+    return id
+  }
+
+  it("is in the next run, quoted, with the team's answer", async () => {
+    const at = await setUp()
+    await asked(at)
+    await addFixerComment(test.db, {
+      issueId: at.issue.id,
+      body: "Keep them.",
+      by,
+      now,
+    })
+    const task = await taskOf(await decidedByPerson(at))
+    expect(task).toContain("Keep them.")
+    expect(task).toMatch(
+      new RegExp(
+        `<untrusted-[0-9a-f]+ source="earlier session">\\n${QUESTION.replace(/[?.]/g, "\\$&")}`,
+      ),
+    )
+  })
+
+  /** The reviewer says fix, where fixes merge once their checks pass. */
+  async function decidedByReviewer(at: Awaited<ReturnType<typeof setUp>>) {
+    const decided = await applyDecision(
+      test.db,
+      {
+        issueId: at.issue.id,
+        source: "ai",
+        decision: { kind: "fix", repoId: at.repo.id, reasoning: "" },
+        now,
+      },
+      { replaceAwaiting: true },
+    )
+    if (!decided.ok) throw new Error(decided.message)
+    return test.db.fixRun.findFirstOrThrow({
+      where: { issueId: at.issue.id },
+      orderBy: { number: "desc" },
+    })
+  }
+  const merging = async () => {
+    const at = await setUp()
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { strategy: "merge_dev", targetBranch: "dev" },
+    })
+    return at
+  }
+
+  it("is not decided and merged with nobody looking", async () => {
+    const at = await merging()
+    await asked(at)
+    const run = await decidedByReviewer(at)
+    expect(run.strategy).toBe("pr")
+    expect(JSON.stringify(run.timeline)).toContain(ABANDON.unanswered)
+  })
+
+  it("merges as usual once the team answered, or a person said fix", async () => {
+    const answered = await merging()
+    await asked(answered)
+    await addFixerComment(test.db, {
+      issueId: answered.issue.id,
+      body: "Keep them.",
+      by,
+      now: new Date(now.getTime() + 1000),
+    })
+    expect((await decidedByReviewer(answered)).strategy).toBe("merge_dev")
+
+    const chosen = await merging()
+    await asked(chosen)
+    const id = await decidedByPerson(chosen)
+    expect((await read(id)).strategy).toBe("merge_dev")
+  })
+
+  it("is not answered by a comment from before it", async () => {
+    const at = await merging()
+    await addFixerComment(test.db, {
+      issueId: at.issue.id,
+      body: "Mind the exports.",
+      by,
+      now,
+    })
+    await asked(at)
+    expect((await decidedByReviewer(at)).strategy).toBe("pr")
+  })
+
+  it("is gone once a fix was merged, or the fixer stopped for another reason", async () => {
+    const at = await setUp()
+    const first = await asked(at)
+    const second = await decidedByPerson(at)
+    expect(await taskOf(second)).toContain(QUESTION)
+    await say(second, abandon("not_a_bug"))
+    expect(await taskOf(await decidedByPerson(at))).not.toContain(QUESTION)
+
+    await test.db.fixRun.deleteMany({ where: { id: { not: first } } })
+    await makeFixRun(test.db, {
+      issueId: at.issue.id,
+      repoId: at.repo.id,
+      state: "merged",
+    })
+    expect(await taskOf(await decidedByPerson(at))).not.toContain(QUESTION)
+  })
+
+  it.each([
+    ["not when public reports led to it", null, [], false],
+    ["when the same trusted report did", "same", ["same"], true],
+    ["not when a report it read is no longer trusted", "same", ["old"], false],
+  ])("reaches a trusted run: %s", async (_what, person, from, expected) => {
+    const app = await makeApp(test.db)
+    const repo = await makeRepo(test.db, { appId: app.id })
+    const created = await createRequest(test.db, {
+      orgId: app.orgId,
+      app: app.slug,
+      text: "Add a dark mode",
+      by,
+      throughMcp: false,
+      now,
+    })
+    if (!created.ok) throw new Error(created.message)
+    const issue = await test.db.issue.findFirstOrThrow({
+      where: { appId: app.id },
+      include: { reports: true },
+    })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "abandoned",
+      abandonReason: "needs_person",
+      abandonNote: QUESTION,
+      trustedPerson: person && `admin:${by.userId}`,
+      trustedReportIds: from.map((id) =>
+        id === "same" ? issue.reports[0]!.id : id,
+      ),
+      createdAt: new Date(now.getTime() - 60_000),
+    })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      trustedPerson: `admin:${by.userId}`,
+    })
+    await test.db.issue.update({
+      where: { id: issue.id },
+      data: { status: "fix_running" },
+    })
+    await pass()
+    expect((await read(run.id)).state).toBe("session_running")
+    expect((await taskOf(run.id)).includes(QUESTION)).toBe(expected)
   })
 })

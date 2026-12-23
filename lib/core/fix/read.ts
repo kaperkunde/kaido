@@ -56,6 +56,7 @@ export async function runDetail(db: Db, run: Row) {
     ciState: run.ciState,
     summary: run.summary,
     abandonNote: run.abandonNote,
+    mergeNote: run.mergeNote,
     testResult: run.testResult,
     testBranch: run.testBranch,
     testNote: run.testNote,

@@ -306,7 +306,7 @@ describe("reproduce, then fix", () => {
     })
   })
 
-  it("fixes anyway, with the notes, when it cannot be reproduced", async () => {
+  it("looks for the cause, with the notes, when it cannot be reproduced", async () => {
     const at = await setUp()
     const id = await queue(at)
     await pass()
@@ -319,6 +319,12 @@ describe("reproduce, then fix", () => {
     })
     expect(started(1).baseBranch).toBe("main")
     expect(started(1).task).toContain("All were right.")
+    expect(started(1).task).toContain("only if you find the cause in the code")
+
+    // It found none, so it does not guess.
+    await end(id, "KAIDO-ABANDON: needs_person\nNo cause in the code.")
+    expect((await read(id)).state).toBe("abandoned")
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
   })
 
   it("asks a person instead, when only reproduced bugs are fixed", async () => {
@@ -352,6 +358,7 @@ describe("reproduce, then fix", () => {
     })
     await pass()
     expect(started(1).task).toContain("All were right.")
+    expect(started(1).task).toContain("only if you find the cause in the code")
   })
 
   it("says that the reproducer wrote it when it needs a person", async () => {

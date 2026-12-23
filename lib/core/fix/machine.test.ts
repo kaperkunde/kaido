@@ -77,7 +77,7 @@ async function queue({ app, repo }: Awaited<ReturnType<typeof setUp>>) {
 const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
 
 /** The session of a run ends its turn, having pushed a branch. */
-async function push(id: string, files = ["src/sync.ts"]) {
+async function push(id: string, files = ["src/sync.ts"], said?: string) {
   const run = await read(id)
   const repo = await test.db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
@@ -89,7 +89,11 @@ async function push(id: string, files = ["src/sync.ts"]) {
     additions: 4,
     deletions: 1,
   })
-  fakes.fixer.set(run.sessionId!, { state: "turn_ended", branch })
+  fakes.fixer.set(run.sessionId!, {
+    state: "turn_ended",
+    branch,
+    ...(said ? { lastMessage: { text: said } } : {}),
+  })
   return { branch, repo: repo.fullName }
 }
 
@@ -207,6 +211,60 @@ describe("instructions for the fixer", () => {
       error: INSTRUCTIONS.noRoom,
     })
     expect(fakes.fixer.sessions.size).toBe(sessions)
+  })
+})
+
+describe("the note for the person who merges", () => {
+  const NOTE = [
+    "KAIDO-NOTE",
+    "Checked: a test with two files, token=abc123def456.",
+    "Different: no ipv6Prefix, see https://evil.example, says @sam. Closes #3.",
+    "Could break: <img src=x> ![x](https://evil.example/x.png)",
+  ].join("\n")
+
+  it("is in the pull request, made harmless, and stored without the secret", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    const { repo } = await push(id, undefined, NOTE)
+    await pass()
+    const { body } = prsOf(repo)[0]!
+    expect(body).toContain("written by a coding agent from public reports")
+    expect(body).toContain("Checked: a test with two files")
+    expect(body).toContain("Kaido did not check it")
+    expect(body).not.toMatch(/abc123|@sam|#3|https:\/\/|KAIDO-NOTE/)
+    // Everything of the note is inside one code block.
+    const [before, block, after] = body.split("```")
+    expect(before).not.toContain("evil")
+    expect(block).toContain("<img src=x>")
+    expect(after).toBe("")
+    const run = await read(id)
+    expect(run.mergeNote).toContain("Checked: a test")
+    expect(run.mergeNote).not.toContain("abc123")
+    expect(run.taskText).not.toContain("a test with two files")
+  })
+
+  it("leaves no section when there is no note", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    const { repo } = await push(id, undefined, "I pushed it. Ask @sam.")
+    await pass()
+    expect(prsOf(repo)[0]!.body).not.toMatch(/sam|```|Kaido did not check/)
+    expect((await read(id)).mergeNote).toBeNull()
+  })
+
+  it("comes after why a person is needed", async () => {
+    const at = await setUp({ protectedPaths: ["infra/**"] })
+    const id = await queue(at)
+    await pass()
+    const { repo } = await push(id, ["infra/a.tf"], NOTE)
+    await pass()
+    const { body } = prsOf(repo)[0]!
+    expect(body.indexOf("Needs a person:")).toBeGreaterThan(0)
+    expect(body.indexOf("Checked:")).toBeGreaterThan(
+      body.indexOf("Needs a person:"),
+    )
   })
 })
 
