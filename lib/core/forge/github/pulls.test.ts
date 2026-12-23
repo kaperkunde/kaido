@@ -33,6 +33,7 @@ const rollup = (state: string | null) => ({
 const page = (nodes: object[], next: string | null = null) => ({
   data: {
     repository: {
+      defaultBranchRef: { name: "trunk" },
       pullRequests: {
         pageInfo: { hasNextPage: next !== null, endCursor: next },
         nodes,
@@ -70,6 +71,7 @@ describe("GitHub's open pull requests", () => {
     expect(result).toMatchObject({
       ok: true,
       truncated: false,
+      defaultBranch: "trunk",
       pullRequests: [{ number: 2 }, { number: 1 }],
     })
     expect(server.requests).toHaveLength(2)

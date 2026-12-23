@@ -576,50 +576,52 @@ model PullRequestSnapshot {
 /// both. Never deleted, so its timeline is the record of who asked for what
 /// (lib/core/pulls/run.ts).
 model PullRun {
-  id         String         @id @default(cuid())
-  orgId      String
-  org        Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  repoId     String
-  repo       Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
-  prNumber   Int
+  id             String         @id @default(cuid())
+  orgId          String
+  org            Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  repoId         String
+  repo           Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber       Int
   /// "<repo id>#<number>" while the run is not over: one at a time.
-  activeKey  String?        @unique
+  activeKey      String?        @unique
   /// Untrusted, as are the branch names.
-  title      String
-  headRef    String
-  baseRef    String
-  state      PullRunState   @default(queued)
-  trigger    PullRunTrigger
-  askedBy    String?
+  title          String
+  headRef        String
+  baseRef        String
+  state          PullRunState   @default(queued)
+  trigger        PullRunTrigger
+  askedBy        String?
   /// Merge once green: only ever set by a person's press.
-  merge      Boolean        @default(false)
-  mergeBy    String?
+  merge          Boolean        @default(false)
+  mergeBy        String?
   /// The press allows a fixer session first.
-  mayFix     Boolean        @default(true)
+  mayFix         Boolean        @default(true)
+  /// The person was told there are no checks, and merges anyway.
+  acceptNoChecks Boolean        @default(false)
   /// The count of tries starts again here.
-  fresh      Boolean        @default(false)
+  fresh          Boolean        @default(false)
   /// The head the run began at, and the one it stands at.
-  startSha   String
-  headSha    String
+  startSha       String
+  headSha        String
   /// A session was started: it counts as a try.
-  worked     Boolean        @default(false)
-  attempts   Int            @default(0)
-  sessionId  String?
-  sessionUrl String?
-  blockedOn  String?
+  worked         Boolean        @default(false)
+  attempts       Int            @default(0)
+  sessionId      String?
+  sessionUrl     String?
+  blockedOn      String?
   /// The session's own words. Untrusted.
-  note       String?
-  outcome    String?
-  error      String?
-  taskText   String?
-  timeline   Json           @default("[]")
+  note           String?
+  outcome        String?
+  error          String?
+  taskText       String?
+  timeline       Json           @default("[]")
   /// Every write adds one, so a stale reader writes nothing.
-  version    Int            @default(0)
-  startedAt  DateTime?
-  checkingAt DateTime?
-  finishedAt DateTime?
-  createdAt  DateTime       @default(now())
-  updatedAt  DateTime       @default(now()) @updatedAt
+  version        Int            @default(0)
+  startedAt      DateTime?
+  checkingAt     DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now()) @updatedAt
 
   @@index([orgId, createdAt])
   @@index([repoId, prNumber, createdAt])

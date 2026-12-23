@@ -24,6 +24,7 @@ CREATE TABLE "PullRun" (
     "merge" BOOLEAN NOT NULL DEFAULT false,
     "mergeBy" TEXT,
     "mayFix" BOOLEAN NOT NULL DEFAULT true,
+    "acceptNoChecks" BOOLEAN NOT NULL DEFAULT false,
     "fresh" BOOLEAN NOT NULL DEFAULT false,
     "startSha" TEXT NOT NULL,
     "headSha" TEXT NOT NULL,

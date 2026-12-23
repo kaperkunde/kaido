@@ -239,6 +239,44 @@ describe("a session on a pull request", () => {
     expect((await bench.run(repo.id)).state).toBe("checking")
   })
 
+  it("looks at protected files also where the session pushed itself", async () => {
+    const repo = await working()
+    const { sha } = await bench.push(repo.id, {
+      files: [".github/workflows/ci.yml"],
+    })
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, sha)
+    await bench.pass()
+    const run = await bench.run(repo.id)
+    expect(run.state).toBe("stopped")
+    expect(run.outcome).toContain("on the branch and change protected files")
+  })
+
+  it("stops at once on a change too large to check", async () => {
+    const repo = await working()
+    await bench.push(repo.id, {
+      files: Array.from({ length: 300 }, (_, index) => `src/${index}.ts`),
+    })
+    await bench.pass()
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      outcome: "Nothing was added: the change is too large to check.",
+    })
+    expect(bench.calls("advanceBranch")).toEqual([])
+  })
+
+  it("pushes nothing when stopped during the pass", async () => {
+    const repo = await working()
+    await bench.push(repo.id)
+    const run = await bench.run(repo.id)
+    let stopped: Promise<unknown> | undefined
+    fakes.forge.whileComparing = () =>
+      (stopped ??= stopPullRun(test.db, run.id, repo.orgId, "Kim", bench.now()))
+    await bench.pass()
+    expect(await stopped).toEqual({ ok: true })
+    expect(bench.calls("advanceBranch")).toEqual([])
+    expect((await bench.run(repo.id)).state).toBe("cancelled")
+  })
+
   it("can be stopped, and holds its repository until then", async () => {
     const repo = await working()
     bench.open(repo.fullName, 2)
@@ -415,5 +453,80 @@ describe("the rule and its runs, over MCP", () => {
       pullRequests: [{ fixer: { state: "queued", merge: false } }],
     })
     expect((await bench.run(repo.id)).askedBy).toBe("Kim")
+  })
+})
+
+describe("fix runs first", () => {
+  it("starts a queued fix run before an older pull request run", async () => {
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1)
+    await care(repo.orgId, "schedule")
+    const link = await test.db.appRepo.findFirstOrThrow({
+      where: { repoId: repo.id },
+    })
+    const issue = await makeIssue(test.db, { appId: link.appId })
+    const fix = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "queued",
+      createdAt: new Date(bench.now().getTime() + 1000),
+    })
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("queued")
+    expect(
+      (await test.db.fixRun.findUniqueOrThrow({ where: { id: fix.id } })).state,
+    ).not.toBe("queued")
+  })
+})
+
+describe("how much the rule may start", () => {
+  it("starts ten a day, which presses do not count towards", async () => {
+    const repo = await bench.repo()
+    for (let number = 1; number <= 12; number++) {
+      bench.open(repo.fullName, number)
+    }
+    expect(await care(repo.orgId, "schedule")).toMatchObject({
+      started: 10,
+      capped: true,
+    })
+    const admin = await makeAdmin(test.db)
+    const rule = await mcpCall({ db: test.db, admin }, "get_pull_rule")
+    expect(rule.structuredContent).toMatchObject({ capReached: true })
+    expect(await care(repo.orgId, "button")).toMatchObject({ started: 2 })
+  })
+
+  it("starts six for one pull request until a person runs it", async () => {
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1)
+    const past = new Date(bench.now().getTime() - 48 * 60 * 60_000)
+    await test.db.pullRun.createMany({
+      data: Array.from({ length: 6 }, () => ({
+        orgId: repo.orgId,
+        repoId: repo.id,
+        prNumber: 1,
+        title: "Change 1",
+        headRef: "topic-1",
+        baseRef: "main",
+        state: "stopped" as const,
+        trigger: "schedule" as const,
+        // A bot rebased a person's commit: the head reads as a new one.
+        fresh: true,
+        worked: true,
+        attempts: 1,
+        startSha: "sha:before",
+        headSha: "sha:before",
+        createdAt: past,
+      })),
+    })
+    expect(await care(repo.orgId, "schedule")).toMatchObject({
+      started: 0,
+      atLimit: 1,
+    })
+    expect(await care(repo.orgId, "button")).toMatchObject({ started: 1 })
+    await test.db.pullRun.updateMany({
+      where: { trigger: "button" },
+      data: { state: "stopped", activeKey: null },
+    })
+    expect(await care(repo.orgId, "schedule")).toMatchObject({ started: 1 })
   })
 })

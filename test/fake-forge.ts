@@ -47,6 +47,8 @@ export type FakeForge = ForgeAdapter & {
   >
   refuseAdvance: boolean
   refuseMerge: boolean
+  /** Runs while a comparison is under way. */
+  whileComparing?: () => Promise<unknown>
   /** Accounts by lower-case login. */
   users: Map<string, ForgeAccount>
   /** A branch's head when it moved, as "repo:branch"; "sha:<branch>" else. */
@@ -153,14 +155,18 @@ export function fakeForge(): FakeForge {
     },
     async compare(repo, base, head) {
       record("compare", repo, base, head)
-      return ok(
-        forge.diffs.get(`${repo}:${branchOf(base)}...${branchOf(head)}`) ??
-          forge.diffs.get(`${repo}:${branchOf(head)}`) ?? {
-            files: ["src/index.ts"],
-            additions: 1,
-            deletions: 1,
-          },
-      )
+      await forge.whileComparing?.()
+      const diff = forge.diffs.get(
+        `${repo}:${branchOf(base)}...${branchOf(head)}`,
+      ) ??
+        forge.diffs.get(`${repo}:${branchOf(head)}`) ?? {
+          files: ["src/index.ts"],
+          additions: 1,
+          deletions: 1,
+        }
+      return diff.files.length >= 300
+        ? fail("TOO_LARGE", "The change is too large to check.")
+        : ok(diff)
     },
     async listOpenPullRequests(repo) {
       record("listOpenPullRequests", repo)
@@ -193,7 +199,7 @@ export function fakeForge(): FakeForge {
             createdAt: new Date("2026-12-01T00:00:00Z"),
           }
         })
-      return ok({ pullRequests, truncated: false })
+      return ok({ pullRequests, truncated: false, defaultBranch: "main" })
     },
     async findPullRequest(repo, headBranch) {
       record("findPullRequest", repo, headBranch)

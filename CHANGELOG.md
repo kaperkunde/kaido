@@ -15,7 +15,8 @@
   scheduled review or from Pull requests, adds commits to the pull request's
   branch and never merges. On by default. New migration.
 - A Merge button on each pull request. With failing checks or conflicts the
-  fixer gets it green first, then it is merged. Also `merge_pull_request` over
+  fixer gets it green first, then it is merged; a green one is merged once its
+  checks have had time to show. Also `merge_pull_request` over
   MCP.
 - The fixer checks a report before it changes anything, finds the cause and
   chooses its own fix. The reviewer no longer calls a report valid or passes on

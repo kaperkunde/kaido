@@ -242,6 +242,7 @@ describe("the GitHub adapter", () => {
     route = () => ({ body: { files: Array.from({ length: 300 }, () => file) } })
     expect(await adapter().compare("acme/web", "main", "big")).toMatchObject({
       ok: false,
+      code: "TOO_LARGE",
     })
   })
 

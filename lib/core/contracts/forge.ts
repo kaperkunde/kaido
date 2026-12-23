@@ -138,6 +138,17 @@ export type ForgeRepository = {
   archived: boolean
 }
 
+/** TOO_LARGE: the forge cuts the list of files off, and always will. */
+export type CompareErrorCode =
+  | "INVALID"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "RATE_LIMITED"
+  | "UNAVAILABLE"
+  | "TOO_LARGE"
+
 export interface ForgeAdapter {
   /** What the sign-in reaches. `truncated` when the list was cut off. */
   listRepositories(): Promise<
@@ -183,12 +194,20 @@ export interface ForgeAdapter {
     repo: RepoName,
     base: string,
     head: string,
-  ): Promise<Result<{ files: string[]; additions: number; deletions: number }>>
-  /** Every open one, newest first. `truncated` when the list was cut off. */
-  listOpenPullRequests(
-    repo: RepoName,
   ): Promise<
-    Result<{ pullRequests: ForgeOpenPullRequest[]; truncated: boolean }>
+    Result<
+      { files: string[]; additions: number; deletions: number },
+      CompareErrorCode
+    >
+  >
+  /** Every open one, newest first. `truncated` when the list was cut off. */
+  listOpenPullRequests(repo: RepoName): Promise<
+    Result<{
+      pullRequests: ForgeOpenPullRequest[]
+      truncated: boolean
+      /** Null where the forge does not say. */
+      defaultBranch: string | null
+    }>
   >
   findPullRequest(
     repo: RepoName,

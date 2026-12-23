@@ -17,31 +17,57 @@ import { activeKey } from "./store"
 
 /** Until a person pushes or asks again. */
 export const MAX_TRIES = 2
+/**
+ * Runs the rule starts for one pull request before a person presses "Run the
+ * fixer": a push that looks like a person's starts the two tries again.
+ */
+export const MAX_RULE_RUNS = 6
+/** Runs the rule starts for one organization in 24 hours. */
+export const RULE_RUNS_PER_DAY = 10
+
+export async function ruleCapReached(db: Db, orgId: string, now: Date) {
+  const since = new Date(now.getTime() - 24 * 60 * 60_000)
+  const count = await db.pullRun.count({
+    where: { orgId, trigger: "schedule", createdAt: { gt: since } },
+  })
+  return count >= RULE_RUNS_PER_DAY
+}
 
 export type CareOutcome = {
   started: number
   /** Left out: tried as often as Kaido tries by itself. */
   atLimit: number
+  /** The rule has started as many runs as it may in a day. */
+  capped: boolean
   unreadable: string[]
 }
 
 type Found = ForgeOpenPullRequest
 
-/** The facts alone. `bases` are what other open pull requests go into. */
-export function needsWork(
-  pull: Found,
-  repo: Pick<Repo, "baseBranch" | "targetBranch">,
-  bases: Set<string>,
+type Branches = Pick<Repo, "baseBranch" | "targetBranch">
+
+/**
+ * A branch others are merged into is not a branch to push fixes to. `bases`
+ * are what the open pull requests go into.
+ */
+export function sharedHead(
+  head: string,
+  repo: Branches,
+  listed: { defaultBranch: string | null; pullRequests: Pick<Found, "base">[] },
 ): boolean {
-  // A branch others are merged into is not a branch to push fixes to.
-  const shared =
-    pull.head === repo.baseBranch ||
-    pull.head === repo.targetBranch ||
-    bases.has(pull.head)
+  return (
+    head === repo.baseBranch ||
+    head === repo.targetBranch ||
+    head === listed.defaultBranch ||
+    listed.pullRequests.some((pull) => pull.base === head)
+  )
+}
+
+/** The facts alone. */
+export function needsWork(pull: Found): boolean {
   return (
     pull.ownBranch &&
     !pull.draft &&
-    !shared &&
     Boolean(pull.headSha) &&
     (pull.checks === "failed" || pull.conflicts === true)
   )
@@ -64,6 +90,23 @@ export async function tries(
     take: 20,
   })
   const [last] = worked
+  if (!asked) {
+    const pressed = await db.pullRun.findFirst({
+      where: { repoId, prNumber: pull.number, trigger: "button" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    })
+    const byRule = await db.pullRun.count({
+      where: {
+        repoId,
+        prNumber: pull.number,
+        trigger: "schedule",
+        attempts: { gt: 0 },
+        ...(pressed ? { createdAt: { gt: pressed.createdAt } } : {}),
+      },
+    })
+    if (byRule >= MAX_RULE_RUNS) return { fresh: false, allowed: false }
+  }
   const pushed =
     last !== undefined &&
     pull.headByPerson &&
@@ -89,17 +132,21 @@ async function careForRepo(
     outcome.unreadable.push(repo.fullName)
     return
   }
-  const bases = new Set(listed.pullRequests.map((pull) => pull.base))
   let queued = 0
   for (const pull of listed.pullRequests) {
-    if (!needsWork(pull, repo, bases)) continue
+    if (!needsWork(pull) || sharedHead(pull.head, repo, listed)) continue
     const key = activeKey(repo.id, pull.number)
     if (await db.pullRun.findUnique({ where: { activeKey: key } })) continue
     if (await fixClaim(db, repo.id, pull)) continue
-    const again = await tries(db, repo.id, pull, input.trigger !== "schedule")
+    const byRule = input.trigger === "schedule"
+    const again = await tries(db, repo.id, pull, !byRule)
     if (!again.allowed) {
       outcome.atLimit++
       continue
+    }
+    if (byRule && (await ruleCapReached(db, repo.orgId, input.now))) {
+      outcome.capped = true
+      break
     }
     const { count } = await db.pullRun.createMany({
       // Somebody else may have queued it a moment ago.
@@ -160,7 +207,12 @@ export async function startPullCare(
     },
     orderBy: { fullName: "asc" },
   })
-  const outcome: CareOutcome = { started: 0, atLimit: 0, unreadable: [] }
+  const outcome: CareOutcome = {
+    started: 0,
+    atLimit: 0,
+    capped: false,
+    unreadable: [],
+  }
   for (const repo of repos) {
     try {
       await careForRepo(db, repo, input, outcome)

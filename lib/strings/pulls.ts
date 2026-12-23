@@ -53,6 +53,8 @@ export const PULLS = {
   ended: "That run has ended.",
   busy: "It is being merged now.",
   run: "Run the fixer",
+  capReached:
+    "The rule has started its 10 runs for these 24 hours. It starts more later. Run the fixer and Merge still work.",
   running: "Looking…",
   started: (count: number) =>
     count === 0
@@ -113,6 +115,14 @@ export const PULL_RUN = {
   fork: "It comes from a fork: the fixer does not work on those.",
   mergedByOther: "It was merged.",
   fine: "Nothing is wrong with it any more.",
+  shared:
+    "Its branch is one that others merge into, so the fixer does not push to it.",
+  missing: (names: string) => `Not green: these checks never ran: ${names}`,
+  tooLarge: "Nothing was added: the change is too large to check.",
+  tooLargeAdded:
+    "Its commits are on the branch, but the change is too large to check. Look at it before you merge.",
+  protectedAdded: (files: string) =>
+    `Its commits are on the branch and change protected files. Look before you merge: ${files}`,
   claimed: (run: number) => `Fix run #${run} is working on this one.`,
   fixingOff: "Fixing was turned off.",
   careOff: "Work on pull requests was turned off.",
@@ -161,6 +171,8 @@ export const MERGE = {
   fork: "It comes from a fork, so the fixer does not work on it. It can be merged once it is green.",
   fixingOff: (repo: string) =>
     `Fixing is off for ${repo}, so the fixer cannot get it green. It can be merged once it is.`,
+  shared:
+    "Its branch is one that others merge into, so the fixer does not work on it. It can be merged once it is green.",
   confirmFix:
     "Checks fail or there are conflicts. Confirm that the fixer gets it green and then merges (fix).",
   confirmWorking:
@@ -172,8 +184,9 @@ export const MERGE = {
   ask: {
     target: (title: string, repo: string, number: number, base: string) =>
       `“${title}” (${repo} #${number}) into ${base}.`,
-    green: "Checks pass. Merge now?",
-    none: "It has no checks. Merge now without them?",
+    green:
+      "Checks pass. Kaido waits for the checks, then merges. This can take a few minutes.",
+    none: "It has no checks. Kaido waits a few minutes for any to show, then merges without them.",
     fix: "The fixer first gets it green. It then merges without asking again.",
     working:
       "The fixer is working on it. Merge once green, without asking again?",

@@ -9,7 +9,11 @@ import { RunFixerButton } from "@/components/pulls/run-fixer-button"
 import { TARGET } from "@/components/review/target"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
-import { listPullRequests, listPullRuns } from "@/lib/core/actions/pulls"
+import {
+  getPullRule,
+  listPullRequests,
+  listPullRuns,
+} from "@/lib/core/actions/pulls"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
@@ -48,6 +52,7 @@ export default async function PullRequestsPage({
   const from = (page - 1) * PER_PAGE
   // A merged one leaves the list: what became of each press stays in sight.
   const runs = await runQuery(listPullRuns, { limit: 50 })
+  const rule = await runQuery(getPullRule, {})
   const merges = runs.ok
     ? runs.runs.filter((run) => run.mergeAsked && isOver(run.state)).slice(0, 5)
     : []
@@ -76,6 +81,9 @@ export default async function PullRequestsPage({
         description={PULLS.openCount(total)}
         actions={<RunFixerButton />}
       />
+      {rule.ok && rule.enabled && rule.capReached && (
+        <p className="text-sm">{PULLS.capReached}</p>
+      )}
       <form
         action={paths.pullRequests()}
         className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] md:flex md:flex-wrap"

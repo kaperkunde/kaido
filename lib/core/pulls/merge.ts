@@ -6,8 +6,9 @@ import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
 import { MERGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
+import { sharedHead } from "./care"
 import { fixClaim } from "./claims"
-import { finishMerge, look } from "./run"
+import { checksBefore, finishMerge, look } from "./run"
 import { activeKey, isOver, movePull } from "./store"
 
 /**
@@ -40,6 +41,7 @@ const answer = (run: PullRun, already = false) =>
 export async function requestMerge(
   db: Db,
   input: MergeInput,
+  again = false,
 ): Promise<Result<Merge>> {
   const repo = await db.repo.findFirst({
     where: { id: input.repoId, orgId: input.orgId },
@@ -87,7 +89,13 @@ export async function requestMerge(
     const attached = await movePull(
       db,
       existing,
-      { merge: true, mergeBy: input.by, mayFix: true, fresh: true },
+      {
+        merge: true,
+        mergeBy: input.by,
+        mayFix: true,
+        fresh: true,
+        acceptNoChecks: input.acceptNoChecks,
+      },
       input.now,
       PULL_RUN.asked,
       by,
@@ -107,6 +115,11 @@ export async function requestMerge(
       (name) => !checks.runs.some((check) => check.name === name),
     )
   const fixable = pr.ownBranch && repo.fixingEnabled
+  if (red && fixable) {
+    const listed = await linked.forge.listOpenPullRequests(linked.repo)
+    if (!listed.ok) return listed
+    if (sharedHead(pr.head, repo, listed)) return fail("CONFLICT", MERGE.shared)
+  }
   if (red) {
     if (!pr.ownBranch) return fail("CONFLICT", MERGE.fork)
     if (!repo.fixingEnabled) {
@@ -135,6 +148,7 @@ export async function requestMerge(
       merge: true,
       mergeBy: input.by,
       mayFix: input.fix && fixable,
+      acceptNoChecks: input.acceptNoChecks,
       fresh: true,
       startSha: sha,
       headSha: sha,
@@ -146,12 +160,23 @@ export async function requestMerge(
   })
   const run = await db.pullRun.findUnique({ where: { activeKey: key } })
   if (!run) return fail("CONFLICT", MERGE.again)
-  if (count === 0) return answer(run, true)
+  if (count === 0) {
+    if (run.merge) return answer(run, true)
+    // The rule queued one a moment ago: the press goes onto that one.
+    return again ? fail("CONFLICT", MERGE.again) : requestMerge(db, input, true)
+  }
   if (red) {
     await wakeRepo(db, repo.id, "pull request to merge")
     return answer(run)
   }
-  if (running) return answer(run)
+  // Merged at once only where every check that must show is known and passed.
+  // Else CI may not have registered yet: the run waits for it to settle.
+  if (running || repo.requiredChecks.length === 0) return answer(run)
+  const before = await checksBefore(db, linked, run)
+  if (!before.ok) return before
+  if (before.names.some((name) => !checks.runs.some((c) => c.name === name))) {
+    return answer(run)
+  }
 
   await finishMerge(db, run, { pr, linked }, at)
   const after = await db.pullRun.findUniqueOrThrow({ where: { id: run.id } })

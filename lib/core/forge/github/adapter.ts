@@ -237,7 +237,7 @@ export function githubAdapter({
       if (!result.ok) return result
       const files = result.data.files ?? []
       if (files.length >= COMPARE_FILES_MAX) {
-        return fail("UNAVAILABLE", "The change is too large to check.")
+        return fail("TOO_LARGE", "The change is too large to check.")
       }
       return ok({
         // A rename touches both paths.

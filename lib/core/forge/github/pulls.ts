@@ -15,6 +15,7 @@ const MAX_PAGES = 10
 
 const QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
     pullRequests(states: OPEN, first: 50, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -53,6 +54,7 @@ type Node = {
 type Answer = {
   data?: {
     repository?: {
+      defaultBranchRef?: { name: string } | null
       pullRequests: {
         pageInfo: { hasNextPage: boolean; endCursor: string | null }
         nodes: Node[]
@@ -125,13 +127,18 @@ export async function listGithubPulls(
   client: ForgeClient,
   repo: RepoName,
 ): Promise<
-  Result<{ pullRequests: ForgeOpenPullRequest[]; truncated: boolean }>
+  Result<{
+    pullRequests: ForgeOpenPullRequest[]
+    truncated: boolean
+    defaultBranch: string | null
+  }>
 > {
   const name = parseRepoName(repo)
   if (!name) return fail("INVALID", "That is not a repository name.")
   const [owner, repository] = name.split("/")
   const pullRequests: ForgeOpenPullRequest[] = []
   let after: string | null = null
+  let defaultBranch: string | null = null
   for (let page = 0; page < MAX_PAGES; page++) {
     const response = await askPage(client, { owner, name: repository, after })
     if (!response.ok) return response
@@ -142,11 +149,12 @@ export async function listGithubPulls(
       error.path?.includes("statusCheckRollup"),
     )
     if (!found || !onlyChecks) return refusal(errors)
+    defaultBranch = data?.repository?.defaultBranchRef?.name ?? defaultBranch
     pullRequests.push(
       ...found.nodes.map((node) => toPull(node, errors.length > 0)),
     )
     after = found.pageInfo.hasNextPage ? found.pageInfo.endCursor : null
     if (!after) break
   }
-  return ok({ pullRequests, truncated: after !== null })
+  return ok({ pullRequests, truncated: after !== null, defaultBranch })
 }

@@ -58,7 +58,11 @@ export async function listForgejoPulls(
   client: ForgeClient,
   repo: RepoName,
 ): Promise<
-  Result<{ pullRequests: ForgeOpenPullRequest[]; truncated: boolean }>
+  Result<{
+    pullRequests: ForgeOpenPullRequest[]
+    truncated: boolean
+    defaultBranch: string | null
+  }>
 > {
   const rows: Pull[] = []
   let truncated = true
@@ -102,5 +106,5 @@ export async function listForgejoPulls(
       createdAt: new Date(row.created_at),
     })
   }
-  return ok({ pullRequests, truncated })
+  return ok({ pullRequests, truncated, defaultBranch: null })
 }

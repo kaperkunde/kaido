@@ -43,10 +43,14 @@ function plan(pull: PullRow) {
     return yes([MERGE.ask.fix], MERGE.fixAndMerge, { fix: true })
   }
   if (running) {
+    // Whether it conflicts may still be open where there are no checks.
+    const bare = pull.checks === "none"
     return yes(
-      [MERGE.ask.wait, fixable ? MERGE.ask.waitFix : MERGE.ask.waitStop],
+      bare
+        ? [MERGE.ask.none]
+        : [MERGE.ask.wait, fixable ? MERGE.ask.waitFix : MERGE.ask.waitStop],
       MERGE.whenGreen,
-      { fix: fixable },
+      { fix: fixable, acceptNoChecks: bare },
     )
   }
   if (pull.checks === "none") {

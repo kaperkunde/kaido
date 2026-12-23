@@ -7,7 +7,7 @@ import {
   type AnyAction,
 } from "@/lib/core/contracts/action"
 import { timelineOf } from "@/lib/core/fix/store"
-import { startPullCare } from "@/lib/core/pulls/care"
+import { ruleCapReached, startPullCare } from "@/lib/core/pulls/care"
 import { listOpenPulls, OPENERS } from "@/lib/core/pulls/list"
 import { cancelMerge, requestMerge } from "@/lib/core/pulls/merge"
 import {
@@ -131,6 +131,11 @@ const ruleView = z.object({
   repositories: z
     .array(z.string())
     .describe("The repositories it applies to: those with fixing on."),
+  capReached: z
+    .boolean()
+    .describe(
+      "The rule has started as many runs as it may in 24 hours. A person can still press Run the fixer or Merge.",
+    ),
 })
 
 export const getPullRule = defineAction({
@@ -162,6 +167,7 @@ export const getPullRule = defineAction({
       isDefault: !row.pullRule.trim(),
       defaultRule: DEFAULT_PULL_RULE,
       repositories: row.repos.map((repo) => repo.fullName),
+      capReached: await ruleCapReached(ctx.db, org.orgId, ctx.now),
     })
   },
 })
@@ -172,7 +178,7 @@ export const updatePullRule = defineAction({
   description:
     "Use this when what the fixer does with open pull requests should change, or be turned on or off.",
   kind: "write",
-  destructive: true,
+  // Not destructive: the rule can be written again.
   idempotent: true,
   input: z.object({
     enabled: z
@@ -215,6 +221,7 @@ export const runPullFixer = defineAction({
   output: z.object({
     started: z.number().int(),
     atLimit: z.number().int(),
+    capped: z.boolean(),
     unreadable: z.array(z.string()),
   }),
   async run(ctx) {
@@ -373,7 +380,7 @@ export const mergePull = defineAction({
   name: "merge_pull_request",
   title: "Merge a pull request",
   description:
-    "Use this when a person wants an open pull request merged. Green ones merge at once. With fix, one with failing checks or conflicts is first got green by the fixer and then merged without asking again. Say which pull request, repository and target branch before you call it.",
+    "Use this when a person wants an open pull request merged. A green one merges once Kaido has waited for all checks to show, a few minutes (list_pull_runs says how it went). With fix, one with failing checks or conflicts is first got green by the fixer and then merged without asking again. Say which pull request, repository and target branch before you call it.",
   kind: "write",
   // Not destructive: a merge can be reverted in Git.
   idempotent: true,

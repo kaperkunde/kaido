@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 
 import { timelineOf } from "@/lib/core/fix/store"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -57,6 +65,14 @@ async function setUp(
 
 const merges = () => bench.calls("mergePullRequest")
 
+/** Presses on a green one and lets the checks settle. */
+async function pressed(repo: Repo, extra: Partial<MergeInput> = {}) {
+  const result = await press(repo, extra)
+  await bench.pass()
+  await bench.pass(3)
+  return result
+}
+
 /** Presses on a red one and lets the session start. */
 async function fixing() {
   const at = await setUp()
@@ -77,8 +93,11 @@ async function finishes(
 }
 
 describe("merging a green one", () => {
-  it("merges at once, at the commit seen, squash first, on record", async () => {
-    const { repo } = await setUp({ checks: [ciCheck("passed")] })
+  it("merges at once where the required checks all passed", async () => {
+    const { repo } = await setUp(
+      { checks: [ciCheck("passed")] },
+      { requiredChecks: ["test"] },
+    )
     expect(await press(repo)).toMatchObject({ ok: true, state: "merged" })
     expect(merges()).toMatchObject([
       { args: [1, "sha:topic-1", { squashFirst: true }] },
@@ -91,13 +110,34 @@ describe("merging a green one", () => {
     ])
   })
 
+  it("waits for checks that have not registered yet", async () => {
+    const { repo } = await setUp({ checks: [ciCheck("passed", "preview")] })
+    expect(await press(repo)).toMatchObject({ state: "checking" })
+    expect(merges()).toEqual([])
+    fakes.forge.checks.set("sha:topic-1", [
+      ciCheck("passed", "preview"),
+      ciCheck("failed"),
+    ])
+    await bench.pass()
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("stopped")
+    expect(merges()).toEqual([])
+  })
+
   it("asks first where there are no checks at all", async () => {
     const { repo } = await setUp({ checks: [] })
     expect(await press(repo)).toMatchObject({ ok: false })
     expect(merges()).toEqual([])
-    expect(await press(repo, { acceptNoChecks: true })).toMatchObject({
-      state: "merged",
-    })
+    await pressed(repo, { acceptNoChecks: true })
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("keeps that answer while the forge works out conflicts", async () => {
+    const { repo, open } = await setUp({ checks: [], mergeable: null })
+    await press(repo, { acceptNoChecks: true })
+    open.mergeable = true
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
   it("refuses a draft, a changed head and another base", async () => {
@@ -119,17 +159,16 @@ describe("merging a green one", () => {
       checks: [ciCheck("passed")],
       blocked: true,
     })
-    const result = await press(repo)
-    expect(result).toMatchObject({ ok: false })
-    expect(!result.ok && result.message).toContain("required review")
+    await pressed(repo)
+    expect((await bench.run(repo.id)).outcome).toContain("required review")
     expect(merges()).toEqual([])
   })
 
   it("says when the forge refuses the merge", async () => {
     const { repo } = await setUp({ checks: [ciCheck("passed")] })
     fakes.forge.refuseMerge = true
-    const result = await press(repo)
-    expect(!result.ok && result.message).toContain("refused the merge")
+    await pressed(repo)
+    expect((await bench.run(repo.id)).outcome).toContain("refused the merge")
     expect(await bench.run(repo.id)).toMatchObject({
       state: "stopped",
       activeKey: null,
@@ -138,12 +177,14 @@ describe("merging a green one", () => {
 
   it("merges a fork and a repository with fixing off, but fixes neither", async () => {
     const fork = await setUp({ ownBranch: false, checks: [ciCheck("passed")] })
-    expect(await press(fork.repo)).toMatchObject({ state: "merged" })
+    await pressed(fork.repo)
+    expect((await bench.run(fork.repo.id)).state).toBe("merged")
     const off = await setUp(
       { checks: [ciCheck("passed")] },
       { fixingEnabled: false },
     )
-    expect(await press(off.repo)).toMatchObject({ state: "merged" })
+    await pressed(off.repo)
+    expect((await bench.run(off.repo.id)).state).toBe("merged")
 
     const redFork = await setUp({ ownBranch: false })
     const forked = await press(redFork.repo, { fix: true })
@@ -233,13 +274,20 @@ describe("fixing first", () => {
     ["gives up", { said: "KAIDO-LEFT: It should not be fixed." }],
     ["touches a protected path", { files: [".github/workflows/ci.yml"] }],
     ["leaves the checks red", { checks: [ciCheck("failed")] }],
-    ["leaves no checks", { checks: [] }],
   ])("does not merge when the fixer %s", async (_what, push) => {
     const { repo } = await fixing()
     await finishes(repo, push)
     const run = await bench.run(repo.id)
     expect(run.state).toBe("stopped")
     expect(run.outcome).toContain("Not merged.")
+    expect(merges()).toEqual([])
+  })
+
+  it("does not merge when the fixer's commit has no checks", async () => {
+    const { repo } = await fixing()
+    await finishes(repo, { checks: [] })
+    await bench.pass(61)
+    expect((await bench.run(repo.id)).outcome).toContain("Not merged.")
     expect(merges()).toEqual([])
   })
 
@@ -370,7 +418,9 @@ describe("a pull request a fix run owns", () => {
       prNumber: 1,
       branch: "claude/fix-1",
     })
-    const result = await press(repo, { head: "sha:claude/fix-1" })
+    // Where the fix run is at work the press is refused: no passes.
+    const by = state === "waiting_ci" ? press : pressed
+    const result = await by(repo, { head: "sha:claude/fix-1" })
     const after = await test.db.fixRun.findUniqueOrThrow({
       where: { id: fix.id },
     })
@@ -381,7 +431,7 @@ describe("a pull request a fix run owns", () => {
     "settles a run at %s and its issue as any merge does",
     async (state) => {
       const { result, fix, issueId } = await owned(state)
-      expect(result).toMatchObject({ state: "merged" })
+      expect(result).toMatchObject({ ok: true })
       expect(fix.state).toBe("merged")
       const issue = await test.db.issue.findUniqueOrThrow({
         where: { id: issueId },
@@ -399,14 +449,18 @@ describe("a pull request a fix run owns", () => {
 })
 
 describe("over MCP", () => {
-  it("does not call merging or running the fixer destructive", async () => {
+  it("calls none of its writes destructive", async () => {
     const admin = await makeAdmin(test.db)
     const listed = await mcpRequest({ db: test.db, admin }, "tools/list")
     const tools = listed.tools as { name: string; annotations: object }[]
-    for (const name of ["merge_pull_request", "run_pull_fixer"]) {
+    for (const name of [
+      "merge_pull_request",
+      "run_pull_fixer",
+      "update_pull_rule",
+    ]) {
       expect(
         tools.find((tool) => tool.name === name)?.annotations,
-      ).toMatchObject({ destructiveHint: false, openWorldHint: true })
+      ).toMatchObject({ destructiveHint: false })
     }
   })
 
@@ -436,9 +490,106 @@ describe("over MCP", () => {
       ...input,
       organization: org.slug,
     })
-    expect(done.structuredContent).toMatchObject({ state: "merged" })
+    expect(done.structuredContent).toMatchObject({ state: "checking" })
     expect(timelineOf(await bench.run(repo.id))[0]?.detail).toBe(
       "by Kim, through MCP",
     )
+  })
+})
+
+describe("every check of the commit before the fix", () => {
+  const both = [ciCheck("failed"), ciCheck("passed", "preview")]
+
+  it("must show on the fixer's commit", async () => {
+    const { repo } = await setUp({ checks: both })
+    await press(repo, { fix: true })
+    await bench.pass()
+    await finishes(repo, { checks: [ciCheck("passed", "preview")] })
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    await bench.pass(61)
+    const run = await bench.run(repo.id)
+    expect(run.outcome).toContain("never ran: test")
+    expect(merges()).toEqual([])
+  })
+
+  it("still must when a person presses again", async () => {
+    const { repo } = await setUp({ checks: both }, { requiredChecks: [] })
+    await press(repo, { fix: true })
+    await bench.pass()
+    const only = [ciCheck("passed", "preview")]
+    const { sha } = await finishes(repo, { checks: only })
+    await bench.pass(61)
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, sha)
+    await test.db.repo.update({
+      where: { id: repo.id },
+      data: { requiredChecks: ["preview"] },
+    })
+    expect(await press(repo, { head: sha })).toMatchObject({
+      state: "checking",
+    })
+    expect(merges()).toEqual([])
+  })
+})
+
+describe("a branch that others merge into", () => {
+  it.each([
+    ["the target branch", "dev", {}],
+    ["the default branch", "main", { base: "release" }],
+    ["another pull request's base", "release", {}],
+  ])("is never fixed: %s", async (_what, head, extra) => {
+    const { repo, open } = await setUp(
+      { head, ...extra },
+      { baseBranch: "trunk", targetBranch: "dev" },
+    )
+    bench.open(repo.fullName, 2, { base: "release" })
+    const result = await press(repo, {
+      fix: true,
+      head: `sha:${head}`,
+      base: open.base,
+    })
+    expect(!result.ok && result.message).toContain("others merge into")
+    expect(await test.db.pullRun.count()).toBe(0)
+  })
+
+  it("is not fixed where it became one while the run waited", async () => {
+    const { repo } = await setUp()
+    await press(repo, { fix: true })
+    bench.open(repo.fullName, 2, { base: "topic-1" })
+    await bench.pass()
+    expect(bench.sessions()).toEqual([])
+    expect((await bench.run(repo.id)).outcome).toContain("others merge into")
+  })
+
+  it("may still be merged once green", async () => {
+    const { repo } = await setUp(
+      { head: "dev", checks: [ciCheck("passed")] },
+      { targetBranch: "dev" },
+    )
+    await pressed(repo, { head: "sha:dev" })
+    expect(merges()).toHaveLength(1)
+  })
+})
+
+describe("a press that meets a run of the rule", () => {
+  it("ends up pending on it", async () => {
+    const { repo } = await setUp()
+    // The rule's run appears after the press has looked for one.
+    const spy = vi
+      .spyOn(test.db.pullRun, "findUnique")
+      .mockImplementationOnce((async () => {
+        spy.mockRestore()
+        await startPullCare(test.db, {
+          orgId: repo.orgId,
+          trigger: "schedule",
+          now: bench.now(),
+        })
+        return null
+      }) as unknown as typeof test.db.pullRun.findUnique)
+    expect(await press(repo, { fix: true })).toMatchObject({ ok: true })
+    expect(await bench.run(repo.id)).toMatchObject({
+      trigger: "schedule",
+      merge: true,
+    })
+    expect(await test.db.pullRun.count()).toBe(1)
   })
 })

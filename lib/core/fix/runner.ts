@@ -8,7 +8,7 @@ import { BUSY_STATES, isFinal } from "./states"
 
 /**
  * One job per repository: a pass works the run that holds the repository, or
- * the oldest one waiting. So one repository's sessions go one at a time, fix
+ * the oldest one waiting, fix runs before pull request runs. So one repository's sessions go one at a time, fix
  * runs and pull request runs alike, and several repositories run side by side.
  */
 
@@ -40,11 +40,8 @@ export async function fixPass(
       where: { repoId, state: "queued" },
       orderBy: oldestPull,
     })
-    // The older goes first; a fix when they are as old.
-    if (fix && pull) {
-      if (pull.createdAt < fix.createdAt) fix = null
-      else pull = null
-    }
+    // Fix runs go first: many red pull requests must not hold them up.
+    if (fix) pull = null
   }
   if (pull) return pullPass(db, pull.id, repoId, now)
   if (!fix) return "idle"
