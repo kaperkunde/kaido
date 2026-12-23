@@ -51,6 +51,8 @@ const runBrief = {
   closeWhy: true,
   checkingAt: true,
   awaits: true,
+  outsideAt: true,
+  outsideNote: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>

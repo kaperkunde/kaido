@@ -189,7 +189,7 @@ wizard does not take it for the user's own first app.
   what failed and what each session did; the next task quotes it. The run goes
   back to the fixer for failed checks, new conflicts, a refused merge or a lost
   session. When two tries in a row fail for the same reason, after six failures,
-  or when the session says that something outside is in the way
+  or when the session says that only a person can put it right
   (`KAIDO-ABANDON: needs_person`), it waits in `checking` with the reason in
   `blockedOn` (`isStuck`). It is looked at every ten minutes and still merges
   once green; a press gives it new tries.
@@ -281,6 +281,15 @@ wizard does not take it for the user's own first app.
   once, three times; after that it waits its turn too. After 3 days, counted
   over all tries, a person gets a question that Kaido wrote. A new commit starts
   the count again, and so does the answer.
+- `afterLook` decides that for fix runs and pull request runs alike; only how
+  each reads its checks differs. A pull request run waits in `checking` with
+  `outsideAt` set, keeps its session and holds no place. No try has failed, so
+  `failures` does not count it. Once green it merges if somebody pressed Merge,
+  else it ends as `passed`. After 3 days it needs a person (`isStuck`), or ends
+  where nobody pressed. A fix run that takes the branch takes over the wait.
+- What a fix's own pull request failed on is in its timeline
+  (`lib/core/fix/returns.ts`). Another failure after a wait is added there and
+  counts like any other that goes back.
 
 ## Several fixes at once
 

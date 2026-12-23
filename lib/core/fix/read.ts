@@ -2,9 +2,10 @@ import { readsOf } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
-import { ABANDON, OUTSIDE } from "@/lib/strings/fix"
+import { ABANDON } from "@/lib/strings/fix"
 
 import { readCloseAdvice } from "./abandon"
+import { outsideView } from "./outside"
 import { questionOf, questionSelect } from "./question"
 import { asksPerson } from "./states"
 import { timelineOf } from "./store"
@@ -53,12 +54,8 @@ export function runSummary(run: Row) {
     },
     waitsOutside:
       run.state === "waiting_outside"
-        ? {
-            // The session's own words: shown as plain text, to the team.
-            note: run.outsideNote ?? OUTSIDE.noReason,
-            since: (run.outsideSince ?? run.updatedAt).toISOString(),
-            tries: run.outsideTries,
-          }
+        ? // The session's own words: shown as plain text, to the team.
+          outsideView(run)
         : null,
     buildsOnIssue: run.buildsOn?.issue.number ?? null,
     createdAt: run.createdAt.toISOString(),

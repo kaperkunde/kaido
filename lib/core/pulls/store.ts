@@ -30,6 +30,10 @@ export const isOver = (state: PullRunState) => PULL_FINAL.includes(state)
 export const isStuck = (run: Pick<PullRun, "state" | "blockedOn">) =>
   run.state === "checking" && run.blockedOn !== null
 
+/** Its session waits for checks that fail for a reason outside the code. */
+export const waitsOutside = (run: Pick<PullRun, "state" | "outsideAt">) =>
+  run.state === "checking" && run.outsideAt !== null
+
 export const activeKey = (repoId: string, prNumber: number) =>
   `${repoId}#${prNumber}`
 

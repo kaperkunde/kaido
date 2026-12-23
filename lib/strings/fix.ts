@@ -274,13 +274,15 @@ export const OUTSIDE = {
   tooLong: "Waited 3 days for checks",
   passes: "It passes again. No change was needed.",
   /** To the team, in place of a question from the session. */
-  question: (note: string, url: string | null, failed: boolean) =>
+  question: (note: string, url: string | null, failed: boolean, then: string) =>
     [
       `This has waited 3 days for checks, and ${failed ? "they still fail for the same reason" : "they are still not done"}.`,
       `It waits for: ${note}`,
       ...(url ? [`See ${url}`] : []),
-      "Look there for what is missing: a machine, a key that expired, a permission, or a limit of your plan. Put that right and answer “retry”. To give it 3 more days, answer “wait”.",
+      `Look there for what is missing: a machine, a key that expired, a permission, or a limit of your plan. ${then}`,
     ].join("\n"),
+  answer:
+    "Put that right and answer “retry”. To give it 3 more days, answer “wait”.",
   /** To the session. */
   rules:
     "These rules hold from now on, also where your task forbids to run a job again:",

@@ -1,11 +1,12 @@
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
+import { OUTSIDE } from "@/lib/strings/fix"
 import { CLOSE, WAITS } from "@/lib/strings/pulls"
 
 import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
-import { isOver, isStuck } from "./store"
+import { isOver, isStuck, waitsOutside } from "./store"
 
 /** Whether a pull request can be merged now, and if not, what it waits for. */
 
@@ -20,6 +21,8 @@ type Run = Pick<
   | "blockedOn"
   | "closeWhy"
   | "awaits"
+  | "outsideAt"
+  | "outsideNote"
 > & { missingChecks: string[] }
 
 export type Around = {
@@ -96,7 +99,7 @@ function fixing(
   if (state === "paused") return WAITS.fixAsks(number)
   if (pressed) return WAITS.fixThenMerge(number)
   if (!merges) return WAITS.fixer
-  return state === "waiting_ci" || state === "branch_pushed"
+  return ["waiting_ci", "branch_pushed", "waiting_outside"].includes(state)
     ? WAITS.mergesItself
     : WAITS.fixesAndMerges
 }
@@ -115,7 +118,10 @@ export function closeWhy(
     : null
 }
 
-/** Null: it is ready. The names of checks in it are untrusted. */
+/**
+ * Null: it is ready. The names of checks in it are untrusted, and so is what
+ * the fixer says that it waits for.
+ */
 export function waitsFor(
   pull: StoredPull,
   { run, now, ...around }: Around,
@@ -125,6 +131,9 @@ export function waitsFor(
     if (run.state === "blocked") return WAITS.fixerAsks
     if (run.merge && run.state === "checking" && around.fixRun) {
       return fixing(around.fixRun, true)
+    }
+    if (waitsOutside(run)) {
+      return WAITS.outside(run.outsideNote ?? OUTSIDE.noReason, run.merge)
     }
     return run.merge ? merging(pull, run, required, now) : WAITS.fixer
   }

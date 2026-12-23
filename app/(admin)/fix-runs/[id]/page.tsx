@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { CloseOrCancel } from "@/components/fix/close-or-cancel"
+import { WaitsOutside } from "@/components/fix/waits-outside"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
@@ -20,7 +21,6 @@ import {
   ABANDON,
   DELIVERY,
   OUTCOMES,
-  OUTSIDE,
   REPRODUCE,
   RUNS,
   STRATEGY,
@@ -104,8 +104,12 @@ export default async function FixRunPage({
             <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
             <RunActions
               runId={run.id}
-              // One that asks has its own, beside the question.
-              canStop={!isFinal(run.state) && run.question !== "waiting"}
+              // One that asks or waits has its own, beside what it says.
+              canStop={
+                !isFinal(run.state) &&
+                run.question !== "waiting" &&
+                !run.waitsOutside
+              }
               canRetry={run.state === "failed" || run.state === "cancelled"}
               canStart={run.state === "queued" && run.waitingFor !== null}
             />
@@ -165,18 +169,13 @@ export default async function FixRunPage({
       )}
 
       {run.waitsOutside && (
-        <Card>
-          <CardContent className="flex flex-col gap-2">
-            {/* The session's own words: plain text only. */}
-            <h2 className="break-words">
-              {OUTSIDE.line(run.waitsOutside.note)}
-            </h2>
-            <p className="text-muted-foreground text-sm">
-              {WAIT.since} {clock.format(new Date(run.waitsOutside.since))}.{" "}
-              {OUTSIDE.itself}
-            </p>
-          </CardContent>
-        </Card>
+        <WaitsOutside wait={run.waitsOutside}>
+          <CloseOrCancel
+            number={run.issueNumber}
+            runId={run.id}
+            advice={null}
+          />
+        </WaitsOutside>
       )}
 
       <LinkedPulls fixRunId={run.id} />

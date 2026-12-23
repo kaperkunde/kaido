@@ -699,6 +699,13 @@ model PullRun {
   /// As in FixRun.
   heardAt        DateTime?
   limitedAt      DateTime?
+  /// In state checking with outsideAt: the session waits for something outside
+  /// the code. As in FixRun.
+  outsideNote    String?
+  outsideSince   DateTime?
+  outsideAt      DateTime?
+  outsideTries   Int            @default(0)
+  failureKey     String?
   attempts       Int            @default(0)
   sessionId      String?
   sessionUrl     String?

@@ -1,3 +1,5 @@
+import { OUTSIDE } from "./fix"
+
 /** The words of the pull requests screen and its overview section. */
 
 const many = (count: number, one: string, more: string) =>
@@ -125,6 +127,9 @@ export const WAITS = {
     names.length
       ? `Merges once these have passed: ${named(names)}`
       : "Merges once its checks have passed",
+  /** Something outside the code, in the fixer's own words. */
+  outside: (note: string, merges: boolean) =>
+    `${merges ? "Merges once its checks have passed. " : ""}${OUTSIDE.line(note)}`,
   noChecksYet: (minutes: number) =>
     `No checks so far. Merges ${within(minutes)} unless one starts.`,
   passedSoFar: (minutes: number) =>
@@ -157,6 +162,9 @@ export const PULL_RUN = {
     `The fixer tried several times, and it still fails: ${why}`,
   refusedOften: (why: string) => `It was refused several times: ${why}`,
   needsYou: "Needs you",
+  /** After 3 days of waiting for checks. */
+  outsideMerge: "Put that right and press “Try again”.",
+  outsideAlone: "Put that right, then run the checks again.",
   heldBy: (run: number) => `Fix run #${run} works on it first`,
   heldDone: (run: number) => `Fix run #${run} is done with it`,
   heldForPerson: (run: number, why: string) =>

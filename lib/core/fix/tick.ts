@@ -6,6 +6,7 @@ import { fixerStatus } from "./connection"
 import { forgeFor } from "@/lib/core/forge"
 import { runJobs } from "@/lib/core/runner"
 import { pullRequestMerged } from "./hooks"
+import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
 import { endPaused, settle } from "./settle"
 import { BUSY_STATES } from "./states"
@@ -62,7 +63,11 @@ async function watchPullChecks(db: Db, now: Date): Promise<void> {
     where: {
       state: { in: PULL_WAITING },
       OR: [
-        { blockedOn: null },
+        { blockedOn: null, outsideAt: null },
+        {
+          blockedOn: null,
+          updatedAt: { lte: new Date(now.getTime() - LOOK_EVERY_MS) },
+        },
         // Waits for a person, who may have solved it elsewhere.
         { updatedAt: { lte: new Date(now.getTime() - PR_EVERY_MS) } },
       ],

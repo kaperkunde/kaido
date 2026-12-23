@@ -49,6 +49,18 @@ type Waiting = Pick<
   "outsideSince" | "outsideAt" | "outsideTries" | "failureKey"
 >
 
+/** For the team: what it waits for, in the session's own words. */
+export const outsideView = (
+  run: Pick<
+    FixRun,
+    "outsideNote" | "outsideSince" | "outsideTries" | "updatedAt"
+  >,
+) => ({
+  note: run.outsideNote ?? OUTSIDE.noReason,
+  since: (run.outsideSince ?? run.updatedAt).toISOString(),
+  tries: run.outsideTries,
+})
+
 /** What to store when a session says that it waits. `known`: the failure. */
 export const startWait = (
   run: Waiting,

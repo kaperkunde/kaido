@@ -18,7 +18,7 @@
   until the pull request is merged or you cancel it: the fixer goes back to it
   when checks fail again or new conflicts appear, and each try knows what failed
   before. It comes back to you, with the reason and "Try again", when two tries
-  in a row fail for the same reason or something outside the code is in the way.
+  in a row fail for the same reason or only you can put it right.
   Conflicts no longer need a second press. New migration.
 - The fixer can say that a pull request has no use any more. The card then shows
   why, with "Close pull request", also `close_pull_request` over MCP. Where the
@@ -38,13 +38,14 @@
 - Checks that fail for a reason outside the code, such as no free machine or a
   service that was down, no longer come to you. The fixer runs the failed jobs
   again and waits. The run says for what, holds no place and goes on by itself.
+  The same on a pull request: with Merge pressed, it merges once green.
   You are asked after 3 days, or when only you can put it right. “Retry” as an
   answer now means just that. New migration.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
   in its own session, with all that failed before. So do conflicts. A person
   gets the pull request when the same thing fails twice in a row, or at once
-  when the fixer has nothing to change. A fixer that finds the cause outside the
-  repository asks you to do that step.
+  when the fixer has nothing to change. A fixer that finds a cause that only you
+  can put right asks you to do that step.
 - A comment on an issue reaches the fixer also while its pull request is with a
   person and open. If only its checks or a conflict stood in the way, Kaido
   still merges it after that. Else a person does.

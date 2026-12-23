@@ -38,6 +38,8 @@ const run: NonNullable<Around["run"]> = {
   blockedOn: null,
   closeWhy: null,
   awaits: { head: "a", names: [] },
+  outsideAt: null,
+  outsideNote: null,
 }
 const fix = (
   state: NonNullable<Around["fixRun"]>["state"],
@@ -176,6 +178,14 @@ describe("whether a pull request is ready to merge", () => {
       "Merges once these have passed: test",
     )
     expect(waits({}, { run: { ...run, state: "queued" } })).toContain("fixer")
+    const outside = { ...run, outsideAt: now, outsideNote: "No free machine." }
+    const red: Partial<StoredPull> = { checks: "failed", failed: ["test"] }
+    expect(waits(red, { run: outside })).toBe(
+      "Merges once its checks have passed. Waits for checks: No free machine.",
+    )
+    expect(waits(red, { run: { ...outside, merge: false } })).toBe(
+      "Waits for checks: No free machine.",
+    )
     expect(waits({}, { run: { ...run, state: "merging" } })).toContain(
       "being merged",
     )

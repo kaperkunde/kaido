@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 
 import { CloseOrCancel } from "@/components/fix/close-or-cancel"
+import { WaitingFix } from "@/components/fix/waiting-fix"
 import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
@@ -298,6 +299,7 @@ export default async function IssuePage({
         </section>
       )}
 
+      <WaitingFix issueId={issue.id} number={number} />
       <LinkedPulls issueId={issue.id} />
       <FixerPause issueId={issue.id} />
 

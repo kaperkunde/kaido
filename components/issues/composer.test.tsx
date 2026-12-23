@@ -66,6 +66,7 @@ vi.mock("@/components/fix/close-or-cancel", () => ({
 vi.mock("@/components/fix/fixer-pause", () => ({ FixerPause: nothing }))
 vi.mock("@/components/fix/issue-fix-runs", () => ({ IssueFixRuns: nothing }))
 vi.mock("@/components/fix/reproduction", () => ({ Reproduction: nothing }))
+vi.mock("@/components/fix/waiting-fix", () => ({ WaitingFix: nothing }))
 vi.mock("@/components/issues/header-actions", () => ({
   CloseOrReopen: nothing,
 }))

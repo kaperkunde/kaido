@@ -12,7 +12,11 @@ import type {
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { plain, readAbandon } from "@/lib/core/fix/abandon"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
-import type { FailedCheck } from "@/lib/core/fix/failures"
+import {
+  currentFailure,
+  failureKey,
+  type FailedCheck,
+} from "@/lib/core/fix/failures"
 import { getFixer } from "@/lib/core/fix/fixer"
 import {
   CI_SETTLE_MS,
@@ -31,6 +35,16 @@ import {
   wentOnAlone,
 } from "@/lib/core/fix/limit"
 import { readNote } from "@/lib/core/fix/note"
+import {
+  afterLook,
+  NOT_OUTSIDE,
+  onGithub,
+  outsideRules,
+  readOutside,
+  startWait,
+  wokenFor,
+  type Seen,
+} from "@/lib/core/fix/outside"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
 import { eventAt, timelineOf } from "@/lib/core/fix/store"
@@ -47,7 +61,7 @@ import { saidByBot } from "@/lib/core/forge/bots"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
-import { LIMIT, RESUME } from "@/lib/strings/fix"
+import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 import { CLOSE, PULL_RUN } from "@/lib/strings/pulls"
@@ -71,7 +85,7 @@ import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { effectiveRule } from "./rule"
 import { archive } from "./stop"
-import { isOver, isStuck, movePull } from "./store"
+import { isOver, isStuck, movePull, waitsOutside } from "./store"
 import { buildPullTask, readClose, readLeft } from "./task"
 
 /**
@@ -98,6 +112,7 @@ const FROM_THE_START = {
   heardAt: null,
   blockedOn: null,
   error: null,
+  ...NOT_OUTSIDE,
 } as const
 
 type Linked = { forge: ForgeAdapter; repo: RepoName }
@@ -165,6 +180,7 @@ async function needsPerson(
       checkingAt: now,
       limitedAt: null,
       error: null,
+      ...NOT_OUTSIDE,
     },
     now,
     PULL_RUN.needsYou,
@@ -299,12 +315,29 @@ async function hold(db: Db, run: PullRun, now: Date, limit: MetLimit) {
   )
 }
 
-/** The same session goes on, or a new one starts when it is lost. */
+/** To a session that stopped on the usage limit, or waited for checks. */
+async function goOnWords(db: Db, run: PullRun, wrong: FailedCheck[]) {
+  const why = run.outsideSince && wokenFor(run)
+  const repo = await onGithub(db, run.repoId)
+  return [
+    ...(why
+      ? [OUTSIDE.words[why], currentFailure({ checks: wrong })]
+      : [LIMIT.words]),
+    RESUME.goOn,
+    ...(repo ? [`${OUTSIDE.rules}\n${outsideRules(repo)}`] : []),
+  ].join("\n\n")
+}
+
+/**
+ * The same session goes on, or a new one starts when it is lost. `stoppedAt`:
+ * when it stopped on the usage limit, or began to wait for checks.
+ */
 async function goOn(
   db: Db,
   run: PullRun,
   sessionId: string,
-  limitedAt: Date,
+  stoppedAt: Date,
+  wrong: FailedCheck[],
   now: Date,
 ): Promise<void> {
   const fixer = getFixer()
@@ -314,7 +347,7 @@ async function goOn(
   if (!there.ok && there.code === "UNAVAILABLE") {
     // It must not hold its repository for good.
     const noted = eventAt(run, NO_SESSION)
-    const since = noted && noted > limitedAt ? noted : null
+    const since = noted && noted > stoppedAt ? noted : null
     if (since && now.getTime() - since.getTime() > UNHEARD_MS) {
       return startAgain(db, run, now, there.message)
     }
@@ -328,7 +361,8 @@ async function goOn(
     )
     return
   }
-  const alone = poll.ok && wentOnAlone(poll, limitedAt)
+  const alone =
+    poll.ok && run.limitedAt !== null && wentOnAlone(poll, run.limitedAt)
   // Stored before the call: after a crash during it, a new session starts.
   const starting = await movePull(
     db,
@@ -339,7 +373,7 @@ async function goOn(
   if (!starting) return
   if (!alone) {
     const sent = there.ok
-      ? await fixer.send(sessionId, `${LIMIT.words}\n\n${RESUME.goOn}`)
+      ? await fixer.send(sessionId, await goOnWords(db, run, wrong))
       : there
     if (!sent.ok) {
       const limit = limitInError(sent.message, now)
@@ -360,7 +394,7 @@ async function goOn(
       heardAt: alone ? null : last && !Number.isNaN(+last) ? last : now,
     },
     now,
-    LIMIT.resumed,
+    RESUME.resumed,
   )
   if (!running) {
     // Stopped, or written to, while the message went in.
@@ -451,8 +485,8 @@ async function start(
   if (checks.failing.length === 0 && pr.mergeable !== false) {
     // The forge has not said yet whether it conflicts: the next pass asks.
     if (pr.mergeable === null) return
-    // Green after all: what a press waits for.
-    if (run.merge) {
+    // Green after all, or on its way there: what a press waits for.
+    if (run.merge || run.outsideSince) {
       await movePull(
         db,
         run,
@@ -484,8 +518,17 @@ async function start(
     )
     return
   }
-  if (run.limitedAt && run.sessionId) {
-    return goOn(db, run, run.sessionId, run.limitedAt, now)
+  const conflicts = pr.mergeable === false
+  const wrong = await whatFails(
+    linked,
+    checks.failing,
+    conflicts ? run.baseRef : null,
+  )
+  // Not from `starting`: a pass that stopped there may have sent it already.
+  const stoppedAt =
+    run.limitedAt ?? (run.state === "queued" ? run.outsideAt : null)
+  if (stoppedAt && run.sessionId) {
+    return goOn(db, run, run.sessionId, stoppedAt, wrong, now)
   }
   if (run.attempts >= MAX_ATTEMPTS) {
     await sessionFailed(db, run, now, run.error ?? PULL_RUN.noSession)
@@ -496,12 +539,6 @@ async function start(
   const names = extra.reads.map((read) => read.repo)
   // Interrupted while that one was sent on.
   await putAway(run)
-  const conflicts = pr.mergeable === false
-  const wrong = await whatFails(
-    linked,
-    checks.failing,
-    conflicts ? run.baseRef : null,
-  )
   const failures = untried(run)
     ? failuresOf(run)
     : withFailure(run, "code", wrong, true).failures
@@ -529,6 +566,7 @@ async function start(
     instructions: repo.fixerInstructions,
     reads: extra.reads,
     fixedPrivate: extra.fixedPrivate,
+    reruns: (await onGithub(db, run.repoId)) !== null,
   })
   // Stored before the call: a crash during it still counts as a try.
   const starting = await movePull(
@@ -617,6 +655,89 @@ function heard(run: PullRun, { lastMessage }: FixerPoll): boolean {
     : at > run.heardAt.getTime()
 }
 
+/**
+ * The session did what it can: something outside the code has to pass. It is
+ * kept, gives its place away, and nobody is asked. No try of its failed, so
+ * `failures` stays as it is.
+ */
+async function waitOutside(db: Db, run: PullRun, now: Date, note: string) {
+  const last = untried(run)
+  const waits = await movePull(
+    db,
+    run,
+    {
+      state: "checking",
+      checkingAt: now,
+      ...startWait(run, note, last && failureKey(last.checks), now),
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    OUTSIDE.waits,
+    note,
+  )
+  if (waits) await wakeRepo(db, waits.repoId, "pull request waits for checks")
+}
+
+/**
+ * Did what it waits for pass? The run to go on judging as any other, or null
+ * where it goes on waiting, is back with its session, or with a person.
+ */
+async function watchOutside(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  seen: Seen,
+  fixing: boolean,
+): Promise<PullRun | null> {
+  const over = async (event: string) => {
+    const judged = await movePull(
+      db,
+      run,
+      { ...NOT_OUTSIDE, checkingAt: now, error: null },
+      now,
+      event,
+    )
+    if (judged) await archive(judged)
+    return judged
+  }
+  if (seen.state === "passed") return over(OUTSIDE.passed)
+  const { step, failureKey } = afterLook(run, seen, now)
+  if (step === "ask") {
+    const failed = seen.state === "failed"
+    const why = OUTSIDE.question(
+      run.outsideNote ?? OUTSIDE.noReason,
+      failed ? (seen.checks[0]?.url ?? null) : null,
+      failed,
+      run.merge ? PULL_RUN.outsideMerge : PULL_RUN.outsideAlone,
+    )
+    if (run.merge) await needsPerson(db, run, now, why)
+    else await end(db, run, now, "stopped", why)
+    return null
+  }
+  if (step === "wait" || seen.state !== "failed") {
+    await movePull(db, run, { failureKey, error: null }, now)
+    return null
+  }
+  if (!fixing) return over(PULL_RUN.fixingOff)
+  const back = await movePull(
+    db,
+    run,
+    {
+      state: "queued",
+      checkingAt: null,
+      failures: withFailure(run, "code", seen.checks).failures,
+      failureKey,
+      error: null,
+    },
+    now,
+    OUTSIDE[step],
+    seen.checks.map((row) => `${row.name} ${row.url ?? ""}`.trim()).join(", "),
+  )
+  if (back) await wakeRepo(db, back.repoId, "pull request to fix")
+  return null
+}
+
 async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const fixer = getFixer()
   const overdue =
@@ -636,12 +757,13 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const close = readClose(message)
   const abandoned = readAbandon(message)
   const left = close?.why ?? readLeft(message) ?? abandoned?.note
+  const outside = left ? null : readOutside(message)
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const fresh = heard(run, poll)
   const limit = await confirmLimit(
     ended && fresh
-      ? endedOnLimit(poll, Boolean(left || readNote(message)), now)
+      ? endedOnLimit(poll, Boolean(left || outside || readNote(message)), now)
       : null,
     now,
   )
@@ -728,7 +850,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     return
   }
   const note = readNote(message)
-  const said = note ?? (message ? plain([message]) : null)
+  const said = note ?? outside ?? (message ? plain([message]) : null)
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const branch = usableBranch(poll.branch, run, repo)
   const seen = await look(db, run)
@@ -750,7 +872,12 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     await end(db, run, now, "stopped", moved, { note })
     return
   }
-  if ((!branch || !pushed || pushed === run.headSha) && run.merge) {
+  const nothing = !branch || !pushed || pushed === run.headSha
+  // Another commit counts over it: that one is judged anew.
+  if (nothing && outside && (await onGithub(db, run.repoId))) {
+    return waitOutside(db, run, now, outside)
+  }
+  if (nothing && run.merge) {
     // The checks say whether that was right: some fail only now and then.
     const looks = await movePull(
       db,
@@ -762,6 +889,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
         note,
         blockedOn: null,
         error: null,
+        ...NOT_OUTSIDE,
       },
       now,
       PULL_RUN.nothing,
@@ -834,6 +962,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       note,
       blockedOn: null,
       error: null,
+      ...NOT_OUTSIDE,
     },
     now,
     "Commits added",
@@ -995,7 +1124,7 @@ async function waitFor(
   now: Date,
 ): Promise<void> {
   const known = run.heldById === fix.id
-  await movePull(
+  const held = await movePull(
     db,
     run,
     {
@@ -1006,10 +1135,13 @@ async function waitFor(
       conflicted: run.conflicted || conflicted,
       blockedOn: null,
       error: null,
+      ...NOT_OUTSIDE,
     },
     now,
     known ? undefined : PULL_RUN.heldBy(fix.number),
   )
+  // What its own session waited for is the fix run's now.
+  if (held && run.outsideAt) await archive(held)
 }
 
 /**
@@ -1068,7 +1200,8 @@ async function takeOver(
 }
 
 /** After a push, or while a press waits: did it get green? */
-async function check(db: Db, run: PullRun, now: Date): Promise<void> {
+async function check(db: Db, current: PullRun, now: Date): Promise<void> {
+  let run = current
   const since = run.checkingAt ?? run.createdAt
   const waited = now.getTime() - since.getTime()
   const seen = await look(db, run)
@@ -1131,6 +1264,34 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
   else if (pr.mergeable !== true && verdict !== "failed") verdict = "pending"
 
+  if (waitsOutside(run)) {
+    // Not what a bot says of an update's age: no job that runs again.
+    const jobs = checks.runs.filter(({ name }) => !saidByBot(name))
+    const named = expected.filter((name) => !saidByBot(name))
+    const running = jobs.some((row) => row.state === "pending")
+    const conflicts = pr.mergeable === false
+    // One that failed before the others are done says nothing yet of them.
+    const seen: Seen =
+      pr.mergeable === true &&
+      verdict !== "failed" &&
+      judge(jobs, named, waited) === "passed"
+        ? { state: "passed" }
+        : verdict === "failed" && (conflicts || !running)
+          ? {
+              state: "failed",
+              checks: await whatFails(
+                linked,
+                checks.failing,
+                conflicts ? run.baseRef : null,
+              ),
+              since: true,
+            }
+          : { state: "pending" }
+    const judged = await watchOutside(db, run, now, seen, repo.fixingEnabled)
+    // What is left to wait for counts from now, so not in this look.
+    if (!judged || verdict === "pending") return
+    run = judged
+  }
   // Refused again since a person was told.
   const refused =
     failuresOf(run).at(-1)?.kind === "forge" &&

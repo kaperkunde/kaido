@@ -6,6 +6,7 @@ import {
   requireOrg,
   type AnyAction,
 } from "@/lib/core/contracts/action"
+import { outsideView } from "@/lib/core/fix/outside"
 import { timelineOf } from "@/lib/core/fix/store"
 import { ruleCapReached, startPullCare } from "@/lib/core/pulls/care"
 import { closePull } from "@/lib/core/pulls/close"
@@ -18,10 +19,12 @@ import {
   storedRule,
 } from "@/lib/core/pulls/rule"
 import { stopPullRun } from "@/lib/core/pulls/stop"
-import { isStuck, PULL_ACTIVE } from "@/lib/core/pulls/store"
+import { isStuck, PULL_ACTIVE, waitsOutside } from "@/lib/core/pulls/store"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { PullRunState } from "@/lib/generated/prisma/enums"
 import { PULLS } from "@/lib/strings/pulls"
+
+import { outsideWait } from "./fix"
 
 const openedBy = z.enum(OPENERS)
 
@@ -404,6 +407,7 @@ export const getPullRun = defineAction({
       note: z.string().nullable(),
       blockedOn: z.string().nullable(),
       error: z.string().nullable(),
+      waitsOutside: outsideWait,
       taskText: z.string().nullable(),
       timeline: z.array(
         z.object({
@@ -432,6 +436,7 @@ export const getPullRun = defineAction({
         note: run.note,
         blockedOn: run.blockedOn,
         error: run.error,
+        waitsOutside: waitsOutside(run) ? outsideView(run) : null,
         taskText: run.taskText,
         timeline: timelineOf(run),
       },
@@ -443,7 +448,7 @@ export const mergePull = defineAction({
   name: "merge_pull_request",
   title: "Merge a pull request",
   description:
-    "Use this when a person wants an open pull request merged. A green one merges once Kaido has waited for all checks to show, a few minutes (list_pull_runs says how it went). With fix, one with failing checks or conflicts is first got green by the fixer, as often as it takes, and then merged without asking again. It comes back to the person when the same failure returns twice or something outside the code is in the way (stuck in list_pull_requests): call this again with fix to try again. Say which pull request, repository and target branch before you call it.",
+    "Use this when a person wants an open pull request merged. A green one merges once Kaido has waited for all checks to show, a few minutes (list_pull_runs says how it went). With fix, one with failing checks or conflicts is first got green by the fixer, as often as it takes, and then merged without asking again. It comes back to the person when the same failure returns twice or only a person can put it right (stuck in list_pull_requests): call this again with fix to try again. Say which pull request, repository and target branch before you call it.",
   kind: "write",
   // Not destructive: a merge can be reverted in Git.
   idempotent: true,

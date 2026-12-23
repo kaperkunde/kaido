@@ -1235,6 +1235,7 @@ async function askAfterWait(db: Db, run: FixRun, now: Date, seen: Seen) {
     run.outsideNote ?? OUTSIDE.noReason,
     url,
     failed,
+    OUTSIDE.answer,
   )
   const noted = await move(db, run, NOT_OUTSIDE, now, OUTSIDE.tooLong)
   const paused =
