@@ -282,10 +282,12 @@ export const QUEUE = {
   decide: "Choose a verdict",
   unavailable: "Fixing is off for the suggested repository.",
   wrong: "What was wrong? (optional)",
+  answer: "Answer and fix",
+  saveOnly: "Save only",
   sendReview: "Send back for a new review",
   words: "Comment",
   commentHint:
-    "Your team and the AI issue reviewer read it. Reporters never see it.",
+    "The AI issue reviewer and the fixer read it. Reporters never see it.",
   save: "Save comment",
   fixWith: "Fix with these notes",
   fixWithHint: "The fixer gets them as your instructions.",

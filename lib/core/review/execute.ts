@@ -470,11 +470,8 @@ export async function applyDecision(
   return withIssueLock(input.issueId, () => apply(db, input, options))
 }
 
-async function currentId(
-  db: Db,
-  issueId: string,
-  verdict: Verdict,
-): Promise<string> {
+/** recommendationId of a waiting verdict, as things stand now. */
+export async function currentId(db: Db, verdict: Verdict): Promise<string> {
   const recommended = readRecommended(verdict.recommended)
   const repo =
     recommended?.kind === "fix"
@@ -516,7 +513,7 @@ export async function approveReview(
     })
     const awaiting = latest.find((row) => row.state === "awaiting_review")
     if (input.seen) {
-      const now = awaiting ? await currentId(db, input.issueId, awaiting) : null
+      const now = awaiting ? await currentId(db, awaiting) : null
       const mine = latest.some(
         (row) => row.state === "approved" && row.id === verdictOf(input.seen!),
       )

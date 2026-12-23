@@ -11,7 +11,6 @@ import { FixerNote } from "@/components/fix/fixer-words"
 import { Pill } from "@/components/shared/pill"
 import { SeverityBadge } from "@/components/shared/severity-badge"
 import {
-  addNoteAction,
   approveReviewAction,
   commentToFixerAction,
   getIssueAction,
@@ -29,6 +28,7 @@ import { paths } from "@/lib/core/urls"
 import { QUEUE, TRIAGE, UI } from "@/lib/strings/review"
 
 import { AppChoice } from "./app-choice"
+import { FixNotes } from "./fix-notes"
 import { TARGET } from "./target"
 import { TriageForm } from "./triage-form"
 import { VerdictPicker } from "./verdict-picker"
@@ -275,7 +275,8 @@ function Card({
   const unavailable =
     recommended?.kind === "fix" &&
     !fixRepos.some((row) => row.id === recommended.repoId)
-  const approvable = unavailable ? null : recommended
+  // A question is answered, not approved.
+  const approvable = unavailable || item.question ? null : recommended
 
   /** One thing at a time, also against a second tap. */
   function act(work: () => Promise<unknown>) {
@@ -314,26 +315,38 @@ function Card({
       )
     })
 
+  /** The fix that is suggested takes the notes with its approval. */
   const fixWithNotes = () =>
     act(async () => {
-      const saved = await commentToFixerAction({ number, text })
-      if (saved.status === "error") return setError(saved.error)
       const choosable = fixRepos.find((row) => row.id === repoId)?.delivery
-      const state = await setVerdictAction({
-        number,
-        decision: {
-          kind: "fix",
-          repoId,
-          ...(choosable ? { delivery: notesLands!.kind as Delivery } : {}),
-        },
-      })
+      const delivery = choosable ? (notesLands!.kind as Delivery) : undefined
+      const notes = text.trim() || undefined
+      const suggested =
+        recommended?.kind === "fix" && recommended.repoId === repoId
+      const state = suggested
+        ? await approveReviewAction({
+            number,
+            delivery,
+            notes,
+            recommendation: item.recommendation ?? undefined,
+          })
+        : await setVerdictAction({
+            number,
+            decision: { kind: "fix", repoId, ...(delivery && { delivery }) },
+            notes,
+          })
       if (state.status === "error") return setError(state.error)
+      if ("changed" in state && state.changed) {
+        setConfirming(null)
+        return setError(QUEUE.changed)
+      }
       finish(QUEUE.done.fix)
     })
 
+  /** A comment the AI issue reviewer and the fixer read. */
   const comment = () =>
     act(async () => {
-      const state = await addNoteAction({ number, text })
+      const state = await commentToFixerAction({ number, text })
       if (state.status === "error") return setError(state.error)
       setText("")
       setOpen(null)
@@ -343,7 +356,7 @@ function Card({
   const sendBack = () =>
     act(async () => {
       if (text.trim()) {
-        const saved = await addNoteAction({ number, text })
+        const saved = await commentToFixerAction({ number, text })
         if (saved.status === "error") return setError(saved.error)
         setText("")
       }
@@ -364,20 +377,56 @@ function Card({
     })
   }
 
+  /** A merge is pressed twice. */
+  const fixMerging = () =>
+    notesLands?.kind === "merge_dev" && confirming !== "notes"
+      ? setConfirming("notes")
+      : fixWithNotes()
+
+  const repoSelect = fixRepos.length > 1 && (
+    <label className="flex flex-col gap-1 text-xs font-semibold">
+      {QUEUE.repo}
+      <Select
+        value={repoId}
+        className={TARGET}
+        onChange={(event) => {
+          setRepoId(event.target.value)
+          setConfirming(null)
+        }}
+      >
+        {fixRepos.map((repo) => (
+          <option key={repo.id} value={repo.id}>
+            {repo.fullName}
+          </option>
+        ))}
+      </Select>
+    </label>
+  )
+
   const reasoning = appChoice?.reason ?? item.verdict?.reasoning
+  // Beside a question the box is already there: the button only saves.
+  const saves = (which: "back" | "comment") =>
+    which === "comment" && item.question
+
   const toggles = (which: "back" | "comment") => (
     <Button
       variant="outline"
       size="lg"
       className={BUTTON}
-      aria-expanded={open === which}
-      aria-controls={`${id}-${which}`}
+      aria-expanded={saves(which) ? undefined : open === which}
+      aria-controls={saves(which) ? undefined : `${id}-${which}`}
+      disabled={saves(which) && (pending || !text.trim())}
       onClick={() => {
+        if (saves(which)) return comment()
         setOpen(open === which ? null : which)
         setConfirming(null)
       }}
     >
-      {which === "back" ? QUEUE.sendBack : QUEUE.comment}
+      {which === "back"
+        ? QUEUE.sendBack
+        : item.question
+          ? QUEUE.saveOnly
+          : QUEUE.comment}
     </Button>
   )
 
@@ -403,8 +452,12 @@ function Card({
         </p>
       )}
       {item.fixerNote && (
-        <div className={expanded ? "" : "line-clamp-4"}>
-          <FixerNote note={item.fixerNote} step={item.fixerNoteStep} />
+        <div className={expanded || item.question ? "" : "line-clamp-4"}>
+          <FixerNote
+            note={item.fixerNote}
+            step={item.fixerNoteStep}
+            question={item.question}
+          />
         </div>
       )}
       <Button
@@ -439,7 +492,7 @@ function Card({
           {approvable.kind === "ask" && <p>“{approvable.question}”</p>}
         </div>
       )}
-      {!recommended && !appChoice && (
+      {!recommended && !appChoice && !item.question && (
         <p className="text-muted-foreground text-sm">{QUEUE.noSuggestion}</p>
       )}
       {appChoice && (
@@ -448,6 +501,18 @@ function Card({
           suggested={appChoice.suggested}
           apps={appChoice.apps}
         />
+      )}
+
+      {item.question && fixable && (
+        <div className="flex flex-col gap-2">
+          <FixNotes value={text} onChange={setText} question />
+          {repoSelect}
+          {notesLands && (
+            <p className="text-sm font-medium">
+              {fixEffect(repoName(item, repoId), notesLands)}
+            </p>
+          )}
+        </div>
       )}
 
       {confirming === "approve" ? (
@@ -471,7 +536,20 @@ function Card({
         </div>
       ) : (
         <div className="flex flex-wrap gap-1.5">
+          {item.question && fixable && (
+            <Button
+              size="lg"
+              className={`${BUTTON} flex-1 md:flex-none`}
+              disabled={pending || !text.trim()}
+              onClick={fixMerging}
+            >
+              {confirming === "notes"
+                ? QUEUE.confirmMerge(notesLands!.branch)
+                : QUEUE.answer}
+            </Button>
+          )}
           {!appChoice &&
+            !item.question &&
             (approvable ? (
               <Button
                 size="lg"
@@ -523,25 +601,7 @@ function Card({
             }}
           />
           <p className="text-muted-foreground text-xs">{QUEUE.commentHint}</p>
-          {open === "comment" && fixable && fixRepos.length > 1 && (
-            <label className="flex flex-col gap-1 text-xs font-semibold">
-              {QUEUE.repo}
-              <Select
-                value={repoId}
-                className={TARGET}
-                onChange={(event) => {
-                  setRepoId(event.target.value)
-                  setConfirming(null)
-                }}
-              >
-                {fixRepos.map((repo) => (
-                  <option key={repo.id} value={repo.id}>
-                    {repo.fullName}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          )}
+          {open === "comment" && fixable && !item.question && repoSelect}
           <div className="flex flex-wrap gap-2">
             <Button
               type="submit"
@@ -552,16 +612,12 @@ function Card({
             >
               {open === "back" ? QUEUE.sendReview : QUEUE.save}
             </Button>
-            {open === "comment" && fixable && (
+            {open === "comment" && fixable && !item.question && (
               <Button
                 size="lg"
                 className={BUTTON}
                 disabled={pending || !text.trim()}
-                onClick={() =>
-                  notesLands?.kind === "merge_dev" && confirming !== "notes"
-                    ? setConfirming("notes")
-                    : fixWithNotes()
-                }
+                onClick={fixMerging}
               >
                 {confirming === "notes"
                   ? QUEUE.confirmMerge(notesLands!.branch)
@@ -569,7 +625,7 @@ function Card({
               </Button>
             )}
           </div>
-          {open === "comment" && fixable && notesLands && (
+          {open === "comment" && fixable && !item.question && notesLands && (
             <p className="text-muted-foreground text-xs">
               {QUEUE.fixWithHint}{" "}
               {fixEffect(repoName(item, repoId), notesLands)}

@@ -8,7 +8,7 @@ import { useState } from "react"
 import { approveReviewAction, setVerdictAction } from "@/lib/actions/review"
 import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
 import { COMMENTS } from "@/lib/strings/fix"
-import { UI } from "@/lib/strings/review"
+import { QUEUE, UI } from "@/lib/strings/review"
 
 import {
   choosable,
@@ -28,6 +28,7 @@ export function ReviewActions({
   fixRepos,
   byRules = true,
   question = false,
+  recommendation,
 }: {
   number: number
   /** Whether a suggested delivery came from the rules. */
@@ -36,10 +37,13 @@ export function ReviewActions({
   fixRepos: FixRepo[]
   /** The fixer waits for an answer: it goes in the notes. */
   question?: boolean
+  /** Names the suggestion on screen: approving another one does nothing. */
+  recommendation?: string
 }) {
   const { pending, error, run } = useRun()
   const [picked, setPicked] = useState<Delivery | null>(null)
   const [notes, setNotes] = useState("")
+  const [changed, setChanged] = useState(false)
   const [repoId, setRepoId] = useState(fixRepos[0]?.id ?? "")
   const suggested = fixRepos.find(
     (row) => recommended?.kind === "fix" && row.id === recommended.repoId,
@@ -101,12 +105,15 @@ export function ReviewActions({
             className={TARGET}
             disabled={pending || Boolean(!suggested && written)}
             onClick={() =>
-              run(() =>
-                approveReviewAction({
-                  number,
-                  delivery: lands ?? undefined,
-                  notes: written || undefined,
-                }),
+              run(
+                () =>
+                  approveReviewAction({
+                    number,
+                    delivery: lands ?? undefined,
+                    notes: written || undefined,
+                    recommendation,
+                  }),
+                (done) => setChanged(Boolean(done.changed)),
               )
             }
           >
@@ -144,7 +151,7 @@ export function ReviewActions({
           onNotes={setNotes}
         />
       </div>
-      <FormError error={error} />
+      <FormError error={changed ? QUEUE.changed : error} />
     </div>
   )
 }

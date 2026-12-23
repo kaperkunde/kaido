@@ -328,6 +328,9 @@ export const getIssue = defineAction({
         recommended: decisionSchema.nullable(),
         label: z.string().nullable(),
         byRules: z.boolean(),
+        recommendation: z
+          .string()
+          .describe("Names this suggestion, for approve_review."),
         question: isAsking,
         fixerNote: z
           .string()
