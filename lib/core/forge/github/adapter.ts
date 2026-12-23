@@ -20,6 +20,7 @@ import {
 import { describeGithubFailure, readGithubBranches } from "./branches"
 import { readGithubHistory } from "./history"
 import { listGithubPulls } from "./pulls"
+import { readGithubStanding } from "./standing"
 
 /** GitHub caps a comparison's file list here; a longer one is incomplete. */
 const COMPARE_FILES_MAX = 300
@@ -254,7 +255,37 @@ export function githubAdapter({
       })
     },
 
+    async commitsSince(repo, base, head) {
+      type Commit = {
+        sha: string
+        author: { login?: string } | null
+        committer: { login?: string } | null
+        commit: { message: string; verification?: { verified: boolean } }
+      }
+      const result = await list<Commit>(
+        repo,
+        `/compare/${refPath(base)}...${refPath(head)}?per_page=100`,
+        (data) => (data as { commits: Commit[] }).commits,
+      )
+      if (!result.ok) return result
+      if (result.truncated) {
+        return fail("TOO_LARGE", "There are too many commits to read.")
+      }
+      return ok({
+        commits: result.rows.map((row) => ({
+          sha: row.sha,
+          author: row.author?.login ?? null,
+          committer: row.committer?.login ?? null,
+          verified: row.commit.verification?.verified ?? false,
+          message: row.commit.message,
+        })),
+      })
+    },
+
     listOpenPullRequests: (repo) => listGithubPulls(client, repo),
+
+    readPullStanding: (repo, number) =>
+      readGithubStanding(client, repo, number),
 
     readCheckHistory: (repo, input) => readGithubHistory(client, repo, input),
 

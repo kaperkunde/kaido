@@ -216,6 +216,46 @@ describe("the GitHub adapter", () => {
     })
   })
 
+  it("tells who made the commits of a branch, and only all of them", async () => {
+    const commit = (sha: string, login: string | null, verified: boolean) => ({
+      sha,
+      author: login && { login },
+      committer: login && { login },
+      commit: { message: "Fix it", verification: { verified } },
+    })
+    let more = false
+    route = (request, base) => ({
+      body: {
+        commits: [commit("a", "claude", true), commit("b", null, false)],
+      },
+      ...(more
+        ? { headers: { link: `<${base}${request.url}>; rel="next"` } }
+        : {}),
+    })
+    const read = () => adapter().commitsSince("acme/web", "main", "kaido/x")
+    expect(await read()).toEqual({
+      ok: true,
+      commits: [
+        {
+          sha: "a",
+          author: "claude",
+          committer: "claude",
+          verified: true,
+          message: "Fix it",
+        },
+        {
+          sha: "b",
+          author: null,
+          committer: null,
+          verified: false,
+          message: "Fix it",
+        },
+      ],
+    })
+    more = true
+    expect(await read()).toMatchObject({ ok: false, code: "TOO_LARGE" })
+  })
+
   it("compares branches, counting both paths of a rename", async () => {
     route = () => ({
       body: {

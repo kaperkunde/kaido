@@ -145,6 +145,7 @@ export const PULL_RUN = {
     stopped: "Stopped",
     failed: "Failed",
     cancelled: "Cancelled",
+    closed: "Closed",
   },
   green: "Checks passed. A person merges.",
   goneSession: "The session could not go on. A new one starts.",

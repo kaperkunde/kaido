@@ -683,6 +683,12 @@ model PullRun {
   failures       Json           @default("[]")
   /// The fixer says that it can be closed, and why. Untrusted.
   closeWhy       String?
+  /// A person pressed Merge although an earlier run said that: Kaido never
+  /// closes it by itself.
+  keep           Boolean        @default(false)
+  /// In state checking: the checks that have yet to show on one commit, as the
+  /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
+  awaits         Json?
   /// The fix run whose branch it is: a merge that was asked for waits for it.
   heldById       String?
   /// The head the run began at, and the one it stands at.
@@ -729,6 +735,7 @@ enum PullRunState {
   stopped
   failed
   cancelled
+  closed
 }
 
 enum PullRunTrigger {

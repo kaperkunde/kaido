@@ -15,6 +15,7 @@ const TONES: Record<PullRunState, Tone> = {
   stopped: "warning",
   failed: "danger",
   cancelled: "neutral",
+  closed: "neutral",
 }
 
 export function PullStatePill({

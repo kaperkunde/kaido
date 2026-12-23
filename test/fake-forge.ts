@@ -5,6 +5,7 @@ import type {
   ForgeAdapter,
   ForgeBranchRun,
   ForgeCheckHistory,
+  ForgeCommit,
   ForgeCheckRun,
   ForgeIssue,
   ForgePullRequest,
@@ -29,6 +30,8 @@ export type FakeForge = ForgeAdapter & {
   branches: Set<string>
   /** By "repo:head", or "repo:base...head" for one comparison. */
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
+  /** By "repo:base...head". Null: they cannot be read. */
+  commits: Map<string, ForgeCommit[] | null>
   pullRequests: (ForgePullRequest & {
     repo: string
     title: string
@@ -51,10 +54,14 @@ export type FakeForge = ForgeAdapter & {
       blocked: boolean
       updatedAt?: Date
       headByPerson: boolean
+      /** Who opened it may not write here. */
+      outsider?: boolean
+      reopened?: boolean
     }
   >
   refuseAdvance: boolean
   refuseMerge: boolean
+  refuseComment: boolean
   /** What cannot be merged into any branch: a branch or a commit. */
   clash: string | null
   /** Runs while a comparison is under way. */
@@ -96,11 +103,13 @@ export function fakeForge(): FakeForge {
     comments: [],
     branches: new Set(),
     diffs: new Map(),
+    commits: new Map(),
     pullRequests: [],
     checks: new Map(),
     openPulls: new Map(),
     refuseAdvance: false,
     refuseMerge: false,
+    refuseComment: false,
     clash: null,
     users: new Map(),
     heads: new Map(),
@@ -160,6 +169,7 @@ export function fakeForge(): FakeForge {
     },
     async commentOnIssue(repo, number, body) {
       record("commentOnIssue", repo, number, body)
+      if (forge.refuseComment) return fail("FORBIDDEN", "The forge said no.")
       forge.comments.push({ repo, number, body })
       return ok({ commentId: String(++id) })
     },
@@ -224,6 +234,19 @@ export function fakeForge(): FakeForge {
           }
         })
       return ok({ pullRequests, truncated: false, defaultBranch: "main" })
+    },
+    async commitsSince(repo, base, head) {
+      record("commitsSince", repo, base, head)
+      const commits = forge.commits.get(`${repo}:${base}...${head}`)
+      return commits === null
+        ? fail("NOT_FOUND", "The forge cannot find that.")
+        : ok({ commits: commits ?? [] })
+    },
+    async readPullStanding(repo, number) {
+      record("readPullStanding", repo, number)
+      const pull = forge.openPulls.get(`${repo}#${number}`)
+      if (!pull) return fail("NOT_FOUND", "No such pull request.")
+      return ok({ byTeam: !pull.outsider, reopened: pull.reopened ?? false })
     },
     async readCheckHistory(repo, input) {
       record("readCheckHistory", repo, input)

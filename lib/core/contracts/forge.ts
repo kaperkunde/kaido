@@ -108,6 +108,18 @@ export type ForgeCheckRun = {
   suiteId?: string | null
 }
 
+/**
+ * Who made a commit. `verified`: the forge checked the committer's signature,
+ * so the names are not only claimed. The message is untrusted.
+ */
+export type ForgeCommit = {
+  sha: string
+  author: string | null
+  committer: string | null
+  verified: boolean
+  message: string
+}
+
 /** Which checks ran where nothing kept them from it. Names are untrusted. */
 export type ForgeCheckHistory = {
   /** On the pull request's newest commit without conflicts. Null: none seen. */
@@ -249,6 +261,15 @@ export interface ForgeAdapter {
       CompareErrorCode
     >
   >
+  /**
+   * The commits of `head` that `base` does not have. TOO_LARGE: not all of
+   * them can be listed.
+   */
+  commitsSince(
+    repo: RepoName,
+    base: string,
+    head: string,
+  ): Promise<Result<{ commits: ForgeCommit[] }, CompareErrorCode>>
   /** Every open one, newest first. `truncated` when the list was cut off. */
   listOpenPullRequests(repo: RepoName): Promise<
     Result<{
@@ -319,12 +340,20 @@ export interface ForgeAdapter {
     input: { into: string; from: string },
   ): Promise<Result<{ sha: string | null }>>
   /**
+   * `byTeam`: whoever opened it may write to the repository. `reopened`: it was
+   * closed before, and somebody opened it again.
+   */
+  readPullStanding(
+    repo: RepoName,
+    number: number,
+  ): Promise<Result<{ byTeam: boolean; reopened: boolean }>>
+  /** Without a merge. Its branch stays. */
+  closePullRequest(repo: RepoName, number: number): Promise<Result>
+  /**
    * Merges only while the pull request's head is still `headSha`. With
    * `squashFirst`, by the first of squash, merge commit and rebase that the
    * repository allows; else by a merge commit.
    */
-  /** Without a merge. Its branch stays. */
-  closePullRequest(repo: RepoName, number: number): Promise<Result>
   mergePullRequest(
     repo: RepoName,
     number: number,

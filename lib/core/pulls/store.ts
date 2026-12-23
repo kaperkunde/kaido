@@ -16,6 +16,7 @@ export const PULL_FINAL: PullRunState[] = [
   "stopped",
   "failed",
   "cancelled",
+  "closed",
 ]
 export const PULL_ACTIVE: PullRunState[] = [
   "queued",
