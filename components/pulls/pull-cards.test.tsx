@@ -16,6 +16,7 @@ vi.mock("@kaperkunde/ui/button", () => ({
 vi.mock("@/lib/actions/pulls", () => ({
   mergePullAction: vi.fn(),
   cancelPullMergeAction: vi.fn(),
+  closePullAction: vi.fn(),
 }))
 
 const pull: PullRow = {
@@ -35,6 +36,8 @@ const pull: PullRow = {
   notStarted: [],
   waitsFor: null,
   needsPerson: false,
+  close: null,
+  dropped: false,
   issueNumber: null,
   fixRun: null,
   createdAt: "2026-12-01T00:00:00.000Z",
@@ -105,6 +108,17 @@ describe("the button on a pull request", () => {
     expect(buttons(change)).toEqual([])
     expect(html(change)).toContain(why)
     expect(html(change)).not.toContain("alert")
+  })
+
+  it("offers to close one that has no use, before it offers to merge", () => {
+    const shown = html({ conflicts: true, close: "main has it already." })
+    expect(buttons({ conflicts: true, close: "main has it already." })).toEqual(
+      ["Close pull request", "Fix, then merge"],
+    )
+    expect(shown).toContain('data-variant="outline"')
+    expect(buttons({ close: "Dropped.", dropped: true })).toEqual([
+      "Close pull request",
+    ])
   })
 
   it("takes a merge that waits back", () => {

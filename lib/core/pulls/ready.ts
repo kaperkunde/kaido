@@ -1,8 +1,9 @@
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
-import { WAITS } from "@/lib/strings/pulls"
+import { CLOSE, WAITS } from "@/lib/strings/pulls"
 
+import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
 import { isOver, isStuck } from "./store"
 
@@ -17,6 +18,7 @@ type Run = Pick<
   | "startSha"
   | "headSha"
   | "blockedOn"
+  | "closeWhy"
 > & { missingChecks: string[] }
 
 export type Around = {
@@ -87,6 +89,18 @@ function fixing(
     : WAITS.fixesAndMerges
 }
 
+/**
+ * Why it can be closed, or null. What the fixer said holds for the commit it
+ * looked at. Its words are untrusted.
+ */
+export function closeWhy(
+  pull: Pick<StoredPull, "title" | "author" | "isBot" | "headSha">,
+  run: Pick<PullRun, "headSha" | "closeWhy"> | undefined,
+): string | null {
+  if (droppedByRenovate(pull)) return CLOSE.dropped
+  return run?.headSha === pull.headSha ? run.closeWhy : null
+}
+
 /** Null: it is ready. The names of checks in it are untrusted. */
 export function waitsFor(
   pull: StoredPull,
@@ -100,8 +114,10 @@ export function waitsFor(
     }
     return run.merge ? merging(pull, run, required, now) : WAITS.fixer
   }
+  if (droppedByRenovate(pull)) return CLOSE.dropped
   if (pull.draft) return WAITS.draft
   if (around.fixRun) return fixing(around.fixRun, false)
+  if (closeWhy(pull, run)) return WAITS.close
   if (pull.conflicts) return WAITS.conflicts(pull.base)
   if (pull.checks === "failed") return WAITS.failed(pull.failed)
   if (pull.checks === "held") return WAITS.held

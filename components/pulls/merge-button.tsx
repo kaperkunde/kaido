@@ -58,7 +58,14 @@ function plan(pull: PullRow): Plan | string | null {
 }
 
 /** Merges at one press, or takes a merge that waits back. */
-export function MergeButton({ pull }: { pull: PullRow }) {
+export function MergeButton({
+  pull,
+  quiet = false,
+}: {
+  pull: PullRow
+  /** Another button is the one to press. */
+  quiet?: boolean
+}) {
   const { pending, error, run } = useRun()
   const fixer = pull.fixer
   const waiting = fixer && fixer.merge && !isOver(fixer.state)
@@ -110,7 +117,7 @@ export function MergeButton({ pull }: { pull: PullRow }) {
     )
   }
 
-  const next = plan(pull)
+  const next = pull.dropped ? null : plan(pull)
   if (next === null) return null
   if (typeof next === "string") {
     return <p className="text-muted-foreground text-sm">{next}</p>
@@ -123,6 +130,7 @@ export function MergeButton({ pull }: { pull: PullRow }) {
         </p>
       )}
       <Button
+        variant={quiet ? "outline" : "default"}
         className={`${TARGET} self-stretch md:self-start`}
         disabled={pending}
         onClick={() => merge(next)}

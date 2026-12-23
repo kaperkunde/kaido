@@ -35,6 +35,7 @@ const run: NonNullable<Around["run"]> = {
   headSha: "a",
   missingChecks: [],
   blockedOn: null,
+  closeWhy: null,
 }
 const fix = (
   state: NonNullable<Around["fixRun"]>["state"],
@@ -63,6 +64,27 @@ describe("whether a pull request is ready to merge", () => {
 
   it.each<[string, Partial<StoredPull>, Partial<Around>?]>([
     ["draft", { draft: true }],
+    [
+      "Renovate dropped this update",
+      { author: "renovate", isBot: true, title: "Update ws - abandoned" },
+    ],
+    [
+      "says that it can be closed",
+      { conflicts: true },
+      { run: { ...run, state: "stopped", closeWhy: "main has it." } },
+    ],
+    [
+      "Waits for its conflicts",
+      { conflicts: true },
+      {
+        run: {
+          ...run,
+          state: "stopped",
+          headSha: "b",
+          closeWhy: "main has it.",
+        },
+      },
+    ],
     ["conflicts with main", { conflicts: true }],
     ["look at conflicts", { conflicts: null }],
     ["a fix: test", { checks: "failed", failed: ["test"] }],

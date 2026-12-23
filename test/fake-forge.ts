@@ -322,6 +322,13 @@ export function fakeForge(): FakeForge {
       forge.heads.set(`${repo}:${input.into}`, sha)
       return ok({ sha })
     },
+    async closePullRequest(repo, number) {
+      record("closePullRequest", repo, number)
+      const pull = forge.openPulls.get(`${repo}#${number}`)
+      if (!pull) return fail("NOT_FOUND", "No such pull request.")
+      pull.state = "closed"
+      return ok()
+    },
     async mergePullRequest(repo, number, headSha, options) {
       record("mergePullRequest", repo, number, headSha, options)
       if (forge.refuseMerge) return fail("CONFLICT", "The forge said no.")

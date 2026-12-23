@@ -91,6 +91,7 @@ export const WAITS = {
   fixerAsks: "Waits for you: the fixer needs an answer",
   /** The merge is wanted, and something only a person can solve is in the way. */
   you: "Waits for you",
+  close: "Waits for you: the fixer says that it can be closed",
   /** A fix run has its branch. */
   fixAsks: (run: number) => `Waits for you: fix run #${run} needs an answer`,
   fixThenMerge: (run: number) =>
@@ -225,6 +226,16 @@ export const PULL_RULE = {
   reset: "Reset to default",
   save: "Save",
   saved: "Saved.",
+}
+
+/** A pull request that has no use any more. */
+export const CLOSE = {
+  button: "Close pull request",
+  closing: "Closing…",
+  closed: "Pull request closed",
+  recommended: "The fixer says to close it",
+  dropped: "Renovate dropped this update. It can be closed.",
+  github: "Closing needs a GitHub repository.",
 }
 
 /** The Merge button on a pull request. It says what it does. */

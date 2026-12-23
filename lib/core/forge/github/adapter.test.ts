@@ -346,6 +346,21 @@ describe("the GitHub adapter", () => {
     }
   })
 
+  it("closes a pull request, and leaves its branch", async () => {
+    server.requests.length = 0
+    route = () => ({ body: {} })
+    expect(await adapter().closePullRequest("acme/web", 7)).toEqual({
+      ok: true,
+    })
+    expect(server.requests).toMatchObject([
+      {
+        method: "PATCH",
+        url: "/repos/acme/web/pulls/7",
+        body: { state: "closed" },
+      },
+    ])
+  })
+
   it("looks an account up by login", async () => {
     route = () => ({
       body: {

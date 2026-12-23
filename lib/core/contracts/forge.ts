@@ -323,6 +323,8 @@ export interface ForgeAdapter {
    * `squashFirst`, by the first of squash, merge commit and rebase that the
    * repository allows; else by a merge commit.
    */
+  /** Without a merge. Its branch stays. */
+  closePullRequest(repo: RepoName, number: number): Promise<Result>
   mergePullRequest(
     repo: RepoName,
     number: number,

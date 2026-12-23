@@ -20,6 +20,10 @@
   before. It comes back to you, with the reason and "Try again", when two tries
   in a row fail for the same reason or something outside the code is in the way.
   Conflicts no longer need a second press. New migration.
+- The fixer can say that a pull request has no use any more. The card then shows
+  why, with "Close pull request", also `close_pull_request` over MCP. It never
+  closes one by itself, and the branch stays. The same for an update that
+  Renovate gave up on but left open: no session is spent on those.
 - Where a fix run merges its pull request by itself, the card says so and has no
   Merge. Merge on one that a fix run still works on waits for that run.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,

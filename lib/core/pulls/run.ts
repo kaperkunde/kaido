@@ -48,7 +48,7 @@ import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
 import { LIMIT, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
-import { PULL_RUN } from "@/lib/strings/pulls"
+import { CLOSE, PULL_RUN } from "@/lib/strings/pulls"
 
 import { sharedHead } from "./care"
 import { fixClaim } from "./claims"
@@ -65,7 +65,7 @@ import {
 import { markPullsStale } from "./read"
 import { effectiveRule } from "./rule"
 import { isOver, isStuck, movePull } from "./store"
-import { buildPullTask, readLeft } from "./task"
+import { buildPullTask, readClose, readLeft } from "./task"
 
 /**
  * One step of one run on an open pull request. The session commits on a branch
@@ -110,6 +110,7 @@ async function end(
     note?: string | null
     detail?: string
     missingChecks?: string[]
+    closeWhy?: string
   } = {},
 ): Promise<PullRun | null> {
   // Somebody waits for a merge: say that there was none.
@@ -125,6 +126,7 @@ async function end(
       error: null,
       ...(extra.note === undefined ? {} : { note: extra.note }),
       missingChecks: extra.missingChecks,
+      closeWhy: extra.closeWhy,
     },
     now,
     PULL_RUN.state[state],
@@ -647,7 +649,8 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     return
   }
   const message = poll.lastMessage?.text
-  const left = readLeft(message) ?? readAbandon(message)?.note
+  const close = readClose(message)
+  const left = close ?? readLeft(message) ?? readAbandon(message)?.note
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const fresh = heard(run, poll)
@@ -717,6 +720,14 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   }
 
   // The turn ended. Words that say "leave it" count over anything pushed.
+  if (close) {
+    // A merge that was asked for is dropped: they decide again.
+    await end(db, run, now, "stopped", close, {
+      closeWhy: close,
+      detail: CLOSE.recommended,
+    })
+    return
+  }
   if (left && run.merge) {
     // What stops it is outside the code, or for a person to decide.
     const failures = withTry(run, { files: [], said: left })

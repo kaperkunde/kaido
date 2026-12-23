@@ -396,6 +396,13 @@ export function githubAdapter({
       return result.ok ? ok({ sha: result.data?.sha ?? null }) : result
     },
 
+    async closePullRequest(repo, number) {
+      const result = await call("PATCH", repo, `/pulls/${number}`, {
+        state: "closed",
+      })
+      return result.ok ? ok() : result
+    },
+
     async mergePullRequest(repo, number, headSha, options) {
       let method: "squash" | "merge" | "rebase" | undefined
       if (options?.squashFirst) {

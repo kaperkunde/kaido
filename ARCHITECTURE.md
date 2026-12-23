@@ -192,6 +192,11 @@ wizard does not take it for the user's own first app.
   (`KAIDO-ABANDON: needs_person`), it waits in `checking` with the reason in
   `blockedOn` (`isStuck`). It is looked at every ten minutes and still merges
   once green; a press gives it new tries.
+- A session ends with `KAIDO-CLOSE:` and a sentence (`PullRun.closeWhy`) where a
+  pull request has no use any more. That holds for the head it looked at, drops a
+  merge that was asked for, and only offers a person to close it
+  (`lib/core/pulls/close.ts`). `droppedByRenovate` says the same without a
+  session, by author and title together; the rule leaves those alone.
 - One run at a time has a branch. A press while a fix run has it (`fixClaim`)
   waits (`heldById`), and takes over the commits that run checked. It ends where
   the fix run leaves it to a person. A fix run that merges by itself takes no

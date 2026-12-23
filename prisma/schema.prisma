@@ -681,6 +681,8 @@ model PullRun {
   /// What failed so far and what the fixer did about it, oldest first
   /// (`lib/core/pulls/failures.ts`). Untrusted: a later task quotes it.
   failures       Json           @default("[]")
+  /// The fixer says that it can be closed, and why. Untrusted.
+  closeWhy       String?
   /// The fix run whose branch it is: a merge that was asked for waits for it.
   heldById       String?
   /// The head the run began at, and the one it stands at.

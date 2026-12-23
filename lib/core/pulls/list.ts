@@ -6,7 +6,8 @@ import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 
 import { holds, mergesItself } from "./claims"
-import { notStarted, waitsFor } from "./ready"
+import { droppedByRenovate } from "./dropped"
+import { closeWhy, notStarted, waitsFor } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 import { isStuck } from "./store"
 
@@ -47,6 +48,7 @@ const runBrief = {
   headSha: true,
   missingChecks: true,
   acceptNoChecks: true,
+  closeWhy: true,
   checkingAt: true,
 } as const
 
@@ -236,6 +238,8 @@ export async function listOpenPulls(
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor: waits,
       needsPerson,
+      close: merged || holder ? null : closeWhy(pull, pullRun),
+      dropped: droppedByRenovate(pull),
       issueNumber: run?.issue.number ?? null,
       fixRun: run
         ? { id: run.id, number: run.number, working: holder !== null, merges }

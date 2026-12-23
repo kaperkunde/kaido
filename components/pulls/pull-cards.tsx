@@ -8,6 +8,7 @@ import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { paths } from "@/lib/core/urls"
 import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
+import { CloseButton } from "./close-button"
 import { MergeButton } from "./merge-button"
 import { PullStatePill } from "./pull-state"
 
@@ -125,7 +126,12 @@ export function PullCards({
             </p>
           )}
           {pull.fixer && !pull.merged && <FixerRun run={pull.fixer} />}
-          {merge && pull.github && !pull.merged && <MergeButton pull={pull} />}
+          {merge && pull.github && !pull.merged && (
+            <>
+              {pull.close !== null && <CloseButton pull={pull} />}
+              <MergeButton pull={pull} quiet={pull.close !== null} />
+            </>
+          )}
           {(pull.issueNumber !== null || pull.fixRun) && (
             <p className="flex flex-wrap gap-x-4">
               {pull.issueNumber !== null && (
