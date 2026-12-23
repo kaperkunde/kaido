@@ -258,8 +258,16 @@ function Card({
   const [note, setNote] = useState<string>()
   const [error, setError] = useState<string>()
   const [confirming, setConfirming] = useState<"approve" | "notes" | null>(null)
+  // Nothing suggested: a repository whose fix waits as a pull request first.
   const [repoId, setRepoId] = useState(
-    recommended?.kind === "fix" ? recommended.repoId : (fixRepos[0]?.id ?? ""),
+    () =>
+      (recommended?.kind === "fix"
+        ? recommended.repoId
+        : (
+            fixRepos.find(
+              (row) => landing(item, row.id, repos).kind !== "merge_dev",
+            ) ?? fixRepos[0]
+          )?.id) ?? "",
   )
   const [pending, start] = useTransition()
   const busy = useRef(false)
