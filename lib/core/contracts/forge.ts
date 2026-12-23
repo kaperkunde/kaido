@@ -307,9 +307,11 @@ export interface ForgeAdapter {
     suiteId: string,
     check: string | null,
   ): Promise<Result<{ step: string | null; output: string | null }>>
+  /** The newest one from this branch, or the newest into `base`. */
   findPullRequest(
     repo: RepoName,
     headBranch: string,
+    base?: string,
   ): Promise<Result<{ pullRequest: ForgePullRequest | null }>>
   openPullRequest(
     repo: RepoName,

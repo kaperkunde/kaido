@@ -298,6 +298,9 @@ describe("the GitHub adapter", () => {
       pullRequest: { number: 7, merged: false },
     })
     expect(server.requests[0]?.url).toContain("head=acme%3Akaido%2Ffix")
+    expect(server.requests[0]?.url).not.toContain("base=")
+    await forge.findPullRequest("acme/web", "kaido/fix", "dev")
+    expect(server.requests[1]?.url).toContain("&base=dev")
     // A label that fails does not undo the pull request.
     expect(
       await forge.openPullRequest("acme/web", {

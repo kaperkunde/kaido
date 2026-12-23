@@ -270,12 +270,15 @@ export function fakeForge(): FakeForge {
       record("describeFailure", repo, suiteId, check)
       return ok(forge.failures.get(suiteId) ?? { step: null, output: null })
     },
-    async findPullRequest(repo, headBranch) {
-      record("findPullRequest", repo, headBranch)
+    async findPullRequest(repo, headBranch, base) {
+      record("findPullRequest", repo, headBranch, base)
       return ok({
         pullRequest:
           forge.pullRequests.find(
-            (pr) => pr.repo === repo && pr.head === headBranch,
+            (pr) =>
+              pr.repo === repo &&
+              pr.head === headBranch &&
+              (!base || pr.base === base),
           ) ?? null,
       })
     },

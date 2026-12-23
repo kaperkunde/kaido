@@ -294,11 +294,12 @@ export function githubAdapter({
     describeFailure: (_repo, suiteId, check) =>
       describeGithubFailure(client, suiteId, check),
 
-    async findPullRequest(repo, headBranch) {
+    async findPullRequest(repo, headBranch, base) {
       const owner = repo.split("/")[0]
       const query = new URLSearchParams({
         state: "all",
         head: `${owner}:${headBranch}`,
+        ...(base ? { base } : {}),
       })
       const result = await call<GithubPull[]>("GET", repo, `/pulls?${query}`)
       if (!result.ok) return result
