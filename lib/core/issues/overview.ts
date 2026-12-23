@@ -1,3 +1,4 @@
+import { LIVE, OF_LIVE_APP } from "@/lib/core/apps/live"
 import { openQuestion, readCloseAdvice } from "@/lib/core/fix/abandon"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
@@ -112,7 +113,7 @@ export async function overview(db: Db, orgId: string, now: Date) {
   const [apps, repositories, newIssues, maybeDuplicates, fixing, waiting] =
     await Promise.all([
       db.app.findMany({
-        where: { orgId },
+        where: { ...LIVE, orgId },
         orderBy: { createdAt: "asc" },
         select: { id: true, slug: true, name: true },
       }),
@@ -125,6 +126,7 @@ export async function overview(db: Db, orgId: string, now: Date) {
       }),
       db.issue.count({
         where: {
+          ...OF_LIVE_APP,
           orgId,
           status: { not: "closed" },
           maybeDuplicateOfId: { not: null },

@@ -11,6 +11,11 @@
   can say the same of any other step outside the code. A draft shows "On hold:
   it is a draft". New over MCP: `hold` in `list_pull_requests`, `acceptHold` for
   `merge_pull_request`. New migration.
+- An app can be removed, at the bottom of its settings or with `remove_app` over
+  MCP. One without issues or reports is deleted with its keys and its links to
+  repositories; the repositories stay. Any other is archived: it leaves the
+  lists and the portal, its keys stop working, and its issues stay readable.
+  "Bring back" or `restore_app` undoes that. New migration.
 - Where you wanted the work (a trusted request, a fix you chose or approved, or
   Merge pressed on a pull request), the fixer changes files under `.github`
   itself if the solution needs it, without asking first. On a pull request it

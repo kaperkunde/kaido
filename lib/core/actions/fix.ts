@@ -1,6 +1,7 @@
 import { fail, ok } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { LIVE } from "@/lib/core/apps/live"
 import { usedBy } from "@/lib/core/repos/links"
 import {
   defineAction,
@@ -286,7 +287,10 @@ export const getFixSetup = defineAction({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
         connection: { select: { provider: true } },
-        apps: { select: { app: { select: { name: true } } } },
+        apps: {
+          where: { app: LIVE },
+          select: { app: { select: { name: true } } },
+        },
       },
     })
     return ok({
