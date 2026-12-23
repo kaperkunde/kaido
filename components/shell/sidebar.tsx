@@ -7,6 +7,8 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 import { signOut } from "@/lib/actions/session"
+import { paths } from "@/lib/core/urls"
+import { kaidoCopy } from "@/lib/strings/trust"
 
 import { isActive, SETTINGS_ITEM, SIDEBAR_ITEMS, type NavItem } from "./nav"
 import { OrgSwitcher, type ShellOrg } from "./org-switcher"
@@ -70,6 +72,12 @@ export function Sidebar(props: ShellProps) {
             Sign out
           </button>
         </form>
+        <Link
+          href={paths.reportKaido()}
+          className="text-sidebar-muted px-2.5 text-xs underline-offset-2 hover:underline"
+        >
+          {kaidoCopy.link}
+        </Link>
         <p className="text-sidebar-muted px-2.5 text-xs break-words">
           {props.host}
           <br />v{props.version} · {props.adminName}

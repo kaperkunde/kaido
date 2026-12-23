@@ -81,6 +81,14 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
 
+## Problems with Kaido itself
+
+`lib/core/trust/kaido.ts`: an admin's report about Kaido is a request for the
+app with the slug `kaido`, one an install. The first report makes it, in the
+oldest organization, never start-up or a migration, because an app cannot be
+deleted. It starts without a repository: the owner connects a fork. The setup
+wizard does not take it for the user's own first app.
+
 ## Open pull requests
 
 - The screens and `list_pull_requests` read only `PullRequestSnapshot`, one row
