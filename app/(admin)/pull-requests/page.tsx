@@ -66,7 +66,12 @@ export default async function PullRequestsPage({
   const merges =
     runs.ok && !hideMerged
       ? runs.runs
-          .filter((run) => run.mergeAsked && isOver(run.state))
+          .filter(
+            (run) =>
+              (run.mergeAsked && isOver(run.state)) ||
+              run.state === "merged" ||
+              run.state === "closed",
+          )
           .slice(0, 5)
       : []
 

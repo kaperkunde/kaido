@@ -12,6 +12,7 @@ export const PULL_BUSY: PullRunState[] = ["starting", "running", "blocked"]
 export const PULL_WAITING: PullRunState[] = ["checking", "merging"]
 export const PULL_FINAL: PullRunState[] = [
   "merged",
+  "closed",
   "passed",
   "stopped",
   "failed",

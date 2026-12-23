@@ -4,9 +4,12 @@ import { parseRepoName } from "@/lib/core/forge/repo-name"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
+import { JUDGE } from "@/lib/strings/pulls"
 
 import { WORKING } from "./claims"
+import { judgedAs, leftFor } from "./judge"
 import { notStarted, waitsFor } from "./ready"
+import { isOver } from "./store"
 import { storedPulls, type StoredPull } from "./snapshot"
 
 /** The organization's open pull requests, from the snapshots alone. */
@@ -40,6 +43,9 @@ const runBrief = {
   merge: true,
   outcome: true,
   note: true,
+  verdict: true,
+  reason: true,
+  finishedAt: true,
   blockedOn: true,
   updatedAt: true,
   startSha: true,
@@ -97,7 +103,11 @@ export async function listOpenPulls(
   }: OpenPullsFilter = {},
   now = new Date(),
 ) {
-  const [repos, app] = await Promise.all([
+  const [org, repos, app] = await Promise.all([
+    db.organization.findUnique({
+      where: { id: orgId },
+      select: { pullCare: true, pullJudge: true },
+    }),
     db.repo.findMany({
       where: { orgId },
       orderBy: { fullName: "asc" },
@@ -118,6 +128,7 @@ export async function listOpenPulls(
   const found: (Found & {
     provider: ForgeProvider
     fixing: boolean
+    readAt: Date | null
     requiredChecks: string[]
   })[] = chosen.flatMap((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items)
@@ -128,6 +139,7 @@ export async function listOpenPulls(
         repo: repo.fullName,
         provider: repo.connection.provider,
         fixing: repo.fixingEnabled,
+        readAt: repo.pullRequestSnapshot?.readAt ?? null,
         requiredChecks: repo.requiredChecks,
         url: linkFor(repo.connection, githubWeb, repo.fullName, pull.number),
       })),
@@ -179,7 +191,17 @@ export async function listOpenPulls(
   )
   const appLogin = app?.slug.toLowerCase()
 
-  const all = found.map((pull) => {
+  // Closed since the list was read: it goes at once. Reopened, it is back.
+  const open = found.filter((pull) => {
+    const run = pullRuns.get(`${pull.repoId}#${pull.number}`)
+    return !(
+      run?.state === "closed" &&
+      (!pull.readAt || run.finishedAt! > pull.readAt)
+    )
+  })
+  const judges = Boolean(org?.pullCare && org.pullJudge)
+
+  const all = open.map((pull) => {
     const byApp =
       pull.provider === "github" &&
       pull.isBot &&
@@ -200,6 +222,25 @@ export async function listOpenPulls(
     const merged =
       pullRun?.state === "merged" ||
       (run?.state === "merged" && run.prNumber === pull.number)
+    // A verdict is about the head it was made for.
+    const verdict =
+      pullRun && (!isOver(pullRun.state) || pullRun.headSha === pull.headSha)
+        ? pullRun.state === "closed"
+          ? { verdict: "person" as const, reason: JUDGE.reopened }
+          : judgedAs(pullRun)
+        : null
+    // What no session judges, as it is a person's by the facts.
+    const why =
+      judges &&
+      pull.fixing &&
+      pull.provider === "github" &&
+      !pull.draft &&
+      !(pullRun && !isOver(pullRun.state)) &&
+      !(run && WORKING.includes(run.state))
+        ? (leftFor(pull) ?? (run ? JUDGE.ownFix(run.number) : null))
+        : null
+    const judged =
+      verdict ?? (why ? { verdict: "person" as const, reason: why } : null)
     const waits = merged
       ? null
       : waitsFor(pull, {
@@ -226,6 +267,7 @@ export async function listOpenPulls(
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor: waits,
       needsPerson,
+      judged: merged ? null : judged,
       issueNumber: run?.issue.number ?? null,
       fixRun: run ? { id: run.id, number: run.number } : null,
       createdAt: pull.createdAt,

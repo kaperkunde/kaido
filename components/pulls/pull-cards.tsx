@@ -9,7 +9,7 @@ import { paths } from "@/lib/core/urls"
 import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { MergeButton } from "./merge-button"
-import { PullStatePill } from "./pull-state"
+import { Judged, PullStatePill } from "./pull-state"
 
 export type PullRow = Awaited<ReturnType<typeof listOpenPulls>>["items"][number]
 
@@ -26,17 +26,24 @@ const LINK =
   "text-primary inline-flex min-h-11 min-w-11 items-center font-medium hover:underline md:min-h-8"
 
 /** The fixer's latest run on it. Its note is plain text. */
-function FixerRun({ run }: { run: NonNullable<PullRow["fixer"]> }) {
+function FixerRun({
+  run,
+  judged,
+}: {
+  run: NonNullable<PullRow["fixer"]>
+  /** The card says above what became of it, and why. */
+  judged: boolean
+}) {
   return (
     <div className="border-border mt-2 flex flex-col gap-1 border-t pt-2">
       <p className="flex flex-wrap items-center gap-2">
         {/* A merge that waits says above what for. */}
-        {run.merge && run.state === "checking" ? (
+        {run.merge && !judged && run.state === "checking" ? (
           <Pill tone="primary">{PULL_RUN.asked}</Pill>
         ) : (
           <PullStatePill state={run.state} />
         )}
-        {run.outcome && (
+        {run.outcome && !judged && (
           <span className="min-w-0 text-sm wrap-anywhere">{run.outcome}</span>
         )}
       </p>
@@ -107,7 +114,10 @@ export function PullCards({
               <bdi>{pull.waitsFor}</bdi>
             </p>
           )}
-          {pull.fixer && !pull.merged && <FixerRun run={pull.fixer} />}
+          {pull.judged && <Judged {...pull.judged} />}
+          {pull.fixer && !pull.merged && (
+            <FixerRun run={pull.fixer} judged={pull.judged !== null} />
+          )}
           {merge && pull.github && !pull.merged && <MergeButton pull={pull} />}
           {(pull.issueNumber !== null || pull.fixRun) && (
             <p className="flex flex-wrap gap-x-4">

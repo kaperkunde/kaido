@@ -16,7 +16,8 @@ import { activeKey, isOver, movePull } from "./store"
 /**
  * A person presses Merge. What they approve is the head commit they saw, and
  * whatever the fixer adds to it to get it green: anything else drops the merge.
- * Only this merges; the rule's own runs never do.
+ * Without a press Kaido merges only by a verdict, where an admin turned that on
+ * (./judge).
  */
 
 export type MergeInput = {
@@ -261,7 +262,18 @@ export async function cancelMerge(
             outcome: PULL_RUN.cancelledBy(input.by),
             blockedOn: null,
           }
-        : { merge: false, mergeBy: null },
+        : {
+            merge: false,
+            mergeBy: null,
+            // A verdict must not bring back what a person took back.
+            ...(run.judging
+              ? {
+                  judging: false,
+                  verdict: "person" as const,
+                  reason: PULL_RUN.cancelledBy(input.by),
+                }
+              : {}),
+          },
       input.now,
       PULL_RUN.cancelledMerge,
       by,
