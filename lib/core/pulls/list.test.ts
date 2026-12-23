@@ -279,6 +279,24 @@ describe("the list of open pull requests", () => {
     expect(result.notReadYet).toEqual([never.fullName])
   })
 
+  it("leaves out what was just merged when asked, before it pages", async () => {
+    const { app, repo, orgId } = await setup()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      prNumber: 9,
+      state: "merged",
+    })
+    await stored(repo.id, [pull(9, kaido), pull(1)])
+    const numbers = async (hideMerged: boolean) =>
+      (await listOpenPulls(test.db, orgId, { hideMerged, limit: 1 })).items.map(
+        (item) => item.number,
+      )
+    expect(await numbers(false)).toEqual([9])
+    expect(await numbers(true)).toEqual([1])
+  })
+
   it("is an MCP tool, with the words as the forge wrote them", async () => {
     const { repo } = await setup()
     const admin = await makeAdmin(test.db)

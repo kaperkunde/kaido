@@ -422,6 +422,19 @@ describe("the rule and its runs, over MCP", () => {
     expect(runs.structuredContent).toMatchObject({
       runs: [{ id: run.id, state: "running" }],
     })
+    const unfinished = async () =>
+      (await mcpCall(caller, "list_pull_runs", { active: true }))
+        .structuredContent
+    expect(await unfinished()).toMatchObject({ runs: [{ id: run.id }] })
+    await test.db.pullRun.update({
+      where: { id: run.id },
+      data: { state: "passed" },
+    })
+    expect(await unfinished()).toEqual({ runs: [] })
+    await test.db.pullRun.update({
+      where: { id: run.id },
+      data: { state: "running" },
+    })
     await makeOrg(test.db, { slug: "other" })
     const stop = await mcpCall(caller, "stop_pull_run", {
       runId: run.id,
