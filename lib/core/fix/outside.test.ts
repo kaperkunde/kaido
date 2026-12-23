@@ -314,7 +314,7 @@ describe("a main branch", () => {
     })
     expect(run.abandonNote).toContain(NOTE)
     expect(run.abandonNote).toContain("https://github.test/runs/26")
-    expect(run.abandonNote).toContain("answer “retry”")
+    expect(run.abandonNote).toContain(OUTSIDE.answer)
     expect((await issueOf(id)).status).toBe("waiting_review")
     expect(
       await test.db.issue.count({ where: waitingForYou(repo.orgId) }),

@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react"
 import type { z } from "zod"
 
 import { CloseOrCancel } from "@/components/fix/close-or-cancel"
+import { FixerAsk, withWords } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { Pill } from "@/components/shared/pill"
 import {
@@ -438,6 +439,16 @@ function Card({
   const fixMerging = () =>
     notesLands?.kind === "merge_dev" && !resumes ? setConfirming(true) : fix()
 
+  /** The fixer's question, where it stands apart from its note. */
+  const ask = item.question ? item.ask : null
+  const offered = ask !== null && ask.answers.length > 0
+  function answer(words: string) {
+    const said = withWords(words, text)
+    if (notesLands?.kind !== "merge_dev" || resumes) return fix(said)
+    setText(said)
+    setConfirming(true)
+  }
+
   // Fix is on the card whatever is suggested.
   const otherFix = fixable && !item.question && approvable?.kind !== "fix"
 
@@ -512,6 +523,62 @@ function Card({
     </Button>
   )
 
+  /** What explains it: below a question that stands by itself. */
+  const why = (
+    <>
+      {reasoning && (
+        <p className={expanded ? "break-words" : "line-clamp-3 break-words"}>
+          {reasoning}
+        </p>
+      )}
+      {item.fixerNote && (
+        <div className={expanded || item.question ? "" : "line-clamp-4"}>
+          <FixerNote
+            note={item.fixerNote}
+            step={item.fixerNoteStep}
+            question={item.question}
+            folded={ask !== null}
+          />
+        </div>
+      )}
+      <Button
+        variant="link"
+        className="min-h-11 self-start px-0 md:min-h-8"
+        aria-expanded={expanded}
+        onClick={toggle}
+      >
+        {expanded ? QUEUE.less : QUEUE.why}
+      </Button>
+      {expanded && (
+        <div className="flex flex-col gap-2">
+          {!detail && <p className="text-muted-foreground">{QUEUE.loading}</p>}
+          {detail?.reports.map((report) => (
+            <div key={report.id} className="bg-muted rounded-lg p-3">
+              <p className="text-muted-foreground text-xs">
+                {QUEUE.report(report.reporter)}
+              </p>
+              {/* Untrusted: plain text only. */}
+              <p className="break-words whitespace-pre-wrap">{report.text}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+  const waysOut = item.question && item.askedBy && (
+    <CloseOrCancel
+      number={number}
+      runId={item.askedBy.runId}
+      advice={item.closeAdvice}
+      onDone={(how) =>
+        how === "closed"
+          ? finish(QUEUE.done.close, true)
+          : finish(ABANDON.cancelled)
+      }
+    />
+  )
+  const waysOutLast = ask !== null && !item.closeAdvice
+
   return (
     <article
       aria-busy={pending}
@@ -538,42 +605,14 @@ function Card({
           />
         </div>
       </div>
-      {reasoning && (
-        <p className={expanded ? "break-words" : "line-clamp-3 break-words"}>
-          {reasoning}
-        </p>
+      {ask && !confirming && (
+        <FixerAsk
+          ask={ask}
+          disabled={pending || !fixable || !repoId}
+          onAnswer={answer}
+        />
       )}
-      {item.fixerNote && (
-        <div className={expanded || item.question ? "" : "line-clamp-4"}>
-          <FixerNote
-            note={item.fixerNote}
-            step={item.fixerNoteStep}
-            question={item.question}
-          />
-        </div>
-      )}
-      <Button
-        variant="link"
-        className="min-h-11 self-start px-0 md:min-h-8"
-        aria-expanded={expanded}
-        onClick={toggle}
-      >
-        {expanded ? QUEUE.less : QUEUE.why}
-      </Button>
-      {expanded && (
-        <div className="flex flex-col gap-2">
-          {!detail && <p className="text-muted-foreground">{QUEUE.loading}</p>}
-          {detail?.reports.map((report) => (
-            <div key={report.id} className="bg-muted rounded-lg p-3">
-              <p className="text-muted-foreground text-xs">
-                {QUEUE.report(report.reporter)}
-              </p>
-              {/* Untrusted: plain text only. */}
-              <p className="break-words whitespace-pre-wrap">{report.text}</p>
-            </div>
-          ))}
-        </div>
-      )}
+      {!ask && why}
 
       {!appChoice && fixRepos.length === 0 && (
         <FixingOff app={item.app} name={item.appName} />
@@ -599,21 +638,15 @@ function Card({
         />
       )}
 
-      {item.question && item.askedBy && (
-        <CloseOrCancel
-          number={number}
-          runId={item.askedBy.runId}
-          advice={item.closeAdvice}
-          onDone={(how) =>
-            how === "closed"
-              ? finish(QUEUE.done.close, true)
-              : finish(ABANDON.cancelled)
-          }
-        />
-      )}
+      {!waysOutLast && waysOut}
       {item.question && fixable && (
         <div className="flex flex-col gap-2">
-          <FixNotes value={text} onChange={setText} question />
+          <FixNotes
+            value={text}
+            onChange={setText}
+            question
+            offered={offered}
+          />
           {askedHere ? (
             <p className="text-muted-foreground text-xs">
               {QUEUE.askedIn(
@@ -677,7 +710,7 @@ function Card({
                     >
                       {QUEUE.answer}
                     </Button>
-                    {resumes && !text.trim() && (
+                    {resumes && !offered && !text.trim() && (
                       <Button
                         variant="outline"
                         size="lg"
@@ -822,6 +855,8 @@ function Card({
         </form>
       )}
 
+      {ask && why}
+      {waysOutLast && waysOut}
       <div role="status" className="text-success text-sm">
         {note}
       </div>

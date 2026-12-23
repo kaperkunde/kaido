@@ -4,6 +4,7 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import type { AbandonReason } from "@/lib/generated/prisma/enums"
 import { ABANDON } from "@/lib/strings/fix"
 
+import { ASK_RULES, readAsk, type FixerAsk } from "./ask"
 import { scrub } from "./scrub"
 import { eventAt } from "./store"
 
@@ -38,20 +39,28 @@ const OWN =
  */
 export const CLOSE_MARK = "KAIDO-CLOSE:"
 
-export const ABANDON_RULES = [
-  ...HOW,
-  "  needs_person: only when (a) you could not make the problem happen and found no cause in the code: say what you tried; (b) the cause is outside this repository, or these rules forbid the change it needs: say where or which; (c) only a person can do a step, like a setting, permission, secret or sign-in: say exactly what to do and where; or (d) a choice about scope that the code, its docs and the team's comments do not settle changes what users get, breaks what others rely on, or goes well beyond the issue, or the team asked to be asked: ask one question, with the options and the one you would take.",
+const rules = (ask: string[]) =>
+  [
+    ...HOW,
+    "  needs_person: only when (a) you could not make the problem happen and found no cause in the code: say what you tried; (b) the cause is outside this repository, or these rules forbid the change it needs: say where or which; (c) only a person can do a step, like a setting, permission, secret or sign-in: say exactly what to do and where; or (d) a choice about scope that the code, its docs and the team's comments do not settle changes what users get, breaks what others rely on, or goes well beyond the issue, or the team asked to be asked: ask one question, with the options and the one you would take.",
+    ...ask,
+    "  A hard problem, or a choice between ways to solve it, is no reason: decide it yourself.",
+    OWN,
+  ].join("\n")
+
+export const ABANDON_RULES = rules(ASK_RULES)
+
+/** For a task without room: a question asked so is shown with its note. */
+export const SHORT_ABANDON_RULES = rules([
   "  Here, first finish and push all that does not need it. Put the question or step on its own last line, its options named. The answer comes to this session.",
-  "  A hard problem, or a choice between ways to solve it, is no reason: decide it yourself.",
-  OWN,
-].join("\n")
+])
 
 /**
  * Beside the rules above, where a task has room. The other two reasons close
  * an issue themselves, so they are narrow: a request nobody should build, say,
  * fits neither.
  */
-export const CLOSE_RULE = `- If you find that the issue is best closed without a change and no reason above allows that, as with a request that is better not built, end with needs_person too. Then, and wherever you would rather close it than go on, make line 2 of that message \`${CLOSE_MARK} <wont_fix, not_a_bug or already_fixed> <one plain sentence why>\`. A person then closes it with one press, or answers you.`
+export const CLOSE_RULE = `- If you find that the issue is best closed without a change and no reason above allows that, as with a request that is better not built, end with needs_person too. Then, and wherever you would rather close it than go on, make line 2 of that message \`${CLOSE_MARK} <wont_fix, not_a_bug or already_fixed> <one plain sentence why>\`. A person then closes it with one press, or answers you: do not offer closing as an answer.`
 
 /** For a session that only reproduces: what stops it is "not reproduced". */
 export const REPRODUCER_ABANDON_RULES = [...HOW, OWN].join("\n")
@@ -82,6 +91,22 @@ export function readCloseAdvice(note: string | null): {
     },
     note: rest.join("\n").trim() || why,
   }
+}
+
+/**
+ * All that a stored note holds: the advice, the question, and the rest. A
+ * question that is not open any more (`asks`) stays in the note.
+ */
+export function readSaid(
+  stored: string | null,
+  asks = true,
+): {
+  advice: CloseAdvice | null
+  ask: FixerAsk | null
+  note: string | null
+} {
+  const { advice, note } = readCloseAdvice(stored)
+  return { advice, ...(asks ? readAsk(note) : { ask: null, note }) }
 }
 
 export type Abandoned = { reason: AbandonReason; note: string }

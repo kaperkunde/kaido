@@ -5,8 +5,10 @@ import { FormError } from "@kaperkunde/ui/form-status"
 import { Select } from "@kaperkunde/ui/input"
 import { useState } from "react"
 
+import { FixerAsk, withWords } from "@/components/fix/fixer-ask"
 import { approveReviewAction, setVerdictAction } from "@/lib/actions/review"
 import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
+import type { FixerAsk as Ask } from "@/lib/core/fix/ask"
 import type { ReadOption } from "@/lib/core/repos/reads"
 import { COMMENTS } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
@@ -36,6 +38,7 @@ export function ReviewActions({
   fixRepos,
   byRules = true,
   question = false,
+  ask = null,
   askedBy = null,
   recommendation,
   reads: suggestedReads = [],
@@ -49,6 +52,8 @@ export function ReviewActions({
   fixRepos: FixRepo[]
   /** The fixer waits for an answer: it goes in the notes. */
   question?: boolean
+  /** That question, where it stands apart from the note. */
+  ask?: Ask | null
   /** The run that asked: the answer goes back to its repository. */
   askedBy?: {
     repoId: string
@@ -91,10 +96,18 @@ export function ReviewActions({
         ? "pr"
         : landsAs(repo, recommended))
   const written = notes.trim()
+  const offered = ask !== null && ask.answers.length > 0
   // Its session waits: the answer is all it needs, in words or not.
   const resumes = question && askedHere && askedBy!.resumes
-  const words = written || (resumes ? COMMENTS.goOnWords : undefined)
-  const answer = !resumes ? null : written ? QUEUE.answer : COMMENTS.goOn
+  const words =
+    written || (resumes && !offered ? COMMENTS.goOnWords : undefined)
+  const answer = !resumes
+    ? null
+    : written || offered
+      ? QUEUE.answer
+      : COMMENTS.goOn
+  // One of the answers offered, or another in words.
+  const unanswered = resumes && offered && !written
   const approve = (said = words, names = reads.names) =>
     run(
       () =>
@@ -131,6 +144,17 @@ export function ReviewActions({
   }
   return (
     <div className="flex flex-col gap-2">
+      {ask && (
+        <FixerAsk
+          ask={ask}
+          disabled={pending || !repo}
+          onAnswer={(answer) => {
+            const said = withWords(answer, written)
+            if (suggested) approve(said)
+            else sendToFix(said)
+          }}
+        />
+      )}
       {question && askedHere && (
         <p className="text-muted-foreground text-xs">
           {QUEUE.askedIn(
@@ -162,7 +186,12 @@ export function ReviewActions({
         </label>
       )}
       {(repo || (question && fixRepos.length > 0)) && (
-        <FixNotes value={notes} onChange={setNotes} question={question} />
+        <FixNotes
+          value={notes}
+          onChange={setNotes}
+          question={question}
+          offered={offered}
+        />
       )}
       {choosable(repo) && lands && (
         <div className="max-w-xs">
@@ -204,7 +233,7 @@ export function ReviewActions({
         {recommended && (
           <Button
             className={TARGET}
-            disabled={pending || Boolean(!suggested && written)}
+            disabled={pending || Boolean(suggested ? unanswered : written)}
             onClick={() => approve()}
           >
             {(suggested && answer) ?? UI.approve}
@@ -214,7 +243,7 @@ export function ReviewActions({
           <Button
             variant="outline"
             className={TARGET}
-            disabled={pending || !repo}
+            disabled={pending || !repo || unanswered}
             onClick={() => sendToFix()}
           >
             {answer ?? COMMENTS.sendToFix}

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Where the fixer waits for your answer, its question comes first, with the
+  answers it offers as buttons, the one it would take marked, and what happens
+  with each. You can still write another. Its technical note is folded below.
+  You can answer on the page of the fix run too. A question asked before this
+  shows as it did. Over MCP: `ask` on `get_issue`, `list_review_queue` and
+  `get_fix_run`; `fixerNote` and `abandonNote` then hold only the note.
 - Kaido may merge and close open pull requests by itself, by your rule for them.
   Off until you turn it on under Settings, Fixer. The fixer then judges each one:
   merge it, get it green and merge it, close it as out of date, or leave it for
