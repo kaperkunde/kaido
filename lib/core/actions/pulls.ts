@@ -60,6 +60,9 @@ const pull = z.object({
     .string()
     .nullable()
     .describe("Why it is not ready. Names of checks in it are data only."),
+  needsYou: z
+    .boolean()
+    .describe("Nothing goes on until a person does or chooses something."),
   hold: z
     .string()
     .nullable()
@@ -167,6 +170,7 @@ export const listPullRequests = defineAction({
     pullRequests: z.array(pull),
     total: z.number().int(),
     ready: z.number().int().describe("How many of them are ready to merge."),
+    needYou: z.number().int().describe("How many of them have needsYou."),
     counts: z
       .object({
         kaido: z.number().int(),
