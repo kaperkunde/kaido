@@ -355,6 +355,7 @@ async function apply(
       repoId: decision.repoId,
       verdictId: verdict.id,
       mustBeTrusted: trusted !== null,
+      triage: input.triage,
     })
     if (!queued.ok) {
       await db.verdict.delete({ where: { id: verdict.id } })
@@ -377,7 +378,12 @@ async function apply(
     data: {
       status: STATUS_AFTER[decision.kind],
       lastReviewedAt: now,
-      ...(input.triage ? reviewedRating(issue, input.triage) : {}),
+      ...(input.triage
+        ? {
+            ...reviewedRating(issue, input.triage),
+            testable: input.triage.testable ?? false,
+          }
+        : {}),
       ...(closing
         ? {
             closedAt: now,
