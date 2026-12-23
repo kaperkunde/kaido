@@ -64,10 +64,12 @@ describe("the reset time in the words", () => {
     expect(resetIn(text, now)?.toISOString()).toBe(at)
   })
 
-  it.each(["resets soon", "resets 25:00pm", "resets 3pm (Europe/Paris)"])(
-    "not from: %s",
-    (text) => {
-      expect(resetIn(text, now)).toBeNull()
-    },
-  )
+  it.each([
+    "resets soon",
+    "resets Dec 1, 3pm",
+    "resets 25:00pm",
+    "resets 3pm (Europe/Paris)",
+  ])("not from: %s", (text) => {
+    expect(resetIn(text, now)).toBeNull()
+  })
 })

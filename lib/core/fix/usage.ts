@@ -68,6 +68,9 @@ const NO_LIMIT = {
   limitTriedAt: null,
 }
 
+/** A limit that was met. Null: when it resets is not known. */
+export type MetLimit = { resetsAt: Date | null }
+
 type Reached = { percent: number; resetsAt: Date | null }
 
 /** The limits that are at `percent` or over, as one: until all have reset. */
@@ -125,13 +128,53 @@ export async function pauseView(db: Db, now: Date): Promise<PauseView | null> {
   }
 }
 
+/** A weekly limit is the longest one: a later time in the words is not one. */
+const SAID_MAX_MS = 8 * 24 * 60 * MINUTE
+
+/**
+ * Whether a session that seems to have met a limit really did, and when that
+ * resets. Its words are its own and its record can be old, so the plan decides
+ * where it answers. Null: there is usage left, so nothing is held up.
+ */
+export async function confirmLimit(
+  limit: Limit | null,
+  now: Date,
+): Promise<MetLimit | null> {
+  if (!limit) return null
+  const usage = await usageNow()
+  const said =
+    limit.saidReset && limit.saidReset.getTime() - now.getTime() <= SAID_MAX_MS
+      ? limit.saidReset
+      : null
+  if (!usage) return { resetsAt: limit.resetsAt ?? said }
+  if (usage.extra) return null
+  // The limit of one model may be what stopped it.
+  const all = { everyLimit: true }
+  const met =
+    reached(usage, REACHED, now, all) ??
+    reached(usage, STOP_STARTING_AT, now, all)
+  if (met) return { resetsAt: limit.resetsAt ?? met.resetsAt ?? said }
+  // It stopped before a reset that has passed since: it only has to go on.
+  return said && said <= now ? { resetsAt: said } : null
+}
+
+/** The service refused a start or a message: it holds, whatever the plan says. */
+export async function noteRefusal(
+  db: Db,
+  limit: Limit,
+  now: Date,
+): Promise<void> {
+  const met = await confirmLimit(limit, now)
+  await noteLimit(db, met ?? { resetsAt: null }, now, now)
+}
+
 /**
  * The account is out of usage: a session that began at `began` was stopped or
  * refused for it.
  */
 export async function noteLimit(
   db: Db,
-  limit: Limit,
+  limit: MetLimit,
   began: Date | null,
   now: Date,
 ): Promise<void> {
@@ -139,17 +182,7 @@ export async function noteLimit(
   const tried = row?.limitTriedAt ?? null
   // It worked before the try that is under way: old news.
   if (row?.limitedAt && tried && began && began < tried) return
-  let resetsAt = limit.resetsAt
-  if (!resetsAt) {
-    const usage = await usageNow()
-    // The limit of one model may be what stopped it.
-    const all = { everyLimit: true }
-    const met =
-      usage &&
-      (reached(usage, REACHED, now, all) ??
-        reached(usage, STOP_STARTING_AT, now, all))
-    resetsAt = met?.resetsAt ?? limit.saidReset
-  }
+  const { resetsAt } = limit
   const ahead = resetsAt !== null && resetsAt > now
   if (row?.limitedAt && !tried && row.limitPercent === null) {
     // Known from another session: only a later reset is news.

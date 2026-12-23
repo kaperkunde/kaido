@@ -16,6 +16,7 @@ import {
   CI_TIMEOUT_MS,
   judgeChecks,
   MAX_ATTEMPTS,
+  NO_SESSION,
   SESSION_TIMEOUT_MS,
   UNHEARD_MS,
 } from "@/lib/core/fix/machine"
@@ -25,13 +26,19 @@ import {
   recordedLimit,
   saysLimit,
   wentOnAlone,
-  type Limit,
 } from "@/lib/core/fix/limit"
 import { readNote } from "@/lib/core/fix/note"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
 import { eventAt, timelineOf } from "@/lib/core/fix/store"
-import { noteLimit, PROOF_MS, sessionWorks } from "@/lib/core/fix/usage"
+import {
+  confirmLimit,
+  noteLimit,
+  noteRefusal,
+  PROOF_MS,
+  sessionWorks,
+  type MetLimit,
+} from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
@@ -208,7 +215,7 @@ async function notTaken(db: Db, run: PullRun, before: PullRun, now: Date) {
 }
 
 /** The session stopped on the usage limit: it goes on when that has reset. */
-async function hold(db: Db, run: PullRun, now: Date, limit: Limit) {
+async function hold(db: Db, run: PullRun, now: Date, limit: MetLimit) {
   await noteLimit(db, limit, run.startedAt, now)
   await movePull(
     db,
@@ -233,7 +240,20 @@ async function goOn(
   const there =
     poll.ok && poll.state === "gone" ? await fixer.unarchive(sessionId) : poll
   if (!there.ok && there.code === "UNAVAILABLE") {
-    await movePull(db, run, { error: there.message }, now)
+    // It must not hold its repository for good.
+    const noted = eventAt(run, NO_SESSION)
+    const since = noted && noted > limitedAt ? noted : null
+    if (since && now.getTime() - since.getTime() > UNHEARD_MS) {
+      return startAgain(db, run, now, there.message)
+    }
+    await movePull(
+      db,
+      run,
+      { error: there.message },
+      now,
+      since ? undefined : NO_SESSION,
+      there.message,
+    )
     return
   }
   const alone = poll.ok && wentOnAlone(poll, limitedAt)
@@ -252,7 +272,7 @@ async function goOn(
     if (!sent.ok) {
       const limit = limitInError(sent.message, now)
       if (limit) {
-        await noteLimit(db, limit, now, now)
+        await noteRefusal(db, limit, now)
         return notTaken(db, starting, run, now)
       }
       return startAgain(db, starting, now, sent.message)
@@ -439,7 +459,7 @@ async function start(
   if (!session.ok) {
     const limit = limitInError(session.message, now)
     if (limit) {
-      await noteLimit(db, limit, now, now)
+      await noteRefusal(db, limit, now)
       return notTaken(db, starting, run, now)
     }
     if (starting.attempts >= MAX_ATTEMPTS) {
@@ -510,13 +530,15 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   }
   const message = poll.lastMessage?.text
   const left = readLeft(message) ?? readAbandon(message)?.note
-  const recorded = recordedLimit(poll, now)
+  const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const fresh = heard(run, poll)
-  const limit =
+  const limit = await confirmLimit(
     ended && fresh
       ? endedOnLimit(poll, Boolean(left || readNote(message)), now)
-      : null
+      : null,
+    now,
+  )
   if (limit) return hold(db, run, now, limit)
   // Right after it was woken, its record can still be the one from before.
   const tells =
@@ -567,7 +589,10 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       now.getTime() - (run.startedAt ?? now).getTime() > UNHEARD_MS
     if (!lost) return
     const again =
-      recorded ?? (poll.lastMessage?.at ? null : endedOnLimit(poll, false, now))
+      recorded ??
+      (poll.lastMessage?.at
+        ? null
+        : await confirmLimit(endedOnLimit(poll, false, now), now))
     return again
       ? hold(db, run, now, again)
       : startAgain(db, run, now, RESUME.silent)

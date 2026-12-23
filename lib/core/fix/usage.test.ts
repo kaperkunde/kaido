@@ -470,6 +470,81 @@ describe("the plan's own numbers", () => {
   })
 })
 
+describe("a session's own words", () => {
+  const LIES = [
+    "You've hit your limit · resets Jun 1, 3pm",
+    "Usage limit reached is now shown in the footer.",
+  ]
+  it.each(LIES)("pause nothing while the plan has room: %s", async (text) => {
+    const fix = await setUp()
+    fakes.fixer.plan = plan(10)
+    await pass()
+    await say(fix.id, text)
+    await pass()
+    expect(await pause()).toBeNull()
+    expect((await read(fix.id)).limitedAt).toBeNull()
+  })
+
+  it("never pause for months where the plan cannot be read", async () => {
+    const fix = await setUp()
+    await pass()
+    await say(fix.id, LIES[0]!)
+    await pass()
+    expect(await pause()).toMatchObject({
+      resetsAt: null,
+      triesAt: at("17:02"),
+    })
+  })
+
+  it("count once the reset they name has passed: the session goes on", async () => {
+    const fix = await setUp()
+    await pass()
+    await say(fix.id, HIT)
+    // Kaido was down until after the reset.
+    now = at("21:00")
+    fakes.fixer.plan = plan(3, 40, { resetsAt: at("23:40") })
+    await pass()
+    await pass()
+    expect(await read(fix.id)).toMatchObject({
+      state: "session_running",
+      attempts: 1,
+    })
+    expect(fakes.fixer.sessions.size).toBe(1)
+    expect((await session(fix.id)).messages).toHaveLength(1)
+  })
+})
+
+describe("paid extra usage", () => {
+  const rejected = { limitedUntil: RESET.toISOString() }
+
+  it("lets finished work through, though the plan's limit is reached", async () => {
+    const fix = await setUp()
+    fakes.fixer.plan = plan(100, 40, { extra: true })
+    await pass()
+    await pushed(fix)
+    const { sessionId } = await read(fix.id)
+    Object.assign(fakes.fixer.sessions.get(sessionId!)!.poll, rejected)
+    await pass()
+    expect((await read(fix.id)).state).toBe("pr_open")
+    expect(await pause()).toBeNull()
+  })
+
+  it("lets the queue go on beside a session with that record", async () => {
+    const fix = await setUp()
+    fakes.fixer.plan = plan(100, 40, { extra: true })
+    await pass()
+    fakes.fixer.set((await read(fix.id)).sessionId!, {
+      state: "working",
+      ...rejected,
+    })
+    await pass(5)
+    const other = await setUp()
+    await pass()
+    expect((await read(other.id)).state).toBe("session_running")
+    expect(await pause()).toBeNull()
+  })
+})
+
 describe("by hand", () => {
   it("pauses the queue, lets sessions at work go on, and resumes", async () => {
     const fix = await setUp()
@@ -666,6 +741,34 @@ describe("a pull request run", () => {
     await pass()
     expect((await bench.run(repo.id)).state).toBe("checking")
     expect(await pause()).toBeNull()
+  })
+
+  it("gives up a session it cannot read, and frees its repository", async () => {
+    const repo = await working()
+    const { sessionId } = await bench.run(repo.id)
+    fakes.fixer.set(sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text: HIT, at: now.toISOString() },
+    })
+    await pass()
+    const { poll } = fakes.fixer
+    fakes.fixer.poll = async (id) =>
+      id === sessionId
+        ? { ok: false, code: "UNAVAILABLE", message: "It cannot be read." }
+        : poll(id)
+    await until(at("18:50"))
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "queued",
+      sessionId,
+    })
+    await until(at("18:56"))
+    const after = await bench.run(repo.id)
+    expect(after).toMatchObject({ state: "running", attempts: 1 })
+    expect(after.sessionId).not.toBe(sessionId)
+    expect(fakes.fixer.sessions.get(sessionId!)).toMatchObject({
+      stopped: true,
+      archived: true,
+    })
   })
 
   it("is never at work in two sessions", async () => {

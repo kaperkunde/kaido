@@ -43,7 +43,8 @@ export function resetIn(text: string, from: Date): Date | null {
     if (from.getTime() - at.getTime() > 180 * 24 * 60 * 60_000) {
       at.setUTCFullYear(at.getUTCFullYear() + 1)
     }
-    return at
+    // A limit resets after it was met.
+    return at > from ? at : null
   }
   const wanted = day ? DAYS.indexOf(day.toLowerCase()) : null
   while (at <= from || (wanted !== null && at.getUTCDay() !== wanted)) {

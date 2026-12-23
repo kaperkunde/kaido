@@ -33,7 +33,6 @@ import {
   recordedLimit,
   saysLimit,
   wentOnAlone,
-  type Limit,
 } from "./limit"
 import { inert, noteSection, readNote } from "./note"
 import { resumeRun } from "./queue"
@@ -41,7 +40,14 @@ import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
-import { noteLimit, PROOF_MS, sessionWorks } from "./usage"
+import {
+  confirmLimit,
+  noteLimit,
+  noteRefusal,
+  PROOF_MS,
+  sessionWorks,
+  type MetLimit,
+} from "./usage"
 
 /**
  * One step of one fix run: look, decide, store. Waiting is stored state, so a
@@ -304,7 +310,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!session.ok) {
     const limit = limitInError(session.message, now)
     if (limit) {
-      await noteLimit(db, limit, now, now)
+      await noteRefusal(db, limit, now)
       return notTaken(db, starting, run, now)
     }
     if (starting.attempts >= MAX_ATTEMPTS) {
@@ -369,7 +375,7 @@ async function notTaken(db: Db, run: FixRun, before: FixRun, now: Date) {
  * The session stopped on the usage limit. The run waits in the queue, where no
  * time limit counts and nobody is asked, and the same session goes on.
  */
-async function hold(db: Db, run: FixRun, now: Date, limit: Limit) {
+async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
   await noteLimit(db, limit, run.startedAt, now)
   await move(
     db,
@@ -397,7 +403,7 @@ function resumeMessage(run: FixRun, comments: string[]): string {
 }
 
 /** The timeline event that says since when the session cannot be reached. */
-const NO_SESSION = "Waiting for the session"
+export const NO_SESSION = "Waiting for the session"
 
 /** The run's turn has come: its own session goes on, with what is new. */
 async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
@@ -464,7 +470,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   )
   const limit = sent.ok ? null : limitInError(sent.message, now)
   if (limit) {
-    await noteLimit(db, limit, now, now)
+    await noteRefusal(db, limit, now)
     return notTaken(db, starting, run, now)
   }
   // It may have arrived all the same, so that session is put away.
@@ -661,11 +667,11 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       : waitWith(db, run, now, poll.message)
   }
   const summary = poll.summary ? oneLine(poll.summary, 500) : run.summary
-  const recorded = recordedLimit(poll, now)
+  const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const fresh = heard(run, poll)
   const last = poll.lastMessage?.text
-  const limit =
+  const limit = await confirmLimit(
     ended && fresh
       ? endedOnLimit(
           poll,
@@ -674,7 +680,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
           ),
           now,
         )
-      : null
+      : null,
+    now,
+  )
   if (limit) return hold(db, run, now, limit)
   // Right after it was woken, its record can still be the one from before.
   const tells =
@@ -733,7 +741,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       now.getTime() - (run.startedAt ?? now).getTime() > UNHEARD_MS
     // Refused again without a word, or in the same words.
     const again =
-      recorded ?? (poll.lastMessage?.at ? null : endedOnLimit(poll, false, now))
+      recorded ??
+      (poll.lastMessage?.at
+        ? null
+        : await confirmLimit(endedOnLimit(poll, false, now), now))
     if (lost && again) return hold(db, run, now, again)
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
