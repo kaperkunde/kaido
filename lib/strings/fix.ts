@@ -44,6 +44,12 @@ export const SETUP = {
   targetRulesHint: "Empty: the rules cannot ask for a merge.",
   checks: "Required checks",
   checksHint: "Comma separated. Empty: every check.",
+  redGreen: "Red/green: reproduce bugs with a failing test first",
+  redGreenHint:
+    "A first session writes the test. The fix starts from it and makes it pass.",
+  onlyReproduced: "Only fix bugs that were reproduced",
+  onlyReproducedHint:
+    "The others go to a person. Bugs that a test cannot prove, such as wording or layout, are fixed as usual.",
   paths: "Paths a fixer must not change",
   pathsHint:
     "One glob per line. A change to one becomes a PR for a human, never merged.",
@@ -124,6 +130,7 @@ export const RUNS = {
   retrying: "Queueing…",
   timeline: "Timeline",
   given: "What the fixer was given",
+  givenReproducer: "What the reproducer was given",
   givenNothing: "Nothing sent yet.",
   givenNote: "Report text is quoted as data. No secrets.",
   show: "Show the exact task",
@@ -149,6 +156,7 @@ export const OUTCOMES = [
   ["Branch pushed", "branch only"],
   ["Failed", "session error, retried once"],
   ["Abandoned", "the fixer says why"],
+  ["Not reproduced", "a person decides"],
 ] as const
 
 /** Why a fixer may end without a change. */
@@ -171,6 +179,35 @@ export const ABANDON = {
     comment:
       "The fixer ended without a change, and a comment for the fixer had not reached it. Kaido does not close the issue.",
   },
+}
+
+/** Writing a failing test for a bug. */
+export const REPRODUCE = {
+  title: "Reproduce",
+  hint: "A session writes a failing test for this bug. Nothing is fixed, and the issue stays as it is.",
+  start: "Reproduce",
+  again: "Reproduce again",
+  starting: "Queueing…",
+  repo: "Repository",
+  chooseRepo: "Choose a repository.",
+  noRepo: "Fixing is not set up for a repository of this app.",
+  reviewedBug: "Only a reviewed bug can be reproduced.",
+  busy: "A fix run is under way for this issue.",
+  result: {
+    reproduced: "Reproduced with a failing test",
+    not_reproduced: "Not reproduced",
+  },
+  under: "Under way",
+  ended: "No result",
+  branch: "Test branch",
+  keeps: "A later fix starts from this branch.",
+  run: (number: number) => `Fix run #${number}`,
+  review:
+    "The bug could not be reproduced with a failing test. Approve to fix it without one.",
+  unused:
+    "A failing test was written, but it could not be used: the fix run says why. Approve to fix the bug without it.",
+  said: "The reproducer wrote",
+  by: "Reproducer",
 }
 
 /** Comments the team writes for the fixer. */

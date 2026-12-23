@@ -1,14 +1,20 @@
 import { CardList } from "@/components/shared/card-list"
 import { FixStateBadge } from "@/components/shared/status-badge"
 import { paths } from "@/lib/core/urls"
-import type { FixState, FixStrategy } from "@/lib/generated/prisma/enums"
-import { RUNS, STRATEGY } from "@/lib/strings/fix"
+import type {
+  FixState,
+  FixStep,
+  FixStrategy,
+} from "@/lib/generated/prisma/enums"
+import { REPRODUCE, RUNS, STRATEGY } from "@/lib/strings/fix"
 
 export type FixRunRow = {
   id: string
   number: number
   state: FixState
   strategy: FixStrategy
+  step: FixStep
+  reproduceOnly: boolean
   issueNumber: number
   repo: string
 }
@@ -27,11 +33,12 @@ export function FixRunList({ runs }: { runs: FixRunRow[] }) {
         { header: RUNS.repo, cell: (run) => run.repo },
         {
           header: RUNS.strategy,
-          cell: (run) => STRATEGY[run.strategy].short,
+          cell: (run) =>
+            run.reproduceOnly ? REPRODUCE.title : STRATEGY[run.strategy].short,
         },
         {
           header: RUNS.state,
-          cell: (run) => <FixStateBadge state={run.state} />,
+          cell: (run) => <FixStateBadge state={run.state} step={run.step} />,
         },
       ]}
     />

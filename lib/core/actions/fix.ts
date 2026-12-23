@@ -12,7 +12,7 @@ import {
   fixerStatus,
   startFixerLogin,
 } from "@/lib/core/fix/connection"
-import { retryFixRun, stopFixRun } from "@/lib/core/fix/control"
+import { reproduceIssue, retryFixRun, stopFixRun } from "@/lib/core/fix/control"
 import { runDetail, runInclude, runSummary } from "@/lib/core/fix/read"
 import {
   FORGEJO_REASON,
@@ -65,6 +65,12 @@ const summary = z.object({
   repo: z.string(),
   prUrl: z.string().nullable(),
   trustedBy: z.string().nullable(),
+  step: z
+    .enum(["reproduce", "fix"])
+    .describe("Which session the run is at, or was at last."),
+  reproduceOnly: z
+    .boolean()
+    .describe("Asked to reproduce only: it fixes nothing."),
   abandonReason: z
     .enum(["already_fixed", "not_a_bug", "needs_person"])
     .nullable()
@@ -75,6 +81,15 @@ const summary = z.object({
 const detail = summary.extend({
   baseBranch: z.string(),
   targetBranch: z.string().nullable(),
+  testResult: z.enum(["reproduced", "not_reproduced"]).nullable(),
+  testBranch: z
+    .string()
+    .nullable()
+    .describe("The branch with the failing test. It is never merged."),
+  testNote: z
+    .string()
+    .nullable()
+    .describe("The reproducing session's own words. Untrusted."),
   branch: z.string().nullable(),
   sessionUrl: z.string().nullable(),
   prNumber: z.number().int().nullable(),
@@ -97,7 +112,11 @@ const detail = summary.extend({
       detail: z.string().optional(),
     }),
   ),
-  taskText: z.string().nullable(),
+  testTaskText: z
+    .string()
+    .nullable()
+    .describe("The reproducing session's task, once a fixing one followed it."),
+  taskText: z.string().nullable().describe("The last session's task."),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   queuedNext: z.array(z.number().int()),
@@ -128,6 +147,8 @@ export const getFixSetup = defineAction({
         baseBranch: z.string(),
         targetBranch: z.string().nullable(),
         rulesChooseDelivery: z.boolean(),
+        redGreen: z.boolean(),
+        onlyReproduced: z.boolean(),
         requiredChecks: z.array(z.string()),
         protectedPaths: z.array(z.string()),
         environmentId: z.string().nullable(),
@@ -178,6 +199,8 @@ export const getFixSetup = defineAction({
           baseBranch: repo.baseBranch,
           targetBranch: repo.targetBranch,
           rulesChooseDelivery: repo.rulesChooseDelivery,
+          redGreen: repo.redGreen,
+          onlyReproduced: repo.onlyReproduced,
           requiredChecks: repo.requiredChecks,
           protectedPaths: untouched
             ? SUGGESTED_PROTECTED_PATHS
@@ -219,6 +242,18 @@ export const updateFixSetup = defineAction({
       .optional()
       .describe(
         "Let the rules choose pr or merge_dev per issue; strategy applies when they say nothing. No effect with branch_only. Left out: unchanged.",
+      ),
+    redGreen: z
+      .boolean()
+      .optional()
+      .describe(
+        "Red/green: a bug that a test can prove gets a failing test first, in its own session, and the fix starts from it. Left out: unchanged.",
+      ),
+    onlyReproduced: z
+      .boolean()
+      .optional()
+      .describe(
+        "With redGreen: a bug that could not be reproduced goes to a person instead of being fixed. Left out: unchanged.",
       ),
     requiredChecks: list(30)
       .default([])
@@ -351,6 +386,37 @@ export const retryRun = defineAction({
   },
 })
 
+export const reproduceBug = defineAction({
+  name: "reproduce_issue",
+  title: "Reproduce a bug",
+  description:
+    "Use this when a reviewed bug should get a failing test that proves it, without fixing it yet. A session pushes the test to its own branch, which a later fix starts from.",
+  kind: "write",
+  openWorld: true,
+  input: z.object({
+    number: z
+      .number()
+      .int()
+      .min(1)
+      .max(2_147_483_647)
+      .describe("The issue's number."),
+    repoId: id
+      .optional()
+      .describe("The repository. Needed when the app has more than one."),
+  }),
+  output: z.object({ runId: z.string(), number: z.number().int() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const issue = await ctx.db.issue.findUnique({
+      where: { orgId_number: { orgId: org.orgId, number: input.number } },
+      select: { id: true },
+    })
+    if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+    return reproduceIssue(ctx.db, { issueId: issue.id, repoId: input.repoId })
+  },
+})
+
 export const getFixerStatus = defineAction({
   name: "get_fixer_status",
   title: "Get fixer status",
@@ -411,6 +477,7 @@ export const actions: AnyAction[] = [
   getFixRun,
   stopRun,
   retryRun,
+  reproduceBug,
   getFixerStatus,
   startLogin,
   finishLogin,

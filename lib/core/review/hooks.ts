@@ -4,8 +4,13 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
-import type { FixRun, FixState, Issue } from "@/lib/generated/prisma/client"
-import { ABANDON } from "@/lib/strings/fix"
+import type {
+  FixRun,
+  FixState,
+  Issue,
+  Repo,
+} from "@/lib/generated/prisma/client"
+import { ABANDON, REPRODUCE } from "@/lib/strings/fix"
 import { NOTICES } from "@/lib/strings/review"
 
 const ENDED: Partial<Record<FixState, string>> = {
@@ -15,6 +20,8 @@ const ENDED: Partial<Record<FixState, string>> = {
   failed: "Failed",
   cancelled: "Cancelled",
   abandoned: "Abandoned",
+  reproduced: "Reproduced",
+  not_reproduced: "Not reproduced",
 }
 
 const ACTIVE: FixState[] = [
@@ -132,6 +139,46 @@ async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
         : undefined,
       reasoning: why!,
       fixerNote: run.abandonNote,
+      fixerNoteStep: run.step,
+      trustedName: trusted,
+      state: "awaiting_review",
+    },
+  })
+}
+
+/** No failing test, and only reproduced bugs are fixed here: a person. */
+async function notReproduced(
+  db: Db,
+  run: FixRun & { repo: Repo },
+  issue: Issue,
+): Promise<void> {
+  const trusted = await trustedRequest(db, run, issue)
+  await db.verdict.updateMany({
+    where: { issueId: issue.id, state: "awaiting_review" },
+    data: { state: "replaced" },
+  })
+  await db.issue.update({
+    where: { id: issue.id },
+    data: { status: "waiting_review" },
+  })
+  await db.verdict.create({
+    data: {
+      issueId: issue.id,
+      source: "ai",
+      kind: "human_review",
+      recommended: {
+        kind: "fix",
+        repoId: run.repoId,
+        // As this run would have landed; never a merge for a trusted request.
+        ...(trusted || (run.strategy === "pr" && run.repo.strategy !== "pr")
+          ? { delivery: "pr" }
+          : run.deliveryByRules
+            ? { delivery: run.strategy }
+            : {}),
+      },
+      reasoning: run.error ? REPRODUCE.unused : REPRODUCE.review,
+      fixerNote: run.testNote,
+      fixerNoteStep: "reproduce",
       trustedName: trusted,
       state: "awaiting_review",
     },
@@ -154,7 +201,7 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     const why = run.abandonReason
       ? `, ${ABANDON.reason[run.abandonReason]}`
       : ""
-    const body = `Fix run #${run.number} on ${shortRepo(run.repo.fullName)}: ${word}${why}`
+    const body = `${run.reproduceOnly ? "Reproduce" : "Fix"} run #${run.number} on ${shortRepo(run.repo.fullName)}: ${word}${why}`
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
     })
@@ -163,6 +210,8 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       data: { issueId: issue.id, type: "fix_run", fixRunId: run.id, body },
     })
 
+    // It was only asked to reproduce: the issue is not its to change.
+    if (run.reproduceOnly) return
     if (run.state === "merged") {
       if (issue.status === "closed") return
       await db.issue.update({
@@ -183,10 +232,16 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     // Not fixed yet: back to open, unless something else holds the issue.
     if (issue.status !== "fix_running") return
     const others = await db.fixRun.count({
-      where: { issueId: issue.id, id: { not: run.id }, state: { in: ACTIVE } },
+      where: {
+        issueId: issue.id,
+        id: { not: run.id },
+        reproduceOnly: false,
+        state: { in: ACTIVE },
+      },
     })
     if (others > 0) return
     if (run.state === "abandoned") return abandoned(db, run, issue)
+    if (run.state === "not_reproduced") return notReproduced(db, run, issue)
     await db.issue.update({
       where: { id: issue.id },
       data: { status: "open" },

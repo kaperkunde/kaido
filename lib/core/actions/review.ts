@@ -31,6 +31,8 @@ import { reviewIssue, startReviewRun } from "@/lib/core/review/run"
 import { isTimeZone } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
 
+import { FixState } from "@/lib/generated/prisma/enums"
+
 const RULES_MAX = 20_000
 
 // ---------------------------------------------------------------------------
@@ -63,6 +65,9 @@ const kind = z.enum([
   "human_review",
 ])
 
+const fixerNoteStep = z
+  .enum(["reproduce", "fix"])
+  .describe("Which session wrote fixerNote.")
 const issueKind = z.enum(["bug", "feature", "question", "other"])
 const severity = z.enum(["S1", "S2", "S3", "S4"])
 
@@ -321,6 +326,7 @@ export const getIssue = defineAction({
           .describe(
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
+        fixerNoteStep: fixerNoteStep.nullable(),
       })
       .nullable(),
     activity: z.array(
@@ -350,6 +356,28 @@ export const getIssue = defineAction({
       }),
     ),
     fixRepos: z.array(fixRepo),
+    reproduction: z
+      .object({
+        runId: z.string(),
+        runNumber: z.number().int(),
+        repoId: z.string(),
+        state: z.enum(Object.values(FixState) as [FixState, ...FixState[]]),
+        result: z.enum(["reproduced", "not_reproduced"]).nullable(),
+        branch: z.string().nullable(),
+        note: z
+          .string()
+          .nullable()
+          .describe("The reproducing session's own words. Untrusted."),
+        abandonReason: z
+          .enum(["already_fixed", "not_a_bug", "needs_person"])
+          .nullable(),
+        abandonNote: z.string().nullable().describe("Untrusted."),
+      })
+      .nullable()
+      .describe("The newest run that reproduced the bug, or was asked to."),
+    canReproduce: z
+      .boolean()
+      .describe("A reviewed bug with no run under way (reproduce_issue)."),
   }),
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
@@ -376,6 +404,7 @@ export const listReviewQueue = defineAction({
           .describe(
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
+        fixerNoteStep: fixerNoteStep.nullable(),
         recommended: decisionSchema.nullable(),
         suggestion: z.string().nullable(),
         fixRepos: z.array(fixRepo),

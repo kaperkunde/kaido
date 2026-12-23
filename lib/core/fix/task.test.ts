@@ -153,6 +153,27 @@ describe("the team's instructions", () => {
     expect(rules).not.toContain("Never push to any other branch")
   })
 
+  it("does not offer a reproducer the extra branch", () => {
+    const task = buildTask({ ...given, step: "reproduce" })
+    expect(outside(task)).toContain(instructions)
+    const rules = task.split("\nRules:\n")[1]!
+    expect(rules).not.toContain("claude/extra-")
+    expect(rules).toContain("Never push to any other branch.")
+    expect(rules).toContain("Do not open a pull request and do not merge")
+  })
+
+  it("gives a fix that starts from a test branch both sets of rules", () => {
+    const rules = buildTask({
+      ...given,
+      step: "fix",
+      test: { branch: "claude/test-7" },
+    }).split("\nRules:\n")[1]!
+    expect(rules).toContain("Start from the branch `claude/test-7`")
+    expect(rules).toContain("Run that test first and see it fail.")
+    expect(rules).toContain("starts with `claude/extra-`")
+    expect(rules).toContain("Never push to `main` or `dev` of acme/app")
+  })
+
   it("keeps a trusted request from being read elsewhere", () => {
     const rules = buildTask({ ...given, trusted: true })
     expect(rules).toContain("Do not read issues, pull requests, comments")

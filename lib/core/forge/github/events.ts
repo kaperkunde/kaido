@@ -99,6 +99,18 @@ export type GithubPayload = {
 
 const ISSUE_ACTIONS = ["opened", "edited", "reopened", "closed"] as const
 
+/** What changes the list of open pull requests or a line in it. */
+const PULL_CHANGES = new Set([
+  "opened",
+  "reopened",
+  "synchronize",
+  "edited",
+  "ready_for_review",
+  "converted_to_draft",
+  "labeled",
+  "unlabeled",
+])
+
 export function parseGithubEvent(
   headers: Headers,
   body: unknown,
@@ -141,6 +153,10 @@ export function parseGithubEvent(
     }
   }
   if (event === "pull_request" && payload.pull_request) {
+    if (PULL_CHANGES.has(payload.action ?? "")) {
+      const { number } = payload.pull_request
+      return { ...base, type: "pull_request_changed", number }
+    }
     if (payload.action !== "closed") return null
     return {
       ...base,

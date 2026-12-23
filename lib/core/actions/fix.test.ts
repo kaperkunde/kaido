@@ -2,13 +2,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin, makeApp, makeConnection, makeRepo } from "@/test/factories"
+import {
+  makeAdmin,
+  makeApp,
+  makeConnection,
+  makeIssue,
+  makeRepo,
+} from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
 import {
   finishLogin,
   getFixerStatus,
   getFixSetup,
+  reproduceBug,
   startLogin,
   updateFixSetup,
 } from "./fix"
@@ -53,6 +60,25 @@ const on = (repoId: string, over: Record<string, unknown> = {}) =>
   })
 
 describe("fix setup", () => {
+  it("has red/green off until it is ticked", async () => {
+    const { repo } = await setUp()
+    const boxes = async () => {
+      const found = await executeAction(getFixSetup, ctx, { repoId: repo.id })
+      if (!found.ok) throw new Error(found.message)
+      const { redGreen, onlyReproduced } = found.repos[0]!
+      return { redGreen, onlyReproduced }
+    }
+    expect(await boxes()).toEqual({ redGreen: false, onlyReproduced: false })
+    await on(repo.id, { redGreen: true, onlyReproduced: true })
+    expect(await boxes()).toEqual({ redGreen: true, onlyReproduced: true })
+    // Left out: as it is.
+    await on(repo.id)
+    expect(await boxes()).toEqual({ redGreen: true, onlyReproduced: true })
+    // The second box means nothing without the first.
+    await on(repo.id, { redGreen: false })
+    expect(await boxes()).toEqual({ redGreen: false, onlyReproduced: false })
+  })
+
   it("suggests protected paths, and saves what is chosen", async () => {
     const { app, repo } = await setUp()
     expect(
@@ -120,6 +146,34 @@ describe("fix setup", () => {
     ).toMatchObject({ repos: [{ rulesChooseDelivery: true }] })
     await on(repo.id, { rulesChooseDelivery: false, targetBranch: "dev" })
     expect(await saved()).toMatchObject({ targetBranch: null })
+  })
+
+  it("reproduces only in the organization at hand", async () => {
+    const other = await setUp()
+    const theirs = await makeIssue(test.db, {
+      appId: other.app.id,
+      kind: "bug",
+      lastReviewedAt: new Date(),
+    })
+    const { app } = await setUp()
+    const ask = (input: Record<string, unknown>) =>
+      executeAction(reproduceBug, ctx, { number: theirs.number, ...input })
+    // The number is theirs alone.
+    expect(await ask({})).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    // The number is ours, the repository is theirs.
+    const ours = await makeIssue(test.db, {
+      appId: app.id,
+      kind: "bug",
+      lastReviewedAt: new Date(),
+    })
+    await test.db.repo.update({
+      where: { id: other.repo.id },
+      data: { fixingEnabled: true },
+    })
+    expect(
+      await ask({ number: ours.number, repoId: other.repo.id }),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    expect(await test.db.fixRun.count()).toBe(0)
   })
 
   it("keeps instructions for the fixer until they are changed", async () => {

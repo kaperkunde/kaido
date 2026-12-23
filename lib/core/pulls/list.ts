@@ -1,0 +1,187 @@
+import { githubHost } from "@/lib/core/forge/github/app"
+import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
+import { parseRepoName } from "@/lib/core/forge/repo-name"
+import type { Db } from "@/lib/db"
+import type { ForgeProvider } from "@/lib/generated/prisma/enums"
+
+import { storedPulls, type StoredPull } from "./snapshot"
+
+/** The organization's open pull requests, from the snapshots alone. */
+
+/** In the order they are shown. */
+export const OPENERS = ["kaido", "people", "bots"] as const
+export type Opener = (typeof OPENERS)[number]
+
+export type OpenPullsFilter = {
+  repoId?: string
+  openedBy?: Opener
+  offset?: number
+  limit?: number
+}
+
+type Found = StoredPull & {
+  repoId: string
+  repo: string
+  url: string | null
+}
+
+function linkFor(
+  connection: { provider: ForgeProvider; baseUrl: string | null },
+  githubWeb: string,
+  repo: string,
+  number: number,
+): string | null {
+  // Built here rather than taken from the forge's answer, so it can only
+  // point at the connection's own host.
+  const name = parseRepoName(repo)
+  if (!name) return null
+  if (connection.provider === "github") {
+    return `${githubWeb}/${name}/pull/${number}`
+  }
+  return connection.baseUrl
+    ? `${connection.baseUrl.replace(/\/+$/, "")}/${name}/pulls/${number}`
+    : null
+}
+
+export async function listOpenPulls(
+  db: Db,
+  orgId: string,
+  { repoId, openedBy, offset = 0, limit = 50 }: OpenPullsFilter = {},
+) {
+  const [repos, app] = await Promise.all([
+    db.repo.findMany({
+      where: { orgId },
+      orderBy: { fullName: "asc" },
+      select: {
+        id: true,
+        fullName: true,
+        connection: { select: { provider: true, baseUrl: true } },
+        pullRequestSnapshot: true,
+      },
+    }),
+    db.githubApp.findUnique({ where: { id: "install" } }),
+  ])
+  const chosen = repoId ? repos.filter((repo) => repo.id === repoId) : repos
+  const githubWeb = githubHost(app?.htmlUrl).web
+
+  const found: (Found & { provider: ForgeProvider })[] = chosen.flatMap(
+    (repo) =>
+      storedPulls(repo.pullRequestSnapshot?.items).map((pull) => ({
+        ...pull,
+        repoId: repo.id,
+        repo: repo.fullName,
+        provider: repo.connection.provider,
+        url: linkFor(repo.connection, githubWeb, repo.fullName, pull.number),
+      })),
+  )
+
+  const runs = await db.fixRun.findMany({
+    where: {
+      orgId,
+      repoId: { in: chosen.map((repo) => repo.id) },
+      OR: [
+        { prNumber: { in: found.map((pull) => pull.number) } },
+        { branch: { in: found.map((pull) => pull.head) } },
+      ],
+    },
+    orderBy: [{ createdAt: "asc" }, { number: "asc" }],
+    select: {
+      id: true,
+      number: true,
+      state: true,
+      repoId: true,
+      prNumber: true,
+      branch: true,
+      issue: { select: { number: true } },
+    },
+  })
+  const byPull = new Map(
+    runs.flatMap((run) =>
+      run.prNumber ? [[`${run.repoId}#${run.prNumber}`, run] as const] : [],
+    ),
+  )
+  const byBranch = new Map(
+    runs.flatMap((run) =>
+      run.branch ? [[`${run.repoId}:${run.branch}`, run] as const] : [],
+    ),
+  )
+  const appLogin = app?.slug.toLowerCase()
+
+  const all = found.map((pull) => {
+    const byApp =
+      pull.provider === "github" &&
+      pull.isBot &&
+      pull.author.toLowerCase().replace(/\[bot\]$/, "") === appLogin
+    // A branch name proves nothing, so it only links what the App opened.
+    const run =
+      byPull.get(`${pull.repoId}#${pull.number}`) ??
+      (byApp && pull.ownBranch
+        ? byBranch.get(`${pull.repoId}:${pull.head}`)
+        : undefined)
+    const opener: Opener =
+      run || byApp ? "kaido" : pull.isBot ? "bots" : "people"
+    return {
+      repoId: pull.repoId,
+      repo: pull.repo,
+      number: pull.number,
+      title: pull.title,
+      url: pull.url,
+      author: pull.author,
+      openedBy: opener,
+      draft: pull.draft,
+      base: pull.base,
+      checks: pull.checks,
+      conflicts: pull.conflicts,
+      needsPerson:
+        opener === "kaido" &&
+        (run?.state === "pr_for_human" ||
+          pull.labels.includes(NEEDS_HUMAN_LABEL)),
+      issueNumber: run?.issue.number ?? null,
+      fixRun: run ? { id: run.id, number: run.number } : null,
+      createdAt: pull.createdAt,
+    }
+  })
+  all.sort(
+    (a, b) =>
+      OPENERS.indexOf(a.openedBy) - OPENERS.indexOf(b.openedBy) ||
+      b.createdAt.localeCompare(a.createdAt) ||
+      a.repo.localeCompare(b.repo) ||
+      b.number - a.number,
+  )
+  const matching = openedBy
+    ? all.filter((pull) => pull.openedBy === openedBy)
+    : all
+  const count = (opener: Opener) =>
+    all.filter((pull) => pull.openedBy === opener).length
+
+  return {
+    items: matching.slice(offset, offset + limit),
+    total: matching.length,
+    counts: {
+      kaido: count("kaido"),
+      people: count("people"),
+      bots: count("bots"),
+    },
+    repositories: repos.map((repo) => ({
+      id: repo.id,
+      fullName: repo.fullName,
+    })),
+    unreadable: chosen.flatMap(({ fullName, pullRequestSnapshot: row }) =>
+      row?.error
+        ? [
+            {
+              repo: fullName,
+              message: row.error,
+              readAt: row.readAt?.toISOString() ?? null,
+            },
+          ]
+        : [],
+    ),
+    notReadYet: chosen
+      .filter(({ pullRequestSnapshot: row }) => !row?.readAt && !row?.error)
+      .map((repo) => repo.fullName),
+    truncated: chosen
+      .filter((repo) => repo.pullRequestSnapshot?.truncated)
+      .map((repo) => repo.fullName),
+  }
+}

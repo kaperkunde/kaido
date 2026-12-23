@@ -1,3 +1,4 @@
+import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { fixRepos } from "@/lib/core/review/execute"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
@@ -100,6 +101,17 @@ export async function issueDetail(db: Db, issueId: string) {
       : whole
   }
   const trusted = await trustedReports(db, row)
+  const runs = await db.fixRun.findMany({
+    where: { issueId },
+    orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+  })
+  const tried = runs.find((run) => run.reproduceOnly || run.testResult)
+  const canReproduce =
+    row.kind === "bug" &&
+    full.lastReviewedAt !== null &&
+    row.status !== "closed" &&
+    !row.appUndecided &&
+    !runs.some((run) => ACTIVE_STATES.includes(run.state))
 
   const count = (channel: string) =>
     watchers.find((group) => group.channel === channel)?._count._all ?? 0
@@ -153,6 +165,7 @@ export async function issueDetail(db: Db, issueId: string) {
             byRules: !awaiting.trustedName,
             // The session's own words: shown as plain text, to the team.
             fixerNote: awaiting.fixerNote,
+            fixerNoteStep: awaiting.fixerNoteStep,
           }
         : null,
     activity: activity.map((entry) => ({
@@ -182,6 +195,22 @@ export async function issueDetail(db: Db, issueId: string) {
         : null,
     })),
     fixRepos: repos,
+    /** The newest run that reproduced, or was asked to. */
+    reproduction: tried
+      ? {
+          runId: tried.id,
+          runNumber: tried.number,
+          repoId: tried.repoId,
+          state: tried.state,
+          result: tried.testResult,
+          branch: tried.testBranch,
+          // The session's own words: shown as plain text, to the team.
+          note: tried.testNote,
+          abandonReason: tried.abandonReason,
+          abandonNote: tried.abandonNote,
+        }
+      : null,
+    canReproduce,
   }
 }
 

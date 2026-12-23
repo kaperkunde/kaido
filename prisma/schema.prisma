@@ -526,6 +526,10 @@ model Repo {
   requiredChecks      String[]        @default([])
   protectedPaths      String[]        @default([])
   fixerEnvironmentId  String?
+  /// A bug that can be tested gets a failing test before its fix.
+  redGreen            Boolean         @default(false)
+  /// With redGreen: a bug that was not reproduced goes to a person.
+  onlyReproduced      Boolean         @default(false)
   /// Admins' standing instructions, in every fix task of this repository.
   fixerInstructions   String          @default("")
   createdAt           DateTime        @default(now())
@@ -537,9 +541,28 @@ model Repo {
   verdicts Verdict[]
   fixRuns  FixRun[]
 
+  pullRequestSnapshot PullRequestSnapshot?
+
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
   @@index([orgId])
+}
+
+/// A repository's open pull requests as last read (lib/core/pulls). Each read
+/// replaces the list.
+model PullRequestSnapshot {
+  repoId    String    @id
+  repo      Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  /// Titles, branches and logins in here are untrusted.
+  items     Json      @default("[]")
+  /// When `items` were read.
+  readAt    DateTime?
+  triedAt   DateTime?
+  /// A webhook said something changed.
+  staleAt   DateTime?
+  /// Why the last try failed.
+  error     String?
+  truncated Boolean   @default(false)
 }
 
 model AppRepo {
@@ -734,6 +757,8 @@ model Issue {
   severityByHand     Boolean      @default(false)
   reviewedKind       IssueKind?
   reviewedSeverity   Severity?
+  /// The latest review says a failing test can prove this bug.
+  testable           Boolean      @default(false)
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)
   maybeDuplicates    Issue[]      @relation("maybeDuplicate")
@@ -886,6 +911,8 @@ model Verdict {
   /// Why a fixer ended without a change, when that sent the issue to a person.
   /// Untrusted: shown to the team as plain text, never put in a prompt.
   fixerNote          String?
+  /// Which session wrote fixerNote.
+  fixerNoteStep      FixStep?
   /// The admin who approved or chose it.
   decidedById        String?
   decidedAt          DateTime?
@@ -989,6 +1016,21 @@ enum FixState {
   cancelled
   /// The fixer ended without a change, on purpose.
   abandoned
+  /// A run that only reproduces pushed its failing test.
+  reproduced
+  /// No failing test could be written.
+  not_reproduced
+}
+
+/// Which session a run is at.
+enum FixStep {
+  reproduce
+  fix
+}
+
+enum ReproResult {
+  reproduced
+  not_reproduced
 }
 
 enum AbandonReason {
@@ -1024,6 +1066,19 @@ model FixRun {
   trustedRequesterId String?
   trustedName        String?
   trustedReportIds   String[]       @default([])
+  step               FixStep        @default(fix)
+  /// An admin asked to reproduce: no fix follows in this run.
+  reproduceOnly      Boolean        @default(false)
+  testResult         ReproResult?
+  /// The branch with the failing test, the commit it was at, and its files.
+  /// It is never merged and never gets a pull request.
+  testBranch         String?
+  testSha            String?
+  testFiles          String[]       @default([])
+  /// What the reproducer wrote. Untrusted: a later task quotes it as data.
+  testNote           String?
+  /// The reproducer's task, exactly as sent, once taskText is the fixer's.
+  testTaskText       String?
   sessionId          String?
   sessionUrl         String?
   branch             String?

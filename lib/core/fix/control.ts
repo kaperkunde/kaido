@@ -1,11 +1,14 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import { withIssueLock } from "@/lib/core/issues/lock"
+import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
+import { REPRODUCE } from "@/lib/strings/fix"
 
 import { getFixer } from "./fixer"
 import { queueFixRun, wakeRepo } from "./queue"
 import { settle } from "./settle"
-import { isFinal } from "./states"
+import { ACTIVE_STATES, isFinal } from "./states"
 import { move } from "./store"
 
 /** A person stops a run, or tries one again. */
@@ -51,6 +54,10 @@ export async function retryFixRun(
   if (run.state !== "failed" && run.state !== "cancelled") {
     return fail("CONFLICT", "Only a failed or stopped run can be tried again.")
   }
+  // Reproducing again leaves the issue as it is.
+  if (run.reproduceOnly) {
+    return reproduceIssue(db, { issueId: run.issueId, repoId: run.repoId })
+  }
   if (run.issue.status === "closed") {
     return fail("CONFLICT", "The issue is closed.")
   }
@@ -64,5 +71,52 @@ export async function retryFixRun(
     where: { id: run.issueId },
     data: { status: "fix_running" },
   })
+  return ok({ runId: queued.fixRun.id, number: queued.fixRun.number })
+}
+
+/**
+ * Writes a failing test for a reviewed bug, and nothing more. The issue stays
+ * as it is; a later fix starts from the test.
+ */
+export async function reproduceIssue(
+  db: Db,
+  input: { issueId: string; repoId?: string },
+): Promise<Result<{ runId: string; number: number }>> {
+  return withIssueLock(input.issueId, () => queueReproduction(db, input))
+}
+
+async function queueReproduction(
+  db: Db,
+  input: { issueId: string; repoId?: string },
+): Promise<Result<{ runId: string; number: number }>> {
+  const issue = await db.issue.findUnique({ where: { id: input.issueId } })
+  if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  if (issue.kind !== "bug" || !issue.lastReviewedAt) {
+    return fail("CONFLICT", REPRODUCE.reviewedBug)
+  }
+  if (issue.status === "closed") {
+    return fail("CONFLICT", "The issue is closed.")
+  }
+  const repos = issue.appUndecided ? [] : await fixRepos(db, issue.appId)
+  const repoId = input.repoId ?? (repos.length === 1 ? repos[0]!.id : null)
+  if (!repoId) {
+    return repos.length === 0
+      ? fail("CONFLICT", REPRODUCE.noRepo)
+      : fail("INVALID", REPRODUCE.chooseRepo, { field: "repoId" })
+  }
+  const busy = await db.fixRun.findFirst({
+    where: {
+      issueId: issue.id,
+      reproduceOnly: false,
+      state: { in: ACTIVE_STATES },
+    },
+  })
+  if (busy) return fail("CONFLICT", REPRODUCE.busy)
+  const queued = await queueFixRun(db, {
+    issueId: issue.id,
+    repoId,
+    reproduceOnly: true,
+  })
+  if (!queued.ok) return queued
   return ok({ runId: queued.fixRun.id, number: queued.fixRun.number })
 }

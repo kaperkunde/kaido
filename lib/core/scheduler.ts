@@ -3,10 +3,11 @@ import type { Job } from "@kaperkunde/next-kit/scheduler"
 import { tick as fix } from "@/lib/core/fix/tick"
 import { tick as forge } from "@/lib/core/forge/tick"
 import { tick as notify } from "@/lib/core/notify/tick"
+import { tick as pulls } from "@/lib/core/pulls/read"
 import { tick as review } from "@/lib/core/review/tick"
 import type { Db } from "@/lib/db"
 
-const AREAS = { review, fix, forge, notify }
+const AREAS = { review, fix, forge, notify, pulls }
 const KEPT_MS = 7 * 24 * 60 * 60 * 1000
 
 /** The one scheduled job: every minute, each area's tick. */

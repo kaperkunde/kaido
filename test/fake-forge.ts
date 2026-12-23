@@ -20,6 +20,7 @@ export type FakeForge = ForgeAdapter & {
   comments: { repo: string; number: number; body: string }[]
   /** Branch names that exist, as "repo:branch". */
   branches: Set<string>
+  /** By "repo:head", or "repo:base...head" for one comparison. */
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
   pullRequests: (ForgePullRequest & {
     repo: string
@@ -131,12 +132,17 @@ export function fakeForge(): FakeForge {
     async compare(repo, base, head) {
       record("compare", repo, base, head)
       return ok(
-        forge.diffs.get(`${repo}:${branchOf(head)}`) ?? {
-          files: ["src/index.ts"],
-          additions: 1,
-          deletions: 1,
-        },
+        forge.diffs.get(`${repo}:${branchOf(base)}...${branchOf(head)}`) ??
+          forge.diffs.get(`${repo}:${branchOf(head)}`) ?? {
+            files: ["src/index.ts"],
+            additions: 1,
+            deletions: 1,
+          },
       )
+    },
+    async listOpenPullRequests(repo) {
+      record("listOpenPullRequests", repo)
+      return ok({ pullRequests: [], truncated: false })
     },
     async findPullRequest(repo, headBranch) {
       record("findPullRequest", repo, headBranch)

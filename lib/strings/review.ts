@@ -83,7 +83,6 @@ export const UI = {
     nextReview: "Next AI review",
     onDemand: "on demand",
   },
-  recentFixRuns: "Recent fix runs",
   runNow: "Run now",
   runReviewer: `Run ${REVIEWER} now`,
   rerun: "Re-run AI review on this",

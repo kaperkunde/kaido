@@ -1,6 +1,6 @@
 import picomatch from "picomatch"
 
-import type { Fixer } from "@/lib/core/contracts/fixer"
+import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
@@ -8,6 +8,7 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
+import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
@@ -23,6 +24,7 @@ import {
   markSent,
 } from "./comments"
 import { getFixer } from "./fixer"
+import { keptTest, readReproduction } from "./reproduce"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
 import {
@@ -105,6 +107,64 @@ async function lostTrust(db: Db, run: FixRun): Promise<Lost | null> {
   return "lost" in checked ? checked.lost : null
 }
 
+/** The timeline event that says since when the test's branch cannot be read. */
+const NO_ANSWER = "Waiting for the forge"
+
+/**
+ * The failing test a run starts from: an earlier run's is taken over here, and
+ * one the run has must still be where it was. Null: not now.
+ */
+async function startingPoint(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  trusted: Requester[] | undefined,
+): Promise<FixRun | null> {
+  const kept =
+    run.reproduceOnly || run.testBranch
+      ? null
+      : await keptTest(db, run, trusted?.map((row) => row.reportId) ?? null)
+  const branch = run.testBranch ?? kept?.testBranch
+  if (!branch) return run
+  const linked = await forgeFor(db, run.repoId)
+  const found = linked.ok
+    ? await linked.forge.getBranch(linked.repo, branch)
+    : linked
+  if (!found.ok) {
+    if (timelineOf(run).at(-1)?.event !== NO_ANSWER) {
+      const { message } = found
+      await move(db, run, { blockedOn: message }, now, NO_ANSWER, message)
+    } else if (stuck(run, NO_ANSWER, now, FORGE_TIMEOUT_MS)) {
+      await fail(db, run, now, found.message)
+    }
+    return null
+  }
+  const sha = found.branch?.sha
+  if (!kept) {
+    if (sha === run.testSha) return run
+    await fail(db, run, now, "The branch with the failing test changed.")
+    return null
+  }
+  // Changed since: not used.
+  if (sha !== kept.testSha) return run
+  return move(
+    db,
+    run,
+    {
+      step: "fix",
+      testResult: kept.testResult,
+      testBranch: kept.testBranch,
+      testSha: kept.testSha,
+      testFiles: kept.testFiles,
+      testNote: kept.testNote,
+      trustedReportIds: kept.trustedReportIds,
+    },
+    now,
+    "Starting from a failing test",
+    `Written by fix run #${kept.number}`,
+  )
+}
+
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const issue = await db.issue.findUniqueOrThrow({
@@ -126,15 +186,22 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (run.attempts === 0 && issue.status === "closed") {
     return cancel(db, run, now, "The issue was closed")
   }
-  // A retry reads the reports afresh, so only the person has to hold.
+  // A retry reads the reports afresh, so only the person has to hold. What a
+  // reproducer left was written from its reports: those have to hold too.
   const checked = run.trustedPerson
-    ? await stillTrusted(db, { ...run, trustedReportIds: [] })
+    ? await stillTrusted(
+        db,
+        run.testResult ? run : { ...run, trustedReportIds: [] },
+      )
     : null
   if (checked && "lost" in checked) {
     await cancel(db, run, now, trustNotes[checked.lost])
     return handToPerson(db, run, now, checked.lost)
   }
   const trusted = checked?.reports
+  const ready = await startingPoint(db, run, now, trusted)
+  if (!ready) return
+  run = ready
   const fixer = getFixer()
   const reason = await notReady(fixer)
   if (reason) {
@@ -167,6 +234,11 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     protectedPaths: protectedFor(run, repo.protectedPaths),
     trusted: Boolean(trusted),
     comments: comments.map((comment) => comment.body),
+    step: run.step,
+    ...(run.step === "fix" && run.testBranch
+      ? { test: { branch: run.testBranch } }
+      : {}),
+    testNote: run.testNote,
     instructions: repo.fixerInstructions,
     targetBranch: run.targetBranch ?? repo.targetBranch,
   }
@@ -198,9 +270,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
 
   const session = await fixer.start({
     repo: repo.fullName,
-    baseBranch: run.baseBranch,
+    baseBranch: (run.step === "fix" && run.testBranch) || run.baseBranch,
     task,
-    title: `Fix Kaido issue ${issue.number} (run ${run.number})`,
+    title: `${run.step === "reproduce" ? "Reproduce" : "Fix"} Kaido issue ${issue.number} (run ${run.number})`,
     environmentId: repo.fixerEnvironmentId,
   })
   if (!session.ok) {
@@ -259,9 +331,28 @@ function usableBranch(branch: string | undefined, run: FixRun) {
     !branch.includes("..") &&
     !branch.toLowerCase().startsWith(EXTRA_BRANCH_PREFIX) &&
     branch !== run.baseBranch &&
-    branch !== run.targetBranch
+    branch !== run.targetBranch &&
+    branch !== run.testBranch
     ? branch
     : null
+}
+
+/**
+ * Whether the branch belongs to another run: its failing test, which is never
+ * delivered, or, for a test, its fix.
+ */
+async function othersBranch(db: Db, run: FixRun, branch: string) {
+  const count = await db.fixRun.count({
+    where: {
+      repoId: run.repoId,
+      id: { not: run.id },
+      OR: [
+        { testBranch: branch },
+        ...(run.step === "reproduce" ? [{ branch }] : []),
+      ],
+    },
+  })
+  return count > 0
 }
 
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
@@ -315,6 +406,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
 
   // The turn ended, or the session was archived: what did it push? A branch
   // with changes counts whatever it said; without one it may have abandoned.
+  if (run.step === "reproduce") {
+    return reproductionEnded(db, run, now, poll, overdue)
+  }
   const nothing = (reason: string) => {
     const abandoned = readAbandon(poll.lastMessage?.text)
     return abandoned
@@ -322,7 +416,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       : retryOrFail(db, run, now, reason)
   }
   const branch = usableBranch(poll.branch, run)
-  if (!branch) return nothing("No branch was pushed.")
+  if (!branch || (await othersBranch(db, run, branch))) {
+    return nothing("No branch was pushed.")
+  }
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
   const found = await linked.forge.getBranch(linked.repo, branch)
@@ -332,6 +428,16 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!diff.ok) return forgeTrouble(db, run, now, diff.message, overdue)
   if (diff.files.length === 0) {
     return nothing("The branch has no changes.")
+  }
+  // A failing test on its own is never delivered.
+  if (run.testSha) {
+    const since = await linked.forge.compare(linked.repo, run.testSha, branch)
+    if (!since.ok) {
+      return forgeTrouble(db, run, now, since.message, overdue)
+    }
+    if (since.files.every((file) => run.testFiles.includes(file))) {
+      return nothing("Nothing was changed beyond the failing test.")
+    }
   }
   await move(
     db,
@@ -347,6 +453,132 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     "Branch pushed",
     `${diff.files.length} file${diff.files.length === 1 ? "" : "s"}, +${diff.additions} −${diff.deletions}`,
   )
+}
+
+/**
+ * A reproducing session ended its turn. A failing test counts only when the
+ * session says so and pushed it, and it may not touch protected files.
+ */
+async function reproductionEnded(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  poll: FixerPoll,
+  overdue: boolean,
+): Promise<void> {
+  const message = poll.lastMessage?.text
+  const abandoned = readAbandon(message)
+  const said = readReproduction(message)
+  if (!said && !abandoned) {
+    return retryOrFail(db, run, now, "The session did not say how it went.")
+  }
+  if (said?.result === "not_reproduced") {
+    return afterTest(db, run, now, {
+      testResult: "not_reproduced",
+      testNote: said.note,
+    })
+  }
+  const nothing = () =>
+    abandoned
+      ? abandon(db, run, now, abandoned, poll.lastMessage?.at)
+      : retryOrFail(db, run, now, "No test was pushed.")
+  const branch = usableBranch(poll.branch, run)
+  if (!branch || (await othersBranch(db, run, branch))) return nothing()
+  const linked = await forgeFor(db, run.repoId)
+  if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
+  const found = await linked.forge.getBranch(linked.repo, branch)
+  if (!found.ok) return forgeTrouble(db, run, now, found.message, overdue)
+  if (!found.branch) return nothing()
+  const diff = await linked.forge.compare(linked.repo, run.baseBranch, branch)
+  if (!diff.ok) return forgeTrouble(db, run, now, diff.message, overdue)
+  if (diff.files.length === 0) return nothing()
+  // As for a fix: what was pushed counts over an abandon, so nothing closes.
+  if (!said) {
+    return retryOrFail(db, run, now, "The session did not say how it went.")
+  }
+  const checked = await guard(db, run, linked, branch)
+  if (!checked.ok) {
+    return forgeTrouble(db, run, now, checked.message, overdue)
+  }
+  if (checked.violation) {
+    return afterTest(db, run, now, {
+      testResult: "not_reproduced",
+      testNote: said.note,
+      unused: `The test could not be used. ${checked.violation}`,
+    })
+  }
+  return afterTest(db, run, now, {
+    testResult: "reproduced",
+    testNote: said.note,
+    testBranch: branch,
+    testSha: found.branch.sha,
+    testFiles: diff.files,
+  })
+}
+
+/** The run ends here, or goes on to the fix in a new session. */
+async function afterTest(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  {
+    unused,
+    ...test
+  }: {
+    testResult: "reproduced" | "not_reproduced"
+    testNote: string
+    /** Why a test that was pushed is not used, in Kaido's words. */
+    unused?: string
+    testBranch?: string
+    testSha?: string
+    testFiles?: string[]
+  },
+) {
+  const found = test.testResult === "reproduced"
+  const event = found ? "Reproduced" : "Not reproduced"
+  const detail = unused ?? test.testNote
+  const { onlyReproduced } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+  })
+  if (run.reproduceOnly || (!found && onlyReproduced)) {
+    const done = await move(
+      db,
+      run,
+      {
+        ...test,
+        state: found ? "reproduced" : "not_reproduced",
+        outcome: event,
+        blockedOn: null,
+        error: unused ?? null,
+      },
+      now,
+      event,
+      detail,
+    )
+    if (done) await settle(db, done)
+    return
+  }
+  const next = await move(
+    db,
+    run,
+    {
+      ...test,
+      state: "starting",
+      step: "fix",
+      testTaskText: run.taskText,
+      taskText: null,
+      attempts: 0,
+      sessionId: null,
+      sessionUrl: null,
+      summary: null,
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    event,
+    detail,
+  )
+  if (next) await archiveSession(run)
 }
 
 /** The session ended without a change, and said which of the reasons. */

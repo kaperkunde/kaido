@@ -2,6 +2,7 @@ import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 import { ABANDON_RULES } from "./abandon"
+import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
 
 export { scrub }
@@ -28,6 +29,12 @@ export type TaskInput = {
   trusted?: boolean
   /** What admins wrote for the fixer, oldest first. */
   comments?: string[]
+  /** This session writes the failing test and fixes nothing. */
+  step?: "reproduce" | "fix"
+  /** A failing test to start from, on this branch. */
+  test?: { branch: string }
+  /** What a session that reproduced, or tried to, wrote. Untrusted. */
+  testNote?: string | null
   /** The admins' standing instructions for this repository. */
   instructions?: string
   /** Where fixes of this repository are merged, if anywhere. */
@@ -45,6 +52,34 @@ const SUMMARY_MAX = 2000
 
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
+
+/** What to do with the code, ahead of the rules every session has. */
+function work(input: TaskInput): string[] {
+  if (input.step === "reproduce") {
+    return [
+      `- Start from the branch \`${input.baseBranch}\`.`,
+      "- Write the smallest failing test that proves the bug. Run it and see it fail for the right reason.",
+      "- Commit only the test, in a file that holds no product code. Change no product code and fix nothing.",
+    ]
+  }
+  if (input.test) {
+    return [
+      `- Start from the branch \`${input.test.branch}\`. It holds a failing test that a first session wrote to prove the bug.`,
+      "- Run that test first and see it fail. Judge whether it is right. If it is wrong, correct it first, in a commit of its own.",
+      "- Then fix the bug until that test and the rest of the tests pass.",
+    ]
+  }
+  return [`- Start from the branch \`${input.baseBranch}\`.`]
+}
+
+/** What an earlier session wrote, which is only ever data. */
+function earlier(input: TaskInput): string | null {
+  if (!input.testNote) return null
+  const lead = input.test
+    ? "A first session wrote this about its failing test."
+    : "A first session tried to reproduce this with a failing test and could not, or its test could not be used. This is what it wrote."
+  return `${lead}\n${quote(input.testNote, "reproducer's note", SUMMARY_MAX)}`
+}
 
 /** What a session may push and open. */
 function deliveryRules(input: TaskInput, instructed: boolean): string[] {
@@ -85,18 +120,21 @@ export function instructionsCrowdOut(input: TaskInput): boolean {
 }
 
 function assemble(input: TaskInput) {
+  const reproducing = input.step === "reproduce"
   const instructions = scrub(input.instructions?.trim() ?? "", {
     keepEmails: true,
   })
   const rules = [
-    `- Start from the branch \`${input.baseBranch}\`.`,
-    ...deliveryRules(input, instructions !== ""),
+    ...work(input),
+    // The extra branch belongs to the fix: a reproducer has only its test.
+    ...deliveryRules(input, instructions !== "" && !reproducing),
     input.protectedPaths.length > 0
       ? `- Do not change files matching: ${input.protectedPaths.map((glob) => `\`${glob}\``).join(", ")}.`
       : null,
     "- Do not put secrets in the code or in commits.",
     "- Do not wait for an answer.",
     ABANDON_RULES,
+    reproducing ? REPRODUCE_END_RULES : null,
     input.trusted
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
       : null,
@@ -126,7 +164,7 @@ function assemble(input: TaskInput) {
     : []
 
   const head = [
-    `Fix Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}.`,
+    `${reproducing ? "Reproduce" : "Fix"} Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}.`,
     `${input.issueNumber} is Kaido's own number, not a GitHub issue or pull request number.`,
     "",
     ...standing,
@@ -139,6 +177,7 @@ function assemble(input: TaskInput) {
       input.reasoning
         ? quote(input.reasoning, "triage note", SUMMARY_MAX)
         : null,
+      earlier(input),
     ].filter((part) => part !== null),
   ].join("\n")
   const tail = ["Rules:", ...rules].join("\n")

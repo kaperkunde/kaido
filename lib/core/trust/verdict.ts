@@ -37,7 +37,11 @@ async function worthPointingTo(
   const { target } = found
   if (target.status === "fix_running") return true
   const running = await db.fixRun.count({
-    where: { issueId: target.id, state: { in: ACTIVE_STATES } },
+    where: {
+      issueId: target.id,
+      reproduceOnly: false,
+      state: { in: ACTIVE_STATES },
+    },
   })
   return running > 0 || (await trustedReports(db, target)).length > 0
 }

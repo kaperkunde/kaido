@@ -68,6 +68,20 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
 
+## Open pull requests
+
+- The screens and `list_pull_requests` read only `PullRequestSnapshot`, one row
+  a repository, never the forge. `lib/core/pulls/read.ts` (its own scheduler
+  area) refills a row every five minutes, two while checks run, and at the next
+  minute after a GitHub `pull_request` delivery. A failed read keeps the old
+  list and waits ten minutes.
+- GitHub is read with GraphQL, one request for 50 pull requests with their
+  checks and conflicts. No check events: that would need the App's owner to
+  change it.
+- Kaido's own are known by the fix run's pull request number, or the App as
+  author; never by a branch name or title alone. Links are built from the
+  connection's host, not taken from an answer.
+
 ## Comments, severity and abandoning
 
 - A comment for the fixer is an `ActivityEntry` of type `fixer_comment`. Every
@@ -86,6 +100,26 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - Kaido closes only over what the session had: a comment that did not reach it
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.
+
+## Red/green
+
+- Two repository boxes, both off by default: `redGreen` and `onlyReproduced`.
+  With the first, a fix run for a bug the review calls testable has two
+  sessions (`FixRun.step`): one writes a failing test, one fixes from it. It
+  is one run for the queue and for the daily limit. The step is decided in
+  `queueFixRun` from the review in hand, so it does not wait for the issue to
+  be saved.
+- A reproducer ends with `KAIDO-REPRODUCED` or `KAIDO-NOT-REPRODUCED`
+  (`lib/core/fix/reproduce.ts`), or abandons. Its test counts when the branch
+  has changes and touches no protected file. Kaido does not run it. A pushed
+  test counts over an abandon, as a pushed fix does.
+- The test branch is never merged and gets no pull request. A fix branch that
+  changes nothing beyond the test's files counts as no change.
+- `reproduce_issue` runs the first session alone and leaves the issue as it
+  is. A later fix starts from the branch while it is where it was and no fix
+  has merged since. A trusted run takes only a test made by a trusted run, and
+  every report that test was written from has to be trusted still.
+- A person who approves a fix after a failed try is not sent round again.
 
 ## Instructions for the fixer
 

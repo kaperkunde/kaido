@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { FixerNote } from "@/components/fix/fixer-words"
+import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { PageHeader } from "@/components/shared/page-header"
@@ -12,7 +13,14 @@ import { getFixRun } from "@/lib/core/actions/fix"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
-import { ABANDON, DELIVERY, OUTCOMES, RUNS, STRATEGY } from "@/lib/strings/fix"
+import {
+  ABANDON,
+  DELIVERY,
+  OUTCOMES,
+  REPRODUCE,
+  RUNS,
+  STRATEGY,
+} from "@/lib/strings/fix"
 import { trustCopy } from "@/lib/strings/trust"
 
 export const dynamic = "force-dynamic"
@@ -45,6 +53,25 @@ const Row = ({
     <dt className="text-muted-foreground">{label}</dt>
     <dd className="min-w-0 break-all">{children}</dd>
   </div>
+)
+
+/** The task of one session, exactly as sent. */
+const Given = ({ title, task }: { title: string; task: string | null }) => (
+  <>
+    <h2>{title}</h2>
+    {task ? (
+      <>
+        <p className="text-muted-foreground text-sm">{RUNS.givenNote}</p>
+        <Disclosure title={RUNS.show}>
+          <pre className="font-mono text-xs break-words whitespace-pre-wrap">
+            {task}
+          </pre>
+        </Disclosure>
+      </>
+    ) : (
+      <p className="text-muted-foreground">{RUNS.givenNothing}</p>
+    )}
+  </>
 )
 
 export default async function FixRunPage({
@@ -80,15 +107,21 @@ export default async function FixRunPage({
       />
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
-          <FixStateBadge state={run.state} />
+          <FixStateBadge state={run.state} step={run.step} />
           {run.trustedBy && (
             <Pill tone="success">
               {trustCopy.chip}: {run.trustedBy}
             </Pill>
           )}
           <span className="text-muted-foreground text-sm">
-            {RUNS.strategy}: {STRATEGY[run.strategy].short}
-            {run.deliveryByRules && `, ${DELIVERY.byRules}`}
+            {run.reproduceOnly ? (
+              REPRODUCE.hint
+            ) : (
+              <>
+                {RUNS.strategy}: {STRATEGY[run.strategy].short}
+                {run.deliveryByRules && `, ${DELIVERY.byRules}`}
+              </>
+            )}
           </span>
         </p>
         {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
@@ -130,13 +163,20 @@ export default async function FixRunPage({
               <Row label={RUNS.duration}>{duration(began, run.finishedAt)}</Row>
             )}
           </dl>
+          {run.testResult && (
+            <TestResult
+              result={run.testResult}
+              branch={run.testBranch}
+              note={run.testNote}
+            />
+          )}
           {run.abandonReason && (
             <div>
               <p className="text-muted-foreground text-sm">{ABANDON.title}</p>
               <p className="font-semibold">
                 {ABANDON.reason[run.abandonReason]}
               </p>
-              <FixerNote note={run.abandonNote} />
+              <FixerNote note={run.abandonNote} step={run.step} />
             </div>
           )}
           {run.summary && (
@@ -150,19 +190,13 @@ export default async function FixRunPage({
 
       <Card>
         <CardContent className="flex flex-col gap-3">
-          <h2>{RUNS.given}</h2>
-          {run.taskText ? (
-            <>
-              <p className="text-muted-foreground text-sm">{RUNS.givenNote}</p>
-              <Disclosure title={RUNS.show}>
-                <pre className="font-mono text-xs break-words whitespace-pre-wrap">
-                  {run.taskText}
-                </pre>
-              </Disclosure>
-            </>
-          ) : (
-            <p className="text-muted-foreground">{RUNS.givenNothing}</p>
+          {run.testTaskText && (
+            <Given title={RUNS.givenReproducer} task={run.testTaskText} />
           )}
+          <Given
+            title={run.step === "reproduce" ? RUNS.givenReproducer : RUNS.given}
+            task={run.taskText}
+          />
         </CardContent>
       </Card>
 

@@ -89,6 +89,11 @@ export function verdictToolSchema(input: {
         enum: [...SEVERITIES],
         description: "For a bug only: how bad. Otherwise leave out.",
       },
+      testable: {
+        type: "boolean",
+        description:
+          "For a bug only: whether a failing automated test can prove it.",
+      },
       reasoning: { type: "string", description: "Why, for the team." },
       title: { type: "string", description: "A short title." },
       publicSummary: {
@@ -116,6 +121,7 @@ const extras = z.object({
   // throw the verdict away.
   issueKind: z.enum(ISSUE_KINDS).optional().catch(undefined),
   severity: z.enum(SEVERITIES).optional().catch(undefined),
+  testable: z.boolean().optional().catch(undefined),
 })
 
 export type Answer = {
@@ -166,6 +172,7 @@ export function readAnswer(
         kind: rest.data.issueKind ?? null,
         severity:
           rest.data.issueKind === "bug" ? (rest.data.severity ?? null) : null,
+        testable: rest.data.issueKind === "bug" && rest.data.testable === true,
       },
     },
   }

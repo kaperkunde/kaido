@@ -57,6 +57,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
         ...issueRow(row, names),
         appChoice: choices.get(row.id) ?? null,
         fixerNote: row.verdicts[0]?.fixerNote ?? null,
+        fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
         recommended,
         suggestion: recommended ? labelOfDecision(recommended, names) : null,
         fixRepos: repos

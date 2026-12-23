@@ -173,6 +173,23 @@ issue that got a new report after the session started is reviewed again. The
 session has read what the public wrote, so check closed issues if that matters
 to you.
 
+### Red/green
+
+Two boxes in a repository's fix setup, both off at first.
+
+- **Red/green: reproduce bugs with a failing test first.** For a bug that a
+  test can prove, one session writes the smallest failing test and pushes only
+  that. A second starts from it, checks the test, corrects it if it is wrong,
+  and fixes the bug. Both are one fix run.
+- **Only fix bugs that were reproduced.** A bug the first session could not
+  reproduce goes to you with what it tried. Without this box it is fixed
+  anyway, with those notes. Bugs a test cannot prove are fixed as usual.
+
+**Reproduce** on a reviewed bug writes the test and stops there. The issue
+stays as it is, and a later fix starts from the branch. The branch with only
+a failing test is never merged and gets no pull request. Kaido does not run
+the test itself: it takes the session's word that it fails.
+
 ## What leaves your server
 
 | To                        | What                                                                                                            |
