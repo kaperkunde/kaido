@@ -278,6 +278,10 @@ export default async function IssuePage({
       <Composer
         number={number}
         waiting={Boolean(awaiting)}
+        answers={
+          awaiting?.askedBy?.resumes &&
+          fixRepos.some((repo) => repo.id === awaiting.askedBy!.repoId)
+        }
         reviewable={!busy && !issue.appUndecided}
       />
 

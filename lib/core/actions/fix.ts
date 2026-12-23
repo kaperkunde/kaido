@@ -75,7 +75,13 @@ const summary = z.object({
     .enum(["already_fixed", "not_a_bug", "needs_person"])
     .nullable()
     .describe(
-      "Why the fixer ended without a change. needs_person: it asked a question (abandonNote) and is waiting for an answer.",
+      "Why the fixer ended without a change. needs_person: it asked a question (abandonNote). question says whether it still waits. In state paused its session goes on with the answer.",
+    ),
+  question: z
+    .enum(["waiting", "answered", "ended"])
+    .nullable()
+    .describe(
+      "What has become of a needs_person question. waiting: it still needs an answer. ended: decided or closed without one.",
     ),
   createdAt: z.string(),
 })
@@ -336,7 +342,9 @@ export const listFixRuns = defineAction({
         ...(input.issueId ? { issueId: input.issueId } : {}),
         ...(input.issueNumber ? { issue: { number: input.issueNumber } } : {}),
         ...(input.repoId ? { repoId: input.repoId } : {}),
-        ...(input.active ? { state: { in: ACTIVE_STATES } } : {}),
+        ...(input.active
+          ? { state: { in: [...ACTIVE_STATES, "paused"] } }
+          : {}),
       },
       orderBy: [{ createdAt: "desc" }, { number: "desc" }],
       take: input.limit,

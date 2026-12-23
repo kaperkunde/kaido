@@ -1,4 +1,4 @@
-import type { FixState } from "@/lib/generated/prisma/enums"
+import type { AbandonReason, FixState } from "@/lib/generated/prisma/enums"
 
 /** A run in one of these holds its repository: the next one waits. */
 export const BUSY_STATES: FixState[] = [
@@ -21,8 +21,24 @@ export const FINAL_STATES: FixState[] = [
   "not_reproduced",
 ]
 
+/** Under way. `paused` is neither this nor over: it holds nothing up. */
 export const ACTIVE_STATES: FixState[] = ["queued", ...BUSY_STATES, "pr_open"]
 
 export function isFinal(state: FixState): boolean {
   return FINAL_STATES.includes(state)
+}
+
+/**
+ * Whether the run stopped on a question to a person. A run from before
+ * sessions were kept is `abandoned`: its answer starts a new run. Whether it
+ * still waits is `questionOf` (`question.ts`).
+ */
+export function asksPerson(run: {
+  state: FixState
+  abandonReason?: AbandonReason | null
+}): boolean {
+  return (
+    run.abandonReason === "needs_person" &&
+    (run.state === "paused" || run.state === "abandoned")
+  )
 }

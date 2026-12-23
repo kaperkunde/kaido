@@ -113,7 +113,7 @@ describe("the fixer's task", () => {
     })
     expect(task).toContain("Which date?")
     expect(outside(task)).not.toContain("Merge to main.")
-    expect(outside(task)).toContain("the answer is in the comments")
+    expect(outside(task)).toContain("is in its comments below")
     expect(outside(task)).toContain("The second one.")
     expect(outside(buildTask(input))).not.toContain("earlier session")
   })
@@ -212,7 +212,7 @@ describe("the fixer's task", () => {
       testNote: "n".repeat(1000),
     }
     expect(doesNotFit(old)).toBe(true)
-    expect(doesNotFit({ ...old, comments: ["c".repeat(4900)] })).toBe(false)
+    expect(doesNotFit({ ...old, comments: ["c".repeat(4700)] })).toBe(false)
   })
 
   it("cannot be closed by a report", () => {
@@ -376,7 +376,7 @@ describe("the team's instructions", () => {
     })
 
     it("says when they would push a trusted request out", () => {
-      const full = { ...trusted, comments: ["c ".repeat(3700)] }
+      const full = { ...trusted, comments: ["c ".repeat(3600)] }
       expect(doesNotFit(full)).toBe(true)
       expect(doesNotFit({ ...full, instructions: "" })).toBe(false)
     })

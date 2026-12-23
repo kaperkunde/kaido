@@ -27,6 +27,7 @@ function fakeServer() {
     interrupt_session: { sent: true },
     send_message: { sent: true, interrupted: null },
     archive_session: { archived: true },
+    unarchive_session: { unarchived: true },
   }
   const errors: Record<string, string> = {}
   const seen: (string | null)[] = []
@@ -186,6 +187,17 @@ describe("the claude-sessions fixer", () => {
     expect(await server.fixer.loginFinish("code#state")).toEqual({ ok: true })
     expect(await server.fixer.stop("cse_1")).toEqual({ ok: true })
     expect(await server.fixer.archive("cse_1")).toEqual({ ok: true })
+  })
+
+  it("brings an archived session back, or says why not", async () => {
+    const server = fakeServer()
+    expect(await server.fixer.unarchive("cse_1")).toEqual({ ok: true })
+    server.errors.unarchive_session = "It asks for a trusted device."
+    expect(await server.fixer.unarchive("cse_1")).toEqual({
+      ok: false,
+      code: "INVALID",
+      message: "It asks for a trusted device.",
+    })
   })
 
   it("does not repeat what the server said about a code", async () => {

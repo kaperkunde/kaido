@@ -50,11 +50,14 @@ export const DEFAULT_MODE: Mode = "comment"
 export function Composer({
   number,
   waiting = false,
+  answers = false,
   reviewable = false,
 }: {
   number: number
   /** A decision waits for this person. */
   waiting?: boolean
+  /** The fixer waits for this person: a comment is the answer. */
+  answers?: boolean
   /** The AI issue reviewer can be asked to look again. */
   reviewable?: boolean
 }) {
@@ -99,7 +102,9 @@ export function Composer({
         />
         <p id={`${id}-hint`} className="text-muted-foreground text-xs">
           {hint}
-          {waiting && mode === "comment" && ` ${COMMENTS.waiting}`}
+          {waiting &&
+            mode === "comment" &&
+            ` ${answers ? COMMENTS.answers : COMMENTS.waiting}`}
         </p>
         <FormError error={error} />
         <div className="flex flex-wrap items-center justify-between gap-2">

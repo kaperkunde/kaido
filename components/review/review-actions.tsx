@@ -39,7 +39,12 @@ export function ReviewActions({
   /** The fixer waits for an answer: it goes in the notes. */
   question?: boolean
   /** The run that asked: the answer goes back to its repository. */
-  askedBy?: { repoId: string; strategy: Delivery | "branch_only" } | null
+  askedBy?: {
+    repoId: string
+    strategy: Delivery | "branch_only"
+    /** Its session goes on with the answer. */
+    resumes: boolean
+  } | null
   /** Names the suggestion on screen: approving another one does nothing. */
   recommendation?: string
 }) {
@@ -69,6 +74,10 @@ export function ReviewActions({
         ? "pr"
         : landsAs(repo, recommended))
   const written = notes.trim()
+  // Its session waits: the answer is all it needs, in words or not.
+  const resumes = question && askedHere && askedBy!.resumes
+  const words = written || (resumes ? COMMENTS.goOnWords : undefined)
+  const answer = !resumes ? null : written ? QUEUE.answer : COMMENTS.goOn
   return (
     <div className="flex flex-col gap-2">
       {question && askedHere && (
@@ -134,14 +143,14 @@ export function ReviewActions({
                   approveReviewAction({
                     number,
                     delivery: lands ?? undefined,
-                    notes: written || undefined,
+                    notes: words,
                     recommendation,
                   }),
                 (done) => setChanged(Boolean(done.changed)),
               )
             }
           >
-            {UI.approve}
+            {(suggested && answer) ?? UI.approve}
           </Button>
         )}
         {!suggested && (repo || question) && fixRepos.length > 0 && (
@@ -159,12 +168,12 @@ export function ReviewActions({
                     repoId: repo.id,
                     ...(lands ? { delivery: lands } : {}),
                   },
-                  notes: written || undefined,
+                  notes: words,
                 }),
               )
             }
           >
-            {COMMENTS.sendToFix}
+            {answer ?? COMMENTS.sendToFix}
           </Button>
         )}
         <VerdictPicker

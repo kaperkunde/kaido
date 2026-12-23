@@ -9,6 +9,7 @@ import { useState } from "react"
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
 import { reproduceIssueAction } from "@/lib/actions/fix"
+import type { QuestionState } from "@/lib/core/fix/question"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
 import type {
@@ -33,6 +34,7 @@ export type ReproductionProps = {
     note: string | null
     abandonReason: AbandonReason | null
     abandonNote: string | null
+    question: QuestionState | null
   } | null
   canReproduce: boolean
   repos: { id: string; fullName: string }[]
@@ -69,12 +71,14 @@ export function Reproduction({
           ) : reproduction.abandonReason ? (
             <div>
               <p className="font-semibold">
-                {ABANDON.reason[reproduction.abandonReason]}
+                {reproduction.question
+                  ? ABANDON.question[reproduction.question]
+                  : ABANDON.reason[reproduction.abandonReason]}
               </p>
               <FixerNote
                 note={reproduction.abandonNote}
                 step="reproduce"
-                question={reproduction.abandonReason === "needs_person"}
+                question={reproduction.question === "waiting"}
               />
             </div>
           ) : (

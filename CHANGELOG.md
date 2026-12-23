@@ -12,6 +12,13 @@
   says so, instead of after an hour as "CI did not finish in time".
 - The fixer may change protected files where the team or a trusted request asks
   for that change. The pull request still always waits for a person.
+- When the fixer needs you, for example for a setting only you can change, its
+  session waits. Your answer, or one tap on "I did it, go on", goes to that same
+  session. Other fixes in the repository go on meanwhile. New migration.
+- A comment on an issue whose fix has an open pull request reaches the fixer
+  too. It can add commits to it, and Kaido checks them like the first ones.
+- A fix run says it waits for your answer only while it does. Afterwards it
+  reads "Answered" or "Ended", also for older runs.
 - When the fixer needs you, the issue says it is waiting for your answer and
   shows its whole question. Answer in the notes field and send it to fix.
 - Only deleted data, revoked or rotated secrets and replies to watchers are

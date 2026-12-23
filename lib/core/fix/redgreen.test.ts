@@ -323,7 +323,7 @@ describe("reproduce, then fix", () => {
 
     // It found none, so it does not guess.
     await end(id, "KAIDO-ABANDON: needs_person\nNo cause in the code.")
-    expect((await read(id)).state).toBe("abandoned")
+    expect((await read(id)).state).toBe("paused")
     expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
   })
 

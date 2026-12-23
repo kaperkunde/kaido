@@ -2,16 +2,21 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { Decider } from "@/lib/core/contracts/seams"
 import { withIssueLock } from "@/lib/core/issues/lock"
+import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { COMMENTS } from "@/lib/strings/fix"
+import { ABANDON, COMMENTS, RESUME } from "@/lib/strings/fix"
 
+import { waitingRun } from "./abandon"
 import { getFixer } from "./fixer"
+import { resumeRun } from "./queue"
 import { scrub } from "./scrub"
+import { eventAt } from "./store"
 
 /**
- * What an admin writes for the fixer. A running session gets it at once; every
- * later run has it in its task. A FixerDelivery row is made before anything is
+ * What an admin writes for the fixer. A running session gets it at once; one
+ * that waits for an answer, or whose pull request is open, goes on with it;
+ * every later run has it in its task. A FixerDelivery row is made before anything is
  * sent, so no session gets a comment twice.
  */
 
@@ -92,6 +97,95 @@ async function send(
   return sent.ok
 }
 
+/** The comments this run has not had, nor was tried with. */
+export function unsentComments(db: Db, run: FixRun) {
+  return db.activityEntry.findMany({
+    where: {
+      issueId: run.issueId,
+      type: "fixer_comment",
+      deliveries: { none: { fixRunId: run.id } },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, body: true },
+  })
+}
+
+/** Everything a waiting session has not had yet, as one message. */
+export async function sendWaiting(
+  db: Db,
+  run: FixRun,
+  message: (comments: string[]) => string,
+): Promise<Result> {
+  return withIssueLock(run.issueId, async () => {
+    const comments = await unsentComments(db, run)
+    const ids = comments.map((comment) => comment.id)
+    await claimForTask(db, run.id, ids)
+    const sent = await getFixer().send(
+      run.sessionId!,
+      message(comments.map((comment) => scrub(comment.body))),
+    )
+    if (sent.ok) await markSent(db, run.id, ids, new Date())
+    else await markFailed(db, run.id, ids)
+    return sent
+  })
+}
+
+/** They cannot reach this run: they wait for another one. */
+export async function markFailed(db: Db, runId: string, ids: string[]) {
+  await claimForTask(db, runId, ids)
+  await db.fixerDelivery.updateMany({
+    where: { fixRunId: runId, commentId: { in: ids } },
+    data: { failed: true },
+  })
+}
+
+/**
+ * A comment is an answer to the run that asked, and something new to do for a
+ * run with an open pull request. Called with the issue's lock.
+ */
+async function resumeWith(
+  db: Db,
+  issueId: string,
+  commentId: string,
+  by: Decider,
+  now: Date,
+): Promise<void> {
+  const issue = await db.issue.findUniqueOrThrow({ where: { id: issueId } })
+  if (issue.status === "closed") return
+  const asking = await waitingRun(db, issueId)
+  const runs = await db.fixRun.findMany({
+    where: {
+      issueId,
+      OR: [{ state: "pr_open" }, { id: asking?.id ?? "" }],
+      sessionId: { not: null },
+      deliveries: { none: { commentId } },
+    },
+    orderBy: { number: "asc" },
+  })
+  const fixable = asking
+    ? (await fixRepos(db, issue.appId)).map((repo) => repo.id)
+    : []
+  for (const run of runs) {
+    if (run.state === "pr_open") {
+      await resumeRun(db, run, RESUME.commented(by.name), now)
+      continue
+    }
+    // Moved on, or fixing was switched off there: a person chooses where.
+    if (issue.status !== "waiting_review" || !fixable.includes(run.repoId)) {
+      continue
+    }
+    if (!(await resumeRun(db, run, RESUME.answered(by.name), now))) continue
+    await db.issue.update({
+      where: { id: issueId },
+      data: { status: "fix_running" },
+    })
+    await db.verdict.updateMany({
+      where: { issueId, state: "awaiting_review" },
+      data: { state: "replaced" },
+    })
+  }
+}
+
 /** For a run already at work: what came in while its session was starting. */
 export async function deliverWaiting(db: Db, run: FixRun): Promise<void> {
   if (!run.sessionId) return
@@ -100,6 +194,20 @@ export async function deliverWaiting(db: Db, run: FixRun): Promise<void> {
       await send(db, run, comment)
     }
   })
+}
+
+/** When a run of the issue last ended or asked something. */
+async function lastStop(db: Db, issueId: string): Promise<Date | null> {
+  const runs = await db.fixRun.findMany({
+    where: { issueId },
+    select: { finishedAt: true, timeline: true },
+  })
+  const times = runs.flatMap((run) =>
+    [run.finishedAt, eventAt(run, ABANDON.asked)].filter((at) => at !== null),
+  )
+  return times.length > 0
+    ? new Date(Math.max(...times.map((at) => at.getTime())))
+    : null
 }
 
 export async function addFixerComment(
@@ -111,21 +219,18 @@ export async function addFixerComment(
     now: Date
     /**
      * The same words from this person are not added again, however old, until
-     * a run of the issue ends: after that they answer something new.
+     * a run of the issue ends or asks: after that they answer something new.
      */
     once?: boolean
+    /** Only kept: a session that waits does not go on with it. */
+    saveOnly?: boolean
   },
 ): Promise<Result<{ sentTo: number[]; failed: number[] }>> {
-  const { issueId, body, by, now, once } = input
+  const { issueId, body, by, now, once, saveOnly } = input
   return withIssueLock(issueId, async () => {
-    const ended = once
-      ? await db.fixRun.findFirst({
-          where: { issueId, finishedAt: { not: null } },
-          orderBy: { finishedAt: "desc" },
-          select: { finishedAt: true },
-        })
-      : null
-    const since = once ? ended?.finishedAt : new Date(now.getTime() - REPEAT_MS)
+    const since = once
+      ? await lastStop(db, issueId)
+      : new Date(now.getTime() - REPEAT_MS)
     const before = await db.activityEntry.findFirst({
       where: {
         issueId,
@@ -139,6 +244,7 @@ export async function addFixerComment(
       },
     })
     if (before) {
+      if (!saveOnly) await resumeWith(db, issueId, before.id, by, now)
       const numbers = (sent: boolean) =>
         before.deliveries
           .filter((row) => (sent ? row.sentAt !== null : row.failed))
@@ -179,6 +285,7 @@ export async function addFixerComment(
       const sent = await send(db, run, comment)
       if (sent !== null) (sent ? sentTo : failed).push(run.number)
     }
+    if (!saveOnly) await resumeWith(db, issueId, comment.id, by, now)
     return ok({ sentTo, failed })
   })
 }

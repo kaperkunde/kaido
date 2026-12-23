@@ -18,6 +18,7 @@ import {
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
 import { queueFixRun } from "@/lib/core/fix/queue"
+import { endPaused } from "@/lib/core/fix/settle"
 import {
   decisionLabel,
   readRecommended,
@@ -357,6 +358,7 @@ async function apply(
       verdictId: verdict.id,
       mustBeTrusted: trusted !== null,
       triage: input.triage,
+      by: input.by?.name,
     })
     if (!queued.ok) {
       await db.verdict.delete({ where: { id: verdict.id } })
@@ -372,6 +374,9 @@ async function apply(
     },
     data: { state: "replaced" },
   })
+
+  // Decided otherwise: an answer has its run back in the queue by now.
+  await endPaused(db, { issueId: issue.id }, now)
 
   const closing = STATUS_AFTER[decision.kind] === "closed"
   await db.issue.update({

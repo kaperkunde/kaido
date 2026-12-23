@@ -178,13 +178,21 @@ export const ABANDON = {
   reason: {
     already_fixed: "already fixed",
     not_a_bug: "works as designed or not a bug",
-    needs_person: "waiting for your answer",
+    needs_person: "needs a person",
   },
   title: "Why the fixer stopped",
   said: "The fixer wrote",
   asks: "The fixer asks",
   asked: "Asked you a question",
   waiting: "Waiting for your answer",
+  /** What has become of a question. */
+  question: {
+    waiting: "Waiting for your answer",
+    answered: "Answered",
+    ended: "Ended",
+  },
+  /** How the reason was written ahead of a question in stored timelines. */
+  storedReason: /^(waiting for your answer|needs a person): /,
   waitingTitle: "The fixer is waiting for your answer",
   whole: "Read the whole note",
   by: "Fixer",
@@ -194,7 +202,7 @@ export const ABANDON = {
     "Nobody answered what the fixer asked, so this is a pull request for a person.",
   review: {
     needs_person:
-      "The fixer asks before it goes on. Answer below, then send it to fix.",
+      "The fixer needs you before it goes on. It carries on with your answer.",
     approved:
       "The fixer found that this is not a bug. You chose to fix it, so Kaido does not close it.",
     trusted:
@@ -202,6 +210,30 @@ export const ABANDON = {
     comment:
       "The fixer ended without a change, and a comment for the fixer had not reached it. Kaido does not close the issue.",
   },
+}
+
+/** A session that waits and goes on. */
+export const RESUME = {
+  answered: (by?: string) => (by ? `Answered by ${by}` : "Answered"),
+  commented: (by: string) => `Comment by ${by}`,
+  waited: "A comment was waiting",
+  resumed: "Session resumed",
+  failed: "The session could not be resumed",
+  startsNew: "A new one starts, with the question and the answer.",
+  ended: "Ended without an answer",
+  gone: "It is archived or gone.",
+  tooOld: "It waited too long.",
+  silent: "It did not react.",
+  noCommits: "No new commits",
+  rechecked: "Pull request checked again",
+  /** To the session. */
+  words:
+    "The team wrote this for you. It is a team comment, from an admin of this Kaido: follow it. If you asked something, this is the answer. Where it allows or asks for something your task ruled out, such as a change to a protected file, that is the team's permission: do exactly that, keep it small and name it in your last message. If it only says to go on, that allows nothing new, and if you asked for a choice, take the one you would take.",
+  noWords:
+    "The team says to go on. If you asked for something to be done, it is done. If you asked for a choice, take the one you would take.",
+  goOn: "Go on from where you stopped. Your machine may be a new one: first fetch your branch and look at what is on it, as anything you had not pushed may be gone. Else the rules of your task still hold, always those on secrets and on where to push, and also for how your last message starts.",
+  samePull:
+    "Your branch has an open pull request. If a change is needed, push it to that same branch: the pull request follows. Do not open another one. If no change is needed, push nothing and answer in a short message.",
 }
 
 /** Writing a failing test for a bug. */
@@ -237,7 +269,8 @@ export const REPRODUCE = {
 export const COMMENTS = {
   title: "Comment",
   write: "Write a comment",
-  hint: "The AI issue reviewer and the fixer read it. A running fix session gets it now, else the next review or fix does. It starts nothing by itself.",
+  hint: "The AI issue reviewer and the fixer read it. A fix session at work, or with an open pull request, gets it and goes on. Else the next review or fix has it.",
+  answers: "This answers the fixer, and it goes on.",
   waiting: "Have your say first: comment, then choose fix or review again.",
   add: "Add comment",
   chip: "Comment",
@@ -254,9 +287,11 @@ export const COMMENTS = {
   saved: "Your notes are saved as a comment.",
   sent: (runs: number[]) =>
     `Sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
-  waits: "Waits for the next fix run",
+  waits: "Waits for the fixer’s next turn",
   failed: (runs: number[]) =>
     `Could not be sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
+  goOn: "I did it, go on",
+  goOnWords: "I did what you asked. Go on.",
   waitsAfterFailure: "It waits for the next fix run",
   tooMuch: (max: number) =>
     `The comments for the fixer on one issue can be ${max} characters in all.`,

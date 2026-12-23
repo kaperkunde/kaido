@@ -1,0 +1,798 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { getFixRun, listFixRuns } from "@/lib/core/actions/fix"
+import {
+  approveSuggestion,
+  commentToFixer,
+  listReviewQueue,
+  setVerdict,
+} from "@/lib/core/actions/review"
+import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import { issueDetail } from "@/lib/core/issues/detail"
+import { waitingForYou } from "@/lib/core/issues/waiting"
+import { applyDecision } from "@/lib/core/review/execute"
+import { createRequest } from "@/lib/core/trust/request"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import { ABANDON, COMMENTS, RESUME } from "@/lib/strings/fix"
+import { createTestDb, type TestDb } from "@/test/db"
+import {
+  makeAdmin,
+  makeApp,
+  makeIssue,
+  makeRepo,
+  makeReport,
+} from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+
+import { stopFixRun } from "./control"
+import { pullRequestMerged } from "./hooks"
+import { NEEDS_HUMAN_LABEL, RESUME_MAX_MS } from "./machine"
+import { queueFixRun } from "./queue"
+import { timelineOf } from "./store"
+import { tick } from "./tick"
+
+/** A session that waits, for an answer or with its pull request, goes on. */
+
+let test: TestDb
+let fakes: ReturnType<typeof useFakes>
+let now: Date
+let admin: ActionCtx["admin"]
+
+beforeAll(async () => {
+  test = await createTestDb()
+  admin = await makeAdmin(test.db)
+})
+afterAll(() => test.close())
+beforeEach(async () => {
+  resetOverrides()
+  fakes = useFakes()
+  // Some rows get the real time: what a test does later has to stay before it.
+  now = new Date(Date.now() - 60 * 24 * 60 * 60_000)
+  await test.db.fixRun.deleteMany()
+  await test.pg.exec("DELETE FROM queue.jobs")
+})
+
+async function pass(minutes = 1) {
+  now = new Date(now.getTime() + minutes * 60_000)
+  await tick(test.db, now)
+}
+
+async function setUp(settings: Partial<Prisma.RepoUncheckedCreateInput> = {}) {
+  const app = await makeApp(test.db)
+  const repo = await makeRepo(test.db, { appId: app.id, ...settings })
+  return { ...(await another({ app, repo })), app, repo }
+}
+
+/** One more issue with a queued run in the same repository. */
+async function another({
+  app,
+  repo,
+}: {
+  app: { id: string; orgId: string }
+  repo: { id: string }
+}) {
+  const issue = await makeIssue(test.db, {
+    appId: app.id,
+    status: "fix_running",
+  })
+  await makeReport(test.db, { issueId: issue.id, text: "Export fails" })
+  const queued = await queueFixRun(test.db, {
+    issueId: issue.id,
+    repoId: repo.id,
+  })
+  if (!queued.ok) throw new Error(queued.message)
+  return { issue, id: queued.fixRun.id }
+}
+type At = Awaited<ReturnType<typeof setUp>>
+
+const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
+const statusOf = async (at: At) =>
+  (await test.db.issue.findUniqueOrThrow({ where: { id: at.issue.id } })).status
+const events = async (id: string) =>
+  timelineOf(await read(id)).map((entry) => entry.event)
+const session = async (id: string) =>
+  fakes.fixer.sessions.get((await read(id)).sessionId!)!
+const ctx = (at: At): ActionCtx => ({
+  db: test.db,
+  admin,
+  orgId: at.app.orgId,
+  now: (now = new Date(now.getTime() + 1000)),
+})
+const comment = (at: At, text: string, saveOnly?: boolean) =>
+  executeAction(commentToFixer, ctx(at), {
+    number: at.issue.number,
+    text,
+    saveOnly,
+  })
+const answer = (at: At, notes?: string) =>
+  executeAction(setVerdict, ctx(at), {
+    number: at.issue.number,
+    decision: { kind: "fix", repoId: at.repo.id },
+    notes,
+  })
+
+const QUESTION = "Allow the package on npm, in its settings. Then say so."
+
+/** The session ends its turn with these words. */
+async function say(id: string, text: string, branch?: string) {
+  now = new Date(now.getTime() + 1000)
+  fakes.fixer.set((await read(id)).sessionId!, {
+    state: "turn_ended",
+    branch,
+    lastMessage: { text, at: now.toISOString() },
+  })
+  await pass()
+}
+
+/** It pushed a commit to its branch, and says so. */
+async function push(at: At, id: string, sha: string, files = ["src/a.ts"]) {
+  const branch = "claude/work"
+  const key = `${at.repo.fullName}:${branch}`
+  fakes.forge.branches.add(key)
+  fakes.forge.heads.set(key, sha)
+  fakes.forge.diffs.set(key, { files, additions: 1, deletions: 0 })
+  await say(id, `Pushed ${sha}.`, branch)
+}
+
+async function asked(at: At) {
+  await pass()
+  await say(at.id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
+}
+
+describe("a fixer that needs a person", () => {
+  it("pauses, and goes on in its own session with the answer", async () => {
+    const at = await setUp()
+    await asked(at)
+    const paused = await read(at.id)
+    expect(paused).toMatchObject({ state: "paused", finishedAt: null })
+    expect((await session(at.id)).archived).toBe(false)
+    expect(await statusOf(at)).toBe("waiting_review")
+    expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
+      question: true,
+      fixerNote: QUESTION,
+      askedBy: { repoId: at.repo.id, resumes: true },
+    })
+    // Counted once, wherever what waits is counted.
+    const waits = () =>
+      test.db.issue.count({ where: waitingForYou(at.app.orgId) })
+    const queue = () => executeAction(listReviewQueue, ctx(at), {})
+    expect(await waits()).toBe(1)
+    expect(await queue()).toMatchObject({
+      total: 1,
+      items: [{ number: at.issue.number }],
+    })
+    // It waits as long as it takes.
+    await pass(24 * 60)
+    expect((await read(at.id)).state).toBe("paused")
+
+    expect(await answer(at, "Allowed, version 2 only.")).toMatchObject({
+      ok: true,
+      status: "fix_running",
+    })
+    expect((await read(at.id)).state).toBe("queued")
+    expect(await waits()).toBe(0)
+    expect(await queue()).toMatchObject({ total: 0, items: [] })
+    await pass()
+    expect(await read(at.id)).toMatchObject({
+      state: "session_running",
+      number: paused.number,
+      sessionId: paused.sessionId,
+      attempts: 1,
+      abandonReason: null,
+    })
+    expect(await test.db.fixRun.count()).toBe(1)
+    expect(fakes.fixer.sessions.size).toBe(1)
+    const { messages } = await session(at.id)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain("Allowed, version 2 only.")
+    expect(messages[0]).toContain("first fetch your branch")
+    expect((await events(at.id)).slice(-3)).toEqual([
+      ABANDON.asked,
+      RESUME.answered(admin.name),
+      RESUME.resumed,
+    ])
+
+    // What it had said before does not count again.
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    await push(at, at.id, "one")
+    expect((await read(at.id)).state).toBe("pr_open")
+  })
+
+  it("takes a comment as the answer, but not one that is only saved", async () => {
+    const at = await setUp()
+    await asked(at)
+    await comment(at, "For later", true)
+    expect((await read(at.id)).state).toBe("paused")
+    expect(await comment(at, "Done")).toMatchObject({ ok: true })
+    expect(await statusOf(at)).toBe("fix_running")
+    await pass()
+    const { messages } = await session(at.id)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatch(/For later\n\nDone/)
+    expect(await test.db.verdict.count({ where: { state: "awaiting_review" } }))
+      // Nothing is left waiting on the issue.
+      .toBe(0)
+  })
+
+  it("may do what its rules forbid once the team says yes", async () => {
+    const at = await setUp({
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      protectedPaths: [".github/**"],
+    })
+    await asked(at)
+    await answer(at, "Yes, you may.")
+    await pass()
+    const [message] = (await session(at.id)).messages
+    expect(message).toContain("Yes, you may.")
+    expect(message).toContain("that is the team's permission")
+    // Kaido's own look stays: a person merges it.
+    await push(at, at.id, "one", [".github/workflows/ci.yml"])
+    await pass()
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: expect.stringContaining(".github/workflows/ci.yml"),
+    })
+    expect(fakes.forge.pullRequests).toMatchObject([{ merged: false }])
+  })
+
+  it("goes on without words too", async () => {
+    const at = await setUp()
+    await asked(at)
+    await answer(at)
+    await pass()
+    expect((await session(at.id)).messages[0]).toContain(RESUME.noWords)
+  })
+
+  it("answers once, however often it is sent", async () => {
+    const at = await setUp()
+    await asked(at)
+    await answer(at, COMMENTS.goOnWords)
+    expect(await answer(at, COMMENTS.goOnWords)).toMatchObject({ ok: true })
+    // Before its turn: this one goes along.
+    await comment(at, "And mind the tests")
+    await pass()
+    await pass()
+    const { messages } = await session(at.id)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain("And mind the tests")
+    expect(messages[0]!.split(COMMENTS.goOnWords)).toHaveLength(2)
+    expect(await test.db.fixRun.count()).toBe(1)
+  })
+
+  it("asks a second question, answered with the same words", async () => {
+    const at = await setUp()
+    await asked(at)
+    await answer(at, COMMENTS.goOnWords)
+    await pass()
+    await say(at.id, "KAIDO-ABANDON: needs_person\nNow the token.")
+    expect((await read(at.id)).state).toBe("paused")
+    expect(await statusOf(at)).toBe("waiting_review")
+    expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
+      question: true,
+      fixerNote: "Now the token.",
+    })
+    await answer(at, COMMENTS.goOnWords)
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    const { messages } = await session(at.id)
+    expect(messages).toHaveLength(2)
+    expect(messages[1]).toContain(COMMENTS.goOnWords)
+  })
+
+  it("does not hold the repository, and waits its turn after the answer", async () => {
+    const at = await setUp()
+    const next = await another(at)
+    await asked(at)
+    await pass()
+    expect((await read(next.id)).state).toBe("session_running")
+    await answer(at, "Done")
+    await pass()
+    expect((await read(at.id)).state).toBe("queued")
+    expect((await session(at.id)).messages).toEqual([])
+    await stopFixRun(test.db, next.id, "sam", now)
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+  })
+
+  it("pauses with work on its branch, and names it to a new session", async () => {
+    const at = await setUp()
+    await pass()
+    fakes.forge.branches.add(`${at.repo.fullName}:claude/part`)
+    await say(at.id, `KAIDO-ABANDON: needs_person\n${QUESTION}`, "claude/part")
+    expect(await read(at.id)).toMatchObject({
+      state: "paused",
+      branch: "claude/part",
+    })
+    expect(fakes.forge.pullRequests).toEqual([])
+    const first = (await read(at.id)).sessionId!
+    fakes.fixer.set(first, { state: "gone" })
+    await answer(at, "Allowed.")
+    await pass()
+    await pass()
+    const run = await read(at.id)
+    expect(run).toMatchObject({ state: "session_running", attempts: 1 })
+    expect(run.sessionId).not.toBe(first)
+    expect(run.taskText).toContain("claude/part")
+    expect(run.taskText).toContain(QUESTION)
+    expect(run.taskText).toContain("Allowed.")
+    expect(await events(at.id)).toContain(RESUME.failed)
+  })
+
+  it.each([
+    ["refuses the message", async () => void (fakes.fixer.refuseSend = true)],
+    ["waited too long", () => pass(RESUME_MAX_MS / 60_000 + 1)],
+  ])("starts a new session when the old one %s", async (_what, happen) => {
+    const at = await setUp()
+    await asked(at)
+    const first = (await read(at.id)).sessionId!
+    await happen()
+    await answer(at, "Allowed.")
+    await pass()
+    await pass()
+    const run = await read(at.id)
+    expect(run.state).toBe("session_running")
+    expect(run.sessionId).not.toBe(first)
+    expect(run.taskText).toContain("Allowed.")
+    expect(fakes.fixer.sessions.get(first)!.archived).toBe(true)
+  })
+
+  it("starts a new session when the old one does not react", async () => {
+    const at = await setUp()
+    await asked(at)
+    const first = (await read(at.id)).sessionId!
+    await answer(at, "Allowed.")
+    await pass()
+    await pass(5)
+    expect((await read(at.id)).sessionId).toBe(first)
+    await pass(6)
+    await pass()
+    const run = await read(at.id)
+    expect(run.state).toBe("session_running")
+    expect(run.sessionId).not.toBe(first)
+  })
+
+  it("waits while the fixer is out of reach", async () => {
+    const at = await setUp()
+    await asked(at)
+    await answer(at, "Done")
+    fakes.fixer.down = true
+    await pass()
+    await pass(60)
+    expect((await read(at.id)).state).toBe("queued")
+    fakes.fixer.down = false
+    await pass()
+    expect((await session(at.id)).messages).toHaveLength(1)
+  })
+
+  it.each([
+    ["closed", { kind: "close", reason: "wont_fix" } as const],
+    ["put on hold", { kind: "hold" } as const],
+  ])("ends when the issue is %s", async (_what, decision) => {
+    const at = await setUp()
+    await asked(at)
+    await executeAction(setVerdict, ctx(at), {
+      number: at.issue.number,
+      decision,
+    })
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect((await session(at.id)).archived).toBe(true)
+    expect((await read(at.id)).finishedAt).not.toBeNull()
+  })
+
+  it("ends when the issue is closed from outside", async () => {
+    const at = await setUp()
+    await asked(at)
+    await test.db.issue.update({
+      where: { id: at.issue.id },
+      data: { status: "closed" },
+    })
+    await comment(at, "Too late")
+    await pass()
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect((await session(at.id)).archived).toBe(true)
+    expect((await session(at.id)).messages).toEqual([])
+  })
+
+  it("does not go on when the issue closes before its turn", async () => {
+    const at = await setUp()
+    await asked(at)
+    await answer(at, "Done")
+    await executeAction(setVerdict, ctx(at), {
+      number: at.issue.number,
+      decision: { kind: "close", reason: "wont_fix" },
+    })
+    await pass()
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect((await session(at.id)).messages).toEqual([])
+  })
+
+  it("makes room for a new run when the reviewer says fix again", async () => {
+    const at = await setUp()
+    await asked(at)
+    const decided = await applyDecision(
+      test.db,
+      {
+        issueId: at.issue.id,
+        source: "ai",
+        decision: { kind: "fix", repoId: at.repo.id, reasoning: "" },
+        now,
+      },
+      { replaceAwaiting: true },
+    )
+    expect(decided.ok).toBe(true)
+    expect((await read(at.id)).state).toBe("cancelled")
+    await pass()
+    const runs = await test.db.fixRun.findMany({ orderBy: { number: "desc" } })
+    expect(runs).toHaveLength(2)
+    expect(runs[0]!.taskText).toContain(QUESTION)
+  })
+
+  it("can be stopped, and its question still answered", async () => {
+    const at = await setUp()
+    await asked(at)
+    await stopFixRun(test.db, at.id, "sam", now)
+    expect((await session(at.id)).archived).toBe(true)
+    const queue = await executeAction(listReviewQueue, ctx(at), {})
+    expect(queue).toMatchObject({
+      items: [{ question: true, askedBy: { resumes: false } }],
+    })
+    await answer(at, "Done")
+    await pass()
+    expect(await test.db.fixRun.count()).toBe(2)
+  })
+})
+
+describe("a run that asked before sessions were kept", () => {
+  /** As the rows stand: abandoned, and its session archived. */
+  async function old(sessionId?: null) {
+    const at = await setUp()
+    await asked(at)
+    const run = await read(at.id)
+    const kept = await session(at.id)
+    kept.archived = true
+    kept.poll = { ...kept.poll, state: "gone" }
+    await test.db.fixRun.update({
+      where: { id: at.id },
+      data: {
+        state: "abandoned",
+        sessionId,
+        outcome: "Waiting for your answer",
+        finishedAt: now,
+        timeline: [
+          ...timelineOf(run).slice(0, -1),
+          {
+            at: now.toISOString(),
+            event: "Abandoned",
+            detail: `waiting for your answer: ${QUESTION}`,
+          },
+        ],
+      },
+    })
+    return at
+  }
+  /** Everywhere the run is shown. */
+  async function shown(at: At) {
+    const list = await executeAction(listFixRuns, ctx(at), {})
+    const one = await executeAction(getFixRun, ctx(at), { runId: at.id })
+    if (!list.ok || !one.ok) throw new Error("not read")
+    const row = list.runs.find((run) => run.id === at.id)!
+    return { row, run: one.run, all: JSON.stringify([row, one]) }
+  }
+
+  it.each([
+    ["the answer", (at: At) => answer(at, "Allowed.")],
+    ["a comment", (at: At) => comment(at, "Allowed.")],
+  ])(
+    "goes on in its session after %s, if that can come back",
+    async (_what, reply) => {
+      const at = await old()
+      const { sessionId, number } = await read(at.id)
+      fakes.fixer.allowUnarchive = true
+      expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
+        askedBy: { resumes: true },
+      })
+      await reply(at)
+      await pass()
+      expect(await read(at.id)).toMatchObject({
+        state: "session_running",
+        sessionId,
+        number,
+        finishedAt: null,
+      })
+      expect(await test.db.fixRun.count()).toBe(1)
+      const kept = await session(at.id)
+      expect(kept.archived).toBe(false)
+      expect(kept.messages).toHaveLength(1)
+      expect(kept.messages[0]).toContain("Allowed.")
+      // What it asked before is not taken for its reaction.
+      await pass()
+      expect((await read(at.id)).state).toBe("session_running")
+      await push(at, at.id, "one")
+      expect((await read(at.id)).state).toBe("pr_open")
+    },
+  )
+
+  it("else starts a new session, with the question and the answer", async () => {
+    const at = await old()
+    const first = (await read(at.id)).sessionId
+    await answer(at, "Allowed.")
+    await pass()
+    await pass()
+    const run = await read(at.id)
+    expect(run.state).toBe("session_running")
+    expect(run.sessionId).not.toBe(first)
+    expect(run.taskText).toContain(QUESTION)
+    expect(run.taskText).toContain("Allowed.")
+    expect(await test.db.fixRun.count()).toBe(1)
+    expect(
+      timelineOf(run).find((entry) => entry.event === RESUME.failed)?.detail,
+    ).toContain("trusted device")
+  })
+
+  it("is not gone back to once another run came after it", async () => {
+    const at = await old(null)
+    await answer(at, "Allowed.")
+    const later = await test.db.fixRun.findFirstOrThrow({
+      where: { issueId: at.issue.id, id: { not: at.id } },
+    })
+    await test.db.fixRun.update({
+      where: { id: at.id },
+      data: { sessionId: "session_1" },
+    })
+    await stopFixRun(test.db, later.id, "Kim", now)
+    await answer(at, "Try again.")
+    await pass()
+    expect((await read(at.id)).state).toBe("abandoned")
+    expect(
+      await test.db.fixRun.count({ where: { issueId: at.issue.id } }),
+    ).toBe(3)
+  })
+
+  it("waits until it is answered, and then says so for good", async () => {
+    const at = await old(null)
+    expect(await shown(at)).toMatchObject({
+      row: { question: "waiting" },
+      run: { outcome: ABANDON.waiting },
+    })
+
+    await answer(at, "Allowed.")
+    const later = await test.db.fixRun.findFirstOrThrow({
+      where: { issueId: at.issue.id, id: { not: at.id } },
+    })
+    await pass()
+    await push(at, later.id, "one")
+    const check = async () => {
+      const now = await shown(at)
+      expect(now).toMatchObject({
+        row: { question: "answered" },
+        run: { outcome: "Answered", question: "answered" },
+      })
+      expect(now.run.timeline.at(-1)).toMatchObject({
+        event: ABANDON.asked,
+        detail: QUESTION,
+      })
+      expect(now.all).not.toMatch(/waiting for your answer/i)
+    }
+    await check()
+    await pullRequestMerged(test.db, { repoId: at.repo.id, prNumber: 1 })
+    expect(await statusOf(at)).toBe("closed")
+    await check()
+    expect(await executeAction(listReviewQueue, ctx(at), {})).toMatchObject({
+      total: 0,
+      items: [],
+    })
+  })
+
+  it.each([
+    ["closed", { kind: "close", reason: "wont_fix" } as const],
+    ["put on hold", { kind: "hold" } as const],
+  ])("reads ended when its issue is %s", async (_what, decision) => {
+    const at = await old()
+    await executeAction(setVerdict, ctx(at), {
+      number: at.issue.number,
+      decision,
+    })
+    const now = await shown(at)
+    expect(now.row.question).toBe("ended")
+    expect(now.all).not.toMatch(/waiting for your answer/i)
+  })
+})
+
+describe("a comment on a fix with an open pull request", () => {
+  async function opened(at: At) {
+    await pass()
+    await push(at, at.id, "one")
+    expect((await read(at.id)).state).toBe("pr_open")
+    expect((await session(at.id)).archived).toBe(false)
+  }
+
+  it("reaches the session, and its new commits are checked", async () => {
+    const at = await setUp()
+    await opened(at)
+    await comment(at, "Rename the option")
+    expect((await read(at.id)).state).toBe("queued")
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    const { messages } = await session(at.id)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain("Rename the option")
+    expect(messages[0]).toContain(RESUME.samePull)
+
+    await push(at, at.id, "two")
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_open",
+      headSha: "two",
+      attempts: 1,
+    })
+    expect((await events(at.id)).at(-1)).toBe(RESUME.rechecked)
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+
+    await pullRequestMerged(test.db, { repoId: at.repo.id, prNumber: 1 })
+    expect((await read(at.id)).state).toBe("merged")
+    expect((await session(at.id)).archived).toBe(true)
+  })
+
+  it("marks the pull request when they touch a protected file", async () => {
+    const at = await setUp({ protectedPaths: ["infra/**"] })
+    await opened(at)
+    await comment(at, "And the deployment")
+    await pass()
+    await push(at, at.id, "two", ["src/a.ts", "infra/main.tf"])
+    expect((await read(at.id)).state).toBe("pr_for_human")
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+    expect(fakes.forge.pullRequests[0]!.labels).toContain(NEEDS_HUMAN_LABEL)
+  })
+
+  it("leaves everything as it is when it asks for nothing", async () => {
+    const at = await setUp()
+    await opened(at)
+    await comment(at, "Nice")
+    await pass()
+    await say(at.id, "KAIDO-ABANDON: already_fixed\nThanks.", "claude/work")
+    expect((await read(at.id)).state).toBe("pr_open")
+    expect((await events(at.id)).at(-1)).toBe(RESUME.noCommits)
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+    expect(await statusOf(at)).toBe("fix_running")
+  })
+
+  it("may lead to a question, whose answer goes to the same session", async () => {
+    const at = await setUp()
+    await opened(at)
+    await comment(at, "Also publish it")
+    await pass()
+    await say(at.id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
+    expect((await read(at.id)).state).toBe("paused")
+    expect(await statusOf(at)).toBe("waiting_review")
+    await answer(at, "Allowed.")
+    await pass()
+    await push(at, at.id, "two")
+    expect((await read(at.id)).state).toBe("pr_open")
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+    expect((await session(at.id)).messages).toHaveLength(2)
+  })
+
+  it("keeps the pull request when the session is gone", async () => {
+    const at = await setUp()
+    await opened(at)
+    fakes.fixer.set((await read(at.id)).sessionId!, { state: "gone" })
+    await comment(at, "Rename the option")
+    await pass()
+    const run = await read(at.id)
+    expect(run.state).toBe("pr_open")
+    expect((await events(at.id)).at(-1)).toBe(RESUME.failed)
+    expect(fakes.fixer.sessions.size).toBe(1)
+    const { activity } = await issueDetail(test.db, at.issue.id)
+    expect(
+      activity.find((entry) => entry.type === "fixer_comment")?.fixer,
+    ).toEqual({ sentTo: [], failed: [run.number] })
+  })
+
+  it("starts no second session after a crash while it was sent on", async () => {
+    const at = await setUp()
+    await opened(at)
+    await comment(at, "Rename the option")
+    await test.db.fixRun.update({
+      where: { id: at.id },
+      data: { state: "starting" },
+    })
+    await pass()
+    await pass()
+    expect((await read(at.id)).state).toBe("pr_open")
+    expect(fakes.fixer.sessions.size).toBe(1)
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+  })
+
+  it("opens no other one when it was closed meanwhile", async () => {
+    const at = await setUp()
+    await opened(at)
+    await comment(at, "Rename the option")
+    await pass()
+    fakes.forge.pullRequests[0]!.state = "closed"
+    await push(at, at.id, "two")
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+  })
+
+  it("is settled by a merge while the session works", async () => {
+    const at = await setUp()
+    await opened(at)
+    await comment(at, "Rename the option")
+    await pass()
+    await pullRequestMerged(test.db, { repoId: at.repo.id, prNumber: 1 })
+    expect((await read(at.id)).state).toBe("merged")
+    expect(await statusOf(at)).toBe("closed")
+    expect((await session(at.id)).archived).toBe(true)
+  })
+})
+
+describe("a trusted run that needs a person", () => {
+  async function trustedRun(
+    settings: Partial<Prisma.RepoUncheckedCreateInput>,
+  ) {
+    const app = await makeApp(test.db)
+    const repo = await makeRepo(test.db, { appId: app.id, ...settings })
+    const created = await createRequest(test.db, {
+      orgId: app.orgId,
+      app: app.slug,
+      text: "Publish the package",
+      by: { userId: admin.id, name: admin.name },
+      throughMcp: false,
+      now,
+    })
+    if (!created.ok) throw new Error(created.message)
+    const issue = await test.db.issue.findFirstOrThrow({
+      where: { appId: app.id },
+      include: { reports: true },
+    })
+    const decided = await applyDecision(test.db, {
+      issueId: issue.id,
+      source: "ai",
+      decision: { kind: "hold", reasoning: "" },
+      now,
+    })
+    if (!decided.ok) throw new Error(decided.message)
+    const { id } = await test.db.fixRun.findFirstOrThrow({
+      where: { issueId: issue.id },
+    })
+    return { app, repo, issue, id }
+  }
+  const approve = (at: At, notes: string) =>
+    executeAction(approveSuggestion, ctx(at), {
+      number: at.issue.number,
+      notes,
+    })
+
+  it("goes on in its session, still trusted", async () => {
+    const at = await trustedRun({})
+    await asked(at)
+    expect((await approve(at, "Allowed.")).ok).toBe(true)
+    await pass()
+    expect(await read(at.id)).toMatchObject({
+      state: "session_running",
+      trustedPerson: `admin:${admin.id}`,
+    })
+    expect((await session(at.id)).messages[0]).toContain("Allowed.")
+    // The workflows that check it stay out of its reach.
+    await push(at, at.id, "one", [".github/workflows/ci.yml"])
+    expect((await read(at.id)).state).toBe("pr_for_human")
+  })
+
+  it("is not merged by Kaido when its trust went while it waited", async () => {
+    const at = await trustedRun({ strategy: "merge_dev", targetBranch: "dev" })
+    await asked(at)
+    await test.db.report.updateMany({
+      where: { issueId: at.issue.id },
+      data: { repliedAt: now },
+    })
+    await comment(at, "Allowed.")
+    await pass()
+    expect((await read(at.id)).strategy).toBe("merge_dev")
+    await push(at, at.id, "one")
+    expect((await read(at.id)).state).toBe("pr_for_human")
+    expect(fakes.forge.calls.map((call) => call.method)).not.toContain(
+      "mergePullRequest",
+    )
+  })
+})

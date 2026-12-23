@@ -110,7 +110,7 @@ export default async function FixRunPage({
           <FixStateBadge
             state={run.state}
             step={run.step}
-            reason={run.abandonReason}
+            question={run.question}
           />
           {run.trustedBy && (
             <Pill tone="success">
@@ -176,8 +176,12 @@ export default async function FixRunPage({
           )}
           {run.abandonReason && (
             <div>
-              {run.abandonReason === "needs_person" ? (
-                <p className="font-semibold">{ABANDON.waitingTitle}</p>
+              {run.question ? (
+                <p className="font-semibold">
+                  {run.question === "waiting"
+                    ? ABANDON.waitingTitle
+                    : ABANDON.question[run.question]}
+                </p>
               ) : (
                 <>
                   <p className="text-muted-foreground text-sm">
@@ -191,7 +195,7 @@ export default async function FixRunPage({
               <FixerNote
                 note={run.abandonNote}
                 step={run.step}
-                question={run.abandonReason === "needs_person"}
+                question={run.question === "waiting"}
               />
             </div>
           )}
