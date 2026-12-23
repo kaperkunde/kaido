@@ -28,6 +28,7 @@ import {
 import { setTriage } from "@/lib/core/issues/triage"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { llmConfig } from "@/lib/core/review/llm"
+import { PROGRESS_STATES } from "@/lib/core/review/progress"
 import { reviewIssue, startReviewRun } from "@/lib/core/review/run"
 import { isTimeZone } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
@@ -129,6 +130,12 @@ const issueRow = z.object({
   watchers: z.number().int(),
   channels: z.array(channel),
   verdict: verdictSummary.nullable(),
+  review: z
+    .object({ state: z.enum(PROGRESS_STATES), at: z.string().nullable() })
+    .nullable()
+    .describe(
+      "New issues only. running: being reviewed now. soon: about to start by itself. scheduled: at that time. unscheduled: only when asked (review_issue). off: no language model is set up.",
+    ),
   createdAt: z.string(),
   lastReportAt: z.string(),
 })
@@ -252,7 +259,10 @@ export const listIssues = defineAction({
     const org = await requireOrg(ctx)
     if (!org.ok) return org
     return ok(
-      await listIssueRows(ctx.db, org.orgId, input as IssueFilter, { page }),
+      await listIssueRows(ctx.db, org.orgId, input as IssueFilter, {
+        page,
+        now: ctx.now,
+      }),
     )
   },
 })
@@ -276,7 +286,7 @@ export const exportIssuesCsv = defineAction({
       ctx.db,
       org.orgId,
       input as IssueFilter,
-      { size: CSV_MAX },
+      { size: CSV_MAX, now: ctx.now },
     )
     return ok({
       filename: `issues-${ctx.now.toISOString().slice(0, 10)}.csv`,
@@ -410,7 +420,7 @@ export const getIssue = defineAction({
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
-    return ok(await issueDetail(ctx.db, issue.id))
+    return ok(await issueDetail(ctx.db, issue.id, ctx.now))
   },
 })
 

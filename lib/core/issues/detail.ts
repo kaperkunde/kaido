@@ -1,6 +1,7 @@
 import { openQuestion } from "@/lib/core/fix/abandon"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { currentId, fixRepos } from "@/lib/core/review/execute"
+import { reviewProgress } from "@/lib/core/review/progress"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
@@ -32,7 +33,7 @@ function reporterName(reporter: {
   return `reporter ${id.length > 12 ? `${id.slice(0, 8)}…` : id}`
 }
 
-export async function issueDetail(db: Db, issueId: string) {
+export async function issueDetail(db: Db, issueId: string, now = new Date()) {
   const row = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
     include: rowInclude,
@@ -124,7 +125,7 @@ export async function issueDetail(db: Db, issueId: string) {
   return {
     appChoice: await appChoiceOf(db, row),
     issue: {
-      ...issueRow(row, names),
+      ...issueRow(row, names, await reviewProgress(db, row.orgId, now)),
       id: row.id,
       appId: row.appId,
       publicSummary: full.publicSummary,

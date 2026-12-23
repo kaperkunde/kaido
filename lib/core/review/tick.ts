@@ -2,6 +2,7 @@ import { jobRunStore } from "@/lib/core/job-runs"
 import { startPullCare } from "@/lib/core/pulls/care"
 import type { Db } from "@/lib/db"
 
+import { claimName } from "./progress"
 import { startReviewRun } from "./run"
 import { dueKey } from "./schedule"
 
@@ -18,7 +19,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
   for (const org of orgs) {
     const key = dueKey(org, now)
     if (!key) continue
-    const claim = await claims.claim(`review:${org.id}`, key)
+    const claim = await claims.claim(claimName(org.id), key)
     if (!claim) continue
     // The fixer's look at open pull requests goes with the review, and does
     // not depend on it.

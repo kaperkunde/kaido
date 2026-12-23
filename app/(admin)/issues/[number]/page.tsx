@@ -11,7 +11,12 @@ import { AppChoice, MoveToApp } from "@/components/review/app-choice"
 import { FixingOff } from "@/components/review/fixing-off"
 import { ReviewActions } from "@/components/review/review-actions"
 import { Rating } from "@/components/review/rating"
+import {
+  ReviewProgress,
+  ReviewRefresh,
+} from "@/components/review/review-progress"
 import { RunButton } from "@/components/review/run-button"
+import { underWay } from "@/components/review/under-way"
 import { VerdictPicker } from "@/components/review/verdict-picker"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { PageHeader } from "@/components/shared/page-header"
@@ -155,6 +160,7 @@ export default async function IssuePage({
 
   return (
     <>
+      <ReviewRefresh reviews={[issue.review]} />
       <PageHeader
         back={{ href: paths.issues(), label: UI.issues }}
         title={
@@ -171,7 +177,8 @@ export default async function IssuePage({
         }
         actions={
           <>
-            {!busy && !issue.appUndecided && (
+            {/* A new issue has its own, beside its status. */}
+            {!busy && !issue.appUndecided && !issue.review && (
               <RunButton number={number} variant="outline" />
             )}
             <CloseOrReopen number={number} closed={closed} />
@@ -183,6 +190,9 @@ export default async function IssuePage({
           status={issue.status}
           maybeDuplicateOf={issue.maybeDuplicateOf}
         />
+        {issue.review && (
+          <ReviewProgress number={number} review={issue.review} />
+        )}
         <Rating
           number={number}
           kind={issue.kind}
@@ -278,7 +288,7 @@ export default async function IssuePage({
       <Composer
         number={number}
         waiting={Boolean(awaiting)}
-        reviewable={!busy && !issue.appUndecided}
+        reviewable={!busy && !issue.appUndecided && !underWay(issue.review)}
       />
 
       <Reproduction

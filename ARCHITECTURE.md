@@ -147,6 +147,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 
 ## Who judges a report
 
+- `ReviewRun.pending` holds the issues a run still has to finish, and
+  `lib/core/review/progress.ts` says from it and the schedule what happens with
+  a new issue. `nextDue` must keep agreeing with `dueKey`, which starts runs.
 - The reviewer cannot see the code. It passes on what a report claims and what
   nobody checked, never that it is right or how to fix it.
 - The fixer checks the problem, finds the cause and chooses the fix

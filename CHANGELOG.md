@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A new issue says what happens with it, in the list and on its page: "Being
+  reviewed", or when its review starts. Where neither is so, "Review now"
+  starts it. `list_issues` and `get_issue` have it as `review`. One issue
+  cannot be sent to the reviewer twice at once. New migration.
 - Fix setup: after a save, the switch and the boxes went back to how the page
   had loaded them, and the next save turned fixing off again. A save also no
   longer clears required checks the form did not show, or puts back a setting

@@ -1,4 +1,5 @@
 import type { Delivery } from "@/lib/core/contracts/verdict"
+import { reviewProgress, type ReviewProgress } from "@/lib/core/review/progress"
 import type { Db } from "@/lib/db"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type {
@@ -96,6 +97,8 @@ export type IssueRow = {
   watchers: number
   channels: Channel[]
   verdict: VerdictSummary | null
+  /** New issues only: whether and when the AI issue reviewer looks at it. */
+  review: ReviewProgress | null
   createdAt: string
   lastReportAt: string
 }
@@ -141,6 +144,8 @@ export function verdictSummary(
 export function issueRow(
   row: RawRow,
   repos: ReadonlyMap<string, string>,
+  /** From reviewProgress(). Null where no issue can be new. */
+  progress: Awaited<ReturnType<typeof reviewProgress>> | null,
 ): IssueRow {
   const [verdict] = row.verdicts
   return {
@@ -168,6 +173,7 @@ export function issueRow(
     watchers: row._count.watchers,
     channels: [...new Set(row.reports.map((report) => report.channel))],
     verdict: verdict ? verdictSummary(verdict, repos) : null,
+    review: progress?.(row) ?? null,
     createdAt: row.createdAt.toISOString(),
     lastReportAt: row.lastReportAt.toISOString(),
   }
@@ -232,25 +238,31 @@ export async function listIssueRows(
   db: Db,
   orgId: string,
   filter: IssueFilter,
-  { page = 1, size = PAGE_SIZE }: { page?: number; size?: number } = {},
+  {
+    page = 1,
+    size = PAGE_SIZE,
+    now = new Date(),
+  }: { page?: number; size?: number; now?: Date } = {},
 ) {
   const where = await whereFor(db, orgId, filter)
-  const [rows, matching, total, open, waiting, repos] = await Promise.all([
-    db.issue.findMany({
-      where,
-      include: rowInclude,
-      orderBy: { number: "desc" },
-      skip: (page - 1) * size,
-      take: size,
-    }),
-    db.issue.count({ where }),
-    db.issue.count({ where: { orgId } }),
-    db.issue.count({ where: { orgId, status: { not: "closed" } } }),
-    db.issue.count({ where: waitingForYou(orgId) }),
-    repoNames(db, orgId),
-  ])
+  const [rows, matching, total, open, waiting, repos, progress] =
+    await Promise.all([
+      db.issue.findMany({
+        where,
+        include: rowInclude,
+        orderBy: { number: "desc" },
+        skip: (page - 1) * size,
+        take: size,
+      }),
+      db.issue.count({ where }),
+      db.issue.count({ where: { orgId } }),
+      db.issue.count({ where: { orgId, status: { not: "closed" } } }),
+      db.issue.count({ where: waitingForYou(orgId) }),
+      repoNames(db, orgId),
+      reviewProgress(db, orgId, now),
+    ])
   return {
-    issues: rows.map((row) => issueRow(row, repos)),
+    issues: rows.map((row) => issueRow(row, repos, progress)),
     matching,
     total,
     open,

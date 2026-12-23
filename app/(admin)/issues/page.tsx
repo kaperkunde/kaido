@@ -3,6 +3,10 @@ import { Input, Select } from "@kaperkunde/ui/input"
 
 import { ExportButton } from "@/components/issues/export-button"
 import { NoOrganization, VerdictPill } from "@/components/issues/parts"
+import {
+  ReviewProgress,
+  ReviewRefresh,
+} from "@/components/review/review-progress"
 import { TARGET } from "@/components/review/target"
 import { TriageQueue } from "@/components/review/triage-queue"
 import { CardList } from "@/components/shared/card-list"
@@ -118,6 +122,7 @@ export default async function IssuesPage({
 
   return (
     <>
+      <ReviewRefresh reviews={rows.map((row) => row.review)} />
       <PageHeader
         title={UI.issues}
         description={`${UI.allApps} · ${UI.total(result.total, result.open)}`}
@@ -271,10 +276,18 @@ export default async function IssuesPage({
                 {
                   header: UI.columns.status,
                   cell: (row) => (
-                    <StatusBadge
-                      status={row.status}
-                      maybeDuplicateOf={row.maybeDuplicateOf}
-                    />
+                    <span className="flex flex-wrap items-center gap-2">
+                      <StatusBadge
+                        status={row.status}
+                        maybeDuplicateOf={row.maybeDuplicateOf}
+                      />
+                      {row.review && (
+                        <ReviewProgress
+                          number={row.number}
+                          review={row.review}
+                        />
+                      )}
+                    </span>
                   ),
                 },
                 {
