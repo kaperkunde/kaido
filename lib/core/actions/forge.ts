@@ -306,6 +306,7 @@ const ACTIVE_FIX = [
   "branch_pushed",
   "pr_open",
   "waiting_ci",
+  "waiting_outside",
 ] as const
 
 /** A first import is under way, or is to be tried again. */

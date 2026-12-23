@@ -13,11 +13,51 @@
   waits for you counts as unfinished, now also for `active` of `list_fix_runs`.
   New over MCP: `active` for `list_pull_runs`, `hideMerged` for
   `list_pull_requests`.
+- Merge on a pull request is one press. The button says what it does: "Merge",
+  "Fix, then merge", "Merge when green" or "Merge without checks". It holds
+  until the pull request is merged or you cancel it: the fixer goes back to it
+  when checks fail again or new conflicts appear, and each try knows what failed
+  before. It comes back to you, with the reason and "Try again", when two tries
+  in a row fail for the same reason or only you can put it right.
+  Conflicts no longer need a second press. New migration.
+- The fixer can say that a pull request has no use any more. The card then shows
+  why, with "Close pull request", also `close_pull_request` over MCP. Where the
+  fixer is sure that nothing useful is left in it, Kaido closes it by itself,
+  with the reason as a comment on it: "Closed: ...". Never one from a fork or
+  from outside the team, one that changed since, or one you said to keep by
+  pressing Merge or by opening it again. The branch stays. An update that
+  Renovate gave up on but left open gets the button too, and no session. New
+  migration.
+- A merge no longer waits an hour for what Renovate says about its own commits
+  (`renovate/stability-days`, `renovate/artifacts`) after the fixer added one.
+  Merges that wait like this go through after the upgrade. Where Renovate still
+  held the update back, you are told at once, and one press goes past it. The
+  card names every check a merge waits for.
+- Where a fix run merges its pull request by itself, the card says so and has no
+  Merge. Merge on one that a fix run still works on waits for that run.
+- Kaido no longer merges its own pull request once somebody else pushed to the
+  branch, also when that was before a comment or while the session worked. A
+  person merges it then.
+- Checks that fail for a reason outside the code, such as no free machine or a
+  service that was down, no longer come to you. The fixer runs the failed jobs
+  again and waits. The run says for what, holds no place and goes on by itself.
+  The same on a pull request: with Merge pressed, it merges once green.
+  You are asked after 3 days, or when only you can put it right. “Retry” as an
+  answer now means just that. New migration.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
-  in its own session, twice at most. A person gets the pull request after that,
-  or at once when the fixer has nothing to change.
+  in its own session, with all that failed before. So do conflicts. A person
+  gets the pull request when the same thing fails twice in a row, or at once
+  when the fixer has nothing to change. A fixer that finds a cause that only you
+  can put right asks you to do that step.
 - A comment on an issue reaches the fixer also while its pull request is with a
-  person and open. A person still merges that one.
+  person and open. If only its checks or a conflict stood in the way, Kaido
+  still merges it after that. Else a person does.
+- Kaido no longer merges a fix whose issue was closed meanwhile.
+- A fixer that stops with a question can recommend closing the issue, with a
+  reason. "Close the issue" beside the question does it in one press, and
+  "Cancel fix" is always there: it stops the fixer and leaves the issue open.
+  Over MCP: `closeAdvice` on `get_issue`, `list_review_queue` and
+  `get_fix_run`, then `close_issue` or `stop_fix_run`.
 - Several fixes at once in one repository: "Fixes at once" in the fix setup, 1
   to 5, or `parallelFixes` over MCP. A new repository starts with 3; one you
   already have stays at 1 until you change it. Each fix sees what else is under

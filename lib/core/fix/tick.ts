@@ -6,6 +6,7 @@ import { fixerStatus } from "./connection"
 import { forgeFor } from "@/lib/core/forge"
 import { runJobs } from "@/lib/core/runner"
 import { pullRequestMerged } from "./hooks"
+import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
 import { endPaused, settle } from "./settle"
 import { BUSY_STATES } from "./states"
@@ -59,7 +60,18 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
 /** Pull request runs that wait for the forge: they hold no repository. */
 async function watchPullChecks(db: Db, now: Date): Promise<void> {
   const runs = await db.pullRun.findMany({
-    where: { state: { in: PULL_WAITING } },
+    where: {
+      state: { in: PULL_WAITING },
+      OR: [
+        { blockedOn: null, outsideAt: null },
+        {
+          blockedOn: null,
+          updatedAt: { lte: new Date(now.getTime() - LOOK_EVERY_MS) },
+        },
+        // Waits for a person, who may have solved it elsewhere.
+        { updatedAt: { lte: new Date(now.getTime() - PR_EVERY_MS) } },
+      ],
+    },
     orderBy: { updatedAt: "asc" },
     take: 20,
   })
@@ -78,7 +90,7 @@ async function watchPullChecks(db: Db, now: Date): Promise<void> {
 /** Once a minute: move fix runs along. */
 export async function tick(db: Db, now: Date): Promise<string> {
   const fixes = await db.fixRun.findMany({
-    where: { state: { in: ["queued", ...BUSY_STATES] } },
+    where: { state: { in: ["queued", ...BUSY_STATES, "waiting_outside"] } },
     distinct: ["repoId"],
     select: { repoId: true },
   })

@@ -14,7 +14,7 @@ import { endWaits } from "./wait"
  * side by side, then fills the free places one by one (`Repo.parallelFixes`):
  * runs that are half done first, then fix runs, then pull request runs.
  * Several repositories run side by side too. A run that waits for another fix
- * holds no place. While the fixer is paused (`usage.ts`) none starts and none
+ * or for something outside the code holds no place. While the fixer is paused (`usage.ts`) none starts and none
  * goes on.
  */
 
@@ -38,6 +38,7 @@ export async function fixPass(
   now: Date,
 ): Promise<string> {
   await endWaits(db, repoId, now)
+  await watchOutside(db, repoId, now)
   const repo = await db.repo.findUnique({
     where: { id: repoId },
     select: { parallelFixes: true },
@@ -111,6 +112,24 @@ export async function fixPass(
   return done.map(({ said }) => said).join(", ") || "idle"
 }
 
+/** Runs that wait for something outside the code hold no place either. */
+async function watchOutside(db: Db, repoId: string, now: Date) {
+  const runs = await db.fixRun.findMany({
+    where: { repoId, state: "waiting_outside" },
+    orderBy: oldestFix,
+  })
+  for (const run of runs) {
+    try {
+      await advance(db, run, now)
+    } catch (error) {
+      console.error(
+        "[fix] checks not read",
+        error instanceof Error ? error.name : "error",
+      )
+    }
+  }
+}
+
 /** Who gets the next free place. `tried` had their go in this pass. */
 async function nextJob(
   db: Db,
@@ -180,6 +199,7 @@ async function fixStep(
     isFinal(after.state) ||
     after.state === "pr_open" ||
     after.state === "paused" ||
+    after.state === "waiting_outside" ||
     after.waitingForId !== null ||
     // Its wait was over at once, or it starts anew: it is next in line.
     (after.state === "queued" && run.state !== "queued" && !after.limitedAt)

@@ -678,6 +678,19 @@ model PullRun {
   missingChecks  String[]       @default([])
   /// Those a person said to merge without, on the head they saw.
   acceptedChecks String[]       @default([])
+  /// What failed so far and what the fixer did about it, oldest first
+  /// (`lib/core/pulls/failures.ts`). Untrusted: a later task quotes it.
+  failures       Json           @default("[]")
+  /// The fixer says that it can be closed, and why. Untrusted.
+  closeWhy       String?
+  /// A person pressed Merge although an earlier run said that: Kaido never
+  /// closes it by itself.
+  keep           Boolean        @default(false)
+  /// In state checking: the checks that have yet to show on one commit, as the
+  /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
+  awaits         Json?
+  /// The fix run whose branch it is: a merge that was asked for waits for it.
+  heldById       String?
   /// The head the run began at, and the one it stands at.
   startSha       String
   headSha        String
@@ -686,9 +699,17 @@ model PullRun {
   /// As in FixRun.
   heardAt        DateTime?
   limitedAt      DateTime?
+  /// In state checking with outsideAt: the session waits for something outside
+  /// the code. As in FixRun.
+  outsideNote    String?
+  outsideSince   DateTime?
+  outsideAt      DateTime?
+  outsideTries   Int            @default(0)
+  failureKey     String?
   attempts       Int            @default(0)
   sessionId      String?
   sessionUrl     String?
+  /// In state checking: why the merge needs a person. It is still wanted.
   blockedOn      String?
   /// The session's own words. Untrusted.
   note           String?
@@ -721,6 +742,7 @@ enum PullRunState {
   stopped
   failed
   cancelled
+  closed
 }
 
 enum PullRunTrigger {
@@ -974,8 +996,8 @@ model Issue {
 
   reports       Report[]
   watchers      Watcher[]
-  verdicts      Verdict[]       @relation("verdictIssue")
-  duplicateIn   Verdict[]       @relation("verdictDuplicateOf")
+  verdicts      Verdict[]         @relation("verdictIssue")
+  duplicateIn   Verdict[]         @relation("verdictDuplicateOf")
   activity      ActivityEntry[]
   fixRuns       FixRun[]
   notifications Notification[]
@@ -1218,6 +1240,11 @@ enum FixState {
   reproduced
   /// No failing test could be written.
   not_reproduced
+  /// The checks failed for a reason outside the code. Its session is kept, and
+  /// Kaido watches the checks. It holds no place and asks nobody.
+  waiting_outside
+  /// What failed passes again, without a change.
+  passed
 }
 
 /// How far another fix has to be before a run that waits for it goes on.
@@ -1318,6 +1345,15 @@ model FixRun {
   buildsOn           FixRun?        @relation("buildsOn", fields: [buildsOnId], references: [id], onDelete: SetNull)
   builtOnBy          FixRun[]       @relation("buildsOn")
   buildsOnSha        String?
+  /// What it waits for outside the code, in the session's words. Untrusted.
+  outsideNote        String?
+  /// Since when, over all tries. Null once it ended.
+  outsideSince       DateTime?
+  /// When the last try began, and how many there were.
+  outsideAt          DateTime?
+  outsideTries       Int            @default(0)
+  /// `failureKey()` of the failed checks its session knows.
+  failureKey         String?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
   summary            String?
   /// The session's note for the person who merges, also shown in the pull

@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { ExternalLink } from "@/components/fix/safe-link"
+import { WaitsOutside } from "@/components/fix/waits-outside"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
 import { PullStatePill } from "@/components/pulls/pull-state"
 import { StopRunButton } from "@/components/pulls/stop-run-button"
@@ -68,6 +69,8 @@ export default async function PullRunPage({
         {run.outcome && <p className="wrap-anywhere">{run.outcome}</p>}
         {waits && !isOver(run.state) && <p className="break-words">{waits}</p>}
       </div>
+
+      {run.waitsOutside && <WaitsOutside wait={run.waitsOutside} />}
 
       {run.note && (
         <Card>

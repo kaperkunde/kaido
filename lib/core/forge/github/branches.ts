@@ -59,13 +59,17 @@ fragment Suite on CheckSuite {
 }`
 
 export const FAILURE_QUERY = `query($id: ID!) {
-  node(id: $id) { ... on CheckSuite {
-    checkRuns(first: 50, filterBy: {checkType: LATEST}) { nodes {
-      name conclusion title summary
-      steps(first: 100) { nodes { name conclusion } }
-      annotations(first: 50) { nodes { annotationLevel title message } }
-    } }
-  } }
+  node(id: $id) {
+    ... on CheckSuite {
+      checkRuns(first: 50, filterBy: {checkType: LATEST}) { nodes { ...Failed } }
+    }
+    ...Failed
+  }
+}
+fragment Failed on CheckRun {
+  name conclusion title summary
+  steps(first: 100) { nodes { name conclusion } }
+  annotations(first: 50) { nodes { annotationLevel title message } }
 }`
 
 type Nodes<T> = { nodes: (T | null)[] | null } | null
@@ -308,16 +312,18 @@ export async function describeGithubFailure(
   suiteId: string,
   check: string | null,
 ): Promise<Result<{ step: string | null; output: string | null }>> {
-  const answer = await ask<{ node: { checkRuns?: Nodes<Failed> } | null }>(
+  type Node = { checkRuns?: Nodes<Failed> } | Failed
+  const answer = await ask<{ node: Node | null }>(
     client,
     FAILURE_QUERY,
     { id: suiteId },
     (data) => Boolean(data?.node),
   )
   if (!answer.ok) return answer
-  const jobs = listOf(answer.data.node?.checkRuns).filter(
-    (run) => check === null || run.name === check,
-  )
+  const node = answer.data.node
+  const jobs = (
+    node && "name" in node ? [node] : listOf(node?.checkRuns)
+  ).filter((run) => check === null || run.name === check)
   const broken = jobs.filter((run) => FAILED.has(run.conclusion ?? ""))
   // A job that no runner took is cancelled, and says so.
   const failed =

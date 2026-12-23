@@ -7,6 +7,7 @@ import Link from "next/link"
 import { useEffect, useId, useRef, useState, useTransition } from "react"
 import type { z } from "zod"
 
+import { CloseOrCancel } from "@/components/fix/close-or-cancel"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { Pill } from "@/components/shared/pill"
 import {
@@ -24,7 +25,7 @@ import {
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
 import { paths } from "@/lib/core/urls"
-import { COMMENTS } from "@/lib/strings/fix"
+import { ABANDON, COMMENTS } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { QUEUE } from "@/lib/strings/review"
 
@@ -598,6 +599,18 @@ function Card({
         />
       )}
 
+      {item.question && item.askedBy && (
+        <CloseOrCancel
+          number={number}
+          runId={item.askedBy.runId}
+          advice={item.closeAdvice}
+          onDone={(how) =>
+            how === "closed"
+              ? finish(QUEUE.done.close, true)
+              : finish(ABANDON.cancelled)
+          }
+        />
+      )}
       {item.question && fixable && (
         <div className="flex flex-col gap-2">
           <FixNotes value={text} onChange={setText} question />

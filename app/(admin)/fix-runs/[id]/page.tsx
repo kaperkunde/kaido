@@ -2,6 +2,8 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
+import { CloseOrCancel } from "@/components/fix/close-or-cancel"
+import { WaitsOutside } from "@/components/fix/waits-outside"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
@@ -102,7 +104,12 @@ export default async function FixRunPage({
             <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
             <RunActions
               runId={run.id}
-              canStop={!isFinal(run.state)}
+              // One that asks or waits has its own, beside what it says.
+              canStop={
+                !isFinal(run.state) &&
+                run.question !== "waiting" &&
+                !run.waitsOutside
+              }
               canRetry={run.state === "failed" || run.state === "cancelled"}
               canStart={run.state === "queued" && run.waitingFor !== null}
             />
@@ -159,6 +166,16 @@ export default async function FixRunPage({
             )}
           </CardContent>
         </Card>
+      )}
+
+      {run.waitsOutside && (
+        <WaitsOutside wait={run.waitsOutside}>
+          <CloseOrCancel
+            number={run.issueNumber}
+            runId={run.id}
+            advice={null}
+          />
+        </WaitsOutside>
       )}
 
       <LinkedPulls fixRunId={run.id} />
@@ -229,6 +246,15 @@ export default async function FixRunPage({
                 step={run.step}
                 question={run.question === "waiting"}
               />
+              {run.question === "waiting" && !run.reproduceOnly && (
+                <div className="mt-2">
+                  <CloseOrCancel
+                    number={run.issueNumber}
+                    runId={run.id}
+                    advice={run.closeAdvice}
+                  />
+                </div>
+              )}
             </div>
           )}
           {run.waitNote && !(run.waitingFor && run.state === "queued") && (

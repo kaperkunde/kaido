@@ -56,6 +56,7 @@ it("lists as unfinished what is under way or waits for a person", async () => {
       "blocked",
       "branch_pushed",
       "waiting_ci",
+      "waiting_outside",
       "pr_open",
       "pr_for_human",
       "paused",

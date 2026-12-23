@@ -42,7 +42,7 @@ const check = z.object({
     .enum(MAIN_FIX)
     .nullable()
     .describe(
-      "Where a fix stands. ready: set_verdict with fix on the issue starts one. queued: it waits for its turn. paused: no session starts now (get_fixer_status). asked: the fixer waits for an answer on the issue. soon: it becomes an issue if it fails for 10 minutes.",
+      "Where a fix stands. ready: set_verdict with fix on the issue starts one. queued: it waits for its turn. paused: no session starts now (get_fixer_status). asked: the fixer waits for an answer on the issue. waits: it waits for something outside the code and goes on by itself. soon: it becomes an issue if it fails for 10 minutes.",
     ),
   pull: z
     .object({

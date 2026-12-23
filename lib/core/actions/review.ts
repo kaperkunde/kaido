@@ -10,6 +10,7 @@ import {
 import { addFixerComment } from "@/lib/core/fix/comments"
 import { READS_MAX } from "@/lib/core/contracts/reads"
 import {
+  closeAdviceSchema,
   closeReasonSchema,
   decisionSchema,
   deliverySchema,
@@ -77,6 +78,9 @@ const isAsking = z
 
 const askedBy = z
   .object({
+    runId: z
+      .string()
+      .describe("stop_fix_run cancels the fix with it; the issue stays open."),
     repoId: z.string(),
     strategy: z.enum(["pr", "merge_dev", "branch_only"]),
     resumes: z
@@ -396,6 +400,7 @@ export const getIssue = defineAction({
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
         fixerNoteStep: fixerNoteStep.nullable(),
+        closeAdvice: closeAdviceSchema,
         ...readsOffered,
       })
       .nullable(),
@@ -487,6 +492,7 @@ export const listReviewQueue = defineAction({
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
         fixerNoteStep: fixerNoteStep.nullable(),
+        closeAdvice: closeAdviceSchema,
         recommended: decisionSchema.nullable(),
         recommendation: z
           .string()

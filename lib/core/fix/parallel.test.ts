@@ -12,7 +12,7 @@ import { getFixRun, startWaiting, updateFixSetup } from "@/lib/core/actions/fix"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { WAIT } from "@/lib/strings/fix"
+import { CHECKS, WAIT } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -546,12 +546,36 @@ describe("building on an open pull request", () => {
     expect((await read(b.id)).state).toBe("pr_open")
   })
 
-  it("gives a clash to a person where Kaido would merge", async () => {
+  it("lets the session solve a clash where Kaido merges", async () => {
     const { at, a, b } = await built({
       strategy: "merge_dev",
       targetBranch: "main",
     })
     await held(at, a, b)
+    fakes.forge.clash = "main"
+    await merge(at, a.id)
+    const get = fakes.forge.getPullRequest
+    fakes.forge.getPullRequest = async (...args) => {
+      const found = await get(...args)
+      if (found.ok) found.pullRequest.mergeable = false
+      return found
+    }
+    await pass()
+    await pass()
+    expect((await read(b.id)).state).toBe("session_running")
+    expect((await session(b.id)).messages.at(-1)).toContain(
+      CHECKS.clashWords("main"),
+    )
+    expect(fakes.forge.pullRequests[1]!.labels).toEqual([])
+  })
+
+  it("gives a clash with another branch to a person", async () => {
+    const { at, a, b } = await built()
+    await held(at, a, b)
+    await test.db.fixRun.update({
+      where: { id: b.id },
+      data: { strategy: "merge_dev", targetBranch: "dev" },
+    })
     fakes.forge.clash = "main"
     await merge(at, a.id)
     await pass()

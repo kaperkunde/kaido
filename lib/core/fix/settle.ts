@@ -30,26 +30,34 @@ export async function settle(db: Db, run: FixRun): Promise<void> {
 /**
  * Paused runs that nobody will answer any more: the issue was decided
  * otherwise. One with an open pull request goes back to that, once what its
- * session pushed was checked.
+ * session pushed was checked. Unless the issue is closed, or is being
+ * (`closing`): then the run is over, and its pull request is left to a person.
  */
 export async function endPaused(
   db: Db,
   where: Prisma.FixRunWhereInput,
   now: Date,
+  closing = false,
 ): Promise<void> {
   const runs = await db.fixRun.findMany({
     where: { AND: [where, { state: "paused" }] },
+    include: { issue: { select: { status: true } } },
   })
   for (const run of runs) {
+    const closed = closing || run.issue.status === "closed"
+    const goesOn = run.prNumber !== null && !closed
     const ended = await move(
       db,
       run,
-      run.prNumber
+      goesOn
         ? { state: "branch_pushed", abandonReason: null, outcome: null }
-        : { state: "cancelled", outcome: RESUME.ended },
+        : {
+            state: "cancelled",
+            outcome: closed ? RESUME.closed : RESUME.ended,
+          },
       now,
-      RESUME.ended,
+      closed ? RESUME.closed : RESUME.ended,
     )
-    if (ended && !ended.prNumber) await archiveSession(ended)
+    if (ended && !goesOn) await archiveSession(ended)
   }
 }

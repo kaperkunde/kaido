@@ -21,6 +21,7 @@ const ACTIVE_FIX = [
   "branch_pushed",
   "pr_open",
   "waiting_ci",
+  "waiting_outside",
 ] as const
 
 /** The repository the issue came from, or has its copy on. */
