@@ -10,7 +10,7 @@ import { reviewedRating } from "@/lib/core/issues/triage"
 import { kaidoJobs } from "@/lib/core/jobs"
 import { usedBy } from "@/lib/core/repos/links"
 import { readsAdded } from "@/lib/core/repos/reads"
-import { runsToday, trustedReports } from "@/lib/core/trust/evaluate"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type {
   FixRun,
@@ -229,22 +229,14 @@ export async function queueFixRun(
   // A verdict made on trust: who it rests on now, not then.
   const trusted = Boolean(verdict?.trustedName)
   const found = trusted ? await trustedReports(db, issue) : []
-  const wanted = found.some((row) => row.replied) ? [] : found
+  const requester = found.some((row) => row.replied) ? null : (found[0] ?? null)
 
   const plan = reproduceOnly
     ? { step: "reproduce" as const, testResult: null, testNote: null }
     : await firstStep(db, issue, repo, input.triage, verdict?.source)
 
   const create = db.$transaction(async (tx) => {
-    // Takes the organization's row, so the daily limit counts one at a time.
     const number = await nextFixRunNumber(tx, issue.orgId)
-    let requester = null
-    for (const row of wanted) {
-      if ((await runsToday(tx, issue.orgId, row.person, now)) < row.dailyCap) {
-        requester = row
-        break
-      }
-    }
     if (input.mustBeTrusted && trusted && !requester) {
       throw new NoLongerTrusted()
     }

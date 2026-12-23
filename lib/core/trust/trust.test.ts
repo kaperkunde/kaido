@@ -96,7 +96,7 @@ type RepoData = NonNullable<Parameters<typeof makeRepo>[1]>
 
 async function setUp(
   repoData: RepoData = {},
-  { listed = true, cap = 5, alwaysReviewFixes = true } = {},
+  { listed = true, alwaysReviewFixes = true } = {},
 ) {
   const org = await makeOrg(test.db, { rules: "Bugs are fixed." })
   const app = await makeApp(test.db, { orgId: org.id, alwaysReviewFixes })
@@ -122,7 +122,6 @@ async function setUp(
           githubId: String(SAM.id),
           login: SAM.login,
           label: "owner",
-          dailyCap: cap,
           proposedById: by.userId,
           proposedByName: by.name,
           confirmedById: by.userId,
@@ -718,39 +717,55 @@ describe("trust taken back after the run was queued", () => {
   })
 })
 
-describe("the daily limit", () => {
-  it("sends the next one to a person", async () => {
-    const at = await setUp({}, { cap: 1 })
-    const first = await opened(at)
-    await review(first.row.id)
-    const second = await opened(at)
-    await review(second.row.id)
-    expect(await latestVerdict(second.row.id)).toMatchObject({
-      kind: "human_review",
-      state: "awaiting_review",
-      recommended: { kind: "fix", repoId: at.repo.id },
-    })
-    expect((await latestVerdict(second.row.id)).reasoning).toContain(
-      "daily limit of 1",
-    )
+/** An admin's own request, filed in Kaido. */
+async function adminAsks(at: Setup, i: number) {
+  const request = await createRequest(test.db, {
+    orgId: at.org.id,
+    app: at.app.slug,
+    text: `Add the export format ${i}`,
+    by: at.by,
+    throughMcp: false,
+    now,
   })
+  if (!request.ok) throw new Error(request.message)
+  const issue = await test.db.issue.findUniqueOrThrow({
+    where: { orgId_number: { orgId: at.org.id, number: request.number } },
+  })
+  return issue.id
+}
 
-  it("holds when a run is asked for again: it does not merge", async () => {
-    const at = await setUp({}, { cap: 1 })
+describe("several requests by one person", () => {
+  it.each([true, false])(
+    "are all fixed, however many in a day (listed: %s)",
+    async (listed) => {
+      const at = await setUp({}, { listed })
+      for (let i = 0; i < 7; i++) {
+        const id = listed ? (await opened(at)).row.id : await adminAsks(at, i)
+        await review(id)
+        expect((await latestVerdict(id)).kind).toBe("fix")
+        expect((await latestRun(id)).trustedPerson).not.toBeNull()
+      }
+    },
+  )
+
+  it("stay trusted when a run is asked for again", async () => {
+    const at = await setUp()
     const { row } = await opened(at)
     await review(row.id)
     const run = await latestRun(row.id)
     await stopFixRun(test.db, run.id, "Ana", now)
     const again = await retryFixRun(test.db, run.id)
     expect(again.ok).toBe(true)
-    expect(await latestRun(row.id)).toMatchObject({
-      strategy: "pr",
-      trustedPerson: null,
+    const latest = await latestRun(row.id)
+    expect(latest.id).not.toBe(run.id)
+    expect(latest).toMatchObject({
+      strategy: "merge_dev",
+      trustedPerson: "github:77",
     })
   })
 
-  it("holds when two runs are queued at once", async () => {
-    const at = await setUp({}, { cap: 1 })
+  it("are both queued when they come at once", async () => {
+    const at = await setUp()
     const first = await opened(at)
     const second = await opened(at)
     const results = []
@@ -773,13 +788,10 @@ describe("the daily limit", () => {
         }),
       )
     }
-    expect((await Promise.all(results)).map((r) => r.ok).sort()).toEqual([
-      false,
-      true,
-    ])
+    expect((await Promise.all(results)).map((r) => r.ok)).toEqual([true, true])
   })
 
-  it("does not restart on somebody else's comment", async () => {
+  it("do not restart on somebody else's comment", async () => {
     const at = await setUp()
     const { row } = await opened(at)
     await review(row.id)
@@ -1038,14 +1050,12 @@ describe("a trusted request handed to a person", () => {
     await approvesToPullRequest(at, row.id)
   })
 
-  it("is approved into a pull request at the daily limit", async () => {
-    const at = await setUp({ rulesChooseDelivery: true }, { cap: 1 })
-    const first = await opened(at)
-    await review(first.row.id)
-    const { row } = await opened(at)
+  it("is approved into a pull request where the rules said merge", async () => {
+    const at = await setUp({ rulesChooseDelivery: true })
+    const { forge, row } = await opened(at)
+    await comment(at, forge, SAM)
     answer = { kind: "fix", repoId: at.repo.id, delivery: "merge_dev" }
     await review(row.id)
-    await stopFixRun(test.db, (await latestRun(first.row.id)).id, "Ana", now)
     const detail = await issueDetail(test.db, row.id)
     expect(detail.awaiting?.byRules).toBe(false)
     await approvesToPullRequest(at, row.id)

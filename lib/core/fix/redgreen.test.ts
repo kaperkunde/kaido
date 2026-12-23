@@ -572,7 +572,7 @@ describe("trusted requests", () => {
     expect(started(1).task).not.toContain("date.")
   })
 
-  it("is one run for the daily limit, with both sessions trusted", async () => {
+  it("is one run, with both sessions trusted", async () => {
     const at = await trusted()
     await fixIt(at)
     await pass()

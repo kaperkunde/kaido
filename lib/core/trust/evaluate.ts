@@ -7,9 +7,6 @@ import { textHash } from "./text"
  * list as it is now; nothing in a report's text, login or address counts.
  */
 
-/** An admin's own requests are capped like anybody's. */
-export const ADMIN_DAILY_CAP = 5
-
 export type Requester = {
   reportId: string
   /** The text as it was checked. A run is built from this and nothing else. */
@@ -18,14 +15,13 @@ export type Requester = {
   replied: boolean
   /** The repository the issue was opened in; null for an admin's request. */
   repoId: string | null
-  /** Who it counts against: "github:<id>" or "admin:<id>". */
+  /** Who asked: "github:<id>" or "admin:<id>". */
   person: string
   /** The list entry; null for an admin, who needs none. */
   entryId: string | null
   /** For the audit trail and the screens. */
   name: string
   label: string
-  dailyCap: number
 }
 
 type IssueKey = { id: string; orgId: string; appId: string }
@@ -124,7 +120,6 @@ export async function trustedReports(
               entryId: null,
               name,
               label: "admin",
-              dailyCap: ADMIN_DAILY_CAP,
             },
           ]
     }
@@ -144,7 +139,6 @@ export async function trustedReports(
         entryId: entry.id,
         name: `@${entry.login}`,
         label: entry.label,
-        dailyCap: entry.dailyCap,
       },
     ]
   })
@@ -160,22 +154,4 @@ export async function onlyTrustedReports(
     db.report.count({ where: { issueId: issue.id } }),
   ])
   return all > 0 && trusted.length === all
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000
-
-/** How many trusted runs this person had in the last 24 hours. */
-export function runsToday(
-  db: DbTx,
-  orgId: string,
-  person: string,
-  now: Date,
-): Promise<number> {
-  return db.fixRun.count({
-    where: {
-      orgId,
-      trustedPerson: person,
-      createdAt: { gt: new Date(now.getTime() - DAY_MS) },
-    },
-  })
 }

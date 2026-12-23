@@ -66,7 +66,6 @@ export async function proposeTrusted(
     login: string
     label?: string
     appId?: string | null
-    dailyCap?: number
     /** The account the admin was shown, where they picked one already seen. */
     githubId?: string | null
     by: By
@@ -115,7 +114,6 @@ export async function proposeTrusted(
       label: cleanLabel(input.label ?? ""),
       avatarUrl: picture(account),
       accountCreatedAt: account.createdAt,
-      dailyCap: input.dailyCap,
       proposedById: input.by.userId,
       proposedByName: input.by.name,
       proposedViaMcp: input.throughMcp,
@@ -250,7 +248,6 @@ export async function listTrusted(db: Db, orgId: string) {
     app: row.appId ? (app.get(row.appId)?.slug ?? null) : null,
     appName: row.appId ? (app.get(row.appId)?.name ?? null) : null,
     allApps: !row.appId,
-    dailyCap: row.dailyCap,
     status: row.removedAt
       ? ("removed" as const)
       : row.confirmedAt
