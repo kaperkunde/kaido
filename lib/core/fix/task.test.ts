@@ -114,6 +114,12 @@ describe("the fixer's task", () => {
     },
   )
 
+  it("asks for a commit message that does nothing on the forge", () => {
+    expect(outside(buildTask(input))).toMatch(
+      /In the commit message, leave out @names, issue numbers, links, addresses/,
+    )
+  })
+
   it("keeps the report beside the longest instructions, comments and notes", () => {
     const full = {
       ...input,

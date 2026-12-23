@@ -44,6 +44,17 @@ describe("the note for the person who merges", () => {
     expect(note.length).toBeLessThanOrEqual(2000)
     expect(note).toContain("[cut short]")
   })
+
+  it("is never cut through a character, which a forge would refuse", () => {
+    for (const pad of ["", "a"]) {
+      const note = readNote(say(pad + "\u{1F600}".repeat(1500)))!
+      expect(note.isWellFormed()).toBe(true)
+      expect(noteSection(note).isWellFormed()).toBe(true)
+      expect(noteSection(pad + "\u{1F600}".repeat(90)).isWellFormed()).toBe(
+        true,
+      )
+    }
+  })
 })
 
 describe("the note in a pull request", () => {
@@ -63,6 +74,15 @@ describe("the note in a pull request", () => {
     // In a code block nothing is rendered; mail programs still see the text.
     expect(text).not.toMatch(/@\w|#\w|:\/\/|=\/\//)
     expect(text).toContain("evil.example")
+  })
+
+  // A repository may take the body as its merge message, where no code block
+  // protects it.
+  it("closes nothing from a merge message either", () => {
+    const { text } = inside(
+      noteSection("Fixes GH-12, closes gh-13, resolves acme/app#14, see !15."),
+    )
+    expect(text).not.toMatch(/gh-\d|#\d|!\d/i)
   })
 
   it("cannot close its own block", () => {

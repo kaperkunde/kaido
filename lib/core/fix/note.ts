@@ -12,7 +12,7 @@ const CUT = "\n[cut short]"
 const WIDTH = 100
 
 export const NOTE_RULES = [
-  "- When you have pushed a change, make your last message a short note for the person who merges it, in plain text like this, with nothing before it. Put the same in the commit message, without its first line.",
+  "- When you have pushed a change, make your last message a short note for the person who merges it, in plain text like this, with nothing before it. Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report.",
   NOTE_MARK,
   "Checked: how you checked the problem.",
   "Cause: what you found, and how you solved it.",
@@ -37,21 +37,29 @@ export function readNote(message: string | undefined): string | null {
     .trim()
   if (!note) return null
   return note.length > NOTE_MAX
-    ? `${note.slice(0, NOTE_MAX - CUT.length).trimEnd()}${CUT}`
+    ? `${upTo(note, NOTE_MAX - CUT.length).trimEnd()}${CUT}`
     : note
 }
 
-/** Keeps mentions and "closes #1" in someone's words from doing anything. */
-export const inert = (text: string) => text.replace(/([@#])(?=\w)/g, "$1\u200b")
+/** The first `max` characters, not ending in half of one. */
+const upTo = (text: string, max: number) =>
+  text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
+
+/**
+ * Keeps mentions and "closes #1", "GH-1" or "!1" in someone's words from doing
+ * anything, also where a merge message takes them over.
+ */
+export const inert = (text: string) =>
+  text.replace(/[@#](?=\w)|\bGH-(?=\d)|!(?=\d)/gi, "$&\u200b")
 
 function wrap(line: string): string[] {
   const out: string[] = []
   let rest = line
   while (rest.length > WIDTH) {
     const space = rest.lastIndexOf(" ", WIDTH)
-    const at = space > 0 ? space : WIDTH
-    out.push(rest.slice(0, at))
-    rest = rest.slice(at).trimStart()
+    const part = upTo(rest, space > 0 ? space : WIDTH)
+    out.push(part)
+    rest = rest.slice(part.length).trimStart()
   }
   return [...out, rest]
 }
