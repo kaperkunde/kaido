@@ -41,7 +41,8 @@ export const PULLS = {
   notReadYet: (repos: number) =>
     `${many(repos, "repository is", "repositories are")} not read yet. This takes a minute.`,
   truncated: (repo: string) => `${repo} has too many to list them all.`,
-  botsLine: (count: number) => `${many(count, "is", "are")} from bots.`,
+  botsLine: (count: number) =>
+    `${count} of them ${count === 1 ? "is" : "are"} from bots.`,
   all: "All pull requests",
   showing: (from: number, to: number, total: number) =>
     `Showing ${from} to ${to} of ${total}`,
