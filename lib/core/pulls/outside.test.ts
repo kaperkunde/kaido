@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { outsideRules } from "@/lib/core/fix/outside"
 import { timelineOf } from "@/lib/core/fix/store"
 import { LIMIT, OUTSIDE } from "@/lib/strings/fix"
 import { PULL_RUN } from "@/lib/strings/pulls"
@@ -129,6 +130,12 @@ describe("a pull request whose checks fail for a reason outside the code", () =>
     expect(merges()).toMatchObject([{ args: [1, HEAD, {}] }])
     expect(session().messages).toEqual([])
     expect(session().archived).toBe(true)
+  })
+
+  it("is told to run no job again that releases or deploys", () => {
+    const rules = outsideRules("acme/web")
+    expect(rules).toContain("only jobs that check or test")
+    expect(rules).toMatch(/releases, publishes or deploys/)
   })
 
   it("merges nothing that nobody pressed for", async () => {

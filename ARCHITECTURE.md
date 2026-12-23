@@ -268,7 +268,9 @@ wizard does not take it for the user's own first app.
   passes by itself, so nobody is asked. The session runs the failed jobs of that
   one run again with `gh` (the App may not) and ends with `KAIDO-WAIT: checks`
   and a sentence on what it waits for (`lib/core/fix/outside.ts`). Only the
-  first line has an effect, and a pushed change counts over it. It may do so for
+  first line has an effect, and a pushed change counts over it. The task says that only
+  jobs that check or test may run again, none that releases, publishes or
+  deploys. It may do so for
   a failing main branch and for the fix's own pull request, on GitHub, also with
   one fix at once. Where a session goes on, the rules are sent with it, as its
   task can be from before them.

@@ -105,7 +105,7 @@ export const outsideRules = (repo: string) =>
   [
     "- The cause of a failed check can be outside the code and pass by itself: no free machine to run it, a timeout or network fault at GitHub or a registry, a service that was down. Then change no code and ask nobody. Run the failed jobs again yourself, with the run id from the link of the failed run:",
     `  gh api -X POST repos/${repo}/actions/runs/<run id>/rerun-failed-jobs`,
-    "  Only for the failed run this task is about: the same commit, and only its failed jobs. Not if they run or wait for a machine already, and never when the failure comes from the code. Start no other workflow, release, publish or deploy, and push no tag.",
+    "  Only for the failed run this task is about: the same commit, and only jobs that check or test. Never run a workflow or job again that releases, publishes or deploys. Read the workflow first: this command runs all failed jobs again, and the jobs that come after them. If one of those releases, publishes or deploys, end with needs_person. Not if they run or wait for a machine already, and never when the failure comes from the code. Start no other workflow, release, publish or deploy, and push no tag.",
     "  Do not wait for the result. Make your last message exactly this, with nothing before it and no code block:",
     `  ${OUTSIDE_MARK}`,
     "  <one short, plain sentence for the team: what it waits for>",
