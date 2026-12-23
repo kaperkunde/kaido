@@ -36,17 +36,20 @@ const runBrief = {
   note: true,
   blockedOn: true,
   updatedAt: true,
+  headSha: true,
+  missingChecks: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>
 
 /** What the list says about the fixer's run. */
-function brief(run: Brief | undefined) {
+function brief(run: Brief | undefined, head: string) {
   return run
     ? {
         runId: run.id,
         state: run.state,
         merge: run.merge,
+        missing: run.headSha === head ? run.missingChecks : [],
         outcome: run.outcome ?? run.blockedOn,
         note: run.note,
         at: run.updatedAt.toISOString(),
@@ -188,7 +191,7 @@ export async function listOpenPulls(
       ownBranch: pull.ownBranch,
       fixing: pull.fixing,
       github: pull.provider === "github",
-      fixer: brief(pullRuns.get(`${pull.repoId}#${pull.number}`)),
+      fixer: brief(pullRuns.get(`${pull.repoId}#${pull.number}`), pull.headSha),
     }
   })
   all.sort(

@@ -118,6 +118,8 @@ export const PULL_RUN = {
   shared:
     "Its branch is one that others merge into, so the fixer does not push to it.",
   missing: (names: string) => `Not green: these checks never ran: ${names}`,
+  unknownChecks:
+    "GitHub runs no checks while there are conflicts, so Kaido cannot tell which should have run. Look at the checks, then press Merge again.",
   tooLarge: "Nothing was added: the change is too large to check.",
   tooLargeAdded:
     "Its commits are on the branch, but the change is too large to check. Look at it before you merge.",
@@ -177,6 +179,9 @@ export const MERGE = {
     "Checks fail or there are conflicts. Confirm that the fixer gets it green and then merges (fix).",
   confirmWorking:
     "The fixer is working on it. Confirm that it merges once green (fix).",
+  confirmMissing: (names: string) =>
+    `These checks never ran on it: ${names}. Confirm that you merge without them (acceptMissing).`,
+  mergeWithout: "Merge without them",
   confirmNoChecks:
     "There are no checks on it. Confirm that you merge without (acceptNoChecks).",
   recent: "Recent merges",
@@ -190,6 +195,12 @@ export const MERGE = {
     fix: "The fixer first gets it green. It then merges without asking again.",
     working:
       "The fixer is working on it. Merge once green, without asking again?",
+    missing: (names: string) =>
+      `These checks never ran on it: ${names}. Kaido waits for the rest, then merges without them.`,
+    conflicts:
+      "With conflicts, it may ask you to press Merge once more after the fix.",
+    noneFix:
+      "If it conflicts, the fixer goes first and adds commits. If they have no checks, nothing is merged and you are asked again.",
     wait: "Checks still run. It merges once they pass.",
     waitFix:
       "If they fail, the fixer gets it green first, and it then merges without asking again.",

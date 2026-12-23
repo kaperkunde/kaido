@@ -524,9 +524,8 @@ describe("every check of the commit before the fix", () => {
       where: { id: repo.id },
       data: { requiredChecks: ["preview"] },
     })
-    expect(await press(repo, { head: sha })).toMatchObject({
-      state: "checking",
-    })
+    const again = await press(repo, { head: sha })
+    expect(!again.ok && again.message).toContain("never ran on it: test")
     expect(merges()).toEqual([])
   })
 })
@@ -591,5 +590,112 @@ describe("a press that meets a run of the rule", () => {
       merge: true,
     })
     expect(await test.db.pullRun.count()).toBe(1)
+  })
+})
+
+describe("no checks, accepted", () => {
+  it("does not carry over to the fixer's commit", async () => {
+    const { repo, open } = await setUp({ checks: [], mergeable: null })
+    await press(repo, { fix: true, acceptNoChecks: true })
+    open.mergeable = false
+    await bench.pass(3)
+    await bench.pass()
+    await bench.push(repo.id, { checks: [] })
+    await bench.pass()
+    open.mergeable = true
+    await bench.pass(3)
+    const run = await bench.run(repo.id)
+    expect(run.outcome).toContain("No checks ran")
+    expect(merges()).toEqual([])
+  })
+})
+
+describe("a check that never runs", () => {
+  /** The fixer's commit has lost "test", renamed or filtered away. */
+  async function gaveUp() {
+    const { repo } = await setUp({
+      checks: [ciCheck("failed"), ciCheck("passed", "preview")],
+    })
+    await press(repo, { fix: true })
+    await bench.pass()
+    const only = [ciCheck("passed", "preview")]
+    const { sha } = await finishes(repo, { checks: only })
+    await bench.pass(61)
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, sha)
+    return { repo, sha }
+  }
+
+  it("is named at the next press, which may merge without it", async () => {
+    const { repo, sha } = await gaveUp()
+    const refused = await press(repo, { head: sha })
+    expect(!refused.ok && refused.message).toContain("never ran on it: test")
+    const admin = await makeAdmin(test.db)
+    await test.db.pullRequestSnapshot.create({
+      data: {
+        repoId: repo.id,
+        items: [
+          {
+            number: 1,
+            title: "Change 1",
+            author: "sam",
+            isBot: false,
+            draft: false,
+            base: "main",
+            head: "topic-1",
+            ownBranch: true,
+            headSha: sha,
+            headByPerson: false,
+            labels: [],
+            checks: "passed",
+            conflicts: false,
+            createdAt: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+        readAt: bench.now(),
+        triedAt: bench.now(),
+      },
+    })
+    const listed = await mcpCall({ db: test.db, admin }, "list_pull_requests")
+    expect(listed.structuredContent).toMatchObject({
+      pullRequests: [{ fixer: { missing: ["test"] } }],
+    })
+    await pressed(repo, { head: sha, acceptMissing: ["test"] })
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+})
+
+describe("conflicts alone", () => {
+  const preview = [ciCheck("passed", "preview")]
+
+  it("asks for a second press where no checks are required", async () => {
+    const { repo } = await setUp({ checks: preview, mergeable: false })
+    const open = fakes.forge.openPulls.get(`${repo.fullName}#1`)!
+    await press(repo, { fix: true })
+    await bench.pass()
+    await bench.push(repo.id, { checks: preview })
+    await bench.pass()
+    open.mergeable = true
+    await bench.pass(3)
+    const run = await bench.run(repo.id)
+    expect(run.outcome).toContain("press Merge again")
+    expect(merges()).toEqual([])
+    await pressed(repo, { head: run.headSha })
+    expect(merges()).toHaveLength(1)
+  })
+
+  it("merges where the required checks are named", async () => {
+    const { repo, open } = await setUp(
+      { checks: preview, mergeable: false },
+      { requiredChecks: ["test"] },
+    )
+    await press(repo, { fix: true })
+    await bench.pass()
+    await bench.push(repo.id, {
+      checks: [...preview, ciCheck("passed")],
+    })
+    await bench.pass()
+    open.mergeable = true
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
   })
 })

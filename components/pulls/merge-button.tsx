@@ -25,13 +25,18 @@ function plan(pull: PullRow) {
   const yes = (
     asks: string[],
     confirm: string,
-    flags: { fix?: boolean; acceptNoChecks?: boolean } = {},
+    flags: {
+      fix?: boolean
+      acceptNoChecks?: boolean
+      acceptMissing?: string[]
+    } = {},
   ) => ({
     refused: null,
     asks,
     confirm,
     fix: flags.fix ?? false,
     acceptNoChecks: flags.acceptNoChecks ?? false,
+    acceptMissing: flags.acceptMissing ?? [],
   })
   if (pull.draft) return no(MERGE.draft)
   if (working) {
@@ -40,14 +45,25 @@ function plan(pull: PullRow) {
   if (red) {
     if (!pull.ownBranch) return no(MERGE.fork)
     if (!pull.fixing) return no(MERGE.fixingOff(pull.repo))
-    return yes([MERGE.ask.fix], MERGE.fixAndMerge, { fix: true })
+    return yes(
+      pull.conflicts ? [MERGE.ask.fix, MERGE.ask.conflicts] : [MERGE.ask.fix],
+      MERGE.fixAndMerge,
+      { fix: true },
+    )
+  }
+  const missing = pull.fixer?.missing ?? []
+  if (missing.length > 0) {
+    return yes([MERGE.ask.missing(missing.join(", "))], MERGE.mergeWithout, {
+      acceptMissing: missing,
+      acceptNoChecks: pull.checks === "none",
+    })
   }
   if (running) {
     // Whether it conflicts may still be open where there are no checks.
     const bare = pull.checks === "none"
     return yes(
       bare
-        ? [MERGE.ask.none]
+        ? [MERGE.ask.none, ...(fixable ? [MERGE.ask.noneFix] : [])]
         : [MERGE.ask.wait, fixable ? MERGE.ask.waitFix : MERGE.ask.waitStop],
       MERGE.whenGreen,
       { fix: fixable, acceptNoChecks: bare },
@@ -99,6 +115,7 @@ export function MergeButton({ pull }: { pull: PullRow }) {
         base: pull.base,
         fix: next.fix,
         acceptNoChecks: next.acceptNoChecks,
+        acceptMissing: next.acceptMissing,
       }),
     )
   }

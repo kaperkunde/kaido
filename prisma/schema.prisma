@@ -600,6 +600,12 @@ model PullRun {
   acceptNoChecks Boolean        @default(false)
   /// The count of tries starts again here.
   fresh          Boolean        @default(false)
+  /// The fixer was given it while it conflicted: forges run no checks then.
+  conflicted     Boolean        @default(false)
+  /// Checks that never ran, when the run gave up waiting for them.
+  missingChecks  String[]       @default([])
+  /// Those a person said to merge without, on the head they saw.
+  acceptedChecks String[]       @default([])
   /// The head the run began at, and the one it stands at.
   startSha       String
   headSha        String

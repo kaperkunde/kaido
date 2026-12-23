@@ -62,7 +62,11 @@ async function end(
   now: Date,
   state: PullRunState,
   said: string,
-  extra: { note?: string | null; detail?: string } = {},
+  extra: {
+    note?: string | null
+    detail?: string
+    missingChecks?: string[]
+  } = {},
 ): Promise<PullRun | null> {
   // Somebody waits for a merge: say that there was none.
   const outcome =
@@ -76,6 +80,7 @@ async function end(
       blockedOn: null,
       error: null,
       ...(extra.note === undefined ? {} : { note: extra.note }),
+      missingChecks: extra.missingChecks,
     },
     now,
     PULL_RUN.state[state],
@@ -272,6 +277,7 @@ async function start(db: Db, run: PullRun, now: Date): Promise<void> {
     {
       state: "starting",
       attempts: run.attempts + 1,
+      conflicted: run.conflicted || pr.mergeable === false,
       taskText: task,
       sessionId: null,
       sessionUrl: null,
@@ -610,7 +616,12 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
   const before = await checksBefore(db, linked, run)
   if (!before.ok) return forgeTrouble(db, run, now, before.message)
-  const expected = [...new Set([...repo.requiredChecks, ...before.names])]
+  // What a person accepted holds for the head they saw, not the fixer's.
+  const own = run.headSha === run.startSha
+  const accepted = own ? run.acceptedChecks : []
+  const expected = [
+    ...new Set([...repo.requiredChecks, ...before.names]),
+  ].filter((name) => !accepted.includes(name))
   let verdict = judge(checks.runs, expected, waited)
   // The forge needs a moment after a push to work out the conflicts.
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
@@ -652,7 +663,12 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
       const why = missing.length
         ? PULL_RUN.missing(oneLine(missing.join(", ")))
         : PULL_RUN.noResult
-      await end(db, run, now, "stopped", why)
+      // The repository's required checks are not a press's to waive.
+      await end(db, run, now, "stopped", why, {
+        missingChecks: missing.filter(
+          (name) => !repo.requiredChecks.includes(name),
+        ),
+      })
       return
     }
     if (run.error) await movePull(db, run, { error: null }, now)
@@ -669,8 +685,14 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
     return
   }
   // No checks is not green: only a person decides that.
-  if (verdict === "none" && !run.acceptNoChecks) {
+  if (verdict === "none" && !(run.acceptNoChecks && own)) {
     await end(db, run, now, "stopped", PULL_RUN.noChecksMerge)
+    return
+  }
+  // With conflicts no checks run, so the commit it started from does not say
+  // which should. A person looks and presses again.
+  if (!own && run.conflicted && repo.requiredChecks.length === 0) {
+    await end(db, run, now, "stopped", PULL_RUN.unknownChecks)
     return
   }
   await finishMerge(db, run, { pr, linked }, now)

@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { getFixer } from "@/lib/core/fix/fixer"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
@@ -28,6 +29,8 @@ export type MergeInput = {
   fix: boolean
   /** The person was told that there are no checks. */
   acceptNoChecks: boolean
+  /** Checks that never ran, which the person was told and merges without. */
+  acceptMissing?: string[]
   by: string
   mcp: boolean
   now: Date
@@ -130,6 +133,27 @@ export async function requestMerge(
     return fail("CONFLICT", MERGE.confirmNoChecks)
   }
 
+  // A run gave up on checks that never ran on this head: they are named, and
+  // the person says to merge without them.
+  const gaveUp = await db.pullRun.findFirst({
+    where: {
+      repoId: repo.id,
+      prNumber: input.number,
+      headSha: sha,
+      NOT: { missingChecks: { isEmpty: true } },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { missingChecks: true },
+  })
+  const absent = (gaveUp?.missingChecks ?? []).filter(
+    (name) => !checks.runs.some((check) => check.name === name),
+  )
+  const told = input.acceptMissing ?? []
+  if (!red && absent.some((name) => !told.includes(name))) {
+    return fail("CONFLICT", MERGE.confirmMissing(oneLine(absent.join(", "))))
+  }
+  const accepted = red ? [] : absent
+
   const at = input.now
   const { count } = await db.pullRun.createMany({
     // Pressed twice at once: one run.
@@ -149,6 +173,7 @@ export async function requestMerge(
       mergeBy: input.by,
       mayFix: input.fix && fixable,
       acceptNoChecks: input.acceptNoChecks,
+      acceptedChecks: accepted,
       fresh: true,
       startSha: sha,
       headSha: sha,
