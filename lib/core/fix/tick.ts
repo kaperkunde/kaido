@@ -15,11 +15,15 @@ import { endIdlePause } from "./usage"
 const PR_EVERY_MS = 10 * 60_000
 const STATUS_EVERY_MS = 10 * 60_000
 
-/** For a webhook that never came: was an open pull request merged or closed? */
+/**
+ * Was an open pull request merged or closed? For a webhook that never came, and
+ * for one with a person, whose session is kept until then.
+ */
 async function watchPullRequests(db: Db, now: Date): Promise<void> {
   const runs = await db.fixRun.findMany({
     where: {
-      state: "pr_open",
+      state: { in: ["pr_open", "pr_for_human"] },
+      prNumber: { not: null },
       updatedAt: { lte: new Date(now.getTime() - PR_EVERY_MS) },
     },
     orderBy: { updatedAt: "asc" },
@@ -27,14 +31,15 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
   })
   for (const run of runs) {
     const linked = await forgeFor(db, run.repoId)
-    const found =
-      linked.ok && run.branch
-        ? await linked.forge.findPullRequest(linked.repo, run.branch)
-        : null
+    // By its number: a branch can have a second one, into another branch.
+    const prNumber = run.prNumber!
+    const found = linked.ok
+      ? await linked.forge.getPullRequest(linked.repo, prNumber)
+      : null
     const pr = found?.ok ? found.pullRequest : null
-    if (pr && pr.number === run.prNumber && pr.merged) {
-      await pullRequestMerged(db, { repoId: run.repoId, prNumber: pr.number })
-    } else if (pr && pr.number === run.prNumber && pr.state === "closed") {
+    if (pr?.merged) {
+      await pullRequestMerged(db, { repoId: run.repoId, prNumber })
+    } else if (pr?.state === "closed") {
       const closed = await move(
         db,
         run,

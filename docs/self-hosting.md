@@ -142,7 +142,8 @@ until you clear it.
 ### Telling the fixer something
 
 On an issue, choose **For the fixer** where you write a note. A running session
-gets it at once, and every later fix run of the issue has it. It starts no run.
+gets it at once, and so does one whose pull request is still open, also when it
+is with you. Every later fix run of the issue has it. It starts no run.
 
 ### Who decides what is wrong
 

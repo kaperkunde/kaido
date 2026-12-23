@@ -284,6 +284,15 @@ wizard does not take it for the user's own first app.
   closed. A comment sends it on. A turn without a new commit (`headSha`) changes
   nothing; with one, the branch is checked as the first time. It never opens a
   second pull request or starts a second session.
+- So does one at `pr_for_human`, although that run is over: a comment takes it up
+  again, unless a later run in the repository took its place. From then on it is
+  a pull request for a person (`strategy` becomes `pr`), so Kaido never merges
+  what it once handed over. The tick sees when it is merged or closed.
+- Where Kaido merges, failed checks go back to the session first
+  (`MAX_CI_RETURNS`), with their names and links quoted. A person gets them
+  after that, or at once when the session pushed nothing, is gone, or the trust
+  the run rests on went. How often is counted from the run's timeline. Checks on
+  a `pr_open` run are not watched here: "The fixer on pull requests" does that.
 - A person's answer may send a trusted run on whose trust has gone since. It is
   checked before the merge as always, and then becomes a pull request for a
   person. A new session checks it before it starts.
