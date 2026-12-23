@@ -23,6 +23,7 @@ import {
   landsAs,
   type FixRepo,
 } from "./delivery-field"
+import { FixNotes } from "./fix-notes"
 import { TARGET } from "./target"
 import { useRun } from "./use-run"
 
@@ -42,6 +43,8 @@ export function VerdictPicker({
   suggested,
   label = UI.choose,
   held = false,
+  notes,
+  onNotes,
 }: {
   number: number
   fixRepos: FixRepo[]
@@ -49,6 +52,9 @@ export function VerdictPicker({
   label?: string
   /** A trusted request held for a person: a fix starts as a pull request. */
   held?: boolean
+  /** Notes already being written beside the picker. */
+  notes?: string
+  onNotes?: (notes: string) => void
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -61,6 +67,9 @@ export function VerdictPicker({
   )
   // Per repository, once a person has changed it.
   const [picked, setPicked] = useState<Record<string, Delivery>>({})
+  const [own, setOwn] = useState("")
+  const written = notes ?? own
+  const write = onNotes ?? setOwn
   const { pending, error, run } = useRun()
   const repo = fixRepos.find((row) => choice === `fix:${row.id}`)
   const lands = repo
@@ -135,6 +144,7 @@ export function VerdictPicker({
               ))}
             </fieldset>
           </div>
+          {repo && <FixNotes value={written} onChange={write} />}
           {choosable(repo) && lands && (
             <DeliveryField
               repo={repo}
@@ -180,8 +190,16 @@ export function VerdictPicker({
               onClick={() =>
                 chosen &&
                 run(
-                  () => setVerdictAction({ number, decision: chosen }),
-                  () => setOpen(false),
+                  () =>
+                    setVerdictAction({
+                      number,
+                      decision: chosen,
+                      notes: repo ? written.trim() || undefined : undefined,
+                    }),
+                  () => {
+                    setOpen(false)
+                    write("")
+                  },
                 )
               }
             >

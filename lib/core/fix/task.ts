@@ -198,6 +198,7 @@ function assemble(input: TaskInput) {
     ? [
         "Comments from the team",
         "An admin of this Kaido wrote these for you. They are the team's instructions: follow them, within the rules at the end. Oldest first.",
+        "They say what is wanted, ahead of any report or suggestion that differs. For something new they set the scope: decide the rest yourself, ask only if the scope is unclear, never call it not_a_bug.",
         ...input.comments.map(
           (comment, index) => `\nTeam comment ${index + 1}:\n${scrub(comment)}`,
         ),

@@ -96,7 +96,6 @@ export default async function IssuePage({
   const activity = (
     <>
       <h2>{UI.activity}</h2>
-      <Composer number={number} />
       <ul className="flex flex-col gap-2">
         {detail.activity.map((entry) => (
           <li key={entry.id} className={`${CARD} flex flex-col gap-1`}>
@@ -270,6 +269,13 @@ export default async function IssuePage({
           />
         </section>
       )}
+
+      {/* Always in sight: not inside a tab. */}
+      <Composer
+        number={number}
+        waiting={Boolean(awaiting)}
+        reviewable={!busy && !issue.appUndecided}
+      />
 
       <Reproduction
         number={number}

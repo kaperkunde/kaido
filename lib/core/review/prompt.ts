@@ -162,7 +162,7 @@ export function issueMessage(input: {
     }
   }
   if (issue.notes.length > 0) {
-    lines.push("", "Notes from the team:")
+    lines.push("", "Notes and comments from the team:")
     for (const note of issue.notes) lines.push(`- ${note}`)
   }
 

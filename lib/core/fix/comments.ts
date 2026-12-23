@@ -104,9 +104,16 @@ export async function deliverWaiting(db: Db, run: FixRun): Promise<void> {
 
 export async function addFixerComment(
   db: Db,
-  input: { issueId: string; body: string; by: Decider; now: Date },
+  input: {
+    issueId: string
+    body: string
+    by: Decider
+    now: Date
+    /** The same words from this person, however old, are not added again. */
+    once?: boolean
+  },
 ): Promise<Result<{ sentTo: number[]; failed: number[] }>> {
-  const { issueId, body, by, now } = input
+  const { issueId, body, by, now, once } = input
   return withIssueLock(issueId, async () => {
     const before = await db.activityEntry.findFirst({
       where: {
@@ -114,7 +121,9 @@ export async function addFixerComment(
         type: "fixer_comment",
         body,
         authorId: by.userId,
-        createdAt: { gt: new Date(now.getTime() - REPEAT_MS) },
+        ...(once
+          ? {}
+          : { createdAt: { gt: new Date(now.getTime() - REPEAT_MS) } }),
       },
       include: {
         deliveries: { include: { fixRun: { select: { number: true } } } },

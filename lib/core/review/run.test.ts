@@ -101,6 +101,28 @@ describe("the reviewer", () => {
     })
   }
 
+  it("reads the team's comments beside its notes", async () => {
+    const { issue } = await setup()
+    await test.db.activityEntry.createMany({
+      data: [
+        { issueId: issue.id, type: "note", body: "Seen it too" },
+        {
+          issueId: issue.id,
+          type: "fixer_comment",
+          body: "Wanted, token=abc123def456",
+        },
+        { issueId: issue.id, type: "reply", body: "Thanks for this" },
+      ],
+    })
+    answers = [{ ...base, kind: "hold" }]
+    await one(issue.id)
+    const sent = JSON.stringify(requests[0])
+    expect(sent).toContain("Notes and comments from the team:")
+    expect(sent).toContain("- Seen it too")
+    expect(sent).toContain("- Wanted, token=[redacted]")
+    expect(sent).not.toContain("Thanks for this")
+  })
+
   it("queues a fix and writes the title", async () => {
     const { repo, issue } = await setup()
     answers = [{ ...base, kind: "fix", repoId: repo!.id }]

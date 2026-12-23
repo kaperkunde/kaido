@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A comment box on every issue, outside the tabs. The AI issue reviewer and the
+  fixer both read what you write there.
+- Choosing fix takes notes on what to build or change. They go in the run's
+  first task, before the report and the suggestion.
 - The fixer checks a report before it changes anything, finds the cause and
   chooses its own fix. The reviewer no longer calls a report valid or passes on
   a proposed fix. What the fixer asks is in the next run's task with your

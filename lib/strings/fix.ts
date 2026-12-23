@@ -217,11 +217,22 @@ export const REPRODUCE = {
 
 /** Comments the team writes for the fixer. */
 export const COMMENTS = {
-  switch: "For the fixer",
-  write: "Write to the fixer",
-  hint: "A running session gets it now. Else the next fix run does. It starts no run.",
+  title: "Comment",
+  write: "Write a comment",
+  hint: "The AI issue reviewer and the fixer read it. A running fix session gets it now, else the next review or fix does. It starts nothing by itself.",
+  waiting: "Have your say first: comment, then choose fix or review again.",
   add: "Add comment",
-  chip: "For the fixer",
+  chip: "Comment",
+  other: "Write something else",
+  reviewAgain: "Review again",
+  notes: "What to build or change (optional)",
+  notesHint:
+    "The fixer puts this before the report and the suggestion. Saved as a comment.",
+  notesNeedFix: "Notes go with a fix.",
+  notesNotApproved: "Approve takes no notes. Send to fix does.",
+  sendToFix: "Send to fix",
+  fixRepository: "Repository to fix",
+  saved: "Your notes are saved as a comment.",
   sent: (runs: number[]) =>
     `Sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
   waits: "Waits for the next fix run",
