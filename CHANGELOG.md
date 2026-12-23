@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- "Hide completed" on Fix runs and on Pull requests leaves only what is
+  unfinished; the same button shows everything again. A fix whose pull request
+  waits for you counts as unfinished, now also for `active` of `list_fix_runs`.
+  New over MCP: `active` for `list_pull_runs`, `hideMerged` for
+  `list_pull_requests`.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
   in its own session, twice at most. A person gets the pull request after that,
   or at once when the fixer has nothing to change.

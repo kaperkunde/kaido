@@ -27,6 +27,13 @@ export const FINAL_STATES: FixState[] = [
 /** Under way. `paused` is neither this nor over: it holds nothing up. */
 export const ACTIVE_STATES: FixState[] = ["queued", ...BUSY_STATES, "pr_open"]
 
+/** Under way, or waiting for a person: to answer, or to merge. */
+export const UNFINISHED_STATES: FixState[] = [
+  ...ACTIVE_STATES,
+  "paused",
+  "pr_for_human",
+]
+
 export function isFinal(state: FixState): boolean {
   return FINAL_STATES.includes(state)
 }

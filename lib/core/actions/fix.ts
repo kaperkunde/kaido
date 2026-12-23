@@ -25,7 +25,7 @@ import {
   protectedPathsOf,
   saveFixSetup,
 } from "@/lib/core/fix/setup"
-import { ACTIVE_STATES } from "@/lib/core/fix/states"
+import { UNFINISHED_STATES } from "@/lib/core/fix/states"
 import { pauseView, setPause, type PauseView } from "@/lib/core/fix/usage"
 import { FixState, FixStrategy } from "@/lib/generated/prisma/enums"
 
@@ -410,7 +410,9 @@ export const listFixRuns = defineAction({
     active: z
       .boolean()
       .default(false)
-      .describe("Only runs that are not over yet."),
+      .describe(
+        "Only runs that are not finished: under way, or waiting for a person to answer or to merge.",
+      ),
     limit: z
       .number()
       .int()
@@ -430,14 +432,31 @@ export const listFixRuns = defineAction({
         ...(input.issueNumber ? { issue: { number: input.issueNumber } } : {}),
         ...(input.repoId ? { repoId: input.repoId } : {}),
         ...(input.active
-          ? { state: { in: [...ACTIVE_STATES, "paused"] } }
+          ? {
+              OR: [
+                { state: { in: UNFINISHED_STATES } },
+                // From before sessions were kept: it may still wait (below).
+                {
+                  state: "abandoned",
+                  abandonReason: "needs_person",
+                  issue: { status: { not: "closed" } },
+                },
+              ],
+            }
           : {}),
       },
       orderBy: [{ createdAt: "desc" }, { number: "desc" }],
       take: input.limit,
       include: runInclude,
     })
-    return ok({ runs: rows.map(runSummary) })
+    const runs = rows.map(runSummary)
+    return ok({
+      runs: input.active
+        ? runs.filter(
+            (run) => run.state !== "abandoned" || run.question === "waiting",
+          )
+        : runs,
+    })
   },
 })
 

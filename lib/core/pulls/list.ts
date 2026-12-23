@@ -18,6 +18,8 @@ export type Opener = (typeof OPENERS)[number]
 export type OpenPullsFilter = {
   repoId?: string
   openedBy?: Opener
+  /** Without those merged just now. */
+  hideMerged?: boolean
   /** Only this one. */
   number?: number
   offset?: number
@@ -85,7 +87,14 @@ function linkFor(
 export async function listOpenPulls(
   db: Db,
   orgId: string,
-  { repoId, openedBy, number, offset = 0, limit = 50 }: OpenPullsFilter = {},
+  {
+    repoId,
+    openedBy,
+    hideMerged = false,
+    number,
+    offset = 0,
+    limit = 50,
+  }: OpenPullsFilter = {},
   now = new Date(),
 ) {
   const [repos, app] = await Promise.all([
@@ -236,9 +245,10 @@ export async function listOpenPulls(
       a.repo.localeCompare(b.repo) ||
       b.number - a.number,
   )
-  const matching = openedBy
-    ? all.filter((pull) => pull.openedBy === openedBy)
-    : all
+  const matching = all.filter(
+    (pull) =>
+      (!openedBy || pull.openedBy === openedBy) && !(hideMerged && pull.merged),
+  )
   const count = (opener: Opener) =>
     all.filter((pull) => pull.openedBy === opener && !pull.merged).length
 
