@@ -18,10 +18,10 @@ const QUERY = `query($owner: String!, $name: String!, $after: String) {
     pullRequests(states: OPEN, first: 50, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number title isDraft createdAt baseRefName headRefName isCrossRepository mergeable
+        number title isDraft createdAt baseRefName headRefName isCrossRepository mergeable headRefOid
         author { login __typename }
         labels(first: 20) { nodes { name } }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }
       }
     }
   }
@@ -34,13 +34,18 @@ type Node = {
   createdAt: string
   baseRefName: string
   headRefName: string
+  headRefOid: string
   isCrossRepository: boolean
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
   author: { login: string; __typename: string } | null
   labels: { nodes: { name: string }[] } | null
   commits: {
     nodes: ({
-      commit: { statusCheckRollup: { state: string } | null }
+      commit: {
+        /** `user` is empty for a bot's or an unknown address's commit. */
+        author?: { user: { login: string } | null } | null
+        statusCheckRollup: { state: string } | null
+      }
     } | null)[]
   }
 }
@@ -81,6 +86,8 @@ function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
     base: node.baseRefName,
     head: node.headRefName,
     ownBranch: !node.isCrossRepository,
+    headSha: node.headRefOid,
+    headByPerson: Boolean(node.commits.nodes[0]?.commit.author?.user),
     labels: (node.labels?.nodes ?? []).map((label) => label.name),
     checks: state ? (CHECKS[state] ?? "unknown") : refused ? "unknown" : "none",
     conflicts:

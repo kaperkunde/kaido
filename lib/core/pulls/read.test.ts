@@ -26,6 +26,8 @@ export const openPull = (
   base: "main",
   head: `topic-${number}`,
   ownBranch: true,
+  headSha: `head-${number}`,
+  headByPerson: true,
   labels: [],
   checks: "passed",
   conflicts: false,

@@ -13,6 +13,7 @@ const node = (number: number, extra: object = {}) => ({
   createdAt: "2026-12-01T10:00:00Z",
   baseRefName: "main",
   headRefName: `topic-${number}`,
+  headRefOid: `sha-${number}`,
   isCrossRepository: false,
   mergeable: "MERGEABLE",
   author: { login: "sam", __typename: "User" },

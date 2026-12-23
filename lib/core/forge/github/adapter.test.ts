@@ -275,6 +275,62 @@ describe("the GitHub adapter", () => {
     expect(server.requests.at(-1)?.body).toEqual({ sha: "abc123" })
   })
 
+  it("reads one pull request, and only moves a branch forward", async () => {
+    route = (request) =>
+      request.method === "PATCH"
+        ? { body: {} }
+        : {
+            body: {
+              state: "open",
+              title: "Bump",
+              user: { login: "renovate[bot]" },
+              head: {
+                ref: "renovate/x",
+                sha: "abc",
+                repo: { full_name: "someone/web" },
+              },
+              base: { ref: "main" },
+              mergeable: null,
+              mergeable_state: "blocked",
+            },
+          }
+    const forge = adapter()
+    expect(await forge.getPullRequest("acme/web", 7)).toMatchObject({
+      pullRequest: {
+        headSha: "abc",
+        ownBranch: false,
+        mergeable: null,
+        blocked: true,
+      },
+    })
+    await forge.advanceBranch("acme/web", "renovate/x", "def")
+    expect(server.requests[1]).toMatchObject({
+      method: "PATCH",
+      url: "/repos/acme/web/git/refs/heads/renovate/x",
+      body: { sha: "def", force: false },
+    })
+  })
+
+  it("merges by the first method the repository allows, squash first", async () => {
+    for (const [allowed, method] of [
+      [{ allow_squash_merge: true }, "squash"],
+      [{ allow_squash_merge: false, allow_merge_commit: true }, "merge"],
+      [{ allow_squash_merge: false, allow_merge_commit: false }, "rebase"],
+    ] as const) {
+      server.requests.length = 0
+      route = (request) => ({
+        body: request.method === "GET" ? allowed : { sha: "merged" },
+      })
+      await adapter().mergePullRequest("acme/web", 7, "abc", {
+        squashFirst: true,
+      })
+      expect(server.requests[1]?.body).toEqual({
+        sha: "abc",
+        merge_method: method,
+      })
+    }
+  })
+
   it("looks an account up by login", async () => {
     route = () => ({
       body: {

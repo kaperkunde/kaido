@@ -88,6 +88,9 @@ export async function listForgejoPulls(
       base: row.base?.ref ?? "",
       head: row.head?.ref ?? "",
       ownBranch: row.head?.repo_id === row.base?.repo_id,
+      headSha: row.head?.sha ?? "",
+      // Forgejo repositories are not fixed or merged from here.
+      headByPerson: false,
       labels: (row.labels ?? []).map((label) => label.name ?? ""),
       checks:
         Date.now() < deadline

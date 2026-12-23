@@ -28,6 +28,25 @@ export type FakeForge = ForgeAdapter & {
     body: string
     labels: string[]
   })[]
+  /** Pull requests somebody else opened, by "repo#number". */
+  openPulls: Map<
+    string,
+    {
+      state: "open" | "closed"
+      merged: boolean
+      draft: boolean
+      title: string
+      author: string
+      head: string
+      base: string
+      ownBranch: boolean
+      mergeable: boolean | null
+      blocked: boolean
+      headByPerson: boolean
+    }
+  >
+  refuseAdvance: boolean
+  refuseMerge: boolean
   /** Accounts by lower-case login. */
   users: Map<string, ForgeAccount>
   /** A branch's head when it moved, as "repo:branch"; "sha:<branch>" else. */
@@ -59,6 +78,9 @@ export function fakeForge(): FakeForge {
     diffs: new Map(),
     pullRequests: [],
     checks: new Map(),
+    openPulls: new Map(),
+    refuseAdvance: false,
+    refuseMerge: false,
     users: new Map(),
     heads: new Map(),
     sign: (body, secret) => signBody(secret, body),
@@ -142,7 +164,36 @@ export function fakeForge(): FakeForge {
     },
     async listOpenPullRequests(repo) {
       record("listOpenPullRequests", repo)
-      return ok({ pullRequests: [], truncated: false })
+      const pullRequests = [...forge.openPulls]
+        .filter(
+          ([key, pr]) => key.startsWith(`${repo}#`) && pr.state === "open",
+        )
+        .map(([key, pr]) => {
+          const runs = forge.checks.get(headOf(repo, pr.head)) ?? []
+          return {
+            number: Number(key.split("#")[1]),
+            title: pr.title,
+            author: pr.author,
+            isBot: false,
+            draft: pr.draft,
+            base: pr.base,
+            head: pr.head,
+            ownBranch: pr.ownBranch,
+            headSha: headOf(repo, pr.head),
+            headByPerson: pr.headByPerson,
+            labels: [],
+            checks: runs.some((run) => run.state === "failed")
+              ? ("failed" as const)
+              : runs.some((run) => run.state === "pending")
+                ? ("running" as const)
+                : runs.length
+                  ? ("passed" as const)
+                  : ("none" as const),
+            conflicts: pr.mergeable === null ? null : !pr.mergeable,
+            createdAt: new Date("2026-12-01T00:00:00Z"),
+          }
+        })
+      return ok({ pullRequests, truncated: false })
     },
     async findPullRequest(repo, headBranch) {
       record("findPullRequest", repo, headBranch)
@@ -179,8 +230,48 @@ export function fakeForge(): FakeForge {
           : "passed"
       return ok({ state, runs })
     },
-    async mergePullRequest(repo, number, headSha) {
-      record("mergePullRequest", repo, number, headSha)
+    async getPullRequest(repo, number) {
+      record("getPullRequest", repo, number)
+      const open = forge.openPulls.get(`${repo}#${number}`)
+      const made = forge.pullRequests.find(
+        (row) => row.repo === repo && row.number === number,
+      )
+      if (!open && !made) return fail("NOT_FOUND", "No such pull request.")
+      const head = open?.head ?? made!.head
+      return ok({
+        pullRequest: {
+          state: open?.state ?? made!.state,
+          merged: open?.merged ?? made!.merged,
+          draft: open?.draft ?? false,
+          title: open?.title ?? made!.title,
+          author: open?.author ?? "kaido",
+          head,
+          headSha: headOf(repo, head),
+          base: open?.base ?? made!.base,
+          ownBranch: open?.ownBranch ?? true,
+          mergeable: open ? open.mergeable : true,
+          blocked: open?.blocked ?? false,
+        },
+      })
+    },
+    async advanceBranch(repo, branch, sha) {
+      record("advanceBranch", repo, branch, sha)
+      if (forge.refuseAdvance) return fail("INVALID", "Not a fast forward.")
+      forge.heads.set(`${repo}:${branch}`, sha)
+      return ok()
+    },
+    async mergePullRequest(repo, number, headSha, options) {
+      record("mergePullRequest", repo, number, headSha, options)
+      if (forge.refuseMerge) return fail("CONFLICT", "The forge said no.")
+      const open = forge.openPulls.get(`${repo}#${number}`)
+      if (open) {
+        if (headOf(repo, open.head) !== headSha) {
+          return fail("CONFLICT", "The branch moved.")
+        }
+        open.merged = true
+        open.state = "closed"
+        return ok({ sha: "merged123" })
+      }
       const pr = forge.pullRequests.find((row) => row.number === number)
       if (!pr) return fail("NOT_FOUND", "No such pull request.")
       if (headOf(repo, pr.head) !== headSha) {
