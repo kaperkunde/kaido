@@ -35,7 +35,7 @@ export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
                 <span className="min-w-0 break-all">
                   {RUNS.run} #{run.number} · {run.repo}
                 </span>
-                <FixStateBadge state={run.state} />
+                <FixStateBadge state={run.state} step={run.step} />
               </Link>
             </li>
           ))}

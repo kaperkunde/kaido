@@ -21,6 +21,8 @@ export type FixRepo = {
   baseBranch: string
   targetBranch: string | null
   rulesChooseDelivery: boolean
+  redGreen: boolean
+  onlyReproduced: boolean
   requiredChecks: string[]
   protectedPaths: string[]
   environmentId: string | null
@@ -43,6 +45,8 @@ export function FixRepoForm({
     // Null until typed: then "dev" is offered, but only for merge_dev.
     targetBranch: repo.targetBranch,
     rulesChooseDelivery: repo.rulesChooseDelivery,
+    redGreen: repo.redGreen,
+    onlyReproduced: repo.onlyReproduced,
     requiredChecks: repo.requiredChecks.join(", "),
     protectedPaths: repo.protectedPaths.join("\n"),
     environmentId: repo.environmentId ?? "",
@@ -76,6 +80,27 @@ export function FixRepoForm({
         onChange={(event) => set(name, event.target.value)}
       />
     </Field>
+  )
+
+  const box = (
+    name: "redGreen" | "onlyReproduced",
+    label: string,
+    hint: string,
+    indent = "",
+  ) => (
+    <label className={`flex min-h-11 gap-3 px-3 ${indent}`}>
+      <input
+        type="checkbox"
+        name={name}
+        className="accent-primary mt-1 size-4 shrink-0"
+        checked={form[name]}
+        onChange={(event) => set(name, event.target.checked)}
+      />
+      <span>
+        <span className="block font-medium">{label}</span>
+        <span className="text-muted-foreground block text-sm">{hint}</span>
+      </span>
+    </label>
   )
 
   return (
@@ -151,6 +176,15 @@ export function FixRepoForm({
       <p className="text-muted-foreground text-sm">
         {STRATEGY[form.strategy].onFail}
       </p>
+
+      {box("redGreen", SETUP.redGreen, SETUP.redGreenHint)}
+      {form.redGreen &&
+        box(
+          "onlyReproduced",
+          SETUP.onlyReproduced,
+          SETUP.onlyReproducedHint,
+          "ml-7",
+        )}
 
       <p className="bg-muted flex justify-between gap-3 rounded-lg px-3 py-2 text-sm">
         <span>{SETUP.secrets}</span>

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation"
 
 import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
+import { Reproduction } from "@/components/fix/reproduction"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
@@ -240,6 +241,13 @@ export default async function IssuePage({
       {appChoice && !appChoice.undecided && !closed && (
         <MoveToApp number={number} apps={appChoice.apps} />
       )}
+
+      <Reproduction
+        number={number}
+        reproduction={detail.reproduction}
+        canReproduce={detail.canReproduce}
+        repos={fixRepos}
+      />
 
       {awaiting && (
         <section className={`${CARD} border-warning flex flex-col gap-2`}>
