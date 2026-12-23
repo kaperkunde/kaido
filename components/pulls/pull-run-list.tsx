@@ -29,7 +29,7 @@ export function PullRunList({
         rowKey={(run) => run.id}
         href={(run) => paths.pullRun(run.id)}
         columns={[
-          { header: RUNS.run, cell: (run) => `#${run.number}` },
+          { header: RUNS.pullRequest, cell: (run) => `#${run.number}` },
           { header: RUNS.repo, cell: (run) => run.repo },
           {
             header: RUNS.state,
