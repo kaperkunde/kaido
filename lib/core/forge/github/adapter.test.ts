@@ -384,6 +384,7 @@ describe("the GitHub adapter", () => {
                 check_runs: [
                   {
                     name: "ci",
+                    node_id: "CR_1",
                     status: conclusion ? "completed" : "in_progress",
                     conclusion,
                     html_url: null,
@@ -408,6 +409,10 @@ describe("the GitHub adapter", () => {
       route = answer(conclusion, status)
       expect(await adapter().getChecks("acme/web", "abc")).toMatchObject({
         state,
+        runs: [
+          { name: "ci", suiteId: "CR_1" },
+          { name: "legacy", suiteId: null },
+        ],
       })
     }
   })

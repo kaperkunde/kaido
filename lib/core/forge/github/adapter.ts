@@ -286,6 +286,7 @@ export function githubAdapter({
       const at = `/commits/${refPath(ref)}`
       type Run = {
         name: string
+        node_id?: string
         status: string
         conclusion: string | null
         html_url: string | null
@@ -314,6 +315,8 @@ export function githubAdapter({
         ...checks.rows.map((run) => ({
           name: run.name,
           url: run.html_url,
+          // REST gives no id of the suite that GraphQL takes.
+          suiteId: run.node_id ?? null,
           state:
             run.status !== "completed"
               ? ("pending" as const)
@@ -324,6 +327,7 @@ export function githubAdapter({
         ...statuses.rows.map((status) => ({
           name: status.context,
           url: status.target_url,
+          suiteId: null,
           state:
             status.state === "success"
               ? ("passed" as const)

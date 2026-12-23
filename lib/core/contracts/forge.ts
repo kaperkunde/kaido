@@ -101,6 +101,11 @@ export type ForgeCheckRun = {
   name: string
   state: "pending" | "passed" | "failed"
   url: string | null
+  /**
+   * What `describeFailure` takes, for this one check: its suite's id, or its
+   * own. Without one it cannot be asked for.
+   */
+  suiteId?: string | null
 }
 
 /** One run on a branch of one workflow, or of one check without a workflow. */
@@ -259,7 +264,10 @@ export interface ForgeAdapter {
       missing: string[]
     }>
   >
-  /** Why a run failed, as far as the App may read it. `check`: only that one. */
+  /**
+   * Why a run failed, as far as the App may read it. `suiteId` can be one
+   * check's own id. `check`: only that one.
+   */
   describeFailure(
     repo: RepoName,
     suiteId: string,

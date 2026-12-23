@@ -253,6 +253,26 @@ describe("what ran on GitHub's main branches", () => {
     )
   })
 
+  it("says why one check failed, by its own id", async () => {
+    route = () => ({
+      body: {
+        data: {
+          node: {
+            name: "ci",
+            conclusion: "FAILURE",
+            title: null,
+            summary: null,
+            steps: { nodes: [{ name: "pnpm lint", conclusion: "FAILURE" }] },
+            annotations: { nodes: [] },
+          },
+        },
+      },
+    })
+    expect(await describeGithubFailure(client(), "r1", "ci")).toEqual(
+      ok({ step: "ci: pnpm lint", output: null }),
+    )
+  })
+
   it("says why a job was cancelled where none failed", async () => {
     const job = (name: string, conclusion: string, message: string) => ({
       name,
