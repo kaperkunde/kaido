@@ -1,4 +1,8 @@
-import type { FixState, IssueStatus } from "@/lib/generated/prisma/enums"
+import type {
+  FixState,
+  FixStep,
+  IssueStatus,
+} from "@/lib/generated/prisma/enums"
 
 import { Pill, type Tone } from "./pill"
 
@@ -41,9 +45,20 @@ const FIX: Record<FixState, [string, Tone]> = {
   failed: ["Failed", "danger"],
   cancelled: ["Cancelled", "neutral"],
   abandoned: ["Abandoned", "neutral"],
+  reproduced: ["Reproduced", "success"],
+  not_reproduced: ["Not reproduced", "warning"],
 }
 
-export function FixStateBadge({ state }: { state: FixState }) {
-  const [label, tone] = FIX[state]
+export function FixStateBadge({
+  state,
+  step,
+}: {
+  state: FixState
+  step?: FixStep
+}) {
+  const [label, tone] =
+    step === "reproduce" && state === "session_running"
+      ? (["Reproducing", "primary"] as const)
+      : FIX[state]
   return <Pill tone={tone}>{label}</Pill>
 }
