@@ -343,6 +343,7 @@ export async function closeMainIssue(
       where: {
         issueId,
         state: { in: BUSY_STATES.filter((state) => state !== "blocked") },
+        waitingForId: null,
       },
     })
     if (working > 0) return false
@@ -370,7 +371,12 @@ export async function closeMainIssue(
   const idle = await db.fixRun.findMany({
     where: {
       issueId,
-      OR: [{ state: "blocked" }, { state: "queued", prNumber: null }],
+      OR: [
+        { state: "blocked" },
+        { state: "queued", prNumber: null },
+        // Waits for another fix: a passing branch needs neither.
+        { waitingForId: { not: null } },
+      ],
     },
     select: { id: true },
   })

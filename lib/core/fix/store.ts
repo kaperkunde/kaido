@@ -41,6 +41,15 @@ export async function move(
       ...change,
       updatedAt: now,
       ...(isFinal(state) && !isFinal(run.state) ? { finishedAt: now } : {}),
+      // However it ended, it waits for no other fix any more.
+      ...(isFinal(state)
+        ? {
+            waitingForId: null,
+            waitingSince: null,
+            buildsOnId: null,
+            buildsOnSha: null,
+          }
+        : {}),
       ...(event
         ? {
             timeline: [

@@ -554,6 +554,8 @@ model Repo {
   onlyReproduced      Boolean         @default(false)
   /// Admins' standing instructions, in every fix task of this repository.
   fixerInstructions   String          @default("")
+  /// How many sessions, fixes and pull request runs together, work at once.
+  parallelFixes       Int             @default(1)
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @default(now()) @updatedAt
 
@@ -1213,6 +1215,12 @@ enum FixState {
   not_reproduced
 }
 
+/// How far another fix has to be before a run that waits for it goes on.
+enum WaitUntil {
+  merged
+  pull_request
+}
+
 /// Which session a run is at.
 enum FixStep {
   reproduce
@@ -1286,6 +1294,25 @@ model FixRun {
   /// Its session stopped on the account's usage limit: queued again, and the
   /// same session goes on.
   limitedAt          DateTime?
+  /// While set, the run holds no place and nothing works on it. `queued`: its
+  /// session waits for that run. `branch_pushed`: it is ready, and its pull
+  /// request opens once that run's has merged.
+  waitingForId       String?
+  waitingFor         FixRun?        @relation("waitingFor", fields: [waitingForId], references: [id], onDelete: SetNull)
+  waitedBy           FixRun[]       @relation("waitingFor")
+  /// Null for a wait that was refused.
+  waitUntil          WaitUntil?
+  /// Why it waited. Untrusted: a later task quotes it as data.
+  waitNote           String?
+  /// Set until the session was told how the wait ended.
+  waitingSince       DateTime?
+  /// The runs it has waited for.
+  waitedFor          String[]       @default([])
+  /// The run whose open pull request its work contains, and the commit of it.
+  buildsOnId         String?
+  buildsOn           FixRun?        @relation("buildsOn", fields: [buildsOnId], references: [id], onDelete: SetNull)
+  builtOnBy          FixRun[]       @relation("buildsOn")
+  buildsOnSha        String?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
   summary            String?
   /// The session's note for the person who merges, also shown in the pull

@@ -378,6 +378,17 @@ export function githubAdapter({
       return result.ok ? ok() : result
     },
 
+    async mergeBranch(repo, { into, from }) {
+      const result = await call<{ sha: string } | null>(
+        "POST",
+        repo,
+        "/merges",
+        { base: into, head: from },
+      )
+      // Without a body: it had everything already.
+      return result.ok ? ok({ sha: result.data?.sha ?? null }) : result
+    },
+
     async mergePullRequest(repo, number, headSha, options) {
       let method: "squash" | "merge" | "rebase" | undefined
       if (options?.squashFirst) {

@@ -1,122 +1,226 @@
 import { advancePull } from "@/lib/core/pulls/run"
 import { isOver, PULL_BUSY } from "@/lib/core/pulls/store"
 import type { Db } from "@/lib/db"
+import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 
 import { advance } from "./machine"
 import { wakeRepo } from "./queue"
 import { BUSY_STATES, isFinal } from "./states"
 import { giveTurnBack, mayStart } from "./usage"
+import { endWaits } from "./wait"
 
 /**
- * One job per repository: a pass works the run that holds the repository, or
- * the oldest one waiting, fix runs before pull request runs. So one repository's sessions go one at a time, fix
- * runs and pull request runs alike, and several repositories run side by side.
- * While the fixer is paused (`usage.ts`) none starts and none goes on.
+ * One job per repository. A pass works every run that holds one of its places
+ * side by side, then fills the free places one by one (`Repo.parallelFixes`):
+ * runs that are half done first, then fix runs, then pull request runs.
+ * Several repositories run side by side too. A run that waits for another fix
+ * holds no place. While the fixer is paused (`usage.ts`) none starts and none
+ * goes on.
  */
 
 const OLDEST = [{ createdAt: "asc" as const }]
+const oldestFix = [...OLDEST, { number: "asc" as const }]
+const oldestPull = [...OLDEST, { id: "asc" as const }]
+
+type Job =
+  { fix: FixRun; pull?: undefined } | { pull: PullRun; fix?: undefined }
+
+/** `wake`: look again at once, or only when somebody waits for the place. */
+type Done = { said: string; wake: "now" | "freed" | null }
 
 /** Its next step starts a session, or sends one on. */
-const needsSession = (run: { state: string } | null) =>
-  run?.state === "queued" || run?.state === "starting"
+const needsSession = ({ fix, pull }: Job) =>
+  ["queued", "starting"].includes((fix ?? pull).state)
 
 export async function fixPass(
   db: Db,
   repoId: string,
   now: Date,
 ): Promise<string> {
-  const oldestFix = [...OLDEST, { number: "asc" as const }]
-  const oldestPull = [...OLDEST, { id: "asc" as const }]
-  let fix = await db.fixRun.findFirst({
-    where: { repoId, state: { in: BUSY_STATES } },
-    orderBy: oldestFix,
+  await endWaits(db, repoId, now)
+  const repo = await db.repo.findUnique({
+    where: { id: repoId },
+    select: { parallelFixes: true },
   })
-  let pull = fix
-    ? null
-    : await db.pullRun.findFirst({
+  const busy: Job[] = [
+    ...(
+      await db.fixRun.findMany({
+        where: { repoId, state: { in: BUSY_STATES }, waitingForId: null },
+        orderBy: oldestFix,
+      })
+    ).map((fix) => ({ fix })),
+    ...(
+      await db.pullRun.findMany({
         where: { repoId, state: { in: PULL_BUSY } },
         orderBy: oldestPull,
       })
-  // One that stopped on the usage limit is half done: it goes first.
-  const held = { repoId, state: "queued" as const, limitedAt: { not: null } }
-  if (!fix && !pull) {
-    fix = await db.fixRun.findFirst({ where: held, orderBy: oldestFix })
+    ).map((pull) => ({ pull })),
+  ]
+  const done: Done[] = []
+  const errors: unknown[] = []
+  // One run that fails stops no other.
+  const work = async (job: Job, turn: boolean) => {
+    try {
+      done.push(
+        job.fix
+          ? await fixStep(db, job.fix, now, turn)
+          : await pullStep(db, job.pull, now, turn),
+      )
+    } catch (error) {
+      errors.push(error)
+    }
   }
-  if (!fix && !pull) {
-    pull = await db.pullRun.findFirst({ where: held, orderBy: oldestPull })
-  }
-  if (!fix && !pull) {
-    fix = await db.fixRun.findFirst({
-      where: { repoId, state: "queued" },
-      orderBy: oldestFix,
-    })
-    pull = await db.pullRun.findFirst({
-      where: { repoId, state: "queued" },
-      orderBy: oldestPull,
-    })
-    // Fix runs go first: many red pull requests must not hold them up.
-    if (fix) pull = null
-  }
-  const allowed =
-    needsSession(fix) || needsSession(pull) ? await mayStart(db, now) : "yes"
-  if (allowed === "no") return greenMerges(db, repoId, now)
-  if (pull) return pullPass(db, pull.id, repoId, now, allowed === "turn")
-  if (!fix) return "idle"
-  await advance(db, fix, now)
 
-  const after = await db.fixRun.findUnique({ where: { id: fix.id } })
-  if (allowed === "turn" && after?.state !== "session_running") {
-    await giveTurnBack(db, now)
+  let paused = false
+  const under: Promise<void>[] = []
+  for (const job of busy) {
+    const allowed = needsSession(job) ? await mayStart(db, now) : "yes"
+    if (allowed === "no") paused = true
+    else under.push(work(job, allowed === "turn"))
   }
-  if (!after) return "gone"
+  await Promise.all(under)
+
+  const tried: string[] = []
+  const free = (repo?.parallelFixes ?? 1) - busy.length
+  while (!paused && tried.length < free) {
+    const job = await nextJob(db, repoId, tried)
+    if (!job) break
+    const allowed = await mayStart(db, now)
+    if (allowed === "no") paused = true
+    else await work(job, allowed === "turn")
+    tried.push((job.fix ?? job.pull).id)
+  }
+  if (paused) done.push(await greenMerges(db, repoId, now))
+
+  if (errors.length > 0) {
+    if (done.length === 0) throw errors[0]
+    for (const error of errors) {
+      console.error(
+        "[fix] run failed",
+        error instanceof Error ? error.name : "error",
+      )
+    }
+  }
+  // Anything that waits is looked at again by the next tick.
+  if (
+    done.some(({ wake }) => wake === "now") ||
+    (done.some(({ wake }) => wake === "freed") && (await waiting(db, repoId)))
+  ) {
+    await wakeRepo(db, repoId, "next step")
+  }
+  return done.map(({ said }) => said).join(", ") || "idle"
+}
+
+/** Who gets the next free place. `tried` had their go in this pass. */
+async function nextJob(
+  db: Db,
+  repoId: string,
+  tried: string[],
+): Promise<Job | null> {
+  const fixes = await db.fixRun.findMany({
+    where: { repoId, state: { in: BUSY_STATES }, waitingForId: null },
+    select: { issueId: true, prNumber: true },
+  })
+  const pulls = await db.pullRun.findMany({
+    where: { repoId, state: { in: PULL_BUSY } },
+    select: { prNumber: true },
+  })
+  const numbers = (rows: { prNumber: number | null }[]) =>
+    rows.flatMap((row) => row.prNumber ?? [])
+  const fix = {
+    repoId,
+    state: "queued" as const,
+    waitingForId: null,
+    id: { notIn: tried },
+    // A fix starts from the test that a run for its issue still writes.
+    issueId: { notIn: fixes.map((row) => row.issueId) },
+    // Never two sessions on one pull request.
+    OR: [{ prNumber: null }, { prNumber: { notIn: numbers(pulls) } }],
+  }
+  const pull = {
+    repoId,
+    state: "queued" as const,
+    id: { notIn: tried },
+    prNumber: { notIn: numbers(fixes) },
+  }
+  const fixRun = (where: object) =>
+    db.fixRun.findFirst({ where: { ...fix, ...where }, orderBy: oldestFix })
+  const pullRun = (where: object) =>
+    db.pullRun.findFirst({ where: { ...pull, ...where }, orderBy: oldestPull })
+
+  // One that stopped on the usage limit is half done: it goes first. Then one
+  // whose wait for another fix is over.
+  const held = { limitedAt: { not: null } }
+  const first = await fixRun(held)
+  if (first) return { fix: first }
+  const heldPull = await pullRun(held)
+  if (heldPull) return { pull: heldPull }
+  // Fix runs go first: many red pull requests must not hold them up.
+  const next =
+    (await fixRun({ waitingSince: { not: null } })) ?? (await fixRun({}))
+  if (next) return { fix: next }
+  const last = await pullRun({})
+  return last && { pull: last }
+}
+
+async function fixStep(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  turn: boolean,
+): Promise<Done> {
+  await advance(db, run, now)
+  const after = await db.fixRun.findUnique({ where: { id: run.id } })
+  if (turn && after?.state !== "session_running") await giveTurnBack(db, now)
+  if (!after) return { said: "gone", wake: null }
+  const goOn =
+    after.state !== run.state &&
+    (after.state === "starting" || after.state === "branch_pushed")
   const freed =
     isFinal(after.state) ||
     after.state === "pr_open" ||
-    after.state === "paused"
-  const goOn =
-    after.state !== fix.state &&
-    (after.state === "starting" || after.state === "branch_pushed")
-  // Anything that waits is looked at again by the next tick.
-  if (goOn || (freed && (await waiting(db, repoId)))) {
-    await wakeRepo(db, repoId, "next step")
+    after.state === "paused" ||
+    after.waitingForId !== null ||
+    // Its wait was over at once, or it starts anew: it is next in line.
+    (after.state === "queued" && run.state !== "queued" && !after.limitedAt)
+  return {
+    said: `run ${run.number}: ${after.state}`,
+    wake: goOn ? "now" : freed ? "freed" : null,
   }
-  return `run ${fix.number}: ${after.state}`
+}
+
+/** A step of a pull request run. */
+async function pullStep(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  turn: boolean,
+): Promise<Done> {
+  await advancePull(db, run, now)
+  const after = await db.pullRun.findUnique({ where: { id: run.id } })
+  if (turn && after?.state !== "running") await giveTurnBack(db, now)
+  if (!after) return { said: "gone", wake: null }
+  return {
+    said: `pull request ${after.prNumber}: ${after.state}`,
+    wake: isOver(after.state) ? "freed" : null,
+  }
 }
 
 /** A pull request that is green by now needs no session to be merged. */
-async function greenMerges(db: Db, repoId: string, now: Date): Promise<string> {
+async function greenMerges(db: Db, repoId: string, now: Date): Promise<Done> {
   const runs = await db.pullRun.findMany({
     where: { repoId, state: "queued", merge: true },
     orderBy: OLDEST,
     take: 5,
   })
   for (const run of runs) await advancePull(db, run, now, { session: false })
-  return "paused"
+  return { said: "paused", wake: null }
 }
 
 async function waiting(db: Db, repoId: string): Promise<boolean> {
   const where = { repoId, state: "queued" as const }
   return (
-    (await db.fixRun.findFirst({ where })) !== null ||
-    (await db.pullRun.findFirst({ where })) !== null
+    (await db.fixRun.findFirst({ where: { ...where, waitingForId: null } })) !==
+      null || (await db.pullRun.findFirst({ where })) !== null
   )
-}
-
-/** A step of a pull request run. It wakes the queue itself when it ends. */
-async function pullPass(
-  db: Db,
-  id: string,
-  repoId: string,
-  now: Date,
-  turn: boolean,
-): Promise<string> {
-  const run = await db.pullRun.findUniqueOrThrow({ where: { id } })
-  await advancePull(db, run, now)
-  const after = await db.pullRun.findUnique({ where: { id } })
-  if (turn && after?.state !== "running") await giveTurnBack(db, now)
-  if (!after) return "gone"
-  if (isOver(after.state) && (await waiting(db, repoId))) {
-    await wakeRepo(db, repoId, "next step")
-  }
-  return `pull request ${after.prNumber}: ${after.state}`
 }

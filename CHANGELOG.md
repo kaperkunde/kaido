@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Several fixes at once in one repository: "Fixes at once" in the fix setup, 1
+  to 5, or `parallelFixes` over MCP. It stays 1 until you change it. Each fix
+  sees what else is under way. One that depends on another waits for it, gives
+  its place away and goes on by itself, without asking you. "Start now" on the
+  run, or `start_waiting_fix_run`, ends the wait. A fix built on another one's
+  open pull request opens its own once that one has merged. New migration.
 - A fix session gets the repositories its issue needs, beside the one it fixes.
   The AI issue reviewer picks them, you see and change them where you decide
   the fix, and a fixer that needs another one asks for it: one tap gives it.

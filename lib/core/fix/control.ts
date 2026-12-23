@@ -3,7 +3,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
-import { REPRODUCE } from "@/lib/strings/fix"
+import { REPRODUCE, WAIT } from "@/lib/strings/fix"
 
 import { getFixer } from "./fixer"
 import { queueFixRun, wakeRepo } from "./queue"
@@ -39,6 +39,31 @@ export async function stopFixRun(
     return ok({ runId })
   }
   return fail("CONFLICT", "The run changed. Try again.")
+}
+
+/** A run that waits for another fix takes the next free place instead. */
+export async function startWaitingRun(
+  db: Db,
+  runId: string,
+  by: string,
+  now: Date,
+): Promise<Result<{ runId: string }>> {
+  const run = await db.fixRun.findUnique({ where: { id: runId } })
+  if (!run) return fail("NOT_FOUND", "That fix run does not exist.")
+  // One that is ready has nothing to start: its pull request has to wait.
+  if (run.state !== "queued" || !run.waitingForId) {
+    return fail("CONFLICT", WAIT.notWaiting)
+  }
+  const started = await move(
+    db,
+    run,
+    { waitingForId: null },
+    now,
+    WAIT.startedBy(by),
+  )
+  if (!started) return fail("CONFLICT", "The run changed. Try again.")
+  await wakeRepo(db, run.repoId, "started by a person")
+  return ok({ runId })
 }
 
 /** A new run for the same issue, with the repository's settings as they are. */

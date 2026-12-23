@@ -13,7 +13,7 @@ import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { ABANDON, INSTRUCTIONS, LIMIT, RESUME } from "@/lib/strings/fix"
+import { ABANDON, INSTRUCTIONS, LIMIT, RESUME, WAIT } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
@@ -29,6 +29,7 @@ import {
   unsentComments,
 } from "./comments"
 import { getFixer } from "./fixer"
+import { buildWords, otherWork } from "./inflight"
 import {
   endedOnLimit,
   limitInError,
@@ -50,6 +51,15 @@ import {
   sessionWorks,
   type MetLimit,
 } from "./usage"
+import {
+  afterWait,
+  firstPull,
+  MAX_WAITS,
+  readWait,
+  waitIsOver,
+  waitTarget,
+  type Wait,
+} from "./wait"
 
 /**
  * One step of one fix run: look, decide, store. Waiting is stored state, so a
@@ -199,6 +209,47 @@ async function startingPoint(
   )
 }
 
+type WaitEnded = {
+  /** For the session. */
+  words: string
+  change: Pick<FixRun, "buildsOnId" | "buildsOnSha">
+}
+
+/** How the run's wait ended, looked at again now. Null: the forge is silent. */
+async function waitEnded(
+  db: Db,
+  run: FixRun,
+  now: Date,
+): Promise<WaitEnded | null> {
+  const alone = {
+    words: WAIT.alone,
+    change: { buildsOnId: null, buildsOnSha: null },
+  }
+  const { kind, target } = await afterWait(db, run)
+  if (!target) return alone
+  const { number } = await db.issue.findUniqueOrThrow({
+    where: { id: target.issueId },
+    select: { number: true },
+  })
+  if (kind === "merged") {
+    return { ...alone, words: WAIT.afterMerge(number, run.baseBranch) }
+  }
+  const linked = await forgeFor(db, run.repoId)
+  const found = linked.ok
+    ? await linked.forge.getBranch(linked.repo, target.branch!)
+    : linked
+  if (!found.ok) {
+    await forgeSilent(db, run, now, found.message)
+    return null
+  }
+  if (!found.branch) return alone
+  const { sha } = found.branch
+  return {
+    words: buildWords(number, sha, target.branch!),
+    change: { buildsOnId: target.id, buildsOnSha: sha },
+  }
+}
+
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const issue = await db.issue.findUniqueOrThrow({
@@ -226,7 +277,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const checked = run.trustedPerson
     ? await stillTrusted(
         db,
-        run.testResult || run.abandonNote
+        run.testResult || run.abandonNote || run.waitNote
           ? run
           : { ...run, trustedReportIds: [] },
       )
@@ -250,6 +301,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   const extra = await readsForSession(db, run, repo)
   if (!extra.ok) return forgeSilent(db, run, now, extra.message)
+
+  const ended = run.waitNote ? await waitEnded(db, run, now) : null
+  if (run.waitNote && !ended) return
 
   const verdict = run.verdictId
     ? await db.verdict.findUnique({ where: { id: run.verdictId } })
@@ -288,8 +342,17 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     question:
       run.abandonNote ??
       (await askedBefore(db, run, trusted?.map((row) => row.reportId) ?? null)),
+    // Nor one that holds another fix's code: this session starts without it.
     pushed:
-      run.abandonNote && run.branch !== run.testBranch ? run.branch : null,
+      run.abandonNote && run.branch !== run.testBranch && !run.buildsOnSha
+        ? run.branch
+        : null,
+    waited: ended && { note: run.waitNote!, words: ended.words },
+    // With one at a time there is nothing beside it.
+    others:
+      repo.parallelFixes > 1 && run.step === "fix"
+        ? await otherWork(db, run)
+        : null,
   }
   // Said out loud, not sent short.
   if (doesNotFit(input)) {
@@ -314,6 +377,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       limitedAt: null,
       blockedOn: null,
       error: null,
+      ...ended?.change,
     },
     now,
     ...(extra.left.length > 0
@@ -359,6 +423,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       sessionId: session.externalId,
       sessionUrl: session.url,
       startedAt: now,
+      waitingSince: null,
     },
     now,
     "Session started",
@@ -391,6 +456,8 @@ async function notTaken(db: Db, run: FixRun, before: FixRun, now: Date) {
       branch: before.branch,
       limitedAt: before.limitedAt,
       heardAt: before.heardAt,
+      buildsOnId: before.buildsOnId,
+      buildsOnSha: before.buildsOnSha,
       error: null,
     },
     now,
@@ -416,12 +483,17 @@ async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
 }
 
 /** What a session is told when it goes on. */
-function resumeMessage(run: FixRun, comments: string[]): string {
+function resumeMessage(
+  run: FixRun,
+  comments: string[],
+  waited: WaitEnded | null,
+): string {
   return [
     ...(run.limitedAt ? [LIMIT.words] : []),
+    ...(waited ? [waited.words] : []),
     ...(comments.length > 0
       ? [RESUME.words]
-      : run.limitedAt
+      : run.limitedAt || waited
         ? []
         : [RESUME.noWords]),
     ...comments,
@@ -484,17 +556,25 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!there.ok) {
     return notResumed(db, run, now, `${RESUME.gone} ${there.message}`)
   }
+  const waited = run.waitingSince ? await waitEnded(db, run, now) : null
+  if (run.waitingSince && !waited) return
   // Stored before the call: after a crash during it, `advance` finds a session
   // that may be at work, and gives it up before anything else starts.
   const starting = await move(
     db,
     run,
-    { state: "starting", blockedOn: null, error: null },
+    {
+      state: "starting",
+      blockedOn: null,
+      error: null,
+      // Its work still holds the first one's, whatever it waited for since.
+      ...(run.buildsOnSha ? {} : waited?.change),
+    },
     now,
   )
   if (!starting) return
   const sent = await sendWaiting(db, starting, (comments) =>
-    resumeMessage(starting, comments),
+    resumeMessage(starting, comments, waited),
   )
   const limit = sent.ok ? null : limitInError(sent.message, now)
   if (limit) {
@@ -510,6 +590,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
       state: "session_running",
       startedAt: now,
       limitedAt: null,
+      waitingSince: null,
       heardAt: timeOf(poll.lastMessage?.at) ?? now,
     },
     now,
@@ -588,7 +669,7 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
     },
     now,
     RESUME.failed,
-    `${why} ${RESUME.startsNew}`,
+    `${why} ${run.waitingSince ? WAIT.startsNew : RESUME.startsNew}`,
   )
   if (again && run.state === "queued") await archiveSession(run)
 }
@@ -604,8 +685,10 @@ function heard(run: FixRun, { lastMessage }: FixerPoll): boolean {
   if (!lastMessage) return false
   const at = timeOf(lastMessage.at)
   if (at) return at > run.heardAt
-  // Without a time: anything but the limit or the question it had.
+  // Without a time: anything but the limit, or the question or wait it had.
   if (saysLimit(lastMessage.text)) return false
+  const waited = readWait(lastMessage.text)?.note
+  if (waited !== undefined && waited === run.waitNote) return false
   const asked = readAbandon(lastMessage.text)?.note
   return asked === undefined || asked !== run.abandonNote
 }
@@ -704,7 +787,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       ? endedOnLimit(
           poll,
           Boolean(
-            readAbandon(last) || readReproduction(last) || readNote(last),
+            readAbandon(last) ||
+            readReproduction(last) ||
+            readNote(last) ||
+            readWait(last),
           ),
           now,
         )
@@ -788,10 +874,15 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (run.step === "reproduce") {
     return reproductionEnded(db, run, now, poll, overdue)
   }
-  const nothing = (reason: string) =>
-    abandoned && !run.prNumber
-      ? abandon(db, run, now, abandoned, poll.lastMessage?.at)
+  const nothing = async (reason: string) => {
+    if (abandoned && !run.prNumber) {
+      return abandon(db, run, now, abandoned, poll.lastMessage?.at)
+    }
+    const wait = run.prNumber ? null : readWait(last)
+    return wait && (await severalAtOnce(db, run))
+      ? waitFor(db, run, now, wait)
       : retryOrFail(db, run, now, reason)
+  }
   const branch = run.prNumber ? run.branch : usableBranch(poll.branch, run)
   if (!branch || (await othersBranch(db, run, branch))) {
     return nothing("No branch was pushed.")
@@ -828,6 +919,18 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       return nothing("Nothing was changed beyond the failing test.")
     }
   }
+  // Nor is another fix's work that it only took over.
+  let own = diff
+  if (run.buildsOnSha) {
+    const since = await linked.forge.compare(
+      linked.repo,
+      run.buildsOnSha,
+      branch,
+    )
+    if (!since.ok) return forgeTrouble(db, run, now, since.message, overdue)
+    if (since.files.length === 0) return nothing(WAIT.nothingAdded)
+    own = since
+  }
   await move(
     db,
     run,
@@ -842,7 +945,45 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     },
     now,
     "Branch pushed",
-    `${diff.files.length} file${diff.files.length === 1 ? "" : "s"}, +${diff.additions} −${diff.deletions}`,
+    `${own.files.length} file${own.files.length === 1 ? "" : "s"}, +${own.additions} −${own.deletions}`,
+  )
+}
+
+async function severalAtOnce(db: Db, run: FixRun): Promise<boolean> {
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  return repo.parallelFixes > 1
+}
+
+/**
+ * The session depends on another fix. It is kept, gives its place away, and
+ * goes on when `endWaits` says so. A wait that is not possible, or over
+ * already, sends it on in its next turn.
+ */
+async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
+  const target = await waitTarget(db, run, wait)
+  const refused = timelineOf(run).filter(
+    (entry) => entry.event === WAIT.refused,
+  ).length
+  if (!target && refused >= MAX_WAITS) {
+    return retryOrFail(db, run, now, WAIT.again)
+  }
+  const waits = target !== null && !waitIsOver(target, wait.until)
+  await move(
+    db,
+    run,
+    {
+      state: "queued",
+      waitingForId: waits ? target.id : null,
+      waitUntil: target ? wait.until : null,
+      waitNote: wait.note,
+      waitingSince: now,
+      ...(target ? { waitedFor: [...run.waitedFor, target.id] } : {}),
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    waits ? WAIT.waits(wait.issueNumber) : WAIT.refused,
+    oneLine(wait.note, 300),
   )
 }
 
@@ -1224,6 +1365,147 @@ async function merged(
   if (done) await settle(db, done)
 }
 
+/**
+ * The run's work contains another fix's pull request. That one merges first:
+ * else this one would bring it in with itself. Then its last commit is merged
+ * in, as it may have dropped what this one took over, and then the base branch,
+ * so that only the run's own change is left to judge. Null: not now, or a
+ * person has it.
+ */
+async function afterFirst(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  linked: Forge,
+  giveUp: boolean,
+): Promise<FixRun | null> {
+  const first = await firstPull(db, run)
+  if (!first.ok) {
+    await forgeTrouble(db, run, now, first.message, giveUp)
+    return null
+  }
+  if (first.state === "open") {
+    const { issue } = await db.fixRun.findUniqueOrThrow({
+      where: { id: run.buildsOnId! },
+      select: { issue: { select: { number: true } } },
+    })
+    await move(
+      db,
+      run,
+      {
+        waitingForId: run.buildsOnId,
+        waitUntil: "merged",
+        waitingSince: now,
+        error: null,
+      },
+      now,
+      WAIT.held,
+      WAIT.heldDetail(issue.number),
+    )
+    return null
+  }
+  if (first.state === "closed") {
+    // Refused code is in it, so nothing of it is kept.
+    const again = await move(
+      db,
+      run,
+      {
+        state: "queued",
+        attempts: 0,
+        sessionId: null,
+        sessionUrl: null,
+        branch: null,
+        headSha: null,
+        summary: null,
+        mergeNote: null,
+        buildsOnId: null,
+        buildsOnSha: null,
+        waitUntil: null,
+        waitingSince: now,
+        error: null,
+      },
+      now,
+      WAIT.restarted,
+      WAIT.restartedDetail,
+    )
+    if (again) await archiveSession(run)
+    return null
+  }
+  // While `buildsOnSha` is set nothing here is merged by Kaido, so it is only
+  // cleared once everything was brought in.
+  const toHuman = async (reason: string) => {
+    const result = await forHuman(db, run, now, linked, reason)
+    if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
+    return null
+  }
+  const last = await bringLast(db, run, linked)
+  if (!last.ok) {
+    if (last.never) return toHuman(WAIT.leftovers)
+    await forgeTrouble(db, run, now, last.message, giveUp)
+    return null
+  }
+  const brought = await linked.forge.mergeBranch(linked.repo, {
+    into: run.branch!,
+    from: run.baseBranch,
+  })
+  if (!brought.ok && brought.code !== "CONFLICT") {
+    await forgeTrouble(db, run, now, brought.message, giveUp)
+    return null
+  }
+  // No check runs on it like this. The fixer on pull requests may take it.
+  if (!brought.ok && run.strategy === "merge_dev") return toHuman(WAIT.clash)
+  return move(
+    db,
+    run,
+    {
+      buildsOnId: null,
+      buildsOnSha: null,
+      headSha: (brought.ok && brought.sha) || last.sha || run.headSha,
+      error: null,
+    },
+    now,
+    WAIT.brought,
+    brought.ok ? WAIT.broughtDetail(run.baseBranch) : WAIT.clash,
+  )
+}
+
+/**
+ * Merges in the last commit of the pull request the run's work contains: what
+ * that one took back since goes here too. `never`: it cannot be done, for
+ * example because its history was rewritten.
+ */
+async function bringLast(
+  db: Db,
+  run: FixRun,
+  { forge, repo }: Forge,
+): Promise<
+  | { ok: true; sha: string | null }
+  | { ok: false; never: boolean; message: string }
+> {
+  const failed = ({ code, message }: { code: string; message: string }) => ({
+    ok: false as const,
+    never: ["CONFLICT", "NOT_FOUND", "INVALID", "TOO_LARGE"].includes(code),
+    message,
+  })
+  const first = await db.fixRun.findUnique({ where: { id: run.buildsOnId! } })
+  if (!first?.prNumber) return failed({ code: "NOT_FOUND", message: "" })
+  const found = await forge.getPullRequest(repo, first.prNumber)
+  if (!found.ok) return failed(found)
+  // Its branch may be gone, or have moved on after the merge.
+  const { headSha } = found.pullRequest
+  if (headSha !== run.buildsOnSha) {
+    const since = await forge.compare(repo, headSha, run.buildsOnSha!)
+    if (!since.ok) return failed(since)
+    // Not in its history: a merge would keep what it dropped.
+    if (since.files.length > 0) return failed({ code: "CONFLICT", message: "" })
+  }
+  const merged = await forge.mergeBranch(repo, {
+    into: run.branch!,
+    from: headSha,
+  })
+  return merged.ok ? { ok: true, sha: merged.sha } : failed(merged)
+}
+
 async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   // Its last event is what brought it here.
   const { event } = timelineOf(run).at(-1)!
@@ -1239,6 +1521,11 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     if (pr?.number === run.prNumber && pr.state === "closed" && !pr.merged) {
       return cancel(db, run, now, "Closed without merging")
     }
+  }
+  if (run.buildsOnSha) {
+    const next = await afterFirst(db, run, now, linked, giveUp)
+    if (!next) return
+    run = next
   }
   const checked = await guard(db, run, linked, branch)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)

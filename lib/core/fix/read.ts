@@ -19,7 +19,9 @@ export const runInclude = {
       ...questionSelect,
     },
   },
-  repo: { select: { id: true, fullName: true } },
+  repo: { select: { id: true, fullName: true, parallelFixes: true } },
+  waitingFor: { select: { issue: { select: { number: true } } } },
+  buildsOn: { select: { issue: { select: { number: true } } } },
 } satisfies Prisma.FixRunInclude
 
 type Row = Prisma.FixRunGetPayload<{ include: typeof runInclude }>
@@ -43,6 +45,12 @@ export function runSummary(run: Row) {
     abandonReason: run.abandonReason,
     question: questionOf(run, run.issue),
     outOfUsage: run.state === "queued" && run.limitedAt !== null,
+    waitingFor: run.waitingFor && {
+      issueNumber: run.waitingFor.issue.number,
+      until: run.waitUntil ?? "merged",
+      since: (run.waitingSince ?? run.updatedAt).toISOString(),
+    },
+    buildsOnIssue: run.buildsOn?.issue.number ?? null,
     createdAt: run.createdAt.toISOString(),
   }
 }
@@ -50,7 +58,12 @@ export function runSummary(run: Row) {
 export async function runDetail(db: Db, run: Row) {
   // Who is ahead in the same repository's line, and who is next.
   const queued = await db.fixRun.findMany({
-    where: { repoId: run.repoId, state: "queued", id: { not: run.id } },
+    where: {
+      repoId: run.repoId,
+      state: "queued",
+      waitingForId: null,
+      id: { not: run.id },
+    },
     orderBy: [{ createdAt: "asc" }, { number: "asc" }],
     select: { number: true },
   })
@@ -70,6 +83,8 @@ export async function runDetail(db: Db, run: Row) {
     summary: run.summary,
     abandonNote: run.abandonNote,
     mergeNote: run.mergeNote,
+    waitNote: run.waitNote,
+    parallelFixes: run.repo.parallelFixes,
     testResult: run.testResult,
     testBranch: run.testBranch,
     testNote: run.testNote,

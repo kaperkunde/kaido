@@ -32,12 +32,16 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   instructions: form.has("instructions")
     ? String(form.get("instructions")).replace(/\r\n/g, "\n")
     : undefined,
+  parallelFixes: form.has("parallelFixes")
+    ? Number(form.get("parallelFixes"))
+    : undefined,
 }))
 
 export const getFixSetupAction = callAction(fix.getFixSetup)
 export const listFixRunsAction = callAction(fix.listFixRuns)
 export const getFixRunAction = callAction(fix.getFixRun)
 export const stopFixRunAction = callAction(fix.stopRun)
+export const startWaitingFixRunAction = callAction(fix.startWaiting)
 export const retryFixRunAction = callAction(fix.retryRun)
 export const reproduceIssueAction = callAction(fix.reproduceBug)
 export const getFixerStatusAction = callAction(fix.getFixerStatus)

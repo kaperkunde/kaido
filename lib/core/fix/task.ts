@@ -1,6 +1,7 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
+import { WAIT } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 
 import {
@@ -9,9 +10,11 @@ import {
   NOTE_MAX,
   REPRODUCER_ABANDON_RULES,
 } from "./abandon"
+import type { OtherWork } from "./inflight"
 import { NOTE_RULES } from "./note"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
+import { waitRules } from "./wait"
 
 export { scrub }
 
@@ -55,6 +58,10 @@ export type TaskInput = {
   question?: string | null
   /** The branch that session pushed what it had to. */
   pushed?: string | null
+  /** What else is under way here. The first to go when there is no room. */
+  others?: OtherWork | null
+  /** An earlier session of the run waited: its untrusted note, and what now. */
+  waited?: { note: string; words: string } | null
   /** It is about a workflow or check that fails on a main branch. */
   mainBranch?: boolean
   /** A person chose this fix, so a failing workflow itself may change. */
@@ -135,6 +142,13 @@ function earlier(input: TaskInput): string[] {
         ? "A first session wrote this about its failing test."
         : "A first session tried to reproduce this with a failing test and could not, or its test could not be used. This is what it wrote.",
       quote(input.testNote, "reproducer's note", SUMMARY_MAX),
+    )
+  }
+  if (input.waited) {
+    said.push(
+      WAIT.earlier,
+      quote(input.waited.note, "earlier session", SUMMARY_MAX),
+      input.waited.words,
     )
   }
   return said
@@ -238,7 +252,18 @@ export function buildTask(input: TaskInput): string {
 }
 
 /** What only helps gives way before the team's words or a report do. */
-function fitted(input: TaskInput) {
+function fitted(input: TaskInput): ReturnType<typeof assemble> {
+  if (input.others) {
+    const bare = { ...input, others: null }
+    const question = input.question && keepEnd(input.question, NOTE_MAX)
+    const whole = assemble({ ...input, question }, false)
+    const without = withQuestion(bare)
+    return whole.cut ||
+      whole.shortened > without.shortened ||
+      whole.leftOut > without.leftOut
+      ? fitted(bare)
+      : whole
+  }
   const full = withQuestion(input)
   const short = withQuestion(input, true)
   const lost = input.trusted
@@ -300,7 +325,14 @@ function assemble(input: TaskInput, short: boolean) {
       : null,
     ...(reproducing
       ? [REPRODUCER_ABANDON_RULES, REPRODUCE_END_RULES]
-      : [ABANDON_RULES, ...(short ? [] : [NEEDS_REPO_RULE]), NOTE_RULES]),
+      : [
+          ABANDON_RULES,
+          ...(short ? [] : [NEEDS_REPO_RULE]),
+          ...(input.others?.waitFor.length
+            ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
+            : []),
+          NOTE_RULES,
+        ]),
   ].filter((line) => line !== null)
 
   // The team's own words: apart from, and above, everything quoted.
@@ -353,6 +385,7 @@ function assemble(input: TaskInput, short: boolean) {
           )
         : null,
       ...earlier(input),
+      input.others?.text ?? null,
     ].filter((part) => part !== null),
   ].join("\n")
   const tail = ["Rules:", ...rules].join("\n")
@@ -365,6 +398,8 @@ function assemble(input: TaskInput, short: boolean) {
   const blocks: string[] = []
   let used = 0
   let trimmed = 0
+  /** What the first report lost, in characters. */
+  let shortened = 0
   for (const [index, report] of wanted.entries()) {
     const label = `report ${index + 1}`
     let block = quote(
@@ -377,7 +412,10 @@ function assemble(input: TaskInput, short: boolean) {
     if (index === 0 && !input.trusted && over > 0) {
       const length = Math.min(scrub(report).length, REPORT_MAX)
       const left = length - over - TRIMMED
-      if (left >= REPORT_MIN) block = quote(report, label, left)
+      if (left >= REPORT_MIN) {
+        block = quote(report, label, left)
+        shortened = over
+      }
     }
     if (used + block.length + 1 > room) {
       trimmed = wanted.length - index
@@ -398,5 +436,6 @@ function assemble(input: TaskInput, short: boolean) {
     task: whole.slice(0, FIXER_TASK_MAX),
     cut: whole.length > FIXER_TASK_MAX,
     leftOut: trimmed,
+    shortened,
   }
 }

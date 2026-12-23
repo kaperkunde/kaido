@@ -3,7 +3,7 @@
 import { IDLE } from "@kaperkunde/next-kit"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { FormError, FormNote } from "@kaperkunde/ui/form-status"
-import { Input, Textarea } from "@kaperkunde/ui/input"
+import { Input, Select, Textarea } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
 import { SubmitButton } from "@kaperkunde/ui/submit-button"
 import { Switch } from "@kaperkunde/ui/switch"
@@ -27,7 +27,11 @@ export type FixRepo = {
   protectedPaths: string[]
   environmentId: string | null
   instructions: string
+  parallelFixes: number
 }
+
+/** As many as `PARALLEL_MAX` (lib/core/fix/setup.ts). */
+const AT_ONCE = [1, 2, 3, 4, 5]
 
 export function FixRepoForm({
   repo,
@@ -53,6 +57,7 @@ export function FixRepoForm({
     protectedPaths: repo.protectedPaths.join("\n"),
     environmentId: repo.environmentId ?? "",
     instructions: repo.instructions,
+    parallelFixes: repo.parallelFixes,
   }
   const [changed, setChanged] = useState<Partial<typeof stored>>({})
   const form = { ...stored, ...changed }
@@ -179,6 +184,27 @@ export function FixRepoForm({
       <p className="text-muted-foreground text-sm">
         {STRATEGY[form.strategy].onFail}
       </p>
+
+      <Field
+        label={SETUP.atOnce}
+        htmlFor={id("parallelFixes")}
+        hint={SETUP.atOnceHint}
+        error={errorOf("parallelFixes")}
+      >
+        <Select
+          id={id("parallelFixes")}
+          name="parallelFixes"
+          className="min-h-11"
+          value={form.parallelFixes}
+          onChange={(event) => set("parallelFixes", Number(event.target.value))}
+        >
+          {AT_ONCE.map((count) => (
+            <option key={count} value={count}>
+              {count}
+            </option>
+          ))}
+        </Select>
+      </Field>
 
       <p className="bg-muted flex justify-between gap-3 rounded-lg px-3 py-2 text-sm">
         <span>{SETUP.secrets}</span>

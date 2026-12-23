@@ -5,7 +5,7 @@ import type {
 } from "@/lib/generated/prisma/enums"
 
 import type { QuestionState } from "@/lib/core/fix/question"
-import { ABANDON, LIMIT } from "@/lib/strings/fix"
+import { ABANDON, LIMIT, WAIT } from "@/lib/strings/fix"
 
 import { Pill, type Tone } from "./pill"
 
@@ -58,6 +58,7 @@ export function FixStateBadge({
   step,
   question,
   outOfUsage,
+  waitingFor,
 }: {
   state: FixState
   step?: FixStep
@@ -65,7 +66,10 @@ export function FixStateBadge({
   question?: QuestionState | null
   /** Its session waits until Claude has usage again. */
   outOfUsage?: boolean
+  /** It goes on by itself after another fix. */
+  waitingFor?: { issueNumber: number } | null
 }) {
+  if (waitingFor) return <Pill>{WAIT.chip(waitingFor.issueNumber)}</Pill>
   if (outOfUsage) return <Pill>{LIMIT.chip}</Pill>
   const [label, tone] =
     step === "reproduce" && state === "session_running"

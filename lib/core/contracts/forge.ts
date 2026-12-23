@@ -290,6 +290,14 @@ export interface ForgeAdapter {
   /** Moves a branch forward to a commit. Never forces: history stays. */
   advanceBranch(repo: RepoName, branch: string, sha: string): Promise<Result>
   /**
+   * Merges a branch or a commit into a branch by a merge commit. CONFLICT: they clash.
+   * `sha` is null when there was nothing to bring in.
+   */
+  mergeBranch(
+    repo: RepoName,
+    input: { into: string; from: string },
+  ): Promise<Result<{ sha: string | null }>>
+  /**
    * Merges only while the pull request's head is still `headSha`. With
    * `squashFirst`, by the first of squash, merge commit and rebase that the
    * repository allows; else by a merge commit.

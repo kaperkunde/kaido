@@ -55,7 +55,7 @@ export function keepEnd(text: string, max: number): string {
 }
 
 /** A session's words with their line breaks, without secrets. */
-function plain(lines: string[]): string {
+export function plain(lines: string[]): string {
   return scrub(
     lines
       .join("\n")
