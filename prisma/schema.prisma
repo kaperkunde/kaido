@@ -270,6 +270,10 @@ model InstallSettings {
   privacyUrl           String?
   /// "provider:model:dims" of the vectors matched against.
   embeddingFingerprint String?
+  /// Where the fixer files what it finds wrong with Kaido itself. Null: that
+  /// stays on its run.
+  kaidoProblemsAppId   String?
+  kaidoProblemsApp     App?     @relation(fields: [kaidoProblemsAppId], references: [id], onDelete: SetNull)
   updatedAt            DateTime @default(now()) @updatedAt
 }
 
@@ -376,6 +380,7 @@ model Organization {
   reviewRuns       ReviewRun[]
   fixRuns          FixRun[]
   pullRuns         PullRun[]
+  findings         FixerFinding[]
 
   trustedRequesters TrustedRequester[]
 }
@@ -420,6 +425,7 @@ model App {
   reports         Report[]
   issues          Issue[]
   webhookDelivery WebhookDelivery?
+  problemsOf      InstallSettings[]
 
   @@unique([orgId, slug])
 }
@@ -655,100 +661,107 @@ model MainBranchCheck {
 /// both. Never deleted, so its timeline is the record of who asked for what
 /// (lib/core/pulls/run.ts).
 model PullRun {
-  id             String         @id @default(cuid())
-  orgId          String
-  org            Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  repoId         String
-  repo           Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
-  prNumber       Int
+  id                String         @id @default(cuid())
+  orgId             String
+  org               Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  repoId            String
+  repo              Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber          Int
   /// "<repo id>#<number>" while the run is not over: one at a time.
-  activeKey      String?        @unique
+  activeKey         String?        @unique
   /// Untrusted, as are the branch names.
-  title          String
-  headRef        String
-  baseRef        String
-  state          PullRunState   @default(queued)
-  trigger        PullRunTrigger
-  askedBy        String?
+  title             String
+  headRef           String
+  baseRef           String
+  state             PullRunState   @default(queued)
+  trigger           PullRunTrigger
+  askedBy           String?
   /// Merge once green: a person's press, or without `mergeBy` the verdict.
-  merge          Boolean        @default(false)
-  mergeBy        String?
+  merge             Boolean        @default(false)
+  mergeBy           String?
   /// The session judges it by the team's rule, and Kaido may act on that.
-  judging        Boolean        @default(false)
+  judging           Boolean        @default(false)
   /// What it was judged to need, and why in one sentence. Untrusted words.
-  verdict        PullVerdict?
-  reason         String?
+  verdict           PullVerdict?
+  reason            String?
   /// The press allows a fixer session first.
-  mayFix         Boolean        @default(true)
+  mayFix            Boolean        @default(true)
   /// The person was told there are no checks, and merges anyway.
-  acceptNoChecks Boolean        @default(false)
+  acceptNoChecks    Boolean        @default(false)
   /// The count of tries starts again here.
-  fresh          Boolean        @default(false)
+  fresh             Boolean        @default(false)
   /// The fixer was given it while it conflicted: forges run no checks then.
-  conflicted     Boolean        @default(false)
+  conflicted        Boolean        @default(false)
   /// Checks that never ran, when the run gave up waiting for them.
-  missingChecks  String[]       @default([])
+  missingChecks     String[]       @default([])
   /// Those a person said to merge without, on the head they saw.
-  acceptedChecks String[]       @default([])
+  acceptedChecks    String[]       @default([])
   /// What failed so far and what the fixer did about it, oldest first
   /// (`lib/core/pulls/failures.ts`). Untrusted: a later task quotes it.
-  failures       Json           @default("[]")
+  failures          Json           @default("[]")
   /// The fixer says that it can be closed, and why. Untrusted.
-  closeWhy       String?
+  closeWhy          String?
   /// A person pressed Merge although an earlier run said that: Kaido never
   /// closes it by itself.
-  keep           Boolean        @default(false)
+  keep              Boolean        @default(false)
   /// The fixer says which step outside the code has to come before a merge. It
   /// holds until a person merges anyway. Untrusted.
-  holdWhy        String?
+  holdWhy           String?
   /// The reason not to merge yet that a person was shown, and merges anyway.
-  acceptedHold   String?
+  acceptedHold      String?
   /// In state checking: the checks that have yet to show on one commit, as the
   /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
-  awaits         Json?
+  awaits            Json?
   /// Protected files the fixer changed since the last press of Merge: the merge
   /// waits for another press. Why is in the session's words. Untrusted.
-  protectedFiles String[]       @default([])
-  protectedWhy   String?
+  protectedFiles    String[]       @default([])
+  protectedWhy      String?
   /// The fix run whose branch it is: a merge that was asked for waits for it.
-  heldById       String?
+  heldById          String?
   /// The head the run began at, and the one it stands at.
-  startSha       String
-  headSha        String
+  startSha          String
+  headSha           String
   /// A session was started: it counts as a try.
-  worked         Boolean        @default(false)
+  worked            Boolean        @default(false)
   /// As in FixRun.
-  heardAt        DateTime?
-  limitedAt      DateTime?
+  heardAt           DateTime?
+  limitedAt         DateTime?
   /// In state checking with outsideAt: the session waits for something outside
   /// the code. As in FixRun.
-  outsideNote    String?
-  outsideSince   DateTime?
-  outsideAt      DateTime?
-  outsideTries   Int            @default(0)
-  failureKey     String?
-  attempts       Int            @default(0)
-  sessionId      String?
-  sessionUrl     String?
+  outsideNote       String?
+  outsideSince      DateTime?
+  outsideAt         DateTime?
+  outsideTries      Int            @default(0)
+  failureKey        String?
+  attempts          Int            @default(0)
+  sessionId         String?
+  sessionUrl        String?
   /// In state checking: why the merge needs a person. It is still wanted.
-  blockedOn      String?
+  blockedOn         String?
+  /// The issue its session filed about what stopped it: once that is solved and
+  /// live, the fixer goes on by itself. Also on a run that is over.
+  waitingForIssueId String?
+  waitingForIssue   Issue?         @relation("pullWaitingForIssue", fields: [waitingForIssueId], references: [id], onDelete: SetNull)
   /// The session's own words. Untrusted.
-  note           String?
-  outcome        String?
-  error          String?
-  taskText       String?
-  timeline       Json           @default("[]")
+  note              String?
+  outcome           String?
+  error             String?
+  taskText          String?
+  timeline          Json           @default("[]")
   /// Every write adds one, so a stale reader writes nothing.
-  version        Int            @default(0)
-  startedAt      DateTime?
-  checkingAt     DateTime?
-  finishedAt     DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @default(now()) @updatedAt
+  version           Int            @default(0)
+  startedAt         DateTime?
+  checkingAt        DateTime?
+  finishedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @default(now()) @updatedAt
+
+  findings FixerFinding[]
 
   @@index([orgId, createdAt])
   @@index([repoId, prNumber, createdAt])
   @@index([state])
+  @@index([waitingForIssueId])
 }
 
 /// `fix`: get it green first, then merge. `person`: leave it for a person.
@@ -856,6 +869,8 @@ enum Channel {
   portal
   /// Filed by an admin in Kaido, in the browser or through MCP.
   admin
+  /// Filed by a fix session about what stood in its way. Never trusted.
+  fixer
 }
 
 enum ReportKind {
@@ -1031,6 +1046,10 @@ model Issue {
   fixRuns       FixRun[]
   notifications Notification[]
   mainChecks    MainBranchCheck[]
+  /// What fixers filed as this issue, and the runs that wait for it.
+  findings      FixerFinding[]
+  waitedBy      FixRun[]          @relation("waitingForIssue")
+  pullsWaiting  PullRun[]         @relation("pullWaitingForIssue")
 
   @@unique([orgId, number])
   @@unique([forgeRepoId, forgeNumber])
@@ -1365,6 +1384,10 @@ model FixRun {
   waitUntil          WaitUntil?
   /// Why it waited. Untrusted: a later task quotes it as data.
   waitNote           String?
+  /// `queued`: it waits until this issue, which its session filed, is solved
+  /// and live. It holds no place meanwhile. `waitNote` is what stopped it.
+  waitingForIssueId  String?
+  waitingForIssue    Issue?         @relation("waitingForIssue", fields: [waitingForIssueId], references: [id], onDelete: SetNull)
   /// Set until the session was told how the wait ended.
   waitingSince       DateTime?
   /// The runs it has waited for.
@@ -1412,12 +1435,66 @@ model FixRun {
 
   activity   ActivityEntry[]
   deliveries FixerDelivery[]
+  findings   FixerFinding[]
 
   @@unique([orgId, number])
   @@index([orgId, trustedPerson, createdAt])
   @@index([repoId, state, createdAt])
   @@index([issueId])
   @@index([repoId, prNumber])
+  @@index([waitingForIssueId])
+}
+
+enum FindingTarget {
+  /// The app the run works for.
+  app
+  /// Kaido itself.
+  kaido
+}
+
+/// Why what a fixer found was not filed by itself.
+enum FindingHold {
+  /// No app is chosen for problems with Kaido.
+  no_app
+  /// The repository serves several apps.
+  several_apps
+  /// From a repository that may be private, for an app others can see.
+  private
+  /// The run works on something a fixer filed.
+  chain
+  /// Intake did not take it.
+  refused
+}
+
+/// A problem outside its task that a fix session told of. Its words are
+/// untrusted.
+model FixerFinding {
+  id        String        @id @default(cuid())
+  orgId     String
+  org       Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// One of the two.
+  fixRunId  String?
+  fixRun    FixRun?       @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  pullRunId String?
+  pullRun   PullRun?      @relation(fields: [pullRunId], references: [id], onDelete: Cascade)
+  target    FindingTarget
+  title     String
+  body      String
+  /// The title without case and punctuation: the same again is the same problem.
+  key       String
+  /// The issue it was filed as, or added to.
+  issueId   String?
+  issue     Issue?        @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  /// Why it stays on the run. Null: filed, or about to be.
+  held      FindingHold?
+  /// When the run began to wait for the issue.
+  waitedAt  DateTime?
+  createdAt DateTime      @default(now())
+
+  @@unique([fixRunId, key])
+  @@unique([pullRunId, key])
+  @@index([issueId])
+  @@index([key])
 }
 
 // ---------------------------------------------------------------------------
