@@ -64,7 +64,6 @@ describe("trusted requesters over MCP", () => {
       githubId: "77",
       proposedViaMcp: true,
       confirmedAt: null,
-      dailyCap: 5,
     })
     await call("remove_trusted_requester", { id: entry!.id })
     expect(

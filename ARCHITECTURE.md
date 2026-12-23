@@ -74,7 +74,7 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   too, unless they name a merge.
 - The fixer's task holds only the trusted text, whole, and says to read nothing
   else on GitHub. Trust is checked again when the run starts and before the
-  merge; `.github/**` is protected; each person has a daily limit.
+  merge; `.github/**` is protected. How many a person asks for is not limited.
 - Confirming a proposed person looks their account up again by its id.
 - A fixer that abandons a trusted request never closes it: a person decides.
 - Reporter ids starting `admin:` belong to Kaido; the API refuses them.
@@ -332,7 +332,7 @@ wizard does not take it for the user's own first app.
 - Two repository boxes, both off by default: `redGreen` and `onlyReproduced`.
   With the first, a fix run for a bug the review calls testable has two
   sessions (`FixRun.step`): one writes a failing test, one fixes from it. It
-  is one run for the queue and for the daily limit. The step is decided in
+  is one run for the queue. The step is decided in
   `queueFixRun` from the review in hand, so it does not wait for the issue to
   be saved.
 - A reproducer ends with `KAIDO-REPRODUCED` or `KAIDO-NOT-REPRODUCED`

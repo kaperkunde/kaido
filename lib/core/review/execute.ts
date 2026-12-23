@@ -351,7 +351,7 @@ async function apply(
       return changed()
     }
     if (!options.unanswered) {
-      trusted = await trustedVerdict(db, issue, decision, now)
+      trusted = await trustedVerdict(db, issue, decision)
     }
     // Trust goes before "always ask for review before fixing".
     if (trusted) {
