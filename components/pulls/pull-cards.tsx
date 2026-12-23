@@ -8,6 +8,7 @@ import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { paths } from "@/lib/core/urls"
 import { PULLS } from "@/lib/strings/pulls"
 
+import { MergeButton } from "./merge-button"
 import { PullStatePill } from "./pull-state"
 
 export type PullRow = Awaited<ReturnType<typeof listOpenPulls>>["items"][number]
@@ -48,7 +49,14 @@ function FixerRun({ run }: { run: NonNullable<PullRow["fixer"]> }) {
 }
 
 /** One card a pull request. Its words come from the forge: plain text only. */
-export function PullCards({ pulls }: { pulls: PullRow[] }) {
+export function PullCards({
+  pulls,
+  merge = false,
+}: {
+  pulls: PullRow[]
+  /** Each card with its Merge button. */
+  merge?: boolean
+}) {
   return (
     <ul className="flex flex-col gap-2">
       {pulls.map((pull) => (
@@ -87,6 +95,7 @@ export function PullCards({ pulls }: { pulls: PullRow[] }) {
             {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
           </p>
           {pull.fixer && <FixerRun run={pull.fixer} />}
+          {merge && pull.github && <MergeButton pull={pull} />}
           {(pull.issueNumber !== null || pull.fixRun) && (
             <p className="flex flex-wrap gap-x-4">
               {pull.issueNumber !== null && (

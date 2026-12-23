@@ -14,10 +14,16 @@ type Row = {
 }
 
 /** The fixer's runs on pull requests, beside the fix runs. */
-export function PullRunList({ runs }: { runs: Row[] }) {
+export function PullRunList({
+  runs,
+  title = PULLS.runs,
+}: {
+  runs: Row[]
+  title?: string
+}) {
   return (
     <section className="flex flex-col gap-2">
-      <h2>{PULLS.runs}</h2>
+      <h2>{title}</h2>
       <CardList
         rows={runs}
         rowKey={(run) => run.id}

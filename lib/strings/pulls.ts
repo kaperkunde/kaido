@@ -84,6 +84,18 @@ export const PULL_RUN = {
     cancelled: "Cancelled",
   },
   green: "Checks pass. A person merges.",
+  toFixer: "Checks fail: the fixer gets it green first",
+  notMerged: (why: string) => `Not merged. ${why}`,
+  mergedInto: (branch: string) => `Merged into ${branch}.`,
+  atRequest: (name: string) => `At the request of ${name}`,
+  blocked: "GitHub blocks this merge: a required review or check is missing.",
+  refusedMerge: (why: string) => `The forge refused the merge. ${why}`,
+  noChecksMerge:
+    "No checks ran, so Kaido did not merge. Press Merge to decide.",
+  asked: "Merge asked",
+  cancelledMerge: "Merge cancelled",
+  cancelledBy: (name: string) => `Merge cancelled by ${name}.`,
+  by: (name: string, mcp: boolean) => `by ${name}${mcp ? ", through MCP" : ""}`,
   noChecks: "Commits added. No checks ran.",
   stillRed: "Checks still fail.",
   stillConflicts: "It still has conflicts.",
@@ -125,4 +137,49 @@ export const PULL_RULE = {
   reset: "Reset to default",
   save: "Save",
   saved: "Saved.",
+}
+
+/** The Merge button on a pull request. */
+export const MERGE = {
+  button: "Merge",
+  merging: "Merging…",
+  confirm: "Merge",
+  fixAndMerge: "Fix, then merge",
+  whenGreen: "Merge when green",
+  close: "Not now",
+  cancel: "Cancel merge",
+  cancelling: "Cancelling…",
+  waits: "Merges once green.",
+  draft: "A draft cannot be merged.",
+  noRepo: "That repository does not exist.",
+  github: "Merging needs a GitHub repository.",
+  merged: "It is merged already.",
+  changed: "It changed since you looked. Reload and press again.",
+  older: "The fixer is working on an older commit of it. Stop that run first.",
+  again: "It changed meanwhile. Press again.",
+  nothingWaits: "No merge is waiting.",
+  fork: "It comes from a fork, so the fixer does not work on it. It can be merged once it is green.",
+  fixingOff: (repo: string) =>
+    `Fixing is off for ${repo}, so the fixer cannot get it green. It can be merged once it is.`,
+  confirmFix:
+    "Checks fail or there are conflicts. Confirm that the fixer gets it green and then merges (fix).",
+  confirmWorking:
+    "The fixer is working on it. Confirm that it merges once green (fix).",
+  confirmNoChecks:
+    "There are no checks on it. Confirm that you merge without (acceptNoChecks).",
+  recent: "Recent merges",
+  /** What is asked before a press counts. */
+  ask: {
+    target: (title: string, repo: string, number: number, base: string) =>
+      `“${title}” (${repo} #${number}) into ${base}.`,
+    green: "Checks pass. Merge now?",
+    none: "It has no checks. Merge now without them?",
+    fix: "The fixer first gets it green. It then merges without asking again.",
+    working:
+      "The fixer is working on it. Merge once green, without asking again?",
+    wait: "Checks still run. It merges once they pass.",
+    waitFix:
+      "If they fail, the fixer gets it green first, and it then merges without asking again.",
+    waitStop: "If they fail, nothing is merged.",
+  },
 }
