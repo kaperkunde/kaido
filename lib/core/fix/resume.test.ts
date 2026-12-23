@@ -1361,11 +1361,22 @@ describe("conflicts before Kaido merges", () => {
     ])
   })
 
+  it("are not taken for unsolved while the forge still shows the old ones", async () => {
+    const at = await clashing({})
+    checksAre("two", "passed")
+    await push(at, at.id, "two")
+    await pass()
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    mergeable = true
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
   it("reach a person when they are still there, on the pull request it has", async () => {
     const at = await clashing({})
     await push(at, at.id, "two")
     await pass()
-    await pass()
+    await pass(3)
     expect(await read(at.id)).toMatchObject({
       state: "pr_for_human",
       ciState: "conflicts",
@@ -1391,6 +1402,7 @@ describe("conflicts before Kaido merges", () => {
     fakes.forge.heads.set(`${at.repo.fullName}:dev`, "dev-2")
     await push(at, at.id, "two")
     await pass()
+    await pass(3)
     await pass()
     expect((await session(at.id)).messages).toHaveLength(2)
   })

@@ -2145,7 +2145,11 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     run = noted
   }
   const waited = now.getTime() - eventAt(run, WATCHING)!.getTime()
-  if (own.mergeable === false) return clashes()
+  if (own.mergeable === false) {
+    // Right after a repair the forge can still tell of the conflict before it.
+    const old = tookOver(run) !== null && waited < CI_SETTLE_MS
+    return old ? undefined : clashes()
+  }
   const checks = await linked.forge.getChecks(linked.repo, sha)
   const { requiredChecks } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
