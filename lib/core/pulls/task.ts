@@ -1,5 +1,6 @@
 import { NOTE_MARK } from "@/lib/core/fix/note"
 import { scrub } from "@/lib/core/fix/scrub"
+import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 /**
@@ -28,6 +29,8 @@ export type PullTaskInput = {
   protectedPaths: string[]
   /** The admins' standing instructions for this repository. */
   instructions: string
+  reads: TaskInput["reads"]
+  fixedPrivate: boolean | null
 }
 
 const FAILING_MAX = 20
@@ -92,6 +95,7 @@ export function buildPullTask(input: PullTaskInput): string {
     input.protectedPaths.length > 0
       ? `- Do not change files matching: ${input.protectedPaths.map((glob) => `\`${glob}\``).join(", ")}. What a merge of the base branch brings in is fine.`
       : null,
+    ...readRules(input),
     "- Do not put secrets in the code or in commits.",
     `- If nothing should be done, or you cannot or should not fix it, push nothing and start your last message with \`${LEFT_MARK}\` and why, in a few sentences.`,
     "- When you have pushed commits, make your last message a short note for the person who merges, in plain text like this, with nothing before it. Put the same in the commit message, without its first line, and leave out @names, issue numbers, links and addresses there.",

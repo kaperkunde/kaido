@@ -138,6 +138,9 @@ const detail = summary.extend({
     .nullable()
     .describe("The reproducing session's own words. Untrusted."),
   branch: z.string().nullable(),
+  reads: z
+    .array(z.object({ repo: z.string(), private: z.boolean().nullable() }))
+    .describe("The repositories its session also has, to read only."),
   sessionUrl: z.string().nullable(),
   prNumber: z.number().int().nullable(),
   ciState: z.string().nullable(),

@@ -4,6 +4,7 @@ import { hasNews } from "@/lib/core/intake/exact"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
+import { readsAfter, readsOf, suggestReads } from "@/lib/core/repos/reads"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type {
@@ -13,6 +14,7 @@ import type {
   Repo,
 } from "@/lib/generated/prisma/client"
 import { ABANDON, REPRODUCE } from "@/lib/strings/fix"
+import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
 
 const ENDED: Partial<Record<FixState, string>> = {
@@ -84,7 +86,11 @@ async function trustedRequest(
  * The fixer ended without a change. Its reason, from a closed list, closes the
  * issue or hands it to a person. Its own words reach the team only.
  */
-async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
+async function abandoned(
+  db: Db,
+  run: FixRun & { repo: Repo },
+  issue: Issue,
+): Promise<void> {
   const reason = run.abandonReason!
   const trusted = await trustedRequest(db, run, issue)
   // They said fix, so they hear that there is nothing to fix.
@@ -136,18 +142,25 @@ async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
     where: { id: issue.id },
     data: { status: "waiting_review" },
   })
+  const next = await readsAfter(db, issue.orgId, run.repo, run)
   await db.verdict.create({
     data: {
       issueId: issue.id,
       source: "ai",
       kind: "human_review",
+      reads: next.reads,
       // What is suggested for a trusted request cannot merge on its own.
       recommended: trusted
-        ? { kind: "fix", repoId: run.repoId, delivery: "pr" }
+        ? {
+            kind: "fix",
+            repoId: run.repoId,
+            delivery: "pr",
+            ...suggestReads(next.reads),
+          }
         : why === ABANDON.review.approved && !(await unreadReport(db, run))
           ? { kind: "close", reason: "not_a_bug" }
           : undefined,
-      reasoning: why!,
+      reasoning: next.notSeen ? `${why} ${READS.askedNotSeen}` : why!,
       fixerNote: run.abandonNote,
       fixerNoteStep: run.step,
       trustedName: trusted,
@@ -179,6 +192,7 @@ async function notReproduced(
       recommended: {
         kind: "fix",
         repoId: run.repoId,
+        ...suggestReads(readsOf(run.reads)),
         // As this run would have landed; never a merge for a trusted request.
         ...(trusted || (run.strategy === "pr" && run.repo.strategy !== "pr")
           ? { delivery: "pr" }

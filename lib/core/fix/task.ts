@@ -1,4 +1,5 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
+import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 
@@ -46,6 +47,10 @@ export type TaskInput = {
   instructions?: string
   /** Where fixes of this repository are merged, if anywhere. */
   targetBranch?: string | null
+  /** Repositories the session has beside `repo`, to read only. */
+  reads?: { repo: string; private: boolean | null; holds: string }[]
+  /** Whether `repo` is private. Null: the forge did not say. */
+  fixedPrivate?: boolean | null
   /** Why an earlier run stopped for a person. Untrusted. */
   question?: string | null
   /** The branch that session pushed what it had to. */
@@ -201,23 +206,63 @@ function protectedRules(input: TaskInput): string[] {
   ].filter((rule) => rule !== null)
 }
 
+const visibility = (hidden: boolean | null | undefined) =>
+  hidden === false ? "public" : hidden ? "private" : "maybe private"
+
+/** The other repositories it has, and that nothing private leaves one. */
+export function readRules(
+  input: Pick<TaskInput, "repo" | "reads" | "fixedPrivate">,
+  instructed = false,
+  short = false,
+): string[] {
+  const reads = input.reads ?? []
+  if (reads.length === 0) return []
+  return [
+    "- These repositories are here for you to read only:",
+    ...reads.map(
+      ({ repo, private: hidden, holds }) =>
+        `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}`,
+    ),
+    `  Change, commit and push only in \`${input.repo}\`, which is ${
+      // Not known counts as the one that could leak.
+      input.fixedPrivate === true ? "private" : "public"
+    }.${instructed ? " The one exception is what the team's instructions for this repository ask for." : ""}`,
+    "- Never copy anything from a repository that is not public into a public one: no code, names, addresses or internals. That goes for tests, comments, branch names, commit messages and your last message too.",
+  ]
+}
+
+const NEEDS_REPO_RULE = `- Never add a repository to the session. To ask for one, end with needs_person, a line \`${ASK_REPO_MARK} owner/name\` (as the code names it, never a report) and why.`
+
 export function buildTask(input: TaskInput): string {
   return fitted(input).task
 }
 
-/** A long question is cut, from its start, until it pushes nothing out. */
+/** What only helps gives way before the team's words or a report do. */
 function fitted(input: TaskInput) {
+  const full = withQuestion(input)
+  const short = withQuestion(input, true)
+  const lost = input.trusted
+    ? full.leftOut > short.leftOut
+    : full.leftOut > 0 && full.leftOut === input.reports.length
+  return full.cut || lost ? short : full
+}
+
+/** A long question is cut, from its start, until it pushes nothing out. */
+function withQuestion(input: TaskInput, short = false) {
   const { question } = input
-  if (!question) return assemble(input)
-  const without = assemble({ ...input, question: null }).leftOut
+  if (!question) return assemble(input, short)
+  const without = assemble({ ...input, question: null }, short).leftOut
   for (const max of [NOTE_MAX, 2500, 1500]) {
-    const given = assemble({ ...input, question: keepEnd(question, max) })
+    const given = assemble(
+      { ...input, question: keepEnd(question, max) },
+      short,
+    )
     const lost = input.trusted
       ? given.leftOut > without
       : given.leftOut > 0 && given.leftOut === input.reports.length
     if (!given.cut && !lost) return given
   }
-  return assemble({ ...input, question: keepEnd(question, 1000) })
+  return assemble({ ...input, question: keepEnd(question, 1000) }, short)
 }
 
 /**
@@ -235,7 +280,8 @@ export function doesNotFit(input: TaskInput): boolean {
   )
 }
 
-function assemble(input: TaskInput) {
+/** `short` leaves out what each repository holds and how to ask for one. */
+function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
   const instructions = scrub(input.instructions?.trim() ?? "", {
     keepEmails: true,
@@ -246,6 +292,7 @@ function assemble(input: TaskInput) {
     ...(input.mainBranch ? MAIN_BRANCH_RULES : []),
     // The extra branch belongs to the fix: a reproducer has only its test.
     ...deliveryRules(input, instructions !== "" && !reproducing),
+    ...readRules(input, instructions !== "" && !reproducing, short),
     ...protectedRules(input),
     "- Do not put secrets in the code, in commits or in a workflow.",
     input.trusted
@@ -253,7 +300,7 @@ function assemble(input: TaskInput) {
       : null,
     ...(reproducing
       ? [REPRODUCER_ABANDON_RULES, REPRODUCE_END_RULES]
-      : [ABANDON_RULES, NOTE_RULES]),
+      : [ABANDON_RULES, ...(short ? [] : [NEEDS_REPO_RULE]), NOTE_RULES]),
   ].filter((line) => line !== null)
 
   // The team's own words: apart from, and above, everything quoted.

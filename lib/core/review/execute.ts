@@ -9,6 +9,7 @@ import {
   verdictInputSchema,
   type Decision,
   type Delivery,
+  type Reads,
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
 import { recommendationId, verdictOf } from "@/lib/core/review/recommendation"
@@ -28,11 +29,22 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { reviewedRating } from "@/lib/core/issues/triage"
 import { notifyWatchers } from "@/lib/core/notify"
 import { usedBy } from "@/lib/core/repos/links"
+import {
+  asReads,
+  checkReads,
+  needsPerson,
+  readOptions,
+  readsOf,
+  sameRepo,
+  type ReadRepo,
+} from "@/lib/core/repos/reads"
 import { recordSpam } from "@/lib/core/reporters/spam"
+import { onlyTrustedReports } from "@/lib/core/trust/evaluate"
 import { trustedVerdict, type Trusted } from "@/lib/core/trust/verdict"
 import type { Db } from "@/lib/db"
 import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
 import { forgeErrors } from "@/lib/strings/forge"
+import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
 import { trustActivity } from "@/lib/strings/trust"
 
@@ -72,11 +84,16 @@ export async function fixRepos(db: Db, appId: string) {
 
 /** A repository as a verdict sees it: its name and what may be picked for it. */
 export function fixRepoView(
-  repo: DeliveryRepo & { id: string; fullName: string },
+  repo: DeliveryRepo & {
+    id: string
+    fullName: string
+    private: boolean | null
+  },
 ) {
   return {
     id: repo.id,
     fullName: repo.fullName,
+    private: repo.private,
     delivery: deliveryChoice(repo),
   }
 }
@@ -129,6 +146,15 @@ async function isSame(
   ) {
     return false
   }
+  if (decision.kind === "fix" && decision.reads) {
+    const had = readsOf(latest.reads)
+    const same =
+      had.length === decision.reads.length &&
+      decision.reads.every((read) =>
+        had.some((row) => sameRepo(row.repo, read.repo)),
+      )
+    if (!same) return false
+  }
   if (decision.kind === "close" && latest.closeReason !== decision.reason) {
     return false
   }
@@ -163,6 +189,75 @@ async function suggested(
   return recommended?.kind === "fix" && recommended.repoId === repoId
     ? (recommended.delivery ?? null)
     : null
+}
+
+/** The decision with what its fix, or the fix it suggests, reads. */
+function withReads(decision: VerdictInput, reads: Reads): VerdictInput {
+  const set = <T extends object>(fix: T) => ({
+    ...fix,
+    reads: reads.length > 0 ? reads : undefined,
+  })
+  if (decision.kind === "fix") return set(decision)
+  return decision.kind === "human_review" && decision.recommended.kind === "fix"
+    ? { ...decision, recommended: set(decision.recommended) }
+    : decision
+}
+
+/**
+ * What a fix reads, held against the forge. A person hears about a name that
+ * is not there. The AI issue reviewer's is left out, and where a report could
+ * have steered its choice to something that may leak, a person approves first.
+ */
+async function settleReads(
+  db: Db,
+  issue: Issue,
+  decision: VerdictInput,
+  source: ApplyDecisionInput["source"],
+  trusted: boolean,
+): Promise<Result<{ decision: VerdictInput; reads: ReadRepo[] }>> {
+  const fix = decision.kind === "human_review" ? decision.recommended : decision
+  if (fix.kind !== "fix" || !fix.reads?.length) {
+    return ok({ decision, reads: [] })
+  }
+  const fixed = await db.repo.findFirst({
+    where: { id: fix.repoId, orgId: issue.orgId },
+  })
+  // Refused further on.
+  if (!fixed) return ok({ decision, reads: [] })
+  let checked = await checkReads(db, issue.orgId, fixed, fix.reads)
+  if (source === "human") {
+    if (!checked.ok) return checked
+    if (checked.gone.length > 0) {
+      return fail("INVALID", READS.notSeen(checked.gone), { field: "reads" })
+    }
+  } else if (!checked.ok) {
+    checked = ok({
+      reads: fix.reads.map((read) => ({ ...read, private: null })),
+      gone: [],
+      fixedPrivate: null,
+    })
+  }
+  const { reads } = checked
+  const settled = withReads(decision, asReads(reads))
+  if (
+    source === "human" ||
+    settled.kind !== "fix" ||
+    needsPerson(checked, (await readOptions(db, issue.orgId))(issue.appId))
+      .length === 0 ||
+    (trusted && (await onlyTrustedReports(db, issue)))
+  ) {
+    return ok({ decision: settled, reads })
+  }
+  const { reasoning, ...recommended } = settled
+  return ok({
+    reads,
+    decision: {
+      kind: "human_review",
+      // What a person is offered for a trusted request never merges by itself.
+      recommended: trusted ? { ...recommended, delivery: "pr" } : recommended,
+      reasoning: [READS.approval, reasoning].filter(Boolean).join(" "),
+    },
+  })
 }
 
 /** Closes into another issue: its watchers move over and are told. */
@@ -279,7 +374,24 @@ async function apply(
     ) {
       decision = { ...decision, delivery: "pr" }
     }
+    // An answer keeps what the run that asked had.
+    if (
+      decision.kind === "fix" &&
+      !decision.reads &&
+      latest?.state === "awaiting_review"
+    ) {
+      decision = { ...decision, reads: asReads(readsOf(latest.reads)) }
+    }
   }
+  const settled = await settleReads(
+    db,
+    issue,
+    decision,
+    input.source,
+    trusted !== null,
+  )
+  if (!settled.ok) return settled
+  decision = settled.decision
 
   const effect: Decision | null =
     decision.kind === "human_review" ? decision.recommended : decision
@@ -310,6 +422,7 @@ async function apply(
         kind: "fix",
         repoId: recommended.repoId,
         ...(kept ? { delivery: kept } : {}),
+        ...(recommended.reads ? { reads: recommended.reads } : {}),
       }
     }
     if (decision.kind === "fix") {
@@ -336,6 +449,10 @@ async function apply(
       repoId: decision.kind === "fix" ? decision.repoId : null,
       delivery,
       deliveryByRules,
+      reads:
+        decision.kind === "fix" && settled.reads.length > 0
+          ? settled.reads
+          : undefined,
       closeReason: decision.kind === "close" ? decision.reason : null,
       duplicateOfId: decision.kind === "duplicate" ? target?.id : null,
       question: decision.kind === "ask" ? decision.question : null,
@@ -502,6 +619,8 @@ export async function approveReview(
     by: Decider
     /** How a suggested fix should land, if not as suggested. */
     delivery?: Delivery
+    /** What a suggested fix reads, by name, if not as suggested. */
+    reads?: string[]
     /** recommendationId of what they saw. Another one now: nothing is done. */
     seen?: string
     now?: Date
@@ -547,6 +666,18 @@ export async function approveReview(
           ...recommended,
           ...(recommended.kind === "fix" && input.delivery
             ? { delivery: input.delivery }
+            : {}),
+          ...(recommended.kind === "fix"
+            ? {
+                reads: input.reads
+                  ? input.reads.map(
+                      (repo) =>
+                        recommended.reads?.find((read) =>
+                          sameRepo(read.repo, repo),
+                        ) ?? { repo },
+                    )
+                  : (recommended.reads ?? []),
+              }
             : {}),
           reasoning: awaiting.reasoning,
         },

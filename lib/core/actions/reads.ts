@@ -1,0 +1,139 @@
+import { fail, ok } from "@kaperkunde/next-kit"
+import { z } from "zod"
+
+import {
+  defineAction,
+  requireOrg,
+  type ActionCtx,
+  type AnyAction,
+} from "@/lib/core/contracts/action"
+import { parseRepoName } from "@/lib/core/forge/repo-name"
+import { lookUp, sameRepo } from "@/lib/core/repos/reads"
+import { forgeErrors } from "@/lib/strings/forge"
+import { READS } from "@/lib/strings/reads"
+
+/** The list of repositories a fix for an app may read. */
+
+const app = z.string().min(1).max(100).describe("The app's slug or id.")
+const repository = z
+  .string()
+  .max(201)
+  .describe('A GitHub repository, as "owner/name".')
+
+async function findApp(ctx: ActionCtx, ref: string) {
+  const org = await requireOrg(ctx)
+  if (!org.ok) return org
+  const found = await ctx.db.app.findFirst({
+    where: { orgId: org.orgId, OR: [{ id: ref }, { slug: ref }] },
+  })
+  return found
+    ? ok({ app: found })
+    : fail("NOT_FOUND", forgeErrors.noApplication)
+}
+
+/** Compared here: `_` in a name is a wildcard to a match without case. */
+async function findRow(ctx: ActionCtx, appId: string, fullName: string) {
+  const rows = await ctx.db.appReadRepo.findMany({ where: { appId } })
+  return rows.find((row) => sameRepo(row.fullName, fullName))
+}
+
+export const listReadRepositories = defineAction({
+  name: "list_read_repositories",
+  title: "List repositories a fix may read",
+  description:
+    "Use this when you need an app's own list of repositories its fixes may read beside the one they change, such as shared packages.",
+  kind: "read",
+  input: z.object({ app }),
+  output: z.object({
+    repositories: z.array(
+      z.object({
+        fullName: z.string(),
+        holds: z.string(),
+        private: z.boolean().nullable().describe("Null: not known."),
+      }),
+    ),
+  }),
+  async run(ctx, input) {
+    const found = await findApp(ctx, input.app)
+    if (!found.ok) return found
+    const rows = await ctx.db.appReadRepo.findMany({
+      where: { appId: found.app.id },
+      orderBy: { fullName: "asc" },
+    })
+    return ok({
+      repositories: rows.map((row) => ({
+        fullName: row.fullName,
+        holds: row.holds,
+        private: row.private,
+      })),
+    })
+  },
+})
+
+export const setReadRepository = defineAction({
+  name: "set_read_repository",
+  title: "Let fixes read a repository",
+  description:
+    "Use this when a person wants an app's fixes to be able to read a repository, or wants to change what is said about it. The AI issue reviewer may then give it to a fix by itself, unless it is private and the fix may be public: that waits for a person.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    app,
+    repository: repository.describe(
+      'A GitHub repository the GitHub App can see, as "owner/name". It need not be linked.',
+    ),
+    holds: z
+      .string()
+      .trim()
+      .max(300)
+      .describe("What it holds, in a sentence: the reviewer chooses by it."),
+  }),
+  output: z.object({ fullName: z.string(), private: z.boolean() }),
+  async run(ctx, input) {
+    const found = await findApp(ctx, input.app)
+    if (!found.ok) return found
+    const name = parseRepoName(input.repository)
+    if (!name) {
+      return fail("INVALID", forgeErrors.repoName, { field: "repository" })
+    }
+    const looked = await lookUp(ctx.db, found.app.orgId, [name])
+    if (!looked.ok) return looked
+    const seen = looked.seen.get(name.toLowerCase())
+    if (!seen) {
+      return fail("INVALID", READS.notSeen([name]), { field: "repository" })
+    }
+    const data = { ...seen, holds: input.holds }
+    const row = await findRow(ctx, found.app.id, name)
+    await ctx.db.appReadRepo.upsert({
+      where: { id: row?.id ?? "" },
+      update: data,
+      create: { appId: found.app.id, ...data },
+    })
+    return ok(seen)
+  },
+})
+
+export const removeReadRepository = defineAction({
+  name: "remove_read_repository",
+  title: "Take a repository off the reading list",
+  description:
+    "Use this when an app's fixes should no longer be given a repository to read. A repository linked to the app stays on offer.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({ app, repository }),
+  output: z.object({ removed: z.boolean() }),
+  async run(ctx, input) {
+    const found = await findApp(ctx, input.app)
+    if (!found.ok) return found
+    const row = await findRow(ctx, found.app.id, input.repository.trim())
+    if (row) await ctx.db.appReadRepo.deleteMany({ where: { id: row.id } })
+    return ok({ removed: row !== undefined })
+  },
+})
+
+export const actions: AnyAction[] = [
+  listReadRepositories,
+  setReadRepository,
+  removeReadRepository,
+]

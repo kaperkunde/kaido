@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 
 import { FixSetupForm } from "@/components/fix/fix-setup-form"
+import { ReadReposCard } from "@/components/fix/read-repos-card"
 import { getFixSetup } from "@/lib/core/actions/fix"
 import { runQuery } from "@/lib/server/action"
 import { findApp } from "@/lib/server/apps"
@@ -30,6 +31,7 @@ export default async function FixSetupPage({
           <FixSetupForm key={repo.id} appId={app.id} repoId={repo.id} />
         ))
       )}
+      {repos.some((repo) => repo.supported) && <ReadReposCard app={app.slug} />}
     </>
   )
 }

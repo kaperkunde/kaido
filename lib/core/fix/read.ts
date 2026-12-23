@@ -1,3 +1,4 @@
+import { readsOf } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
@@ -59,6 +60,10 @@ export async function runDetail(db: Db, run: Row) {
     baseBranch: run.baseBranch,
     targetBranch: run.targetBranch,
     branch: run.branch,
+    reads: readsOf(run.reads).map((read) => ({
+      repo: read.repo,
+      private: read.private,
+    })),
     sessionUrl: run.sessionUrl,
     prNumber: run.prNumber,
     ciState: run.ciState,

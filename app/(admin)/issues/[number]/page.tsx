@@ -221,6 +221,7 @@ export default async function IssuePage({
           <VerdictPicker
             number={number}
             fixRepos={fixRepos}
+            readRepos={detail.readRepos}
             label={UI.setVerdict}
           />
         )}
@@ -281,6 +282,9 @@ export default async function IssuePage({
             question={awaiting.question}
             askedBy={awaiting.askedBy}
             recommendation={awaiting.recommendation}
+            reads={awaiting.reads}
+            asks={awaiting.asks}
+            readRepos={detail.readRepos}
             fixRepos={fixRepos}
           />
         </section>

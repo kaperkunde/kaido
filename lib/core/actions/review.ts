@@ -8,6 +8,7 @@ import {
   type AnyAction,
 } from "@/lib/core/contracts/action"
 import { addFixerComment } from "@/lib/core/fix/comments"
+import { READS_MAX } from "@/lib/core/contracts/reads"
 import {
   closeReasonSchema,
   decisionSchema,
@@ -174,6 +175,7 @@ const filter = {
 const fixRepo = z.object({
   id: z.string(),
   fullName: z.string(),
+  private: z.boolean().nullable().describe("Null: not known."),
   delivery: z
     .object({ default: deliverySchema, targetBranch: z.string() })
     .nullable()
@@ -181,6 +183,35 @@ const fixRepo = z.object({
       "Where a fix verdict may pick pr or merge_dev: the repository's strategy and the branch merge_dev goes into. Null: the strategy, no choice.",
     ),
 })
+
+const read = z.object({
+  repo: z.string(),
+  why: z.string().nullable(),
+  private: z.boolean().nullable().describe("Null: not known."),
+})
+const readsOffered = {
+  reads: z
+    .array(read)
+    .describe(
+      "Repositories the suggested fix also reads, or that the run that asks a question had.",
+    ),
+  asks: z
+    .array(read)
+    .describe(
+      "Repositories the fixer's question asks for. Give one by adding it to the decision's reads, only if the person agrees.",
+    ),
+}
+const readRepos = z
+  .array(
+    z.object({
+      fullName: z.string(),
+      private: z.boolean().nullable().describe("Null: not known."),
+      holds: z.string(),
+      own: z.boolean().describe("On the app's own list, or linked to the app."),
+      apps: z.array(z.string()).describe("The apps that use it."),
+    }),
+  )
+  .describe("Repositories a fix may also be given to read.")
 
 const appChoice = z.object({
   undecided: z.boolean(),
@@ -365,6 +396,7 @@ export const getIssue = defineAction({
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
         fixerNoteStep: fixerNoteStep.nullable(),
+        ...readsOffered,
       })
       .nullable(),
     activity: z.array(
@@ -394,6 +426,7 @@ export const getIssue = defineAction({
       }),
     ),
     fixRepos: z.array(fixRepo),
+    readRepos,
     reproduction: z
       .object({
         runId: z.string(),
@@ -461,6 +494,8 @@ export const listReviewQueue = defineAction({
           .describe("Names this suggestion, for approve_review."),
         suggestion: z.string().nullable(),
         fixRepos: z.array(fixRepo),
+        ...readsOffered,
+        readRepos,
       }),
     ),
   }),
@@ -548,6 +583,13 @@ export const approveSuggestion = defineAction({
       .describe(
         "For a suggested fix: how it lands, instead of what is suggested. merge_dev only where get_issue's fixRepos offers it.",
       ),
+    reads: z
+      .array(z.string().trim().min(3).max(201))
+      .max(READS_MAX)
+      .optional()
+      .describe(
+        "For a suggested fix: the repositories it also reads, as owner/name, instead of those suggested. Empty: none. Left out: as suggested, so tell the person which those are.",
+      ),
     notes: fixNotes,
     recommendation: z
       .string()
@@ -581,6 +623,7 @@ export const approveSuggestion = defineAction({
         issueId: issue.id,
         by: decider(ctx),
         delivery: input.delivery,
+        reads: input.reads,
         seen: input.recommendation,
         now: ctx.now,
       }),

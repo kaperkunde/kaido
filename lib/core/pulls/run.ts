@@ -41,9 +41,11 @@ import {
 } from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { forgeFor } from "@/lib/core/forge"
+import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
 import { LIMIT, RESUME } from "@/lib/strings/fix"
+import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 import { PULL_RUN } from "@/lib/strings/pulls"
 
@@ -410,6 +412,9 @@ async function start(
     await end(db, run, now, "failed", run.error ?? PULL_RUN.noSession)
     return
   }
+  const extra = await readsForPull(db, run, repo)
+  if (!extra.ok) return forgeTrouble(db, run, now, extra.message)
+  const names = extra.reads.map((read) => read.repo)
   // Interrupted while that one was sent on.
   await putAway(run)
   const task = buildPullTask({
@@ -430,6 +435,8 @@ async function start(
     ),
     protectedPaths: protectedFor(repo),
     instructions: repo.fixerInstructions,
+    reads: extra.reads,
+    fixedPrivate: extra.fixedPrivate,
   })
   // Stored before the call: a crash during it still counts as a try.
   const starting = await movePull(
@@ -446,12 +453,16 @@ async function start(
       error: null,
     },
     now,
+    ...(extra.left.length > 0
+      ? [READS.leftOut, READS.leftOutWhy(extra.left)]
+      : []),
   )
   if (!starting) return
 
   const session = await fixer.start({
     repo: repo.fullName,
     baseBranch: run.headRef,
+    ...(names.length > 0 ? { readRepos: names } : {}),
     task,
     title: `Pull request #${run.prNumber} of ${repo.fullName}`,
     environmentId: repo.fixerEnvironmentId,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A fix session gets the repositories its issue needs, beside the one it fixes.
+  The AI issue reviewer picks them, you see and change them where you decide
+  the fix, and a fixer that needs another one asks for it: one tap gives it.
+  Say under an app's Fix which repositories its fixes may read. New migration.
 - When Claude's usage limit is reached, the fixer pauses instead of failing.
   Sessions that stopped on it go on by themselves after the reset, on the same
   branch, and the queue follows one by one. From 95% of the limit on no new

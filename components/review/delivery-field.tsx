@@ -12,6 +12,7 @@ import { TARGET } from "./target"
 export type FixRepo = {
   id: string
   fullName: string
+  private: boolean | null
   /** Null where a verdict has no say in how a fix lands. */
   delivery: { default: Delivery; targetBranch: string } | null
 }

@@ -6,6 +6,8 @@ import {
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 
+import { READS } from "@/lib/strings/reads"
+
 import { claudeSessionsFixer } from "./claude-sessions"
 
 /** A claude-sessions-mcp in process: the tools Kaido calls, answered by hand. */
@@ -157,6 +159,27 @@ describe("the claude-sessions fixer", () => {
     expect(new Set(server.seen)).toEqual(
       new Set(["Bearer test-token-0123456789"]),
     )
+  })
+
+  it("names the repositories to read, and only when there are any", async () => {
+    const server = fakeServer()
+    await server.fixer.start({ ...run, readRepos: ["acme/ui"] })
+    expect(server.calls[0]?.args.extra_repos).toEqual(["acme/ui"])
+    await server.fixer.start({ ...run, readRepos: [] })
+    expect(server.calls[1]?.args).not.toHaveProperty("extra_repos")
+  })
+
+  it("puts away a session that started without one of them", async () => {
+    const server = fakeServer()
+    server.errors.start_session =
+      "Session cse_9 started (https://claude.example/code/cse_9), but acme/ui is not attached to it."
+    expect(
+      await server.fixer.start({ ...run, readRepos: ["acme/ui"] }),
+    ).toMatchObject({ ok: false, message: READS.noAccess(["acme/ui"]) })
+    expect(server.calls.slice(1)).toEqual([
+      { name: "interrupt_session", args: { session_id: "cse_9" } },
+      { name: "archive_session", args: { session_id: "cse_9" } },
+    ])
   })
 
   it.each([

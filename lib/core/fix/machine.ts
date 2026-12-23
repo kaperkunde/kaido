@@ -8,11 +8,13 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
+import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { ABANDON, INSTRUCTIONS, LIMIT, RESUME } from "@/lib/strings/fix"
+import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import { askedBefore, readAbandon, type Abandoned } from "./abandon"
@@ -138,6 +140,15 @@ async function lostTrust(db: Db, run: FixRun): Promise<Lost | null> {
 /** The timeline event that says since when the test's branch cannot be read. */
 const NO_ANSWER = "Waiting for the forge"
 
+/** The forge did not answer a run that has yet to start: later, or never. */
+async function forgeSilent(db: Db, run: FixRun, now: Date, message: string) {
+  if (timelineOf(run).at(-1)?.event !== NO_ANSWER) {
+    await move(db, run, { blockedOn: message }, now, NO_ANSWER, message)
+  } else if (stuck(run, NO_ANSWER, now, FORGE_TIMEOUT_MS)) {
+    await fail(db, run, now, message)
+  }
+}
+
 /**
  * The failing test a run starts from: an earlier run's is taken over here, and
  * one the run has must still be where it was. Null: not now.
@@ -159,12 +170,7 @@ async function startingPoint(
     ? await linked.forge.getBranch(linked.repo, branch)
     : linked
   if (!found.ok) {
-    if (timelineOf(run).at(-1)?.event !== NO_ANSWER) {
-      const { message } = found
-      await move(db, run, { blockedOn: message }, now, NO_ANSWER, message)
-    } else if (stuck(run, NO_ANSWER, now, FORGE_TIMEOUT_MS)) {
-      await fail(db, run, now, found.message)
-    }
+    await forgeSilent(db, run, now, found.message)
     return null
   }
   const sha = found.branch?.sha
@@ -242,6 +248,8 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (run.attempts >= MAX_ATTEMPTS) {
     return fail(db, run, now, run.error ?? "The session could not be started.")
   }
+  const extra = await readsForSession(db, run, repo)
+  if (!extra.ok) return forgeSilent(db, run, now, extra.message)
 
   const verdict = run.verdictId
     ? await db.verdict.findUnique({ where: { id: run.verdictId } })
@@ -273,6 +281,8 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       : {}),
     testNote: run.testNote,
     instructions: repo.fixerInstructions,
+    reads: extra.reads,
+    fixedPrivate: extra.fixedPrivate,
     targetBranch: run.targetBranch ?? repo.targetBranch,
     // This run's own question first: its session could not be gone back to.
     question:
@@ -296,6 +306,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       attempts: run.attempts + 1,
       taskText: task,
       trustedReportIds: trusted ? used.map((report) => report.id) : [],
+      reads: extra.reads,
       sessionId: null,
       sessionUrl: null,
       branch: null,
@@ -305,13 +316,18 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       error: null,
     },
     now,
+    ...(extra.left.length > 0
+      ? [READS.leftOut, READS.leftOutWhy(extra.left)]
+      : []),
   )
   if (!starting) return
+  const names = extra.reads.map((read) => read.repo)
   await claimForTask(db, run.id, commentIds)
 
   const session = await fixer.start({
     repo: repo.fullName,
     baseBranch: (run.step === "fix" && run.testBranch) || run.baseBranch,
+    ...(names.length > 0 ? { readRepos: names } : {}),
     task,
     title: `${run.step === "reproduce" ? "Reproduce" : "Fix"} Kaido issue ${issue.number} (run ${run.number})`,
     environmentId: repo.fixerEnvironmentId,
@@ -346,7 +362,10 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     },
     now,
     "Session started",
-    "Claude Code cloud session on your account",
+    [
+      "Claude Code cloud session on your account",
+      ...(names.length > 0 ? [READS.sessionReads(names)] : []),
+    ].join(". "),
   )
   // Stopped while it was starting.
   if (!running) {
