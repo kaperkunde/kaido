@@ -97,7 +97,15 @@ export async function setTriage(
       next.severityByHand = true
     }
     const stored = rated(next)
-    await db.issue.update({ where: { id: issueId }, data: stored })
+    // Not a change to what a review read: one under way keeps its verdict.
+    const { updatedAt } = issue
+    const { count } = await db.issue.updateMany({
+      where: { id: issueId, updatedAt },
+      data: { ...stored, updatedAt },
+    })
+    if (count === 0) {
+      await db.issue.update({ where: { id: issueId }, data: stored })
+    }
     return ok({ kind: stored.kind, severity: stored.severity })
   })
 }

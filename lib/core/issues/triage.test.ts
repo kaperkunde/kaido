@@ -9,6 +9,7 @@ import {
   it,
 } from "vitest"
 
+import { applyDecision } from "@/lib/core/review/execute"
 import { reviewIssue } from "@/lib/core/review/run"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -169,6 +170,27 @@ describe("a person's rating", () => {
     expect((await byHand(issue.id, { severity: null })).issue).toMatchObject({
       kind: "feature",
       severity: null,
+    })
+  })
+
+  it("set while a review runs costs neither the rating nor the review", async () => {
+    const { issue } = await setUp()
+    const { updatedAt } = await read(issue.id)
+    await byHand(issue.id, { severity: "S1" })
+    const applied = await applyDecision(
+      test.db,
+      {
+        issueId: issue.id,
+        source: "ai",
+        decision: { kind: "hold", reasoning: "Wait." },
+        triage: { kind: "bug", severity: "S3" },
+      },
+      { expectedUpdatedAt: updatedAt },
+    )
+    expect(applied.ok).toBe(true)
+    expect(await read(issue.id)).toMatchObject({
+      severity: "S1",
+      reviewedSeverity: "S3",
     })
   })
 
