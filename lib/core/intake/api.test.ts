@@ -35,7 +35,12 @@ async function setup() {
   return { app, key, keyId: id }
 }
 
-const post = (key: string | null, body: unknown, ip = "203.0.113.7") =>
+const post = (
+  key: string | null,
+  body: unknown,
+  ip = "203.0.113.7",
+  sendKey?: string,
+) =>
   handleReport(
     test.db,
     new Request("http://localhost:3000/api/v1/reports", {
@@ -43,6 +48,7 @@ const post = (key: string | null, body: unknown, ip = "203.0.113.7") =>
       headers: {
         "x-forwarded-for": ip,
         ...(key ? { authorization: `Bearer ${key}` } : {}),
+        ...(sendKey === undefined ? {} : { "idempotency-key": sendKey }),
       },
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
@@ -98,6 +104,64 @@ describe("POST /api/v1/reports", () => {
     expect(unknown.status).toBe(404)
     const anonymous = await post(key, { reporter: "a", text: "Hi" })
     expect(anonymous.status).toBe(403)
+  })
+
+  describe("with an Idempotency-Key", () => {
+    const send = (key: string, sendKey: string, body: unknown = report()) =>
+      post(key, body, undefined, sendKey)
+
+    it("stores a report sent again once, and answers the same", async () => {
+      const { app, key } = await setup()
+      const first = await send(key, "a")
+      const again = await send(key, "a")
+      expect([first.status, again.status]).toEqual([201, 201])
+      expect(await again.json()).toEqual(await first.json())
+      expect(await test.db.report.count({ where: { appId: app.id } })).toBe(1)
+      const issue = await test.db.issue.findFirstOrThrow({
+        where: { appId: app.id },
+      })
+      expect(issue.reportCount).toBe(1)
+    })
+
+    it("stores one of two that arrive together", async () => {
+      const { app, key } = await setup()
+      const both = await Promise.all([send(key, "a"), send(key, "a")])
+      const [one, two] = await Promise.all(both.map((r) => r.json()))
+      expect(one).toEqual(two)
+      expect(await test.db.report.count({ where: { appId: app.id } })).toBe(1)
+    })
+
+    it("answers a merged report and a reply as the first time", async () => {
+      const { key } = await setup()
+      await send(key, "a")
+      const reply = { ...report(), text: "Still so", issueId: 1 }
+      for (let i = 0; i < 2; i++) {
+        expect(await (await send(key, "b")).json()).toMatchObject({
+          outcome: "merged",
+        })
+        expect(await (await send(key, "c", reply)).json()).toMatchObject({
+          outcome: "reply",
+        })
+      }
+    })
+
+    it("refuses the key for other words or another reporter", async () => {
+      const { key } = await setup()
+      await send(key, "a")
+      const words = await send(key, "a", { ...report(), text: "Other" })
+      expect(words.status).toBe(409)
+      expect((await send(key, "a", report("u2"))).status).toBe(409)
+    })
+
+    it("keeps the keys of apps apart, and refuses a bad one", async () => {
+      const one = await setup()
+      const two = await setup()
+      await send(one.key, "a")
+      const other = await send(two.key, "a", { ...report(), text: "Other" })
+      expect(other.status).toBe(201)
+      expect((await send(one.key, "")).status).toBe(400)
+      expect((await send(one.key, "x".repeat(201))).status).toBe(400)
+    })
   })
 
   const expectLimited = async (response: Response) => {

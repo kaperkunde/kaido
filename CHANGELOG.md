@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An app can send a report again without it being stored twice: give each try
+  the same `Idempotency-Key` header. docs/intake-api.md says what else a client
+  should do. New migration.
 - What admins and trusted requesters ask for is fixed however many fixes they
   had that day: the daily limit is gone, also "Fixes a day" under Trusted
   requesters and `dailyCap` over MCP.
