@@ -6,6 +6,9 @@
   had loaded them, and the next save turned fixing off again. A save also no
   longer clears required checks the form did not show, or puts back a setting
   that was changed elsewhere before the page was refreshed.
+- `update_fix_setup` leaves every setting as it is that is left out, also the
+  protected paths, the environment and the branch to merge into. Give an empty
+  list or null to clear one.
 - The issue reviewer is told in which repository an issue was filed, which is
   normally the one to fix.
 - A fix in a repository without any checks goes to a person after 10 minutes and

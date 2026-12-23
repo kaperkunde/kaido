@@ -16,8 +16,8 @@ import { reproduceIssue, retryFixRun, stopFixRun } from "@/lib/core/fix/control"
 import { runDetail, runInclude, runSummary } from "@/lib/core/fix/read"
 import {
   FORGEJO_REASON,
+  protectedPathsOf,
   saveFixSetup,
-  SUGGESTED_PROTECTED_PATHS,
 } from "@/lib/core/fix/setup"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { FixState, FixStrategy } from "@/lib/generated/prisma/enums"
@@ -201,8 +201,6 @@ export const getFixSetup = defineAction({
       app,
       repos: repos.map((repo) => {
         const supported = repo.connection.provider === "github"
-        const untouched =
-          !repo.fixingEnabled && repo.protectedPaths.length === 0
         return {
           id: repo.id,
           fullName: repo.fullName,
@@ -216,9 +214,7 @@ export const getFixSetup = defineAction({
           redGreen: repo.redGreen,
           onlyReproduced: repo.onlyReproduced,
           requiredChecks: repo.requiredChecks,
-          protectedPaths: untouched
-            ? SUGGESTED_PROTECTED_PATHS
-            : repo.protectedPaths,
+          protectedPaths: protectedPathsOf(repo),
           environmentId: repo.fixerEnvironmentId,
           instructions: repo.fixerInstructions,
           apps: repo.apps.map((link) => link.app.name).sort(),
@@ -246,9 +242,9 @@ export const updateFixSetup = defineAction({
     baseBranch: branch.describe("The branch the fixer starts from."),
     targetBranch: branch
       .nullable()
-      .default(null)
+      .optional()
       .describe(
-        "The branch to merge into. For merge_dev, or with rulesChooseDelivery so the rules may pick merge_dev.",
+        "The branch to merge into. For merge_dev, or with rulesChooseDelivery so the rules may pick merge_dev. Null clears it. Left out: unchanged.",
       ),
     rulesChooseDelivery: z
       .boolean()
@@ -274,15 +270,19 @@ export const updateFixSetup = defineAction({
         "Check names that must pass before a merge. Empty: every check. Left out: unchanged.",
       ),
     protectedPaths: list(50)
-      .default([])
-      .describe("Globs of files a fix may not change without a person."),
+      .optional()
+      .describe(
+        "Globs of files a fix may not change without a person. Empty clears them. Left out: unchanged.",
+      ),
     environmentId: z
       .string()
       .trim()
       .max(128)
       .nullable()
-      .default(null)
-      .describe("The fixer's cloud environment; its default if empty."),
+      .optional()
+      .describe(
+        "The fixer's cloud environment; its default if empty or null. Left out: unchanged.",
+      ),
     instructions: z
       .string()
       .trim()
@@ -298,7 +298,10 @@ export const updateFixSetup = defineAction({
     if (!org.ok) return org
     return saveFixSetup(ctx.db, {
       ...input,
-      environmentId: input.environmentId || null,
+      environmentId:
+        input.environmentId === undefined
+          ? undefined
+          : input.environmentId || null,
       orgId: org.orgId,
     })
   },
