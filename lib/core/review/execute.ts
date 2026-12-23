@@ -500,10 +500,10 @@ async function apply(
     data: { state: "replaced" },
   })
 
-  // Decided otherwise: an answer has its run back in the queue by now.
-  await endPaused(db, { issueId: issue.id }, now)
-
   const closing = STATUS_AFTER[decision.kind] === "closed"
+  // Decided otherwise: an answer has its run back in the queue by now.
+  await endPaused(db, { issueId: issue.id }, now, closing)
+
   await db.issue.update({
     where: { id: issue.id },
     data: {

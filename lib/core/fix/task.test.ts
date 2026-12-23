@@ -100,6 +100,7 @@ describe("the fixer's task", () => {
     expect(rules).toContain("A hard problem, or a choice between ways to solve")
     expect(rules).toContain("Never for a request for something new")
     expect(rules).toContain("KAIDO-NOTE")
+    expect(rules).toContain("KAIDO-CLOSE: <wont_fix, not_a_bug or already_")
     expect(buildTask(input)).toContain(
       'source="triage note - written without seeing the code"',
     )

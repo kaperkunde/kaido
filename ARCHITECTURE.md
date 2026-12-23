@@ -301,6 +301,14 @@ wizard does not take it for the user's own first app.
 
 - `needs_person` pauses the run (`paused`): its session is kept, not archived,
   and it holds no repository. `abandonReason` says for what it waits.
+- The other two reasons close an issue themselves, so they are narrow. With
+  `needs_person` a fixer may recommend closing it, on its second line:
+  `KAIDO-CLOSE: <wont_fix|not_a_bug|already_fixed> <why>`. That line stays the
+  first of `abandonNote`, and `readCloseAdvice` takes it apart as `closeAdvice`.
+  It is a button for a person and has no effect of its own.
+- Closing the issue ends a paused run and archives its session, also with a pull
+  request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
+  the same and leaves the issue open, with nothing waiting.
   `resumeRun` (`lib/core/fix/queue.ts`) lets a waiting run go on: `queued` with a
   session id means "send this session on", in the repository's queue. The
   session then gets, in one message, every comment it has not had.

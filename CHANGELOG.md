@@ -44,6 +44,11 @@
   person and open. If only its checks or a conflict stood in the way, Kaido
   still merges it after that. Else a person does.
 - Kaido no longer merges a fix whose issue was closed meanwhile.
+- A fixer that stops with a question can recommend closing the issue, with a
+  reason. "Close the issue" beside the question does it in one press, and
+  "Cancel fix" is always there: it stops the fixer and leaves the issue open.
+  Over MCP: `closeAdvice` on `get_issue`, `list_review_queue` and
+  `get_fix_run`, then `close_issue` or `stop_fix_run`.
 - Several fixes at once in one repository: "Fixes at once" in the fix setup, 1
   to 5, or `parallelFixes` over MCP. A new repository starts with 3; one you
   already have stays at 1 until you change it. Each fix sees what else is under

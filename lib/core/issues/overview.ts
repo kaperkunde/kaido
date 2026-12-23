@@ -1,4 +1,4 @@
-import { openQuestion } from "@/lib/core/fix/abandon"
+import { openQuestion, readCloseAdvice } from "@/lib/core/fix/abandon"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
 import { issuesToReview } from "@/lib/core/review/select"
@@ -68,6 +68,7 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
       // Only while the suggestion on screen is the one that asks.
       const open =
         asked && asked.note === row.verdicts[0]?.fixerNote ? asked : null
+      const said = readCloseAdvice(row.verdicts[0]?.fixerNote ?? null)
       const recommended = readRecommended(row.verdicts[0]?.recommended)
       const readRepos = row.appUndecided ? [] : readsOfApp(row.appId)
       return {
@@ -75,7 +76,8 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
         appChoice: choices.get(row.id) ?? null,
         question: open !== null,
         askedBy: open?.run ?? null,
-        fixerNote: row.verdicts[0]?.fixerNote ?? null,
+        fixerNote: said.note,
+        closeAdvice: open && said.advice,
         fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
         ...readsShown(row.verdicts[0], recommended, readRepos),
         readRepos,

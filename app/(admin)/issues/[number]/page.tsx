@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 
+import { CloseOrCancel } from "@/components/fix/close-or-cancel"
 import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
@@ -272,6 +273,13 @@ export default async function IssuePage({
             step={awaiting.fixerNoteStep}
             question={awaiting.question}
           />
+          {awaiting.question && awaiting.askedBy && (
+            <CloseOrCancel
+              number={number}
+              runId={awaiting.askedBy.runId}
+              advice={awaiting.closeAdvice}
+            />
+          )}
           {fixRepos.length === 0 && !issue.appUndecided && (
             <FixingOff app={issue.app} name={issue.appName} />
           )}

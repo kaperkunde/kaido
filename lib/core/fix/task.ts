@@ -6,6 +6,7 @@ import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 
 import {
   ABANDON_RULES,
+  CLOSE_RULE,
   keepEnd,
   NOTE_MAX,
   REPRODUCER_ABANDON_RULES,
@@ -305,7 +306,10 @@ export function doesNotFit(input: TaskInput): boolean {
   )
 }
 
-/** `short` leaves out what each repository holds and how to ask for one. */
+/**
+ * `short` leaves out what each repository holds, how to ask for one and how to
+ * recommend closing the issue.
+ */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
   const instructions = scrub(input.instructions?.trim() ?? "", {
@@ -327,7 +331,7 @@ function assemble(input: TaskInput, short: boolean) {
       ? [REPRODUCER_ABANDON_RULES, REPRODUCE_END_RULES]
       : [
           ABANDON_RULES,
-          ...(short ? [] : [NEEDS_REPO_RULE]),
+          ...(short ? [] : [CLOSE_RULE, NEEDS_REPO_RULE]),
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
             : []),

@@ -203,6 +203,16 @@ export const ABANDON = {
   /** How the reason was written ahead of a question in stored timelines. */
   storedReason: /^(waiting for your answer|needs a person): /,
   waitingTitle: "The fixer is waiting for your answer",
+  /** It recommends to close the issue, and why follows. */
+  advises: {
+    wont_fix: "The fixer suggests closing this without a change.",
+    not_a_bug: "The fixer suggests closing this: it works as it should.",
+    fixed: "The fixer suggests closing this: it is fixed already.",
+  },
+  closeIssue: "Close the issue",
+  cancelFix: "Cancel fix",
+  cancelHint: "Cancel fix stops the fixer. The issue stays open.",
+  cancelled: "Fix cancelled",
   whole: "Read the whole note",
   by: "Fixer",
   timeline: "Abandoned",
@@ -212,6 +222,8 @@ export const ABANDON = {
   review: {
     needs_person:
       "The fixer needs you before it goes on. It carries on with your answer.",
+    advises:
+      "The fixer would close this issue. Close it, or answer and it carries on.",
     approved:
       "The fixer found that this is not a bug. You chose to fix it, so Kaido does not close it.",
     trusted:
@@ -257,6 +269,7 @@ export const RESUME = {
   failed: "The session could not be resumed",
   startsNew: "A new one starts, with the question and the answer.",
   ended: "Ended without an answer",
+  closed: "The issue was closed",
   gone: "It is archived or gone.",
   tooOld: "It waited too long.",
   silent: "It did not react.",

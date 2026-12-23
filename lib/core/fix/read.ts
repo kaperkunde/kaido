@@ -4,6 +4,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { ABANDON } from "@/lib/strings/fix"
 
+import { readCloseAdvice } from "./abandon"
 import { questionOf, questionSelect } from "./question"
 import { asksPerson } from "./states"
 import { timelineOf } from "./store"
@@ -68,6 +69,7 @@ export async function runDetail(db: Db, run: Row) {
     select: { number: true },
   })
   const summary = runSummary(run)
+  const { advice, note } = readCloseAdvice(run.abandonNote)
   return {
     ...summary,
     baseBranch: run.baseBranch,
@@ -81,7 +83,8 @@ export async function runDetail(db: Db, run: Row) {
     prNumber: run.prNumber,
     ciState: run.ciState,
     summary: run.summary,
-    abandonNote: run.abandonNote,
+    abandonNote: note,
+    closeAdvice: advice,
     mergeNote: run.mergeNote,
     waitNote: run.waitNote,
     parallelFixes: run.repo.parallelFixes,

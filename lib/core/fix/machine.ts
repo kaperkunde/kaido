@@ -25,7 +25,12 @@ import {
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
-import { askedBefore, readAbandon, type Abandoned } from "./abandon"
+import {
+  askedBefore,
+  readAbandon,
+  readCloseAdvice,
+  type Abandoned,
+} from "./abandon"
 import { oneLine } from "./claude-sessions"
 import {
   claimForTask,
@@ -1196,6 +1201,7 @@ async function pause(
   { reason, note }: Abandoned,
   poll: FixerPoll,
 ) {
+  const { advice } = readCloseAdvice(note)
   const paused = await move(
     db,
     run,
@@ -1212,7 +1218,10 @@ async function pause(
     },
     now,
     ABANDON.asked,
-    oneLine(note, 300),
+    oneLine(
+      advice ? `${ABANDON.advises[advice.reason]} ${advice.why}` : note,
+      300,
+    ),
     saidOf(run, note),
   )
   if (paused) await settle(db, paused)

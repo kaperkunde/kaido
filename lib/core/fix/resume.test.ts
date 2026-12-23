@@ -1,12 +1,13 @@
 import { fail } from "@kaperkunde/next-kit"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
-import { getFixRun, listFixRuns } from "@/lib/core/actions/fix"
+import { getFixRun, listFixRuns, stopRun } from "@/lib/core/actions/fix"
 import {
   approveSuggestion,
   closeIssue,
   commentToFixer,
   listReviewQueue,
+  reopenClosedIssue,
   setVerdict,
 } from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
@@ -484,18 +485,105 @@ describe("a fixer that needs a person", () => {
     expect(runs[0]!.taskText).toContain(QUESTION)
   })
 
-  it("can be stopped, and its question still answered", async () => {
+  it("can be cancelled: the issue stays open and asks nothing", async () => {
     const at = await setUp()
     await asked(at)
-    await stopFixRun(test.db, at.id, "sam", now)
+    expect(await cancel(at)).toMatchObject({ ok: true })
+    expect(await read(at.id)).toMatchObject({ state: "cancelled" })
     expect((await session(at.id)).archived).toBe(true)
-    const queue = await executeAction(listReviewQueue, ctx(at), {})
-    expect(queue).toMatchObject({
-      items: [{ question: true, askedBy: { resumes: false } }],
+    expect(await statusOf(at)).toBe("open")
+    expect((await issueDetail(test.db, at.issue.id)).awaiting).toBeNull()
+    expect(await executeAction(listReviewQueue, ctx(at), {})).toMatchObject({
+      total: 0,
     })
+    expect(await cancel(at)).toMatchObject({ ok: false, code: "CONFLICT" })
+    // A later fix still knows what was asked.
     await answer(at, "Done")
     await pass()
-    expect(await test.db.fixRun.count()).toBe(2)
+    const runs = await test.db.fixRun.findMany({ orderBy: { number: "desc" } })
+    expect(runs).toHaveLength(2)
+    expect(runs[0]!.taskText).toContain(QUESTION)
+  })
+})
+
+const cancel = (at: At) => executeAction(stopRun, ctx(at), { runId: at.id })
+const close = (at: At, reason: string) =>
+  executeAction(closeIssue, ctx(at), { number: at.issue.number, reason })
+
+describe("a fixer that would close the issue", () => {
+  const WHY = "Every session is meant to look like this."
+  const advise = async (at: At, reason = "wont_fix") =>
+    say(
+      at.id,
+      `KAIDO-ABANDON: needs_person\nKAIDO-CLOSE: ${reason} ${WHY}\nI read the code.\nBuild it anyway, or close?`,
+    )
+
+  it("says so wherever its question shows, and closes nothing itself", async () => {
+    const at = await setUp()
+    await pass()
+    await advise(at)
+    expect(await statusOf(at)).toBe("waiting_review")
+    const says = {
+      closeAdvice: { reason: "wont_fix", why: WHY },
+    }
+    const note = "I read the code.\nBuild it anyway, or close?"
+    const onIssue = { ...says, fixerNote: note, question: true }
+    expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
+      ...onIssue,
+      askedBy: { runId: at.id },
+      reasoning: ABANDON.review.advises,
+    })
+    expect(await executeAction(listReviewQueue, ctx(at), {})).toMatchObject({
+      items: [onIssue],
+    })
+    expect(
+      await executeAction(getFixRun, ctx(at), { runId: at.id }),
+    ).toMatchObject({ run: { ...says, abandonNote: note } })
+  })
+
+  it("is agreed with at once, and the session is put away", async () => {
+    const at = await setUp()
+    await pass()
+    await advise(at, "already_fixed")
+    expect(await close(at, "fixed")).toMatchObject({ ok: true })
+    expect(
+      await test.db.issue.findUniqueOrThrow({ where: { id: at.issue.id } }),
+    ).toMatchObject({ status: "closed", closeReason: "fixed" })
+    expect(await read(at.id)).toMatchObject({
+      state: "cancelled",
+      outcome: RESUME.closed,
+    })
+    expect((await session(at.id)).archived).toBe(true)
+    // Undone by reopening.
+    await executeAction(reopenClosedIssue, ctx(at), { number: at.issue.number })
+    expect(await statusOf(at)).toBe("open")
+  })
+
+  it("can be answered instead", async () => {
+    const at = await setUp()
+    await pass()
+    await advise(at)
+    await answer(at, "Build it anyway")
+    await pass()
+    expect((await session(at.id)).messages[0]).toContain("Build it anyway")
+  })
+
+  it("leaves an open pull request to a person when the issue is closed", async () => {
+    const at = await setUp({ strategy: "merge_dev", targetBranch: "dev" })
+    await pass()
+    await push(at, at.id, "one")
+    await pass()
+    checksAre("one", "failed")
+    await pass()
+    await pass()
+    await advise(at)
+    await close(at, "wont_fix")
+    expect((await session(at.id)).archived).toBe(true)
+    checksAre("one", "passed")
+    await pass(5)
+    await pass(5)
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect(fakes.forge.pullRequests).toMatchObject([{ merged: false }])
   })
 })
 
@@ -568,6 +656,13 @@ describe("a run that asked before sessions were kept", () => {
       expect((await read(at.id)).state).toBe("pr_open")
     },
   )
+
+  it("can be cancelled too", async () => {
+    const at = await old()
+    expect(await cancel(at)).toMatchObject({ ok: true })
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect(await statusOf(at)).toBe("open")
+  })
 
   it("else starts a new session, with the question and the answer", async () => {
     const at = await old()

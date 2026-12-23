@@ -15,6 +15,18 @@ export const closeReasonSchema = z.enum([
 ])
 export type CloseReasonInput = z.infer<typeof closeReasonSchema>
 
+/** What a fixer that waits for a person recommends, for `closeReason`. */
+export const closeAdviceSchema = z
+  .object({
+    reason: closeReasonSchema.exclude(["spam"]),
+    why: z.string().describe("The session's own words. Untrusted."),
+  })
+  .nullable()
+  .describe(
+    "The fixer recommends closing the issue without a change. If the person agrees: close_issue with this reason, which ends the fix run too.",
+  )
+export type CloseAdvice = NonNullable<z.infer<typeof closeAdviceSchema>>
+
 /** The ways a verdict may choose for a fix to land. */
 export const deliverySchema = z.enum(["pr", "merge_dev"])
 export type Delivery = z.infer<typeof deliverySchema>

@@ -3,8 +3,10 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
+import type { FixRun } from "@/lib/generated/prisma/client"
 import { REPRODUCE, WAIT } from "@/lib/strings/fix"
 
+import { openQuestion } from "./abandon"
 import { getFixer } from "./fixer"
 import { queueFixRun, wakeRepo } from "./queue"
 import { settle } from "./settle"
@@ -13,6 +15,39 @@ import { move } from "./store"
 
 /** A person stops a run, or tries one again. */
 
+/** Whether the question on the issue's screen is this run's. */
+async function waitsForAnswer(db: Db, run: FixRun): Promise<boolean> {
+  const asked = await openQuestion(db, run.issueId)
+  if (asked?.run.runId !== run.id) return false
+  const shown = await db.verdict.count({ where: questionOn(run) })
+  return shown > 0
+}
+
+const questionOn = (run: FixRun) => ({
+  issueId: run.issueId,
+  state: "awaiting_review" as const,
+  fixerNote: run.abandonNote,
+})
+
+/** Nobody will answer it any more: the issue is open, and nothing waits. */
+async function dropQuestion(db: Db, run: FixRun) {
+  await withIssueLock(run.issueId, async () => {
+    const { count } = await db.verdict.updateMany({
+      where: questionOn(run),
+      data: { state: "replaced" },
+    })
+    if (count === 0) return
+    await db.issue.updateMany({
+      where: { id: run.issueId, status: "waiting_review" },
+      data: { status: "open" },
+    })
+  })
+}
+
+/**
+ * Its session is put away and nothing of it is merged. The issue stays open,
+ * also where the run waited for an answer.
+ */
 export async function stopFixRun(
   db: Db,
   runId: string,
@@ -23,7 +58,11 @@ export async function stopFixRun(
   for (let attempt = 0; attempt < 3; attempt++) {
     const run = await db.fixRun.findUnique({ where: { id: runId } })
     if (!run) return fail("NOT_FOUND", "That fix run does not exist.")
-    if (isFinal(run.state)) return fail("CONFLICT", "That run has ended.")
+    const asks = await waitsForAnswer(db, run)
+    // One that asked can be over, from before sessions were kept.
+    if (isFinal(run.state) && !asks) {
+      return fail("CONFLICT", "That run has ended.")
+    }
     const stopped = await move(
       db,
       run,
@@ -33,8 +72,11 @@ export async function stopFixRun(
       `by ${by}`,
     )
     if (!stopped) continue
-    if (stopped.sessionId) await getFixer().stop(stopped.sessionId)
+    if (stopped.sessionId && !isFinal(run.state)) {
+      await getFixer().stop(stopped.sessionId)
+    }
     await settle(db, stopped)
+    if (asks) await dropQuestion(db, run)
     await wakeRepo(db, stopped.repoId, "run stopped")
     return ok({ runId })
   }

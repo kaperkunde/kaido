@@ -1,3 +1,4 @@
+import { readCloseAdvice } from "@/lib/core/fix/abandon"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
@@ -103,7 +104,9 @@ async function abandoned(
   // Why a person has to look, or null when Kaido may close the issue.
   const why =
     reason === "needs_person"
-      ? ABANDON.review.needs_person
+      ? readCloseAdvice(run.abandonNote).advice
+        ? ABANDON.review.advises
+        : ABANDON.review.needs_person
       : trusted
         ? ABANDON.review.trusted
         : (await unreadComment(db, run))
