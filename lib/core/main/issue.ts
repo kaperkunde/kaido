@@ -1,5 +1,5 @@
 import { nextIssueNumber } from "@/lib/core/counters"
-import { stopFixRun } from "@/lib/core/fix/control"
+import { endPassed, stopFixRun } from "@/lib/core/fix/control"
 import { BUSY_STATES } from "@/lib/core/fix/states"
 import { queueRouting } from "@/lib/core/forge/route"
 import { withIssueLock } from "@/lib/core/issues/lock"
@@ -297,11 +297,21 @@ async function failing(
   if (!issueId) return start()
 
   const next = await withIssueLock(issueId, async () => {
-    let issue = await db.issue.findUniqueOrThrow({ where: { id: issueId } })
+    const { app, ...found } = await db.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: { app: true },
+    })
+    let issue: Issue = found
+    // Nobody sees an archived app's: another app of the repository gets one.
+    const elsewhere =
+      app.archivedAt !== null &&
+      !issue.appUndecided &&
+      (await appsUsing(db, repo.id)).length > 0
     if (issue.status === "closed") {
       const what = afterClosing(check, issue)
       if (what !== "reopen") return what
       if (!settled || check.running) return "leave"
+      if (elsewhere) return "new"
       issue = await db.issue.update({
         where: { id: issueId },
         data: {
@@ -313,6 +323,8 @@ async function failing(
       })
       const line = MAIN_ISSUE.reopened(check.latestRun)
       await record(db, repo, check, issue, line, now)
+    } else if (elsewhere) {
+      return "new"
     } else if (check.recordedAt?.getTime() !== at(check.latestRun).getTime()) {
       const line = MAIN_ISSUE.again(check.latestRun)
       await record(db, repo, check, issue, line, now)
@@ -326,7 +338,8 @@ async function failing(
 /**
  * It passes, or no longer exists: the issue closes and is off every list. A
  * session at work is let finish first, and this comes round again. One that
- * waits for a person, in the queue or for the fixer's usage is stopped. An open
+ * waits for a person, in the queue or for the fixer's usage is stopped, and one
+ * that waited for just this has ended well. An open
  * pull request stays for a person to merge or close.
  * False: not yet.
  */
@@ -376,11 +389,15 @@ export async function closeMainIssue(
         { state: "queued", prNumber: null },
         // Waits for another fix: a passing branch needs neither.
         { waitingForId: { not: null } },
+        { state: "waiting_outside", prNumber: null },
       ],
     },
-    select: { id: true },
   })
-  for (const { id } of idle) await stopFixRun(db, id, MAIN.by, now)
+  for (const run of idle) {
+    // What it waited for has come: that is no fix that was stopped.
+    if (run.outsideSince && !run.prNumber) await endPassed(db, run, now)
+    else await stopFixRun(db, run.id, MAIN.by, now)
+  }
   return true
 }
 

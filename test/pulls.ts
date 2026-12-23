@@ -96,7 +96,8 @@ export function pullBench(
         where: { id: repoId },
       })
       const forge = fakes().forge
-      const branch = `claude/task-${run.id.slice(-8)}`
+      // Every session has a branch of its own.
+      const branch = `claude/task-${run.sessionId}`
       const sha = `sha:${branch}`
       forge.branches.add(`${repo.fullName}:${branch}`)
       forge.diffs.set(

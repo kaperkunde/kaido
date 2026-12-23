@@ -4,10 +4,13 @@ import { parseRepoName } from "@/lib/core/forge/repo-name"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
+import { PULLS } from "@/lib/strings/pulls"
 
-import { WORKING } from "./claims"
-import { notStarted, waitsFor } from "./ready"
+import { holds, mergesItself } from "./claims"
+import { droppedByRenovate } from "./dropped"
+import { closeWhy, notStarted, waitsFor } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
+import { isStuck } from "./store"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -46,20 +49,35 @@ const runBrief = {
   headSha: true,
   missingChecks: true,
   acceptNoChecks: true,
+  closeWhy: true,
   checkingAt: true,
+  awaits: true,
+  outsideAt: true,
+  outsideNote: true,
+  protectedFiles: true,
+  protectedWhy: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>
 
 /** What the list says about the fixer's run. */
-function brief(run: Brief | undefined, head: string) {
+function brief(run: Brief | undefined, head: string, closed: boolean) {
+  // Opened again: what is left of it is what the fixer said.
+  const reopened = run?.state === "closed" && !closed
   return run
     ? {
         runId: run.id,
-        state: run.state,
+        state: isStuck(run)
+          ? ("blocked" as const)
+          : reopened
+            ? ("stopped" as const)
+            : run.state,
         merge: run.merge,
+        stuck: run.merge && isStuck(run),
+        asks:
+          run.merge && run.headSha === head && run.protectedFiles.length > 0,
         missing: run.headSha === head ? run.missingChecks : [],
-        outcome: run.outcome ?? run.blockedOn,
+        outcome: reopened ? run.closeWhy : (run.outcome ?? run.blockedOn),
         note: run.note,
         at: run.updatedAt.toISOString(),
       }
@@ -150,6 +168,10 @@ export async function listOpenPulls(
       repoId: true,
       prNumber: true,
       branch: true,
+      strategy: true,
+      targetBranch: true,
+      protectedFiles: true,
+      protectedWhy: true,
       issue: { select: { number: true } },
     },
   })
@@ -200,15 +222,29 @@ export async function listOpenPulls(
     const merged =
       pullRun?.state === "merged" ||
       (run?.state === "merged" && run.prNumber === pull.number)
-    const waits = merged
-      ? null
-      : waitsFor(pull, {
-          fixRunning: Boolean(run && WORKING.includes(run.state)),
-          needsPerson,
-          requiredChecks: pull.requiredChecks,
-          run: pullRun,
-          now,
-        })
+    const holder = run && holds(run) ? run : null
+    const merges = holder !== null && mergesItself(holder, pull)
+    const { closed } = pull
+    // The newest that says so about what is there now.
+    const touched = [
+      pullRun?.headSha === pull.headSha ? pullRun : undefined,
+      run?.state === "pr_for_human" ? run : undefined,
+    ].find((row) => row && row.protectedFiles.length > 0)
+    const waits =
+      merged || closed
+        ? null
+        : waitsFor(pull, {
+            fixRun: holder && {
+              number: holder.number,
+              state: holder.state,
+              merges,
+            },
+            needsPerson,
+            requiredChecks: pull.requiredChecks,
+            run: pullRun,
+            now,
+          })
+    const close = merged || closed || holder ? null : closeWhy(pull, pullRun)
     return {
       repoId: pull.repoId,
       repo: pull.repo,
@@ -222,18 +258,28 @@ export async function listOpenPulls(
       checks: pull.checks,
       conflicts: pull.conflicts,
       merged,
-      ready: !merged && waits === null,
+      closed,
+      ready: !merged && !closed && waits === null,
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor: waits,
+      protectedChange:
+        touched && !merged && !closed
+          ? PULLS.protected(touched.protectedFiles, touched.protectedWhy)
+          : null,
       needsPerson,
+      close: close?.why ?? null,
+      closeOlder: close?.older ?? false,
+      dropped: droppedByRenovate(pull),
       issueNumber: run?.issue.number ?? null,
-      fixRun: run ? { id: run.id, number: run.number } : null,
+      fixRun: run
+        ? { id: run.id, number: run.number, working: holder !== null, merges }
+        : null,
       createdAt: pull.createdAt,
       head: pull.headSha,
       ownBranch: pull.ownBranch,
       fixing: pull.fixing,
       github: pull.provider === "github",
-      fixer: brief(pullRun, pull.headSha),
+      fixer: brief(pullRun, pull.headSha, closed),
     }
   })
   all.sort(
@@ -245,16 +291,18 @@ export async function listOpenPulls(
       a.repo.localeCompare(b.repo) ||
       b.number - a.number,
   )
+  const isOpen = (pull: (typeof all)[number]) => !pull.merged && !pull.closed
   const matching = all.filter(
     (pull) =>
-      (!openedBy || pull.openedBy === openedBy) && !(hideMerged && pull.merged),
+      (!openedBy || pull.openedBy === openedBy) &&
+      (!hideMerged || isOpen(pull)),
   )
   const count = (opener: Opener) =>
-    all.filter((pull) => pull.openedBy === opener && !pull.merged).length
+    all.filter((pull) => pull.openedBy === opener && isOpen(pull)).length
 
   return {
     items: matching.slice(offset, offset + limit),
-    total: matching.filter((pull) => !pull.merged).length,
+    total: matching.filter(isOpen).length,
     ready: matching.filter((pull) => pull.ready).length,
     counts: {
       kaido: count("kaido"),

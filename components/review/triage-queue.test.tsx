@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
-import { COMMENTS } from "@/lib/strings/fix"
+import { ABANDON, COMMENTS } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { QUEUE } from "@/lib/strings/review"
 
@@ -13,6 +13,7 @@ vi.mock("@kaperkunde/ui/button", () => ({
 }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }))
 vi.mock("@/lib/actions/review", () => ({}))
+vi.mock("@/lib/actions/fix", () => ({}))
 vi.mock("./app-choice", () => ({ AppChoice: () => null }))
 vi.mock("./triage-form", () => ({ TriageForm: () => null }))
 vi.mock("./verdict-picker", () => ({ VerdictPicker: () => null }))
@@ -40,7 +41,8 @@ const item = (
     fixerNote: "Which limit?",
     fixerNoteStep: "fix",
     question: true,
-    askedBy: { repoId: "worker", strategy: "pr", resumes },
+    askedBy: { runId: "run", repoId: "worker", strategy: "pr", resumes },
+    closeAdvice: null,
     recommended: null,
     recommendation: null,
     verdict: null,
@@ -95,6 +97,29 @@ describe("a fixer's question on a card", () => {
     expect(html).toContain(QUEUE.askedGone)
     expect(html).toContain(QUEUE.chooseRepo)
     expect(html).not.toContain(QUEUE.effect.pr("web"))
+  })
+})
+
+describe("the ways out beside a question", () => {
+  it("always has one to cancel the fix, also where fixing is off", () => {
+    for (const html of [shown(["worker"]), shown([])]) {
+      expect(html).toContain(`>${ABANDON.cancelFix}</button>`)
+      expect(html).not.toContain(ABANDON.closeIssue)
+    }
+  })
+
+  it("has one to close it where the fixer advises that, with why", () => {
+    const html = shown(["worker"], true, {
+      closeAdvice: { reason: "wont_fix", why: "It is <b>meant</b> so." },
+    })
+    expect(html).toContain(`>${ABANDON.closeIssue}</button>`)
+    expect(html).toContain(ABANDON.advises.wont_fix)
+    expect(html).toContain("It is &lt;b&gt;meant&lt;/b&gt; so.")
+  })
+
+  it("has neither without a question", () => {
+    const html = shown(["web"], false, { question: false, askedBy: null })
+    expect(html).not.toContain(ABANDON.cancelFix)
   })
 })
 

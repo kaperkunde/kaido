@@ -24,8 +24,6 @@ export const trustErrors = {
 export const trustNotes = {
   noRepo:
     "This is a trusted request, but Kaido cannot tell which repository to fix it in.",
-  cap: (cap: number) =>
-    `This is a trusted request, but the daily limit of ${cap} fixes for this person is reached.`,
   again:
     "This is a trusted request that already had a fix run. A person decides whether to try again.",
   lapsed:
@@ -73,12 +71,10 @@ export const trustCopy = {
   labelHint: "A word your rules can use, such as owner.",
   app: "Applies to",
   allApps: "All apps",
-  cap: "Fixes a day",
   columns: {
     person: "Person",
     id: "Account id",
     app: "Applies to",
-    cap: "Fixes a day",
     added: "Added",
     created: "Account made",
     proposed: "Proposed by",

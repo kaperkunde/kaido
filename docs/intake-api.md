@@ -30,6 +30,35 @@ updates.
 **Limits** per minute: 120 per address, 60 per key, 20 per reporter. 64 KiB per
 request.
 
+## A client for it
+
+What a server that sends reports should do:
+
+- **Off without a key.** With no key set, hide the form and the tools.
+- **Send the key only to your Kaido:** over https, following no redirects.
+- **Try again** after a network error, a timeout, a 429 (wait `Retry-After`) or
+  a 5xx, a few times at most. Any other 4xx fails again the same way.
+- **Send once.** Give every try of one report the same `Idempotency-Key` header
+  (1 to 200 characters, a UUID for example). Kaido stores it once and answers as
+  the first time; the key with another text or reporter is a 409. An older Kaido
+  ignores the header. The key is for one report, not for a problem that comes
+  back: the same text joins the issue that has it by itself.
+- **Trust an address only if you checked it.** Set `emailTrusted` for a
+  signed-in person's confirmed address, never for one typed into a form.
+- **Leave out** passwords, tokens and keys, query strings, and other people's
+  names, addresses and messages. Kaido shows the text and the metadata to the
+  team and to the AI issue reviewer.
+- **Limit people yourself.** All your reports share the limits of one key.
+
+**Reports by software.** For an AI agent, or a server that notices a problem
+itself, use a fixed `reporter` such as `agent:<name>` and the metadata
+`"source": "agent"`, which the reviewer sees. Without an `email` these are
+anonymous, so the app has to accept that level. That opens its portal to
+anonymous reports too, if the portal is on.
+
+**Software people run themselves** cannot hold a key: whoever has the software
+has the key. Link to the app's portal page instead.
+
 ## Webhooks
 
 Set a URL in the app's settings. Each notice is a `POST` with

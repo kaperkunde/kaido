@@ -156,8 +156,8 @@ export async function markFailed(db: Db, runId: string, ids: string[]) {
 
 /**
  * A comment is an answer to the run that asked, and something new to do for a
- * run with an open pull request, also one that was handed to a person. Called
- * with the issue's lock.
+ * run with an open pull request, also one that was handed to a person, or that
+ * waits for something outside the code. Called with the issue's lock.
  */
 async function resumeWith(
   db: Db,
@@ -173,7 +173,7 @@ async function resumeWith(
     where: {
       issueId,
       OR: [
-        { state: { in: ["pr_open", "pr_for_human"] } },
+        { state: { in: ["pr_open", "pr_for_human", "waiting_outside"] } },
         { id: asking?.id ?? "" },
       ],
       sessionId: { not: null },
@@ -197,7 +197,7 @@ async function resumeWith(
       })
       if (later > 0) continue
     }
-    if (run.state === "pr_open" || run.state === "pr_for_human") {
+    if (run.state !== "paused" && run.state !== "abandoned") {
       await resumeRun(db, run, RESUME.commented(by.name), now)
       continue
     }

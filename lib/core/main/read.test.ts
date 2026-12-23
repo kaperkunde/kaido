@@ -465,10 +465,31 @@ describe("main branches", () => {
       })
       expect(await shown()).toMatchObject([{ fix: "ready" }])
     })
+
+    it("moves on to another app once its own is archived", async () => {
+      const first = await broken()
+      await test.db.app.update({
+        where: { id: first.appId },
+        data: { archivedAt: at(11) },
+      })
+      // Nobody else uses the repository: it stays where it is.
+      await pass(15)
+      expect(await issues()).toHaveLength(1)
+      const other = await makeApp(test.db, { orgId: repo.orgId })
+      await test.db.appRepo.create({
+        data: { appId: other.id, repoId: repo.id },
+      })
+      await pass(20)
+      await pass(25)
+      expect(await issues()).toMatchObject([
+        { id: first.id },
+        { appId: other.id, status: "waiting_review", appUndecided: false },
+      ])
+    })
   })
 
   describe("the fix", () => {
-    it("tells the fixer the cause may be a setting, and to run nothing", async () => {
+    it("tells the fixer the cause may be a setting, and what it may run again", async () => {
       const issue = await broken()
       const fix = await approve(issue.id)
       expect((await only()).status).toBe("fix_running")
@@ -478,7 +499,11 @@ describe("main branches", () => {
         where: { id: fix.id },
       })
       expect(taskText).toContain("outside the repository")
-      expect(taskText).toContain("Never run, re-run or trigger a workflow")
+      expect(taskText).toContain(
+        `gh api -X POST repos/${repo.fullName}/actions/runs/<run id>/rerun-failed-jobs`,
+      )
+      expect(taskText).toContain("Start no other workflow, release")
+      expect(taskText).toContain("\n  KAIDO-WAIT: checks\n")
       expect(taskText).toContain("Workflow: release")
     })
 

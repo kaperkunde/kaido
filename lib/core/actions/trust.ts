@@ -36,7 +36,6 @@ const entry = z.object({
   app: z.string().nullable(),
   appName: z.string().nullable(),
   allApps: z.boolean(),
-  dailyCap: z.number().int(),
   status: z.enum(["proposed", "trusted", "removed"]),
   proposedBy: z.string(),
   proposedThroughAgent: z.boolean(),
@@ -82,13 +81,6 @@ export const proposeTrustedRequester = defineAction({
       .optional()
       .describe("A word the rules can use, such as owner."),
     app: app.optional().describe("An app's slug. Left out: every app."),
-    dailyCap: z
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .default(5)
-      .describe("How many fixes a day."),
     githubId: z
       .string()
       .max(20)
@@ -114,7 +106,6 @@ export const proposeTrustedRequester = defineAction({
       login: input.login,
       label: input.label,
       appId,
-      dailyCap: input.dailyCap,
       githubId: input.githubId,
       by: by(ctx),
       throughMcp: ctx.door === "mcp",

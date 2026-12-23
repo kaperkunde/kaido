@@ -8,6 +8,7 @@ import type { PullRunTrigger, Repo } from "@/lib/generated/prisma/client"
 import { PULLS } from "@/lib/strings/pulls"
 
 import { fixClaim } from "./claims"
+import { droppedByRenovate } from "./dropped"
 import { activeKey } from "./store"
 
 /**
@@ -68,6 +69,7 @@ export function needsWork(pull: Found): boolean {
   return (
     pull.ownBranch &&
     !pull.draft &&
+    !droppedByRenovate(pull) &&
     Boolean(pull.headSha) &&
     (pull.checks === "failed" || pull.conflicts === true)
   )
@@ -86,11 +88,15 @@ export async function tries(
   const worked = await db.pullRun.findMany({
     where: { repoId, prNumber: pull.number, worked: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { fresh: true, startSha: true, headSha: true },
+    select: { fresh: true, startSha: true, headSha: true, closeWhy: true },
     take: 20,
   })
   const [last] = worked
   if (!asked) {
+    // It said that this one can be closed: that is for a person to answer.
+    if (last?.closeWhy && last.headSha === pull.headSha) {
+      return { fresh: false, allowed: false }
+    }
     const pressed = await db.pullRun.findFirst({
       where: { repoId, prNumber: pull.number, trigger: "button" },
       orderBy: { createdAt: "desc" },

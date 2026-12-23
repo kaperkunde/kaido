@@ -4,6 +4,8 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { ABANDON } from "@/lib/strings/fix"
 
+import { readCloseAdvice } from "./abandon"
+import { outsideView } from "./outside"
 import { questionOf, questionSelect } from "./question"
 import { asksPerson } from "./states"
 import { timelineOf } from "./store"
@@ -50,6 +52,11 @@ export function runSummary(run: Row) {
       until: run.waitUntil ?? "merged",
       since: (run.waitingSince ?? run.updatedAt).toISOString(),
     },
+    waitsOutside:
+      run.state === "waiting_outside"
+        ? // The session's own words: shown as plain text, to the team.
+          outsideView(run)
+        : null,
     buildsOnIssue: run.buildsOn?.issue.number ?? null,
     createdAt: run.createdAt.toISOString(),
   }
@@ -68,6 +75,7 @@ export async function runDetail(db: Db, run: Row) {
     select: { number: true },
   })
   const summary = runSummary(run)
+  const { advice, note } = readCloseAdvice(run.abandonNote)
   return {
     ...summary,
     baseBranch: run.baseBranch,
@@ -81,7 +89,8 @@ export async function runDetail(db: Db, run: Row) {
     prNumber: run.prNumber,
     ciState: run.ciState,
     summary: run.summary,
-    abandonNote: run.abandonNote,
+    abandonNote: note,
+    closeAdvice: advice,
     mergeNote: run.mergeNote,
     waitNote: run.waitNote,
     parallelFixes: run.repo.parallelFixes,
@@ -96,15 +105,15 @@ export async function runDetail(db: Db, run: Row) {
         : run.outcome,
     error: run.error,
     attempts: run.attempts,
-    timeline: timelineOf(run).map((entry) =>
-      summary.question && entry.event === ABANDON.timeline
+    timeline: timelineOf(run).map(({ at, event, detail }) =>
+      summary.question && event === ABANDON.timeline
         ? {
-            ...entry,
+            at,
             event: ABANDON.asked,
             // The reason was stored ahead of the note, and said "waiting".
-            detail: entry.detail?.replace(ABANDON.storedReason, ""),
+            detail: detail?.replace(ABANDON.storedReason, ""),
           }
-        : entry,
+        : { at, event, ...(detail ? { detail } : {}) },
     ),
     testTaskText: run.testTaskText,
     taskText: run.taskText,

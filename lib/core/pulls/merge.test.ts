@@ -1,3 +1,4 @@
+import { fail } from "@kaperkunde/next-kit"
 import {
   afterAll,
   beforeAll,
@@ -8,14 +9,24 @@ import {
   vi,
 } from "vitest"
 
+import type { ForgeCheckRun, ForgeCommit } from "@/lib/core/contracts/forge"
 import { timelineOf } from "@/lib/core/fix/store"
+import { setPause } from "@/lib/core/fix/usage"
+import { tick as readPulls } from "@/lib/core/pulls/read"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin, makeFixRun, makeIssue, makeRepo } from "@/test/factories"
+import {
+  makeGithubApp,
+  makeAdmin,
+  makeFixRun,
+  makeIssue,
+  makeRepo,
+} from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { mcpCall, mcpRequest } from "@/test/mcp"
 import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
 
 import { startPullCare } from "./care"
+import { listOpenPulls } from "./list"
 import { cancelMerge, requestMerge, type MergeInput } from "./merge"
 
 let test: TestDb
@@ -120,8 +131,14 @@ describe("merging a green one", () => {
     ])
     await bench.pass()
     await bench.pass(3)
-    expect((await bench.run(repo.id)).state).toBe("stopped")
+    // The press stays wanted: the fixer gets it green.
+    expect((await bench.run(repo.id)).state).not.toBe("merged")
     expect(merges()).toEqual([])
+    await bench.pass()
+    await finishes(repo, {
+      checks: [ciCheck("passed", "preview"), ciCheck("passed")],
+    })
+    expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
   it("asks first where there are no checks at all", async () => {
@@ -196,15 +213,38 @@ describe("merging a green one", () => {
     expect(merges()).toEqual([])
   })
 
-  it("says when the forge refuses the merge", async () => {
+  it("tries once more when the forge refuses, then says why", async () => {
     const { repo } = await setUp({ checks: [ciCheck("passed")] })
     fakes.forge.refuseMerge = true
     await pressed(repo)
-    expect((await bench.run(repo.id)).outcome).toContain("refused the merge")
     expect(await bench.run(repo.id)).toMatchObject({
-      state: "stopped",
-      activeKey: null,
+      state: "checking",
+      blockedOn: null,
     })
+    await bench.pass(3)
+    const run = await bench.run(repo.id)
+    expect(run.state).toBe("checking")
+    expect(run.blockedOn).toContain("twice in a row")
+    expect(run.blockedOn).toContain("The forge said no.")
+    // Still wanted: it merges once the forge lets it.
+    fakes.forge.refuseMerge = false
+    await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("gives the fixer what the refusal was about", async () => {
+    fakes.forge.history = { own: ["test"], merged: [] }
+    const { repo, open } = await setUp({ checks: [ciCheck("passed")] })
+    fakes.forge.refuseMerge = true
+    await pressed(repo)
+    fakes.forge.refuseMerge = false
+    open.mergeable = false
+    await bench.pass(3)
+    await bench.pass()
+    expect(bench.sessions()).toHaveLength(1)
+    open.mergeable = true
+    await finishes(repo)
+    expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
   it("merges a fork and a repository with fixing off, but fixes neither", async () => {
@@ -303,16 +343,91 @@ describe("fixing first", () => {
   })
 
   it.each([
-    ["gives up", { said: "KAIDO-LEFT: It should not be fixed." }],
-    ["touches a protected path", { files: [".github/workflows/ci.yml"] }],
-    ["leaves the checks red", { checks: [ciCheck("failed")] }],
+    ["touches a file with secrets", { files: [".github/ci.env"] }],
+    [
+      "touches another protected path",
+      { files: [".github/workflows/ci.yml", "infra/main.tf"] },
+    ],
   ])("does not merge when the fixer %s", async (_what, push) => {
-    const { repo } = await fixing()
+    const { repo } = await setUp({}, { protectedPaths: ["infra/**"] })
+    await press(repo, { fix: true })
+    await bench.pass()
     await finishes(repo, push)
     const run = await bench.run(repo.id)
     expect(run.state).toBe("stopped")
     expect(run.outcome).toContain("Not merged.")
+    expect(bench.calls("advanceBranch")).toEqual([])
     expect(merges()).toEqual([])
+  })
+
+  describe("where the fixer changed a workflow", () => {
+    const ci = ".github/workflows/ci.yml"
+    const said = "KAIDO-NOTE\nProtected: ci.yml needs Node 24.\nCause: Node."
+    const card = async (repo: Repo) => {
+      await readPulls(test.db, bench.now())
+      return (await listOpenPulls(test.db, repo.orgId, {}, bench.now()))
+        .items[0]!
+    }
+
+    it("adds it to the pull request, and merges at one more press", async () => {
+      const { repo } = await fixing()
+      expect(bench.sessions()[0]!.run.task).toContain("make it yourself")
+      const { sha } = await finishes(repo, { files: [ci, "a.ts"], said })
+      expect(bench.calls("advanceBranch")).toMatchObject([
+        { args: ["topic-1", sha] },
+      ])
+      expect(merges()).toEqual([])
+      expect(await bench.run(repo.id)).toMatchObject({
+        state: "passed",
+        outcome: expect.stringContaining("then press Merge"),
+        protectedFiles: [ci],
+      })
+      expect(await card(repo)).toMatchObject({
+        ready: true,
+        protectedChange: `Changes protected files: ${ci}. ci.yml needs Node 24.`,
+      })
+      await pressed(repo, { head: sha })
+      expect(merges()).toMatchObject([{ args: [1, sha, expect.anything()] }])
+    })
+
+    it("takes that press while its checks still run", async () => {
+      const { repo } = await fixing()
+      const { sha } = await bench.push(repo.id, {
+        files: [ci],
+        said,
+        checks: [ciCheck("pending")],
+      })
+      await bench.pass()
+      expect(await card(repo)).toMatchObject({
+        fixer: { asks: true },
+        waitsFor: "Waits for its checks and for one press on Merge",
+      })
+      expect(await press(repo, { head: sha, fix: true })).toMatchObject({
+        ok: true,
+        already: false,
+      })
+      fakes.forge.checks.set(sha, [ciCheck("passed")])
+      await bench.pass(3)
+      expect(merges()).toHaveLength(1)
+    })
+
+    it("still waits after a later session changed only code", async () => {
+      const { repo } = await fixing()
+      await finishes(repo, {
+        files: [ci],
+        said,
+        checks: [ciCheck("failed", "lint")],
+      })
+      await bench.pass()
+      expect(bench.sessions()).toHaveLength(2)
+      await finishes(repo)
+      expect(merges()).toEqual([])
+      expect(await bench.run(repo.id)).toMatchObject({
+        state: "passed",
+        protectedFiles: [ci],
+        protectedWhy: "ci.yml needs Node 24.",
+      })
+    })
   })
 
   it("does not merge when the fixer's commit has no checks", async () => {
@@ -556,9 +671,122 @@ describe("every check of the commit before the fix", () => {
       where: { id: repo.id },
       data: { requiredChecks: ["preview"] },
     })
-    const again = await press(repo, { head: sha })
+    const again = await press(repo, { head: sha, mcp: true })
     expect(!again.ok && again.message).toContain("never ran on it: test")
     expect(merges()).toEqual([])
+  })
+})
+
+describe("what Renovate says about its own commits", () => {
+  const age = "renovate/stability-days"
+  const passed = [ciCheck("passed", "checks")]
+
+  /** Its lock file update, as Renovate left it; the fixer adds a commit. */
+  async function update(
+    state: ForgeCheckRun["state"],
+    pull: Parameters<typeof bench.open>[2] = {},
+  ) {
+    const { repo, open } = await setUp({
+      author: "renovate[bot]",
+      title: "Lock file maintenance",
+      checks: [ciCheck("failed", "checks"), ciCheck(state, age)],
+      ...pull,
+    })
+    await press(repo, { fix: true })
+    await bench.pass()
+    const { sha } = await bench.push(repo.id, { checks: passed })
+    await bench.pass()
+    open.mergeable = true
+    return { repo, sha }
+  }
+  const card = async (repo: Repo) => {
+    await test.db.pullRequestSnapshot.deleteMany()
+    await readPulls(test.db, bench.now())
+    const { items } = await listOpenPulls(test.db, repo.orgId, {}, bench.now())
+    return items[0]
+  }
+
+  it("is not waited for on the fixer's commit", async () => {
+    const { repo, sha } = await update("passed")
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+  })
+
+  it("is not waited for where only what ran before tells", async () => {
+    fakes.forge.history = { own: ["checks", age], merged: [] }
+    const { repo } = await update("passed", {
+      mergeable: false,
+      checks: [ciCheck("passed", age)],
+    })
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+
+    fakes.forge.history = { own: null, merged: [["checks", age], [age], [age]] }
+    const other = await update("passed", { mergeable: false, checks: [] })
+    await bench.pass(3)
+    expect((await bench.run(other.repo.id)).state).toBe("merged")
+  })
+
+  it("lets a run go on that waited for it before", async () => {
+    const { repo } = await update("passed")
+    // As the version before left it, forty minutes in.
+    await test.db.pullRun.updateMany({
+      data: { checkingAt: new Date(+bench.now() - 40 * MINUTE) },
+    })
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("comes to the person at once where the wait was not over", async () => {
+    const { repo, sha } = await update("pending")
+    await bench.pass()
+    expect((await card(repo))?.waitsFor).toBe(
+      `Merges once these have passed: ${age}`,
+    )
+    await bench.pass(3)
+    expect(merges()).toEqual([])
+    expect(await card(repo)).toMatchObject({
+      ready: false,
+      fixer: {
+        state: "stopped",
+        missing: [age],
+        outcome: expect.stringContaining("Renovate still held this update"),
+      },
+    })
+    // The one press it takes.
+    await press(repo, { head: sha, acceptMissing: [age] })
+    await bench.pass()
+    await bench.pass(3)
+    expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+  })
+
+  it("still counts on its own commit", async () => {
+    const { repo } = await setUp({
+      checks: [...passed, ciCheck("pending", age)],
+    })
+    await press(repo, { fix: true })
+    await bench.pass(5)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    expect((await card(repo))?.waitsFor).toBe(
+      "Merges once its checks have passed",
+    )
+    expect(merges()).toEqual([])
+  })
+
+  it("does not hide another check that is missing", async () => {
+    const { repo } = await update("passed", {
+      checks: [
+        ciCheck("failed", "checks"),
+        ciCheck("passed", "build"),
+        ciCheck("passed", age),
+      ],
+    })
+    await bench.pass(5)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    expect((await card(repo))?.waitsFor).toBe(
+      "Merges once these have passed: build",
+    )
   })
 })
 
@@ -659,7 +887,9 @@ describe("a check that never runs", () => {
 
   it("is named at the next press, which may merge without it", async () => {
     const { repo, sha } = await gaveUp()
-    const refused = await press(repo, { head: sha })
+    const onScreen = await press(repo, { head: sha })
+    expect(!onScreen.ok && onScreen.message).toContain("changed since you")
+    const refused = await press(repo, { head: sha, mcp: true })
     expect(!refused.ok && refused.message).toContain("never ran on it: test")
     const admin = await makeAdmin(test.db)
     await test.db.pullRequestSnapshot.create({
@@ -699,19 +929,90 @@ describe("a check that never runs", () => {
 describe("conflicts alone", () => {
   const preview = [ciCheck("passed", "preview")]
 
-  it("asks for a second press where no checks are required", async () => {
-    const { repo } = await setUp({ checks: preview, mergeable: false })
-    const open = fakes.forge.openPulls.get(`${repo.fullName}#1`)!
+  /** One press on a conflicting one, whose fix has the given checks. */
+  async function solved(
+    checks: ReturnType<typeof ciCheck>[],
+    seen: ReturnType<typeof ciCheck>[] = preview,
+  ) {
+    const { repo, open } = await setUp({ checks: seen, mergeable: false })
     await press(repo, { fix: true })
     await bench.pass()
-    await bench.push(repo.id, { checks: preview })
+    const { sha } = await bench.push(repo.id, { checks })
     await bench.pass()
     open.mergeable = true
     await bench.pass(3)
+    return { repo, sha }
+  }
+
+  it.each([
+    ["its own earlier commit", { own: ["preview", "test"], merged: [] }],
+    [
+      "most merged before it",
+      {
+        own: null,
+        // Only some changes set off "docs".
+        merged: [["preview", "test"], ["preview", "test", "docs"], []],
+      },
+    ],
+  ])("merges at one press once what ran on %s passed", async (_, history) => {
+    fakes.forge.history = history
+    const { repo, sha } = await solved([...preview, ciCheck("passed")])
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+    // Its own checks may still be to come: they say nothing.
+    expect(bench.calls("readCheckHistory")[0]!.args).toEqual([
+      { number: 1, base: "main", except: sha },
+    ])
+  })
+
+  it("stops and names an expected check that never runs", async () => {
+    fakes.forge.history = { own: null, merged: [["preview", "test"]] }
+    const { repo } = await solved(preview)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    await bench.pass(61)
     const run = await bench.run(repo.id)
-    expect(run.outcome).toContain("press Merge again")
+    expect(run).toMatchObject({ state: "stopped", missingChecks: ["test"] })
+    expect(run.outcome).toContain("never ran: test")
     expect(merges()).toEqual([])
-    await pressed(repo, { head: run.headSha })
+  })
+
+  it("does not merge while an expected check fails", async () => {
+    fakes.forge.history = { own: null, merged: [["preview", "test"]] }
+    const { repo } = await solved([...preview, ciCheck("failed")])
+    expect((await bench.run(repo.id)).state).not.toBe("merged")
+    expect(merges()).toEqual([])
+  })
+
+  it("stops where nothing tells which should run", async () => {
+    const { repo, sha } = await solved(preview)
+    const run = await bench.run(repo.id)
+    expect(run.outcome).toContain("nothing merged before shows")
+    expect(merges()).toEqual([])
+    await pressed(repo, { head: sha })
+    expect(merges()).toHaveLength(1)
+  })
+
+  it("waits while the forge does not tell, and never merges blind", async () => {
+    fakes.forge.history = null
+    const { repo } = await solved(preview)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      error: "The forge did not answer.",
+    })
+    await bench.pass(61)
+    expect((await bench.run(repo.id)).outcome).toContain("Not merged.")
+    expect(merges()).toEqual([])
+  })
+
+  it("merges without checks only where those before had none", async () => {
+    fakes.forge.history = { own: null, merged: [[], []] }
+    const bare = await solved([], [])
+    expect((await bench.run(bare.repo.id)).state).toBe("merged")
+    fakes.forge.history = { own: null, merged: [] }
+    const unknown = await solved([], [])
+    expect((await bench.run(unknown.repo.id)).outcome).toContain(
+      "No checks ran",
+    )
     expect(merges()).toHaveLength(1)
   })
 
@@ -729,5 +1030,553 @@ describe("conflicts alone", () => {
     open.mergeable = true
     await bench.pass(3)
     expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+})
+
+describe("a press that stays wanted", () => {
+  const red = (why: string, name = "test") => {
+    fakes.forge.failures.set(why, { step: `${name}: run`, output: why })
+    return [{ ...ciCheck("failed", name), suiteId: why }]
+  }
+  const task = (at: number) => bench.sessions()[at]!.run.task
+
+  /** The session at work pushes a commit with these checks. */
+  async function tries(
+    repo: Repo,
+    checks: ReturnType<typeof ciCheck>[],
+    said?: string,
+  ) {
+    await finishes(repo, { checks, said })
+    // To the queue, and from there to a session.
+    await bench.pass()
+    await bench.pass()
+  }
+
+  async function begins(checks = red("one is not two")) {
+    const at = await setUp({ checks })
+    await press(at.repo, { fix: true })
+    await bench.pass()
+    return at
+  }
+
+  it("goes on while the reason changes, and tells each try what was", async () => {
+    const { repo } = await begins()
+    await tries(repo, red("three is not four"), "I changed the sum.")
+    expect(bench.sessions()).toHaveLength(2)
+    expect(task(0)).not.toContain("Earlier tries")
+    expect(task(1)).toContain("Earlier tries")
+    expect(task(1)).toContain("one is not two")
+    expect(task(1)).toContain("I changed the sum.")
+    expect(task(1)).toContain("src/sync.ts")
+    // Only as quoted data.
+    expect(task(1)).toMatch(
+      /<(untrusted-\w+) source="earlier failures">[^]*one is not two[^]*<\/\1>/,
+    )
+    await tries(repo, red("five is not six"))
+    await tries(repo, red("lint", "lint"))
+    expect(bench.sessions()).toHaveLength(4)
+    await finishes(repo)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    expect(await test.db.pullRun.count()).toBe(1)
+  })
+
+  it("comes back when two tries fail for the same reason", async () => {
+    const { repo } = await begins(red("took 3 ms: one is not two"))
+    await tries(repo, red("took 5 ms: one is not two"))
+    expect(bench.sessions()).toHaveLength(2)
+    await tries(repo, red("took 9 ms: one is not two"))
+    expect(bench.sessions()).toHaveLength(2)
+    const run = await bench.run(repo.id)
+    expect(run).toMatchObject({ state: "checking", merge: true })
+    expect(run.blockedOn).toContain("twice in a row for the same reason: test")
+    expect(run.blockedOn).toContain("one is not two")
+    expect(merges()).toEqual([])
+    // It waits, however long.
+    await bench.pass(70)
+    expect(bench.sessions()).toHaveLength(2)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+
+    // One press goes on, with two new tries.
+    const head = run.headSha
+    expect(await press(repo, { fix: true, head })).toMatchObject({
+      ok: true,
+      runId: run.id,
+      state: "queued",
+    })
+    await bench.pass()
+    expect(bench.sessions()).toHaveLength(3)
+    expect(task(2)).toContain("one is not two")
+    await tries(repo, red("took 1 ms: one is not two"))
+    expect(bench.sessions()).toHaveLength(4)
+    await finishes(repo)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("stops for good reason however the failures differ", async () => {
+    const { repo } = await begins()
+    for (const why of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
+      if ((await bench.run(repo.id)).state !== "running") break
+      await tries(repo, red(`${why} is undefined`))
+    }
+    expect(bench.sessions()).toHaveLength(6)
+    expect((await bench.run(repo.id)).blockedOn).toContain("several times")
+  })
+
+  it("stops at once where something outside is in the way", async () => {
+    const { repo } = await begins()
+    const why = "The deploy key has expired. Make a new one in the settings."
+    await finishes(repo, { said: `KAIDO-ABANDON: needs_person\n${why}` })
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      merge: true,
+      blockedOn: why,
+    })
+    await bench.pass(11)
+    expect(bench.sessions()).toHaveLength(1)
+    // Solved there and run again: it merges without another press.
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed")])
+    await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("stops where the fixer says that a person must decide", async () => {
+    const { repo } = await begins()
+    await finishes(repo, { said: "KAIDO-LEFT: It should not be fixed." })
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      outcome: expect.stringContaining("Not merged."),
+      note: "It should not be fixed.",
+      blockedOn: null,
+    })
+    // Green for another reason is not their answer.
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed")])
+    await bench.pass(11)
+    await bench.pass(11)
+    expect(merges()).toEqual([])
+  })
+
+  it("can be cancelled while it needs a person", async () => {
+    const { repo } = await begins()
+    const why = "The deploy key has expired."
+    await finishes(repo, { said: `KAIDO-ABANDON: needs_person\n${why}` })
+    const { id, blockedOn } = await bench.run(repo.id)
+    expect(blockedOn).toBe(why)
+    await cancelMerge(test.db, {
+      orgId: repo.orgId,
+      runId: id,
+      by: "Kim",
+      mcp: false,
+      now: bench.now(),
+    })
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed")])
+    await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("cancelled")
+    expect(merges()).toEqual([])
+  })
+
+  it("takes a new press after the person pushed the fix themselves", async () => {
+    const { repo } = await begins()
+    await finishes(repo, {
+      said: "KAIDO-ABANDON: needs_person\nThe key has expired.",
+    })
+    const stuck = await bench.run(repo.id)
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:mine")
+    fakes.forge.checks.set("sha:mine", [ciCheck("passed")])
+    expect(await press(repo, { fix: true, head: "sha:mine" })).toMatchObject({
+      ok: true,
+    })
+    expect(
+      await test.db.pullRun.findUniqueOrThrow({ where: { id: stuck.id } }),
+    ).toMatchObject({ state: "cancelled" })
+    await bench.pass()
+    await bench.pass(3)
+    expect(merges()).toMatchObject([{ args: [1, "sha:mine", {}] }])
+  })
+
+  it("keeps no reason from the queue once it waits for checks", async () => {
+    const { repo } = await setUp()
+    fakes.fixer.signedIn = false
+    await press(repo, { fix: true })
+    await bench.pass()
+    expect((await bench.run(repo.id)).blockedOn).toContain("not signed in")
+    // They ran again, and passed this time.
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed")])
+    await bench.pass()
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      blockedOn: null,
+    })
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("asks again more and more rarely where the forge keeps refusing", async () => {
+    const { repo } = await setUp({ checks: [ciCheck("passed")] })
+    fakes.forge.refuseMerge = true
+    await pressed(repo)
+    for (let i = 0; i < 4; i++) await bench.pass()
+    const before = await bench.run(repo.id)
+    expect(before.blockedOn).toContain("The forge said no.")
+    const tried = merges().length
+    for (let i = 0; i < 36; i++) await bench.pass(11)
+    const after = await bench.run(repo.id)
+    expect(after).toMatchObject({
+      state: "checking",
+      blockedOn: before.blockedOn,
+      failures: before.failures,
+      timeline: before.timeline,
+    })
+    // Six and a half hours: not each ten minutes, but not never.
+    expect(merges().length - tried).toBeGreaterThan(3)
+    expect(merges().length - tried).toBeLessThan(8)
+    fakes.forge.refuseMerge = false
+    for (let i = 0; i < 7; i++) await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("merges where a session that pushed nothing was right", async () => {
+    const { repo } = await begins()
+    fakes.fixer.set((await bench.run(repo.id)).sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text: "It passes when it runs again." },
+    })
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed")])
+    await bench.pass()
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("solves conflicts that appear while the checks run", async () => {
+    fakes.forge.history = { own: ["test"], merged: [] }
+    const { repo, open } = await begins()
+    await bench.push(repo.id, { checks: [ciCheck("pending")] })
+    await bench.pass()
+    open.mergeable = false
+    await bench.pass(3)
+    await bench.pass()
+    expect(bench.sessions()).toHaveLength(2)
+    expect(task(1)).toContain("it conflicts with its base branch")
+    open.mergeable = true
+    await finishes(repo)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("starts another session where one was lost, twice at most", async () => {
+    const { repo } = await begins()
+    const lose = async () => {
+      await test.db.pullRun.updateMany({ data: { sessionId: null } })
+      await bench.pass()
+      await bench.pass()
+    }
+    await lose()
+    expect(bench.sessions()).toHaveLength(2)
+    await lose()
+    expect(bench.sessions()).toHaveLength(2)
+    expect((await bench.run(repo.id)).blockedOn).toContain(
+      "The session was lost.",
+    )
+  })
+
+  it("goes on after the person answered the fixer", async () => {
+    const { repo } = await begins()
+    const { sessionId } = await bench.run(repo.id)
+    fakes.fixer.set(sessionId!, { state: "blocked", blockedOn: "Which one?" })
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("blocked")
+    fakes.fixer.set(sessionId!, { state: "working" })
+    await bench.pass()
+    await finishes(repo)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("waits for the checks that still run, so the fixer gets them all", async () => {
+    const { repo } = await begins()
+    const at = await bench.push(repo.id, {
+      checks: [...red("lint", "lint"), ciCheck("pending")],
+    })
+    await bench.pass()
+    await bench.pass(3)
+    expect(bench.sessions()).toHaveLength(1)
+    fakes.forge.checks.set(at.sha, [...red("lint", "lint"), ...red("sum")])
+    await bench.pass()
+    await bench.pass()
+    expect(task(1)).toContain("lint: run")
+    expect(task(1)).toContain("test: run")
+  })
+
+  it("does not fix what an assistant was not told to", async () => {
+    const { repo } = await setUp({ checks: [ciCheck("pending")] })
+    await press(repo, { mcp: true })
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("failed")])
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("stopped")
+    expect(bench.sessions()).toEqual([])
+  })
+})
+
+describe("a button that no longer says what would happen", () => {
+  it.each([
+    ["Merge, and it turned red", {}, {}],
+    ["Merge, and it conflicts", { mergeable: false, checks: [] }, {}],
+    ["Merge without checks, and it turned red", {}, { acceptNoChecks: true }],
+    ["Merge, and it has no checks", { checks: [] }, {}],
+  ])("does nothing: %s", async (_, pull, flags) => {
+    const { repo } = await setUp(pull)
+    expect(await press(repo, flags)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("changed since you looked"),
+    })
+    expect(await test.db.pullRun.count()).toBe(0)
+  })
+})
+
+describe("a press while a fix run has the branch", () => {
+  const head = "claude/fix-1"
+  const byKaido: ForgeCommit = {
+    sha: "k",
+    author: "kaido-test[bot]",
+    committer: "web-flow",
+    verified: true,
+    message: "Merge main",
+  }
+  const bySession = (id: string): ForgeCommit => ({
+    sha: id,
+    author: "claude",
+    committer: "claude",
+    verified: true,
+    message: `Fix it\n\nClaude-Session: https://claude.ai/code/${id}`,
+  })
+  /** What is on the branch since the press; `based`: also in the base. */
+  function pushedSince(
+    repo: Repo,
+    commits: ForgeCommit[] | null,
+    based: string[] = [],
+  ) {
+    const at = `${repo.fullName}:`
+    fakes.forge.commits.set(`${at}sha:${head}...sha:new`, commits)
+    fakes.forge.commits.set(
+      `${at}main...sha:new`,
+      commits && commits.filter((row) => !based.includes(row.sha)),
+    )
+  }
+
+  async function held(
+    data: Partial<Parameters<typeof makeFixRun>[1]> = {},
+    extra: Partial<MergeInput> = {},
+  ) {
+    const { repo } = await setUp({ head, checks: [ciCheck("passed")] })
+    const link = await test.db.appRepo.findFirstOrThrow({
+      where: { repoId: repo.id },
+    })
+    const issue = await makeIssue(test.db, {
+      appId: link.appId,
+      status: "fix_running",
+    })
+    const fix = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "paused",
+      abandonReason: "needs_person",
+      strategy: "pr",
+      prNumber: 1,
+      branch: head,
+      sessionId: "cse_7",
+      ...data,
+    })
+    await test.db.githubApp.deleteMany()
+    await makeGithubApp(test.db)
+    const result = await press(repo, {
+      head: `sha:${head}`,
+      fix: true,
+      ...extra,
+    })
+    const set = (change: Parameters<typeof test.db.fixRun.update>[0]["data"]) =>
+      test.db.fixRun.update({ where: { id: fix.id }, data: change })
+    return { repo, fix, result, set }
+  }
+
+  it("is refused where the fix run merges it itself", async () => {
+    const { result } = await held({
+      state: "waiting_ci",
+      strategy: "merge_dev",
+      targetBranch: "main",
+    })
+    expect(!result.ok && result.message).toContain("merges it by itself")
+    expect(await test.db.pullRun.count()).toBe(0)
+  })
+
+  it("is kept, and carried out with what the fix run pushed", async () => {
+    const { repo, result, set } = await held()
+    expect(result).toMatchObject({ ok: true, state: "checking" })
+    // However long that takes, whatever it pushes, and never beside it.
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    fakes.forge.checks.set("sha:new", [ciCheck("failed")])
+    await bench.pass(90)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    expect(bench.sessions()).toEqual([])
+
+    await set({ state: "pr_open", headSha: "sha:new" })
+    pushedSince(repo, [byKaido, bySession("session_7")])
+    fakes.forge.checks.set("sha:new", [ciCheck("passed")])
+    await bench.pass()
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    expect(merges()).toMatchObject([{ args: [1, "sha:new", {}] }])
+  })
+
+  it.each<[string, ForgeCommit[] | null, string]>([
+    [
+      "a colleague's, under the session's own",
+      [{ ...byKaido, author: "kim", committer: "kim" }, bySession("session_7")],
+      "Somebody else pushed",
+    ],
+    [
+      "one that only claims to be the session's",
+      [{ ...bySession("session_7"), verified: false }],
+      "Somebody else pushed",
+    ],
+    [
+      "one signed by somebody else in Kaido's name",
+      [{ ...byKaido, committer: "kim" }],
+      "Somebody else pushed",
+    ],
+    ["another session's", [bySession("session_8")], "Somebody else pushed"],
+    [
+      "one that names no session",
+      [{ ...bySession("session_7"), message: "Fix it" }],
+      "Somebody else pushed",
+    ],
+    ["not readable", null, "could not be read"],
+    ["none at all", [], "Somebody else pushed"],
+  ])("does not merge with commits that are %s", async (_, commits, why) => {
+    const { repo, set } = await held()
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    fakes.forge.checks.set("sha:new", [ciCheck("passed")])
+    pushedSince(repo, commits)
+    // The fix machine takes whatever is on the branch for the run's.
+    await set({ state: "pr_open", headSha: "sha:new" })
+    await bench.pass()
+    await bench.pass(3)
+    const run = await bench.run(repo.id)
+    expect(run.state).toBe("stopped")
+    expect(run.outcome).toContain(why)
+    expect(merges()).toEqual([])
+  })
+
+  it("takes what a merge of the base branch brought in", async () => {
+    const { repo, set } = await held()
+    const theirs = { ...byKaido, sha: "m", author: "kim", committer: "kim" }
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    fakes.forge.checks.set("sha:new", [ciCheck("passed")])
+    pushedSince(repo, [theirs, bySession("session_7")], ["m"])
+    await set({ state: "pr_open", headSha: "sha:new" })
+    await bench.pass()
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("goes to the fixer where that is red", async () => {
+    const { set } = await held()
+    await bench.pass()
+    await set({ state: "pr_open" })
+    fakes.forge.checks.set(`sha:${head}`, [ciCheck("failed")])
+    await bench.pass()
+    await bench.pass(3)
+    await bench.pass()
+    expect(bench.sessions()).toHaveLength(1)
+  })
+
+  it.each([
+    [
+      "left it to a person",
+      { state: "pr_for_human", outcome: "It changes protected files: a.yml" },
+      "protected files: a.yml",
+    ],
+    [
+      "failed with new commits",
+      { state: "failed", headSha: "sha:new" },
+      "before its change was checked",
+    ],
+    [
+      "somebody else pushed",
+      { state: "pr_open", headSha: "sha:other" },
+      "Somebody else pushed",
+    ],
+  ] as const)("says why where it %s", async (_, change, why) => {
+    const { repo, set } = await held()
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    await bench.pass()
+    await set(change)
+    await bench.pass()
+    const run = await bench.run(repo.id)
+    expect(run.state).toBe("stopped")
+    expect(run.outcome).toContain(why)
+    expect(merges()).toEqual([])
+  })
+
+  it("can be cancelled meanwhile", async () => {
+    const { repo, result, set } = await held()
+    if (!result.ok) throw new Error(result.message)
+    await cancelMerge(test.db, {
+      orgId: repo.orgId,
+      runId: result.runId,
+      by: "Kim",
+      mcp: false,
+      now: bench.now(),
+    })
+    await set({ state: "pr_open" })
+    await bench.pass()
+    await bench.pass(3)
+    expect(merges()).toEqual([])
+  })
+})
+
+describe("a forge that does not answer now and then", () => {
+  const silent = () => {
+    const get = fakes.forge.getPullRequest
+    fakes.forge.getPullRequest = async () =>
+      fail("UNAVAILABLE", "The forge did not answer.")
+    return () => {
+      fakes.forge.getPullRequest = get
+    }
+  }
+  async function hiccup(minutes = 1) {
+    const back = silent()
+    await bench.pass(minutes)
+    back()
+    await bench.pass(minutes)
+  }
+
+  it("does not end a merge that waits, unless it stays silent", async () => {
+    const { repo } = await setUp({ checks: [ciCheck("failed")] })
+    await press(repo, { fix: true })
+    await bench.pass()
+    await finishes(repo, {
+      said: "KAIDO-ABANDON: needs_person\nSet the token.",
+    })
+    await hiccup(11)
+    await bench.pass(70)
+    await hiccup(11)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    silent()
+    for (let look = 0; look < 8; look++) await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("failed")
+  })
+
+  it.each([
+    ["the fixer is signed out", () => (fakes.fixer.signedIn = false)],
+    ["fixes are paused", () => setPause(test.db, true, "Kim", bench.now())],
+  ])("does not end one in the queue while %s", async (_, stop) => {
+    const { repo } = await setUp()
+    await stop()
+    await press(repo, { fix: true })
+    await bench.pass()
+    await hiccup()
+    await bench.pass(70)
+    await hiccup()
+    expect((await bench.run(repo.id)).state).toBe("queued")
+    silent()
+    for (let look = 0; look < 8; look++) await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("failed")
   })
 })

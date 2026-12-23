@@ -4,6 +4,8 @@ import type {
   ForgeAccount,
   ForgeAdapter,
   ForgeBranchRun,
+  ForgeCheckHistory,
+  ForgeCommit,
   ForgeCheckRun,
   ForgeIssue,
   ForgePullRequest,
@@ -28,6 +30,8 @@ export type FakeForge = ForgeAdapter & {
   branches: Set<string>
   /** By "repo:head", or "repo:base...head" for one comparison. */
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
+  /** By "repo:base...head". Null: they cannot be read. */
+  commits: Map<string, ForgeCommit[] | null>
   pullRequests: (ForgePullRequest & {
     repo: string
     title: string
@@ -50,10 +54,14 @@ export type FakeForge = ForgeAdapter & {
       blocked: boolean
       updatedAt?: Date
       headByPerson: boolean
+      /** Who opened it may not write here. */
+      outsider?: boolean
+      reopened?: boolean
     }
   >
   refuseAdvance: boolean
   refuseMerge: boolean
+  refuseComment: boolean
   /** What cannot be merged into any branch: a branch or a commit. */
   clash: string | null
   /** Runs while a comparison is under way. */
@@ -66,6 +74,8 @@ export type FakeForge = ForgeAdapter & {
   checks: Map<string, ForgeCheckRun[]>
   /** Runs on main branches, by "repo:branch". The default one is "main". */
   branchRuns: Map<string, ForgeBranchRun[]>
+  /** Which checks normally run. Null: it cannot be read. */
+  history: ForgeCheckHistory | null
   /** Why a run failed, by suite. */
   failures: Map<string, { step: string | null; output: string | null }>
   sign(body: string, secret: string): string
@@ -93,15 +103,18 @@ export function fakeForge(): FakeForge {
     comments: [],
     branches: new Set(),
     diffs: new Map(),
+    commits: new Map(),
     pullRequests: [],
     checks: new Map(),
     openPulls: new Map(),
     refuseAdvance: false,
     refuseMerge: false,
+    refuseComment: false,
     clash: null,
     users: new Map(),
     heads: new Map(),
     branchRuns: new Map(),
+    history: { own: null, merged: [] },
     failures: new Map(),
     sign: (body, secret) => signBody(secret, body),
 
@@ -156,6 +169,7 @@ export function fakeForge(): FakeForge {
     },
     async commentOnIssue(repo, number, body) {
       record("commentOnIssue", repo, number, body)
+      if (forge.refuseComment) return fail("FORBIDDEN", "The forge said no.")
       forge.comments.push({ repo, number, body })
       return ok({ commentId: String(++id) })
     },
@@ -221,6 +235,36 @@ export function fakeForge(): FakeForge {
         })
       return ok({ pullRequests, truncated: false, defaultBranch: "main" })
     },
+    async commitsSince(repo, base, head) {
+      record("commitsSince", repo, base, head)
+      const commits = forge.commits.get(`${repo}:${base}...${head}`)
+      return commits === null
+        ? fail("NOT_FOUND", "The forge cannot find that.")
+        : ok({
+            // Else a session's, which does not always name itself.
+            commits: commits ?? [
+              {
+                sha: head,
+                author: "claude",
+                committer: "claude",
+                verified: true,
+                message: "Change",
+              },
+            ],
+          })
+    },
+    async readPullStanding(repo, number) {
+      record("readPullStanding", repo, number)
+      const pull = forge.openPulls.get(`${repo}#${number}`)
+      if (!pull) return fail("NOT_FOUND", "No such pull request.")
+      return ok({ byTeam: !pull.outsider, reopened: pull.reopened ?? false })
+    },
+    async readCheckHistory(repo, input) {
+      record("readCheckHistory", repo, input)
+      return forge.history
+        ? ok(forge.history)
+        : fail("UNAVAILABLE", "The forge did not answer.")
+    },
     async readBranchRuns(repo, input) {
       record("readBranchRuns", repo, input)
       const names = [...new Set(["main", input.second ?? "main"])]
@@ -237,12 +281,15 @@ export function fakeForge(): FakeForge {
       record("describeFailure", repo, suiteId, check)
       return ok(forge.failures.get(suiteId) ?? { step: null, output: null })
     },
-    async findPullRequest(repo, headBranch) {
-      record("findPullRequest", repo, headBranch)
+    async findPullRequest(repo, headBranch, base) {
+      record("findPullRequest", repo, headBranch, base)
       return ok({
         pullRequest:
           forge.pullRequests.find(
-            (pr) => pr.repo === repo && pr.head === headBranch,
+            (pr) =>
+              pr.repo === repo &&
+              pr.head === headBranch &&
+              (!base || pr.base === base),
           ) ?? null,
       })
     },
@@ -311,6 +358,13 @@ export function fakeForge(): FakeForge {
       const sha = `merged:${input.into}`
       forge.heads.set(`${repo}:${input.into}`, sha)
       return ok({ sha })
+    },
+    async closePullRequest(repo, number) {
+      record("closePullRequest", repo, number)
+      const pull = forge.openPulls.get(`${repo}#${number}`)
+      if (!pull) return fail("NOT_FOUND", "No such pull request.")
+      pull.state = "closed"
+      return ok()
     },
     async mergePullRequest(repo, number, headSha, options) {
       record("mergePullRequest", repo, number, headSha, options)

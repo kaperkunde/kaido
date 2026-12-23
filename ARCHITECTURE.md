@@ -46,6 +46,9 @@ become an MCP tool.
   repeats. A trusted request keeps its own issue, flagged.
 - A copy is not news: it asks for no new review and does not send a fix run's
   issue back to the reviewer (`hasNews`).
+- One report sent twice is another matter: an app's `Idempotency-Key`
+  (`Report.sendKeyHash`) makes the second try answer as the first. It is checked
+  again under the app's intake lock.
 - Other reports are compared by their vectors (`intake/match.ts`).
   `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
   publishes its client.
@@ -74,7 +77,7 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   too, unless they name a merge.
 - The fixer's task holds only the trusted text, whole, and says to read nothing
   else on GitHub. Trust is checked again when the run starts and before the
-  merge; `.github/**` is protected; each person has a daily limit.
+  merge; `.github/**` is protected. How many a person asks for is not limited.
 - Confirming a proposed person looks their account up again by its id.
 - A fixer that abandons a trusted request never closes it: a person decides.
 - Reporter ids starting `admin:` belong to Kaido; the API refuses them.
@@ -90,13 +93,39 @@ Follow and +1 need the key too. It is made from the issue's id and
 to who reported or follows the issue: right after sending, by mail, in the app's
 webhook. Never put it on the forge or in the public API's answer.
 
+## Protected files
+
+- Kaido never merges a change to one by itself. The tasks say what a session may
+  change (`lib/core/fix/protected.ts`), Kaido's own checks see to the rest.
+- Where a person wanted the work (a trusted request, a fix a person chose, or
+  Merge pressed on a pull request), the session changes `.github/**` itself
+  where the solution needs it, without asking. For a public report that the
+  reviewer sent on, only a team comment allows it: a pushed workflow can run
+  with secrets before anybody looked.
+- Other protected files change only where the team or the trusted request asks
+  for that change, and never in a pull request run. Those under `.env` never.
+- `protectedFiles` and `protectedWhy` on both kinds of run are for the card. The
+  reason is the session's (`Protected:` in its note), so untrusted.
+
 ## Problems with Kaido itself
 
 `lib/core/trust/kaido.ts`: an admin's report about Kaido is a request for the
 app with the slug `kaido`, one an install. The first report makes it, in the
-oldest organization, never start-up or a migration, because an app cannot be
-deleted. It starts without a repository: the owner connects a fork. The setup
+oldest organization, never start-up or a migration, so nobody gets it unasked.
+It starts without a repository: the owner connects a fork. The setup
 wizard does not take it for the user's own first app.
+
+## Removing an app
+
+- `remove_app` deletes an app without issues or reports and archives any other
+  (`App.archivedAt`). An archived app keeps its keys, links and settings, so
+  `restore_app` only clears that field.
+- Whatever lists apps, takes something in or starts work asks for a live app
+  (`lib/core/apps/live.ts`; `appsUsing` and `usedBy` do). Its issues are off the
+  open lists, the reviewer and Triage, and still open by number, by naming the
+  app, or under all and closed.
+- It is refused while a fix is under way. A question that waits is kept, and
+  asked again once the app is back.
 
 ## Open pull requests
 
@@ -147,10 +176,10 @@ wizard does not take it for the user's own first app.
   where several use the repository. It is not pushed to the forge, matched with reports or
   shown on the portal: its title names a repository.
 - The fixer is told that the cause may be a permission, a secret or a setting
-  elsewhere, to say then what a person must do and where, and never to run or
-  re-run a workflow, release or deploy. `.github/**` is always protected for it,
-  so a person merges a change to a workflow. It may make one where a person chose
-  the fix.
+  elsewhere, and to say then what a person must do and where. It starts no
+  workflow, release or deploy; it may run failed jobs again ("Checks that fail
+  for a reason outside the code"). `.github/**` is always protected for it,
+  so a person merges a change to a workflow ("Protected files").
 
 ## The fixer on pull requests
 
@@ -166,21 +195,64 @@ wizard does not take it for the user's own first app.
   repository's queue with fix runs. Rows are kept: the timeline says who asked,
   cancelled and merged.
 - The session commits on its own `claude/` branch. Kaido checks what it changed
-  (protected paths, always with `.github/**`) and then fast-forwards the pull
+  (protected paths, always with `.github/**`, which only a press of Merge opens)
+  and then fast-forwards the pull
   request's branch, never forcing. So a push by anybody else stops the run, and
   nothing unchecked reaches the branch. A session that pushed there itself is
   checked all the same.
 - Green means the required checks and every check of the commit the fixer
   started from. One that never registers times out as not green.
+- With conflicts GitHub runs no `pull_request` workflows, so that commit does not
+  say which checks to expect. Without `requiredChecks`, `readCheckHistory` does:
+  the newest commit of the pull request on which such a workflow ran, else what
+  ran on most of the last five merged into the same branch. No checks is fine
+  only where those had none. Where nothing tells, it stops; where the forge does
+  not answer, it waits.
 - Two tries a pull request, until a person pushes to it or asks again. A bot's
   push does not count as that.
 - Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
   the head they saw plus the fixer's commits, squash first, not past branch
   protection. It merges at once only where `requiredChecks` is set and all
   passed, or where they accepted that there are no checks and the pull request
-  has not changed for the settle time; else it waits for the checks to settle. A push by another, another
-  base, a draft or a close drops it. A
-  merge settles fix runs through `pullRequestMerged`.
+  has not changed for the settle time; else it waits for the checks to settle. A
+  push by another, another base, a draft or a close drops it. A merge settles
+  fix runs through `pullRequestMerged`.
+- Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
+  longer merges: the run goes on until it is green and then ends, for one more
+  press. A press at that head while it goes on counts as that one.
+- The button says what the press does. Where that changed before the press
+  arrived, the server refuses. An assistant is told which flag to send instead,
+  and without `fix` the fixer never starts for it.
+- A press stays wanted. `PullRun.failures` (`lib/core/pulls/failures.ts`) keeps
+  what failed and what each session did; the next task quotes it. The run goes
+  back to the fixer for failed checks, new conflicts, a refused merge or a lost
+  session. When two tries in a row fail for the same reason, after six failures,
+  or when the session says that only a person can put it right
+  (`KAIDO-ABANDON: needs_person`), it waits in `checking` with the reason in
+  `blockedOn` (`isStuck`). It is looked at every ten minutes and still merges
+  once green; a press gives it new tries.
+- A merge that GitHub keeps refusing is tried once an hour, without a new entry.
+  Where the session says to leave it alone (`KAIDO-LEFT:`), the merge ends.
+- What Renovate says about its own commits (`saidByBot`) is not expected on
+  another one. What it still waited for there (`checksBefore().held`) ends the
+  run, with the names in `missingChecks` for the next press to accept. Statuses
+  of other apps stay expected: a CI outside GitHub Actions reports by status
+  too, and nothing tells the two apart. `PullRun.awaits` is what the last look
+  missed, for the card.
+- A session ends with `KAIDO-CLOSE:` and a sentence (`PullRun.closeWhy`) where a
+  pull request has no use any more. That drops a merge that was asked for and
+  offers a person to close it (`lib/core/pulls/close.ts`). With
+  `KAIDO-CLOSE-SURE:` Kaido closes it by itself, by the same `closePull`, and
+  posts the sentence in a code block. `leftToPerson` says when it does not: a
+  fork, an author who may not write to the repository, another head or base, a
+  press of Merge after such a sentence (`PullRun.keep`), opened again after any
+  close, or any of this not readable. `droppedByRenovate` says the same without a
+  session, by author and title together; the rule leaves those alone.
+- One run at a time has a branch. A press while a fix run has it (`fixClaim`)
+  waits (`heldById`), and takes over the commits that run checked, where
+  `onlyOurs` finds each one signed by a session of Kaido's or by its App: the
+  branch is open to the team. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
+  press.
 
 ## Comments, severity and abandoning
 
@@ -228,6 +300,37 @@ wizard does not take it for the user's own first app.
 - A person can pause the queue too (`set_fixer_pause`); that only stops what
   has not started, and only a person ends it.
 
+## Checks that fail for a reason outside the code
+
+- No free machine, a network fault, a service that was down: such a failure
+  passes by itself, so nobody is asked. The session runs the failed jobs of that
+  one run again with `gh` (the App may not) and ends with `KAIDO-WAIT: checks`
+  and a sentence on what it waits for (`lib/core/fix/outside.ts`). Only the
+  first line has an effect, and a pushed change counts over it. The task says that only
+  jobs that check or test may run again, none that releases, publishes or
+  deploys. It may do so for
+  a failing main branch and for the fix's own pull request, on GitHub, also with
+  one fix at once. Where a session goes on, the rules are sent with it, as its
+  task can be from before them.
+- The run is `waiting_outside`: under way, but it holds no place and the issue
+  stays with the fixer. Kaido watches the checks. A main branch that passes
+  closes the issue, and the run ends as `passed`; a pull request goes on as it
+  was, to a merge or to a person.
+- The same failure (`failureKey`) goes back to the session 10 minutes after the
+  last try began, then 1 hour, then every 6 hours. Another one goes back at
+  once, three times; after that it waits its turn too. After 3 days, counted
+  over all tries, a person gets a question that Kaido wrote. A new commit starts
+  the count again, and so does the answer.
+- `afterLook` decides that for fix runs and pull request runs alike; only how
+  each reads its checks differs. A pull request run waits in `checking` with
+  `outsideAt` set, keeps its session and holds no place. No try has failed, so
+  `failures` does not count it. Once green it merges if somebody pressed Merge,
+  else it ends as `passed`. After 3 days it needs a person (`isStuck`), or ends
+  where nobody pressed. A fix run that takes the branch takes over the wait.
+- What a fix's own pull request failed on is in its timeline
+  (`lib/core/fix/returns.ts`). Another failure after a wait is added there and
+  counts like any other that goes back.
+
 ## Several fixes at once
 
 - `Repo.parallelFixes` (1 to 5, 3 for a new repository) is how many places a
@@ -271,6 +374,14 @@ wizard does not take it for the user's own first app.
   `resumeRun` (`lib/core/fix/queue.ts`) lets a waiting run go on: `queued` with a
   session id means "send this session on", in the repository's queue. The
   session then gets, in one message, every comment it has not had.
+- The other two reasons close an issue themselves, so they are narrow. With
+  `needs_person` a fixer may recommend closing it, on its second line:
+  `KAIDO-CLOSE: <wont_fix|not_a_bug|already_fixed> <why>`. That line stays the
+  first of `abandonNote`, and `readCloseAdvice` takes it apart as `closeAdvice`.
+  It is a button for a person and has no effect of its own.
+- Closing the issue ends a paused run and archives its session, also with a pull
+  request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
+  the same and leaves the issue open, with nothing waiting.
 - An answer is a team comment. Where it allows what the task ruled out, a
   protected file say, the message tells the session so. Kaido's own checks stay:
   such a change ends as a pull request for a person.
@@ -294,14 +405,28 @@ wizard does not take it for the user's own first app.
   nothing; with one, the branch is checked as the first time. It never opens a
   second pull request or starts a second session.
 - So does one at `pr_for_human`, although that run is over: a comment takes it up
-  again, unless a later run in the repository took its place. From then on it is
-  a pull request for a person (`strategy` becomes `pr`), so Kaido never merges
-  what it once handed over. The tick sees when it is merged or closed.
-- Where Kaido merges, failed checks go back to the session first
-  (`MAX_CI_RETURNS`), with their names and links quoted. A person gets them
-  after that, or at once when the session pushed nothing, is gone, or the trust
-  the run rests on went. How often is counted from the run's timeline. Checks on
-  a `pr_open` run are not watched here: "The fixer on pull requests" does that.
+  again, unless a later run in the repository took its place. Handed over for its
+  checks or a conflict (`ciState`), it is still merged once those are solved.
+  For any other reason it is from then on a pull request for a person
+  (`strategy` becomes `pr`), also when somebody else pushed to it. The tick sees when it is merged or closed.
+- Where Kaido merges, failed checks and conflicts go back to the session first,
+  with what failed before and what it did about that, quoted. The timeline keeps
+  this (`lib/core/fix/returns.ts`). A person gets it when the last two failures
+  are the same (`failureKey`: check, step and error), after `FAILURES_MAX` in
+  all, or at once when the session pushed nothing, is gone, or the trust the run
+  rests on went. What a person says starts the count again. Checks on a
+  `pr_open` run are not watched here: "The fixer on pull requests" does that.
+- Kaido merges only commits it knows, as the branch is open to the team.
+  `FixRun.headSha` is the last one that was its own. What came after it is
+  looked at when a turn ends, before the checks, and before a comment goes to
+  the session (`known`, by `onlyOurs`). At the end of a turn a signed commit of
+  the sessions' account that names no session is taken for this session's; at
+  any other time it has to name one of Kaido's. Anything else leaves the merge
+  to a person, and never becomes `headSha`.
+- For a conflict the session merges the target branch into its own. From then on
+  protected files are looked for against that branch, and the work only goes
+  there.
+- Kaido never merges for a closed issue: a person gets the pull request.
 - A person's answer may send a trusted run on whose trust has gone since. It is
   checked before the merge as always, and then becomes a pull request for a
   person. A new session checks it before it starts.
@@ -341,7 +466,7 @@ wizard does not take it for the user's own first app.
 - Two repository boxes, both off by default: `redGreen` and `onlyReproduced`.
   With the first, a fix run for a bug the review calls testable has two
   sessions (`FixRun.step`): one writes a failing test, one fixes from it. It
-  is one run for the queue and for the daily limit. The step is decided in
+  is one run for the queue. The step is decided in
   `queueFixRun` from the review in hand, so it does not wait for the issue to
   be saved.
 - A reproducer ends with `KAIDO-REPRODUCED` or `KAIDO-NOT-REPRODUCED`

@@ -6,9 +6,9 @@ import { makeApp, makeConnection, makeOrg, makeRepo } from "@/test/factories"
 
 import { createRequest } from "./request"
 
-// The daily limit with real concurrent connections, which PGlite has not.
+// Queueing with real concurrent connections, which PGlite has not.
 
-describe("the daily limit on trusted requests", () => {
+describe("trusted requests queued at the same moment", () => {
   const db = getDb()
   let orgId: string | undefined
   let userId: string | undefined
@@ -23,8 +23,8 @@ describe("the daily limit on trusted requests", () => {
     await db.$disconnect()
   })
 
-  it("counts runs queued at the same moment one at a time", async () => {
-    const stamp = `int-cap-${Date.now()}`
+  it("all get a run, each with its own number", async () => {
+    const stamp = `int-trust-${Date.now()}`
     const org = await makeOrg(db, { slug: stamp })
     orgId = org.id
     const app = await makeApp(db, { orgId, slug: stamp })
@@ -50,7 +50,6 @@ describe("the daily limit on trusted requests", () => {
     userId = user.id
 
     const inputs = []
-    // Ten asked at once, five a day allowed.
     for (let i = 0; i < 10; i++) {
       const request = await createRequest(db, {
         orgId,
@@ -83,11 +82,10 @@ describe("the daily limit on trusted requests", () => {
     const results = await Promise.all(
       inputs.map((input) => queueFixRun(db, input)),
     )
-    expect(results.filter((result) => result.ok)).toHaveLength(5)
-    expect(
-      await db.fixRun.count({
-        where: { orgId, trustedPerson: `admin:${userId}` },
-      }),
-    ).toBe(5)
+    expect(results.every((result) => result.ok)).toBe(true)
+    const runs = await db.fixRun.findMany({
+      where: { orgId, trustedPerson: `admin:${userId}` },
+    })
+    expect(new Set(runs.map((run) => run.number)).size).toBe(10)
   })
 })

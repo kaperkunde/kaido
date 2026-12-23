@@ -22,30 +22,71 @@ const outside = (task: string) =>
   task.replace(/<(untrusted-[0-9a-f]+)[^>]*>\n[\s\S]*?\n<\/\1>/g, "")
 
 describe("the fixer's task", () => {
-  it("says a failing main branch may need a person, and to run nothing", () => {
-    const words = "Never run, re-run or trigger a workflow"
-    expect(outside(buildTask({ ...input, mainBranch: true }))).toContain(words)
+  it("lets a failing main branch run its failed jobs again, and wait", () => {
+    const words = "repos/acme/app/actions/runs/<run id>/rerun-failed-jobs"
+    const main = { ...input, mainBranch: true }
+    expect(outside(buildTask(main))).toContain(words)
+    expect(outside(buildTask(main))).toContain("\n  KAIDO-WAIT: checks\n")
     expect(buildTask(input)).not.toContain(words)
+    // What a short answer means, where there was a question.
+    expect(buildTask(main)).not.toContain("“try again”")
+    expect(outside(buildTask({ ...main, question: "Which?" }))).toContain(
+      "“try again”",
+    )
+    // A session that only reproduces starts nothing.
+    const reproducer = buildTask({ ...main, step: "reproduce" })
+    expect(reproducer).not.toContain(words)
+    expect(reproducer).toContain("Never run, re-run or trigger a workflow")
   })
 
-  it("lets a workflow change only where a person sent its failure", () => {
-    const may = "you may change files matching `.github/**`"
+  it("fits a failing main branch beside the longest words of the team", () => {
+    const full = {
+      ...input,
+      mainBranch: true,
+      reports: [`It starts here ${"r".repeat(3000)}`],
+      instructions: "b".repeat(4000),
+      comments: ["c".repeat(COMMENTS_MAX)],
+      question: "q".repeat(1000),
+    }
+    expect(doesNotFit(full)).toBe(false)
+    expect(buildTask(full)).toContain("It starts here")
+  })
+
+  it("lets a workflow change without asking where a person wanted the work", () => {
+    const may = "matching `.github/**`, make it yourself: do not ask"
     const only = "only where a team comment asks for that change"
     const rules = (extra: Partial<TaskInput>) =>
       outside(buildTask({ ...input, ...extra }))
-    const sent = { mainBranch: true, mayChangeWorkflows: true }
-    expect(rules(sent)).toContain(may)
-    expect(rules(sent)).not.toContain(only)
-    expect(rules(sent)).toContain("a person merges it")
+    const sent = { wanted: true }
+    for (const extra of [
+      sent,
+      { trusted: true },
+      { ...sent, mainBranch: true },
+    ]) {
+      expect(rules(extra)).toContain(may)
+      expect(rules(extra)).not.toContain(only)
+      expect(rules(extra)).toContain("A person merges it")
+      expect(rules(extra)).toContain("Never skip or weaken a check, widen")
+      expect(rules(extra)).toContain("least permissions")
+    }
     // The other protected files stay as they are.
     const more = rules({
       ...sent,
       protectedPaths: [".github/**", "infra/**"],
     })
-    expect(more).toContain("Protected files: `infra/**`. Change one only")
-    for (const extra of [{ mainBranch: true }, { mayChangeWorkflows: true }]) {
+    expect(more).toContain("protected files: `infra/**`. Change one only")
+    for (const extra of [{}, { mainBranch: true }]) {
       expect(rules(extra)).not.toContain(may)
       expect(rules(extra)).toContain(only)
+    }
+  })
+
+  it("keeps files under .env off limits in every case", () => {
+    const protectedPaths = [".github/**", "infra/**", "**/*.env*"]
+    for (const extra of [{}, { wanted: true }, { trusted: true }]) {
+      const rules = outside(buildTask({ ...input, protectedPaths, ...extra }))
+      expect(rules).toContain("- Never change files matching: `**/*.env*`,")
+      expect(rules.match(/\.env/g)).toHaveLength(1)
     }
   })
 
@@ -65,8 +106,9 @@ describe("the fixer's task", () => {
   })
 
   it("lets only the team or a trusted request change protected files", () => {
-    const open = outside(buildTask(input))
-    const trusted = outside(buildTask({ ...input, trusted: true }))
+    const infra = { ...input, protectedPaths: ["infra/**"] }
+    const open = outside(buildTask(infra))
+    const trusted = outside(buildTask({ ...infra, trusted: true }))
     expect(open).toContain(
       "Change one only where a team comment asks for that change:",
     )
@@ -100,6 +142,7 @@ describe("the fixer's task", () => {
     expect(rules).toContain("A hard problem, or a choice between ways to solve")
     expect(rules).toContain("Never for a request for something new")
     expect(rules).toContain("KAIDO-NOTE")
+    expect(rules).toContain("KAIDO-CLOSE: <wont_fix, not_a_bug or already_")
     expect(buildTask(input)).toContain(
       'source="triage note - written without seeing the code"',
     )

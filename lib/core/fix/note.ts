@@ -65,13 +65,13 @@ function wrap(line: string): string[] {
 }
 
 /**
- * The note as a part of a pull request. Inside a code block nobody is
- * mentioned and no link, image or HTML is drawn; the block's fence is longer
- * than any in the text. Addresses are broken up for mail programs, which make
- * links of plain text.
+ * A session's words for the forge. Inside a code block nobody is mentioned and
+ * no link, image or HTML is drawn; the block's fence is longer than any in the
+ * text. Addresses are broken up for mail programs, which make links of plain
+ * text.
  */
-export function noteSection(note: string): string {
-  const text = note
+export function plainBlock(words: string): string {
+  const text = words
     .split("\n")
     .flatMap(wrap)
     .map((line) => inert(line).replace(/\/(?=\/)|\bwww(?=\.)/gi, "$&\u200b"))
@@ -81,5 +81,9 @@ export function noteSection(note: string): string {
     ...[...text.matchAll(/`+/g)].map(([run]) => run.length),
   )
   const fence = "`".repeat(longest + 1)
-  return `The coding agent wrote this about its change. Kaido did not check it.\n\n${fence}text\n${text}\n${fence}`
+  return `${fence}text\n${text}\n${fence}`
 }
+
+/** The note as a part of a pull request. */
+export const noteSection = (note: string): string =>
+  `The coding agent wrote this about its change. Kaido did not check it.\n\n${plainBlock(note)}`

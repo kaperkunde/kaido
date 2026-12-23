@@ -22,10 +22,16 @@ export const FINAL_STATES: FixState[] = [
   "abandoned",
   "reproduced",
   "not_reproduced",
+  "passed",
 ]
 
 /** Under way. `paused` is neither this nor over: it holds nothing up. */
-export const ACTIVE_STATES: FixState[] = ["queued", ...BUSY_STATES, "pr_open"]
+export const ACTIVE_STATES: FixState[] = [
+  "queued",
+  ...BUSY_STATES,
+  "pr_open",
+  "waiting_outside",
+]
 
 /** Under way, or waiting for a person: to answer, or to merge. */
 export const UNFINISHED_STATES: FixState[] = [
@@ -51,4 +57,14 @@ export function asksPerson(run: {
     run.abandonReason === "needs_person" &&
     (run.state === "paused" || run.state === "abandoned")
   )
+}
+
+/** What became of a run's checks, as `ciState` says it. */
+export const CI = {
+  pending: "pending",
+  passed: "passed",
+  failed: "failed",
+  timedOut: "timed out",
+  none: "no checks",
+  conflicts: "conflicts",
 }
