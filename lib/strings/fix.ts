@@ -46,10 +46,10 @@ export const SETUP = {
   checksHint: "Comma separated. Empty: every check.",
   redGreen: "Red/green: reproduce bugs with a failing test first",
   redGreenHint:
-    "A first session writes the test. The fix starts from it and makes it pass.",
+    "A first session writes a test that shows the harm. The fix starts from it. A bug it cannot reproduce is fixed only if the fixer finds the cause in the code; otherwise it goes to a person.",
   onlyReproduced: "Only fix bugs that were reproduced",
   onlyReproducedHint:
-    "The others go to a person. Bugs that a test cannot prove, such as wording or layout, are fixed as usual.",
+    "The others go to a person at once, before the fixer looks for a cause. Bugs that a test cannot prove, such as wording or layout, are fixed as usual.",
   paths: "Paths a fixer must not change",
   pathsHint:
     "One glob per line. A change to one becomes a PR for a human, never merged.",
@@ -174,7 +174,7 @@ export const ABANDON = {
   outcome: (reason: string) => `Abandoned: ${reason}`,
   review: {
     needs_person:
-      "The fixer ended without a change: it needs a person to decide.",
+      "The fixer ended without a change: it needs a person to decide. To go on, answer in a comment for the fixer, then choose fix.",
     trusted:
       "The fixer ended without a change. This is a trusted request, so Kaido does not close it.",
     comment:
@@ -204,9 +204,9 @@ export const REPRODUCE = {
   keeps: "A later fix starts from this branch.",
   run: (number: number) => `Fix run #${number}`,
   review:
-    "The bug could not be reproduced with a failing test. Approve to fix it without one.",
+    "The bug could not be reproduced with a failing test. Approve to let the fixer look for the cause. It fixes the bug only if it finds one.",
   unused:
-    "A failing test was written, but it could not be used: the fix run says why. Approve to fix the bug without it.",
+    "A failing test was written, but it could not be used: the fix run says why. Approve to let the fixer look for the cause without it.",
   said: "The reproducer wrote",
   by: "Reproducer",
 }

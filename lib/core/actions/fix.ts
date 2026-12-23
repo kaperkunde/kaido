@@ -259,7 +259,7 @@ export const updateFixSetup = defineAction({
       .boolean()
       .optional()
       .describe(
-        "With redGreen: a bug that could not be reproduced goes to a person instead of being fixed. Left out: unchanged.",
+        "With redGreen: a bug that could not be reproduced goes to a person at once. Off: a fixer looks for the cause, and it goes to a person if there is none to find. Left out: unchanged.",
       ),
     requiredChecks: list(30)
       .default([])

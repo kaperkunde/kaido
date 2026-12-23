@@ -15,13 +15,13 @@ export const NOT_REPRODUCED_MARK = "KAIDO-NOT-REPRODUCED"
 const NOTE_MAX = 1000
 
 export const REPRODUCE_END_RULES = [
-  "- End with one of these as your last message, with nothing before it and no code block around it.",
+  "- Otherwise end with one of these as your last message, with nothing before it and no code block around it.",
   "  When your test fails for the right reason and is pushed:",
   REPRODUCED_MARK,
   "<which test it is, how to run it and how it fails>",
-  "  When you cannot reproduce the bug, push nothing and write:",
+  "  When you cannot reproduce the bug, whatever the reason, push nothing and write:",
   NOT_REPRODUCED_MARK,
-  "<what you tried>",
+  "<what you tried, and what stopped you>",
 ].join("\n")
 
 export type Reproduction = { result: ReproResult; note: string }

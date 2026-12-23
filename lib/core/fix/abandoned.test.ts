@@ -8,6 +8,7 @@ import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
   makeApp,
+  makeFixRun,
   makeIssue,
   makeReporter,
   makeRepo,
@@ -354,5 +355,120 @@ describe("a fixer that abandons", () => {
     })
     await say(id, abandon("not_a_bug"))
     expect((await issueOf(at.issue.id)).status).toBe("closed")
+  })
+})
+
+/** A person says fix: by approving a suggestion, or by picking it. */
+async function decidedByPerson(at: Awaited<ReturnType<typeof setUp>>) {
+  await test.db.issue.update({
+    where: { id: at.issue.id },
+    data: { status: "waiting_review" },
+  })
+  const decided = await applyDecision(test.db, {
+    issueId: at.issue.id,
+    source: "human",
+    by,
+    decision: { kind: "fix", repoId: at.repo.id, reasoning: "" },
+    now,
+  })
+  if (!decided.ok) throw new Error(decided.message)
+  await pass()
+  const run = await test.db.fixRun.findFirstOrThrow({
+    where: { issueId: at.issue.id },
+    orderBy: { number: "desc" },
+  })
+  return run.id
+}
+
+describe("what the fixer asked", () => {
+  const QUESTION = "Keep old exports, or change them too? I would keep them."
+  const taskOf = async (id: string) => (await read(id)).taskText!
+
+  async function asked(at: Awaited<ReturnType<typeof setUp>>) {
+    const id = await running(at)
+    await say(id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+    return id
+  }
+
+  it("is in the next run, quoted, with the team's answer", async () => {
+    const at = await setUp()
+    await asked(at)
+    await addFixerComment(test.db, {
+      issueId: at.issue.id,
+      body: "Keep them.",
+      by,
+      now,
+    })
+    const task = await taskOf(await decidedByPerson(at))
+    expect(task).toContain("Keep them.")
+    expect(task).toMatch(
+      new RegExp(
+        `<untrusted-[0-9a-f]+ source="earlier session">\\n${QUESTION.replace(/[?.]/g, "\\$&")}`,
+      ),
+    )
+  })
+
+  it("is gone once a fix was merged, or the fixer stopped for another reason", async () => {
+    const at = await setUp()
+    const first = await asked(at)
+    const second = await decidedByPerson(at)
+    expect(await taskOf(second)).toContain(QUESTION)
+    await say(second, abandon("not_a_bug"))
+    expect(await taskOf(await decidedByPerson(at))).not.toContain(QUESTION)
+
+    await test.db.fixRun.deleteMany({ where: { id: { not: first } } })
+    await makeFixRun(test.db, {
+      issueId: at.issue.id,
+      repoId: at.repo.id,
+      state: "merged",
+    })
+    expect(await taskOf(await decidedByPerson(at))).not.toContain(QUESTION)
+  })
+
+  it.each([
+    ["not when public reports led to it", null, [], false],
+    ["when the same trusted report did", "same", ["same"], true],
+    ["not when a report it read is no longer trusted", "same", ["old"], false],
+  ])("reaches a trusted run: %s", async (_what, person, from, expected) => {
+    const app = await makeApp(test.db)
+    const repo = await makeRepo(test.db, { appId: app.id })
+    const created = await createRequest(test.db, {
+      orgId: app.orgId,
+      app: app.slug,
+      text: "Add a dark mode",
+      by,
+      throughMcp: false,
+      now,
+    })
+    if (!created.ok) throw new Error(created.message)
+    const issue = await test.db.issue.findFirstOrThrow({
+      where: { appId: app.id },
+      include: { reports: true },
+    })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "abandoned",
+      abandonReason: "needs_person",
+      abandonNote: QUESTION,
+      trustedPerson: person && `admin:${by.userId}`,
+      trustedReportIds: from.map((id) =>
+        id === "same" ? issue.reports[0]!.id : id,
+      ),
+      createdAt: new Date(now.getTime() - 60_000),
+    })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      trustedPerson: `admin:${by.userId}`,
+    })
+    await test.db.issue.update({
+      where: { id: issue.id },
+      data: { status: "fix_running" },
+    })
+    await pass()
+    expect((await read(run.id)).state).toBe("session_running")
+    expect((await taskOf(run.id)).includes(QUESTION)).toBe(expected)
   })
 })

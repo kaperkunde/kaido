@@ -15,7 +15,7 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import { ABANDON, INSTRUCTIONS } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
-import { readAbandon, type Abandoned } from "./abandon"
+import { askedBefore, readAbandon, type Abandoned } from "./abandon"
 import { oneLine } from "./claude-sessions"
 import {
   claimForTask,
@@ -242,6 +242,11 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     testNote: run.testNote,
     instructions: repo.fixerInstructions,
     targetBranch: run.targetBranch ?? repo.targetBranch,
+    question: await askedBefore(
+      db,
+      run,
+      trusted?.map((row) => row.reportId) ?? null,
+    ),
   }
   // Said out loud, not sent short.
   if (instructionsCrowdOut(input)) {
