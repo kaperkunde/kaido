@@ -5,23 +5,29 @@ import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { PULLS } from "@/lib/strings/pulls"
 
+import { KeepFresh } from "./keep-fresh"
 import { PullCards } from "./pull-cards"
 import { PullNotices } from "./pull-notices"
 
 const SHOWN = 5
 
 /**
- * The open pull requests on the overview: a few of Kaido's and people's, the
- * bots' only counted. Nothing when nothing is open.
+ * The open pull requests on the overview: what is ready to merge, then a few of
+ * Kaido's and people's. Other ones of bots are only counted. Nothing when
+ * nothing is open.
  */
 export async function OverviewPulls() {
   const result = await runQuery(listPullRequests, { limit: SHOWN })
   if (!result.ok) return null
-  const { total, counts, unreadable } = result
+  const { total, ready, counts, unreadable } = result
   // A repository that could not be read may well have some open.
-  if (total === 0 && unreadable.length === 0) return null
+  if (result.pullRequests.length === 0 && unreadable.length === 0) {
+    return <KeepFresh />
+  }
   // Bots' come last, so the first ones hold every other one there is room for.
-  const shown = result.pullRequests.filter((pull) => pull.openedBy !== "bots")
+  const shown = result.pullRequests.filter(
+    (pull) => pull.ready || pull.merged || pull.openedBy !== "bots",
+  )
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
@@ -40,6 +46,8 @@ export async function OverviewPulls() {
           {PULLS.all}
         </Link>
       </div>
+      <KeepFresh />
+      {ready > 0 && <p className="text-success">{PULLS.readyCount(ready)}</p>}
       <PullNotices unreadable={unreadable} />
       <PullCards pulls={shown} />
       {counts.bots > 0 && (

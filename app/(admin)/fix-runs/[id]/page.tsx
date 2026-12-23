@@ -6,6 +6,7 @@ import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
+import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { FixStateBadge } from "@/components/shared/status-badge"
@@ -130,6 +131,8 @@ export default async function FixRunPage({
         </p>
         {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
       </div>
+
+      <LinkedPulls fixRunId={run.id} />
 
       <Card>
         <CardContent className="flex flex-col gap-3">

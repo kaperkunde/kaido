@@ -2,7 +2,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { ForgeOpenPullRequest, RepoName } from "@/lib/core/contracts/forge"
 
-import { looksLikeBot } from "../bots"
+import { looksLikeBot, onlyHeld } from "../bots"
 import { forgeRequest, type ForgeClient, type ForgeResponse } from "../http"
 import { parseRepoName } from "../repo-name"
 
@@ -20,13 +20,25 @@ const QUERY = `query($owner: String!, $name: String!, $after: String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number title isDraft createdAt baseRefName headRefName isCrossRepository mergeable headRefOid
+        mergeStateStatus reviewDecision
         author { login __typename }
         labels(first: 20) { nodes { name } }
-        commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }
+        commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state contexts(first: 100) { totalCount nodes {
+          __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state }
+        } } } } } }
       }
     }
   }
 }`
+
+type Context =
+  | {
+      __typename: "CheckRun"
+      name: string
+      status: string
+      conclusion: string | null
+    }
+  | { __typename: "StatusContext"; context: string; state: string }
 
 type Node = {
   number: number
@@ -38,6 +50,8 @@ type Node = {
   headRefOid: string
   isCrossRepository: boolean
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
+  mergeStateStatus?: string
+  reviewDecision?: string | null
   author: { login: string; __typename: string } | null
   labels: { nodes: { name: string }[] } | null
   commits: {
@@ -45,7 +59,10 @@ type Node = {
       commit: {
         /** `user` is empty for a bot's or an unknown address's commit. */
         author?: { user: { login: string } | null } | null
-        statusCheckRollup: { state: string } | null
+        statusCheckRollup: {
+          state: string
+          contexts?: { totalCount: number; nodes: (Context | null)[] | null }
+        } | null
       }
     } | null)[]
   }
@@ -76,8 +93,53 @@ const CHECKS: Record<string, ForgeOpenPullRequest["checks"]> = {
   EXPECTED: "running",
 }
 
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED", "STALE"])
+
+/** One name for each check, by what became of it. */
+function namesOf(contexts: Context[]) {
+  const rows = contexts.map((row) =>
+    row.__typename === "CheckRun"
+      ? {
+          name: row.name,
+          pending: row.status !== "COMPLETED",
+          passed: PASSED.has(row.conclusion ?? ""),
+        }
+      : {
+          name: row.context,
+          pending: row.state === "PENDING" || row.state === "EXPECTED",
+          passed: row.state === "SUCCESS",
+        },
+  )
+  const unique = (of: typeof rows) => [...new Set(of.map((row) => row.name))]
+  return {
+    ran: unique(rows),
+    pending: unique(rows.filter((row) => row.pending)),
+    failed: unique(rows.filter((row) => !row.pending && !row.passed)),
+  }
+}
+
+/** What the forge's rules say. Null: nothing, or it is still working it out. */
+const RULES: Record<string, ForgeOpenPullRequest["rules"]> = {
+  BLOCKED: "blocked",
+  BEHIND: "behind",
+}
+const REVIEWS: Record<string, ForgeOpenPullRequest["review"]> = {
+  CHANGES_REQUESTED: "changes",
+  REVIEW_REQUIRED: "required",
+}
+
 function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
-  const state = node.commits.nodes[0]?.commit.statusCheckRollup?.state
+  const rollup = node.commits.nodes[0]?.commit.statusCheckRollup
+  const state = rollup?.state
+  const contexts = (rollup?.contexts?.nodes ?? []).filter((row) => row !== null)
+  const { ran, pending, failed } = namesOf(contexts)
+  const checks = state
+    ? (CHECKS[state] ?? "unknown")
+    : refused
+      ? "unknown"
+      : "none"
+  const whole =
+    checks === "none" || rollup?.contexts?.totalCount === contexts.length
   const author = node.author?.login ?? "ghost"
   return {
     number: node.number,
@@ -91,7 +153,13 @@ function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
     headSha: node.headRefOid,
     headByPerson: Boolean(node.commits.nodes[0]?.commit.author?.user),
     labels: (node.labels?.nodes ?? []).map((label) => label.name),
-    checks: state ? (CHECKS[state] ?? "unknown") : refused ? "unknown" : "none",
+    checks:
+      checks === "running" && whole && onlyHeld(pending) ? "held" : checks,
+    pending,
+    failed,
+    ...(whole ? { ran } : {}),
+    review: REVIEWS[node.reviewDecision ?? ""] ?? null,
+    rules: RULES[node.mergeStateStatus ?? ""] ?? null,
     conflicts:
       node.mergeable === "UNKNOWN" ? null : node.mergeable === "CONFLICTING",
     createdAt: new Date(node.createdAt),

@@ -21,12 +21,20 @@ const item = z.object({
   ownBranch: z.boolean(),
   headSha: z.string().default(""),
   labels: z.array(z.string()),
-  checks: z.enum(["passed", "failed", "running", "none", "unknown"]),
+  checks: z.enum(["passed", "failed", "running", "held", "none", "unknown"]),
+  pending: z.array(z.string()).default([]),
+  failed: z.array(z.string()).default([]),
+  /** Null: not all of them are known. */
+  ran: z.array(z.string()).nullable().default(null),
+  review: z.enum(["changes", "required"]).nullable().default(null),
+  rules: z.enum(["blocked", "behind"]).nullable().default(null),
   conflicts: z.boolean().nullable(),
   createdAt: z.iso.datetime(),
 })
 
 export type StoredPull = z.output<typeof item>
+
+const names = (from: string[] = []) => from.map((name) => clean(name, 100))
 
 export function toStored(pull: ForgeOpenPullRequest): StoredPull {
   return {
@@ -41,6 +49,11 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     headSha: clean(pull.headSha, 64),
     labels: pull.labels.slice(0, 20).map((label) => clean(label, 100)),
     checks: pull.checks,
+    pending: names(pull.pending),
+    failed: names(pull.failed),
+    ran: pull.ran ? names(pull.ran) : null,
+    review: pull.review ?? null,
+    rules: pull.rules ?? null,
     conflicts: pull.conflicts,
     createdAt: pull.createdAt.toISOString(),
   }

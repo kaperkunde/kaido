@@ -85,12 +85,17 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 
 - The screens and `list_pull_requests` read only `PullRequestSnapshot`, one row
   a repository, never the forge. `lib/core/pulls/read.ts` (its own scheduler
-  area) refills a row every five minutes, two while checks run, and at the next
-  minute after a GitHub `pull_request` delivery. A failed read keeps the old
-  list and waits ten minutes.
+  area) refills a row every five minutes, every minute while checks run, and
+  about two seconds after a GitHub `pull_request`, `check_suite` or `status`
+  delivery (`readStaleSoon`, once for a burst). A failed read keeps the old
+  list and waits ten minutes. One that a press of Merge got in stays ten
+  minutes, shown as merged.
 - GitHub is read with GraphQL, one request for 50 pull requests with their
-  checks and conflicts. No check events: that would need the App's owner to
-  change it.
+  checks and conflicts. Apps made before the check events were asked for do not
+  get them until their owner ticks them; the minute is the net.
+- `lib/core/pulls/ready.ts` alone says whether one is ready to merge, or in a
+  few words what it waits for. Checks of which only Renovate's own waiting time
+  is open are `held`, not running.
 - Kaido's own are known by the fix run's pull request number, or the App as
   author; never by a branch name or title alone. Links are built from the
   connection's host, not taken from an answer.
@@ -120,7 +125,8 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
   the head they saw plus the fixer's commits, squash first, not past branch
   protection. It merges at once only where `requiredChecks` is set and all
-  passed; else it waits for the checks to settle. A push by another, another
+  passed, or where they accepted that there are no checks and the pull request
+  has not changed for the settle time; else it waits for the checks to settle. A push by another, another
   base, a draft or a close drops it. A
   merge settles fix runs through `pullRequestMerged`.
 

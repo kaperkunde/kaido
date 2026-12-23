@@ -18,7 +18,14 @@ export const APP_PERMISSIONS = {
   metadata: "read",
 } as const
 
-export const APP_EVENTS = ["issues", "issue_comment", "pull_request"]
+/** The last two need no permission that is not above. */
+export const APP_EVENTS = [
+  "issues",
+  "issue_comment",
+  "pull_request",
+  "check_suite",
+  "status",
+]
 
 /** The web address of the GitHub the App lives on. */
 export type GithubHost = { web: string; api: string; userGiven: boolean }

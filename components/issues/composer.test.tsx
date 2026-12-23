@@ -27,6 +27,7 @@ vi.mock("@/lib/actions/review", () => ({
   approveReviewAction: vi.fn(),
   setVerdictAction: vi.fn(),
 }))
+vi.mock("@/components/pulls/linked-pulls", () => ({ LinkedPulls: nothing }))
 vi.mock("@/lib/core/actions/review", () => ({ getIssue: {} }))
 vi.mock("@/lib/server/action", () => ({
   runQuery: async () => ({

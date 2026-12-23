@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { ExternalLink } from "@/components/fix/safe-link"
+import { KeepFresh } from "@/components/pulls/keep-fresh"
 import { PullStatePill } from "@/components/pulls/pull-state"
 import { StopRunButton } from "@/components/pulls/stop-run-button"
 import { PageHeader } from "@/components/shared/page-header"
@@ -48,6 +49,7 @@ export default async function PullRunPage({
           </>
         }
       />
+      {!isOver(run.state) && <KeepFresh />}
       <div className="flex flex-col gap-1">
         <p className="wrap-anywhere">
           <bdi>{run.title}</bdi>
