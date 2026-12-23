@@ -576,6 +576,7 @@ model Repo {
   mainBranchRead      MainBranchRead?
   mainBranchChecks    MainBranchCheck[]
   pullRuns            PullRun[]
+  pullOpinions        PullOpinion[]
 
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
@@ -703,6 +704,9 @@ model PullRun {
   holdWhy        String?
   /// The reason not to merge yet that a person was shown, and merges anyway.
   acceptedHold   String?
+  /// What Kaido's opinion said to put right first, where a person asked for that
+  /// and then the merge. Untrusted.
+  toFix          String?
   /// In state checking: the checks that have yet to show on one commit, as the
   /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
   awaits         Json?
@@ -757,6 +761,39 @@ enum PullVerdict {
   fix
   close
   person
+  /// Only an opinion says it: a step outside the code comes first.
+  step
+}
+
+/// What Kaido recommends for an open pull request, for one head commit
+/// (lib/core/pulls/opinion.ts). A new commit gets a new one.
+model PullOpinion {
+  id        String       @id @default(cuid())
+  repoId    String
+  repo      Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber  Int
+  headSha   String
+  baseRef   String
+  /// A hash of what it changes, to know the same change after a rebase. Null:
+  /// not all of it could be read.
+  diff      String?
+  /// Never `person`. Null: none was made for this commit so far.
+  verdict   PullVerdict?
+  /// The model's own words. Untrusted, and so is `step`.
+  summary   String?
+  /// With `step`: what has to happen outside the code first.
+  step      String?
+  madeAt    DateTime?
+  /// The model is still to be asked. False without a verdict: it gave none.
+  pending   Boolean      @default(true)
+  tries     Int          @default(0)
+  /// Not asked again before this.
+  retryAt   DateTime?
+  /// The model's usage was out: nobody is asked before `retryAt`.
+  limited   Boolean      @default(false)
+  createdAt DateTime     @default(now())
+
+  @@unique([repoId, prNumber, headSha, baseRef])
 }
 
 enum PullRunState {

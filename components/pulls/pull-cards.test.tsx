@@ -25,6 +25,7 @@ vi.mock("@/lib/actions/pulls", () => ({
   mergePullAction: vi.fn(),
   cancelPullMergeAction: vi.fn(),
   closePullAction: vi.fn(),
+  requestPullOpinionAction: vi.fn(),
 }))
 
 const pull: PullRow = {
@@ -48,6 +49,8 @@ const pull: PullRow = {
   needsYou: true,
   needsPerson: false,
   hold: null,
+  opinion: null,
+  toFix: null,
   protectedChange: null,
   close: null,
   closeOlder: false,
@@ -73,6 +76,17 @@ const fixer: NonNullable<PullRow["fixer"]> = {
   at: "2026-12-01T00:00:00.000Z",
 }
 const fixRun = { id: "f", number: 28, working: true, merges: false }
+
+const advises = (
+  verdict: NonNullable<PullRow["opinion"]>["verdict"],
+  extra: Partial<NonNullable<PullRow["opinion"]>> = {},
+): PullRow["opinion"] => ({
+  state: "made",
+  verdict,
+  summary: "It updates the date picker.",
+  byRule: false,
+  ...extra,
+})
 
 const html = (change: Partial<PullRow>) =>
   renderToStaticMarkup(<PullCards pulls={[{ ...pull, ...change }]} merge />)
@@ -126,21 +140,26 @@ describe("the button on a pull request", () => {
   })
 
   it("offers to close one that has no use, before it offers to merge", () => {
-    const shown = html({ conflicts: true, close: "main has it already." })
-    expect(buttons({ conflicts: true, close: "main has it already." })).toEqual(
-      ["Close pull request", "Fix, then merge"],
-    )
-    expect(shown).toContain('data-variant="outline"')
-    expect(buttons({ close: "Dropped.", dropped: true })).toEqual([
+    const why = "main has it already."
+    const change = {
+      conflicts: true,
+      close: why,
+      opinion: advises("close", { summary: why, byRule: true }),
+    }
+    expect(buttons(change)).toEqual([
+      "Close pull request",
+      "More",
+      "Fix, then merge",
+    ])
+    expect(buttons({ ...change, dropped: true })).toEqual([
       "Close pull request",
     ])
   })
 
   it("offers that beside the merge once somebody pushed", () => {
-    const shown = html({ close: "main has it already.", closeOlder: true })
-    expect(shown.indexOf("Close pull request")).toBeGreaterThan(0)
-    expect(shown).toMatch(/data-variant="outline"[^>]*>Close pull request/)
-    expect(shown).toMatch(/data-variant="default"[^>]*>Merge</)
+    expect(
+      buttons({ close: "main has it already.", closeOlder: true }),
+    ).toEqual(["Merge", "More", "Close pull request"])
   })
 
   it("says why one was closed, and asks for nothing", () => {
@@ -160,14 +179,14 @@ describe("the button on a pull request", () => {
     const held: Partial<PullRow> = { ready: false, hold, waitsFor: hold }
     const times = (text: string, part: string) => text.split(part).length - 1
 
-    it("says why, offers to close it, and to merge only in the menu", () => {
+    it("says why, and offers to merge or to close it only in the menu", () => {
       const shown = html(held)
       expect(times(shown, "move the data.")).toBe(1)
       expect(shown).not.toContain("Ready to merge")
       expect(buttons(held)).toEqual([
-        "Close pull request",
         "More",
         "Merge anyway",
+        "Close pull request",
       ])
     })
 
@@ -184,11 +203,86 @@ describe("the button on a pull request", () => {
 
     it("offers no merge that cannot be, and no close under a fix run", () => {
       const fork = { ...held, checks: "failed" as const, ownBranch: false }
-      expect(buttons(fork)).toEqual(["Close pull request"])
+      expect(buttons(fork)).toEqual(["More", "Close pull request"])
       const run = { ...held, fixRun, waitsFor: "Waits for the fixer" }
       expect(buttons(run)).toEqual(["More", "Merge anyway"])
       expect(html(run)).toContain("Waits for the fixer")
       expect(html(run)).toContain("move the data.")
+    })
+  })
+
+  describe("with what Kaido recommends", () => {
+    const close = "Close pull request"
+    const waits = { summary: null }
+
+    it.each<[string, Partial<PullRow>, string[]]>([
+      ["merge", { opinion: advises("merge") }, ["Merge", "More", close]],
+      [
+        "fix",
+        { opinion: advises("fix"), toFix: "Put it right." },
+        ["Fix, then merge", "More", "Merge", close],
+      ],
+      ["close", { opinion: advises("close") }, [close, "More", "Merge anyway"]],
+      ["step", { opinion: advises("step") }, ["More", "Merge anyway", close]],
+      [
+        "step, with the fixer's reason",
+        { opinion: advises("step", { byRule: true }), hold: "Move the data." },
+        ["More", "Merge anyway", close],
+      ],
+      [
+        "nothing for now",
+        { opinion: advises(null, { state: "looking", ...waits }) },
+        ["More", "Merge", close],
+      ],
+      [
+        "nothing while its usage is out",
+        { opinion: advises(null, { state: "paused", ...waits }) },
+        ["More", "Merge", close],
+      ],
+      [
+        "nothing, as it failed",
+        { opinion: advises(null, { state: "failed", ...waits }) },
+        ["Merge", "More", close],
+      ],
+    ])("has %s as the button, and the others in the menu", (_, change, all) => {
+      expect(buttons(change).filter((name) => name !== "Look again")).toEqual(
+        all,
+      )
+    })
+
+    it("asks for a new one only where the model made it, or could not", () => {
+      const asks = (opinion: PullRow["opinion"]) =>
+        buttons({ opinion }).includes("Look again")
+      expect(asks(advises("merge"))).toBe(true)
+      expect(asks(advises(null, { state: "failed" }))).toBe(true)
+      expect(asks(advises(null, { state: "looking" }))).toBe(false)
+      expect(asks(advises("merge", { byRule: true }))).toBe(false)
+    })
+
+    it("cannot have a fork put right, and says so", () => {
+      const change = {
+        opinion: advises("fix"),
+        toFix: "Put it right.",
+        ownBranch: false,
+      }
+      expect(html(change)).toContain("From a fork")
+      expect(buttons(change)).not.toContain("Fix, then merge")
+    })
+
+    it("shows the summary as text, right under the title", () => {
+      const shown = html({
+        opinion: advises("merge", { summary: "<a href='x'>Safe</a>" }),
+      })
+      expect(shown).toContain("&lt;a href=")
+      expect(shown.indexOf("&lt;a")).toBeLessThan(shown.indexOf("Checks"))
+    })
+
+    it("says each state in words", () => {
+      const said = (state: "looking" | "paused" | "failed") =>
+        html({ opinion: advises(null, { state, ...waits }) })
+      expect(said("looking")).toContain("Being looked at")
+      expect(said("paused")).toContain("out of usage")
+      expect(said("failed")).toContain("could not form an opinion")
     })
   })
 

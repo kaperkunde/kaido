@@ -49,6 +49,8 @@ export type ForgePullRequestState = {
   merged: boolean
   draft: boolean
   title: string
+  /** Its description. Untrusted. */
+  body?: string
   author: string
   head: string
   headSha: string
@@ -271,6 +273,14 @@ export interface ForgeAdapter {
     repo: RepoName,
     number: number,
   ): Promise<Result<{ files: ForgeFileChange[] }>>
+  /**
+   * Where the default branch has this text, with the lines around it. A few
+   * places at most. Untrusted.
+   */
+  findText(
+    repo: RepoName,
+    text: string,
+  ): Promise<Result<{ places: { path: string; lines: string }[] }>>
   /**
    * The commits of `head` that `base` does not have. TOO_LARGE: not all of
    * them can be listed.

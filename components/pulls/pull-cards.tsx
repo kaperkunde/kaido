@@ -6,11 +6,10 @@ import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
 import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { paths } from "@/lib/core/urls"
-import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
-import { CloseButton } from "./close-button"
-import { MergeButton } from "./merge-button"
-import { Judged, PullStatePill } from "./pull-state"
+import { PullActions } from "./pull-actions"
+import { Judged, OpinionLine, PullStatePill } from "./pull-state"
 
 export type PullRow = Awaited<ReturnType<typeof listOpenPulls>>["items"][number]
 
@@ -87,6 +86,22 @@ function FixerRun({
   )
 }
 
+/** The opinion's line has the reason to hold it already. */
+const saysHold = ({ opinion, hold }: PullRow) =>
+  Boolean(
+    hold &&
+    opinion?.summary &&
+    (opinion.summary === hold ||
+      // The words of a hold to close are the opinion's.
+      (opinion.verdict === "close" && hold.endsWith(opinion.summary))),
+  )
+
+/** The card says it above: not a second time. */
+const isSaid = ({ opinion, hold }: PullRow, waitsFor: string) =>
+  waitsFor === hold ||
+  waitsFor === opinion?.summary ||
+  (opinion?.state === "looking" && waitsFor === OPINION.looking)
+
 /** One card a pull request. Its words come from the forge: plain text only. */
 export function PullCards({
   pulls,
@@ -123,6 +138,7 @@ export function PullCards({
             · <RelativeTime date={pull.createdAt} /> ·{" "}
             <bdi>{PULLS.into(pull.base)}</bdi>
           </p>
+          {pull.opinion && <OpinionLine {...pull.opinion} />}
           {/* Nobody has to do anything about its checks any more. */}
           {!pull.closed && (
             <p className="mt-1 flex flex-wrap gap-1">
@@ -140,8 +156,8 @@ export function PullCards({
               {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
             </p>
           )}
-          {pull.hold && <Words text={pull.hold} />}
-          {pull.waitsFor && pull.waitsFor !== pull.hold && (
+          {pull.hold && !saysHold(pull) && <Words text={pull.hold} />}
+          {pull.waitsFor && !isSaid(pull, pull.waitsFor) && (
             <p className="text-sm wrap-anywhere">
               <bdi>{pull.waitsFor}</bdi>
             </p>
@@ -160,13 +176,7 @@ export function PullCards({
             />
           )}
           {merge && pull.github && !pull.merged && !pull.closed && (
-            <>
-              {pull.close !== null && !pull.hold && <CloseButton pull={pull} />}
-              <MergeButton
-                pull={pull}
-                quiet={pull.close !== null && !pull.closeOlder}
-              />
-            </>
+            <PullActions pull={pull} />
           )}
           {(pull.issueNumber !== null || pull.fixRun) && (
             <p className="flex flex-wrap gap-x-4">

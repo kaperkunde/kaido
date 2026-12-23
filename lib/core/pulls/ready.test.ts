@@ -16,6 +16,7 @@ const pull: StoredPull = {
   head: "topic",
   ownBranch: true,
   headSha: "a",
+  headByPerson: true,
   labels: [],
   checks: "passed",
   pending: [],
@@ -54,6 +55,7 @@ const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
       fixRun: null,
       needsPerson: false,
       hold: null,
+      advice: null,
       requiredChecks: [],
       run: undefined,
       now,
@@ -63,6 +65,21 @@ const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
 const waits = (...given: Parameters<typeof stands>) => stands(...given).waitsFor
 
 describe("whether a pull request is ready to merge", () => {
+  it("waits for Kaido's opinion, which can want something put right", () => {
+    expect(stands({}, { advice: "looking" })).toEqual({
+      waitsFor: "Being looked at",
+      needsYou: false,
+    })
+    expect(stands({}, { advice: "fix" })).toMatchObject({ needsYou: true })
+    expect(waits({}, { advice: "fix" })).toContain("put right first")
+    // What a person has to do anyway is not hidden behind it.
+    expect(stands({ review: "required" }, { advice: "looking" })).toMatchObject(
+      {
+        needsYou: true,
+      },
+    )
+  })
+
   it("is ready when it is green and nothing holds it", () => {
     expect(waits({})).toBeNull()
     expect(waits({}, { run: { ...run, state: "passed" } })).toBeNull()

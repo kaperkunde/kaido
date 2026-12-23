@@ -75,6 +75,7 @@ export async function forgeRequest<T>(
   method: string,
   path: string,
   body?: unknown,
+  accept = "application/json",
 ): Promise<Result<ForgeResponse<T>>> {
   const auth = await client.authorization()
   if (!auth.ok) return auth
@@ -87,7 +88,7 @@ export async function forgeRequest<T>(
       {
         method,
         headers: {
-          accept: "application/json",
+          accept,
           "user-agent": "kaido",
           ...(auth.value ? { authorization: auth.value } : {}),
           ...(body === undefined ? {} : { "content-type": "application/json" }),
