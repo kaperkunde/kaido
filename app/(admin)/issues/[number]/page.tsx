@@ -1,4 +1,3 @@
-import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
@@ -9,15 +8,15 @@ import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
 import { CloseOrReopen } from "@/components/issues/header-actions"
 import { AppChoice, MoveToApp } from "@/components/review/app-choice"
+import { FixingOff } from "@/components/review/fixing-off"
 import { ReviewActions } from "@/components/review/review-actions"
+import { Rating } from "@/components/review/rating"
 import { RunButton } from "@/components/review/run-button"
-import { TriageForm } from "@/components/review/triage-form"
 import { VerdictPicker } from "@/components/review/verdict-picker"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
-import { SeverityBadge } from "@/components/shared/severity-badge"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
@@ -25,7 +24,7 @@ import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { ABANDON, COMMENTS, REPRODUCE } from "@/lib/strings/fix"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
-import { REVIEWER, TRIAGE, UI } from "@/lib/strings/review"
+import { REVIEWER, UI } from "@/lib/strings/review"
 import { trustCopy } from "@/lib/strings/trust"
 
 const CARD = "border-border bg-card rounded-card border p-4"
@@ -184,8 +183,13 @@ export default async function IssuePage({
           status={issue.status}
           maybeDuplicateOf={issue.maybeDuplicateOf}
         />
-        {issue.kind && <Pill>{TRIAGE.kinds[issue.kind]}</Pill>}
-        <SeverityBadge severity={issue.severity} />
+        <Rating
+          number={number}
+          kind={issue.kind}
+          severity={issue.severity}
+          kindByHand={issue.kindByHand}
+          severityByHand={issue.severityByHand}
+        />
         {issue.verdict && !awaiting && (
           <Pill tone="primary">
             {UI.verdict}: {issue.verdict.label}
@@ -207,31 +211,6 @@ export default async function IssuePage({
           />
         )}
       </div>
-
-      <Disclosure
-        title={TRIAGE.edit}
-        description={[
-          issue.kind ? TRIAGE.kinds[issue.kind] : TRIAGE.noKind,
-          issue.severity && TRIAGE.severities[issue.severity],
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      >
-        <TriageForm
-          // Fresh after a save or a review.
-          key={[
-            issue.kind,
-            issue.severity,
-            issue.kindByHand,
-            issue.severityByHand,
-          ].join()}
-          number={number}
-          kind={issue.kind}
-          severity={issue.severity}
-          kindByHand={issue.kindByHand}
-          severityByHand={issue.severityByHand}
-        />
-      </Disclosure>
 
       {appChoice?.undecided && !closed && (
         <section
@@ -278,6 +257,9 @@ export default async function IssuePage({
             step={awaiting.fixerNoteStep}
             question={awaiting.question}
           />
+          {fixRepos.length === 0 && !issue.appUndecided && (
+            <FixingOff app={issue.app} name={issue.appName} />
+          )}
           <ReviewActions
             number={number}
             recommended={awaiting.recommended}

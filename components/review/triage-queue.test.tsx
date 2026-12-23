@@ -29,6 +29,7 @@ const item = (fixRepos: string[]) =>
     kind: null,
     severity: null,
     appChoice: null,
+    app: "study",
     fixerNote: "Which limit?",
     fixerNoteStep: "fix",
     question: true,
@@ -37,6 +38,15 @@ const item = (fixRepos: string[]) =>
     recommendation: null,
     verdict: null,
     fixRepos: fixRepos.map(repo),
+  }) as unknown as QueueItem
+
+const held = (fixRepos: string[]) =>
+  ({
+    ...item(fixRepos),
+    fixerNote: null,
+    question: false,
+    askedBy: null,
+    recommended: { kind: "hold" },
   }) as unknown as QueueItem
 
 const landing = { strategy: "pr", targetBranch: null } as const
@@ -63,5 +73,26 @@ describe("a fixer's question on a card", () => {
     expect(html).toContain(QUEUE.askedGone)
     expect(html).toContain(QUEUE.chooseRepo)
     expect(html).not.toContain(QUEUE.effect.pr("web"))
+  })
+})
+
+describe("a card whose suggestion is not a fix", () => {
+  const card = (fixRepos: string[]) =>
+    renderToStaticMarkup(
+      <TriageQueue items={[held(fixRepos)]} total={1} repos={repos} />,
+    )
+
+  it("has Fix as a button beside the suggestion", () => {
+    const html = card(["web"])
+    expect(html).toContain(`>${QUEUE.approve.hold}</button>`)
+    expect(html).toContain(`>${QUEUE.approve.fix}</button>`)
+    expect(html).not.toContain("<details")
+  })
+
+  it("says so where fixing is on nowhere, and where to switch it on", () => {
+    const html = card([])
+    expect(html).not.toContain(`>${QUEUE.approve.fix}</button>`)
+    expect(html).toContain(QUEUE.fixingOff("Study"))
+    expect(html).toContain('href="/apps/study/fix"')
   })
 })
