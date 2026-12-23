@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { LIVE } from "@/lib/core/apps/live"
 import { endPaused } from "@/lib/core/fix/settle"
 import { PULL_BUSY } from "@/lib/core/pulls/store"
 
@@ -27,7 +28,7 @@ import {
 } from "@/lib/core/forge/setup"
 import { queueImport } from "@/lib/core/forge/import"
 import { syncRepo } from "@/lib/core/forge/sync"
-import { appUses, usedBy } from "@/lib/core/repos/links"
+import { appsUsing, appUses, usedBy } from "@/lib/core/repos/links"
 import { newSigningSecret } from "@/lib/core/security/hmac"
 import { secretBox } from "@/lib/core/security/secrets"
 import { absolute, paths } from "@/lib/core/urls"
@@ -306,6 +307,7 @@ const ACTIVE_FIX = [
   "branch_pushed",
   "pr_open",
   "waiting_ci",
+  "waiting_outside",
 ] as const
 
 /** A first import is under way, or is to be tried again. */
@@ -369,6 +371,7 @@ export const listRepositories = defineAction({
         include: {
           connection: true,
           apps: {
+            where: { app: LIVE },
             orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
             include: {
               app: { select: { id: true, slug: true, name: true } },
@@ -447,7 +450,7 @@ export const listAvailableRepositories = defineAction({
     const [rows, github] = await Promise.all([
       ctx.db.repo.findMany({
         where: { orgId: org.orgId },
-        include: { apps: { include: { app: true } } },
+        include: { apps: { where: { app: LIVE }, include: { app: true } } },
       }),
       connection.provider === "github"
         ? ctx.db.githubApp.findUnique({ where: { id: "install" } })
@@ -600,8 +603,7 @@ export const linkRepository = defineAction({
         return ok({ repositoryId: repo.id, already: true })
       }
       // Nothing was pulled while no app used it: its open issues are now.
-      const unused =
-        (await ctx.db.appRepo.count({ where: { repoId: repo.id } })) === 0
+      const unused = (await appsUsing(ctx.db, repo.id)).length === 0
       await ctx.db.appRepo.create({
         data: { appId, repoId: repo.id, createdAt: ctx.now },
       })

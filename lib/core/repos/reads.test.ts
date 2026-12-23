@@ -590,6 +590,7 @@ describe("other runs", () => {
       ageDays: 1,
       protectedPaths: [],
       instructions: "",
+      reruns: true,
     }
     const found = await of(5)
     if (!found.ok) throw new Error(found.message)

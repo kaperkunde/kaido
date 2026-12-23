@@ -10,7 +10,7 @@ import { reviewedRating } from "@/lib/core/issues/triage"
 import { kaidoJobs } from "@/lib/core/jobs"
 import { usedBy } from "@/lib/core/repos/links"
 import { readsAdded } from "@/lib/core/repos/reads"
-import { runsToday, trustedReports } from "@/lib/core/trust/evaluate"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type {
   FixRun,
@@ -27,8 +27,11 @@ import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
 import { latestTest } from "./reproduce"
 import { archiveSession, endPaused } from "./settle"
-import { ACTIVE_STATES } from "./states"
-import { move } from "./store"
+import { ACTIVE_STATES, CI } from "./states"
+import { move, type TimelineFacts } from "./store"
+
+/** `ciState` of a run a person got for something its session can repair. */
+const REPAIRABLE: string[] = [CI.failed, CI.timedOut, CI.conflicts]
 
 class NoLongerTrusted extends Error {}
 
@@ -42,7 +45,8 @@ export async function wakeRepo(db: Db, repoId: string, reason: string) {
  * or one whose pull request is open and has something new to do. It takes its
  * turn in the repository's queue, and then the session gets every comment it has
  * not had. `event` says why it goes on. What was handed to a person stays with
- * one: Kaido does not merge it any more.
+ * one, and Kaido does not merge it any more, unless only its checks or a
+ * conflict stood in the way: then it is still to be merged once they are solved.
  */
 export async function resumeRun(
   db: Db,
@@ -60,16 +64,23 @@ export async function resumeRun(
     | "attempts"
     | "headSha"
     | "ciState"
+    | "failureKey"
   > = {},
   detail?: string,
+  facts?: TimelineFacts,
 ): Promise<FixRun | null> {
   const handed = run.state === "pr_for_human"
+  const stillMerges = REPAIRABLE.includes(run.ciState ?? "")
   const queued = await move(
     db,
     run,
     {
       ...change,
-      ...(handed ? { strategy: "pr", deliveryByRules: false } : {}),
+      protectedFiles: [],
+      protectedWhy: null,
+      ...(handed && !stillMerges
+        ? { strategy: "pr", deliveryByRules: false }
+        : {}),
       state: "queued",
       abandonReason: null,
       outcome: null,
@@ -79,6 +90,7 @@ export async function resumeRun(
     now,
     event,
     detail,
+    facts,
   )
   if (queued && handed) {
     await db.issue.updateMany({
@@ -229,22 +241,14 @@ export async function queueFixRun(
   // A verdict made on trust: who it rests on now, not then.
   const trusted = Boolean(verdict?.trustedName)
   const found = trusted ? await trustedReports(db, issue) : []
-  const wanted = found.some((row) => row.replied) ? [] : found
+  const requester = found.some((row) => row.replied) ? null : (found[0] ?? null)
 
   const plan = reproduceOnly
     ? { step: "reproduce" as const, testResult: null, testNote: null }
     : await firstStep(db, issue, repo, input.triage, verdict?.source)
 
   const create = db.$transaction(async (tx) => {
-    // Takes the organization's row, so the daily limit counts one at a time.
     const number = await nextFixRunNumber(tx, issue.orgId)
-    let requester = null
-    for (const row of wanted) {
-      if ((await runsToday(tx, issue.orgId, row.person, now)) < row.dailyCap) {
-        requester = row
-        break
-      }
-    }
     if (input.mustBeTrusted && trusted && !requester) {
       throw new NoLongerTrusted()
     }

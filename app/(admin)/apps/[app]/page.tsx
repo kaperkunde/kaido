@@ -3,6 +3,7 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { notFound } from "next/navigation"
 
 import { AppSettingsForm } from "@/components/admin/app-settings-form"
+import { RemoveApp } from "@/components/admin/remove-app"
 import { WebhookSecret } from "@/components/admin/webhook-secret"
 import { RelativeTime } from "@/components/shared/relative-time"
 import { getApp } from "@/lib/core/actions/apps"
@@ -49,6 +50,7 @@ export default async function AppSettingsPage({
           )}
         </CardContent>
       </Card>
+      <RemoveApp app={app} />
     </div>
   )
 }

@@ -30,6 +30,8 @@ const item = z.object({
   rules: z.enum(["blocked", "behind"]).nullable().default(null),
   conflicts: z.boolean().nullable(),
   createdAt: z.iso.datetime(),
+  /** Kaido closed it since. The forge only lists open ones. */
+  closed: z.boolean().default(false),
 })
 
 export type StoredPull = z.output<typeof item>
@@ -56,6 +58,7 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     rules: pull.rules ?? null,
     conflicts: pull.conflicts,
     createdAt: pull.createdAt.toISOString(),
+    closed: false,
   }
 }
 

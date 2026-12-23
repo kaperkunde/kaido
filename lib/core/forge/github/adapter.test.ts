@@ -216,6 +216,46 @@ describe("the GitHub adapter", () => {
     })
   })
 
+  it("tells who made the commits of a branch, and only all of them", async () => {
+    const commit = (sha: string, login: string | null, verified: boolean) => ({
+      sha,
+      author: login && { login },
+      committer: login && { login },
+      commit: { message: "Fix it", verification: { verified } },
+    })
+    let more = false
+    route = (request, base) => ({
+      body: {
+        commits: [commit("a", "claude", true), commit("b", null, false)],
+      },
+      ...(more
+        ? { headers: { link: `<${base}${request.url}>; rel="next"` } }
+        : {}),
+    })
+    const read = () => adapter().commitsSince("acme/web", "main", "kaido/x")
+    expect(await read()).toEqual({
+      ok: true,
+      commits: [
+        {
+          sha: "a",
+          author: "claude",
+          committer: "claude",
+          verified: true,
+          message: "Fix it",
+        },
+        {
+          sha: "b",
+          author: null,
+          committer: null,
+          verified: false,
+          message: "Fix it",
+        },
+      ],
+    })
+    more = true
+    expect(await read()).toMatchObject({ ok: false, code: "TOO_LARGE" })
+  })
+
   it("compares branches, counting both paths of a rename", async () => {
     route = () => ({
       body: {
@@ -258,6 +298,9 @@ describe("the GitHub adapter", () => {
       pullRequest: { number: 7, merged: false },
     })
     expect(server.requests[0]?.url).toContain("head=acme%3Akaido%2Ffix")
+    expect(server.requests[0]?.url).not.toContain("base=")
+    await forge.findPullRequest("acme/web", "kaido/fix", "dev")
+    expect(server.requests[1]?.url).toContain("&base=dev")
     // A label that fails does not undo the pull request.
     expect(
       await forge.openPullRequest("acme/web", {
@@ -346,6 +389,21 @@ describe("the GitHub adapter", () => {
     }
   })
 
+  it("closes a pull request, and leaves its branch", async () => {
+    server.requests.length = 0
+    route = () => ({ body: {} })
+    expect(await adapter().closePullRequest("acme/web", 7)).toEqual({
+      ok: true,
+    })
+    expect(server.requests).toMatchObject([
+      {
+        method: "PATCH",
+        url: "/repos/acme/web/pulls/7",
+        body: { state: "closed" },
+      },
+    ])
+  })
+
   it("looks an account up by login", async () => {
     route = () => ({
       body: {
@@ -384,6 +442,7 @@ describe("the GitHub adapter", () => {
                 check_runs: [
                   {
                     name: "ci",
+                    node_id: "CR_1",
                     status: conclusion ? "completed" : "in_progress",
                     conclusion,
                     html_url: null,
@@ -408,6 +467,10 @@ describe("the GitHub adapter", () => {
       route = answer(conclusion, status)
       expect(await adapter().getChecks("acme/web", "abc")).toMatchObject({
         state,
+        runs: [
+          { name: "ci", suiteId: "CR_1" },
+          { name: "legacy", suiteId: null },
+        ],
       })
     }
   })

@@ -56,6 +56,7 @@ export function integrationInstructions(appSlug?: string) {
       "Create a key with create_api_key. It is shown once.",
       `Put the key in your server's environment as ${KEY_ENV}, never in the browser or the repository.`,
       "Add the server route and the form from `widget`.",
+      "If you send a report again after a failure, give each try the same Idempotency-Key header, one per report.",
       "Optional: set a webhook URL with update_app_settings, and get its signing secret with rotate_webhook_secret.",
       "Send a test report and check it arrives.",
     ],

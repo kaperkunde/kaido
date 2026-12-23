@@ -37,6 +37,8 @@ export const MAIN = {
     paused: "The fixer is paused. This goes on when the fixer does.",
     running: "The fixer is working on it.",
     asked: "The fixer needs you. Answer it on the issue.",
+    waits:
+      "The fixer waits for something outside the code. It goes on by itself.",
     pull_request: "There is a pull request with a fix.",
     off: "Fixing is off for this repository.",
     choose_app: "Choose its app on the issue first.",

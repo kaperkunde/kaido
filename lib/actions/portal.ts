@@ -18,6 +18,7 @@ import { changeAddress, resendLink } from "@/lib/core/portal/pending"
 import { submitReply } from "@/lib/core/portal/reply"
 import { CONFIRM_HOURS, gone } from "@/lib/core/portal/shared"
 import { plusOne, requestFollow } from "@/lib/core/portal/status"
+import { statusPath } from "@/lib/core/portal/status-link"
 import { submitReport } from "@/lib/core/portal/submit"
 import { paths, siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
@@ -80,8 +81,8 @@ export async function sendReport(
       target =
         paths.portalCheckEmail(org, app.slug) +
         (result.mailed ? "" : "?mail=failed")
-    } else if (result.kind === "sent" && result.number) {
-      target = `${paths.status(org, app.slug, result.number)}?sent=1`
+    } else if (result.kind === "sent" && result.issue) {
+      target = `${statusPath(app, result.issue)}&sent=1`
     } else {
       target = `${paths.portal(org, app.slug)}?sent=1`
     }
@@ -105,7 +106,7 @@ export async function sendReply(
     })
     if (!result.ok) return result
     target = app.portalEnabled
-      ? `${paths.status(app.org.slug, app.slug, result.number)}?sent=1`
+      ? `${statusPath(app, result.issue)}&sent=1`
       : `${paths.portal(app.org.slug, app.slug)}?sent=1`
     return ok()
   })
@@ -156,8 +157,8 @@ export async function confirmLink(
     if (!result.ok) return result
     ;(await cookies()).delete(PENDING_COOKIE)
     target =
-      result.number && app.portalEnabled
-        ? `${paths.status(app.org.slug, app.slug, result.number)}?confirmed=1`
+      result.issue && app.portalEnabled
+        ? `${statusPath(app, result.issue)}&confirmed=1`
         : `${paths.portal(app.org.slug, app.slug)}?confirmed=1`
     return ok()
   })
@@ -175,6 +176,7 @@ export async function followIssue(
     requestFollow(getDb(), {
       app,
       number: issueNumber(form),
+      key: field(form, "key"),
       email: field(form, "email"),
       ip: await clientIp(),
     }),
@@ -190,6 +192,7 @@ export async function addPlusOne(
     const result = await plusOne(getDb(), {
       app,
       number: issueNumber(form),
+      key: field(form, "key"),
       ip: await clientIp(),
     })
     return result.ok ? ok() : fail(result.code, result.message)

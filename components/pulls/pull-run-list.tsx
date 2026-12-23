@@ -4,6 +4,7 @@ import type { PullRunState } from "@/lib/generated/prisma/enums"
 import { RUNS } from "@/lib/strings/fix"
 import { PULLS } from "@/lib/strings/pulls"
 
+import { Words } from "./pull-cards"
 import { PullStatePill } from "./pull-state"
 
 type Row = {
@@ -12,6 +13,7 @@ type Row = {
   number: number
   state: PullRunState
   outOfUsage?: boolean
+  outcome?: string | null
 }
 
 /** The fixer's runs on pull requests, beside the fix runs. */
@@ -34,9 +36,12 @@ export function PullRunList({
           { header: RUNS.repo, cell: (run) => run.repo },
           {
             header: RUNS.state,
-            cell: (run) => (
-              <PullStatePill state={run.state} outOfUsage={run.outOfUsage} />
-            ),
+            cell: (run) =>
+              run.state === "closed" && run.outcome ? (
+                <Words text={run.outcome} />
+              ) : (
+                <PullStatePill state={run.state} outOfUsage={run.outOfUsage} />
+              ),
           },
         ]}
       />

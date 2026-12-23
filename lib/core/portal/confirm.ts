@@ -14,6 +14,8 @@ export type LinkPreview =
   | { kind: "report"; number: number | null; done: boolean }
   | { kind: "follow"; number: number }
 
+type IssueRef = { id: string; number: number }
+
 /** Reads only: mail scanners open links, so opening one confirms nothing. */
 export async function previewLink(
   db: Db,
@@ -47,7 +49,7 @@ async function findReport(
 ) {
   const report = await db.report.findFirst({
     where: { id: r, appId: app.id },
-    include: { issue: { select: { number: true } }, reporter: true },
+    include: { issue: { select: { id: true, number: true } }, reporter: true },
   })
   if (!report) return null
   const { externalId, email } = report.reporter
@@ -90,7 +92,7 @@ export async function redeemLink(
   app: PublicApp,
   token: string,
   now: Date = new Date(),
-): Promise<Result<{ number: number | null }>> {
+): Promise<Result<{ issue: IssueRef | null }>> {
   const value = read("confirm", token, now)
   if (!value) return gone()
   return "i" in value
@@ -103,19 +105,17 @@ async function confirm(
   app: PublicApp,
   value: { r: string; e: string },
   now: Date,
-): Promise<Result<{ number: number | null }>> {
+): Promise<Result<{ issue: IssueRef | null }>> {
   const report = await findReport(db, app, value)
   if (!report) return gone()
-  if (report.confirmedAt) return ok({ number: report.issue?.number ?? null })
+  if (report.confirmedAt) return ok({ issue: report.issue })
 
-  let issueId = report.issueId
-  let number = report.issue?.number ?? null
-  if (!issueId) {
+  let issue: IssueRef | null = report.issue
+  if (!issue) {
     // Held: only now does it reach an issue.
     const released = await confirmReport(db, { reportId: report.id, now })
     if (!released.ok) return released
-    issueId = released.issue?.id ?? null
-    number = released.issue?.number ?? null
+    issue = released.issue ?? null
   }
 
   await db.$transaction(async (tx) => {
@@ -128,9 +128,9 @@ async function confirm(
       },
     })
     await verifyReporter(tx, report.reporter, value.e, now)
-    if (issueId) await watchByEmail(tx, issueId, report.reporterId)
+    if (issue) await watchByEmail(tx, issue.id, report.reporterId)
   })
-  return ok({ number })
+  return ok({ issue })
 }
 
 async function follow(
@@ -138,7 +138,7 @@ async function follow(
   app: PublicApp,
   value: { i: string; e: string },
   now: Date,
-): Promise<Result<{ number: number | null }>> {
+): Promise<Result<{ issue: IssueRef | null }>> {
   const issue = await db.issue.findFirst({
     where: { id: value.i, appId: app.id },
   })
@@ -161,5 +161,5 @@ async function follow(
     await verifyReporter(tx, reporter, value.e, now)
     await watchByEmail(tx, issue.id, reporter.id)
   })
-  return ok({ number: issue.number })
+  return ok({ issue })
 }

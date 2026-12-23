@@ -293,6 +293,7 @@ describe("a repository used by several apps", () => {
           test.db,
           { ...at.web, org: at.org, portalEnabled: true },
           stored.number,
+          { admin: true },
         ),
       ).toBeNull()
       expect(

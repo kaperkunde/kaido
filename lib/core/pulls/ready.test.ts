@@ -25,6 +25,7 @@ const pull: StoredPull = {
   rules: null,
   conflicts: false,
   createdAt: now.toISOString(),
+  closed: false,
 }
 const run: NonNullable<Around["run"]> = {
   state: "checking",
@@ -34,12 +35,22 @@ const run: NonNullable<Around["run"]> = {
   startSha: "a",
   headSha: "a",
   missingChecks: [],
+  blockedOn: null,
+  closeWhy: null,
+  awaits: { head: "a", names: [] },
+  outsideAt: null,
+  outsideNote: null,
+  protectedFiles: [],
 }
+const fix = (
+  state: NonNullable<Around["fixRun"]>["state"],
+  merges = false,
+) => ({ number: 28, state, merges })
 const waits = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
   waitsFor(
     { ...pull, ...change },
     {
-      fixRunning: false,
+      fixRun: null,
       needsPerson: false,
       requiredChecks: [],
       run: undefined,
@@ -58,6 +69,27 @@ describe("whether a pull request is ready to merge", () => {
 
   it.each<[string, Partial<StoredPull>, Partial<Around>?]>([
     ["draft", { draft: true }],
+    [
+      "Renovate dropped this update",
+      { author: "renovate", isBot: true, title: "Update ws - abandoned" },
+    ],
+    [
+      "says that it can be closed",
+      { conflicts: true },
+      { run: { ...run, state: "stopped", closeWhy: "main has it." } },
+    ],
+    [
+      "Waits for its conflicts",
+      { conflicts: true },
+      {
+        run: {
+          ...run,
+          state: "stopped",
+          headSha: "b",
+          closeWhy: "main has it.",
+        },
+      },
+    ],
     ["conflicts with main", { conflicts: true }],
     ["look at conflicts", { conflicts: null }],
     ["a fix: test", { checks: "failed", failed: ["test"] }],
@@ -79,7 +111,29 @@ describe("whether a pull request is ready to merge", () => {
     ["you to look", {}, { needsPerson: true }],
     ["GitHub blocks it", { rules: "blocked" }],
     ["newest changes", { rules: "behind" }],
-    ["the fixer", {}, { fixRunning: true }],
+    ["the fixer", {}, { fixRun: fix("waiting_ci") }],
+    ["needs an answer", {}, { fixRun: fix("paused") }],
+    [
+      "Merges by itself once the checks are in",
+      { checks: "running" },
+      { fixRun: fix("waiting_ci", true) },
+    ],
+    [
+      "The fixer works on it. Then it merges by itself.",
+      {},
+      { fixRun: fix("session_running", true) },
+    ],
+    [
+      "Fix run #28 works on it first. Then it merges.",
+      {},
+      { run, fixRun: fix("session_running") },
+    ],
+    [
+      "The fixer works on it first",
+      { checks: "failed", failed: ["test"] },
+      { run },
+    ],
+    ["Waits for you", {}, { run: { ...run, blockedOn: "No runner." } }],
     ["the fixer", {}, { run: { ...run, merge: false, state: "running" } }],
     ["needs an answer", {}, { run: { ...run, state: "blocked" } }],
   ])("says: %s", (words, change, around) => {
@@ -101,6 +155,21 @@ describe("whether a pull request is ready to merge", () => {
     expect(waits({ checks: "running", pending: ["test"] }, { run })).toBe(
       "Merges once these have passed: test",
     )
+    // One that only a look at the repository's other commits tells of, and
+    // before that look.
+    const missing = { head: "a", names: ["build"] }
+    expect(waits({}, { run: { ...run, awaits: missing } })).toBe(
+      "Merges once these have passed: build",
+    )
+    expect(
+      waits({ ran: ["build"] }, { run: { ...run, awaits: missing } }),
+    ).toBe("Checks passed. Merges in 2 minutes unless another one starts.")
+    for (const awaits of [null, { head: "older", names: [] }]) {
+      expect(waits({}, { run: { ...run, awaits } })).toBe(
+        "Merges once its checks have passed",
+      )
+    }
+    expect(waits({ conflicts: null }, { run })).toContain("look at conflicts")
     // They accepted that for another commit than the fixer's, or a required
     // check is still to come.
     expect(waits(none, { run: { ...accepted, startSha: "b" } })).toBe(
@@ -110,6 +179,14 @@ describe("whether a pull request is ready to merge", () => {
       "Merges once these have passed: test",
     )
     expect(waits({}, { run: { ...run, state: "queued" } })).toContain("fixer")
+    const outside = { ...run, outsideAt: now, outsideNote: "No free machine." }
+    const red: Partial<StoredPull> = { checks: "failed", failed: ["test"] }
+    expect(waits(red, { run: outside })).toBe(
+      "Merges once its checks have passed. Waits for checks: No free machine.",
+    )
+    expect(waits(red, { run: { ...outside, merge: false } })).toBe(
+      "Waits for checks: No free machine.",
+    )
     expect(waits({}, { run: { ...run, state: "merging" } })).toContain(
       "being merged",
     )

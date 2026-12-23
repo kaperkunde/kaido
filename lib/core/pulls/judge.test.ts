@@ -12,7 +12,7 @@ import { judgedAs, readVerdict } from "./judge"
 import { listOpenPulls } from "./list"
 import { cancelMerge, requestMerge } from "./merge"
 import { tick as readPulls } from "./read"
-import { stopPullRun } from "./run"
+import { stopPullRun } from "./stop"
 
 let test: TestDb
 let fakes: ReturnType<typeof useFakes>
@@ -82,7 +82,7 @@ async function says(repo: Repo, text: string) {
 }
 
 const merges = () => bench.calls("mergePullRequest")
-const closes = () => bench.calls("closeIssue")
+const closes = () => bench.calls("closePullRequest")
 const MERGE = "KAIDO-VERDICT: merge\nA patch update with green checks."
 const CLOSE = "KAIDO-VERDICT: close\nThe base branch has this change."
 
@@ -255,7 +255,18 @@ describe("what comes of it", () => {
     })
     expect(fakes.forge.comments).toHaveLength(1)
     expect(fakes.forge.comments[0]!.body).not.toContain("base branch has")
-    expect((await listOpenPulls(test.db, repo.orgId)).items).toEqual([])
+    // It stays on the list for a while, as closed and with the reason.
+    const { items, total } = await listOpenPulls(test.db, repo.orgId)
+    expect(items).toMatchObject([
+      {
+        closed: true,
+        judged: {
+          verdict: "close",
+          reason: "The base branch has this change.",
+        },
+      },
+    ])
+    expect(total).toBe(0)
   })
 
   it("leaves one for a person, with the reason on the card", async () => {
@@ -328,6 +339,48 @@ describe("what stays with a person whatever the verdict", () => {
     await settles(repo)
   })
 
+  it("a fix whose checks fail: it does not go back to the fixer", async () => {
+    const { repo } = await judging({})
+    await bench.push(repo.id, {
+      said: "KAIDO-VERDICT: fix\nThe lock file was old.",
+      checks: [ciCheck("failed")],
+    })
+    await bench.pass()
+    await settles(repo)
+    expect(bench.sessions()).toHaveLength(1)
+  })
+
+  it("a fix without checks, also where none ran before", async () => {
+    const { repo, open } = await judging({ checks: [], mergeable: false })
+    open.mergeable = true
+    await bench.push(repo.id, {
+      said: "KAIDO-VERDICT: fix\nIt had conflicts.",
+      checks: [],
+    })
+    await bench.pass()
+    await settles(repo)
+  })
+
+  it("a merge that the forge refuses", async () => {
+    const { repo } = await judging()
+    fakes.forge.refuseMerge = true
+    await says(repo, MERGE)
+    await bench.pass(3)
+    await bench.pass(3)
+    expect(merges()).toHaveLength(1)
+    expect((await bench.run(repo.id)).state).toBe("stopped")
+  })
+
+  it.each([{ outsider: true }, { reopened: true }])(
+    "closing one with %o",
+    async (pull) => {
+      const { repo, open } = await judging({ ...GREEN, ...pull })
+      await says(repo, CLOSE)
+      await settles(repo)
+      expect(open.state).toBe("open")
+    },
+  )
+
   it("protected files", async () => {
     const { repo } = await judging()
     await says(repo, MERGE)
@@ -393,7 +446,12 @@ describe("a person comes in between", () => {
     ).toMatchObject({ ok: true })
     await says(repo, CLOSE)
     expect(closes()).toEqual([])
-    expect((await bench.run(repo.id)).state).toBe("stopped")
+    // It is only offered, as where the session was not to judge.
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      verdict: null,
+      closeWhy: "The base branch has this change.",
+    })
   })
 })
 

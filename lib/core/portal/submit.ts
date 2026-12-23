@@ -31,7 +31,7 @@ export type SubmitInput = {
 export type Submitted =
   /** Dropped as a bot's: shown as sent. */
   | { kind: "ignored" }
-  | { kind: "sent"; number: number | null }
+  | { kind: "sent"; issue: { id: string; number: number } | null }
   | {
       kind: "check_email"
       /** Keeps the check-email page to the one who sent the report. */
@@ -92,7 +92,7 @@ export async function submitReport(
   const { report, issue } = ingested
 
   if (!email) {
-    return ok({ kind: "sent" as const, number: issue?.number ?? null })
+    return ok({ kind: "sent" as const, issue: issue ?? null })
   }
   const mail = await mailReportLink(
     db,

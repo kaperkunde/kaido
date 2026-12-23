@@ -1,3 +1,4 @@
+import { OF_LIVE_APP } from "@/lib/core/apps/live"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
 /**
@@ -5,5 +6,9 @@ import type { Prisma } from "@/lib/generated/prisma/client"
  * and the only thing a count badge may show.
  */
 export function waitingForYou(orgId: string) {
-  return { orgId, status: "waiting_review" } satisfies Prisma.IssueWhereInput
+  return {
+    ...OF_LIVE_APP,
+    orgId,
+    status: "waiting_review",
+  } satisfies Prisma.IssueWhereInput
 }

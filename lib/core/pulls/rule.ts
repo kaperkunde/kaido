@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import type { Db } from "@/lib/db"
 
 /** The team's rule for what the fixer does with open pull requests. */
@@ -34,7 +35,7 @@ export type AppRule = { app: string; rule: string }
 /** What the apps that use a repository add to the organization's rule. */
 export async function appRules(db: Db, repoId: string): Promise<AppRule[]> {
   const apps = await db.app.findMany({
-    where: { repos: { some: { repoId } }, pullRule: { not: "" } },
+    where: { ...LIVE, repos: { some: { repoId } }, pullRule: { not: "" } },
     orderBy: { slug: "asc" },
     select: { name: true, pullRule: true },
   })

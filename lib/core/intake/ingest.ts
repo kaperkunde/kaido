@@ -36,6 +36,8 @@ import { nearestIssue } from "./match"
 const NOT_ACCEPTED = "This app does not accept reports at that trust level."
 const BLOCKED = "This reporter is blocked."
 const NO_ISSUE = "That issue does not exist."
+const KEY_REUSED =
+  "That Idempotency-Key was used for another report. Use a new one."
 
 /** Postgres stores no NUL character. */
 const clean = (value: string) => value.replaceAll("\u0000", "")
@@ -335,6 +337,30 @@ async function alreadyReceived(
   return { report, issue, outcome: "already_received" }
 }
 
+/**
+ * The report an app sends again because it never saw the answer. The same key
+ * with other words or another reporter is a mistake, and must not lose them.
+ */
+async function sentBefore(
+  db: DbTx,
+  {
+    appId,
+    sendKeyHash,
+    text,
+    externalId,
+  }: { appId: string; sendKeyHash: string; text: string; externalId: string },
+): Promise<Result<IngestResult> | null> {
+  const found = await db.report.findFirst({
+    where: { appId, sendKeyHash },
+    include: { issue: true, reporter: { select: { externalId: true } } },
+  })
+  if (!found) return null
+  const { issue, reporter, ...report } = found
+  return report.text === text && reporter.externalId === externalId
+    ? ok({ report, issue, outcome: "already_received" as const })
+    : fail("CONFLICT", KEY_REUSED)
+}
+
 /** The issue a forge's issue number stands for, if Kaido knows it. */
 async function issueForForge(
   db: Db,
@@ -373,7 +399,9 @@ export async function ingestReport(
   input: IngestInput,
 ): Promise<Result<IngestResult>> {
   const app = await db.app.findUnique({ where: { id: input.appId } })
-  if (!app) return fail("NOT_FOUND", "That app does not exist.")
+  if (!app || app.archivedAt) {
+    return fail("NOT_FOUND", "That app does not exist.")
+  }
   const text = clean(input.text)
   if (!text.trim()) {
     return fail("INVALID", "The report is empty.", { field: "text" })
@@ -390,6 +418,20 @@ export async function ingestReport(
     }
     const seen = await alreadyReceived(db, forge)
     if (seen) return ok(seen)
+  }
+
+  const externalId = externalIdFor(input)
+  const again = input.sendKey
+    ? {
+        appId: app.id,
+        sendKeyHash: hashToken(input.sendKey),
+        text,
+        externalId,
+      }
+    : null
+  if (again) {
+    const seen = await sentBefore(db, again)
+    if (seen) return seen
   }
 
   let replyTo: Issue | null = null
@@ -416,7 +458,6 @@ export async function ingestReport(
     (held && app.acceptedTrust.includes("verified_email"))
   if (!accepted) return fail("FORBIDDEN", NOT_ACCEPTED)
 
-  const externalId = externalIdFor(input)
   // Kaido names admins' own requests this way, and nobody else may.
   if (input.channel !== "admin" && /^admin:/i.test(externalId)) {
     return fail("INVALID", trustErrors.reservedId, { field: "reporter" })
@@ -466,6 +507,7 @@ export async function ingestReport(
     text,
     metadata: cleanMetadata(input.metadata),
     ipHash: input.ipHash ?? null,
+    sendKeyHash: again?.sendKeyHash ?? null,
     createdAt: now,
     ...(input.channel === "forge" && author
       ? {
@@ -493,6 +535,11 @@ export async function ingestReport(
     await lockApp(tx, app.id)
     if (forge) {
       const seen = await alreadyReceived(tx, forge)
+      if (seen) return { done: ok(seen) }
+    }
+    if (again) {
+      // Both may have been on their way at once.
+      const seen = await sentBefore(tx, again)
       if (seen) return { done: seen }
     }
     const reporter = await upsertReporter(tx, app, input, trust, now)
@@ -501,7 +548,7 @@ export async function ingestReport(
       const report = await tx.report.create({
         data: { ...data, reporterId: reporter.id, pendingEmail: true },
       })
-      return { done: { report, issue: null, outcome: "held" as const } }
+      return { done: ok({ report, issue: null, outcome: "held" as const }) }
     }
 
     if (replyTo) {
@@ -529,7 +576,7 @@ export async function ingestReport(
         })
       }
       await watch(tx, issue.id, reporter.id, channel, now)
-      return { done: { report, issue, outcome: "reply" as const } }
+      return { done: ok({ report, issue, outcome: "reply" as const }) }
     }
 
     const report = await tx.report.create({
@@ -560,7 +607,7 @@ export async function ingestReport(
     }
   }, TRANSACTION)
 
-  if (!stored.placed) return ok(stored.done)
+  if (!stored.placed) return stored.done
   // An imported issue joining another is not news to anyone.
   const quiet = input.metadata?.imported === true
   await afterPlacing(
@@ -589,6 +636,7 @@ export async function confirmReport(
   if (!report.pendingEmail) {
     return ok({ report, issue, outcome: "already_received" as const })
   }
+  if (app.archivedAt) return fail("NOT_FOUND", "That app does not exist.")
   if (reporter.blockedAt) return fail("FORBIDDEN", BLOCKED)
   if (!app.acceptedTrust.includes("verified_email")) {
     return fail("FORBIDDEN", NOT_ACCEPTED)
