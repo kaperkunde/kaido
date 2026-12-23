@@ -66,3 +66,7 @@ Set a URL in the app's settings. Each notice is a `POST` with
 `sha256=` + HMAC-SHA256 of `<timestamp>.<raw body>` with the app's signing
 secret. Reject old timestamps. Non-2xx answers are retried; dedupe on `id`.
 The URL must be public.
+
+With the portal on, `issue.url` is the private link to the issue's status page.
+Whoever has it can open the page, so show it only to the reporter the notice is
+about.

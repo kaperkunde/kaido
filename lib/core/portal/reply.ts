@@ -65,7 +65,7 @@ export async function submitReply(
     ip: string
     now?: Date
   },
-): Promise<Result<{ number: number }>> {
+): Promise<Result<{ issue: { id: string; number: number } }>> {
   const { app, now = new Date() } = input
   const found = await replyContext(db, app, input.token, now)
   if (!found) return gone()
@@ -93,5 +93,5 @@ export async function submitReply(
     now,
   })
   if (!ingested.ok) return ingested
-  return ok({ number: issue.number })
+  return ok({ issue })
 }

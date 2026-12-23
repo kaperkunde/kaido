@@ -7,6 +7,7 @@ import { notFound } from "next/navigation"
 import { CheckEmailForms } from "@/components/public/check-email-forms"
 import { findApp, formRules } from "@/lib/core/portal/apps"
 import { pendingReport } from "@/lib/core/portal/pending"
+import { statusPath } from "@/lib/core/portal/status-link"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { publicStrings as t } from "@/lib/strings/public"
@@ -39,8 +40,16 @@ export default async function CheckEmailPage({
               {t.checkSentTo} <strong>{pending.email}</strong>. {t.checkThen}
             </p>
             <p className="text-muted-foreground">
-              {t.checkSaved(pending.number)}
+              {t.checkSaved(pending.issue?.number ?? null)}
             </p>
+            {pending.issue && app.portalEnabled && (
+              <Link
+                href={statusPath(app, pending.issue)}
+                className="inline-flex min-h-11 items-center justify-center underline"
+              >
+                {t.seeStatus}
+              </Link>
+            )}
             <FormNote message={mail === "failed" ? t.mailFailed : null} />
             <CheckEmailForms org={org} app={slug} />
             <p className="text-muted-foreground text-xs">{t.checkSpam}</p>
