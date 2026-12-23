@@ -80,6 +80,14 @@ export default async function IssuesPage({
     : result.issues
   const repos = Object.fromEntries(setup.repos.map((r) => [r.id, r]))
 
+  const more = [
+    filter.verdict,
+    filter.channel,
+    filter.app,
+    filter.severity,
+    filter.maybeDuplicate,
+  ].filter(Boolean).length
+
   const href = (change: Record<string, string>) => {
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries({ ...params, ...change })) {
@@ -157,44 +165,6 @@ export default async function IssuesPage({
               ["fix_running", "Fix running"],
               ["closed", "Closed"],
             ])}
-            {select("verdict", UI.verdict, filter.verdict ?? "any", [
-              ["any", "Verdict: any"],
-              ["none", UI.notDecided],
-              ...VERDICT_KINDS.map((kind): [string, string] => [
-                kind,
-                kind.replace("_", " "),
-              ]),
-            ])}
-            {select("channel", UI.columns.channel, filter.channel ?? "any", [
-              ["any", "Channel: any"],
-              ["api", "API"],
-              ["forge", "Forge"],
-              ["portal", "Portal"],
-              ["admin", "Admin"],
-            ])}
-            {select("app", "App", filter.app ?? "", [
-              ["", "App: all"],
-              ...rules.apps.map((app): [string, string] => [
-                app.slug,
-                app.name,
-              ]),
-            ])}
-            {select("severity", TRIAGE.severity, filter.severity ?? "", [
-              ["", TRIAGE.anySeverity],
-              ...Object.values(Severity).map((value): [string, string] => [
-                value,
-                TRIAGE.severities[value],
-              ]),
-            ])}
-            {select(
-              "maybe",
-              "Maybe-duplicate",
-              filter.maybeDuplicate ? "1" : "",
-              [
-                ["", "Maybe-duplicate: any"],
-                ["1", "Maybe-duplicates only"],
-              ],
-            )}
             <Input
               name="q"
               type="search"
@@ -206,6 +176,57 @@ export default async function IssuesPage({
             <Button type="submit" variant="outline" className={TARGET}>
               {UI.filter}
             </Button>
+            {/* A closed <details> still submits what it holds. */}
+            <details className="col-span-2 md:w-full" open={more > 0}>
+              <summary className="text-primary flex min-h-11 cursor-pointer items-center text-sm font-medium md:min-h-8">
+                {UI.moreFilters(more)}
+              </summary>
+              <div className="grid grid-cols-2 gap-2 pt-1 md:flex md:flex-wrap">
+                {select("verdict", UI.verdict, filter.verdict ?? "any", [
+                  ["any", "Verdict: any"],
+                  ["none", UI.notDecided],
+                  ...VERDICT_KINDS.map((kind): [string, string] => [
+                    kind,
+                    kind.replace("_", " "),
+                  ]),
+                ])}
+                {select(
+                  "channel",
+                  UI.columns.channel,
+                  filter.channel ?? "any",
+                  [
+                    ["any", "Channel: any"],
+                    ["api", "API"],
+                    ["forge", "Forge"],
+                    ["portal", "Portal"],
+                    ["admin", "Admin"],
+                  ],
+                )}
+                {select("app", "App", filter.app ?? "", [
+                  ["", "App: all"],
+                  ...rules.apps.map((app): [string, string] => [
+                    app.slug,
+                    app.name,
+                  ]),
+                ])}
+                {select("severity", TRIAGE.severity, filter.severity ?? "", [
+                  ["", TRIAGE.anySeverity],
+                  ...Object.values(Severity).map((value): [string, string] => [
+                    value,
+                    TRIAGE.severities[value],
+                  ]),
+                ])}
+                {select(
+                  "maybe",
+                  "Maybe-duplicate",
+                  filter.maybeDuplicate ? "1" : "",
+                  [
+                    ["", "Maybe-duplicate: any"],
+                    ["1", "Maybe-duplicates only"],
+                  ],
+                )}
+              </div>
+            </details>
           </form>
 
           {triaging && queue.total > 0 && rows.length > 0 && (

@@ -2,6 +2,7 @@
 
 import { Button } from "@kaperkunde/ui/button"
 import { Card, CardContent } from "@kaperkunde/ui/card"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { FormError, FormNote } from "@kaperkunde/ui/form-status"
 import { Input } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
@@ -125,49 +126,52 @@ export function AppSettingsForm({
           </Field>
         </CardContent>
       </Card>
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          <h2>{dedupeStrings.title}</h2>
-          <p className="text-muted-foreground">{dedupeStrings.lead}</p>
-          <ThresholdBar low={low} high={high} />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label={dedupeStrings.high}
-              htmlFor="dedupeHigh"
-              hint={dedupeStrings.highHint}
-              error={fieldError("dedupeHigh")}
-            >
-              <Input
-                id="dedupeHigh"
-                type="number"
-                min={0.5}
-                max={1}
-                step={0.01}
-                value={high}
-                onChange={(event) => setHigh(Number(event.target.value))}
-                className="h-11"
-              />
-            </Field>
-            <Field
-              label={dedupeStrings.low}
-              htmlFor="dedupeLow"
-              hint={dedupeStrings.lowHint}
-              error={fieldError("dedupeLow")}
-            >
-              <Input
-                id="dedupeLow"
-                type="number"
-                min={0.5}
-                max={1}
-                step={0.01}
-                value={low}
-                onChange={(event) => setLow(Number(event.target.value))}
-                className="h-11"
-              />
-            </Field>
-          </div>
-        </CardContent>
-      </Card>
+      <Disclosure
+        title={dedupeStrings.title}
+        description={`${dedupeStrings.auto} ${high} · ${dedupeStrings.maybe} ${low}`}
+        defaultOpen={Boolean(
+          fieldError("dedupeHigh") ?? fieldError("dedupeLow"),
+        )}
+      >
+        <p className="text-muted-foreground">{dedupeStrings.lead}</p>
+        <ThresholdBar low={low} high={high} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label={dedupeStrings.high}
+            htmlFor="dedupeHigh"
+            hint={dedupeStrings.highHint}
+            error={fieldError("dedupeHigh")}
+          >
+            <Input
+              id="dedupeHigh"
+              type="number"
+              min={0.5}
+              max={1}
+              step={0.01}
+              value={high}
+              onChange={(event) => setHigh(Number(event.target.value))}
+              className="h-11"
+            />
+          </Field>
+          <Field
+            label={dedupeStrings.low}
+            htmlFor="dedupeLow"
+            hint={dedupeStrings.lowHint}
+            error={fieldError("dedupeLow")}
+          >
+            <Input
+              id="dedupeLow"
+              type="number"
+              min={0.5}
+              max={1}
+              step={0.01}
+              value={low}
+              onChange={(event) => setLow(Number(event.target.value))}
+              className="h-11"
+            />
+          </Field>
+        </div>
+      </Disclosure>
       {!error?.field && <FormError error={error?.error} />}
       <FormNote message={state.status === "ok" ? common.saved : null} />
       <Button type="submit" size="lg" disabled={pending} className="self-start">

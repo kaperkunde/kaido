@@ -1,13 +1,11 @@
+import { Disclosure } from "@kaperkunde/ui/disclosure"
+
 import { UI, VERDICT_TABLE } from "@/lib/strings/review"
 
 /** The fixed set (screen 07). */
 export function VerdictTable() {
   return (
-    <section className="border-border bg-card rounded-card flex flex-col gap-2 border p-4">
-      <div>
-        <h2>{UI.verdicts}</h2>
-        <p className="text-muted-foreground text-xs">{UI.verdictsHint}</p>
-      </div>
+    <Disclosure title={UI.verdicts} description={UI.verdictsHint}>
       <dl className="flex flex-col">
         {VERDICT_TABLE.map((row) => (
           <div
@@ -21,6 +19,6 @@ export function VerdictTable() {
           </div>
         ))}
       </dl>
-    </section>
+    </Disclosure>
   )
 }

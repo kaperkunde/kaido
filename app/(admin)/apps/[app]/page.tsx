@@ -2,11 +2,10 @@ import { ButtonLink } from "@kaperkunde/ui/button"
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import { notFound } from "next/navigation"
 
-import { ApiKeys } from "@/components/admin/api-keys"
 import { AppSettingsForm } from "@/components/admin/app-settings-form"
 import { WebhookSecret } from "@/components/admin/webhook-secret"
 import { RelativeTime } from "@/components/shared/relative-time"
-import { getApp, listApiKeys } from "@/lib/core/actions/apps"
+import { getApp } from "@/lib/core/actions/apps"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { appStrings, webhookStrings } from "@/lib/strings/admin"
@@ -17,11 +16,8 @@ export default async function AppSettingsPage({
   params: Promise<{ app: string }>
 }) {
   const { app: slug } = await params
-  const [found, keys] = await Promise.all([
-    runQuery(getApp, { app: slug }),
-    runQuery(listApiKeys, { app: slug }),
-  ])
-  if (!found.ok || !keys.ok) notFound()
+  const found = await runQuery(getApp, { app: slug })
+  if (!found.ok) notFound()
   const { app } = found
 
   return (
@@ -53,7 +49,6 @@ export default async function AppSettingsPage({
           )}
         </CardContent>
       </Card>
-      <ApiKeys app={app.slug} keys={keys.keys} />
     </div>
   )
 }

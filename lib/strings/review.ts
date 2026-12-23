@@ -107,6 +107,8 @@ export const UI = {
   waitingChip: (count: number) => `Waiting for review · ${count}`,
   search: "Search issues",
   filter: "Filter",
+  moreFilters: (on: number) =>
+    on ? `More filters · ${on} on` : "More filters",
   allIssues: "All issues",
   otherIssues: "Not waiting for you",
   newer: "← Newer",
@@ -216,6 +218,8 @@ export const UI = {
 
 /** What kind of issue it is and, for a bug, how bad. */
 export const TRIAGE = {
+  edit: "Kind and severity",
+  noKind: "Not rated",
   kinds: {
     bug: "Bug",
     feature: "Feature",

@@ -1,3 +1,4 @@
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
@@ -207,20 +208,30 @@ export default async function IssuePage({
         )}
       </div>
 
-      <TriageForm
-        // Fresh after a save or a review.
-        key={[
-          issue.kind,
-          issue.severity,
-          issue.kindByHand,
-          issue.severityByHand,
-        ].join()}
-        number={number}
-        kind={issue.kind}
-        severity={issue.severity}
-        kindByHand={issue.kindByHand}
-        severityByHand={issue.severityByHand}
-      />
+      <Disclosure
+        title={TRIAGE.edit}
+        description={[
+          issue.kind ? TRIAGE.kinds[issue.kind] : TRIAGE.noKind,
+          issue.severity && TRIAGE.severities[issue.severity],
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      >
+        <TriageForm
+          // Fresh after a save or a review.
+          key={[
+            issue.kind,
+            issue.severity,
+            issue.kindByHand,
+            issue.severityByHand,
+          ].join()}
+          number={number}
+          kind={issue.kind}
+          severity={issue.severity}
+          kindByHand={issue.kindByHand}
+          severityByHand={issue.severityByHand}
+        />
+      </Disclosure>
 
       {appChoice?.undecided && !closed && (
         <section

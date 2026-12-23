@@ -1,4 +1,5 @@
 import { Button, ButtonLink } from "@kaperkunde/ui/button"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { Select } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
 
@@ -211,12 +212,11 @@ export default async function ReportersPage({
           </nav>
         )}
 
-        <section className="border-border bg-card rounded-card border p-4">
-          <h2>{words.floodTitle}</h2>
-          <p className="text-muted-foreground mt-1">
+        <Disclosure title={words.floodTitle}>
+          <p className="text-muted-foreground">
             {words.flood(SPAM_VERDICTS, FLOOD_COPIES_PER_DAY)}
           </p>
-        </section>
+        </Disclosure>
       </div>
     </>
   )

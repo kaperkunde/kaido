@@ -222,23 +222,22 @@ export default async function FixRunPage({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          <h2>{RUNS.outcomes}</h2>
-          <dl className="flex flex-col gap-2">
-            {OUTCOMES.map(([outcome, when]) => (
-              <Row key={outcome} label={outcome}>
-                {when}
-              </Row>
-            ))}
-          </dl>
-          <h2>{RUNS.queue}</h2>
-          <p>
-            {RUNS.queueRule} {RUNS.next}:{" "}
-            {run.queuedNext[0] ? `#${run.queuedNext[0]}` : RUNS.none_}.
-          </p>
-        </CardContent>
-      </Card>
+      <Disclosure
+        title={RUNS.outcomes}
+        description={`${RUNS.next}: ${
+          run.queuedNext[0] ? `#${run.queuedNext[0]}` : RUNS.none_
+        }`}
+      >
+        <dl className="flex flex-col gap-2">
+          {OUTCOMES.map(([outcome, when]) => (
+            <Row key={outcome} label={outcome}>
+              {when}
+            </Row>
+          ))}
+        </dl>
+        <h2>{RUNS.queue}</h2>
+        <p>{RUNS.queueRule}</p>
+      </Disclosure>
     </>
   )
 }

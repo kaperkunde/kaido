@@ -66,43 +66,56 @@ export default async function RepositoriesPage() {
               <li key={repo.id} className={`${CARD} flex flex-col gap-4`}>
                 <RepositoryHeading repo={repo} />
 
-                <section className="flex flex-col gap-2">
-                  <h3 className="font-semibold">{forgeCopy.apps}</h3>
-                  {repo.apps.length === 0 && (
-                    <p className="text-muted-foreground text-sm">
-                      {forgeCopy.noApps}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    {repo.apps.map((app) => (
-                      <UnlinkButton
-                        key={app.id}
-                        app={app.id}
-                        repositoryId={repo.id}
-                        label={`${app.name} ✕`}
-                        confirm={forgeCopy.removeFromAppConfirm(
-                          repo.fullName,
-                          app.name,
-                        )}
-                      />
-                    ))}
-                  </div>
-                  <AddAppForm
-                    repositoryId={repo.id}
-                    apps={others.map(({ slug, name }) => ({ slug, name }))}
-                  />
-                </section>
+                <Disclosure
+                  title={forgeCopy.appsAndIssues}
+                  description={[
+                    repo.apps.length
+                      ? repo.apps.map((app) => app.name).join(", ")
+                      : forgeCopy.noApps,
+                    repo.pullIssues
+                      ? forgeCopy.pullingOn
+                      : forgeCopy.pullingOff,
+                  ].join(" · ")}
+                  defaultOpen={repo.apps.length === 0}
+                >
+                  <section className="flex flex-col gap-2">
+                    <h3 className="font-semibold">{forgeCopy.apps}</h3>
+                    {repo.apps.length === 0 && (
+                      <p className="text-muted-foreground text-sm">
+                        {forgeCopy.noApps}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {repo.apps.map((app) => (
+                        <UnlinkButton
+                          key={app.id}
+                          app={app.id}
+                          repositoryId={repo.id}
+                          label={`${app.name} ✕`}
+                          confirm={forgeCopy.removeFromAppConfirm(
+                            repo.fullName,
+                            app.name,
+                          )}
+                        />
+                      ))}
+                    </div>
+                    <AddAppForm
+                      repositoryId={repo.id}
+                      apps={others.map(({ slug, name }) => ({ slug, name }))}
+                    />
+                  </section>
 
-                <section className="flex flex-col gap-2">
-                  <h3 className="font-semibold">
-                    {forgeCopy.issuesTitle(forgeNames[repo.provider])}
-                  </h3>
-                  <RepositorySwitches
-                    repositoryId={repo.id}
-                    pullIssues={repo.pullIssues}
-                    pullBotIssues={repo.pullBotIssues}
-                  />
-                </section>
+                  <section className="flex flex-col gap-2">
+                    <h3 className="font-semibold">
+                      {forgeCopy.issuesTitle(forgeNames[repo.provider])}
+                    </h3>
+                    <RepositorySwitches
+                      repositoryId={repo.id}
+                      pullIssues={repo.pullIssues}
+                      pullBotIssues={repo.pullBotIssues}
+                    />
+                  </section>
+                </Disclosure>
 
                 {repo.fixingAvailable && (
                   <Disclosure title={forgeCopy.fixSetup}>
@@ -119,10 +132,12 @@ export default async function RepositoriesPage() {
         </ul>
       )}
 
-      <section className={`${CARD} flex flex-col gap-3`}>
-        <h2>{forgeCopy.addTitle}</h2>
+      <Disclosure
+        title={forgeCopy.addTitle}
+        defaultOpen={repos.repositories.length === 0}
+      >
         <ConnectRepoForm />
-      </section>
+      </Disclosure>
 
       {forges.ok && forges.connections.length > 0 && (
         <section className={`${CARD} flex flex-col gap-3`}>
