@@ -147,7 +147,7 @@ export const OUTCOMES = [
   ["Branch pushed", "branch only"],
   ["Failed", "session error, retried once"],
   ["Abandoned", "the fixer says why"],
-  ["Not reproduced", "only reproduced bugs are fixed, so a person decides"],
+  ["Not reproduced", "a person decides"],
 ] as const
 
 /** Why a fixer may end without a change. */

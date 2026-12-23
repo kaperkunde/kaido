@@ -26,6 +26,7 @@ export type ReproductionProps = {
   reproduction: {
     runId: string
     runNumber: number
+    repoId: string
     state: FixState
     result: ReproResult | null
     branch: string | null
@@ -44,7 +45,12 @@ export function Reproduction({
   canReproduce,
   repos,
 }: ReproductionProps) {
-  const [repoId, setRepoId] = useState(repos[0]?.id ?? "")
+  // The one tried last, else the first.
+  const [repoId, setRepoId] = useState(
+    repos.find((repo) => repo.id === reproduction?.repoId)?.id ??
+      repos[0]?.id ??
+      "",
+  )
   const { pending, error, run } = useRun()
   const asking = canReproduce && repos.length > 0
   if (!reproduction && !asking) return null

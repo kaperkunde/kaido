@@ -371,6 +371,7 @@ describe("reproduce on its own", () => {
       (await issueDetail(test.db, at.issue.id)).reproduction,
     ).toMatchObject({
       runId: id,
+      repoId: at.repo.id,
       result: "reproduced",
       branch: "claude/test",
       note: "test/export.test.ts fails on the date.",

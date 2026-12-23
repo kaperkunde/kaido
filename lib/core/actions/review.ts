@@ -356,6 +356,7 @@ export const getIssue = defineAction({
       .object({
         runId: z.string(),
         runNumber: z.number().int(),
+        repoId: z.string(),
         state: z.enum(Object.values(FixState) as [FixState, ...FixState[]]),
         result: z.enum(["reproduced", "not_reproduced"]).nullable(),
         branch: z.string().nullable(),

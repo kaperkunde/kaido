@@ -242,13 +242,6 @@ export default async function IssuePage({
         <MoveToApp number={number} apps={appChoice.apps} />
       )}
 
-      <Reproduction
-        number={number}
-        reproduction={detail.reproduction}
-        canReproduce={detail.canReproduce}
-        repos={fixRepos}
-      />
-
       {awaiting && (
         <section className={`${CARD} border-warning flex flex-col gap-2`}>
           <div>
@@ -273,6 +266,13 @@ export default async function IssuePage({
           />
         </section>
       )}
+
+      <Reproduction
+        number={number}
+        reproduction={detail.reproduction}
+        canReproduce={detail.canReproduce}
+        repos={fixRepos}
+      />
 
       <DetailSections
         reports={reports}

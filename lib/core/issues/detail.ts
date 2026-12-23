@@ -199,6 +199,7 @@ export async function issueDetail(db: Db, issueId: string) {
       ? {
           runId: tried.id,
           runNumber: tried.number,
+          repoId: tried.repoId,
           state: tried.state,
           result: tried.testResult,
           branch: tried.testBranch,
