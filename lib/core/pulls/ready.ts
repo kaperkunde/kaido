@@ -36,6 +36,8 @@ export type Around = {
   } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
+  /** Why it must not be merged yet, however green (./hold). */
+  hold: string | null
   requiredChecks: string[]
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
@@ -124,7 +126,7 @@ export function closeWhy(
 
 /**
  * Null: it is ready. The names of checks in it are untrusted, and so is what
- * the fixer says that it waits for.
+ * the fixer says that it waits for or needs first.
  */
 export function waitsFor(
   pull: StoredPull,
@@ -147,6 +149,7 @@ export function waitsFor(
   if (droppedByRenovate(pull)) return CLOSE.dropped
   if (pull.draft) return WAITS.draft
   if (around.fixRun) return fixing(around.fixRun, false)
+  if (around.hold) return around.hold
   if (closeWhy(pull, run)?.older === false) return WAITS.close
   if (pull.conflicts) return WAITS.conflicts(pull.base)
   if (pull.checks === "failed") return WAITS.failed(pull.failed)

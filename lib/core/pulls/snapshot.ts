@@ -2,6 +2,8 @@ import { z } from "zod"
 
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
 
+import { DATABASES, type Database } from "./database"
+
 /** What a snapshot holds: the forge's words, cleaned and cut. */
 
 /** Control characters, and the ones that reorder text on screen. */
@@ -30,6 +32,17 @@ const item = z.object({
   rules: z.enum(["blocked", "behind"]).nullable().default(null),
   conflicts: z.boolean().nullable(),
   createdAt: z.iso.datetime(),
+  /** The databases it moves to another major version. Null: not read yet. */
+  databases: z
+    .array(
+      z.object({
+        database: z.enum(Object.keys(DATABASES) as [Database, ...Database[]]),
+        from: z.string(),
+        to: z.string(),
+      }),
+    )
+    .nullable()
+    .default(null),
   /** Kaido closed it since. The forge only lists open ones. */
   closed: z.boolean().default(false),
 })
@@ -58,6 +71,7 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     rules: pull.rules ?? null,
     conflicts: pull.conflicts,
     createdAt: pull.createdAt.toISOString(),
+    databases: null,
     closed: false,
   }
 }

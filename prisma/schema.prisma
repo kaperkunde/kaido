@@ -689,6 +689,11 @@ model PullRun {
   /// A person pressed Merge although an earlier run said that: Kaido never
   /// closes it by itself.
   keep           Boolean        @default(false)
+  /// The fixer says which step outside the code has to come before a merge. It
+  /// holds until a person merges anyway. Untrusted.
+  holdWhy        String?
+  /// The reason not to merge yet that a person was shown, and merges anyway.
+  acceptedHold   String?
   /// In state checking: the checks that have yet to show on one commit, as the
   /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
   awaits         Json?
