@@ -8,6 +8,8 @@
   that was changed elsewhere before the page was refreshed.
 - The issue reviewer is told in which repository an issue was filed, which is
   normally the one to fix.
+- A fix in a repository without any checks goes to a person after 10 minutes and
+  says so, instead of after an hour as "CI did not finish in time".
 - When the fixer needs you, the issue says it is waiting for your answer and
   shows its whole question. Answer in the notes field and send it to fix.
 - Only deleted data, revoked or rotated secrets and replies to watchers are
