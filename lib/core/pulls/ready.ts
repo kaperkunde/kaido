@@ -8,7 +8,10 @@ import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
 import { isOver, isStuck, waitsOutside } from "./store"
 
-/** Whether a pull request can be merged now, and if not, what it waits for. */
+/**
+ * Whether a pull request can be merged now, and if not, what it waits for and
+ * whose move that is.
+ */
 
 type Run = Pick<
   PullRun,
@@ -36,6 +39,8 @@ export type Around = {
   } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
+  /** Why it must not be merged yet, however green (./hold). */
+  hold: string | null
   requiredChecks: string[]
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
@@ -48,23 +53,40 @@ function awaited(run: Pick<PullRun, "awaits" | "headSha">): string[] | null {
   return head === run.headSha && Array.isArray(names) ? names.map(String) : null
 }
 
+export type Standing = {
+  /**
+   * Null: it is ready. The names of checks in it are untrusted, and so is what
+   * the fixer says that it waits for or needs first.
+   */
+  waitsFor: string | null
+  /** Nothing goes on until a person does or chooses something. */
+  needsYou: boolean
+}
+
+const you = (waitsFor: string | null): Standing => ({
+  waitsFor,
+  needsYou: true,
+})
+/** The fixer, checks, a merge that was pressed or the next read goes on. */
+const others = (waitsFor: string): Standing => ({ waitsFor, needsYou: false })
+
 /** What a merge that was pressed waits for. */
 function merging(
   pull: StoredPull,
   run: Run,
   absent: string[],
   now: Date,
-): string {
-  if (run.state === "merging") return WAITS.merging
+): Standing {
+  if (run.state === "merging") return others(WAITS.merging)
   const asks = run.protectedFiles.length > 0
   const fixer = asks ? WAITS.fixerThenPress : WAITS.fixerThenMerge
-  if (run.state !== "checking") return fixer
-  if (isStuck(run)) return WAITS.you
+  if (run.state !== "checking") return others(fixer)
+  if (isStuck(run)) return you(WAITS.you)
   // What is stored is about another commit than the one that waits.
-  if (pull.headSha !== run.headSha) return WAITS.thenMerge([])
+  if (pull.headSha !== run.headSha) return others(WAITS.thenMerge([]))
   // The next look sends it to the fixer.
-  if (pull.checks === "failed" || pull.conflicts) return fixer
-  if (asks) return WAITS.thenPress
+  if (pull.checks === "failed" || pull.conflicts) return others(fixer)
+  if (asks) return others(WAITS.thenPress)
   const missed = awaited(run)
   // What is stored about the pull request can be the newer of the two.
   const late = missed?.filter((name) => !pull.ran?.includes(name)) ?? []
@@ -73,18 +95,18 @@ function merging(
   const minutes = Math.ceil((+since + CI_SETTLE_MS - +now) / 60_000)
   // It says when only once it is known that nothing is missing.
   if (missed && names.length === 0) {
-    if (pull.conflicts === null) return WAITS.conflictsUnknown
-    if (pull.checks === "passed") return WAITS.passedSoFar(minutes)
+    if (pull.conflicts === null) return others(WAITS.conflictsUnknown)
+    if (pull.checks === "passed") return others(WAITS.passedSoFar(minutes))
     // Accepted for the commit they saw, not for one the fixer made.
     if (
       pull.checks === "none" &&
       run.acceptNoChecks &&
       run.headSha === run.startSha
     ) {
-      return WAITS.noChecksYet(minutes)
+      return others(WAITS.noChecksYet(minutes))
     }
   }
-  return WAITS.thenMerge(names)
+  return others(WAITS.thenMerge(names))
 }
 
 /** The repository's required checks that did not start on it. */
@@ -99,13 +121,17 @@ export function notStarted(
 function fixing(
   { number, state, merges }: NonNullable<Around["fixRun"]>,
   pressed: boolean,
-): string {
-  if (state === "paused") return WAITS.fixAsks(number)
-  if (pressed) return WAITS.fixThenMerge(number)
-  if (!merges) return WAITS.fixer
-  return ["waiting_ci", "branch_pushed", "waiting_outside"].includes(state)
-    ? WAITS.mergesItself
-    : WAITS.fixesAndMerges
+): Standing {
+  if (state === "paused" || state === "blocked") {
+    return you(WAITS.fixAsks(number))
+  }
+  if (pressed) return others(WAITS.fixThenMerge(number))
+  if (!merges) return others(WAITS.fixer)
+  return others(
+    ["waiting_ci", "branch_pushed", "waiting_outside"].includes(state)
+      ? WAITS.mergesItself
+      : WAITS.fixesAndMerges,
+  )
 }
 
 /**
@@ -122,43 +148,42 @@ export function closeWhy(
     : null
 }
 
-/**
- * Null: it is ready. The names of checks in it are untrusted, and so is what
- * the fixer says that it waits for.
- */
-export function waitsFor(
+export function standing(
   pull: StoredPull,
   { run, now, ...around }: Around,
-): string | null {
+): Standing {
   const required = notStarted(pull, around.requiredChecks)
   if (run && !isOver(run.state)) {
-    if (run.state === "blocked") return WAITS.fixerAsks
+    if (run.state === "blocked") return you(WAITS.fixerAsks)
     if (run.merge && run.state === "checking" && around.fixRun) {
       return fixing(around.fixRun, true)
     }
     if (waitsOutside(run)) {
-      return WAITS.outside(
-        run.outsideNote ?? OUTSIDE.noReason,
-        run.merge && run.protectedFiles.length === 0,
+      return others(
+        WAITS.outside(
+          run.outsideNote ?? OUTSIDE.noReason,
+          run.merge && run.protectedFiles.length === 0,
+        ),
       )
     }
-    return run.merge ? merging(pull, run, required, now) : WAITS.fixer
+    return run.merge ? merging(pull, run, required, now) : others(WAITS.fixer)
   }
-  if (droppedByRenovate(pull)) return CLOSE.dropped
-  if (pull.draft) return WAITS.draft
+  if (droppedByRenovate(pull)) return you(CLOSE.dropped)
+  if (pull.draft) return others(WAITS.draft)
   if (around.fixRun) return fixing(around.fixRun, false)
-  if (closeWhy(pull, run)?.older === false) return WAITS.close
-  if (pull.conflicts) return WAITS.conflicts(pull.base)
-  if (pull.checks === "failed") return WAITS.failed(pull.failed)
-  if (pull.checks === "held") return WAITS.held
-  if (pull.checks === "running") return WAITS.running(pull.pending)
-  if (pull.checks === "unknown") return WAITS.unknown
+  if (around.hold) return you(around.hold)
+  if (closeWhy(pull, run)?.older === false) return you(WAITS.close)
+  if (pull.conflicts) return you(WAITS.conflicts(pull.base))
+  if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
+  if (pull.checks === "held") return others(WAITS.held)
+  if (pull.checks === "running") return others(WAITS.running(pull.pending))
+  if (pull.checks === "unknown") return others(WAITS.unknown)
   const missing = run?.headSha === pull.headSha ? run.missingChecks : []
   const absent = [...new Set([...required, ...missing])]
-  if (absent.length > 0) return WAITS.absent(absent)
-  if (pull.checks === "none") return WAITS.none
-  if (pull.review) return WAITS.review[pull.review]
-  if (around.needsPerson) return WAITS.person
-  if (pull.rules) return WAITS.rules[pull.rules]
-  return pull.conflicts === null ? WAITS.conflictsUnknown : null
+  if (absent.length > 0) return you(WAITS.absent(absent))
+  if (pull.checks === "none") return you(WAITS.none)
+  if (pull.review) return you(WAITS.review[pull.review])
+  if (around.needsPerson) return you(WAITS.person)
+  if (pull.rules) return you(WAITS.rules[pull.rules])
+  return pull.conflicts === null ? others(WAITS.conflictsUnknown) : you(null)
 }

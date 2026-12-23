@@ -132,6 +132,28 @@ request for you to judge. Reports are written by the public, and the model reads
 them: with the box ticked, a report that sways it could get a change merged
 into that branch, so point it at a branch you test before releasing.
 
+### Letting Kaido merge and close pull requests
+
+The fixer works on open pull requests by one rule, under Settings, Fixer. It
+adds commits and leaves the merge to you, until you turn on **May merge and close
+by itself**. It then judges each open pull request by the rule, with the
+scheduled review: merge it once its checks pass, get it green first, close it as
+out of date, or leave it for you. Its card says which and why. An app can add to
+the rule for its repositories.
+
+Read the rule before you turn it on. The default merges small updates by
+Renovate and other dependency bots, and leaves people's pull requests to you.
+Whatever the rule says, these stay with you: pull requests from forks, protected
+files, a review that is missing or asks for changes, failing checks or none, and
+what a fix run opened.
+
+A pull request's text and release notes can be written by anybody, and the model
+reads them. Kaido checks the limits above itself, but a text that sways the model
+could still get a green pull request merged or closed. Use branch protection, and
+name protected paths, where that would hurt. Each judgement is a session on your
+Claude account: at most 10 in 24 hours for each organization, besides those you
+start with **Run the fixer**.
+
 ### Severity
 
 The AI issue reviewer says what kind each issue is and rates bugs from S1 (down,

@@ -9,11 +9,13 @@ import { PULLS } from "@/lib/strings/pulls"
 
 import { fixClaim } from "./claims"
 import { droppedByRenovate } from "./dropped"
+import { isJudged, leftFor, ownFixRun } from "./judge"
 import { activeKey } from "./store"
 
 /**
  * Which open pull requests the fixer takes up. Code decides from facts it can
  * read; the team's rule goes into the task and can only narrow that down.
+ * Where Kaido may merge and close, that is every one that is not a person's.
  */
 
 /** Until a person pushes or asks again. */
@@ -75,26 +77,43 @@ export function needsWork(pull: Found): boolean {
   )
 }
 
+/** Nothing to fix, but it can be judged. One on hold is looked at later. */
+const canBeJudged = (pull: Found) =>
+  pull.ownBranch &&
+  !pull.draft &&
+  !droppedByRenovate(pull) &&
+  Boolean(pull.headSha) &&
+  (pull.checks === "passed" || pull.checks === "running")
+
 /**
  * Whether the count of tries starts again, and whether another try is allowed.
- * A bot's push starts nothing again: bots rebase for ever.
+ * A bot's push starts nothing again: bots rebase for ever. `anyPush`: it does,
+ * for one that only has to be judged, as a new head is another change.
  */
 export async function tries(
   db: Db,
   repoId: string,
   pull: Pick<Found, "number" | "headSha" | "headByPerson">,
   asked: boolean,
+  anyPush = false,
 ): Promise<{ fresh: boolean; allowed: boolean }> {
   const worked = await db.pullRun.findMany({
     where: { repoId, prNumber: pull.number, worked: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { fresh: true, startSha: true, headSha: true, closeWhy: true },
+    select: {
+      fresh: true,
+      startSha: true,
+      headSha: true,
+      closeWhy: true,
+      holdWhy: true,
+    },
     take: 20,
   })
   const [last] = worked
   if (!asked) {
-    // It said that this one can be closed: that is for a person to answer.
-    if (last?.closeWhy && last.headSha === pull.headSha) {
+    // It said that this one can be closed, or needs a step outside the code:
+    // that is for a person to answer.
+    if ((last?.closeWhy || last?.holdWhy) && last.headSha === pull.headSha) {
       return { fresh: false, allowed: false }
     }
     const pressed = await db.pullRun.findFirst({
@@ -115,7 +134,7 @@ export async function tries(
   }
   const pushed =
     last !== undefined &&
-    pull.headByPerson &&
+    (pull.headByPerson || anyPush) &&
     pull.headSha !== last.startSha &&
     pull.headSha !== last.headSha
   if (asked || !last || pushed) return { fresh: true, allowed: true }
@@ -127,7 +146,13 @@ export async function tries(
 async function careForRepo(
   db: Db,
   repo: Repo,
-  input: { trigger: PullRunTrigger; askedBy?: string; now: Date },
+  input: {
+    trigger: PullRunTrigger
+    askedBy?: string
+    now: Date
+    /** Kaido may merge and close by the rule. */
+    judge: boolean
+  },
   outcome: CareOutcome,
 ) {
   const linked = await forgeFor(db, repo.id)
@@ -139,13 +164,23 @@ async function careForRepo(
     return
   }
   let queued = 0
-  for (const pull of listed.pullRequests) {
-    if (!needsWork(pull) || sharedHead(pull.head, repo, listed)) continue
+  // Broken ones first: judging the others must not use up the day's runs.
+  const found = [...listed.pullRequests].sort(
+    (a, b) => Number(needsWork(b)) - Number(needsWork(a)),
+  )
+  for (const pull of found) {
+    const red = needsWork(pull)
+    if (!red && !(input.judge && canBeJudged(pull))) continue
+    if (sharedHead(pull.head, repo, listed)) continue
+    const judging =
+      input.judge && !leftFor(pull) && !(await ownFixRun(db, repo.id, pull))
+    if (!red && !judging) continue
     const key = activeKey(repo.id, pull.number)
     if (await db.pullRun.findUnique({ where: { activeKey: key } })) continue
     if (await fixClaim(db, repo.id, pull)) continue
     const byRule = input.trigger === "schedule"
-    const again = await tries(db, repo.id, pull, !byRule)
+    if (byRule && judging && (await isJudged(db, repo.id, pull, red))) continue
+    const again = await tries(db, repo.id, pull, !byRule, !red)
     if (!again.allowed) {
       outcome.atLimit++
       continue
@@ -168,6 +203,7 @@ async function careForRepo(
         trigger: input.trigger,
         askedBy: input.askedBy,
         fresh: again.fresh,
+        judging,
         startSha: pull.headSha,
         headSha: pull.headSha,
         createdAt: input.now,
@@ -202,7 +238,7 @@ export async function startPullCare(
 ): Promise<Result<CareOutcome>> {
   const org = await db.organization.findUniqueOrThrow({
     where: { id: input.orgId },
-    select: { pullCare: true },
+    select: { pullCare: true, pullJudge: true },
   })
   if (!org.pullCare) return fail("CONFLICT", PULLS.careOff)
   const repos = await db.repo.findMany({
@@ -221,7 +257,7 @@ export async function startPullCare(
   }
   for (const repo of repos) {
     try {
-      await careForRepo(db, repo, input, outcome)
+      await careForRepo(db, repo, { ...input, judge: org.pullJudge }, outcome)
     } catch (error) {
       // Only the class of error: a message may carry a title.
       console.error(

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { ForgeClient } from "../http"
 import { fakeServer, type FakeReply, type FakeRequest } from "../test-server"
 import { parseGithubEvent } from "./events"
+import { githubAdapter } from "./adapter"
 import { graphqlUrl, listGithubPulls } from "./pulls"
 
 const node = (number: number, extra: object = {}) => ({
@@ -58,6 +59,27 @@ describe("GitHub's open pull requests", () => {
     base: server.base,
     userGiven: false,
     authorization: async () => ok({ value: "Bearer token" }),
+  })
+
+  it("reads each file's patch, and says where GitHub leaves one out", async () => {
+    route = () => ({
+      body: [
+        { filename: "compose.yml", patch: "@@ -1 +1 @@\n-a\n+b" },
+        { filename: "logo.png" },
+      ],
+    })
+    const forge = githubAdapter({
+      client: client(),
+      missing: async () => ok({ missing: [] }),
+    })
+    expect(await forge.readPullFiles("acme/web", 7)).toEqual({
+      ok: true,
+      files: [
+        { path: "compose.yml", patch: "@@ -1 +1 @@\n-a\n+b" },
+        { path: "logo.png", patch: null },
+      ],
+    })
+    expect(server.requests[0]).toMatchObject({ method: "GET" })
   })
   const list = () => listGithubPulls(client(), "acme/web")
   const after = (request: FakeRequest) =>

@@ -183,6 +183,14 @@ describe("a bot that rebases an update somebody wants merged", () => {
     expect(merges()).toHaveLength(1)
   })
 
+  it("ends a merge by a verdict, which was for the old head", async () => {
+    const { repo } = await asked()
+    await test.db.pullRun.updateMany({ data: { mergeBy: null } })
+    rebase(repo)
+    await stops(repo)
+    expect(await events(repo)).not.toContain(REBASED)
+  })
+
   it("may leave out files", async () => {
     const { repo } = await asked()
     fakes.forge.diffs.set(`${repo.fullName}:main...${HEAD}`, {

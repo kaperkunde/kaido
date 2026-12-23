@@ -68,7 +68,9 @@ export default async function PullRequestsPage({
       ? runs.runs
           .filter(
             (run) =>
-              run.state === "closed" || (run.mergeAsked && isOver(run.state)),
+              (run.mergeAsked && isOver(run.state)) ||
+              run.state === "merged" ||
+              run.state === "closed",
           )
           .slice(0, 5)
       : []

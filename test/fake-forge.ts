@@ -7,6 +7,7 @@ import type {
   ForgeCheckHistory,
   ForgeCommit,
   ForgeCheckRun,
+  ForgeFileChange,
   ForgeIssue,
   ForgePullRequest,
   ForgeRepository,
@@ -30,6 +31,8 @@ export type FakeForge = ForgeAdapter & {
   branches: Set<string>
   /** By "repo:head", or "repo:base...head" for one comparison. */
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
+  /** What pull requests change, by "repo#number". Null: it cannot be read. */
+  patches: Map<string, ForgeFileChange[] | null>
   /** By "repo:base...head". Null: they cannot be read. */
   commits: Map<string, ForgeCommit[] | null>
   /** Who pushed a branch's head last, as "repo:branch"; nobody known else. */
@@ -56,6 +59,8 @@ export type FakeForge = ForgeAdapter & {
       blocked: boolean
       updatedAt?: Date
       headByPerson: boolean
+      labels?: string[]
+      review?: "changes" | "required"
       /** Who opened it may not write here. */
       outsider?: boolean
       reopened?: boolean
@@ -105,6 +110,7 @@ export function fakeForge(): FakeForge {
     comments: [],
     branches: new Set(),
     diffs: new Map(),
+    patches: new Map(),
     commits: new Map(),
     pushers: new Map(),
     pullRequests: [],
@@ -180,6 +186,9 @@ export function fakeForge(): FakeForge {
       record("closeIssue", repo, number)
       const issue = issuesOf(repo).find((row) => row.number === number)
       if (issue) issue.state = "closed"
+      // A forge takes a pull request for an issue here.
+      const pull = forge.openPulls.get(`${repo}#${number}`)
+      if (pull) pull.state = "closed"
       return ok()
     },
     async getBranch(repo, name) {
@@ -224,7 +233,8 @@ export function fakeForge(): FakeForge {
             ownBranch: pr.ownBranch,
             headSha: headOf(repo, pr.head),
             headByPerson: pr.headByPerson,
-            labels: [],
+            labels: pr.labels ?? [],
+            review: pr.review ?? null,
             checks: runs.some((run) => run.state === "failed")
               ? ("failed" as const)
               : runs.some((run) => run.state === "pending")
@@ -237,6 +247,13 @@ export function fakeForge(): FakeForge {
           }
         })
       return ok({ pullRequests, truncated: false, defaultBranch: "main" })
+    },
+    async readPullFiles(repo, number) {
+      record("readPullFiles", repo, number)
+      const files = forge.patches.get(`${repo}#${number}`)
+      return files === null
+        ? fail("UNAVAILABLE", "The forge did not answer.")
+        : ok({ files: files ?? [] })
     },
     async commitsSince(repo, base, head) {
       record("commitsSince", repo, base, head)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { waitsFor, type Around } from "./ready"
+import { standing, type Around } from "./ready"
 import type { StoredPull } from "./snapshot"
 
 const now = new Date("2026-12-10T12:00:00Z")
@@ -25,6 +25,7 @@ const pull: StoredPull = {
   rules: null,
   conflicts: false,
   createdAt: now.toISOString(),
+  databases: null,
   closed: false,
 }
 const run: NonNullable<Around["run"]> = {
@@ -46,18 +47,20 @@ const fix = (
   state: NonNullable<Around["fixRun"]>["state"],
   merges = false,
 ) => ({ number: 28, state, merges })
-const waits = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
-  waitsFor(
+const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
+  standing(
     { ...pull, ...change },
     {
       fixRun: null,
       needsPerson: false,
+      hold: null,
       requiredChecks: [],
       run: undefined,
       now,
       ...around,
     },
   )
+const waits = (...given: Parameters<typeof stands>) => stands(...given).waitsFor
 
 describe("whether a pull request is ready to merge", () => {
   it("is ready when it is green and nothing holds it", () => {
@@ -113,6 +116,7 @@ describe("whether a pull request is ready to merge", () => {
     ["newest changes", { rules: "behind" }],
     ["the fixer", {}, { fixRun: fix("waiting_ci") }],
     ["needs an answer", {}, { fixRun: fix("paused") }],
+    ["needs an answer", {}, { fixRun: fix("blocked") }],
     [
       "Merges by itself once the checks are in",
       { checks: "running" },
@@ -190,5 +194,73 @@ describe("whether a pull request is ready to merge", () => {
     expect(waits({}, { run: { ...run, state: "merging" } })).toContain(
       "being merged",
     )
+  })
+})
+
+describe("whether it is your move", () => {
+  it.each<[string, Partial<StoredPull>, Partial<Around>?]>([
+    ["ready to merge", {}],
+    ["conflicts", { conflicts: true }],
+    ["failed checks nobody works on", { checks: "failed" }],
+    ["no checks", { checks: "none", ran: [] }],
+    ["a required check that did not run", {}, { requiredChecks: ["e2e"] }],
+    ["a review", { review: "required" }],
+    ["handed over by Kaido", {}, { needsPerson: true }],
+    ["blocked by GitHub", { rules: "blocked" }],
+    ["a step that comes first", { checks: "running" }, { hold: "Move data." }],
+    ["a question of the fixer", {}, { run: { ...run, state: "blocked" } }],
+    ["a question of the fix run", {}, { fixRun: fix("blocked") }],
+    ["a fix run that waits for an answer", {}, { fixRun: fix("paused") }],
+    [
+      "a question of the fix run after Merge was pressed",
+      {},
+      { run, fixRun: fix("paused") },
+    ],
+    [
+      "a merge only you can get on",
+      {},
+      { run: { ...run, blockedOn: "No runner." } },
+    ],
+    [
+      "one that can be closed",
+      { checks: "running" },
+      { run: { ...run, state: "stopped", closeWhy: "main has it." } },
+    ],
+    [
+      "an update Renovate dropped",
+      { author: "renovate", isBot: true, title: "Update ws - abandoned" },
+    ],
+    [
+      "the fixer gave up",
+      { checks: "failed" },
+      { run: { ...run, state: "stopped" } },
+    ],
+  ])("is: %s", (_, change, around) => {
+    expect(stands(change, around).needsYou).toBe(true)
+  })
+
+  it.each<[string, Partial<StoredPull>, Partial<Around>?]>([
+    ["a draft", { draft: true }],
+    ["running checks", { checks: "running" }],
+    ["Renovate's waiting time", { checks: "held" }],
+    ["checks to be read again", { checks: "unknown" }],
+    ["conflicts not known yet", { conflicts: null }],
+    ["a fix run at work", { checks: "failed" }, { fixRun: fix("waiting_ci") }],
+    ["a fix run about to go on", {}, { fixRun: fix("queued") }],
+    ["a fix run that merges it", {}, { fixRun: fix("waiting_ci", true) }],
+    [
+      "checks that fail for a reason outside the code",
+      { checks: "failed" },
+      { run: { ...run, outsideAt: now } },
+    ],
+    [
+      "the fixer at work",
+      { checks: "failed" },
+      { run: { ...run, merge: false, state: "queued" } },
+    ],
+    ["a merge that was pressed", {}, { run }],
+    ["a merge under way", {}, { run: { ...run, state: "merging" } }],
+  ])("is not: %s", (_, change, around) => {
+    expect(stands(change, around).needsYou).toBe(false)
   })
 })

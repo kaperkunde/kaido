@@ -361,6 +361,8 @@ model Organization {
   pullRule        String          @default("")
   /// Whether it works on them at all. Only repositories with fixing on.
   pullCare        Boolean         @default(true)
+  /// Whether it may merge or close one by that rule, without a person.
+  pullJudge       Boolean         @default(false)
   /// The last issue and fix run numbers handed out.
   issueCounter    Int             @default(0)
   fixRunCounter   Int             @default(0)
@@ -392,6 +394,8 @@ model App {
   slug                      String
   name                      String
   rules                     String       @default("")
+  /// Adds to the organization's `pullRule` for this app's repositories.
+  pullRule                  String       @default("")
   acceptedTrust             TrustLevel[] @default([verified_email, unverified_email])
   dedupeHigh                Float        @default(0.92)
   dedupeLow                 Float        @default(0.78)
@@ -666,9 +670,14 @@ model PullRun {
   state          PullRunState   @default(queued)
   trigger        PullRunTrigger
   askedBy        String?
-  /// Merge once green: only ever set by a person's press.
+  /// Merge once green: a person's press, or without `mergeBy` the verdict.
   merge          Boolean        @default(false)
   mergeBy        String?
+  /// The session judges it by the team's rule, and Kaido may act on that.
+  judging        Boolean        @default(false)
+  /// What it was judged to need, and why in one sentence. Untrusted words.
+  verdict        PullVerdict?
+  reason         String?
   /// The press allows a fixer session first.
   mayFix         Boolean        @default(true)
   /// The person was told there are no checks, and merges anyway.
@@ -689,6 +698,11 @@ model PullRun {
   /// A person pressed Merge although an earlier run said that: Kaido never
   /// closes it by itself.
   keep           Boolean        @default(false)
+  /// The fixer says which step outside the code has to come before a merge. It
+  /// holds until a person merges anyway. Untrusted.
+  holdWhy        String?
+  /// The reason not to merge yet that a person was shown, and merges anyway.
+  acceptedHold   String?
   /// In state checking: the checks that have yet to show on one commit, as the
   /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
   awaits         Json?
@@ -735,6 +749,14 @@ model PullRun {
   @@index([orgId, createdAt])
   @@index([repoId, prNumber, createdAt])
   @@index([state])
+}
+
+/// `fix`: get it green first, then merge. `person`: leave it for a person.
+enum PullVerdict {
+  merge
+  fix
+  close
+  person
 }
 
 enum PullRunState {

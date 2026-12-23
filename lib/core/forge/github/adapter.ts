@@ -255,6 +255,20 @@ export function githubAdapter({
       })
     },
 
+    async readPullFiles(repo, number) {
+      const result = await list<{ filename: string; patch?: string }>(
+        repo,
+        `/pulls/${number}/files?per_page=100`,
+      )
+      if (!result.ok) return result
+      return ok({
+        files: result.rows.map((row) => ({
+          path: row.filename,
+          patch: row.patch ?? null,
+        })),
+      })
+    },
+
     async commitsSince(repo, base, head) {
       type Commit = {
         sha: string

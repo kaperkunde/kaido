@@ -140,7 +140,9 @@ wizard does not take it for the user's own first app.
   checks and conflicts. Apps made before the check events were asked for do not
   get them until their owner ticks them; the minute is the net.
 - `lib/core/pulls/ready.ts` alone says whether one is ready to merge, or in a
-  few words what it waits for. Checks of which only Renovate's own waiting time
+  few words what it waits for and whether that is a person's move (`needsYou`),
+  which is what the badge on the tab counts. One with failed checks or conflicts
+  that no run works on is a person's move. A draft is not. Checks of which only Renovate's own waiting time
   is open are `held`, not running.
 - Kaido's own are known by the fix run's pull request number, or the App as
   author; never by a branch name or title alone. Links are built from the
@@ -210,14 +212,14 @@ wizard does not take it for the user's own first app.
   not answer, it waits.
 - Two tries a pull request, until a person pushes to it or asks again. A bot's
   push does not count as that.
-- Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
-  the head they saw plus the fixer's commits, squash first, not past branch
+- A merge comes from a person's press (`requestMerge`, which sets `mergeBy`) or
+  from a verdict (below). A press merges at the head they saw plus the fixer's commits, squash first, not past branch
   protection. It merges at once only where `requiredChecks` is set and all
   passed, or where they accepted that there are no checks and the pull request
   has not changed for the settle time; else it waits for the checks to settle. A
   push by another, another base, a draft or a close drops it. A merge settles
   fix runs through `pullRequestMerged`.
-- One push by another does not drop it: Renovate or Dependabot rebasing the
+- One push by another does not drop a press: Renovate or Dependabot rebasing the
   update it opened (`lib/core/pulls/rebase.ts`). The bot made the push, every
   commit beyond the base is signed as its own or was added by the fixer in this
   run, and title, branch and base are the same, with no file more than on the
@@ -231,6 +233,15 @@ wizard does not take it for the user's own first app.
 - The button says what the press does. Where that changed before the press
   arrived, the server refuses. An assistant is told which flag to send instead,
   and without `fix` the fixer never starts for it.
+- However green, one is held where a step outside the code comes first
+  (`lib/core/pulls/hold.ts`). Kaido sees one kind in the diff: a database image
+  of another major version, as checks start with an empty database
+  (`database.ts`; CI and test files do not count). The fixer names any other
+  with `KAIDO-FIRST:` (`PullRun.holdWhy`), which stays through later pushes.
+  `requestMerge`, `finishMerge` and a fix run that merges by itself each read
+  the diff again. Only a person who sends the same reason back (`acceptHold`)
+  gets past it, so a new reason holds again. The list keeps what a diff showed
+  for each head commit in the snapshot, 30 diffs a read.
 - A press stays wanted. `PullRun.failures` (`lib/core/pulls/failures.ts`) keeps
   what failed and what each session did; the next task quotes it. The run goes
   back to the fixer for failed checks, new conflicts, a refused merge or a lost
@@ -261,6 +272,23 @@ wizard does not take it for the user's own first app.
   `onlyOurs` finds each one signed by a session of Kaido's or by its App: the
   branch is open to the team. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
   press.
+- With `Organization.pullJudge` (off by default) a session also judges those that
+  need no fix, by the rule and what the repository's apps add (`App.pullRule`).
+  Its last message starts with a verdict from a closed list and a sentence
+  (`lib/core/pulls/judge.ts`); only the verdict has an effect. `whyPerson` in
+  `run.ts` decides what is a person's whatever the verdict: forks, missing
+  reviews, `needs-human`, protected files anywhere in the pull request, and what
+  a fix run opened, whose strategy says who merges. It is asked before the
+  session and again right before the merge or close. Failing checks stop both, no
+  checks stop the merge. A close also asks `leftToPerson`. A held
+  one (`hold.ts`) is not merged by a verdict. A verdict has no press
+  behind it, so what goes wrong ends the merge: it never goes back to the fixer.
+- A person's press counts over the verdict. One to close then only offers it, as
+  `KAIDO-CLOSE:` does.
+- A head is judged once, until it changes or a person presses "Run the fixer". A
+  person who stops the run or takes the merge back settles that head too.
+- What Kaido writes on a pull request it closes is fixed text: the session's
+  sentence is only shown in Kaido.
 
 ## Comments, severity and abandoning
 

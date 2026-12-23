@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Kaido may merge and close open pull requests by itself, by your rule for them.
+  Off until you turn it on under Settings, Fixer. The fixer then judges each one:
+  merge it, get it green and merge it, close it as out of date, or leave it for
+  you, with one sentence why on its card. Forks, protected files, missing
+  reviews, failing checks and what a fix run opened always stay with you. The
+  default rule now covers Renovate, and an app can add to the rule. Over MCP:
+  `mayMergeAndClose` and `app` for `update_pull_rule`. New migration.
+- Pull requests comes right after Issues, on a phone in the bar at the bottom,
+  where Apps moved to More. Its badge counts the ones that need you to do or
+  choose something, as `needsYou` in `list_pull_requests` says. Those that the
+  fixer, checks or a merge you pressed still work on do not count.
 - A public status page opens only with its private link, which whoever reported
   or follows the issue gets after sending and by mail; the webhook's `issue.url`
   has it too. Without it, the address answers as if there were no such issue,
@@ -51,6 +62,15 @@
   pressing Merge or by opening it again. The branch stays. An update that
   Renovate gave up on but left open gets the button too, and no session. New
   migration.
+- A green pull request that must not be merged as it is says so. One that moves
+  a database image to another major version, such as Postgres 16 to 19, shows
+  "Don't merge this yet" with the reason in place of Merge, as its checks only
+  ever saw an empty database. It has "Close pull request" and, under "More",
+  "Merge anyway", which asks once. It does not count as ready to merge, and
+  neither a fix run nor `merge_pull_request` merges it without that. The fixer
+  can say the same of any other step outside the code. A draft shows "On hold:
+  it is a draft". New over MCP: `hold` in `list_pull_requests`, `acceptHold` for
+  `merge_pull_request`. New migration.
 - A merge no longer waits an hour for what Renovate says about its own commits
   (`renovate/stability-days`, `renovate/artifacts`) after the fixer added one.
   Merges that wait like this go through after the upgrade. Where Renovate still

@@ -55,6 +55,8 @@ export const PULLS = {
   previous: "← Previous",
   next: "Next →",
   careOff: "Work on pull requests is off. Turn it on in Settings, Fixer.",
+  noApp: (slug: string) => `There is no app ${slug}.`,
+  appRuleOnly: "With an app, give its rule and nothing else.",
   noRun: "That run does not exist.",
   ended: "That run has ended.",
   busy: "It is being merged now.",
@@ -91,7 +93,7 @@ const within = (minutes: number) =>
 
 /** Why a pull request is not ready to merge. */
 export const WAITS = {
-  draft: "Waits until it is no longer a draft",
+  draft: "On hold: it is a draft",
   fixer: "Waits for the fixer",
   fixerAsks: "Waits for you: the fixer needs an answer",
   /** The merge is wanted, and something only a person can solve is in the way. */
@@ -239,6 +241,39 @@ export const PULL_RUN = {
   stoppedBy: (name: string) => `Stopped by ${name}.`,
 }
 
+/** The fixer judges a pull request by the team's rule. */
+export const JUDGE = {
+  verdict: {
+    merge: "Merges once checks pass",
+    fix: "Gets it green, then merges",
+    close: "Out of date: closes it",
+    person: "Left for you",
+  },
+  byRule: "By the team's rule",
+  fork: "It comes from a fork.",
+  labelled: "It is labelled for a person to look at.",
+  review: {
+    changes: "A review asks for changes.",
+    required: "It needs a review first.",
+  },
+  noChecks: "No checks ran on it.",
+  blocked: "GitHub blocks it: a required review or check is missing.",
+  ownFix: (run: number) =>
+    `It is from fix run #${run}, which leaves the merge to a person.`,
+  protected: (files: string) => `It changes protected files: ${files}`,
+  tooLarge: "It is too large to check for protected files.",
+  unseen: "It is not among the open pull requests Kaido could read.",
+  off: "Merging and closing by itself was turned off.",
+  closed: "Closed as out of date.",
+  reopened: "Kaido closed it as out of date, and it was reopened.",
+  notClosed: (why: string) => `Not closed. ${why}`,
+  red: "Its checks fail.",
+  refusedClose: (why: string) => `The forge refused to close it. ${why}`,
+  /** On the pull request, which can be public: no word of the session's. */
+  comment:
+    "Closed as out of date, by the team's rule for open pull requests. Reopen it if that is wrong: Kaido then leaves it alone until it changes.",
+}
+
 /** Settings, Fixer: what it does with open pull requests. */
 export const PULL_RULE = {
   standard: "The standard rule",
@@ -246,8 +281,18 @@ export const PULL_RULE = {
   title: "Pull requests",
   on: "Fixer works on open pull requests",
   label: "Rule",
-  hint: "Kaido picks ones with failing checks or conflicts, not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
-  when: "Runs with the scheduled review, or from Pull requests. It adds commits and never merges. It closes one only where nothing useful is left in it.",
+  hint: "Kaido picks ones with failing checks or conflicts, or all where it may merge and close: not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
+  when: "Runs with the scheduled review, or from Pull requests. It adds commits and never merges unless you turn that on. It closes one only where nothing useful is left in it, or by the rule once that is on.",
+  judge: "May merge and close by itself",
+  judgeHint:
+    "The fixer then judges each open pull request by the rule: merge it, get it green and merge it, close it as out of date, or leave it for you. Forks, protected files, missing reviews and failing checks always stay with you.",
+  judgeAsk:
+    "From now on pull requests are merged and closed without asking you, by the rule below. Read it first.",
+  judgeOn: "Turn on",
+  judgeNo: "Not now",
+  appLabel: (app: string) => `Added for ${app}`,
+  appHint: "Adds to the rule above, and wins where the two conflict.",
+  appNone: "Nothing added",
   repos: (names: string[]) =>
     names.length
       ? `Applies to ${names.join(", ")}.`
@@ -277,6 +322,26 @@ export const CLOSE = {
   noComment: "The reason could not be posted on it",
   dropped: "Renovate dropped this update. It can be closed.",
   github: "Closing needs a GitHub repository.",
+}
+
+/** A green one that must not be merged as it is. */
+export const HOLD = {
+  database: (moves: string[]) =>
+    `it moves the database from ${moves.join(" and from ")}, and its data has to be moved first.`,
+  /** `fixer` is in the fixer's words. */
+  reason: (seen: string | null, fixer: string | null) =>
+    [
+      seen ? `Don't merge this yet: ${seen}` : "Don't merge this yet.",
+      fixer && `The fixer says: ${fixer}`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  said: "The fixer says that a step outside the code comes first.",
+  anyway: "Merge anyway",
+  ask: (why: string) => `${why}\n\nMerge it anyway?`,
+  /** To another assistant. */
+  confirm: (why: string) =>
+    `${why}\nTell the person. If they merge it anyway, call this again with the text above as acceptHold.`,
 }
 
 /** The Merge button on a pull request. It says what it does. */
@@ -313,5 +378,5 @@ export const MERGE = {
     `These checks never ran on it: ${names}. Confirm that you merge without them (acceptMissing).`,
   confirmNoChecks:
     "There are no checks on it. Confirm that you merge without (acceptNoChecks).",
-  recent: "Recent merges",
+  recent: "Recently merged or closed",
 }
