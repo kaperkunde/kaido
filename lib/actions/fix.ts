@@ -17,6 +17,8 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   baseBranch: String(form.get("baseBranch") ?? ""),
   targetBranch: String(form.get("targetBranch") ?? "").trim() || null,
   rulesChooseDelivery: form.get("rulesChooseDelivery") === "on",
+  redGreen: form.get("redGreen") === "on",
+  onlyReproduced: form.get("onlyReproduced") === "on",
   requiredChecks: lines(form.get("requiredChecks"), /[,\n]/),
   protectedPaths: lines(form.get("protectedPaths"), /\n/),
   environmentId: String(form.get("environmentId") ?? "").trim() || null,
@@ -27,6 +29,7 @@ export const listFixRunsAction = callAction(fix.listFixRuns)
 export const getFixRunAction = callAction(fix.getFixRun)
 export const stopFixRunAction = callAction(fix.stopRun)
 export const retryFixRunAction = callAction(fix.retryRun)
+export const reproduceIssueAction = callAction(fix.reproduceBug)
 export const getFixerStatusAction = callAction(fix.getFixerStatus)
 export const startFixerLoginAction = callAction(fix.startLogin)
 export const finishFixerLoginAction = callAction(fix.finishLogin)

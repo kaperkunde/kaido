@@ -32,6 +32,8 @@ export function runSummary(run: Row) {
     repo: run.repo.fullName,
     prUrl: run.prUrl,
     trustedBy: run.trustedName,
+    step: run.step,
+    reproduceOnly: run.reproduceOnly,
     abandonReason: run.abandonReason,
     createdAt: run.createdAt.toISOString(),
   }
@@ -54,6 +56,9 @@ export async function runDetail(db: Db, run: Row) {
     ciState: run.ciState,
     summary: run.summary,
     abandonNote: run.abandonNote,
+    testResult: run.testResult,
+    testBranch: run.testBranch,
+    testNote: run.testNote,
     blockedOn: run.blockedOn,
     outcome: run.outcome,
     error: run.error,

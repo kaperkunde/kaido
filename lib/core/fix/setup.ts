@@ -21,6 +21,10 @@ export type FixSetupInput = {
   targetBranch: string | null
   /** Left out: as it is. */
   rulesChooseDelivery?: boolean
+  /** Left out: as it is. */
+  redGreen?: boolean
+  /** Left out: as it is. Off without redGreen. */
+  onlyReproduced?: boolean
   requiredChecks: string[]
   protectedPaths: string[]
   environmentId: string | null
@@ -37,6 +41,9 @@ export async function saveFixSetup(
   if (!repo) return fail("NOT_FOUND", "That repository does not exist.")
   const rulesChooseDelivery =
     input.rulesChooseDelivery ?? repo.rulesChooseDelivery
+  const redGreen = input.redGreen ?? repo.redGreen
+  const onlyReproduced =
+    redGreen && (input.onlyReproduced ?? repo.onlyReproduced)
   // The rules may pick merge_dev, so a pr repository keeps a branch for it.
   const targetBranch =
     input.strategy === "merge_dev" ||
@@ -85,6 +92,8 @@ export async function saveFixSetup(
       baseBranch: input.baseBranch,
       targetBranch,
       rulesChooseDelivery,
+      redGreen,
+      onlyReproduced,
       requiredChecks: input.requiredChecks,
       protectedPaths: input.protectedPaths,
       fixerEnvironmentId: input.environmentId,

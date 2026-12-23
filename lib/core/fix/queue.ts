@@ -1,14 +1,21 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
-import type { QueuedFix, QueueFixInput } from "@/lib/core/contracts/seams"
+import type {
+  QueuedFix,
+  QueueFixInput,
+  Triage,
+} from "@/lib/core/contracts/seams"
 import { nextFixRunNumber } from "@/lib/core/counters"
+import { reviewedRating } from "@/lib/core/issues/triage"
 import { kaidoJobs } from "@/lib/core/jobs"
 import { usedBy } from "@/lib/core/repos/links"
 import { runsToday, trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
+import type { Issue, Repo, VerdictSource } from "@/lib/generated/prisma/client"
 import { trustActivity } from "@/lib/strings/trust"
 
 import { landing } from "./delivery"
+import { latestTest } from "./reproduce"
 import { ACTIVE_STATES } from "./states"
 
 class NoLongerTrusted extends Error {}
@@ -16,6 +23,36 @@ class NoLongerTrusted extends Error {}
 /** Asks for the repository's queue to be looked at. */
 export async function wakeRepo(db: Db, repoId: string, reason: string) {
   await kaidoJobs(db).enqueue({ scope: repoId, source: "fix", reason })
+}
+
+/**
+ * Whether a fix run reproduces first: red/green is on and the bug can be
+ * tested. A person who says fix after that failed is not sent round again,
+ * and the run gets the notes. Decided here, from the review in hand, so it
+ * holds however soon the run starts.
+ */
+async function firstStep(
+  db: Db,
+  issue: Issue,
+  repo: Repo,
+  triage: Triage | undefined,
+  decidedBy: VerdictSource | undefined,
+) {
+  const plain = { step: "fix" as const, testResult: null, testNote: null }
+  const rating = triage ? reviewedRating(issue, triage) : issue
+  const testable = triage ? triage.testable : issue.testable
+  if (!repo.redGreen || rating.kind !== "bug" || !testable) return plain
+  if (decidedBy === "human") {
+    const tried = await latestTest(db, issue.id, repo.id)
+    if (tried?.testResult === "not_reproduced") {
+      return {
+        step: "fix" as const,
+        testResult: tried.testResult,
+        testNote: tried.testNote,
+      }
+    }
+  }
+  return { ...plain, step: "reproduce" as const }
 }
 
 /**
@@ -41,8 +78,16 @@ export async function queueFixRun(
   if (!repo.fixingEnabled) {
     return fail("INVALID", `Fixing is off for ${repo.fullName}.`)
   }
+  const reproduceOnly = input.reproduceOnly ?? false
+  // A fix does not wait on a run that only reproduces: it queues behind it.
+  // A request to reproduce gets back any run under way.
   const existing = await db.fixRun.findFirst({
-    where: { issueId: issue.id, repoId: repo.id, state: { in: ACTIVE_STATES } },
+    where: {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: { in: ACTIVE_STATES },
+      ...(reproduceOnly ? {} : { reproduceOnly: false }),
+    },
   })
   if (existing) return ok({ fixRun: existing })
 
@@ -70,6 +115,10 @@ export async function queueFixRun(
   const trusted = Boolean(verdict?.trustedName)
   const found = trusted ? await trustedReports(db, issue) : []
   const wanted = found.some((row) => row.replied) ? [] : found
+
+  const plan = reproduceOnly
+    ? { step: "reproduce" as const, testResult: null, testNote: null }
+    : await firstStep(db, issue, repo, input.triage, verdict?.source)
 
   const now = new Date()
   const create = db.$transaction(async (tx) => {
@@ -105,6 +154,8 @@ export async function queueFixRun(
         trustedPerson: requester?.person ?? null,
         trustedRequesterId: requester?.entryId ?? null,
         trustedName: requester?.name ?? null,
+        ...plan,
+        reproduceOnly,
         createdAt: now,
         timeline: [
           { at: now.toISOString(), event, ...(detail ? { detail } : {}) },

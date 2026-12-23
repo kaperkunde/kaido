@@ -53,6 +53,25 @@ const on = (repoId: string, over: Record<string, unknown> = {}) =>
   })
 
 describe("fix setup", () => {
+  it("has red/green off until it is ticked", async () => {
+    const { repo } = await setUp()
+    const boxes = async () => {
+      const found = await executeAction(getFixSetup, ctx, { repoId: repo.id })
+      if (!found.ok) throw new Error(found.message)
+      const { redGreen, onlyReproduced } = found.repos[0]!
+      return { redGreen, onlyReproduced }
+    }
+    expect(await boxes()).toEqual({ redGreen: false, onlyReproduced: false })
+    await on(repo.id, { redGreen: true, onlyReproduced: true })
+    expect(await boxes()).toEqual({ redGreen: true, onlyReproduced: true })
+    // Left out: as it is.
+    await on(repo.id)
+    expect(await boxes()).toEqual({ redGreen: true, onlyReproduced: true })
+    // The second box means nothing without the first.
+    await on(repo.id, { redGreen: false })
+    expect(await boxes()).toEqual({ redGreen: false, onlyReproduced: false })
+  })
+
   it("suggests protected paths, and saves what is chosen", async () => {
     const { app, repo } = await setUp()
     expect(

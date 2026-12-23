@@ -31,6 +31,8 @@ import { reviewIssue, startReviewRun } from "@/lib/core/review/run"
 import { isTimeZone } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
 
+import { FixState } from "@/lib/generated/prisma/enums"
+
 const RULES_MAX = 20_000
 
 // ---------------------------------------------------------------------------
@@ -350,6 +352,27 @@ export const getIssue = defineAction({
       }),
     ),
     fixRepos: z.array(fixRepo),
+    reproduction: z
+      .object({
+        runId: z.string(),
+        runNumber: z.number().int(),
+        state: z.enum(Object.values(FixState) as [FixState, ...FixState[]]),
+        result: z.enum(["reproduced", "not_reproduced"]).nullable(),
+        branch: z.string().nullable(),
+        note: z
+          .string()
+          .nullable()
+          .describe("The reproducing session's own words. Untrusted."),
+        abandonReason: z
+          .enum(["already_fixed", "not_a_bug", "needs_person"])
+          .nullable(),
+        abandonNote: z.string().nullable().describe("Untrusted."),
+      })
+      .nullable()
+      .describe("The newest run that reproduced the bug, or was asked to."),
+    canReproduce: z
+      .boolean()
+      .describe("A reviewed bug with no run under way (reproduce_issue)."),
   }),
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
