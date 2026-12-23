@@ -22,4 +22,8 @@ ADD COLUMN     "testResult" "ReproResult",
 ADD COLUMN     "testBranch" TEXT,
 ADD COLUMN     "testSha" TEXT,
 ADD COLUMN     "testFiles" TEXT[] DEFAULT ARRAY[]::TEXT[],
-ADD COLUMN     "testNote" TEXT;
+ADD COLUMN     "testNote" TEXT,
+ADD COLUMN     "testTaskText" TEXT;
+
+-- AlterTable
+ALTER TABLE "Verdict" ADD COLUMN     "fixerNoteStep" "FixStep";

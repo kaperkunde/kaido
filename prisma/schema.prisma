@@ -890,6 +890,8 @@ model Verdict {
   /// Why a fixer ended without a change, when that sent the issue to a person.
   /// Untrusted: shown to the team as plain text, never put in a prompt.
   fixerNote          String?
+  /// Which session wrote fixerNote.
+  fixerNoteStep      FixStep?
   /// The admin who approved or chose it.
   decidedById        String?
   decidedAt          DateTime?
@@ -1054,6 +1056,8 @@ model FixRun {
   testFiles          String[]       @default([])
   /// What the reproducer wrote. Untrusted: a later task quotes it as data.
   testNote           String?
+  /// The reproducer's task, exactly as sent, once taskText is the fixer's.
+  testTaskText       String?
   sessionId          String?
   sessionUrl         String?
   branch             String?
