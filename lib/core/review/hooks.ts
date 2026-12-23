@@ -212,7 +212,9 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     const why = run.abandonReason
       ? `, ${ABANDON.reason[run.abandonReason]}`
       : ""
-    const body = `${run.reproduceOnly ? "Reproduce" : "Fix"} run #${run.number} on ${shortRepo(run.repo.fullName)}: ${word}${why}`
+    const ending =
+      run.abandonReason === "needs_person" ? ABANDON.asked : `${word}${why}`
+    const body = `${run.reproduceOnly ? "Reproduce" : "Fix"} run #${run.number} on ${shortRepo(run.repo.fullName)}: ${ending}`
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
     })

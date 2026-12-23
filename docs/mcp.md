@@ -31,6 +31,18 @@ and `update_fix_setup` act on the repository, for all of its apps. When several
 apps use it, the AI issue reviewer picks the app of each new issue;
 `set_issue_app` chooses it where the reviewer was unsure or wrong.
 
+## Destructive tools
+
+A tool's `destructiveHint` is set only when its effect cannot be got back: data
+deleted, a secret or token revoked or rotated, or a message a person asked to
+send. These are `remove_admin`, `remove_logo`, `remove_repository` (its fix
+runs go with it), `reply_to_watchers`, `reset_branding` (the logo goes),
+`revoke_admin_invite`, `revoke_admin_token`, `revoke_api_key` and
+`rotate_webhook_secret`.
+
+Verdicts, fixes, closing an issue and changing settings can be undone or done
+again, so they are not marked. A verdict can still notify watchers.
+
 ## How a fix lands
 
 A repository's `strategy` is what happens to its fixes. With

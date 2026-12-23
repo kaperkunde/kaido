@@ -5,6 +5,7 @@ import { jsonSchema, tool, type ModelMessage } from "ai"
 
 import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
+import { scrub } from "@/lib/core/fix/scrub"
 import { syncIssueToForge } from "@/lib/core/forge"
 import { fromLines } from "@/lib/core/trust/describe"
 import { trustedReports } from "@/lib/core/trust/evaluate"
@@ -192,7 +193,10 @@ async function reviewOne(
         orderBy: { createdAt: "asc" },
         include: { reporter: { select: { externalId: true } } },
       },
-      activity: { where: { type: "note" }, orderBy: { createdAt: "asc" } },
+      activity: {
+        where: { type: { in: ["note", "fixer_comment"] } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      },
       verdicts: { orderBy: { createdAt: "desc" }, take: 5 },
       _count: { select: { watchers: true } },
     },
@@ -229,7 +233,9 @@ async function reviewOne(
             requesters.find((row) => row.reportId === report.id),
           ),
         })),
-        notes: issue.activity.map((entry) => entry.body),
+        notes: issue.activity.map((entry) =>
+          entry.type === "fixer_comment" ? scrub(entry.body) : entry.body,
+        ),
         earlier: issue.verdicts.reverse(),
       },
     }),

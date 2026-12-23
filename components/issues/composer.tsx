@@ -3,9 +3,9 @@
 import { Button } from "@kaperkunde/ui/button"
 import { FormError } from "@kaperkunde/ui/form-status"
 import { Textarea } from "@kaperkunde/ui/input"
-import { SegmentedControl } from "@kaperkunde/ui/segmented-control"
-import { useState } from "react"
+import { useId, useState } from "react"
 
+import { RunButton } from "@/components/review/run-button"
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
 import {
@@ -16,75 +16,130 @@ import {
 import { COMMENTS } from "@/lib/strings/fix"
 import { UI } from "@/lib/strings/review"
 
-const MODES = {
+export const MODES = {
+  comment: {
+    send: commentToFixerAction,
+    title: COMMENTS.title,
+    write: COMMENTS.write,
+    hint: COMMENTS.hint,
+    button: COMMENTS.add,
+  },
   note: {
     send: addNoteAction,
+    title: UI.noteSwitch,
     write: UI.writeNote,
     hint: UI.teamOnly,
     button: UI.addNote,
   },
   reply: {
     send: replyToWatchersAction,
+    title: UI.replySwitch,
     write: UI.writeReply,
     hint: UI.sentNow,
     button: UI.sendReply,
   },
-  fixer: {
-    send: commentToFixerAction,
-    write: COMMENTS.write,
-    hint: COMMENTS.hint,
-    button: COMMENTS.add,
-  },
 }
 
+export type Mode = keyof typeof MODES
+export const DEFAULT_MODE: Mode = "comment"
+
 /**
- * Screen 08b: a note for the team, a reply to the watchers, or a comment for
- * the fixer.
+ * Screen 08b: a comment the AI issue reviewer and the fixer read, or else a
+ * note for the team or a reply to the watchers.
  */
-export function Composer({ number }: { number: number }) {
-  const [mode, setMode] = useState<keyof typeof MODES>("note")
+export function Composer({
+  number,
+  waiting = false,
+  reviewable = false,
+}: {
+  number: number
+  /** A decision waits for this person. */
+  waiting?: boolean
+  /** The AI issue reviewer can be asked to look again. */
+  reviewable?: boolean
+}) {
+  const id = useId()
+  const [mode, setMode] = useState<Mode>(DEFAULT_MODE)
   const [text, setText] = useState("")
+  const [added, setAdded] = useState(false)
   const { pending, error, run } = useRun()
-  const { send, write, hint, button } = MODES[mode]
+  const { send, title, write, hint, button } = MODES[mode]
 
   return (
-    <form
-      className="border-border bg-card rounded-card flex flex-col gap-2 border p-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const input = { number, text }
-        run<object>(
-          () => send(input),
-          () => setText(""),
-        )
-      }}
+    <section
+      aria-labelledby={`${id}-title`}
+      className="border-border bg-card rounded-card flex flex-col gap-2 border p-4"
     >
-      <SegmentedControl
-        legend={UI.activity}
-        value={mode}
-        onValueChange={setMode}
-        className="flex-wrap [&_label]:min-h-11 md:[&_label]:min-h-8"
-        options={[
-          { value: "note", label: UI.noteSwitch },
-          { value: "reply", label: UI.replySwitch },
-          { value: "fixer", label: COMMENTS.switch },
-        ]}
-      />
-      <Textarea
-        aria-label={write}
-        placeholder={write}
-        required
-        rows={3}
-        maxLength={4000}
-        className="h-auto"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
-      <p className="text-muted-foreground text-xs">{hint}</p>
-      <FormError error={error} />
-      <Button type="submit" className={`${TARGET} self-end`} disabled={pending}>
-        {button}
-      </Button>
-    </form>
+      <h2 id={`${id}-title`}>{title}</h2>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const input = { number, text }
+          run<object>(
+            () => send(input),
+            () => {
+              setText("")
+              // A reply goes to the watchers: the reviewer does not read it.
+              setAdded(mode !== "reply")
+            },
+          )
+        }}
+      >
+        <Textarea
+          aria-label={write}
+          aria-describedby={`${id}-hint`}
+          placeholder={write}
+          required
+          rows={3}
+          maxLength={4000}
+          className="h-auto"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+          {hint}
+          {waiting && mode === "comment" && ` ${COMMENTS.waiting}`}
+        </p>
+        <FormError error={error} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="group"
+            aria-label={COMMENTS.other}
+            className="flex flex-wrap gap-1"
+          >
+            {(["note", "reply"] as const).map((other) => (
+              <Button
+                key={other}
+                type="button"
+                variant={mode === other ? "secondary" : "plain"}
+                size="sm"
+                className={TARGET}
+                aria-pressed={mode === other}
+                onClick={() => setMode(mode === other ? DEFAULT_MODE : other)}
+              >
+                {MODES[other].title}
+              </Button>
+            ))}
+          </div>
+          <Button
+            type="submit"
+            className={`${TARGET} ml-auto`}
+            disabled={pending}
+          >
+            {button}
+          </Button>
+        </div>
+      </form>
+      {added && reviewable && (
+        <div className="self-end">
+          <RunButton
+            number={number}
+            label={COMMENTS.reviewAgain}
+            variant="outline"
+          />
+        </div>
+      )}
+    </section>
   )
 }

@@ -1,3 +1,4 @@
+import { openQuestion } from "@/lib/core/fix/abandon"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { fixRepos } from "@/lib/core/review/execute"
 import { trustedReports } from "@/lib/core/trust/evaluate"
@@ -115,6 +116,7 @@ export async function issueDetail(db: Db, issueId: string) {
 
   const count = (channel: string) =>
     watchers.find((group) => group.channel === channel)?._count._all ?? 0
+  const asked = await openQuestion(db, issueId)
   const awaiting = row.verdicts.find(
     (verdict) => verdict.state === "awaiting_review",
   )
@@ -164,6 +166,8 @@ export async function issueDetail(db: Db, issueId: string) {
             // A trusted request's "pull request" is Kaido's own choice.
             byRules: !awaiting.trustedName,
             // The session's own words: shown as plain text, to the team.
+            question:
+              awaiting.fixerNote !== null && awaiting.fixerNote === asked,
             fixerNote: awaiting.fixerNote,
             fixerNoteStep: awaiting.fixerNoteStep,
           }

@@ -84,7 +84,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 
 ## Comments, severity and abandoning
 
-- A comment for the fixer is an `ActivityEntry` of type `fixer_comment`. Every
+- A comment on an issue is an `ActivityEntry` of type `fixer_comment`; notes
+  sent with a fix are one, saved before the run is queued. The AI issue
+  reviewer reads them with the team's notes. Every
   run's task has all of them in their own section, above the quoted text. A
   running session is also sent new ones. A `FixerDelivery` row is made before
   each handover, so no session gets one twice; a failed send is not repeated.

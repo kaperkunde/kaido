@@ -152,7 +152,6 @@ export const updateAppSettings = defineAction({
   description:
     "Use this when an app's accepted reporters, duplicate thresholds, webhook URL, portal or issue push switch should change. Only what is given changes.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({
     app,

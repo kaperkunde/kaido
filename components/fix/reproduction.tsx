@@ -71,7 +71,11 @@ export function Reproduction({
               <p className="font-semibold">
                 {ABANDON.reason[reproduction.abandonReason]}
               </p>
-              <FixerNote note={reproduction.abandonNote} step="reproduce" />
+              <FixerNote
+                note={reproduction.abandonNote}
+                step="reproduce"
+                question={reproduction.abandonReason === "needs_person"}
+              />
             </div>
           ) : (
             <p>

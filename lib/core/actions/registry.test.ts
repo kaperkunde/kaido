@@ -94,6 +94,28 @@ describe("the action registry", () => {
     expect(listed.sort()).toEqual([...names].sort())
   })
 
+  // Destructive means the effect cannot be recovered (docs/mcp.md). Adding a
+  // tool here, or leaving one out, is a choice to make on purpose.
+  it("marks as destructive only what cannot be got back", () => {
+    expect(
+      registry
+        .map(toolFor)
+        .filter((tool) => tool.annotations?.destructiveHint)
+        .map((tool) => tool.name)
+        .sort(),
+    ).toEqual([
+      "remove_admin",
+      "remove_logo",
+      "remove_repository",
+      "reply_to_watchers",
+      "reset_branding",
+      "revoke_admin_invite",
+      "revoke_admin_token",
+      "revoke_api_key",
+      "rotate_webhook_secret",
+    ])
+  })
+
   it("passes the catalogue checks", () => {
     expect(
       catalogueProblems(registry.map(toolFor), {

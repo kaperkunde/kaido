@@ -93,6 +93,37 @@ describe("the fixer's task", () => {
     expect(outside(buildTask(input))).not.toContain("earlier session")
   })
 
+  it("gives the whole earlier note and then the team's answer", () => {
+    const question = `Findings.\n${"w".repeat(3500)}\nWhich one, A or B?`
+    const task = buildTask({ ...input, question, comments: ["B, please."] })
+    expect(task).toContain(question)
+    expect(outside(task)).not.toContain("Which one")
+    expect(task.indexOf("Which one, A or B?")).toBeLessThan(
+      task.indexOf("B, please."),
+    )
+    expect(outside(task)).toContain("on its own last line")
+  })
+
+  it("cuts a long question before anything of the team's gives way", () => {
+    const full = {
+      ...input,
+      trusted: true,
+      title: null,
+      summary: null,
+      reasoning: null,
+      reports: [`${"r".repeat(7990)} the end`],
+      comments: ["c".repeat(COMMENTS_MAX)],
+      question: `${"w".repeat(3900)}\nWhich one, A or B?`,
+    }
+    const task = buildTask(full)
+    expect(doesNotFit(full)).toBe(false)
+    expect(task).toContain("the end")
+    expect(task).toContain("c".repeat(COMMENTS_MAX))
+    expect(task).toContain("Which one, A or B?")
+    expect(task).toContain("[The start was cut for length.]")
+    expect(task).toContain("Not checked:")
+  })
+
   it.each([{ test: { branch: "claude/test-the-longest-name" } }, {}])(
     "fits the longest trusted request, all comments and notes (%o)",
     (from) => {

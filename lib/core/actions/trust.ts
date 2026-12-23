@@ -130,7 +130,6 @@ export const removeTrustedRequester = defineAction({
   description:
     "Use this when somebody's requests should no longer be fixed on their own, or to discard a proposal. It takes effect at once, also for fixes not yet merged.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({
     id: id.describe("The entry's id (list_trusted_requesters)."),

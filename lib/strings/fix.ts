@@ -165,10 +165,15 @@ export const ABANDON = {
   reason: {
     already_fixed: "already fixed",
     not_a_bug: "works as designed or not a bug",
-    needs_person: "needs a person",
+    needs_person: "waiting for your answer",
   },
   title: "Why the fixer stopped",
   said: "The fixer wrote",
+  asks: "The fixer asks",
+  asked: "Asked you a question",
+  waiting: "Waiting for your answer",
+  waitingTitle: "The fixer is waiting for your answer",
+  whole: "Read the whole note",
   by: "Fixer",
   timeline: "Abandoned",
   outcome: (reason: string) => `Abandoned: ${reason}`,
@@ -176,7 +181,7 @@ export const ABANDON = {
     "Nobody answered what the fixer asked, so this is a pull request for a person.",
   review: {
     needs_person:
-      "The fixer ended without a change: it needs a person to decide. To go on, answer in a comment for the fixer, then choose fix.",
+      "The fixer asks before it goes on. Answer below, then send it to fix.",
     approved:
       "The fixer found that this is not a bug. You chose to fix it, so Kaido does not close it.",
     trusted:
@@ -217,11 +222,23 @@ export const REPRODUCE = {
 
 /** Comments the team writes for the fixer. */
 export const COMMENTS = {
-  switch: "For the fixer",
-  write: "Write to the fixer",
-  hint: "A running session gets it now. Else the next fix run does. It starts no run.",
+  title: "Comment",
+  write: "Write a comment",
+  hint: "The AI issue reviewer and the fixer read it. A running fix session gets it now, else the next review or fix does. It starts nothing by itself.",
+  waiting: "Have your say first: comment, then choose fix or review again.",
   add: "Add comment",
-  chip: "For the fixer",
+  chip: "Comment",
+  other: "Write something else",
+  reviewAgain: "Review again",
+  notes: "What to build or change (optional)",
+  answer: "Your answer, and anything to build or change (optional)",
+  notesHint:
+    "The fixer puts this before the report and the suggestion. Saved as a comment.",
+  notesNeedFix: "Notes go with a fix.",
+  notesNotApproved: "Approve takes no notes. Send to fix does.",
+  sendToFix: "Send to fix",
+  fixRepository: "Repository to fix",
+  saved: "Your notes are saved as a comment.",
   sent: (runs: number[]) =>
     `Sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
   waits: "Waits for the next fix run",

@@ -78,7 +78,6 @@ export const updateOrganization = defineAction({
   description:
     "Use this when the current organization's name or slug should change. A new slug changes its portal links.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({
     name: name.optional().describe("The new name."),
@@ -154,7 +153,6 @@ export const inviteAdmin = defineAction({
   description:
     "Use this when someone should become an admin of this install, with access to every organization. Mails them a link.",
   kind: "write",
-  destructive: true,
   openWorld: true,
   input: z.object({
     email: z
@@ -228,7 +226,6 @@ export const createAdminToken = defineAction({
   description:
     "Use this when an agent that cannot sign in with OAuth needs a token for this admin endpoint. The token is shown once and acts as you.",
   kind: "write",
-  destructive: true,
   input: z.object({
     name: name.describe("What will use it."),
     expiresInDays: z.coerce

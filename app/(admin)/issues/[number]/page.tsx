@@ -96,7 +96,6 @@ export default async function IssuePage({
   const activity = (
     <>
       <h2>{UI.activity}</h2>
-      <Composer number={number} />
       <ul className="flex flex-col gap-2">
         {detail.activity.map((entry) => (
           <li key={entry.id} className={`${CARD} flex flex-col gap-1`}>
@@ -245,7 +244,9 @@ export default async function IssuePage({
       {awaiting && (
         <section className={`${CARD} border-warning flex flex-col gap-2`}>
           <div>
-            <h2>{UI.waitingTitle}</h2>
+            <h2>
+              {awaiting.question ? ABANDON.waitingTitle : UI.waitingTitle}
+            </h2>
             <p className="text-muted-foreground text-xs">
               {!awaiting.fixerNote
                 ? REVIEWER
@@ -261,15 +262,27 @@ export default async function IssuePage({
             </p>
           )}
           <p className="break-words">{awaiting.reasoning}</p>
-          <FixerNote note={awaiting.fixerNote} step={awaiting.fixerNoteStep} />
+          <FixerNote
+            note={awaiting.fixerNote}
+            step={awaiting.fixerNoteStep}
+            question={awaiting.question}
+          />
           <ReviewActions
             number={number}
             recommended={awaiting.recommended}
             byRules={awaiting.byRules}
+            question={awaiting.question}
             fixRepos={fixRepos}
           />
         </section>
       )}
+
+      {/* Always in sight: not inside a tab. */}
+      <Composer
+        number={number}
+        waiting={Boolean(awaiting)}
+        reviewable={!busy && !issue.appUndecided}
+      />
 
       <Reproduction
         number={number}

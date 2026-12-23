@@ -2,10 +2,12 @@
 
 import { Button } from "@kaperkunde/ui/button"
 import { FormError } from "@kaperkunde/ui/form-status"
+import { Select } from "@kaperkunde/ui/input"
 import { useState } from "react"
 
-import { approveReviewAction } from "@/lib/actions/review"
+import { approveReviewAction, setVerdictAction } from "@/lib/actions/review"
 import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
+import { COMMENTS } from "@/lib/strings/fix"
 import { UI } from "@/lib/strings/review"
 
 import {
@@ -14,6 +16,7 @@ import {
   landsAs,
   type FixRepo,
 } from "./delivery-field"
+import { FixNotes } from "./fix-notes"
 import { TARGET } from "./target"
 import { useRun } from "./use-run"
 import { VerdictPicker } from "./verdict-picker"
@@ -24,21 +27,55 @@ export function ReviewActions({
   recommended,
   fixRepos,
   byRules = true,
+  question = false,
 }: {
   number: number
   /** Whether a suggested delivery came from the rules. */
   byRules?: boolean
   recommended: Decision | null
   fixRepos: FixRepo[]
+  /** The fixer waits for an answer: it goes in the notes. */
+  question?: boolean
 }) {
   const { pending, error, run } = useRun()
   const [picked, setPicked] = useState<Delivery | null>(null)
-  const repo = fixRepos.find(
+  const [notes, setNotes] = useState("")
+  const [repoId, setRepoId] = useState(fixRepos[0]?.id ?? "")
+  const suggested = fixRepos.find(
     (row) => recommended?.kind === "fix" && row.id === recommended.repoId,
   )
-  const lands = picked ?? landsAs(repo, recommended)
+  // Where the notes go: the suggested fix, or one chosen over the suggestion.
+  const repo = suggested ?? fixRepos.find((row) => row.id === repoId)
+  const lands =
+    picked ??
+    (!suggested && !byRules && repo?.delivery
+      ? "pr"
+      : landsAs(repo, recommended))
+  const written = notes.trim()
   return (
     <div className="flex flex-col gap-2">
+      {!suggested && fixRepos.length > 1 && (
+        <label className="flex flex-col gap-1 text-xs font-semibold">
+          {COMMENTS.fixRepository}
+          <Select
+            value={repoId}
+            className="min-h-11 md:min-h-9 md:w-auto"
+            onChange={(event) => {
+              setRepoId(event.target.value)
+              setPicked(null)
+            }}
+          >
+            {fixRepos.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.fullName}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+      {repo && (
+        <FixNotes value={notes} onChange={setNotes} question={question} />
+      )}
       {choosable(repo) && lands && (
         <div className="max-w-xs">
           <DeliveryField
@@ -53,18 +90,49 @@ export function ReviewActions({
           />
         </div>
       )}
+      {!suggested && recommended && written && (
+        <p className="text-muted-foreground text-xs">
+          {COMMENTS.notesNotApproved}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {recommended && (
           <Button
             className={TARGET}
-            disabled={pending}
+            disabled={pending || Boolean(!suggested && written)}
             onClick={() =>
               run(() =>
-                approveReviewAction({ number, delivery: lands ?? undefined }),
+                approveReviewAction({
+                  number,
+                  delivery: lands ?? undefined,
+                  notes: written || undefined,
+                }),
               )
             }
           >
             {UI.approve}
+          </Button>
+        )}
+        {!suggested && repo && (
+          <Button
+            variant="outline"
+            className={TARGET}
+            disabled={pending}
+            onClick={() =>
+              run(() =>
+                setVerdictAction({
+                  number,
+                  decision: {
+                    kind: "fix",
+                    repoId: repo.id,
+                    ...(lands ? { delivery: lands } : {}),
+                  },
+                  notes: written || undefined,
+                }),
+              )
+            }
+          >
+            {COMMENTS.sendToFix}
           </Button>
         )}
         <VerdictPicker
@@ -72,6 +140,8 @@ export function ReviewActions({
           fixRepos={fixRepos}
           suggested={recommended}
           held={!byRules}
+          notes={notes}
+          onNotes={setNotes}
         />
       </div>
       <FormError error={error} />

@@ -1,3 +1,4 @@
+import { openQuestion } from "@/lib/core/fix/abandon"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { issuesToReview } from "@/lib/core/review/select"
 import type { Db } from "@/lib/db"
@@ -49,6 +50,13 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
         .map(async (row) => [row.id, await appChoiceOf(db, row)] as const),
     ),
   )
+  const questions = new Map(
+    await Promise.all(
+      rows.map(
+        async (row) => [row.id, await openQuestion(db, row.id)] as const,
+      ),
+    ),
+  )
   return {
     total,
     items: rows.map((row) => {
@@ -56,6 +64,9 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
       return {
         ...issueRow(row, names),
         appChoice: choices.get(row.id) ?? null,
+        question:
+          Boolean(row.verdicts[0]?.fixerNote) &&
+          row.verdicts[0]?.fixerNote === questions.get(row.id),
         fixerNote: row.verdicts[0]?.fixerNote ?? null,
         fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
         recommended,

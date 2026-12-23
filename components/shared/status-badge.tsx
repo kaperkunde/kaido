@@ -1,8 +1,11 @@
 import type {
+  AbandonReason,
   FixState,
   FixStep,
   IssueStatus,
 } from "@/lib/generated/prisma/enums"
+
+import { ABANDON } from "@/lib/strings/fix"
 
 import { Pill, type Tone } from "./pill"
 
@@ -52,13 +55,17 @@ const FIX: Record<FixState, [string, Tone]> = {
 export function FixStateBadge({
   state,
   step,
+  reason,
 }: {
   state: FixState
   step?: FixStep
+  reason?: AbandonReason | null
 }) {
   const [label, tone] =
     step === "reproduce" && state === "session_running"
       ? (["Reproducing", "primary"] as const)
-      : FIX[state]
+      : state === "abandoned" && reason === "needs_person"
+        ? ([ABANDON.waiting, "warning"] as const)
+        : FIX[state]
   return <Pill tone={tone}>{label}</Pill>
 }
