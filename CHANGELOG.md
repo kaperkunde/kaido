@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A Pull requests screen, the open ones on the overview, and
+  `list_pull_requests` over MCP. New migration.
 - Comments for the fixer: a running session gets one at once, later fix runs
   have it in their task.
 - The issue reviewer says what kind each issue is and gives bugs a severity, S1

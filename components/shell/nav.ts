@@ -1,6 +1,7 @@
 import {
   Bot,
   FolderGit2,
+  GitPullRequest,
   Inbox,
   LayoutDashboard,
   Menu,
@@ -35,6 +36,11 @@ const ITEMS = {
     counts: true,
   },
   fixRuns: { href: paths.fixRuns(), label: "Fix runs", icon: Wrench },
+  pullRequests: {
+    href: paths.pullRequests(),
+    label: "Pull requests",
+    icon: GitPullRequest,
+  },
   apps: { href: paths.apps(), label: "Apps", icon: Package },
   repositories: {
     href: paths.repositories(),
@@ -55,6 +61,7 @@ export const SIDEBAR_ITEMS: NavItem[] = [
   ITEMS.overview,
   ITEMS.issues,
   ITEMS.fixRuns,
+  ITEMS.pullRequests,
   ITEMS.apps,
   ITEMS.repositories,
   ITEMS.rules,
@@ -69,6 +76,7 @@ export const TAB_ITEMS: NavItem[] = [
   ITEMS.apps,
 ]
 export const MORE_ITEMS: NavItem[] = [
+  ITEMS.pullRequests,
   ITEMS.repositories,
   ITEMS.rules,
   ITEMS.reporters,

@@ -23,6 +23,7 @@ export const paths = {
   issues: () => "/issues",
   newIssue: () => "/issues/new",
   issue: (number: number) => `/issues/${number}`,
+  pullRequests: () => "/pull-requests",
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,
   apps: () => "/apps",

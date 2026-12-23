@@ -68,6 +68,20 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
 
+## Open pull requests
+
+- The screens and `list_pull_requests` read only `PullRequestSnapshot`, one row
+  a repository, never the forge. `lib/core/pulls/read.ts` (its own scheduler
+  area) refills a row every five minutes, two while checks run, and at the next
+  minute after a GitHub `pull_request` delivery. A failed read keeps the old
+  list and waits ten minutes.
+- GitHub is read with GraphQL, one request for 50 pull requests with their
+  checks and conflicts. No check events: that would need the App's owner to
+  change it.
+- Kaido's own are known by the fix run's pull request number, or the App as
+  author; never by a branch name or title alone. Links are built from the
+  connection's host, not taken from an answer.
+
 ## Comments, severity and abandoning
 
 - A comment for the fixer is an `ActivityEntry` of type `fixer_comment`. Every
