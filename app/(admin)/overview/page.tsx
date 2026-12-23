@@ -88,16 +88,13 @@ export default async function OverviewPage() {
                 ` · ${schedule.time} (${schedule.timezone})`}
               . {UI.queued(summary.queuedForReview)}
             </p>
-            <div className="flex flex-wrap items-start gap-2">
-              <RunButton variant="outline" />
-              <ButtonLink
-                href={paths.rules()}
-                variant="ghost"
-                className={TARGET}
-              >
-                {UI.editSchedule}
-              </ButtonLink>
-            </div>
+            <ButtonLink
+              href={paths.rules()}
+              variant="link"
+              className={`${TARGET} self-start px-0`}
+            >
+              {UI.editSchedule}
+            </ButtonLink>
           </section>
 
           <details className={CARD}>
