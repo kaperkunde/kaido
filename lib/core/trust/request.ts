@@ -20,7 +20,9 @@ export async function createRequest(
   const app = await db.app.findUnique({
     where: { orgId_slug: { orgId: input.orgId, slug: input.app } },
   })
-  if (!app) return fail("NOT_FOUND", trustErrors.noApp, { field: "app" })
+  if (!app || app.archivedAt) {
+    return fail("NOT_FOUND", trustErrors.noApp, { field: "app" })
+  }
   const result = await ingestReport(db, {
     appId: app.id,
     channel: "admin",

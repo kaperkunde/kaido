@@ -1,16 +1,21 @@
+import { LIVE } from "@/lib/core/apps/live"
 import type { Db } from "@/lib/db"
 
-/** Which apps use which of the organization's repositories. */
+/**
+ * Which apps use which of the organization's repositories. An archived app
+ * keeps its links and uses none.
+ */
 
 export async function appsUsing(db: Db, repoId: string) {
   const links = await db.appRepo.findMany({
-    where: { repoId },
+    where: { repoId, app: LIVE },
     orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
     include: { app: true },
   })
   return links.map((link) => link.app)
 }
 
+/** Whether they are linked, also when the app is archived. */
 export async function appUses(
   db: Db,
   appId: string,
@@ -23,4 +28,6 @@ export async function appUses(
 }
 
 /** The `where` for the repositories an app uses. */
-export const usedBy = (appId: string) => ({ apps: { some: { appId } } })
+export const usedBy = (appId: string) => ({
+  apps: { some: { appId, app: LIVE } },
+})

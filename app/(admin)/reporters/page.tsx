@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { Select } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
 
+import { LIVE } from "@/lib/core/apps/live"
 import {
   ReembedNotice,
   ReporterButtons,
@@ -74,7 +75,7 @@ export default async function ReportersPage({
   const [apps, result, embeddings] = await Promise.all([
     org
       ? getDb().app.findMany({
-          where: { orgId: org.id },
+          where: { ...LIVE, orgId: org.id },
           orderBy: { name: "asc" },
           select: { slug: true, name: true },
         })

@@ -105,6 +105,7 @@ describe("the action registry", () => {
         .sort(),
     ).toEqual([
       "remove_admin",
+      "remove_app",
       "remove_logo",
       "remove_repository",
       "reply_to_watchers",

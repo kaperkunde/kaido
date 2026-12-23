@@ -17,7 +17,7 @@ To wire up an app from its own repository, ask your agent to call
 ## Tools
 
 - **orgs:** `list_organizations`, `create_organization`, `update_organization`, `get_setup_progress`, `list_admins`, `invite_admin`, `revoke_admin_invite`, `remove_admin`, `list_admin_tokens`, `create_admin_token`, `revoke_admin_token`
-- **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `get_integration_instructions`
+- **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
 - **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `get_review_schedule`, `update_review_schedule`, `list_review_runs`, `get_overview`
 - **pull requests:** `list_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`
@@ -41,7 +41,8 @@ on which issue. To fix one, call `set_verdict` with `fix` on that issue.
 
 A tool's `destructiveHint` is set only when its effect cannot be got back: data
 deleted, a secret or token revoked or rotated, or a message a person asked to
-send. These are `remove_admin`, `remove_logo`, `remove_repository` (its fix
+send. These are `remove_admin`, `remove_app`
+(only one without issues or reports is deleted), `remove_logo`, `remove_repository` (its fix
 runs go with it), `reply_to_watchers`, `reset_branding` (the logo goes),
 `revoke_admin_invite`, `revoke_admin_token`, `revoke_api_key` and
 `rotate_webhook_secret`.
