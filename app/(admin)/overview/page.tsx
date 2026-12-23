@@ -1,6 +1,7 @@
 import { ButtonLink } from "@kaperkunde/ui/button"
 import Link from "next/link"
 
+import { FixerNote } from "@/components/fix/fixer-words"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
@@ -89,6 +90,7 @@ export default async function OverviewPage() {
                     <p className="mt-1 break-words">
                       {item.appChoice?.reason ?? item.verdict?.reasoning}
                     </p>
+                    <FixerNote note={item.fixerNote} />
                   </div>
                   {item.appChoice ? (
                     <AppChoice

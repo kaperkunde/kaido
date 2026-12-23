@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 
+import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { Composer } from "@/components/issues/composer"
@@ -18,6 +19,7 @@ import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
+import { COMMENTS } from "@/lib/strings/fix"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { REVIEWER, UI } from "@/lib/strings/review"
 import { trustCopy } from "@/lib/strings/trust"
@@ -100,7 +102,7 @@ export default async function IssuePage({
                 tone={
                   entry.type === "reply"
                     ? "primary"
-                    : entry.type === "note"
+                    : entry.type === "note" || entry.type === "fixer_comment"
                       ? "warning"
                       : "neutral"
                 }
@@ -113,9 +115,13 @@ export default async function IssuePage({
                       ? UI.reply
                       : entry.type === "created"
                         ? "Created"
-                        : (entry.author ?? "Kaido")}
+                        : entry.type === "fixer_comment"
+                          ? COMMENTS.chip
+                          : (entry.author ?? "Kaido")}
               </Pill>
-              {(entry.type === "note" || entry.type === "reply") && (
+              {(entry.type === "note" ||
+                entry.type === "reply" ||
+                entry.type === "fixer_comment") && (
                 <span className="font-semibold">{entry.author}</span>
               )}
               <span className="text-muted-foreground">
@@ -138,6 +144,7 @@ export default async function IssuePage({
             ) : (
               <p className="break-words whitespace-pre-wrap">{entry.body}</p>
             )}
+            {entry.fixer && <CommentDelivery {...entry.fixer} />}
           </li>
         ))}
       </ul>
@@ -229,6 +236,7 @@ export default async function IssuePage({
             </p>
           )}
           <p className="break-words">{awaiting.reasoning}</p>
+          <FixerNote note={awaiting.fixerNote} />
           <ReviewActions
             number={number}
             recommended={awaiting.recommended}
