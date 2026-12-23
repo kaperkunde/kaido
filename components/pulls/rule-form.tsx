@@ -2,6 +2,7 @@
 
 import { Button } from "@kaperkunde/ui/button"
 import { Card, CardContent } from "@kaperkunde/ui/card"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { FormStatus } from "@kaperkunde/ui/form-status"
 import { Textarea } from "@kaperkunde/ui/input"
 import { Switch } from "@kaperkunde/ui/switch"
@@ -58,39 +59,43 @@ export function PullRuleForm({
         <p className="text-muted-foreground text-sm wrap-anywhere">
           {PULL_RULE.repos(repositories)}
         </p>
-        <label htmlFor={id} className="font-medium">
-          {PULL_RULE.label}
-        </label>
-        <Textarea
-          id={id}
-          rows={5}
-          className="h-auto"
-          maxLength={4000}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value)
-            setSaved(false)
-          }}
-        />
-        <p className="text-muted-foreground text-xs">{PULL_RULE.hint}</p>
-        <FormStatus error={error} message={saved ? PULL_RULE.saved : null} />
-        <div className="flex flex-wrap gap-2">
-          <Button
-            className={TARGET}
-            disabled={pending}
-            onClick={() => save(text)}
-          >
-            {PULL_RULE.save}
-          </Button>
-          <Button
-            variant="outline"
-            className={TARGET}
-            disabled={pending || (isDefault && text === defaultRule)}
-            onClick={() => save("")}
-          >
-            {PULL_RULE.reset}
-          </Button>
-        </div>
+        <Disclosure
+          title={PULL_RULE.label}
+          description={isDefault ? PULL_RULE.standard : PULL_RULE.own}
+          defaultOpen={Boolean(error)}
+        >
+          <Textarea
+            id={id}
+            aria-label={PULL_RULE.label}
+            rows={5}
+            className="h-auto"
+            maxLength={4000}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value)
+              setSaved(false)
+            }}
+          />
+          <p className="text-muted-foreground text-xs">{PULL_RULE.hint}</p>
+          <FormStatus error={error} message={saved ? PULL_RULE.saved : null} />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              className={TARGET}
+              disabled={pending}
+              onClick={() => save(text)}
+            >
+              {PULL_RULE.save}
+            </Button>
+            <Button
+              variant="outline"
+              className={TARGET}
+              disabled={pending || (isDefault && text === defaultRule)}
+              onClick={() => save("")}
+            >
+              {PULL_RULE.reset}
+            </Button>
+          </div>
+        </Disclosure>
       </CardContent>
     </Card>
   )
