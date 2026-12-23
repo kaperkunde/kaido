@@ -41,12 +41,18 @@ export async function fixClaim(
   return db.fixRun.findFirst({
     where: {
       repoId,
-      // One that asked something goes on in its session with the answer.
-      state: { in: [...WORKING, "paused"] },
       OR: [
-        { branch: pull.head },
-        { testBranch: pull.head },
-        { prNumber: pull.number },
+        {
+          // One that asked something goes on in its session with the answer.
+          state: { in: [...WORKING, "paused"] },
+          OR: [
+            { branch: pull.head },
+            { testBranch: pull.head },
+            { prNumber: pull.number },
+          ],
+        },
+        // Its session goes on here as soon as it is its turn.
+        { state: "queued", prNumber: pull.number },
       ],
     },
     select: {
