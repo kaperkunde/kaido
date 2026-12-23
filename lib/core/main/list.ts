@@ -15,6 +15,7 @@ export const MAIN_FIX = [
   "paused",
   "running",
   "asked",
+  "waits",
   "pull_request",
   "off",
   "choose_app",
@@ -66,6 +67,7 @@ function fixOf(
   const pull = Boolean(run && WAITING_PULL.includes(run.state))
   if (issue.status === "fix_running") {
     if (pull) return "pull_request"
+    if (run?.state === "waiting_outside") return "waits"
     // Its next step needs a session, and none starts while the fixer is paused.
     if (paused && (run?.state === "queued" || run?.state === "starting")) {
       return "paused"

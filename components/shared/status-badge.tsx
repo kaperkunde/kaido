@@ -5,7 +5,7 @@ import type {
 } from "@/lib/generated/prisma/enums"
 
 import type { QuestionState } from "@/lib/core/fix/question"
-import { ABANDON, LIMIT, WAIT } from "@/lib/strings/fix"
+import { ABANDON, LIMIT, OUTSIDE, WAIT } from "@/lib/strings/fix"
 
 import { Pill, type Tone } from "./pill"
 
@@ -51,6 +51,8 @@ const FIX: Record<FixState, [string, Tone]> = {
   paused: ["Paused", "warning"],
   reproduced: ["Reproduced", "success"],
   not_reproduced: ["Not reproduced", "warning"],
+  waiting_outside: [OUTSIDE.title, "neutral"],
+  passed: ["Passes again", "success"],
 }
 
 export function FixStateBadge({

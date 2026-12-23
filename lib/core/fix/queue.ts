@@ -64,6 +64,7 @@ export async function resumeRun(
     | "attempts"
     | "headSha"
     | "ciState"
+    | "failureKey"
   > = {},
   detail?: string,
   facts?: TimelineFacts,

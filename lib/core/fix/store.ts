@@ -62,6 +62,8 @@ export async function move(
             waitingSince: null,
             buildsOnId: null,
             buildsOnSha: null,
+            outsideSince: null,
+            outsideAt: null,
           }
         : {}),
       ...(event

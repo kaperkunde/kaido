@@ -1233,6 +1233,11 @@ enum FixState {
   reproduced
   /// No failing test could be written.
   not_reproduced
+  /// The checks failed for a reason outside the code. Its session is kept, and
+  /// Kaido watches the checks. It holds no place and asks nobody.
+  waiting_outside
+  /// What failed passes again, without a change.
+  passed
 }
 
 /// How far another fix has to be before a run that waits for it goes on.
@@ -1333,6 +1338,15 @@ model FixRun {
   buildsOn           FixRun?        @relation("buildsOn", fields: [buildsOnId], references: [id], onDelete: SetNull)
   builtOnBy          FixRun[]       @relation("buildsOn")
   buildsOnSha        String?
+  /// What it waits for outside the code, in the session's words. Untrusted.
+  outsideNote        String?
+  /// Since when, over all tries. Null once it ended.
+  outsideSince       DateTime?
+  /// When the last try began, and how many there were.
+  outsideAt          DateTime?
+  outsideTries       Int            @default(0)
+  /// `failureKey()` of the failed checks its session knows.
+  failureKey         String?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
   summary            String?
   /// The session's note for the person who merges, also shown in the pull

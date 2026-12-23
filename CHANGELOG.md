@@ -35,6 +35,11 @@
   card names every check a merge waits for.
 - Where a fix run merges its pull request by itself, the card says so and has no
   Merge. Merge on one that a fix run still works on waits for that run.
+- Checks that fail for a reason outside the code, such as no free machine or a
+  service that was down, no longer come to you. The fixer runs the failed jobs
+  again and waits. The run says for what, holds no place and goes on by itself.
+  You are asked after 3 days, or when only you can put it right. “Retry” as an
+  answer now means just that. New migration.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
   in its own session, with all that failed before. So do conflicts. A person
   gets the pull request when the same thing fails twice in a row, or at once

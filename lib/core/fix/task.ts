@@ -1,7 +1,7 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
-import { WAIT } from "@/lib/strings/fix"
+import { RETRY, WAIT } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 
 import {
@@ -13,6 +13,7 @@ import {
 } from "./abandon"
 import type { OtherWork } from "./inflight"
 import { NOTE_RULES } from "./note"
+import { outsideRules } from "./outside"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
 import { waitRules } from "./wait"
@@ -99,9 +100,13 @@ const JUDGE = [
 /** For a failing main branch: the cause may not be in the code at all. */
 const MAIN_BRANCH_RULES = [
   "- The report is what Kaido read from GitHub about a workflow or check that fails on a main branch. Read the log of the failed run if you can: the report holds only a part.",
-  "- The cause may be outside the repository: a permission, a secret, a setting at GitHub, a package registry or another service. Then change no code to get around it. End with needs_person and say exactly what a person must do and where: the site, the page, the setting and its value.",
-  "- Never run, re-run or trigger a workflow, a release, a publish or a deploy, and push no tag. Kaido sees by itself when it passes again.",
+  "- The cause may be outside the repository, in something only a person can put right: a permission, a secret or an expired key, a setting at GitHub, a package registry or another service. Then change no code to get around it. End with needs_person and say exactly what a person must do and where: the site, the page, the setting and its value.",
+  "- Kaido sees by itself when it passes again.",
 ]
+
+/** A session that only reproduces starts nothing. */
+const RUN_NOTHING =
+  "- Never run, re-run or trigger a workflow, a release, a publish or a deploy, and push no tag."
 
 /** What to do with the code, ahead of the rules every session has. */
 function work(input: TaskInput): string[] {
@@ -318,7 +323,13 @@ function assemble(input: TaskInput, short: boolean) {
   const issue = `Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}`
   const rules = [
     ...work(input),
-    ...(input.mainBranch ? MAIN_BRANCH_RULES : []),
+    ...(input.mainBranch
+      ? [
+          ...MAIN_BRANCH_RULES,
+          reproducing ? RUN_NOTHING : outsideRules(input.repo),
+          ...(input.question ? [`- ${RETRY}`] : []),
+        ]
+      : []),
     // The extra branch belongs to the fix: a reproducer has only its test.
     ...deliveryRules(input, instructions !== "" && !reproducing),
     ...readRules(input, instructions !== "" && !reproducing, short),

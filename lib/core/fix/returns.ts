@@ -1,5 +1,5 @@
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { CHECKS, RESUME } from "@/lib/strings/fix"
+import { CHECKS, OUTSIDE, RESUME } from "@/lib/strings/fix"
 
 import {
   failureKey,
@@ -80,7 +80,10 @@ export function mayNotReturn(
   const last = counted.at(-1)
   if (
     last &&
-    entries.findLastIndex(({ event }) => event === PUSHED) < last.index
+    // One that waited for something outside the code had nothing to push.
+    entries.findLastIndex(({ event }) =>
+      [PUSHED, OUTSIDE.waits].includes(event),
+    ) < last.index
   ) {
     return "nothing"
   }

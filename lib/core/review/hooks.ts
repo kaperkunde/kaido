@@ -28,6 +28,7 @@ const ENDED: Partial<Record<FixState, string>> = {
   paused: "Paused",
   reproduced: "Reproduced",
   not_reproduced: "Not reproduced",
+  passed: "Passes again",
 }
 
 const ACTIVE: FixState[] = [
@@ -38,6 +39,7 @@ const ACTIVE: FixState[] = [
   "branch_pushed",
   "pr_open",
   "waiting_ci",
+  "waiting_outside",
 ]
 
 /** When the run's last session started, with the task as it was then. */

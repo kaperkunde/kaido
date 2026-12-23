@@ -466,7 +466,7 @@ describe("main branches", () => {
   })
 
   describe("the fix", () => {
-    it("tells the fixer the cause may be a setting, and to run nothing", async () => {
+    it("tells the fixer the cause may be a setting, and what it may run again", async () => {
       const issue = await broken()
       const fix = await approve(issue.id)
       expect((await only()).status).toBe("fix_running")
@@ -476,7 +476,11 @@ describe("main branches", () => {
         where: { id: fix.id },
       })
       expect(taskText).toContain("outside the repository")
-      expect(taskText).toContain("Never run, re-run or trigger a workflow")
+      expect(taskText).toContain(
+        `gh api -X POST repos/${repo.fullName}/actions/runs/<run id>/rerun-failed-jobs`,
+      )
+      expect(taskText).toContain("Start no other workflow, release")
+      expect(taskText).toContain("\n  KAIDO-WAIT: checks\n")
       expect(taskText).toContain("Workflow: release")
     })
 

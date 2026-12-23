@@ -20,7 +20,9 @@ import {
   CHECKS,
   INSTRUCTIONS,
   LIMIT,
+  OUTSIDE,
   RESUME,
+  RETRY,
   WAIT,
 } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
@@ -49,6 +51,7 @@ import {
   type FailedCheck,
 } from "./failures"
 import { getFixer } from "./fixer"
+import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
 import {
   endedOnLimit,
@@ -58,6 +61,21 @@ import {
   wentOnAlone,
 } from "./limit"
 import { inert, noteSection, readNote } from "./note"
+import {
+  afterLook,
+  knownFailure,
+  LOOK_EVERY_MS,
+  lookAtMain,
+  lookAtPull,
+  NOT_OUTSIDE,
+  outsideRules,
+  outsideUrl,
+  readOutside,
+  rerunsIn,
+  wokenFor,
+  startWait,
+  type Seen,
+} from "./outside"
 import { resumeRun } from "./queue"
 import { keptTest, readReproduction } from "./reproduce"
 import {
@@ -515,11 +533,33 @@ async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
 const mergesInto = (run: FixRun) =>
   run.strategy === "merge_dev" ? run.targetBranch : null
 
+type Outside = {
+  words: string[]
+  rules: string[]
+  /** The words say what to do: nothing else has to. */
+  enough: boolean
+}
+
+/** What a session is told of the checks it waited for, and may do about them. */
+async function outsideWords(db: Db, run: FixRun): Promise<Outside> {
+  const repo = await rerunsIn(db, run)
+  if (!repo) return { words: [], rules: [], enough: false }
+  const rules = [`${OUTSIDE.rules}\n${outsideRules(repo)}`]
+  const why = wokenFor(run)
+  if (!why) return { words: [], rules, enough: false }
+  const words = [OUTSIDE.words[why]]
+  // Read again: it is what fails now that counts.
+  const seen = why === "asked" ? null : await seenOutside(db, run)
+  if (seen?.state === "failed") words.push(currentFailure(seen))
+  return { words, rules, enough: why !== "asked" }
+}
+
 /** What a session is told when it goes on. */
 function resumeMessage(
   run: FixRun,
   comments: string[],
   waited: WaitEnded | null,
+  outside: Outside,
 ): string {
   const back = untold(run)
   const before = back && earlierFailures(back.before)
@@ -532,13 +572,15 @@ function resumeMessage(
       : []),
     ...(before ? [CHECKS.earlier, before] : []),
     ...(waited ? [waited.words] : []),
+    ...outside.words,
     ...(comments.length > 0
-      ? [RESUME.words]
-      : run.limitedAt || waited || back
+      ? [RESUME.words, RETRY]
+      : run.limitedAt || waited || back || outside.enough
         ? []
         : [RESUME.noWords]),
     ...comments,
     RESUME.goOn,
+    ...outside.rules,
     ...(run.prNumber ? [RESUME.samePull] : []),
   ].join("\n\n")
 }
@@ -631,8 +673,9 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     now,
   )
   if (!starting) return
+  const outside = await outsideWords(db, starting)
   const sent = await sendWaiting(db, starting, (comments) =>
-    resumeMessage(starting, comments, waited),
+    resumeMessage(starting, comments, waited, outside),
   )
   const limit = sent.ok ? null : limitInError(sent.message, now)
   if (limit) {
@@ -750,6 +793,8 @@ function heard(run: FixRun, { lastMessage }: FixerPoll): boolean {
   if (saysLimit(lastMessage.text)) return false
   const waited = readWait(lastMessage.text)?.note
   if (waited !== undefined && waited === run.waitNote) return false
+  const outside = readOutside(lastMessage.text)
+  if (outside !== null && outside === run.outsideNote) return false
   const asked = readAbandon(lastMessage.text)?.note
   return asked === undefined || asked !== run.abandonNote
 }
@@ -857,7 +902,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
             readAbandon(last) ||
             readReproduction(last) ||
             readNote(last) ||
-            readWait(last),
+            readWait(last) ||
+            readOutside(last),
           ),
           now,
         )
@@ -942,9 +988,15 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (run.step === "reproduce") {
     return reproductionEnded(db, run, now, poll, overdue)
   }
+  const waitsFor = readOutside(last)
+  const outside =
+    waitsFor !== null && (await rerunsIn(db, run)) ? waitsFor : null
   const nothing = async (reason: string) => {
     if (abandoned && !run.prNumber) {
       return abandon(db, run, now, abandoned, poll.lastMessage?.at)
+    }
+    if (outside !== null && !run.prNumber) {
+      return waitOutside(db, run, now, outside)
     }
     const wait = run.prNumber ? null : readWait(last)
     return wait && (await severalAtOnce(db, run))
@@ -962,6 +1014,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!found.branch) return nothing("No branch was pushed.")
   const { sha } = found.branch
   if (run.prNumber && sha === run.headSha) {
+    if (outside !== null) return waitOutside(db, run, now, outside)
     // Answered in words, or nothing was asked: nothing new to check. Where
     // Kaido merges, the checks still decide.
     await move(
@@ -1018,6 +1071,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       mergeNote: readNote(poll.lastMessage?.text) ?? run.mergeNote,
       blockedOn: null,
       error: null,
+      // Another commit is judged anew.
+      ...NOT_OUTSIDE,
     },
     now,
     PUSHED,
@@ -1062,6 +1117,143 @@ async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
     waits ? WAIT.waits(wait.issueNumber) : WAIT.refused,
     oneLine(wait.note, 300),
   )
+}
+
+async function seenOutside(db: Db, run: FixRun): Promise<Seen> {
+  if (!run.prNumber) return lookAtMain(db, run)
+  const linked = await forgeFor(db, run.repoId)
+  if (!linked.ok) return { state: "pending" }
+  const { requiredChecks } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+  })
+  // Where a person merges, all of them count.
+  return lookAtPull(linked, run, mergesInto(run) ? requiredChecks : [])
+}
+
+/**
+ * The session did what it can: something outside the code has to pass. It is
+ * kept, gives its place away, and nobody is asked.
+ */
+async function waitOutside(db: Db, run: FixRun, now: Date, note: string) {
+  const waits = await move(
+    db,
+    run,
+    {
+      state: "waiting_outside",
+      ...startWait(run, note, await knownFailure(db, run), now),
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    OUTSIDE.waits,
+    note,
+  )
+  if (waits && (await unsentComments(db, waits)).length > 0) {
+    await resumeRun(db, waits, RESUME.waited, now)
+  }
+}
+
+/** The checks go on being its pull request's: judged, merged or left open. */
+async function outsideOver(db: Db, run: FixRun, now: Date, event: string) {
+  await move(
+    db,
+    run,
+    {
+      state: mergesInto(run) ? "branch_pushed" : "pr_open",
+      ...NOT_OUTSIDE,
+    },
+    now,
+    event,
+  )
+}
+
+/**
+ * Did what it waits for pass? The same failure goes back to the session after
+ * a while, longer each time, and another one at once. A main branch that passes
+ * closes the issue, and so ends the run (lib/core/main/issue.ts).
+ */
+async function watchOutside(db: Db, run: FixRun, now: Date): Promise<void> {
+  if (run.prNumber) {
+    if (now.getTime() - +run.updatedAt < LOOK_EVERY_MS) return
+    const linked = await forgeFor(db, run.repoId)
+    const own = linked.ok ? await ownPull(run, linked) : null
+    if (own?.ok && own.pr.merged) {
+      return pullRequestMerged(db, {
+        repoId: run.repoId,
+        prNumber: run.prNumber,
+      })
+    }
+    if (own?.ok && own.pr.state === "closed") {
+      return cancel(db, run, now, "Closed without merging")
+    }
+  }
+  if (await issueClosed(db, run)) {
+    return run.prNumber
+      ? outsideOver(db, run, now, WAIT.issueClosed)
+      : cancel(db, run, now, WAIT.issueClosed)
+  }
+  const seen = await seenOutside(db, run)
+  if (seen.state === "passed") {
+    return run.prNumber ? outsideOver(db, run, now, OUTSIDE.passed) : undefined
+  }
+  const { step, failureKey } = afterLook(run, seen, now)
+  if (step === "ask") return askAfterWait(db, run, now, seen)
+  if (step === "wait" || seen.state !== "failed") {
+    await move(db, run, { failureKey }, now)
+    return
+  }
+  const facts = failed(seen.checks)
+  // Another failure of its pull request comes back like any other. Where it
+  // may not, or its trust is gone, its checks are judged as they are.
+  const back = step === "other" && run.prNumber !== null
+  if (
+    (run.prNumber && (await lostTrust(db, run))) ||
+    (back && mayNotReturn(run, facts.failed))
+  ) {
+    return outsideOver(db, run, now, RESUME.rechecked)
+  }
+  await resumeRun(
+    db,
+    run,
+    back ? CHECKS.sentBack : OUTSIDE[step],
+    now,
+    { failureKey },
+    seen.checks
+      .map(({ name, step, url }) =>
+        [name, step, url].filter(Boolean).join(" · "),
+      )
+      .join(", "),
+    back ? facts : undefined,
+  )
+}
+
+/** It has waited too long: a person is asked, and told what to look at. */
+async function askAfterWait(db: Db, run: FixRun, now: Date, seen: Seen) {
+  const failed = seen.state === "failed"
+  const url = (failed && seen.checks[0]?.url) || (await outsideUrl(db, run))
+  const note = OUTSIDE.question(
+    run.outsideNote ?? OUTSIDE.noReason,
+    url,
+    failed,
+  )
+  const noted = await move(db, run, NOT_OUTSIDE, now, OUTSIDE.tooLong)
+  const paused =
+    noted &&
+    (await move(
+      db,
+      noted,
+      {
+        state: "paused",
+        abandonReason: "needs_person",
+        abandonNote: note,
+        abandonSaidAt: now,
+        outcome: ABANDON.waiting,
+      },
+      now,
+      ABANDON.asked,
+      oneLine(note, 300),
+    ))
+  if (paused) await settle(db, paused)
 }
 
 /**
@@ -1927,6 +2119,8 @@ export async function advance(db: Db, run: FixRun, now: Date): Promise<void> {
       return deliver(db, run, now)
     case "waiting_ci":
       return watchChecks(db, run, now)
+    case "waiting_outside":
+      return watchOutside(db, run, now)
     default:
       return
   }

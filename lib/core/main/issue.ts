@@ -1,5 +1,5 @@
 import { nextIssueNumber } from "@/lib/core/counters"
-import { stopFixRun } from "@/lib/core/fix/control"
+import { endPassed, stopFixRun } from "@/lib/core/fix/control"
 import { BUSY_STATES } from "@/lib/core/fix/states"
 import { queueRouting } from "@/lib/core/forge/route"
 import { withIssueLock } from "@/lib/core/issues/lock"
@@ -326,7 +326,8 @@ async function failing(
 /**
  * It passes, or no longer exists: the issue closes and is off every list. A
  * session at work is let finish first, and this comes round again. One that
- * waits for a person, in the queue or for the fixer's usage is stopped. An open
+ * waits for a person, in the queue or for the fixer's usage is stopped, and one
+ * that waited for just this has ended well. An open
  * pull request stays for a person to merge or close.
  * False: not yet.
  */
@@ -376,11 +377,15 @@ export async function closeMainIssue(
         { state: "queued", prNumber: null },
         // Waits for another fix: a passing branch needs neither.
         { waitingForId: { not: null } },
+        { state: "waiting_outside", prNumber: null },
       ],
     },
-    select: { id: true },
   })
-  for (const { id } of idle) await stopFixRun(db, id, MAIN.by, now)
+  for (const run of idle) {
+    // What it waited for has come: that is no fix that was stopped.
+    if (run.outsideSince && !run.prNumber) await endPassed(db, run, now)
+    else await stopFixRun(db, run.id, MAIN.by, now)
+  }
   return true
 }
 

@@ -67,7 +67,7 @@ function landsIn(run: FixRun): string | null {
 const hasPull = (run: FixRun) =>
   run.prNumber !== null &&
   run.branch !== null &&
-  (run.state === "pr_open" || run.state === "waiting_ci")
+  ["pr_open", "waiting_ci", "waiting_outside"].includes(run.state)
 
 /** Whether nothing is left to wait for, whatever became of the other run. */
 export function waitIsOver(target: FixRun | null, until: WaitUntil): boolean {
@@ -77,6 +77,7 @@ export function waitIsOver(target: FixRun | null, until: WaitUntil): boolean {
     target.state === "paused" ||
     // It waits itself. One that is only held until a merge is ready.
     (target.state === "queued" && target.waitingForId !== null) ||
+    (target.state === "waiting_outside" && target.prNumber === null) ||
     (until === "pull_request" && hasPull(target))
   )
 }

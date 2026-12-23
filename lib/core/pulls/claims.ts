@@ -12,6 +12,7 @@ export const WORKING: FixState[] = [
   "blocked",
   "branch_pushed",
   "waiting_ci",
+  "waiting_outside",
 ]
 
 /** As `fixClaim`, for a run of the pull request that was read already. */

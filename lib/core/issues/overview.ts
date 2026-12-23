@@ -22,6 +22,7 @@ const RUNNING: FixState[] = [
   "branch_pushed",
   "pr_open",
   "waiting_ci",
+  "waiting_outside",
 ]
 
 /** Issues that wait for a person, oldest first. */

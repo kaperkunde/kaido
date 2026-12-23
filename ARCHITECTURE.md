@@ -141,8 +141,9 @@ wizard does not take it for the user's own first app.
   where several use the repository. It is not pushed to the forge, matched with reports or
   shown on the portal: its title names a repository.
 - The fixer is told that the cause may be a permission, a secret or a setting
-  elsewhere, to say then what a person must do and where, and never to run or
-  re-run a workflow, release or deploy. `.github/**` is always protected for it,
+  elsewhere, and to say then what a person must do and where. It starts no
+  workflow, release or deploy; it may run failed jobs again ("Checks that fail
+  for a reason outside the code"). `.github/**` is always protected for it,
   so a person merges a change to a workflow. It may make one where a person chose
   the fix.
 
@@ -260,6 +261,26 @@ wizard does not take it for the user's own first app.
   the queue is empty.
 - A person can pause the queue too (`set_fixer_pause`); that only stops what
   has not started, and only a person ends it.
+
+## Checks that fail for a reason outside the code
+
+- No free machine, a network fault, a service that was down: such a failure
+  passes by itself, so nobody is asked. The session runs the failed jobs of that
+  one run again with `gh` (the App may not) and ends with `KAIDO-WAIT: checks`
+  and a sentence on what it waits for (`lib/core/fix/outside.ts`). Only the
+  first line has an effect, and a pushed change counts over it. It may do so for
+  a failing main branch and for the fix's own pull request, on GitHub, also with
+  one fix at once. Where a session goes on, the rules are sent with it, as its
+  task can be from before them.
+- The run is `waiting_outside`: under way, but it holds no place and the issue
+  stays with the fixer. Kaido watches the checks. A main branch that passes
+  closes the issue, and the run ends as `passed`; a pull request goes on as it
+  was, to a merge or to a person.
+- The same failure (`failureKey`) goes back to the session 10 minutes after the
+  last try began, then 1 hour, then every 6 hours. Another one goes back at
+  once, three times; after that it waits its turn too. After 3 days, counted
+  over all tries, a person gets a question that Kaido wrote. A new commit starts
+  the count again, and so does the answer.
 
 ## Several fixes at once
 

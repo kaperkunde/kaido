@@ -4,7 +4,7 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { REPRODUCE, WAIT } from "@/lib/strings/fix"
+import { OUTSIDE, REPRODUCE, WAIT } from "@/lib/strings/fix"
 
 import { openQuestion } from "./abandon"
 import { getFixer } from "./fixer"
@@ -81,6 +81,24 @@ export async function stopFixRun(
     return ok({ runId })
   }
   return fail("CONFLICT", "The run changed. Try again.")
+}
+
+/** What failed for a reason outside the code passes: nothing is left to do. */
+export async function endPassed(db: Db, run: FixRun, now: Date) {
+  const ended = await move(
+    db,
+    run,
+    {
+      state: "passed",
+      outcome: OUTSIDE.passes,
+      blockedOn: null,
+      error: null,
+      limitedAt: null,
+    },
+    now,
+    OUTSIDE.passed,
+  )
+  if (ended) await settle(db, ended)
 }
 
 /** A run that waits for another fix takes the next free place instead. */

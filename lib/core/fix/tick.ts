@@ -85,7 +85,7 @@ async function watchPullChecks(db: Db, now: Date): Promise<void> {
 /** Once a minute: move fix runs along. */
 export async function tick(db: Db, now: Date): Promise<string> {
   const fixes = await db.fixRun.findMany({
-    where: { state: { in: ["queued", ...BUSY_STATES] } },
+    where: { state: { in: ["queued", ...BUSY_STATES, "waiting_outside"] } },
     distinct: ["repoId"],
     select: { repoId: true },
   })

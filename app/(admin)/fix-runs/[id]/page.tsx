@@ -20,6 +20,7 @@ import {
   ABANDON,
   DELIVERY,
   OUTCOMES,
+  OUTSIDE,
   REPRODUCE,
   RUNS,
   STRATEGY,
@@ -159,6 +160,21 @@ export default async function FixRunPage({
             {run.state === "queued" && (
               <FixerNote note={run.waitNote} step={run.step} />
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {run.waitsOutside && (
+        <Card>
+          <CardContent className="flex flex-col gap-2">
+            {/* The session's own words: plain text only. */}
+            <h2 className="break-words">
+              {OUTSIDE.line(run.waitsOutside.note)}
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              {WAIT.since} {clock.format(new Date(run.waitsOutside.since))}.{" "}
+              {OUTSIDE.itself}
+            </p>
           </CardContent>
         </Card>
       )}
