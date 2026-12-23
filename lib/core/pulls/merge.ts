@@ -16,7 +16,8 @@ import { MERGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 import { sharedHead } from "./care"
 import { fixClaim, mergesItself } from "./claims"
 import { startOver } from "./failures"
-import { checksBefore, finishMerge, look } from "./run"
+import { look } from "./look"
+import { checksBefore, finishMerge } from "./run"
 import { activeKey, isOver, isStuck, movePull } from "./store"
 
 /**
@@ -107,6 +108,15 @@ export async function requestMerge(
     if (existing.sessionId) await getFixer().archive(existing.sessionId)
     existing = null
   }
+  // The fixer would have closed it, and a person wants it in.
+  const keep =
+    (await db.pullRun.count({
+      where: {
+        repoId: repo.id,
+        prNumber: input.number,
+        closeWhy: { not: null },
+      },
+    })) > 0
   const by = PULL_RUN.by(input.by, input.mcp)
   if (existing) {
     // The fixer is at it already: merge when it is green.
@@ -123,6 +133,7 @@ export async function requestMerge(
           : {}),
         merge: true,
         mergeBy: input.by,
+        keep,
         mayFix: true,
         fresh: true,
         acceptNoChecks: input.acceptNoChecks,
@@ -213,6 +224,7 @@ export async function requestMerge(
       askedBy: input.by,
       merge: true,
       mergeBy: input.by,
+      keep,
       // A press on screen stays wanted, also where checks fail after it.
       mayFix: (input.fix || !input.mcp) && fixable,
       conflicted: pr.mergeable === false,

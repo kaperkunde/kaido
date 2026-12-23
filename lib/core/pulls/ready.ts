@@ -102,15 +102,17 @@ function fixing(
 }
 
 /**
- * Why it can be closed, or null. What the fixer said holds for the commit it
- * looked at. Its words are untrusted.
+ * Why it can be closed, or null. The fixer's words are untrusted. `older`: it
+ * looked at another commit than the newest, so it is only an offer.
  */
 export function closeWhy(
   pull: Pick<StoredPull, "title" | "author" | "isBot" | "headSha">,
   run: Pick<PullRun, "headSha" | "closeWhy"> | undefined,
-): string | null {
-  if (droppedByRenovate(pull)) return CLOSE.dropped
-  return run?.headSha === pull.headSha ? run.closeWhy : null
+): { why: string; older: boolean } | null {
+  if (droppedByRenovate(pull)) return { why: CLOSE.dropped, older: false }
+  return run?.closeWhy
+    ? { why: run.closeWhy, older: run.headSha !== pull.headSha }
+    : null
 }
 
 /** Null: it is ready. The names of checks in it are untrusted. */
@@ -129,7 +131,7 @@ export function waitsFor(
   if (droppedByRenovate(pull)) return CLOSE.dropped
   if (pull.draft) return WAITS.draft
   if (around.fixRun) return fixing(around.fixRun, false)
-  if (closeWhy(pull, run)) return WAITS.close
+  if (closeWhy(pull, run)?.older === false) return WAITS.close
   if (pull.conflicts) return WAITS.conflicts(pull.base)
   if (pull.checks === "failed") return WAITS.failed(pull.failed)
   if (pull.checks === "held") return WAITS.held

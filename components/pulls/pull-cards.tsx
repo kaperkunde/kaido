@@ -29,7 +29,7 @@ const LINK =
 const SHORT = 180
 
 /** Somebody else's words: plain text, a long one with the rest behind "More". */
-function Words({ text }: { text: string }) {
+export function Words({ text }: { text: string }) {
   if (text.length <= SHORT) {
     return <span className="min-w-0 text-sm wrap-anywhere">{text}</span>
   }
@@ -54,7 +54,8 @@ function FixerRun({ run }: { run: NonNullable<PullRow["fixer"]> }) {
         {run.merge && run.state === "checking" ? (
           <Pill tone="primary">{PULL_RUN.asked}</Pill>
         ) : (
-          <PullStatePill state={run.state} />
+          // Its outcome says so, with the reason.
+          run.state !== "closed" && <PullStatePill state={run.state} />
         )}
         {run.outcome && <Words text={run.outcome} />}
       </div>
@@ -108,28 +109,36 @@ export function PullCards({
             · <RelativeTime date={pull.createdAt} /> ·{" "}
             <bdi>{PULLS.into(pull.base)}</bdi>
           </p>
-          <p className="mt-1 flex flex-wrap gap-1">
-            {pull.ready && <Pill tone="success">{PULLS.ready}</Pill>}
-            {pull.merged && <Pill tone="success">{PULL_RUN.state.merged}</Pill>}
-            {pull.needsPerson && (
-              <Pill tone="warning">{PULLS.needsPerson}</Pill>
-            )}
-            {pull.draft && <Pill>{PULLS.draft}</Pill>}
-            <Pill tone={CHECK_TONES[pull.checks]}>
-              {PULLS.checks[pull.checks]}
-            </Pill>
-            {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
-          </p>
+          {/* Nobody has to do anything about its checks any more. */}
+          {!pull.closed && (
+            <p className="mt-1 flex flex-wrap gap-1">
+              {pull.ready && <Pill tone="success">{PULLS.ready}</Pill>}
+              {pull.merged && (
+                <Pill tone="success">{PULL_RUN.state.merged}</Pill>
+              )}
+              {pull.needsPerson && (
+                <Pill tone="warning">{PULLS.needsPerson}</Pill>
+              )}
+              {pull.draft && <Pill>{PULLS.draft}</Pill>}
+              <Pill tone={CHECK_TONES[pull.checks]}>
+                {PULLS.checks[pull.checks]}
+              </Pill>
+              {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
+            </p>
+          )}
           {pull.waitsFor && (
             <p className="text-sm wrap-anywhere">
               <bdi>{pull.waitsFor}</bdi>
             </p>
           )}
           {pull.fixer && !pull.merged && <FixerRun run={pull.fixer} />}
-          {merge && pull.github && !pull.merged && (
+          {merge && pull.github && !pull.merged && !pull.closed && (
             <>
               {pull.close !== null && <CloseButton pull={pull} />}
-              <MergeButton pull={pull} quiet={pull.close !== null} />
+              <MergeButton
+                pull={pull}
+                quiet={pull.close !== null && !pull.closeOlder}
+              />
             </>
           )}
           {(pull.issueNumber !== null || pull.fixRun) && (

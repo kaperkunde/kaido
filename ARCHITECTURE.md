@@ -192,14 +192,27 @@ wizard does not take it for the user's own first app.
   (`KAIDO-ABANDON: needs_person`), it waits in `checking` with the reason in
   `blockedOn` (`isStuck`). It is looked at every ten minutes and still merges
   once green; a press gives it new tries.
+- A merge that GitHub keeps refusing is tried once an hour, without a new entry.
+  Where the session says to leave it alone (`KAIDO-LEFT:`), the merge ends.
+- What Renovate says about its own commits (`saidByBot`) is not expected on
+  another one. What it still waited for there (`checksBefore().held`) ends the
+  run, with the names in `missingChecks` for the next press to accept. Statuses
+  of other apps stay expected: a CI outside GitHub Actions reports by status
+  too, and nothing tells the two apart. `PullRun.awaits` is what the last look
+  missed, for the card.
 - A session ends with `KAIDO-CLOSE:` and a sentence (`PullRun.closeWhy`) where a
-  pull request has no use any more. That holds for the head it looked at, drops a
-  merge that was asked for, and only offers a person to close it
-  (`lib/core/pulls/close.ts`). `droppedByRenovate` says the same without a
+  pull request has no use any more. That drops a merge that was asked for and
+  offers a person to close it (`lib/core/pulls/close.ts`). With
+  `KAIDO-CLOSE-SURE:` Kaido closes it by itself, by the same `closePull`, and
+  posts the sentence in a code block. `leftToPerson` says when it does not: a
+  fork, an author who may not write to the repository, another head or base, a
+  press of Merge after such a sentence (`PullRun.keep`), opened again after any
+  close, or any of this not readable. `droppedByRenovate` says the same without a
   session, by author and title together; the rule leaves those alone.
 - One run at a time has a branch. A press while a fix run has it (`fixClaim`)
-  waits (`heldById`), and takes over the commits that run checked. It ends where
-  the fix run leaves it to a person. A fix run that merges by itself takes no
+  waits (`heldById`), and takes over the commits that run checked, where
+  `onlyOurs` finds each one signed by a session of Kaido's or by its App: the
+  branch is open to the team. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
   press.
 
 ## Comments, severity and abandoning

@@ -32,11 +32,13 @@ const pull: PullRow = {
   checks: "passed",
   conflicts: false,
   merged: false,
+  closed: false,
   ready: true,
   notStarted: [],
   waitsFor: null,
   needsPerson: false,
   close: null,
+  closeOlder: false,
   dropped: false,
   issueNumber: null,
   fixRun: null,
@@ -119,6 +121,25 @@ describe("the button on a pull request", () => {
     expect(buttons({ close: "Dropped.", dropped: true })).toEqual([
       "Close pull request",
     ])
+  })
+
+  it("offers that beside the merge once somebody pushed", () => {
+    const shown = html({ close: "main has it already.", closeOlder: true })
+    expect(shown.indexOf("Close pull request")).toBeGreaterThan(0)
+    expect(shown).toMatch(/data-variant="outline"[^>]*>Close pull request/)
+    expect(shown).toMatch(/data-variant="default"[^>]*>Merge</)
+  })
+
+  it("says why one was closed, and asks for nothing", () => {
+    const change: Partial<PullRow> = {
+      closed: true,
+      ready: false,
+      checks: "failed",
+      fixer: { ...fixer, state: "closed", outcome: "Closed: main has it." },
+    }
+    expect(html(change)).toContain("Closed: main has it.")
+    expect(buttons(change)).toEqual([])
+    expect(html(change)).not.toMatch(/>Closed</)
   })
 
   it("takes a merge that waits back", () => {

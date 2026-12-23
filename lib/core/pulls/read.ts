@@ -21,8 +21,8 @@ const PER_TICK = 24
 const AT_ONCE = 4
 /** Deliveries come in bursts, and the forge adds the checks up after them. */
 const SOON_MS = 2000
-/** How long one that Kaido merged stays in the list, shown as merged. */
-const MERGED_MS = 10 * MINUTE
+/** How long one that Kaido merged or closed stays in the list, as that. */
+const DONE_MS = 10 * MINUTE
 
 export async function markPullsStale(
   db: Db,
@@ -65,26 +65,32 @@ async function claim(
   return taken.count === 1
 }
 
-/** Those the forge no longer lists because a press of Merge got them in. */
-async function justMerged(
+/**
+ * Those the forge no longer lists because a press of Merge got them in, or
+ * because Kaido closed them by itself.
+ */
+async function justDone(
   db: Db,
   repoId: string,
   open: StoredPull[],
   now: Date,
 ): Promise<StoredPull[]> {
-  const merged = await db.pullRun.findMany({
+  const done = await db.pullRun.findMany({
     where: {
       repoId,
-      state: "merged",
-      finishedAt: { gt: new Date(now.getTime() - MERGED_MS) },
+      state: { in: ["merged", "closed"] },
+      finishedAt: { gt: new Date(now.getTime() - DONE_MS) },
     },
-    select: { prNumber: true },
+    select: { prNumber: true, state: true },
   })
-  if (merged.length === 0) return []
-  const numbers = new Set(merged.map((run) => run.prNumber))
+  if (done.length === 0) return []
+  const numbers = new Map(done.map((run) => [run.prNumber, run.state]))
   for (const pull of open) numbers.delete(pull.number)
   const before = await db.pullRequestSnapshot.findUnique({ where: { repoId } })
-  return storedPulls(before?.items).filter((pull) => numbers.has(pull.number))
+  return storedPulls(before?.items).flatMap((pull) => {
+    const state = numbers.get(pull.number)
+    return state ? [{ ...pull, closed: state === "closed" }] : []
+  })
 }
 
 async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
@@ -105,7 +111,7 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
     }
     const items = listed.pullRequests.map(toStored)
     await save({
-      items: [...items, ...(await justMerged(db, repoId, items, now))],
+      items: [...items, ...(await justDone(db, repoId, items, now))],
       readAt: now,
       truncated: listed.truncated,
       error: null,

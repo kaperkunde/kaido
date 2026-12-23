@@ -224,7 +224,7 @@ export const PULL_RULE = {
   on: "Fixer works on open pull requests",
   label: "Rule",
   hint: "Kaido picks ones with failing checks or conflicts, not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
-  when: "Runs with the scheduled review, or from Pull requests. It adds commits and never merges.",
+  when: "Runs with the scheduled review, or from Pull requests. It adds commits and never merges. It closes one only where nothing useful is left in it.",
   repos: (names: string[]) =>
     names.length
       ? `Applies to ${names.join(", ")}.`
@@ -240,6 +240,18 @@ export const CLOSE = {
   closing: "Closing…",
   closed: "Pull request closed",
   recommended: "The fixer says to close it",
+  /** What became of it. */
+  because: (why: string) => `Closed: ${why}`,
+  byItself: "by Kaido, as the fixer was sure",
+  /** Why Kaido leaves the close to a person. */
+  left: "Left for you to close",
+  outside: "Somebody outside the team opened it.",
+  kept: "You said to keep it.",
+  reopened: "It was opened again after a close.",
+  pressed: "Somebody works on it.",
+  comment: (words: string) =>
+    `Kaido closed this pull request: its fixer found nothing useful left in it, and said why.\n\n${words}\n\nThe branch stays. If you open it again, Kaido leaves it open.`,
+  noComment: "The reason could not be posted on it",
   dropped: "Renovate dropped this update. It can be closed.",
   github: "Closing needs a GitHub repository.",
 }

@@ -43,7 +43,6 @@ import {
   type MetLimit,
 } from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
-import { forgeFor } from "@/lib/core/forge"
 import { saidByBot } from "@/lib/core/forge/bots"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
@@ -56,6 +55,7 @@ import { CLOSE, PULL_RUN } from "@/lib/strings/pulls"
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
 import { fixClaim } from "./claims"
+import { closeByItself } from "./close"
 import {
   failuresOf,
   inWords,
@@ -67,8 +67,10 @@ import {
   withTry,
   type PullFailure,
 } from "./failures"
+import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { effectiveRule } from "./rule"
+import { archive } from "./stop"
 import { isOver, isStuck, movePull } from "./store"
 import { buildPullTask, readClose, readLeft } from "./task"
 
@@ -101,10 +103,6 @@ const FROM_THE_START = {
 type Linked = { forge: ForgeAdapter; repo: RepoName }
 
 const DAY = 24 * 60 * MINUTE
-
-async function archive(run: Pick<PullRun, "sessionId">) {
-  if (run.sessionId) await getFixer().archive(run.sessionId)
-}
 
 /** The run is over. */
 async function end(
@@ -234,36 +232,6 @@ async function forgeTrouble(db: Db, run: PullRun, now: Date, message: string) {
     since ? undefined : FORGE_WAIT,
     message,
   )
-}
-
-/** The pull request as it is now, and its branch's head. */
-export async function look(db: Db, run: Pick<PullRun, "repoId" | "prNumber">) {
-  const linked = await forgeFor(db, run.repoId)
-  if (!linked.ok) return linked
-  const found = await linked.forge.getPullRequest(linked.repo, run.prNumber)
-  if (!found.ok) return found
-  const pr = found.pullRequest
-  // The branch itself: a pull request's head can lag a push by a moment.
-  const branch = pr.ownBranch
-    ? await linked.forge.getBranch(linked.repo, pr.head)
-    : null
-  if (branch && !branch.ok) return branch
-  const sha = branch ? (branch.branch?.sha ?? null) : pr.headSha
-  return { ok: true as const, linked, pr, sha }
-}
-
-/** Why the run no longer fits its pull request, or null. */
-export function changed(
-  pr: ForgePullRequestState,
-  sha: string | null,
-  run: Pick<PullRun, "headRef" | "baseRef">,
-  expected: string,
-): string | null {
-  if (pr.state === "closed") return PULL_RUN.closed
-  if (pr.draft) return PULL_RUN.draft
-  if (pr.base !== run.baseRef) return PULL_RUN.rebased
-  if (pr.head !== run.headRef || sha !== expected) return PULL_RUN.pushed
-  return null
 }
 
 /** The names and links of the checks that failed on a commit. */
@@ -667,7 +635,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const message = poll.lastMessage?.text
   const close = readClose(message)
   const abandoned = readAbandon(message)
-  const left = close ?? readLeft(message) ?? abandoned?.note
+  const left = close?.why ?? readLeft(message) ?? abandoned?.note
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const fresh = heard(run, poll)
@@ -739,10 +707,11 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   // The turn ended. Words that say "leave it" count over anything pushed.
   if (close) {
     // A merge that was asked for is dropped: they decide again.
-    await end(db, run, now, "stopped", close, {
-      closeWhy: close,
+    const over = await end(db, run, now, "stopped", close.why, {
+      closeWhy: close.why,
       detail: CLOSE.recommended,
     })
+    if (over && close.sure) await closeByItself(db, over, now)
     return
   }
   if (left && run.merge && abandoned?.reason === "needs_person") {
@@ -1290,37 +1259,4 @@ export async function advancePull(
     default:
       return
   }
-}
-
-/** A person stops a run. */
-export async function stopPullRun(
-  db: Db,
-  runId: string,
-  orgId: string,
-  by: string,
-  now: Date,
-): Promise<{ ok: true } | { ok: false; reason: "none" | "over" | "busy" }> {
-  // Twice: a pass may write between the read and the write.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const run = await db.pullRun.findFirst({ where: { id: runId, orgId } })
-    if (!run) return { ok: false, reason: "none" }
-    if (isOver(run.state)) return { ok: false, reason: "over" }
-    if (run.state === "merging") return { ok: false, reason: "busy" }
-    const stopped = await movePull(
-      db,
-      run,
-      { state: "cancelled", outcome: PULL_RUN.stoppedBy(by), blockedOn: null },
-      now,
-      "Stopped",
-      `by ${by}`,
-    )
-    if (!stopped) continue
-    if (stopped.sessionId) {
-      await getFixer().stop(stopped.sessionId)
-      await archive(stopped)
-    }
-    await wakeRepo(db, stopped.repoId, "pull request run stopped")
-    return { ok: true }
-  }
-  return { ok: false, reason: "busy" }
 }

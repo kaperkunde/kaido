@@ -12,7 +12,7 @@ import type { PullRow } from "./pull-cards"
 
 /** Closes it without a merge, at one press. It can be opened again. */
 export function CloseButton({
-  pull: { repoId, number, head },
+  pull: { repoId, number, head, closeOlder },
 }: {
   pull: PullRow
 }) {
@@ -20,6 +20,7 @@ export function CloseButton({
   return (
     <div className="flex flex-col items-start gap-2">
       <Button
+        variant={closeOlder ? "outline" : "default"}
         className={`${TARGET} self-stretch md:self-start`}
         disabled={pending}
         onClick={() => run(() => closePullAction({ repoId, number, head }))}

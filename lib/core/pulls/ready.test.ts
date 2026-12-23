@@ -25,6 +25,7 @@ const pull: StoredPull = {
   rules: null,
   conflicts: false,
   createdAt: now.toISOString(),
+  closed: false,
 }
 const run: NonNullable<Around["run"]> = {
   state: "checking",

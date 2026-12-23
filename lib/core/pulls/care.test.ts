@@ -10,7 +10,7 @@ import { ciCheck, pullBench } from "@/test/pulls"
 
 import { startPullCare } from "./care"
 import { effectiveRule, DEFAULT_PULL_RULE, storedRule } from "./rule"
-import { stopPullRun } from "./run"
+import { stopPullRun } from "./stop"
 
 let test: TestDb
 let fakes: ReturnType<typeof useFakes>

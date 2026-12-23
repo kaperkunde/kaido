@@ -113,7 +113,7 @@ export async function listMainBranches(
     const pull = pulls.find(
       (item) => item.repoId === run?.repoId && item.number === run.prNumber,
     )
-    return pull && !pull.merged
+    return pull && !pull.merged && !pull.closed
       ? {
           number: pull.number,
           url: pull.url,

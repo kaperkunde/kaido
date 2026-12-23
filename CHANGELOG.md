@@ -21,9 +21,18 @@
   in a row fail for the same reason or something outside the code is in the way.
   Conflicts no longer need a second press. New migration.
 - The fixer can say that a pull request has no use any more. The card then shows
-  why, with "Close pull request", also `close_pull_request` over MCP. It never
-  closes one by itself, and the branch stays. The same for an update that
-  Renovate gave up on but left open: no session is spent on those.
+  why, with "Close pull request", also `close_pull_request` over MCP. Where the
+  fixer is sure that nothing useful is left in it, Kaido closes it by itself,
+  with the reason as a comment on it: "Closed: ...". Never one from a fork or
+  from outside the team, one that changed since, or one you said to keep by
+  pressing Merge or by opening it again. The branch stays. An update that
+  Renovate gave up on but left open gets the button too, and no session. New
+  migration.
+- A merge no longer waits an hour for what Renovate says about its own commits
+  (`renovate/stability-days`, `renovate/artifacts`) after the fixer added one.
+  Merges that wait like this go through after the upgrade. Where Renovate still
+  held the update back, you are told at once, and one press goes past it. The
+  card names every check a merge waits for.
 - Where a fix run merges its pull request by itself, the card says so and has no
   Merge. Merge on one that a fix run still works on waits for that run.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
