@@ -15,7 +15,7 @@ export type ShellProps = {
   orgs: ShellOrg[]
   org: ShellOrg | null
   adminName: string
-  issueCount: number
+  waiting: number
   host: string
   version: string
 }
@@ -56,7 +56,7 @@ export function Sidebar(props: ShellProps) {
           <Item
             key={item.href}
             item={item}
-            count={item.counts ? props.issueCount : undefined}
+            count={item.counts ? props.waiting : undefined}
           />
         ))}
       </nav>

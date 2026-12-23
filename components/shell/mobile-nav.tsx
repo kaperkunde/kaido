@@ -71,9 +71,9 @@ export function MobileTabs(props: ShellProps) {
             >
               <Icon aria-hidden className="size-5" />
               {item.label}
-              {item.counts && props.issueCount > 0 && (
+              {item.counts && props.waiting > 0 && (
                 <span className="bg-primary text-primary-foreground absolute top-1 left-1/2 ml-2 rounded-full px-1.5 text-[10px] font-semibold">
-                  {props.issueCount}
+                  {props.waiting}
                 </span>
               )}
             </Link>

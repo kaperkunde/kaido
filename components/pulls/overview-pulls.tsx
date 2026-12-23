@@ -1,6 +1,5 @@
 import Link from "next/link"
 
-import { Pill } from "@/components/shared/pill"
 import { listPullRequests } from "@/lib/core/actions/pulls"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
@@ -28,7 +27,11 @@ export async function OverviewPulls() {
       <div className="flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2">
           {PULLS.title}
-          {total > 0 && <Pill>{total}</Pill>}
+          {total > 0 && (
+            <span className="text-muted-foreground text-sm font-normal">
+              {PULLS.openCount(total)}
+            </span>
+          )}
         </h2>
         <Link
           href={paths.pullRequests()}

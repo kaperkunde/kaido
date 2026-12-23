@@ -8,6 +8,7 @@ import type { FixState } from "@/lib/generated/prisma/client"
 import { readRecommended, labelOfDecision } from "./labels"
 import { appChoiceOf } from "./app-choice"
 import { issueRow, repoNames, rowInclude } from "./query"
+import { waitingForYou } from "./waiting"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const QUEUE_SHOWN = 20
@@ -24,7 +25,7 @@ const RUNNING: FixState[] = [
 
 /** Issues that wait for a person, oldest first. */
 export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
-  const where = { orgId, status: "waiting_review" as const }
+  const where = waitingForYou(orgId)
   const [rows, total, names, repos] = await Promise.all([
     db.issue.findMany({
       where,

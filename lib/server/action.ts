@@ -42,7 +42,7 @@ async function perform<I extends z.ZodObject, O extends z.ZodObject>(
   input: unknown,
   values?: Record<string, string>,
 ): Promise<ActionState<Out<O>>> {
-  return guarded<Out<O>>(
+  const state = await guarded<Out<O>>(
     async () => {
       if (!(await sameOrigin())) {
         return fail("FORBIDDEN", "That request came from another site.")
@@ -59,6 +59,11 @@ async function perform<I extends z.ZodObject, O extends z.ZodObject>(
     },
     { values },
   )
+  // An answer may have a "status" of its own, an issue's for one, which would
+  // hide whether the call worked. Screens ask that of this field.
+  return (
+    state.status === "error" ? state : { ...state, status: "ok" }
+  ) as ActionState<Out<O>>
 }
 
 /** For `useActionState`: `(previous, formData)`. */

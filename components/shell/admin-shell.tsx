@@ -1,5 +1,7 @@
 import type { ReactNode } from "react"
 
+import { Announcer } from "@/components/shared/announcer"
+
 import { MobileHeader, MobileTabs } from "./mobile-nav"
 import { Sidebar, type ShellProps } from "./sidebar"
 
@@ -16,6 +18,7 @@ export function AdminShell({
           {children}
         </main>
         <MobileTabs {...props} />
+        <Announcer />
       </div>
     </div>
   )

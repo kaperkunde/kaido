@@ -9,7 +9,6 @@ import type { z } from "zod"
 
 import { FixerNote } from "@/components/fix/fixer-words"
 import { Pill } from "@/components/shared/pill"
-import { SeverityBadge } from "@/components/shared/severity-badge"
 import {
   approveReviewAction,
   commentToFixerAction,
@@ -19,18 +18,19 @@ import {
   setVerdictAction,
 } from "@/lib/actions/review"
 import type { listReviewQueue } from "@/lib/core/actions/review"
-import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
+import type { Decision } from "@/lib/core/contracts/verdict"
 import {
   landing as landingOf,
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
 import { paths } from "@/lib/core/urls"
-import { QUEUE, TRIAGE, UI } from "@/lib/strings/review"
+import { QUEUE } from "@/lib/strings/review"
 
 import { AppChoice } from "./app-choice"
 import { FixNotes } from "./fix-notes"
+import { FixingOff } from "./fixing-off"
+import { Rating } from "./rating"
 import { TARGET } from "./target"
-import { TriageForm } from "./triage-form"
 import { VerdictPicker } from "./verdict-picker"
 
 export type QueueItem = z.output<typeof listReviewQueue.output>["items"][number]
@@ -149,7 +149,7 @@ export function TriageQueue({
     <section aria-label={QUEUE.title} className="flex flex-col gap-2">
       <h2 className="flex items-center gap-2">
         {QUEUE.title}
-        <Pill tone={total ? "warning" : "success"}>{total}</Pill>
+        {total > 0 && <Pill tone="warning">{total}</Pill>}
       </h2>
       <ul className="flex flex-col gap-2">
         {shown.map((item) => (
@@ -244,6 +244,7 @@ type Detail = Extract<
 >
 
 const BUTTON = "min-h-11 px-3 text-sm"
+const WIDE = "min-h-11 flex-1 px-2 text-sm md:flex-none md:px-3"
 
 function Card({
   item,
@@ -256,19 +257,20 @@ function Card({
 }) {
   const id = useId()
   const { number, recommended, fixRepos, appChoice } = item
-  const [open, setOpen] = useState<"back" | "comment" | null>(null)
+  const [open, setOpen] = useState<"back" | "comment" | "fix" | null>(null)
   const [text, setText] = useState("")
   const [detail, setDetail] = useState<Detail | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [note, setNote] = useState<string>()
   const [error, setError] = useState<string>()
-  const [confirming, setConfirming] = useState<"approve" | "notes" | null>(null)
+  const [confirming, setConfirming] = useState(false)
   // An answer goes back to the repository that asked. Where it no longer
   // allows fixing, the person chooses: no default.
   const askedHere = fixRepos.some((row) => row.id === item.askedBy?.repoId)
   const [repoId, setRepoId] = useState(() => {
     if (item.question) return askedHere ? item.askedBy!.repoId : ""
-    return recommended?.kind === "fix"
+    return recommended?.kind === "fix" &&
+      fixRepos.some((row) => row.id === recommended.repoId)
       ? recommended.repoId
       : ((
           fixRepos.find(
@@ -283,8 +285,6 @@ function Card({
     recommended?.kind === "fix"
       ? landing(item, recommended.repoId, repos)
       : null
-  const notesLands = repoId ? landing(item, repoId, repos) : null
-  const merges = lands?.kind === "merge_dev"
   const fixable = !appChoice && fixRepos.length > 0
   // Fixing was switched off since: approving would only be refused.
   const unavailable =
@@ -292,6 +292,16 @@ function Card({
     !fixRepos.some((row) => row.id === recommended.repoId)
   // A question is answered, not approved.
   const approvable = unavailable || item.question ? null : recommended
+  const fixesSuggested = approvable?.kind === "fix"
+  // Where a fix would go: the suggested repository, or the one chosen.
+  const target = approvable?.kind === "fix" ? approvable.repoId : repoId
+  const notesLands = target ? landing(item, target, repos) : null
+
+  const applied = (decision: Decision) =>
+    finish(
+      doneWord(decision),
+      decision.kind === "close" || decision.kind === "duplicate",
+    )
 
   /** One thing at a time, also against a second tap. */
   function act(work: () => Promise<unknown>) {
@@ -308,20 +318,22 @@ function Card({
     })
   }
 
+  /** The suggestion, when it is not a fix. What was typed is kept first. */
   const approve = () =>
     act(async () => {
-      const choosable = fixRepos.find(
-        (row) => recommended?.kind === "fix" && row.id === recommended.repoId,
-      )?.delivery
+      if (text.trim()) {
+        const saved = await commentToFixerAction({ number, text })
+        if (saved.status === "error") return setError(saved.error)
+        setText("")
+      }
       const state = await approveReviewAction({
         number,
-        delivery: choosable ? (lands!.kind as Delivery) : undefined,
         recommendation: item.recommendation ?? undefined,
       })
       if (state.status === "error") return setError(state.error)
       // The list reloads with it: show that, and decide nothing.
       if ("changed" in state && state.changed) {
-        setConfirming(null)
+        setConfirming(false)
         return setError(QUEUE.changed)
       }
       finish(
@@ -330,33 +342,39 @@ function Card({
       )
     })
 
-  /** The fix that is suggested takes the notes with its approval. */
-  const fixWithNotes = () =>
+  /**
+   * A fix of the chosen repository, with what was typed. The suggested one is
+   * an approval; any other is the person's own verdict.
+   */
+  const fix = () =>
     act(async () => {
-      const choosable = fixRepos.find((row) => row.id === repoId)?.delivery
-      const delivery =
-        (choosable || item.askedBy?.repoId === repoId) &&
-        notesLands!.kind !== "branch_only"
-          ? notesLands!.kind
-          : undefined
+      const choosable = fixRepos.find((row) => row.id === target)?.delivery
+      const lands = notesLands!.kind
       const notes = text.trim() || undefined
-      const suggested =
-        recommended?.kind === "fix" && recommended.repoId === repoId
+      const suggested = fixesSuggested
       const state = suggested
         ? await approveReviewAction({
             number,
-            delivery,
+            delivery:
+              (choosable || item.askedBy?.repoId === target) &&
+              lands !== "branch_only"
+                ? lands
+                : undefined,
             notes,
             recommendation: item.recommendation ?? undefined,
           })
         : await setVerdictAction({
             number,
-            decision: { kind: "fix", repoId, ...(delivery && { delivery }) },
+            decision: {
+              kind: "fix",
+              repoId: target,
+              ...(lands !== "branch_only" && { delivery: lands }),
+            },
             notes,
           })
       if (state.status === "error") return setError(state.error)
       if ("changed" in state && state.changed) {
-        setConfirming(null)
+        setConfirming(false)
         return setError(QUEUE.changed)
       }
       finish(QUEUE.done.fix)
@@ -398,9 +416,10 @@ function Card({
 
   /** A merge is pressed twice. */
   const fixMerging = () =>
-    notesLands?.kind === "merge_dev" && confirming !== "notes"
-      ? setConfirming("notes")
-      : fixWithNotes()
+    notesLands?.kind === "merge_dev" ? setConfirming(true) : fix()
+
+  // Fix is on the card whatever is suggested.
+  const otherFix = fixable && !item.question && approvable?.kind !== "fix"
 
   const repoSelect = (fixRepos.length > 1 || (item.question && !askedHere)) && (
     <label className="flex flex-col gap-1 text-xs font-semibold">
@@ -410,7 +429,7 @@ function Card({
         className={TARGET}
         onChange={(event) => {
           setRepoId(event.target.value)
-          setConfirming(null)
+          setConfirming(false)
         }}
       >
         {!repoId && <option value="">{QUEUE.chooseRepo}</option>}
@@ -432,14 +451,14 @@ function Card({
     <Button
       variant="outline"
       size="lg"
-      className={BUTTON}
+      className={WIDE}
       aria-expanded={saves(which) ? undefined : open === which}
       aria-controls={saves(which) ? undefined : `${id}-${which}`}
       disabled={saves(which) && (pending || !text.trim())}
       onClick={() => {
         if (saves(which)) return comment()
         setOpen(open === which ? null : which)
-        setConfirming(null)
+        setConfirming(false)
       }}
     >
       {which === "back"
@@ -458,13 +477,23 @@ function Card({
     >
       <div>
         <h3 id={`${id}-title`} className="font-semibold break-words">
-          #{number} {item.title}
+          <Link
+            href={paths.issue(number)}
+            className="flex min-h-11 items-center hover:underline md:min-h-0"
+          >
+            #{number} {item.title}
+          </Link>
         </h3>
-        <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
           <span>{item.appName}</span>
-          {item.kind && <span>{TRIAGE.kinds[item.kind]}</span>}
-          <SeverityBadge severity={item.severity} />
-        </p>
+          <Rating
+            number={number}
+            kind={item.kind}
+            severity={item.severity}
+            kindByHand={item.kindByHand}
+            severityByHand={item.severityByHand}
+          />
+        </div>
       </div>
       {reasoning && (
         <p className={expanded ? "break-words" : "line-clamp-3 break-words"}>
@@ -503,7 +532,10 @@ function Card({
         </div>
       )}
 
-      {unavailable && (
+      {!appChoice && fixRepos.length === 0 && (
+        <FixingOff app={item.app} name={item.appName} />
+      )}
+      {unavailable && fixable && (
         <p className="text-sm font-medium">{QUEUE.unavailable}</p>
       )}
       {approvable && (
@@ -546,64 +578,120 @@ function Card({
         </div>
       )}
 
-      {confirming === "approve" ? (
+      {confirming ? (
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="lg"
-            className={BUTTON}
-            disabled={pending}
-            onClick={approve}
-          >
-            {QUEUE.confirmMerge(lands!.branch)}
+          <Button size="lg" className={BUTTON} disabled={pending} onClick={fix}>
+            {QUEUE.confirmMerge(notesLands!.branch)}
           </Button>
           <Button
             variant="outline"
             size="lg"
             className={BUTTON}
-            onClick={() => setConfirming(null)}
+            onClick={() => setConfirming(false)}
           >
             {QUEUE.cancel}
           </Button>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
-          {item.question && fixable && (
-            <Button
-              size="lg"
-              className={`${BUTTON} flex-1 md:flex-none`}
-              disabled={pending || !text.trim() || !repoId}
-              onClick={fixMerging}
-            >
-              {confirming === "notes"
-                ? QUEUE.confirmMerge(notesLands!.branch)
-                : QUEUE.answer}
-            </Button>
+        <div className="flex flex-col gap-1.5">
+          {!appChoice && (
+            <div className="flex gap-1.5">
+              {item.question ? (
+                fixable && (
+                  <Button
+                    size="lg"
+                    className={WIDE}
+                    disabled={pending || !text.trim() || !repoId}
+                    onClick={fixMerging}
+                  >
+                    {QUEUE.answer}
+                  </Button>
+                )
+              ) : approvable ? (
+                <Button
+                  size="lg"
+                  className={WIDE}
+                  disabled={pending}
+                  onClick={fixesSuggested ? fixMerging : approve}
+                >
+                  {approveLabel(approvable, lands)}
+                </Button>
+              ) : (
+                <VerdictPicker
+                  number={number}
+                  fixRepos={fixRepos}
+                  label={QUEUE.decide}
+                  className={WIDE}
+                  notes={text}
+                  onNotes={setText}
+                  onApplied={applied}
+                />
+              )}
+              {otherFix && (
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className={WIDE}
+                  disabled={pending}
+                  // Several repositories: say which first.
+                  aria-expanded={
+                    fixRepos.length > 1 ? open === "fix" : undefined
+                  }
+                  onClick={() =>
+                    fixRepos.length > 1
+                      ? setOpen(open === "fix" ? null : "fix")
+                      : fixMerging()
+                  }
+                >
+                  {QUEUE.approve.fix}
+                </Button>
+              )}
+            </div>
           )}
-          {!appChoice &&
-            !item.question &&
-            (approvable ? (
-              <Button
-                size="lg"
-                className={`${BUTTON} flex-1 md:flex-none`}
-                disabled={pending}
-                onClick={() => (merges ? setConfirming("approve") : approve())}
-              >
-                {approveLabel(approvable, lands)}
-              </Button>
-            ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {!appChoice && toggles("back")}
+            {toggles("comment")}
+            {!appChoice && (approvable || item.question) && (
               <VerdictPicker
                 number={number}
                 fixRepos={fixRepos}
-                label={QUEUE.decide}
-                className={BUTTON}
+                suggested={recommended}
+                label={QUEUE.otherDecision}
+                className={WIDE}
+                held={item.verdict?.deliveryByRules === false}
+                notes={text}
+                onNotes={setText}
+                onApplied={applied}
               />
-            ))}
-          {!appChoice && toggles("back")}
-          {toggles("comment")}
+            )}
+          </div>
         </div>
       )}
 
-      {open && (
+      {open === "fix" && otherFix && !confirming && (
+        <div className="flex flex-col gap-2">
+          {repoSelect}
+          <FixNotes value={text} onChange={setText} />
+          {notesLands && (
+            <p className="text-sm font-medium">
+              {fixEffect(repoName(item, repoId), notesLands)}
+            </p>
+          )}
+          <Button
+            size="lg"
+            className={`${BUTTON} self-start`}
+            disabled={pending || !repoId}
+            // This press is the confirmation a merge asks for.
+            onClick={fix}
+          >
+            {notesLands?.kind === "merge_dev"
+              ? QUEUE.confirmMerge(notesLands.branch)
+              : QUEUE.approve.fix}
+          </Button>
+        </div>
+      )}
+
+      {open && open !== "fix" && (
         <form
           id={`${id}-${open}`}
           className="flex flex-col gap-2"
@@ -632,36 +720,18 @@ function Card({
             }}
           />
           <p className="text-muted-foreground text-xs">{QUEUE.commentHint}</p>
-          {open === "comment" && fixable && !item.question && repoSelect}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              variant="outline"
-              size="lg"
-              className={BUTTON}
-              disabled={pending}
-            >
-              {open === "back" ? QUEUE.sendReview : QUEUE.save}
-            </Button>
-            {open === "comment" && fixable && !item.question && (
-              <Button
-                size="lg"
-                className={BUTTON}
-                disabled={pending || !text.trim()}
-                onClick={fixMerging}
-              >
-                {confirming === "notes"
-                  ? QUEUE.confirmMerge(notesLands!.branch)
-                  : QUEUE.fixWith}
-              </Button>
-            )}
-          </div>
-          {open === "comment" && fixable && !item.question && notesLands && (
-            <p className="text-muted-foreground text-xs">
-              {QUEUE.fixWithHint}{" "}
-              {fixEffect(repoName(item, repoId), notesLands)}
-            </p>
+          {(otherFix || fixesSuggested) && text.trim() && (
+            <p className="text-xs font-medium">{QUEUE.goesWithFix}</p>
           )}
+          <Button
+            type="submit"
+            variant="outline"
+            size="lg"
+            className={`${BUTTON} self-start`}
+            disabled={pending}
+          >
+            {open === "back" ? QUEUE.sendReview : QUEUE.save}
+          </Button>
         </form>
       )}
 
@@ -669,37 +739,6 @@ function Card({
         {note}
       </div>
       <FormError error={error} />
-
-      <details>
-        <summary className="text-muted-foreground flex min-h-11 cursor-pointer items-center text-sm font-medium md:min-h-8">
-          {QUEUE.more}
-        </summary>
-        <div className="flex flex-col items-start gap-3 pt-1">
-          {!appChoice && (approvable || item.question) && (
-            <VerdictPicker
-              number={number}
-              fixRepos={fixRepos}
-              suggested={recommended}
-              label={UI.choose}
-              held={item.verdict?.deliveryByRules === false}
-            />
-          )}
-          <TriageForm
-            key={[item.kind, item.severity].join()}
-            number={number}
-            kind={item.kind}
-            severity={item.severity}
-            kindByHand={item.kindByHand}
-            severityByHand={item.severityByHand}
-          />
-          <Link
-            href={paths.issue(number)}
-            className="text-primary inline-flex min-h-11 items-center font-medium hover:underline md:min-h-8"
-          >
-            {QUEUE.openIssue}
-          </Link>
-        </div>
-      </details>
     </article>
   )
 }
