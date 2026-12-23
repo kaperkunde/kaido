@@ -191,7 +191,10 @@ async function reviewOne(
       org: true,
       reports: {
         orderBy: { createdAt: "asc" },
-        include: { reporter: { select: { externalId: true } } },
+        include: {
+          reporter: { select: { externalId: true } },
+          repo: { select: { id: true, fullName: true } },
+        },
       },
       activity: {
         where: { type: { in: ["note", "fixer_comment"] } },
@@ -232,6 +235,7 @@ async function reviewOne(
             report,
             requesters.find((row) => row.reportId === report.id),
           ),
+          filedIn: report.forgeRef?.startsWith("issue:") ? report.repo : null,
         })),
         notes: issue.activity.map((entry) =>
           entry.type === "fixer_comment" ? scrub(entry.body) : entry.body,

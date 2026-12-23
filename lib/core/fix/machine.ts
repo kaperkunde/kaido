@@ -42,6 +42,8 @@ export const MAX_ATTEMPTS = 2
 /** How long a session may work. A blocked one waits as long as it takes. */
 export const SESSION_TIMEOUT_MS = 6 * 60 * MINUTE
 export const CI_TIMEOUT_MS = 60 * MINUTE
+/** No check at all this long after a commit was seen: there will be none. */
+export const NO_CHECKS_MS = 10 * MINUTE
 /** Checks appear one by one: with no list of them, wait before believing. */
 export const CI_SETTLE_MS = 2 * MINUTE
 /** How long the forge may keep refusing a step. */
@@ -936,6 +938,17 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return toHuman("CI failed.", "failed", verdict.failing)
   }
   if (verdict.state === "pending") {
+    if (
+      checks.ok &&
+      checks.runs.length === 0 &&
+      requiredChecks.length === 0 &&
+      waited >= NO_CHECKS_MS
+    ) {
+      return toHuman(
+        "This repository has no checks, so Kaido does not merge.",
+        "no checks",
+      )
+    }
     // A first look that comes late still gives the checks their short wait.
     if (age > CI_TIMEOUT_MS && (waited >= CI_SETTLE_MS || giveUp)) {
       return toHuman("CI did not finish in time.", "timed out")
