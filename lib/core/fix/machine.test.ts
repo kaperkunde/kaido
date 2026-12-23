@@ -465,6 +465,54 @@ describe("protected paths", () => {
   )
 })
 
+describe("a fix for a failing main branch", () => {
+  it.each([
+    [["infra/**"], "human"],
+    [[], "human"],
+    [[], "ai"],
+    [[], null],
+  ] as const)(
+    "never merges a change to a workflow by itself (%j, decided by %s)",
+    async (paths, source) => {
+      const protectedPaths = [...paths]
+      const at = await setUp({
+        strategy: "merge_dev",
+        targetBranch: "dev",
+        protectedPaths,
+      })
+      const id = await queue(at)
+      const { issueId } = await read(id)
+      await test.db.issue.update({
+        where: { id: issueId },
+        data: { mainBranch: true },
+      })
+      if (source) {
+        const verdict = await test.db.verdict.create({
+          data: { issueId, source, kind: "fix", state: "executed" },
+        })
+        await test.db.fixRun.update({
+          where: { id },
+          data: { verdictId: verdict.id },
+        })
+      }
+      await pass()
+      const { taskText } = await read(id)
+      expect(taskText).toContain("`.github/**`")
+      expect(taskText?.includes("you may change files matching")).toBe(
+        source === "human",
+      )
+      const { repo } = await push(id, [".github/workflows/ci.yml"])
+      await pass()
+      await pass()
+      expect(await read(id)).toMatchObject({
+        state: "pr_for_human",
+        outcome: expect.stringContaining(".github/workflows/ci.yml"),
+      })
+      expect(prsOf(repo)).toMatchObject([{ base: "main", merged: false }])
+    },
+  )
+})
+
 describe("a protected file the team asked for", () => {
   it("is allowed in the task and ends as a pull request for a person", async () => {
     const at = await setUp({

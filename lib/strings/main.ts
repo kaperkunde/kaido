@@ -1,0 +1,93 @@
+/** The words for main branches: the section, the overview and the issues. */
+
+type Run = { sha: string; title: string; pull: number | null }
+
+const day = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`
+const commit = ({ sha, title, pull }: Run) =>
+  `${sha.slice(0, 7)} ${title}${pull ? ` (pull request #${pull})` : ""}`
+const short = ({ sha, pull }: Run) =>
+  `${sha.slice(0, 7)}${pull ? ` (#${pull})` : ""}`
+
+export const MAIN = {
+  title: "Main branches",
+  tabs: "Pull requests and main branches",
+  failing: "Failing on main branches",
+  count: (failing: number) =>
+    failing === 0 ? "Nothing fails" : `${failing} failing`,
+  noRepos: "Connect a GitHub repository to see its main branch here.",
+  all: "All main branches",
+  none: "Nothing has run on it.",
+  state: { failing: "Failed", passing: "Passed", running: "Running" },
+  rerunning: "A newer run is under way",
+  since: "Fails since",
+  sinceCommit: (run: Run) => `First failed on ${short(run)}`,
+  latest: (run: Run) => `Last run on ${short(run)}`,
+  step: (step: string) => `Failed at ${step}`,
+  run: "Open the run",
+  issue: (number: number) => `Issue #${number}`,
+  unreadable: "Its main branch could not be read.",
+  showingFrom: "Shown as of",
+  notReadYet: "Not read yet. It is within a few minutes.",
+  fix: "Fix",
+  fixing: "Starting…",
+  confirmMerge: (branch: string) => `Fix, then merge into ${branch}`,
+  cancel: "Cancel",
+  fixState: {
+    queued: "It waits for its turn with the fixer.",
+    paused: "The fixer is paused. This goes on when the fixer does.",
+    running: "The fixer is working on it.",
+    asked: "The fixer needs you. Answer it on the issue.",
+    pull_request: "There is a pull request with a fix.",
+    off: "Fixing is off for this repository.",
+    choose_app: "Choose its app on the issue first.",
+    closed: "Its issue is closed. Reopen it to fix this.",
+    soon: "It becomes an issue if it still fails in 10 minutes.",
+    no_app: "No app uses this repository, so it cannot be fixed from here.",
+  },
+  pull: (number: number) => `Pull request #${number}`,
+  fixSetup: "Fix setup",
+  repositories: "Repositories",
+  by: "Kaido",
+}
+
+/** What is written on the issue. Names and titles in it are untrusted. */
+export const MAIN_ISSUE = {
+  title: (name: string, branch: string, repo: string) =>
+    `${name} fails on ${branch} of ${repo}`,
+  created: "Made by Kaido: a main branch is failing",
+  facts: (input: {
+    title: string
+    repo: string
+    branch: string
+    name: string
+    workflow: boolean
+    step: string | null
+    first: Run & { finishedAt: string }
+    latest: Run & { finishedAt: string; url: string | null }
+    output: string | null
+  }) =>
+    [
+      input.title,
+      "",
+      `Repository: ${input.repo}`,
+      `Branch: ${input.branch}`,
+      `${input.workflow ? "Workflow" : "Check"}: ${input.name}`,
+      input.step ? `Failed at: ${input.step}` : null,
+      `First failed: ${day(input.first.finishedAt)}, on ${commit(input.first)}`,
+      `Last failed: ${day(input.latest.finishedAt)}, on ${commit(input.latest)}`,
+      input.latest.url ? `Run: ${input.latest.url}` : null,
+      input.output
+        ? `\nErrors GitHub shows for it (the log itself is not read):\n${input.output}`
+        : null,
+    ]
+      .filter((line) => line !== null)
+      .join("\n"),
+  reason: (since: string, step: string | null) =>
+    `It has failed since ${day(since)}${step ? `, at ${step}` : ""}. The cause can be in the code, or in a setting only you can change. This closes by itself once it passes.`,
+  off: "Fixing is off for this repository.",
+  failedRun: (number: number) => `Fix run #${number} did not solve it.`,
+  again: (run: Run) => `Failed again on ${short(run)}`,
+  reopened: (run: Run) => `Reopened: it fails again on ${short(run)}`,
+  passed: (run: Run) => `Closed by itself: it passes on ${short(run)}`,
+  gone: "Closed by itself: this no longer runs on the branch",
+}

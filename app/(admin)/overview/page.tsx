@@ -4,6 +4,7 @@ import { FixerPause } from "@/components/fix/fixer-pause"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
+import { OverviewMain } from "@/components/main/overview-main"
 import { OverviewPulls } from "@/components/pulls/overview-pulls"
 import { RunButton } from "@/components/review/run-button"
 import { TARGET } from "@/components/review/target"
@@ -52,6 +53,7 @@ export default async function OverviewPage() {
       {!firstApp ? (
         <>
           <NoApp />
+          <OverviewMain />
           <OverviewPulls />
         </>
       ) : (
@@ -75,6 +77,7 @@ export default async function OverviewPage() {
 
           <FixerPause />
 
+          <OverviewMain />
           <OverviewPulls />
 
           <RecentFixRuns orgId={org.id} limit={5} />

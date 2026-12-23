@@ -47,6 +47,7 @@ async function visibleIssue(db: Db, app: PublicApp, number: number) {
     !issue ||
     issue.appId !== app.id ||
     issue.appUndecided ||
+    issue.mainBranch ||
     issue.closeReason === "spam"
   ) {
     return null

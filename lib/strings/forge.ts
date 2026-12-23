@@ -28,6 +28,7 @@ export const forgeStateLines = {
 
 /** Which app an issue of a shared repository went to, and who said so. */
 export const routingActivity = {
+  mainBranch: "Failing main branch",
   chosen: (issue: string, app: string, reason: string) =>
     `${issue}: the AI issue reviewer chose ${app}. ${reason}`.trim(),
   waiting: (issue: string, reason: string, suggested: string | null) =>

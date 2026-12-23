@@ -22,6 +22,33 @@ const outside = (task: string) =>
   task.replace(/<(untrusted-[0-9a-f]+)[^>]*>\n[\s\S]*?\n<\/\1>/g, "")
 
 describe("the fixer's task", () => {
+  it("says a failing main branch may need a person, and to run nothing", () => {
+    const words = "Never run, re-run or trigger a workflow"
+    expect(outside(buildTask({ ...input, mainBranch: true }))).toContain(words)
+    expect(buildTask(input)).not.toContain(words)
+  })
+
+  it("lets a workflow change only where a person sent its failure", () => {
+    const may = "you may change files matching `.github/**`"
+    const only = "only where a team comment asks for that change"
+    const rules = (extra: Partial<TaskInput>) =>
+      outside(buildTask({ ...input, ...extra }))
+    const sent = { mainBranch: true, mayChangeWorkflows: true }
+    expect(rules(sent)).toContain(may)
+    expect(rules(sent)).not.toContain(only)
+    expect(rules(sent)).toContain("a person merges it")
+    // The other protected files stay as they are.
+    const more = rules({
+      ...sent,
+      protectedPaths: [".github/**", "infra/**"],
+    })
+    expect(more).toContain("Protected files: `infra/**`. Change one only")
+    for (const extra of [{ mainBranch: true }, { mayChangeWorkflows: true }]) {
+      expect(rules(extra)).not.toContain(may)
+      expect(rules(extra)).toContain(only)
+    }
+  })
+
   it("quotes everything that came from the public, and states the rules", () => {
     const task = buildTask(input)
     for (const words of [

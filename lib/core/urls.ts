@@ -25,6 +25,7 @@ export const paths = {
   reportKaido: () => "/issues/new/kaido",
   issue: (number: number) => `/issues/${number}`,
   pullRequests: () => "/pull-requests",
+  mainBranches: () => "/pull-requests/main-branches",
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,
   pullRun: (id: string) => `/fix-runs/pulls/${id}`,

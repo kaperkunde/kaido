@@ -12,7 +12,13 @@ export async function issuesToReview(
 ): Promise<{ id: string; number: number }[]> {
   const issues = await db.issue.findMany({
     // One with no app yet has no rules to be reviewed by.
-    where: { orgId, status: { in: REVIEWABLE }, appUndecided: false },
+    // A failing main branch is facts, and goes to a person (lib/core/main).
+    where: {
+      orgId,
+      status: { in: REVIEWABLE },
+      appUndecided: false,
+      mainBranch: false,
+    },
     orderBy: [{ lastReportAt: "asc" }, { number: "asc" }],
     select: {
       id: true,

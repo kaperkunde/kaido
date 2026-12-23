@@ -2,10 +2,12 @@ import { openQuestion } from "@/lib/core/fix/abandon"
 import { questionOf } from "@/lib/core/fix/question"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { currentId, fixRepos } from "@/lib/core/review/execute"
+import { MAIN_REPORTER } from "@/lib/core/main/checks"
 import { reviewProgress } from "@/lib/core/review/progress"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
+import { MAIN } from "@/lib/strings/main"
 import { trustActivity, trustCopy } from "@/lib/strings/trust"
 
 import { appChoiceOf } from "./app-choice"
@@ -25,6 +27,7 @@ function reporterName(reporter: {
   forgeLogin: string | null
 }): string {
   if (reporter.forgeLogin) return `@${reporter.forgeLogin}`
+  if (reporter.externalId === MAIN_REPORTER) return MAIN.by
   if (reporter.externalId.startsWith("anon:")) return "anonymous"
   if (reporter.externalId.startsWith("email:")) {
     const address = reporter.externalId.slice("email:".length)

@@ -3,6 +3,7 @@ import { fail, ok } from "@kaperkunde/next-kit"
 import type {
   ForgeAccount,
   ForgeAdapter,
+  ForgeBranchRun,
   ForgeCheckRun,
   ForgeIssue,
   ForgePullRequest,
@@ -56,6 +57,10 @@ export type FakeForge = ForgeAdapter & {
   heads: Map<string, string>
   /** Checks by branch or commit; passed when not set. */
   checks: Map<string, ForgeCheckRun[]>
+  /** Runs on main branches, by "repo:branch". The default one is "main". */
+  branchRuns: Map<string, ForgeBranchRun[]>
+  /** Why a run failed, by suite. */
+  failures: Map<string, { step: string | null; output: string | null }>
   sign(body: string, secret: string): string
 }
 
@@ -86,6 +91,8 @@ export function fakeForge(): FakeForge {
     refuseMerge: false,
     users: new Map(),
     heads: new Map(),
+    branchRuns: new Map(),
+    failures: new Map(),
     sign: (body, secret) => signBody(secret, body),
 
     async listRepositories() {
@@ -201,6 +208,22 @@ export function fakeForge(): FakeForge {
           }
         })
       return ok({ pullRequests, truncated: false, defaultBranch: "main" })
+    },
+    async readBranchRuns(repo, input) {
+      record("readBranchRuns", repo, input)
+      const names = [...new Set(["main", input.second ?? "main"])]
+      return ok({
+        branches: names.map((name) => ({
+          name,
+          runs: forge.branchRuns.get(`${repo}:${name}`) ?? [],
+        })),
+        again: [],
+        missing: [],
+      })
+    },
+    async describeFailure(repo, suiteId, check) {
+      record("describeFailure", repo, suiteId, check)
+      return ok(forge.failures.get(suiteId) ?? { step: null, output: null })
     },
     async findPullRequest(repo, headBranch) {
       record("findPullRequest", repo, headBranch)

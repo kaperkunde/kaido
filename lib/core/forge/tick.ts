@@ -68,6 +68,8 @@ async function pushNew(db: Db, now: Date): Promise<number> {
   const issues = await db.issue.findMany({
     where: {
       app: { pushIssuesToForge: true, repos: { some: {} } },
+      // It names a repository, maybe a private one, and is there already.
+      mainBranch: false,
       status: { notIn: ["new", "closed"] },
       forgeNumber: null,
       forgeUrl: null,

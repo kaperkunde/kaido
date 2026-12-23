@@ -146,7 +146,9 @@ async function apply(
   now: Date,
 ): Promise<string> {
   const provider = issue.forgeRepo?.connection.provider
-  const label = `${provider ? forgeNames[provider] : "Repository"} issue #${issue.forgeNumber}`
+  const label = issue.mainBranch
+    ? routingActivity.mainBranch
+    : `${provider ? forgeNames[provider] : "Repository"} issue #${issue.forgeNumber}`
   const note = (tx: DbTx, issueId: string, body: string) =>
     tx.activityEntry.create({
       data: { issueId, type: "status", body, createdAt: now },
@@ -184,7 +186,8 @@ async function apply(
   // As at intake: a trusted request keeps its own issue.
   const ownIssue = (await trustedReports(db, { ...issue, appId })).length > 0
   // The same text as a report the app has needs no model.
-  const text = open ? first : undefined
+  // A failing main branch keeps its own issue, whatever it resembles.
+  const text = open && !issue.mainBranch ? first : undefined
   const copy =
     app && text && !ownIssue ? await exactIssue(db, { appId, text, now }) : null
   const embedded = text && !copy ? await embedSafely(text) : null
@@ -259,13 +262,15 @@ export async function routeIssue(
 ): Promise<string> {
   const issue = await load(db, issueId)
   if (!issue?.appRouting) return "nothing to choose"
-  const apps = issue.forgeRepoId ? await appsUsing(db, issue.forgeRepoId) : []
+  const repoId =
+    issue.forgeRepoId ?? (issue.mainBranch ? issue.reports[0]?.repoId : null)
+  const apps = repoId ? await appsUsing(db, repoId) : []
   // Outside the locks: a person need not wait for the model to choose first.
   const choice: AppChoice = apps.length
     ? await choose(db, issue, apps)
     : { sure: true, appId: issue.appId, reason: "" }
 
-  const key = `inlet:${issue.forgeRepoId}:${issue.forgeNumber}`
+  const key = `inlet:${repoId}:${issue.forgeNumber}`
   return withLock(key, () =>
     withIssueLock(issueId, async () => {
       const current = await load(db, issueId)

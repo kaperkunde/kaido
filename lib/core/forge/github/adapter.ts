@@ -17,6 +17,7 @@ import {
   type GithubComment,
   type GithubIssue,
 } from "./events"
+import { describeGithubFailure, readGithubBranches } from "./branches"
 import { listGithubPulls } from "./pulls"
 
 /** GitHub caps a comparison's file list here; a longer one is incomplete. */
@@ -253,6 +254,11 @@ export function githubAdapter({
     },
 
     listOpenPullRequests: (repo) => listGithubPulls(client, repo),
+
+    readBranchRuns: (repo, input) => readGithubBranches(client, repo, input),
+
+    describeFailure: (_repo, suiteId, check) =>
+      describeGithubFailure(client, suiteId, check),
 
     async findPullRequest(repo, headBranch) {
       const owner = repo.split("/")[0]
