@@ -91,7 +91,7 @@ const within = (minutes: number) =>
 
 /** Why a pull request is not ready to merge. */
 export const WAITS = {
-  draft: "Waits until it is no longer a draft",
+  draft: "On hold: it is a draft",
   fixer: "Waits for the fixer",
   fixerAsks: "Waits for you: the fixer needs an answer",
   /** The merge is wanted, and something only a person can solve is in the way. */
@@ -271,6 +271,26 @@ export const CLOSE = {
   noComment: "The reason could not be posted on it",
   dropped: "Renovate dropped this update. It can be closed.",
   github: "Closing needs a GitHub repository.",
+}
+
+/** A green one that must not be merged as it is. */
+export const HOLD = {
+  database: (moves: string[]) =>
+    `it moves the database from ${moves.join(" and from ")}, and its data has to be moved first.`,
+  /** `fixer` is in the fixer's words. */
+  reason: (seen: string | null, fixer: string | null) =>
+    [
+      seen ? `Don't merge this yet: ${seen}` : "Don't merge this yet.",
+      fixer && `The fixer says: ${fixer}`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  said: "The fixer says that a step outside the code comes first.",
+  anyway: "Merge anyway",
+  ask: (why: string) => `${why}\n\nMerge it anyway?`,
+  /** To another assistant. */
+  confirm: (why: string) =>
+    `${why}\nTell the person. If they merge it anyway, call this again with the text above as acceptHold.`,
 }
 
 /** The Merge button on a pull request. It says what it does. */

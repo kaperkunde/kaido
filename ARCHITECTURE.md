@@ -202,6 +202,15 @@ wizard does not take it for the user's own first app.
 - The button says what the press does. Where that changed before the press
   arrived, the server refuses. An assistant is told which flag to send instead,
   and without `fix` the fixer never starts for it.
+- However green, one is held where a step outside the code comes first
+  (`lib/core/pulls/hold.ts`). Kaido sees one kind in the diff: a database image
+  of another major version, as checks start with an empty database
+  (`database.ts`; CI and test files do not count). The fixer names any other
+  with `KAIDO-FIRST:` (`PullRun.holdWhy`), which stays through later pushes.
+  `requestMerge`, `finishMerge` and a fix run that merges by itself each read
+  the diff again. Only a person who sends the same reason back (`acceptHold`)
+  gets past it, so a new reason holds again. The list keeps what a diff showed
+  for each head commit in the snapshot, 30 diffs a read.
 - A press stays wanted. `PullRun.failures` (`lib/core/pulls/failures.ts`) keeps
   what failed and what each session did; the next task quotes it. The run goes
   back to the fixer for failed checks, new conflicts, a refused merge or a lost

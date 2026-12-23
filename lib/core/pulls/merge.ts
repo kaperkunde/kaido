@@ -11,12 +11,14 @@ import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
-import { MERGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { HOLD, MERGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { sharedHead } from "./care"
 import { fixClaim, mergesItself } from "./claims"
 import { startOver } from "./failures"
+import { readHold } from "./hold"
 import { look } from "./look"
+import { markPullsStale } from "./read"
 import { checksBefore, finishMerge } from "./run"
 import { activeKey, isOver, isStuck, movePull } from "./store"
 
@@ -39,6 +41,8 @@ export type MergeInput = {
   acceptNoChecks: boolean
   /** Checks that never ran, which the person was told and merges without. */
   acceptMissing?: string[]
+  /** The reason not to merge it yet, which the person was told (./hold). */
+  acceptHold?: string
   by: string
   mcp: boolean
   now: Date
@@ -87,12 +91,30 @@ export async function requestMerge(
   const confirm = (what: string) =>
     fail("CONFLICT", input.mcp ? what : MERGE.changed)
 
+  const held = await readHold(db, linked, {
+    repoId: repo.id,
+    number: input.number,
+  })
+  if (!held.ok) return held
+  const acceptedHold =
+    held.why &&
+    (input.acceptHold ?? (existing?.merge ? existing.acceptedHold : null))
+  if (held.why && acceptedHold !== held.why) {
+    // Their list may not show it yet.
+    await markPullsStale(db, repo.id, input.now)
+    return fail("CONFLICT", input.mcp ? HOLD.confirm(held.why) : held.why)
+  }
+
   const stuck = existing?.merge && isStuck(existing)
   // They saw the head with the protected files the fixer changed: that is the
   // press these wait for.
   const seenNow =
     existing?.headSha === sha && existing.protectedFiles.length > 0
-  if (existing?.merge && !stuck && !seenNow) return answer(existing, true)
+  if (existing?.merge && !stuck && !seenNow) {
+    if (existing.acceptedHold === acceptedHold) return answer(existing, true)
+    const told = await movePull(db, existing, { acceptedHold }, input.now)
+    return told ? answer(told, true) : fail("CONFLICT", MERGE.again)
+  }
   // One that waits for a person has no session: a new press takes its place
   // where they pushed what was missing themselves.
   const older =
@@ -138,6 +160,7 @@ export async function requestMerge(
         merge: true,
         mergeBy: input.by,
         keep,
+        acceptedHold,
         mayFix: true,
         fresh: true,
         acceptNoChecks: input.acceptNoChecks,
@@ -231,6 +254,7 @@ export async function requestMerge(
       merge: true,
       mergeBy: input.by,
       keep,
+      acceptedHold,
       // A press on screen stays wanted, also where checks fail after it.
       mayFix: (input.fix || !input.mcp) && fixable,
       conflicted: pr.mergeable === false,

@@ -1,14 +1,16 @@
 "use client"
 
-import { Button } from "@kaperkunde/ui/button"
+import { Button, buttonVariants } from "@kaperkunde/ui/button"
 import { FormError } from "@kaperkunde/ui/form-status"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@kaperkunde/ui/menu"
 
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
 import { cancelPullMergeAction, mergePullAction } from "@/lib/actions/pulls"
 import { isOver } from "@/lib/core/pulls/store"
-import { MERGE } from "@/lib/strings/pulls"
+import { HOLD, MERGE, PULLS } from "@/lib/strings/pulls"
 
+import { CloseButton } from "./close-button"
 import type { PullRow } from "./pull-cards"
 
 type Plan = {
@@ -73,8 +75,10 @@ export function MergeButton({
   const merge = (
     { fix = false, acceptNoChecks = false, acceptMissing = [] }: Plan,
     // The server compares what they saw with what is there.
-    { repoId, number, head, base } = pull,
-  ) =>
+    { repoId, number, head, base, hold } = pull,
+  ) => {
+    // What they agree to is this reason, so the server gets it back.
+    if (hold && !window.confirm(HOLD.ask(hold))) return
     run(() =>
       mergePullAction({
         repoId,
@@ -84,8 +88,10 @@ export function MergeButton({
         fix,
         acceptNoChecks,
         acceptMissing,
+        acceptHold: hold ?? undefined,
       }),
     )
+  }
 
   if (waiting) {
     if (fixer.state === "merging") return null
@@ -127,6 +133,35 @@ export function MergeButton({
   }
 
   const next = pull.dropped ? null : plan(pull)
+  if (pull.hold) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <div className="flex flex-wrap items-start gap-2 self-stretch">
+          {/* A fix run that has its branch is not taken from it. */}
+          {!pull.fixRun?.working && <CloseButton pull={pull} />}
+          {next && typeof next !== "string" && (
+            <Menu>
+              <MenuTrigger
+                className={`${buttonVariants({ variant: "outline" })} ${TARGET}`}
+                disabled={pending}
+              >
+                {pending ? MERGE.merging : PULLS.more}
+              </MenuTrigger>
+              <MenuContent align="end">
+                <MenuItem
+                  className="min-h-11 md:min-h-8"
+                  onClick={() => merge(next)}
+                >
+                  {HOLD.anyway}
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+          )}
+        </div>
+        <FormError error={error} />
+      </div>
+    )
+  }
   if (next === null) return null
   if (typeof next === "string") {
     return <p className="text-muted-foreground text-sm">{next}</p>

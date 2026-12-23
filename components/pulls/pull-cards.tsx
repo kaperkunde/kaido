@@ -46,7 +46,14 @@ export function Words({ text }: { text: string }) {
 }
 
 /** The fixer's latest run on it. Its note is plain text. */
-function FixerRun({ run }: { run: NonNullable<PullRow["fixer"]> }) {
+function FixerRun({
+  run,
+  hold,
+}: {
+  run: NonNullable<PullRow["fixer"]>
+  /** Said above: not a second time. */
+  hold: string | null
+}) {
   return (
     <div className="border-border mt-2 flex flex-col gap-1 border-t pt-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -57,7 +64,9 @@ function FixerRun({ run }: { run: NonNullable<PullRow["fixer"]> }) {
           // Its outcome says so, with the reason.
           run.state !== "closed" && <PullStatePill state={run.state} />
         )}
-        {run.outcome && <Words text={run.outcome} />}
+        {run.outcome && !(hold && run.outcome.endsWith(hold)) && (
+          <Words text={run.outcome} />
+        )}
       </div>
       {run.note && (
         <Disclosure title={PULLS.note}>
@@ -126,16 +135,19 @@ export function PullCards({
               {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
             </p>
           )}
-          {pull.waitsFor && (
+          {pull.hold && <Words text={pull.hold} />}
+          {pull.waitsFor && pull.waitsFor !== pull.hold && (
             <p className="text-sm wrap-anywhere">
               <bdi>{pull.waitsFor}</bdi>
             </p>
           )}
           {pull.protectedChange && <Words text={pull.protectedChange} />}
-          {pull.fixer && !pull.merged && <FixerRun run={pull.fixer} />}
+          {pull.fixer && !pull.merged && (
+            <FixerRun run={pull.fixer} hold={pull.hold} />
+          )}
           {merge && pull.github && !pull.merged && !pull.closed && (
             <>
-              {pull.close !== null && <CloseButton pull={pull} />}
+              {pull.close !== null && !pull.hold && <CloseButton pull={pull} />}
               <MergeButton
                 pull={pull}
                 quiet={pull.close !== null && !pull.closeOlder}

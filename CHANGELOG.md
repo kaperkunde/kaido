@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A green pull request that must not be merged as it is says so. One that moves
+  a database image to another major version, such as Postgres 16 to 19, shows
+  "Don't merge this yet" with the reason in place of Merge, as its checks only
+  ever saw an empty database. It has "Close pull request" and, under "More",
+  "Merge anyway", which asks once. It does not count as ready to merge, and
+  neither a fix run nor `merge_pull_request` merges it without that. The fixer
+  can say the same of any other step outside the code. A draft shows "On hold:
+  it is a draft". New over MCP: `hold` in `list_pull_requests`, `acceptHold` for
+  `merge_pull_request`. New migration.
 - Where you wanted the work (a trusted request, a fix you chose or approved, or
   Merge pressed on a pull request), the fixer changes files under `.github`
   itself if the solution needs it, without asking first. On a pull request it
