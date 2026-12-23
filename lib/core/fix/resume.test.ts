@@ -1,3 +1,4 @@
+import { fail } from "@kaperkunde/next-kit"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { getFixRun, listFixRuns } from "@/lib/core/actions/fix"
@@ -353,6 +354,57 @@ describe("a fixer that needs a person", () => {
     expect(run.sessionId).not.toBe(first)
   })
 
+  it.each([1, 2])(
+    "puts the session away after a crash while it was sent on, attempt %i",
+    async (attempts) => {
+      const at = await setUp()
+      await asked(at)
+      await answer(at, "Allowed.")
+      const first = (await read(at.id)).sessionId!
+      // The message went in, and Kaido stopped before it stored that.
+      await fakes.fixer.send(first, "Go on.")
+      await test.db.fixRun.update({
+        where: { id: at.id },
+        data: { state: "starting", attempts },
+      })
+      await pass()
+      await pass()
+      const run = await read(at.id)
+      expect(run).toMatchObject({ state: "session_running", attempts: 1 })
+      expect(run.sessionId).not.toBe(first)
+      expect(run.taskText).toContain("Allowed.")
+      expect(fakes.fixer.sessions.get(first)).toMatchObject({
+        stopped: true,
+        archived: true,
+      })
+      expect(fakes.fixer.sessions.size).toBe(2)
+    },
+  )
+
+  it("starts no new session before the old one could be put away", async () => {
+    const at = await setUp()
+    await asked(at)
+    await answer(at, "Allowed.")
+    const first = (await read(at.id)).sessionId!
+    fakes.fixer.refuseSend = true
+    const { archive } = fakes.fixer
+    fakes.fixer.archive = async () => fail("UNAVAILABLE", "No answer.")
+    await pass()
+    await pass(5)
+    expect(await read(at.id)).toMatchObject({
+      state: "starting",
+      sessionId: first,
+      blockedOn: "No answer.",
+    })
+    expect(fakes.fixer.sessions.size).toBe(1)
+    fakes.fixer.archive = archive
+    await pass()
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    expect(fakes.fixer.sessions.get(first)!.archived).toBe(true)
+    expect(fakes.fixer.sessions.size).toBe(2)
+  })
+
   it("waits while the fixer is out of reach", async () => {
     const at = await setUp()
     await asked(at)
@@ -689,6 +741,38 @@ describe("a comment on a fix with an open pull request", () => {
     ).toEqual({ sentTo: [], failed: [run.number] })
   })
 
+  it("stops the session when its answer to the message is lost", async () => {
+    const at = await setUp({ protectedPaths: [".github/**"] })
+    await opened(at)
+    const next = await another(at)
+    const { sessionId } = await read(at.id)
+    await comment(at, "Rename the option")
+    // It arrives, and is at work before Kaido looks again.
+    fakes.fixer.send = async () => {
+      const key = `${at.repo.fullName}:claude/work`
+      fakes.forge.heads.set(key, "two")
+      fakes.forge.diffs.set(key, {
+        files: [".github/workflows/ci.yml"],
+        additions: 1,
+        deletions: 0,
+      })
+      return fail("UNAVAILABLE", "The fixer did not answer.")
+    }
+    for (let turn = 0; turn < 4; turn++) await pass()
+    expect(await events(at.id)).toContain(RESUME.failed)
+    expect(fakes.fixer.sessions.get(sessionId!)).toMatchObject({
+      stopped: true,
+      archived: true,
+    })
+    // What it had pushed by then was checked.
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: expect.stringContaining(".github/workflows/ci.yml"),
+    })
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+    expect((await read(next.id)).state).toBe("session_running")
+  })
+
   it("starts no second session after a crash while it was sent on", async () => {
     const at = await setUp()
     await opened(at)
@@ -701,6 +785,7 @@ describe("a comment on a fix with an open pull request", () => {
     await pass()
     expect((await read(at.id)).state).toBe("pr_open")
     expect(fakes.fixer.sessions.size).toBe(1)
+    expect((await session(at.id)).archived).toBe(true)
     expect(fakes.forge.pullRequests).toHaveLength(1)
   })
 

@@ -169,7 +169,8 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   refuse that.
 - Only words newer than `FixRun.heardAt`, by the session's own clock, are its
   answer. A session that is gone, refuses, waited over 30 days or says nothing
-  for ten minutes is given up. A new one then starts in the same run, with the
+  for ten minutes is given up. If it may have got the message, it is stopped and
+  archived first, so that no two are at work. A new one then starts in the same run, with the
   question, the comments and the name of the branch it had pushed.
 - A run at `pr_open` keeps its session until its pull request is merged or
   closed. A comment sends it on. A turn without a new commit (`headSha`) changes

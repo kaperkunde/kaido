@@ -374,7 +374,8 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!there.ok) {
     return notResumed(db, run, now, `${RESUME.gone} ${there.message}`)
   }
-  // Stored before the call: after a crash during it, a new session starts.
+  // Stored before the call: after a crash during it, `advance` finds a session
+  // that may be at work, and gives it up before anything else starts.
   const starting = await move(
     db,
     run,
@@ -406,10 +407,36 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
 }
 
 /**
+ * Stops and archives a session that may have got the message, so that it is
+ * not at work beside the next one. False while the fixer does not answer: the
+ * run keeps its repository until then.
+ */
+async function putAway(db: Db, run: FixRun, now: Date): Promise<boolean> {
+  const fixer = getFixer()
+  const reason = await notReady(fixer)
+  if (reason) {
+    await move(db, run, { blockedOn: reason }, now)
+    return false
+  }
+  await fixer.stop(run.sessionId!)
+  const archived = await fixer.archive(run.sessionId!)
+  // Refused: it is gone, or archived already.
+  if (archived.ok || archived.code !== "UNAVAILABLE") return true
+  const { message } = archived
+  if (timelineOf(run).at(-1)?.event !== NO_SESSION) {
+    await move(db, run, { blockedOn: message }, now, NO_SESSION, message)
+    return false
+  }
+  return stuck(run, NO_SESSION, now, UNHEARD_MS)
+}
+
+/**
  * The session cannot go on. A new one starts, with the question and the answer
  * in its task; a pull request that is open stays as it is.
  */
 async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
+  // Still queued: it was sent nothing.
+  if (run.state !== "queued" && !(await putAway(db, run, now))) return
   if (run.prNumber) {
     const waiting = await unsentComments(db, run)
     await markFailed(
@@ -445,7 +472,7 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
     RESUME.failed,
     `${why} ${RESUME.startsNew}`,
   )
-  if (again) await archiveSession(run)
+  if (again && run.state === "queued") await archiveSession(run)
 }
 
 const timeOf = (at: string | undefined): Date | null => {
@@ -490,7 +517,13 @@ async function retryOrFail(db: Db, run: FixRun, now: Date, reason: string) {
   const again = await move(
     db,
     run,
-    { state: "starting", error: reason, blockedOn: null },
+    {
+      state: "starting",
+      sessionId: null,
+      sessionUrl: null,
+      error: reason,
+      blockedOn: null,
+    },
     now,
     "Trying once more",
     reason,
@@ -1245,10 +1278,10 @@ export async function advance(db: Db, run: FixRun, now: Date): Promise<void> {
     case "queued":
       return run.sessionId ? resume(db, run, now) : start(db, run, now)
     case "starting":
-      // Interrupted while its session was sent on. A new one would open a
-      // second pull request.
-      if (run.prNumber) return notResumed(db, run, now, RESUME.silent)
-      return start(db, run, now)
+      // With a session: interrupted while that one was sent on.
+      return run.sessionId
+        ? notResumed(db, run, now, RESUME.silent)
+        : start(db, run, now)
     case "session_running":
     case "blocked":
       return watchSession(db, run, now)

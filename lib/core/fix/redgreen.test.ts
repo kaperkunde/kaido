@@ -644,7 +644,7 @@ describe("a test branch that changed", () => {
     await red(at, id)
     await test.db.fixRun.update({
       where: { id },
-      data: { state: "starting", attempts: 1 },
+      data: { state: "starting", attempts: 1, sessionId: null },
     })
     fakes.forge.heads.set(`${at.repo.fullName}:claude/test`, "other")
     await pass()
