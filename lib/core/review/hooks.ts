@@ -88,6 +88,13 @@ async function trustedRequest(
 async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
   const reason = run.abandonReason!
   const trusted = await trustedRequest(db, run, issue)
+  // They said fix, so they hear that there is nothing to fix.
+  const approved =
+    reason === "not_a_bug" &&
+    run.verdictId !== null &&
+    (await db.verdict.count({
+      where: { id: run.verdictId, source: "human" },
+    })) > 0
   // Why a person has to look, or null when Kaido may close the issue.
   const why =
     reason === "needs_person"
@@ -96,7 +103,9 @@ async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
         ? ABANDON.review.trusted
         : (await unreadComment(db, run))
           ? ABANDON.review.comment
-          : null
+          : approved
+            ? ABANDON.review.approved
+            : null
   await db.verdict.updateMany({
     where: { issueId: issue.id, state: "awaiting_review" },
     data: { state: "replaced" },
@@ -136,7 +145,9 @@ async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
       // What is suggested for a trusted request cannot merge on its own.
       recommended: trusted
         ? { kind: "fix", repoId: run.repoId, delivery: "pr" }
-        : undefined,
+        : why === ABANDON.review.approved && !(await unreadReport(db, run))
+          ? { kind: "close", reason: "not_a_bug" }
+          : undefined,
       reasoning: why!,
       fixerNote: run.abandonNote,
       fixerNoteStep: run.step,

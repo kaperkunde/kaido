@@ -380,6 +380,70 @@ async function decidedByPerson(at: Awaited<ReturnType<typeof setUp>>) {
   return run.id
 }
 
+describe("a fix that a person decided on", () => {
+  it("goes back to them as not a bug, and closes when they agree", async () => {
+    const at = await setUp()
+    const id = await decidedByPerson(at)
+    const before = await notices(at.issue.id)
+    await say(id, abandon("not_a_bug"))
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+    expect(await notices(at.issue.id)).toEqual(before)
+    const { awaiting } = await issueDetail(test.db, at.issue.id)
+    expect(awaiting).toMatchObject({
+      recommended: { kind: "close", reason: "not_a_bug" },
+      fixerNote: WHY,
+    })
+    expect(awaiting!.reasoning).not.toContain("evil.example")
+
+    const agreed = await approveReview(test.db, {
+      issueId: at.issue.id,
+      by,
+      now,
+    })
+    expect(agreed.ok).toBe(true)
+    expect(await issueOf(at.issue.id)).toMatchObject({
+      status: "closed",
+      closeReason: "not_a_bug",
+    })
+  })
+
+  it("goes back to them when it was tried again", async () => {
+    const at = await setUp()
+    const first = await decidedByPerson(at)
+    await say(first, "Nothing.")
+    await say(first, "Nothing.")
+    expect((await read(first)).state).toBe("failed")
+    const again = await retryFixRun(test.db, first)
+    if (!again.ok) throw new Error(again.message)
+    await pass()
+    await say(again.runId, abandon("not_a_bug"))
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
+  })
+
+  it("closes when it is already fixed", async () => {
+    const at = await setUp()
+    const id = await decidedByPerson(at)
+    await say(id, abandon("already_fixed"))
+    expect(await issueOf(at.issue.id)).toMatchObject({
+      status: "closed",
+      closeReason: "fixed",
+    })
+  })
+
+  it("suggests no close over a report the session never had", async () => {
+    const at = await setUp()
+    const id = await decidedByPerson(at)
+    await makeReport(test.db, {
+      issueId: at.issue.id,
+      text: "Here is how",
+      createdAt: new Date(now.getTime() + 1000),
+    })
+    await say(id, abandon("not_a_bug"))
+    const { awaiting } = await issueDetail(test.db, at.issue.id)
+    expect(awaiting).toMatchObject({ recommended: null })
+  })
+})
+
 describe("what the fixer asked", () => {
   const QUESTION = "Keep old exports, or change them too? I would keep them."
   const taskOf = async (id: string) => (await read(id)).taskText!

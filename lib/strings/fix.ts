@@ -175,6 +175,8 @@ export const ABANDON = {
   review: {
     needs_person:
       "The fixer ended without a change: it needs a person to decide. To go on, answer in a comment for the fixer, then choose fix.",
+    approved:
+      "The fixer found that this is not a bug. You chose to fix it, so Kaido does not close it.",
     trusted:
       "The fixer ended without a change. This is a trusted request, so Kaido does not close it.",
     comment:
