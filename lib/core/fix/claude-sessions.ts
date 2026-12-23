@@ -210,10 +210,19 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         // would watch it.
         const left = STARTED_WITHOUT.exec(result.message)?.[1]
         if (!left || !run.readRepos?.length) return result
-        for (const tool of ["interrupt_session", "archive_session"]) {
-          await call(tool, { session_id: left }, z.looseObject({}))
-        }
-        return fail("INVALID", READS.noAccess(run.readRepos))
+        const stopped = await call(
+          "interrupt_session",
+          { session_id: left },
+          z.looseObject({}),
+        )
+        const archived = await call(
+          "archive_session",
+          { session_id: left },
+          z.object({ archived: z.boolean() }),
+        )
+        return stopped.ok && archived.ok && archived.data.archived
+          ? fail("INVALID", READS.noAccess(run.readRepos))
+          : fail("CONFLICT", READS.mayStillRun(run.readRepos))
       }
       const { session_id: externalId, url } = result.data
       if (!externalId) {

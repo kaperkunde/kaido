@@ -182,6 +182,28 @@ describe("the claude-sessions fixer", () => {
     ])
   })
 
+  it("says so when it could not put that session away", async () => {
+    for (const break_ of [
+      (server: ReturnType<typeof fakeServer>) =>
+        (server.errors.interrupt_session = "No."),
+      (server: ReturnType<typeof fakeServer>) =>
+        (server.errors.archive_session = "No."),
+      (server: ReturnType<typeof fakeServer>) =>
+        (server.answers.archive_session = { archived: false }),
+    ]) {
+      const server = fakeServer()
+      server.errors.start_session = "Session cse_9 started (no url), but not"
+      break_(server)
+      expect(
+        await server.fixer.start({ ...run, readRepos: ["acme/ui"] }),
+      ).toMatchObject({
+        ok: false,
+        code: "CONFLICT",
+        message: READS.mayStillRun(["acme/ui"]),
+      })
+    }
+  })
+
   it.each([
     ["working", "working"],
     ["unknown", "working"],

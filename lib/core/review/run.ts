@@ -7,14 +7,20 @@ import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
 import { scrub } from "@/lib/core/fix/scrub"
 import { syncIssueToForge } from "@/lib/core/forge"
-import { readOptions, sameRepo } from "@/lib/core/repos/reads"
+import {
+  namingPrivate,
+  readOptions,
+  readsOf,
+  sameRepo,
+} from "@/lib/core/repos/reads"
 import { fromLines } from "@/lib/core/trust/describe"
-import { trustedReports } from "@/lib/core/trust/evaluate"
-import { issueTitle } from "@/lib/core/issues/labels"
+import { onlyTrustedReports, trustedReports } from "@/lib/core/trust/evaluate"
+import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import type { Db } from "@/lib/db"
 import type { ReviewRun, ReviewTrigger } from "@/lib/generated/prisma/client"
 import { forgeErrors } from "@/lib/strings/forge"
+import { READS } from "@/lib/strings/reads"
 
 import {
   readAnswer,
@@ -226,14 +232,20 @@ async function reviewOne(
   )
   const repoIds = repos.map((repo) => repo.id)
   const canChooseDelivery = repos.some((repo) => repo.delivery)
+  const options = (await readOptions(db, issue.orgId))(issue.appId)
+  // A report could get what is shown here said back to its writer: other apps'
+  // repositories are only for a request that trusted people alone wrote.
+  const trusted = await onlyTrustedReports(db, issue)
   // One repository to fix is not also one to read.
-  const reads = (await readOptions(db, issue.orgId))(issue.appId)
+  const reads = options
     .filter(
       (option) =>
         repos.length > 0 &&
+        (trusted || option.own) &&
         !(repos.length === 1 && sameRepo(repos[0]!.fullName, option.fullName)),
     )
     .slice(0, READS_OFFERED)
+    .map((option) => (trusted ? option : { ...option, apps: [] }))
   const readNames = reads.map((option) => option.fullName)
   const canSync =
     issue.app.pushIssuesToForge && !issue.forgeUrl && !issue.mainBranch
@@ -303,6 +315,36 @@ async function reviewOne(
     answer = read.answer
   }
 
+  // What leaves the team never names a private repository unseen.
+  const effect =
+    answer?.decision.kind === "human_review"
+      ? answer.decision.recommended
+      : answer?.decision
+  const naming = await namingPrivate(
+    db,
+    issue.orgId,
+    {
+      question: effect?.kind === "ask" ? effect.question : null,
+      title: answer?.title,
+      publicSummary: answer?.publicSummary,
+    },
+    [
+      ...options,
+      ...issue.verdicts.flatMap((verdict) =>
+        readsOf(verdict.reads).map((read) => ({
+          fullName: read.repo,
+          private: read.private,
+        })),
+      ),
+    ],
+    messages.map((message) => JSON.stringify(message.content)).join("\n"),
+    [
+      issue.app.name,
+      issue.app.slug,
+      ...(repos.length === 1 ? [shortRepo(repos[0]!.fullName)] : []),
+    ],
+  )
+
   const applied = await applyDecision(
     db,
     {
@@ -323,17 +365,21 @@ async function reviewOne(
       expectedUpdatedAt: issue.updatedAt,
       replaceAwaiting: run.trigger === "single",
       unanswered: !answer,
+      held: naming.length > 0 ? READS.named(naming) : undefined,
     },
   )
   if (!applied.ok) {
     return applied.code === "CONFLICT" ? ok({ skipped: true }) : applied
   }
 
-  if (answer && (answer.title || answer.publicSummary)) {
-    await db.issue.update({
-      where: { id: issue.id },
-      data: { title: answer.title, publicSummary: answer.publicSummary },
-    })
+  const said = {
+    title: naming.includes("title") ? undefined : answer?.title,
+    publicSummary: naming.includes("publicSummary")
+      ? undefined
+      : answer?.publicSummary,
+  }
+  if (said.title || said.publicSummary) {
+    await db.issue.update({ where: { id: issue.id }, data: said })
   }
   if (answer?.syncToForge && canSync) {
     // The verdict stands whether or not the forge takes the copy.

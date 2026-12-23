@@ -180,6 +180,59 @@ async function noteVisibility(db: Db, orgId: string, seen: Seen[]) {
   }
 }
 
+/** Whether a text has a name in it, as whole words, however it is joined. */
+function says(text: string, name: string): boolean {
+  const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu)
+  if (!words) return false
+  const pattern = words.join("[^\\p{L}\\p{N}]*")
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`,
+    "iu",
+  ).test(text.normalize("NFKC").replace(/\p{Cf}/gu, ""))
+}
+
+/**
+ * Which of these texts name a repository that is not public and that `shown`,
+ * what the AI issue reviewer read, names in full. `plain` are short names that
+ * anybody may hear, such as the app's own name.
+ */
+export async function namingPrivate<K extends string>(
+  db: Db,
+  orgId: string,
+  texts: Record<K, string | null | undefined>,
+  repos: { fullName: string; private: boolean | null }[],
+  shown: string,
+  plain: string[],
+): Promise<K[]> {
+  const short = (name: string) => name.slice(name.indexOf("/") + 1)
+  const names = (text: string, fullName: string) =>
+    says(text, fullName) ||
+    (!plain.some((word) => sameRepo(word, short(fullName))) &&
+      says(text, short(fullName)))
+  const entries = (Object.entries(texts) as [K, string | null | undefined][])
+    .flatMap(([key, text]) => (text ? [{ key, text }] : []))
+    .map(({ key, text }) => ({
+      key,
+      found: repos.filter(
+        (repo) =>
+          repo.private !== false &&
+          says(shown, repo.fullName) &&
+          names(text, repo.fullName),
+      ),
+    }))
+  const unknown = entries.flatMap(({ found }) =>
+    found.filter((repo) => repo.private === null).map((repo) => repo.fullName),
+  )
+  // Not known counts as private, so ask before a person is asked for nothing.
+  const looked = unknown.length > 0 ? await lookUp(db, orgId, unknown) : null
+  const isPublic = (name: string) =>
+    looked?.ok === true &&
+    looked.seen.get(name.toLowerCase())?.private === false
+  return entries
+    .filter(({ found }) => found.some((repo) => !isPublic(repo.fullName)))
+    .map(({ key }) => key)
+}
+
 type Fixed = { fullName: string }
 
 export type Checked = {

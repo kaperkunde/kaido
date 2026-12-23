@@ -338,7 +338,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       await noteRefusal(db, limit, now)
       return notTaken(db, starting, run, now)
     }
-    if (starting.attempts >= MAX_ATTEMPTS) {
+    if (starting.attempts >= MAX_ATTEMPTS || session.code === "CONFLICT") {
       return fail(db, starting, now, session.message)
     }
     await move(

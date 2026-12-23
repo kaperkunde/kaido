@@ -473,7 +473,7 @@ async function start(
       await noteRefusal(db, limit, now)
       return notTaken(db, starting, run, now)
     }
-    if (starting.attempts >= MAX_ATTEMPTS) {
+    if (starting.attempts >= MAX_ATTEMPTS || session.code === "CONFLICT") {
       await end(db, starting, now, "failed", session.message)
       return
     }

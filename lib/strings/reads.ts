@@ -34,12 +34,26 @@ export const READS = {
     "It asks for a repository that Kaido’s GitHub App cannot see. Give the App access to it first.",
   approval:
     "The fix would read a repository that needs your approval for a report like this.",
+  /** What the reviewer wrote for outside the team names a private repository. */
+  named: (where: ("question" | "title" | "publicSummary")[]) =>
+    [
+      where.includes("question")
+        ? "The question may name a private repository. Read it before you send it."
+        : null,
+      where.some((part) => part !== "question")
+        ? "The new title or summary may name a private repository, so it was not used."
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
   leftOut: "Started without a repository",
   leftOutWhy: (names: string[]) =>
     `${list(names)}: no longer visible, or it needs a person’s approval now.`,
   sessionReads: (names: string[]) => `Also reads ${list(names)}.`,
   pullOpen:
     "Its pull request is open, so this fix cannot get another repository. Answer without it, or close the pull request and fix again.",
+  mayStillRun: (names: string[]) =>
+    `A session started without ${list(names)} and could not be stopped. Archive it on claude.ai/code, then retry.`,
   noAccess: (names: string[]) =>
     `The fixer’s Claude account cannot open ${list(names)}. Give its GitHub access to it, or send the fix without it.`,
 }

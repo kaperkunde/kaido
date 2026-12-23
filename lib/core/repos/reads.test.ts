@@ -1,3 +1,4 @@
+import { fail } from "@kaperkunde/next-kit"
 import type { FakeLlm, FakeRequest } from "@kaperkunde/ai/testing"
 import {
   afterAll,
@@ -171,7 +172,9 @@ describe("the AI issue reviewer picks what a fix reads", () => {
 
     const sent = JSON.stringify(requests[0])
     expect(sent).toContain("acme/ui: Shared buttons and forms")
-    expect(sent).toContain("acme/secret (used by Vault)")
+    // A stranger's report could get other apps' repositories said back.
+    expect(sent).not.toContain("acme/secret")
+    expect(sent).not.toContain("Vault")
 
     expect((await latest(at)).kind).toBe("fix")
     const session = await pass()
@@ -193,15 +196,11 @@ describe("the AI issue reviewer picks what a fix reads", () => {
     expect(session?.run.readRepos).toBeUndefined()
   })
 
-  it("asks a person for one outside the app's own list", async () => {
+  it("is not given one outside the app's own list", async () => {
     const at = await setUp({ fixedPrivate: true })
     await review(at, { reads: [read("acme/secret")] })
-    expect(await latest(at)).toMatchObject({
-      kind: "human_review",
-      state: "awaiting_review",
-      recommended: { kind: "fix", reads: [read("acme/secret")] },
-    })
-    expect(await test.db.fixRun.count()).toBe(0)
+    expect((await latest(at)).kind).toBe("fix")
+    expect((await pass())?.run.readRepos).toBeUndefined()
   })
 
   it("asks a person for a private one when the fix is public, also on the list", async () => {
@@ -227,6 +226,64 @@ describe("the AI issue reviewer picks what a fix reads", () => {
   })
 })
 
+describe("a private name in what leaves the team", () => {
+  const ask = (at: Setup, over: Record<string, unknown>) =>
+    review(at, { kind: "ask", question: "Which browser?", ...over })
+  const issueOf = (at: Setup) =>
+    test.db.issue.findUniqueOrThrow({ where: { id: at.issue.id } })
+
+  it.each([
+    "Is it in acme/ui?",
+    "Is it in the UI?",
+    "Is it in Acme \u2013 u\u200bi?",
+  ])("goes to a person first: %s", async (question) => {
+    const at = await setUp({ uiPrivate: true })
+    await ask(at, { question })
+    const verdict = await latest(at)
+    expect(verdict).toMatchObject({
+      kind: "human_review",
+      state: "awaiting_review",
+      question: null,
+      recommended: { kind: "ask", question },
+    })
+    expect(verdict.reasoning).toContain(READS.named(["question"]))
+    expect((await issueOf(at)).status).toBe("waiting_review")
+  })
+
+  it("is kept out of the title and the summary", async () => {
+    const at = await setUp({ uiPrivate: true })
+    const before = await issueOf(at)
+    await ask(at, { title: "Move acme/ui", publicSummary: "It is in ui." })
+    expect(await issueOf(at)).toMatchObject({
+      title: before.title,
+      publicSummary: before.publicSummary,
+      status: "waiting_review",
+    })
+
+    const other = await setUp({ uiPrivate: true })
+    await ask(other, { title: "Move acme/ui", publicSummary: "Checks." })
+    expect((await issueOf(other)).publicSummary).toBe("Checks.")
+  })
+
+  it("is no hit inside a word, or when the repository is public", async () => {
+    const at = await setUp({ uiPrivate: true })
+    await ask(at, { question: "Which guide? Is it quick?" })
+    expect((await latest(at)).kind).toBe("ask")
+
+    // Nobody had asked the forge yet: it is asked before a person is.
+    const open = await setUp()
+    await test.db.appReadRepo.updateMany({ data: { private: null } })
+    await ask(open, { question: "Is it in the UI?" })
+    expect((await latest(open)).kind).toBe("ask")
+
+    const silent = await setUp()
+    await test.db.appReadRepo.updateMany({ data: { private: null } })
+    fakes.forge.refuseList = true
+    await ask(silent, { question: "Is it in the UI?" })
+    expect((await latest(silent)).kind).toBe("human_review")
+  })
+})
+
 describe("a trusted request", () => {
   async function ask(at: Setup) {
     await test.db.report.deleteMany({ where: { issueId: at.issue.id } })
@@ -245,20 +302,37 @@ describe("a trusted request", () => {
     expect((await pass())?.run.readRepos).toEqual(["acme/secret"])
   })
 
-  it("waits once somebody else has a word in the issue", async () => {
+  it("is shown the other apps' repositories, and may name none outside", async () => {
     const at = await setUp()
     await ask(at)
-    await makeReport(test.db, { issueId: at.issue.id })
-    await review(at, { reads: [read("acme/secret")] })
+    await review(at, { kind: "ask", question: "Is it as in acme/secret?" })
+    expect(JSON.stringify(requests[0])).toContain("acme/secret (used by Vault)")
     expect(await latest(at)).toMatchObject({
       kind: "human_review",
-      recommended: { delivery: "pr", reads: [read("acme/secret")] },
+      question: null,
+      recommended: { kind: "ask", question: "Is it as in acme/secret?" },
+    })
+  })
+
+  it("waits once somebody else has a word in the issue", async () => {
+    const at = await setUp({ uiPrivate: true })
+    await ask(at)
+    await makeReport(test.db, { issueId: at.issue.id })
+    await review(at, { reads: [read("acme/ui")] })
+    expect(await latest(at)).toMatchObject({
+      kind: "human_review",
+      recommended: { delivery: "pr", reads: [read("acme/ui")] },
     })
   })
 })
 
 describe("a person", () => {
   async function waiting(at: Setup) {
+    await executeAction(setReadRepository, at.ctx, {
+      app: at.app.slug,
+      repository: "acme/secret",
+      holds: "Rules",
+    })
     await review(at, {
       kind: "human_review",
       recommended: {
@@ -353,6 +427,25 @@ describe("when the session starts", () => {
         detail: READS.leftOutWhy(["acme/worker", "acme/ui"]),
       }),
     )
+  })
+})
+
+describe("a session that could not be put away", () => {
+  it("is not joined by a second one", async () => {
+    const at = await setUp()
+    await review(at, { reads: [read("acme/ui")] })
+    let started = 0
+    fakes.fixer.start = async () => {
+      started++
+      return fail("CONFLICT", READS.mayStillRun(["acme/ui"]))
+    }
+    await pass()
+    await pass()
+    expect(started).toBe(1)
+    expect(await runOf(at)).toMatchObject({
+      state: "failed",
+      error: READS.mayStillRun(["acme/ui"]),
+    })
   })
 })
 

@@ -55,6 +55,8 @@ export type ApplyOptions = {
   replaceAwaiting?: boolean
   /** Kaido's own stand-in for an answer it could not use: no verdict at all. */
   unanswered?: boolean
+  /** Why a person has to look before the AI's verdict takes effect. */
+  held?: string
 }
 
 const STATUS_AFTER: Record<VerdictInput["kind"], IssueStatus> = {
@@ -203,6 +205,26 @@ function withReads(decision: VerdictInput, reads: Reads): VerdictInput {
     : decision
 }
 
+/** The decision as a suggestion, with why a person has to look at it. */
+function heldBack(
+  decision: VerdictInput,
+  why: string,
+  trusted: Trusted | null,
+): VerdictInput {
+  const { reasoning, ...effect } = decision
+  const recommended =
+    effect.kind === "human_review" ? effect.recommended : effect
+  return {
+    kind: "human_review",
+    // What a person is offered for a trusted request never merges by itself.
+    recommended:
+      trusted && recommended.kind === "fix"
+        ? { ...recommended, delivery: "pr" }
+        : recommended,
+    reasoning: [why, reasoning].filter(Boolean).join(" "),
+  }
+}
+
 /**
  * What a fix reads, held against the forge. A person hears about a name that
  * is not there. The AI issue reviewer's is left out, and where a report could
@@ -213,7 +235,7 @@ async function settleReads(
   issue: Issue,
   decision: VerdictInput,
   source: ApplyDecisionInput["source"],
-  trusted: boolean,
+  trusted: Trusted | null,
 ): Promise<Result<{ decision: VerdictInput; reads: ReadRepo[] }>> {
   const fix = decision.kind === "human_review" ? decision.recommended : decision
   if (fix.kind !== "fix" || !fix.reads?.length) {
@@ -248,16 +270,7 @@ async function settleReads(
   ) {
     return ok({ decision: settled, reads })
   }
-  const { reasoning, ...recommended } = settled
-  return ok({
-    reads,
-    decision: {
-      kind: "human_review",
-      // What a person is offered for a trusted request never merges by itself.
-      recommended: trusted ? { ...recommended, delivery: "pr" } : recommended,
-      reasoning: [READS.approval, reasoning].filter(Boolean).join(" "),
-    },
-  })
+  return ok({ reads, decision: heldBack(settled, READS.approval, trusted) })
 }
 
 /** Closes into another issue: its watchers move over and are told. */
@@ -347,6 +360,7 @@ async function apply(
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
     }
+    if (options.held) decision = heldBack(decision, options.held, trusted)
   } else {
     const latest = await db.verdict.findFirst({
       where: { issueId: issue.id, state: { not: "replaced" } },
@@ -383,13 +397,7 @@ async function apply(
       decision = { ...decision, reads: asReads(readsOf(latest.reads)) }
     }
   }
-  const settled = await settleReads(
-    db,
-    issue,
-    decision,
-    input.source,
-    trusted !== null,
-  )
+  const settled = await settleReads(db, issue, decision, input.source, trusted)
   if (!settled.ok) return settled
   decision = settled.decision
 

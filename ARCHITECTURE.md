@@ -332,6 +332,11 @@ those on its list and those linked to it.
   a repository that is not the app's own, and a private one for a fix that may
   be public. Not known counts as the worse. At the start of a run nobody
   decided, one that fails this by now is left out, and the timeline says so.
+- Unless every report is trusted, the reviewer sees only the app's own. Before
+  its question, title or summary leaves the team, code looks for the names of
+  private repositories it was shown, full and short: a hit goes to a person, and
+  such a title or summary is not used. What it says about one in other words is
+  not found.
 - A person may name any repository the GitHub App sees; the screen warns.
 - A session that lacks one ends with `needs_person` and
   `KAIDO-REPOSITORY: owner/name` on a line of its own. If the forge shows it,
