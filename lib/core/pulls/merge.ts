@@ -137,6 +137,8 @@ export async function requestMerge(
           : {}),
         merge: true,
         mergeBy: input.by,
+        // The update they saw, which a bot's rebase has to stay.
+        title: pr.title.slice(0, 300),
         keep,
         mayFix: true,
         fresh: true,

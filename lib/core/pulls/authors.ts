@@ -21,7 +21,7 @@ type Failed = Extract<
 /** The account that Claude Code's cloud sessions commit and sign as. */
 const SESSION_ACCOUNT = "claude"
 /** GitHub's own, for what an App merges through its API. */
-const FORGE_ACCOUNT = "web-flow"
+export const FORGE_ACCOUNT = "web-flow"
 const SESSION =
   /^Claude-Session: https:\/\/claude\.ai\/code\/session_(\w+)\s*$/gm
 

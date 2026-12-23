@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A merge you asked for stays asked for when Renovate or Dependabot rebases its
+  own pull request. Kaido waits for the checks on the new commit and then
+  merges. It still stops when the update is another one (a new title, more
+  files), or when anybody else pushed or has a commit on it.
 - Where you wanted the work (a trusted request, a fix you chose or approved, or
   Merge pressed on a pull request), the fixer changes files under `.github`
   itself if the solution needs it, without asking first. On a pull request it

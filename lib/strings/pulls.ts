@@ -206,6 +206,12 @@ export const PULL_RUN = {
   draft: "The pull request became a draft.",
   rebased: "The base branch changed.",
   pushed: "Somebody else pushed to it.",
+  rebasedByBot: "Rebased by its bot, still to be merged",
+  /** One line: what Kaido goes on with. */
+  rebasedTo: (bot: string, sha: string, dropped: boolean) =>
+    `${bot} moved it to ${sha}.${dropped ? " The fixer's commits are gone, so it starts again where checks fail." : ""}`,
+  otherUpdate: "Its title changed after a rebase: it is another update now.",
+  pusherUnknown: "GitHub does not say yet who pushed to it.",
   unknownAuthors:
     "The fix run is done, but who made the newest commits could not be read.",
   fork: "It comes from a fork: the fixer does not work on those.",

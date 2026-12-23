@@ -75,6 +75,7 @@ import {
   failuresOf,
   inWords,
   sameAsLast,
+  startOver,
   untried,
   usualChecks,
   whatFails,
@@ -84,6 +85,7 @@ import {
 } from "./failures"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
+import { readRebase, sameTitle } from "./rebase"
 import { effectiveRule } from "./rule"
 import { archive } from "./stop"
 import { isOver, isStuck, movePull, waitsOutside } from "./store"
@@ -100,6 +102,7 @@ const MINUTE = 60_000
 /** How long the forge may keep refusing a step. */
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 const FORGE_WAIT = "Waiting for the forge"
+const COMMITS_ADDED = "Commits added"
 /** How often a merge is tried that the forge refuses again and again. */
 const REFUSED_EVERY_MS = 60 * MINUTE
 /** Once one check failed: how long the others may take to show theirs too. */
@@ -449,6 +452,66 @@ async function startAgain(db: Db, run: PullRun, now: Date, why: string) {
   if (again) await putAway(run)
 }
 
+/**
+ * The pull request is not what the run was for any more: the run ends, or goes
+ * on at the new head where a bot only rebased the update somebody wants merged.
+ * False: nothing changed.
+ */
+async function overtaken(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  {
+    pr,
+    linked,
+    sha,
+  }: { pr: ForgePullRequestState; linked: Linked; sha: string | null },
+  { expected = run.headSha, note }: { expected?: string; note?: string | null },
+): Promise<boolean> {
+  const why = changed(pr, sha, run, expected)
+  if (why === PULL_RUN.pushed && run.merge) {
+    const rebase = await readRebase(linked, run, pr, sha)
+    if (!rebase.ok) {
+      await forgeTrouble(db, run, now, rebase.message)
+      return true
+    }
+    if (rebase.same) {
+      const { dropped, kept } = rebase
+      const moved = await movePull(
+        db,
+        run,
+        {
+          ...FROM_THE_START,
+          // Red again, it goes back to the fixer from there.
+          state: "checking",
+          checkingAt: now,
+          // `startSha` stays: what ran on the commit they saw has to run here.
+          headSha: sha!,
+          ...(dropped ? { failures: startOver(run), note: null } : {}),
+          ...(dropped && !kept
+            ? { protectedFiles: [], protectedWhy: null }
+            : {}),
+        },
+        now,
+        PULL_RUN.rebasedByBot,
+        PULL_RUN.rebasedTo(pr.author, sha!.slice(0, 7), dropped),
+      )
+      if (moved) {
+        // A session at work has the old commits.
+        await putAway(run)
+        await wakeRepo(db, run.repoId, "pull request rebased")
+      }
+      return true
+    }
+  }
+  // A bot pushes first and writes the new title after that.
+  const other =
+    !why && eventAt(run, PULL_RUN.rebasedByBot) && !sameTitle(pr, run)
+  if (!why && !other) return false
+  await end(db, run, now, "stopped", why ?? PULL_RUN.otherUpdate, { note })
+  return true
+}
+
 /** `allowed`: whether a session may start or go on in this pass. */
 async function start(
   db: Db,
@@ -473,18 +536,16 @@ async function start(
   }
   const seen = await look(db, run)
   if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
-  const { pr, linked, sha } = seen
+  const { pr, linked } = seen
   if (pr.merged) {
     await end(db, run, now, "cancelled", PULL_RUN.mergedByOther)
     return
   }
-  const moved = pr.ownBranch
-    ? changed(pr, sha, run, run.headSha)
-    : PULL_RUN.fork
-  if (moved) {
-    await end(db, run, now, "stopped", moved)
+  if (!pr.ownBranch) {
+    await end(db, run, now, "stopped", PULL_RUN.fork)
     return
   }
+  if (await overtaken(db, run, now, seen, {})) return
   const claimed = await fixClaim(db, run.repoId, {
     number: run.prNumber,
     head: run.headRef,
@@ -887,11 +948,8 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   const pushed = found?.branch?.sha
   // Already added: Kaido stopped before it could say so.
   const added = Boolean(pushed) && sha === pushed && pushed !== run.headSha
-  const moved = changed(pr, sha, run, added ? pushed! : run.headSha)
-  if (moved) {
-    await end(db, run, now, "stopped", moved, { note })
-    return
-  }
+  const expected = added ? pushed! : run.headSha
+  if (await overtaken(db, run, now, seen, { expected, note })) return
   const nothing = !branch || !pushed || pushed === run.headSha
   // Another commit counts over it: that one is judged anew.
   if (nothing && outside && (await onGithub(db, run.repoId))) {
@@ -988,7 +1046,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       ...NOT_OUTSIDE,
     },
     now,
-    "Commits added",
+    COMMITS_ADDED,
     [pushed.slice(0, 7), hit.length > 0 && oneLine(PULLS.protected(hit, null))]
       .filter(Boolean)
       .join(". "),
@@ -1249,11 +1307,8 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     : null
   // Until the fix run is done with its branch, its head is not looked at.
   const waits = claimed !== null || run.heldById !== null
-  const moved = changed(pr, waits ? run.headSha : sha, run, run.headSha)
-  if (moved) {
-    await end(db, run, now, "stopped", moved)
-    return
-  }
+  const at = { pr, linked, sha: waits ? run.headSha : sha }
+  if (await overtaken(db, run, now, at, {})) return
   if (claimed) {
     return waitFor(db, run, claimed, pr.mergeable === false, now)
   }
@@ -1292,6 +1347,18 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   // The forge needs a moment after a push to work out the conflicts.
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
   else if (pr.mergeable !== true && verdict !== "failed") verdict = "pending"
+  // On its own commit the bot says again what it waits for, and a new title
+  // comes a moment after the push.
+  const rebased = eventAt(run, PULL_RUN.rebasedByBot)
+  const onBots =
+    rebased !== null && rebased >= (eventAt(run, COMMITS_ADDED) ?? rebased)
+  if (
+    onBots &&
+    verdict !== "failed" &&
+    (held.length > 0 || waited < CI_SETTLE_MS)
+  ) {
+    verdict = "pending"
+  }
 
   if (waitsOutside(run)) {
     // Not what a bot says of an update's age: no job that runs again.
