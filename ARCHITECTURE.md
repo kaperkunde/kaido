@@ -245,6 +245,15 @@ UI seams: `ConnectRepoForm`, `ForgeInputsCard`, `ForgeIssueLink` (forge),
 Tests replace the outside world through `lib/core/overrides.ts`. A function
 that fills a seam there must keep honouring its override.
 
+## Few taps
+
+A design goal: the common actions take few taps on a phone, and happen where
+the thing is listed, without a page change. What waits for a person is decided
+on the Issues screen (`components/review/triage-queue.tsx`): one tap to
+approve, two to send back or comment. The rarer choices sit one step away.
+Keep one clear confirmation before a merge, a publish or a delete, and none for
+what is easy to undo. An approval must apply to what the person saw.
+
 ## Database
 
 - Embeddings are `vector(1024)`, stored with their model and dimensions;

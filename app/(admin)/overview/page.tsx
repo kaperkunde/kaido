@@ -1,24 +1,17 @@
 import { ButtonLink } from "@kaperkunde/ui/button"
-import Link from "next/link"
 
-import { FixerNote } from "@/components/fix/fixer-words"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
 import { OverviewPulls } from "@/components/pulls/overview-pulls"
-import { AppChoice } from "@/components/review/app-choice"
-import { ReviewActions } from "@/components/review/review-actions"
 import { RunButton } from "@/components/review/run-button"
 import { TARGET } from "@/components/review/target"
 import { PageHeader } from "@/components/shared/page-header"
-import { Pill } from "@/components/shared/pill"
-import { SeverityBadge } from "@/components/shared/severity-badge"
 import { getOverview, listReviewQueue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
-import { ABANDON } from "@/lib/strings/fix"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
-import { UI } from "@/lib/strings/review"
+import { QUEUE, UI } from "@/lib/strings/review"
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
@@ -62,70 +55,17 @@ export default async function OverviewPage() {
         </>
       ) : (
         <>
-          <section className={`${CARD} flex flex-col gap-3`}>
-            <div>
-              <h2 className="flex items-center gap-2">
-                {UI.waitingTitle}
-                {queue.total > 0 && <Pill tone="warning">{queue.total}</Pill>}
-              </h2>
-              <p className="text-muted-foreground text-xs">
-                {queue.total > 0 ? UI.waitingHint : UI.nothingWaits}
-              </p>
-            </div>
-            <ul className="flex flex-col">
-              {queue.items.map((item) => (
-                <li
-                  key={item.number}
-                  className="border-border flex flex-col gap-2 border-t py-3 md:flex-row md:items-center md:justify-between"
-                >
-                  <div className="min-w-0">
-                    <Link
-                      href={paths.issue(item.number)}
-                      className="font-semibold break-words hover:underline"
-                    >
-                      #{item.number} {item.title}
-                    </Link>{" "}
-                    <SeverityBadge severity={item.severity} />
-                    <p className="text-muted-foreground text-xs">
-                      {item.appName}
-                    </p>
-                    {item.suggestion && (
-                      <p className="mt-1">
-                        <Pill tone="primary">{item.suggestion}</Pill>
-                      </p>
-                    )}
-                    <p className="mt-1 break-words">
-                      {item.appChoice?.reason ?? item.verdict?.reasoning}
-                    </p>
-                    {item.question && (
-                      <p className="mt-1 font-semibold">
-                        {ABANDON.waitingTitle}
-                      </p>
-                    )}
-                    <FixerNote
-                      note={item.fixerNote}
-                      step={item.fixerNoteStep}
-                      question={item.question}
-                    />
-                  </div>
-                  {item.appChoice ? (
-                    <AppChoice
-                      number={item.number}
-                      suggested={item.appChoice.suggested}
-                      apps={item.appChoice.apps}
-                    />
-                  ) : (
-                    <ReviewActions
-                      question={item.question}
-                      number={item.number}
-                      recommended={item.recommended}
-                      fixRepos={item.fixRepos}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
+          {queue.total > 0 ? (
+            <ButtonLink
+              href={paths.issues()}
+              size="lg"
+              className="min-h-11 self-start"
+            >
+              {QUEUE.open(queue.total)}
+            </ButtonLink>
+          ) : (
+            <p className="text-muted-foreground">{UI.nothingWaits}</p>
+          )}
 
           <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {counters.map(([value, label]) => (

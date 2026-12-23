@@ -8,6 +8,7 @@ import {
   it,
 } from "vitest"
 
+import { reviewQueue } from "@/lib/core/issues/overview"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeApp,
@@ -73,6 +74,71 @@ describe("a person's verdict", () => {
         fixRuns: true,
       },
     })
+
+  async function idOf(issueId: string) {
+    const issue = await test.db.issue.findUniqueOrThrow({
+      where: { id: issueId },
+    })
+    const queue = await reviewQueue(test.db, issue.orgId, 1000)
+    return queue.items.find((row) => row.number === issue.number)!
+      .recommendation!
+  }
+
+  it("does nothing when a second person acted on what had changed", async () => {
+    const { issue } = await waiting()
+    const seen = await idOf(issue.id)
+    // Another person, or the nightly review, suggests something else.
+    await applyDecision(
+      test.db,
+      {
+        issueId: issue.id,
+        source: "ai",
+        decision: {
+          kind: "human_review",
+          recommended: { kind: "ask", question: "Which OS?" },
+          reasoning: "A new report came in.",
+        },
+      },
+      { replaceAwaiting: true },
+    )
+    const stale = await approveReview(test.db, { issueId: issue.id, by, seen })
+    const current = await idOf(issue.id)
+    expect(current).not.toBe(seen)
+    expect(stale).toEqual({
+      ok: true,
+      already: false,
+      changed: { recommendation: current },
+    })
+    const after = await state(issue.id)
+    expect(after.status).toBe("waiting_review")
+    expect(after.fixRuns).toEqual([])
+
+    const fresh = { issueId: issue.id, by, seen: current }
+    expect(await approveReview(test.db, fresh)).toEqual({
+      ok: true,
+      already: false,
+    })
+    // The same click again, and another person's older screen.
+    expect(await approveReview(test.db, fresh)).toEqual({
+      ok: true,
+      already: true,
+    })
+    expect(
+      await approveReview(test.db, { issueId: issue.id, by, seen }),
+    ).toEqual({ ok: true, already: false, changed: { recommendation: null } })
+  })
+
+  it("does nothing when the fix would now land elsewhere", async () => {
+    const { issue, repo } = await waiting()
+    const seen = await idOf(issue.id)
+    await test.db.repo.update({
+      where: { id: repo.id },
+      data: { strategy: "merge_dev", targetBranch: "dev" },
+    })
+    const result = await approveReview(test.db, { issueId: issue.id, by, seen })
+    expect(result).toMatchObject({ ok: true, changed: {} })
+    expect((await state(issue.id)).fixRuns).toEqual([])
+  })
 
   it("approves once, however often it is clicked", async () => {
     const { issue } = await waiting()

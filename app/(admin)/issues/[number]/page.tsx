@@ -272,6 +272,8 @@ export default async function IssuePage({
             recommended={awaiting.recommended}
             byRules={awaiting.byRules}
             question={awaiting.question}
+            askedBy={awaiting.askedBy}
+            recommendation={awaiting.recommendation}
             fixRepos={fixRepos}
           />
         </section>

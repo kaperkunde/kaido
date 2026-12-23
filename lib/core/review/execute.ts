@@ -11,6 +11,7 @@ import {
   type Delivery,
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
+import { recommendationId, verdictOf } from "@/lib/core/review/recommendation"
 import {
   deliveryChoice,
   keptDelivery,
@@ -469,6 +470,22 @@ export async function applyDecision(
   return withIssueLock(input.issueId, () => apply(db, input, options))
 }
 
+/** recommendationId of a waiting verdict, as things stand now. */
+export async function currentId(db: Db, verdict: Verdict): Promise<string> {
+  const recommended = readRecommended(verdict.recommended)
+  const repo =
+    recommended?.kind === "fix"
+      ? await db.repo.findFirst({
+          where: {
+            id: recommended.repoId,
+            fixingEnabled: true,
+            connection: { provider: "github" },
+          },
+        })
+      : null
+  return recommendationId(verdict.id, recommended, repo)
+}
+
 /**
  * A person agrees with the recommendation: it runs as if it had been decided.
  * Approving twice does nothing the second time.
@@ -480,9 +497,13 @@ export async function approveReview(
     by: Decider
     /** How a suggested fix should land, if not as suggested. */
     delivery?: Delivery
+    /** recommendationId of what they saw. Another one now: nothing is done. */
+    seen?: string
     now?: Date
   },
-): Promise<Result<{ already: boolean }>> {
+): Promise<
+  Result<{ already: boolean; changed?: { recommendation: string | null } }>
+> {
   return withIssueLock(input.issueId, async () => {
     const now = input.now ?? new Date()
     const latest = await db.verdict.findMany({
@@ -491,6 +512,15 @@ export async function approveReview(
       take: 2,
     })
     const awaiting = latest.find((row) => row.state === "awaiting_review")
+    if (input.seen) {
+      const now = awaiting ? await currentId(db, awaiting) : null
+      const mine = latest.some(
+        (row) => row.state === "approved" && row.id === verdictOf(input.seen!),
+      )
+      if (now !== input.seen && !(now === null && mine)) {
+        return ok({ already: false, changed: { recommendation: now } })
+      }
+    }
     if (!awaiting) {
       return latest.some((row) => row.state === "approved")
         ? ok({ already: true })

@@ -45,6 +45,7 @@ export function VerdictPicker({
   held = false,
   notes,
   onNotes,
+  className = TARGET,
 }: {
   number: number
   fixRepos: FixRepo[]
@@ -55,6 +56,8 @@ export function VerdictPicker({
   /** Notes already being written beside the picker. */
   notes?: string
   onNotes?: (notes: string) => void
+  /** The trigger's, where it sits in a row of larger buttons. */
+  className?: string
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -113,7 +116,7 @@ export function VerdictPicker({
     <>
       <Button
         variant="outline"
-        className={TARGET}
+        className={className}
         onClick={() => setOpen(true)}
       >
         {label}

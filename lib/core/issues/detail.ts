@@ -1,6 +1,6 @@
 import { openQuestion } from "@/lib/core/fix/abandon"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
-import { fixRepos } from "@/lib/core/review/execute"
+import { currentId, fixRepos } from "@/lib/core/review/execute"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
@@ -160,6 +160,7 @@ export async function issueDetail(db: Db, issueId: string) {
       awaiting && row.status === "waiting_review"
         ? {
             reasoning: awaiting.reasoning,
+            recommendation: await currentId(db, awaiting),
             at: awaiting.createdAt.toISOString(),
             recommended: readRecommended(awaiting.recommended),
             label: verdictLabelOf(awaiting.recommended, names),
@@ -167,7 +168,11 @@ export async function issueDetail(db: Db, issueId: string) {
             byRules: !awaiting.trustedName,
             // The session's own words: shown as plain text, to the team.
             question:
-              awaiting.fixerNote !== null && awaiting.fixerNote === asked,
+              awaiting.fixerNote !== null && awaiting.fixerNote === asked?.note,
+            askedBy:
+              awaiting.fixerNote !== null && awaiting.fixerNote === asked?.note
+                ? asked.run
+                : null,
             fixerNote: awaiting.fixerNote,
             fixerNoteStep: awaiting.fixerNoteStep,
           }

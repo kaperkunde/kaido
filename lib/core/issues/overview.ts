@@ -1,5 +1,6 @@
 import { openQuestion } from "@/lib/core/fix/abandon"
 import { fixRepoView } from "@/lib/core/review/execute"
+import { recommendationId } from "@/lib/core/review/recommendation"
 import { issuesToReview } from "@/lib/core/review/select"
 import type { Db } from "@/lib/db"
 import type { FixState } from "@/lib/generated/prisma/client"
@@ -60,16 +61,30 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
   return {
     total,
     items: rows.map((row) => {
+      const asked = questions.get(row.id)
+      // Only while the suggestion on screen is the one that asks.
+      const open =
+        asked && asked.note === row.verdicts[0]?.fixerNote ? asked : null
       const recommended = readRecommended(row.verdicts[0]?.recommended)
       return {
         ...issueRow(row, names),
         appChoice: choices.get(row.id) ?? null,
-        question:
-          Boolean(row.verdicts[0]?.fixerNote) &&
-          row.verdicts[0]?.fixerNote === questions.get(row.id),
+        question: open !== null,
+        askedBy: open?.run ?? null,
         fixerNote: row.verdicts[0]?.fixerNote ?? null,
         fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
         recommended,
+        recommendation:
+          row.verdicts[0]?.state === "awaiting_review"
+            ? recommendationId(
+                row.verdicts[0].id,
+                recommended,
+                recommended?.kind === "fix"
+                  ? (repos.find((repo) => repo.id === recommended.repoId) ??
+                      null)
+                  : null,
+              )
+            : null,
         suggestion: recommended ? labelOfDecision(recommended, names) : null,
         fixRepos: repos
           .filter(
