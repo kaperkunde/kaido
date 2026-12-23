@@ -26,6 +26,8 @@ export const openPull = (
   base: "main",
   head: `topic-${number}`,
   ownBranch: true,
+  headSha: `head-${number}`,
+  headByPerson: true,
   labels: [],
   checks: "passed",
   conflicts: false,
@@ -52,14 +54,22 @@ describe("reading open pull requests", () => {
   const snapshot = (repoId: string) =>
     test.db.pullRequestSnapshot.findUniqueOrThrow({ where: { repoId } })
   const list = (...numbers: number[]) =>
-    ok({ pullRequests: numbers.map((n) => openPull(n)), truncated: false })
+    ok({
+      pullRequests: numbers.map((n) => openPull(n)),
+      truncated: false,
+      defaultBranch: null,
+    })
 
   it("stores what each connected repository has open", async () => {
     const repo = await makeRepo(test.db)
     fakes.forge.listOpenPullRequests = async () => list(1, 2)
     await tick(test.db, start)
     const row = await snapshot(repo.id)
-    expect(row).toMatchObject({ readAt: start, error: null, truncated: false })
+    expect(row).toMatchObject({
+      readAt: start,
+      error: null,
+      truncated: false,
+    })
     expect(row.items).toMatchObject([{ number: 1 }, { number: 2 }])
   })
 
@@ -80,6 +90,7 @@ describe("reading open pull requests", () => {
       return ok({
         pullRequests: [openPull(1, { checks: "running" })],
         truncated: false,
+        defaultBranch: null,
       })
     }
     await tick(test.db, at(10))

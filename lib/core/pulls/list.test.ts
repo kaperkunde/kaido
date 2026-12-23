@@ -26,6 +26,8 @@ const pull = (number: number, extra: Partial<ForgeOpenPullRequest> = {}) => ({
   base: "main",
   head: `topic-${number}`,
   ownBranch: true,
+  headSha: `head-${number}`,
+  headByPerson: true,
   labels: [] as string[],
   checks: "passed" as const,
   conflicts: false,

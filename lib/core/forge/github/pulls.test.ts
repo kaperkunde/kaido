@@ -13,6 +13,7 @@ const node = (number: number, extra: object = {}) => ({
   createdAt: "2026-12-01T10:00:00Z",
   baseRefName: "main",
   headRefName: `topic-${number}`,
+  headRefOid: `sha-${number}`,
   isCrossRepository: false,
   mergeable: "MERGEABLE",
   author: { login: "sam", __typename: "User" },
@@ -32,6 +33,7 @@ const rollup = (state: string | null) => ({
 const page = (nodes: object[], next: string | null = null) => ({
   data: {
     repository: {
+      defaultBranchRef: { name: "trunk" },
       pullRequests: {
         pageInfo: { hasNextPage: next !== null, endCursor: next },
         nodes,
@@ -69,6 +71,7 @@ describe("GitHub's open pull requests", () => {
     expect(result).toMatchObject({
       ok: true,
       truncated: false,
+      defaultBranch: "trunk",
       pullRequests: [{ number: 2 }, { number: 1 }],
     })
     expect(server.requests).toHaveLength(2)

@@ -58,7 +58,11 @@ export async function listForgejoPulls(
   client: ForgeClient,
   repo: RepoName,
 ): Promise<
-  Result<{ pullRequests: ForgeOpenPullRequest[]; truncated: boolean }>
+  Result<{
+    pullRequests: ForgeOpenPullRequest[]
+    truncated: boolean
+    defaultBranch: string | null
+  }>
 > {
   const rows: Pull[] = []
   let truncated = true
@@ -88,6 +92,9 @@ export async function listForgejoPulls(
       base: row.base?.ref ?? "",
       head: row.head?.ref ?? "",
       ownBranch: row.head?.repo_id === row.base?.repo_id,
+      headSha: row.head?.sha ?? "",
+      // Forgejo repositories are not fixed or merged from here.
+      headByPerson: false,
       labels: (row.labels ?? []).map((label) => label.name ?? ""),
       checks:
         Date.now() < deadline
@@ -99,5 +106,5 @@ export async function listForgejoPulls(
       createdAt: new Date(row.created_at),
     })
   }
-  return ok({ pullRequests, truncated })
+  return ok({ pullRequests, truncated, defaultBranch: null })
 }

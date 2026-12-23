@@ -1,4 +1,5 @@
 import { jobRunStore } from "@/lib/core/job-runs"
+import { startPullCare } from "@/lib/core/pulls/care"
 import type { Db } from "@/lib/db"
 
 import { startReviewRun } from "./run"
@@ -19,6 +20,18 @@ export async function tick(db: Db, now: Date): Promise<string> {
     if (!key) continue
     const claim = await claims.claim(`review:${org.id}`, key)
     if (!claim) continue
+    // The fixer's look at open pull requests goes with the review, and does
+    // not depend on it.
+    if (org.pullCare) {
+      try {
+        await startPullCare(db, { orgId: org.id, trigger: "schedule", now })
+      } catch (error) {
+        console.error(
+          "[pulls] care failed",
+          error instanceof Error ? error.name : "error",
+        )
+      }
+    }
     const run = await startReviewRun(db, {
       orgId: org.id,
       trigger: "schedule",

@@ -343,6 +343,11 @@ model Organization {
   reviewTimezone  String          @default("UTC")
   /// Empty: the install's KAIDO_LLM_MODEL.
   model           String?
+  /// What the fixer does with open pull requests, in plain words. Empty: the
+  /// default (lib/core/pulls/rule.ts).
+  pullRule        String          @default("")
+  /// Whether it works on them at all. Only repositories with fixing on.
+  pullCare        Boolean         @default(true)
   /// The last issue and fix run numbers handed out.
   issueCounter    Int             @default(0)
   fixRunCounter   Int             @default(0)
@@ -355,6 +360,7 @@ model Organization {
   repos            Repo[]
   reviewRuns       ReviewRun[]
   fixRuns          FixRun[]
+  pullRuns         PullRun[]
 
   trustedRequesters TrustedRequester[]
 }
@@ -542,6 +548,7 @@ model Repo {
   fixRuns  FixRun[]
 
   pullRequestSnapshot PullRequestSnapshot?
+  pullRuns            PullRun[]
 
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
@@ -563,6 +570,88 @@ model PullRequestSnapshot {
   /// Why the last try failed.
   error     String?
   truncated Boolean   @default(false)
+}
+
+/// One go at one open pull request: a fixer session, a waiting merge, or
+/// both. Never deleted, so its timeline is the record of who asked for what
+/// (lib/core/pulls/run.ts).
+model PullRun {
+  id             String         @id @default(cuid())
+  orgId          String
+  org            Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  repoId         String
+  repo           Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber       Int
+  /// "<repo id>#<number>" while the run is not over: one at a time.
+  activeKey      String?        @unique
+  /// Untrusted, as are the branch names.
+  title          String
+  headRef        String
+  baseRef        String
+  state          PullRunState   @default(queued)
+  trigger        PullRunTrigger
+  askedBy        String?
+  /// Merge once green: only ever set by a person's press.
+  merge          Boolean        @default(false)
+  mergeBy        String?
+  /// The press allows a fixer session first.
+  mayFix         Boolean        @default(true)
+  /// The person was told there are no checks, and merges anyway.
+  acceptNoChecks Boolean        @default(false)
+  /// The count of tries starts again here.
+  fresh          Boolean        @default(false)
+  /// The fixer was given it while it conflicted: forges run no checks then.
+  conflicted     Boolean        @default(false)
+  /// Checks that never ran, when the run gave up waiting for them.
+  missingChecks  String[]       @default([])
+  /// Those a person said to merge without, on the head they saw.
+  acceptedChecks String[]       @default([])
+  /// The head the run began at, and the one it stands at.
+  startSha       String
+  headSha        String
+  /// A session was started: it counts as a try.
+  worked         Boolean        @default(false)
+  attempts       Int            @default(0)
+  sessionId      String?
+  sessionUrl     String?
+  blockedOn      String?
+  /// The session's own words. Untrusted.
+  note           String?
+  outcome        String?
+  error          String?
+  taskText       String?
+  timeline       Json           @default("[]")
+  /// Every write adds one, so a stale reader writes nothing.
+  version        Int            @default(0)
+  startedAt      DateTime?
+  checkingAt     DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now()) @updatedAt
+
+  @@index([orgId, createdAt])
+  @@index([repoId, prNumber, createdAt])
+  @@index([state])
+}
+
+enum PullRunState {
+  queued
+  starting
+  running
+  blocked
+  checking
+  merging
+  merged
+  passed
+  stopped
+  failed
+  cancelled
+}
+
+enum PullRunTrigger {
+  schedule
+  button
+  merge
 }
 
 model AppRepo {

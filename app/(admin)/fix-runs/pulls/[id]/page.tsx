@@ -1,0 +1,110 @@
+import { Card, CardContent } from "@kaperkunde/ui/card"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
+import { notFound } from "next/navigation"
+
+import { ExternalLink } from "@/components/fix/safe-link"
+import { PullStatePill } from "@/components/pulls/pull-state"
+import { StopRunButton } from "@/components/pulls/stop-run-button"
+import { PageHeader } from "@/components/shared/page-header"
+import { getPullRun } from "@/lib/core/actions/pulls"
+import { isOver } from "@/lib/core/pulls/store"
+import { paths } from "@/lib/core/urls"
+import { runQuery } from "@/lib/server/action"
+import { RUNS } from "@/lib/strings/fix"
+import { PULLS } from "@/lib/strings/pulls"
+
+export const dynamic = "force-dynamic"
+
+const clock = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "UTC",
+  timeZoneName: "short",
+})
+
+export default async function PullRunPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const result = await runQuery(getPullRun, { runId: (await params).id })
+  if (!result.ok) notFound()
+  const { run } = result
+  const waits = run.blockedOn ?? run.error
+
+  return (
+    <>
+      <PageHeader
+        title={`${run.repo} #${run.number}`}
+        back={{ href: paths.fixRuns(), label: RUNS.title }}
+        actions={
+          <>
+            <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
+            {!isOver(run.state) && run.state !== "merging" && (
+              <StopRunButton runId={run.id} />
+            )}
+          </>
+        }
+      />
+      <div className="flex flex-col gap-1">
+        <p className="wrap-anywhere">
+          <bdi>{run.title}</bdi>
+        </p>
+        <p className="flex flex-wrap items-center gap-2">
+          <PullStatePill state={run.state} />
+          <span className="text-muted-foreground text-sm wrap-anywhere">
+            {[
+              PULLS.into(run.base),
+              run.askedBy ? PULLS.askedBy(run.askedBy) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </p>
+        {run.outcome && <p className="wrap-anywhere">{run.outcome}</p>}
+        {waits && !isOver(run.state) && <p className="break-words">{waits}</p>}
+      </div>
+
+      {run.note && (
+        <Card>
+          <CardContent className="flex flex-col gap-2">
+            <h2>{PULLS.note}</h2>
+            <p className="wrap-anywhere whitespace-pre-wrap">{run.note}</p>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <h2>{RUNS.timeline}</h2>
+          <ol className="flex flex-col gap-3">
+            {run.timeline.map((entry, index) => (
+              <li key={index} className="border-border border-l-2 pl-3">
+                <p className="font-medium">{entry.event}</p>
+                <p className="text-muted-foreground text-sm wrap-anywhere">
+                  {clock.format(new Date(entry.at))}
+                  {entry.detail ? ` · ${entry.detail}` : ""}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </CardContent>
+      </Card>
+
+      {run.taskText && (
+        <Card>
+          <CardContent className="flex flex-col gap-3">
+            <h2>{RUNS.given}</h2>
+            <Disclosure title={RUNS.show}>
+              <pre className="font-mono text-xs break-words whitespace-pre-wrap">
+                {run.taskText}
+              </pre>
+            </Disclosure>
+          </CardContent>
+        </Card>
+      )}
+    </>
+  )
+}

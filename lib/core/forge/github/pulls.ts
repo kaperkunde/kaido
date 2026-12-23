@@ -15,13 +15,14 @@ const MAX_PAGES = 10
 
 const QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
     pullRequests(states: OPEN, first: 50, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number title isDraft createdAt baseRefName headRefName isCrossRepository mergeable
+        number title isDraft createdAt baseRefName headRefName isCrossRepository mergeable headRefOid
         author { login __typename }
         labels(first: 20) { nodes { name } }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }
       }
     }
   }
@@ -34,13 +35,18 @@ type Node = {
   createdAt: string
   baseRefName: string
   headRefName: string
+  headRefOid: string
   isCrossRepository: boolean
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
   author: { login: string; __typename: string } | null
   labels: { nodes: { name: string }[] } | null
   commits: {
     nodes: ({
-      commit: { statusCheckRollup: { state: string } | null }
+      commit: {
+        /** `user` is empty for a bot's or an unknown address's commit. */
+        author?: { user: { login: string } | null } | null
+        statusCheckRollup: { state: string } | null
+      }
     } | null)[]
   }
 }
@@ -48,6 +54,7 @@ type Node = {
 type Answer = {
   data?: {
     repository?: {
+      defaultBranchRef?: { name: string } | null
       pullRequests: {
         pageInfo: { hasNextPage: boolean; endCursor: string | null }
         nodes: Node[]
@@ -81,6 +88,8 @@ function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
     base: node.baseRefName,
     head: node.headRefName,
     ownBranch: !node.isCrossRepository,
+    headSha: node.headRefOid,
+    headByPerson: Boolean(node.commits.nodes[0]?.commit.author?.user),
     labels: (node.labels?.nodes ?? []).map((label) => label.name),
     checks: state ? (CHECKS[state] ?? "unknown") : refused ? "unknown" : "none",
     conflicts:
@@ -118,13 +127,18 @@ export async function listGithubPulls(
   client: ForgeClient,
   repo: RepoName,
 ): Promise<
-  Result<{ pullRequests: ForgeOpenPullRequest[]; truncated: boolean }>
+  Result<{
+    pullRequests: ForgeOpenPullRequest[]
+    truncated: boolean
+    defaultBranch: string | null
+  }>
 > {
   const name = parseRepoName(repo)
   if (!name) return fail("INVALID", "That is not a repository name.")
   const [owner, repository] = name.split("/")
   const pullRequests: ForgeOpenPullRequest[] = []
   let after: string | null = null
+  let defaultBranch: string | null = null
   for (let page = 0; page < MAX_PAGES; page++) {
     const response = await askPage(client, { owner, name: repository, after })
     if (!response.ok) return response
@@ -135,11 +149,12 @@ export async function listGithubPulls(
       error.path?.includes("statusCheckRollup"),
     )
     if (!found || !onlyChecks) return refusal(errors)
+    defaultBranch = data?.repository?.defaultBranchRef?.name ?? defaultBranch
     pullRequests.push(
       ...found.nodes.map((node) => toPull(node, errors.length > 0)),
     )
     after = found.pageInfo.hasNextPage ? found.pageInfo.endCursor : null
     if (!after) break
   }
-  return ok({ pullRequests, truncated: after !== null })
+  return ok({ pullRequests, truncated: after !== null, defaultBranch })
 }

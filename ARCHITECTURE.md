@@ -95,6 +95,35 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   author; never by a branch name or title alone. Links are built from the
   connection's host, not taken from an answer.
 
+## The fixer on pull requests
+
+- `lib/core/pulls/care.ts` picks by facts: failing checks or conflicts, no
+  draft, a branch of the same repository that is not the base, target or
+  default branch and that nothing else merges into, no run or working fix run
+  on it. Merge refuses to fix such a branch too, and so does a run's start. The organization's rule (`pullRule`, empty for
+  the default) goes into the task and can only narrow that. It runs when the
+  scheduled review starts, or by hand. By itself it starts at most 10 runs an
+  organization in 24 hours and 6 a pull request until a person presses "Run the
+  fixer". Queued fix runs go before pull request runs.
+- A `PullRun` is one go at one pull request. Its sessions share the
+  repository's queue with fix runs. Rows are kept: the timeline says who asked,
+  cancelled and merged.
+- The session commits on its own `claude/` branch. Kaido checks what it changed
+  (protected paths, always with `.github/**`) and then fast-forwards the pull
+  request's branch, never forcing. So a push by anybody else stops the run, and
+  nothing unchecked reaches the branch. A session that pushed there itself is
+  checked all the same.
+- Green means the required checks and every check of the commit the fixer
+  started from. One that never registers times out as not green.
+- Two tries a pull request, until a person pushes to it or asks again. A bot's
+  push does not count as that.
+- Only `requestMerge` sets `PullRun.merge`, so only a person's press merges: at
+  the head they saw plus the fixer's commits, squash first, not past branch
+  protection. It merges at once only where `requiredChecks` is set and all
+  passed; else it waits for the checks to settle. A push by another, another
+  base, a draft or a close drops it. A
+  merge settles fix runs through `pullRequestMerged`.
+
 ## Comments, severity and abandoning
 
 - A comment on an issue is an `ActivityEntry` of type `fixer_comment`; notes

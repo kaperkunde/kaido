@@ -2,10 +2,12 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 
 import { FIXER_TONE } from "@/components/fix/fixer-line"
 import { FixerSignIn } from "@/components/fix/fixer-sign-in"
+import { PullRuleForm } from "@/components/pulls/rule-form"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
 import { getFixerStatus } from "@/lib/core/actions/fix"
+import { getPullRule } from "@/lib/core/actions/pulls"
 import { runQuery } from "@/lib/server/action"
 import { FIXER } from "@/lib/strings/fix"
 
@@ -13,6 +15,7 @@ export const dynamic = "force-dynamic"
 
 export default async function FixerPage() {
   const result = await runQuery(getFixerStatus, {})
+  const pulls = await runQuery(getPullRule, {})
   if (!result.ok) return <p role="alert">{result.message}</p>
   const { fixer } = result
 
@@ -42,6 +45,7 @@ export default async function FixerPage() {
           )}
         </CardContent>
       </Card>
+      {pulls.ok && <PullRuleForm {...pulls} />}
     </>
   )
 }

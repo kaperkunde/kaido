@@ -4,13 +4,20 @@ import { Select } from "@kaperkunde/ui/input"
 import { NoOrganization } from "@/components/issues/parts"
 import { PullCards } from "@/components/pulls/pull-cards"
 import { PullNotices } from "@/components/pulls/pull-notices"
+import { PullRunList } from "@/components/pulls/pull-run-list"
+import { RunFixerButton } from "@/components/pulls/run-fixer-button"
 import { TARGET } from "@/components/review/target"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
-import { listPullRequests } from "@/lib/core/actions/pulls"
+import {
+  getPullRule,
+  listPullRequests,
+  listPullRuns,
+} from "@/lib/core/actions/pulls"
+import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
-import { PULLS } from "@/lib/strings/pulls"
+import { MERGE, PULLS } from "@/lib/strings/pulls"
 
 type Params = Record<string, string | string[] | undefined>
 
@@ -43,6 +50,12 @@ export default async function PullRequestsPage({
   }
   const { pullRequests, total, unreadable, notReadYet } = result
   const from = (page - 1) * PER_PAGE
+  // A merged one leaves the list: what became of each press stays in sight.
+  const runs = await runQuery(listPullRuns, { limit: 50 })
+  const rule = await runQuery(getPullRule, {})
+  const merges = runs.ok
+    ? runs.runs.filter((run) => run.mergeAsked && isOver(run.state)).slice(0, 5)
+    : []
 
   const href = (to: number) => {
     const query = new URLSearchParams({
@@ -63,7 +76,14 @@ export default async function PullRequestsPage({
 
   return (
     <>
-      <PageHeader title={PULLS.title} description={PULLS.openCount(total)} />
+      <PageHeader
+        title={PULLS.title}
+        description={PULLS.openCount(total)}
+        actions={<RunFixerButton />}
+      />
+      {rule.ok && rule.enabled && rule.capReached && (
+        <p className="text-sm">{PULLS.capReached}</p>
+      )}
       <form
         action={paths.pullRequests()}
         className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] md:flex md:flex-wrap"
@@ -108,10 +128,12 @@ export default async function PullRequestsPage({
       />
 
       {pullRequests.length > 0 ? (
-        <PullCards pulls={pullRequests} />
+        <PullCards pulls={pullRequests} merge />
       ) : (
         empty && <EmptyState title={empty} />
       )}
+
+      {merges.length > 0 && <PullRunList runs={merges} title={MERGE.recent} />}
 
       {(page > 1 || total > PER_PAGE) && (
         <nav className="flex flex-wrap items-center justify-between gap-2">

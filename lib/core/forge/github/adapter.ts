@@ -32,6 +32,19 @@ type GithubPull = {
   base: { ref: string }
 }
 
+type GithubPullState = {
+  state: string
+  merged?: boolean
+  draft?: boolean
+  title: string
+  user: { login: string } | null
+  head: { ref: string; sha: string; repo: { full_name?: string } | null }
+  base: { ref: string }
+  mergeable?: boolean | null
+  mergeable_state?: string
+  created_at: string
+}
+
 const toPull = (pr: GithubPull): ForgePullRequest => ({
   number: pr.number,
   url: pr.html_url,
@@ -224,7 +237,7 @@ export function githubAdapter({
       if (!result.ok) return result
       const files = result.data.files ?? []
       if (files.length >= COMPARE_FILES_MAX) {
-        return fail("UNAVAILABLE", "The change is too large to check.")
+        return fail("TOO_LARGE", "The change is too large to check.")
       }
       return ok({
         // A rename touches both paths.
@@ -320,12 +333,65 @@ export function githubAdapter({
       return ok({ state, runs })
     },
 
-    async mergePullRequest(repo, number, headSha) {
+    async getPullRequest(repo, number) {
+      const result = await call<GithubPullState>(
+        "GET",
+        repo,
+        `/pulls/${number}`,
+      )
+      if (!result.ok) return result
+      const pr = result.data
+      return ok({
+        pullRequest: {
+          state: pr.state === "closed" ? "closed" : "open",
+          merged: Boolean(pr.merged),
+          draft: Boolean(pr.draft),
+          title: pr.title,
+          author: pr.user?.login ?? "ghost",
+          head: pr.head.ref,
+          headSha: pr.head.sha,
+          base: pr.base.ref,
+          ownBranch:
+            pr.head.repo?.full_name?.toLowerCase() === repo.toLowerCase(),
+          mergeable: pr.mergeable ?? null,
+          blocked: pr.mergeable_state === "blocked",
+          createdAt: new Date(pr.created_at),
+        },
+      })
+    },
+
+    async advanceBranch(repo, branch, sha) {
+      const result = await call(
+        "PATCH",
+        repo,
+        `/git/refs/heads/${refPath(branch)}`,
+        { sha, force: false },
+      )
+      return result.ok ? ok() : result
+    },
+
+    async mergePullRequest(repo, number, headSha, options) {
+      let method: "squash" | "merge" | "rebase" | undefined
+      if (options?.squashFirst) {
+        const found = await call<{
+          allow_squash_merge?: boolean
+          allow_merge_commit?: boolean
+          allow_rebase_merge?: boolean
+        }>("GET", repo, "")
+        if (!found.ok) return found
+        const allowed = found.data
+        method =
+          allowed.allow_squash_merge !== false
+            ? "squash"
+            : allowed.allow_merge_commit !== false
+              ? "merge"
+              : "rebase"
+      }
       const result = await call<{ sha: string }>(
         "PUT",
         repo,
         `/pulls/${number}/merge`,
-        { sha: headSha },
+        { sha: headSha, ...(method ? { merge_method: method } : {}) },
       )
       return result.ok ? ok({ sha: result.data.sha }) : result
     },
