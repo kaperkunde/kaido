@@ -1,0 +1,239 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
+import { createTestDb, type TestDb } from "@/test/db"
+import {
+  makeAdmin,
+  makeApp,
+  makeConnection,
+  makeFixRun,
+  makeGithubApp,
+  makeIssue,
+  makeRepo,
+} from "@/test/factories"
+import { mcpCall } from "@/test/mcp"
+
+import { listOpenPulls } from "./list"
+
+const day = (n: number) => new Date(Date.UTC(2026, 11, n))
+
+const pull = (number: number, extra: Partial<ForgeOpenPullRequest> = {}) => ({
+  number,
+  title: `Change ${number}`,
+  author: "sam",
+  isBot: false,
+  draft: false,
+  base: "main",
+  head: `topic-${number}`,
+  ownBranch: true,
+  labels: [] as string[],
+  checks: "passed" as const,
+  conflicts: false,
+  createdAt: day(number),
+  ...extra,
+})
+
+const kaido = { author: "kaido-test", isBot: true }
+const renovate = { author: "renovate", isBot: true }
+
+describe("the list of open pull requests", () => {
+  let test: TestDb
+  beforeAll(async () => {
+    test = await createTestDb()
+    await makeGithubApp(test.db)
+  })
+  afterAll(() => test.close())
+  beforeEach(async () => {
+    await test.db.organization.deleteMany()
+  })
+
+  const stored = (
+    repoId: string,
+    pulls: ReturnType<typeof pull>[],
+    extra: object = {},
+  ) =>
+    test.db.pullRequestSnapshot.create({
+      data: {
+        repoId,
+        items: JSON.parse(JSON.stringify(pulls)),
+        readAt: day(20),
+        triedAt: day(20),
+        ...extra,
+      },
+    })
+
+  async function setup() {
+    const app = await makeApp(test.db)
+    const repo = await makeRepo(test.db, {
+      appId: app.id,
+      fullName: "acme/web",
+    })
+    return { app, repo, orgId: app.orgId }
+  }
+
+  it("puts Kaido's first, then people's, then bots', newest first", async () => {
+    const { repo, orgId } = await setup()
+    await stored(repo.id, [
+      pull(1, kaido),
+      pull(2),
+      pull(3, renovate),
+      pull(4),
+      pull(5, kaido),
+      pull(6, renovate),
+    ])
+    const result = await listOpenPulls(test.db, orgId)
+    expect(result.items.map((item) => [item.number, item.openedBy])).toEqual([
+      [5, "kaido"],
+      [1, "kaido"],
+      [4, "people"],
+      [2, "people"],
+      [6, "bots"],
+      [3, "bots"],
+    ])
+    expect(result.counts).toEqual({ kaido: 2, people: 2, bots: 2 })
+    expect(result.total).toBe(6)
+  })
+
+  it("links Kaido's to its issue and fix run, and shows who must act", async () => {
+    const { app, repo, orgId } = await setup()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      prNumber: 8,
+      branch: "kaido/fix-1",
+      state: "pr_for_human",
+    })
+    await stored(repo.id, [
+      pull(8, { ...kaido, head: "kaido/fix-1" }),
+      // The one into the target branch, labelled when the run gave up.
+      pull(7, { ...kaido, head: "kaido/fix-1", labels: ["needs-human"] }),
+      // Somebody else's fork may use the same branch name and label.
+      pull(9, {
+        head: "kaido/fix-1",
+        ownBranch: false,
+        labels: ["needs-human"],
+      }),
+    ])
+    const { items } = await listOpenPulls(test.db, orgId)
+    const linked = {
+      openedBy: "kaido",
+      needsPerson: true,
+      issueNumber: issue.number,
+      fixRun: { id: run.id, number: run.number },
+    }
+    expect(items).toMatchObject([
+      { number: 8, ...linked },
+      { number: 7, ...linked },
+      {
+        number: 9,
+        openedBy: "people",
+        needsPerson: false,
+        issueNumber: null,
+        fixRun: null,
+      },
+    ])
+  })
+
+  it("does not take a bot called like the App for Kaido", async () => {
+    const { repo, orgId } = await setup()
+    await stored(repo.id, [
+      pull(1, { author: "kaido-test", isBot: false }),
+      pull(2, { author: "kaido-test-2", isBot: true }),
+    ])
+    const { items } = await listOpenPulls(test.db, orgId)
+    expect(items.map((item) => item.openedBy)).toEqual(["people", "bots"])
+  })
+
+  it("makes each link on the connection's own host", async () => {
+    const { app, repo, orgId } = await setup()
+    const connection = await makeConnection(test.db, {
+      orgId,
+      provider: "forgejo",
+    })
+    const other = await makeRepo(test.db, {
+      appId: app.id,
+      connectionId: connection.id,
+      fullName: "acme/lib",
+    })
+    await stored(repo.id, [pull(1)])
+    await stored(other.id, [pull(2)])
+    const { items } = await listOpenPulls(test.db, orgId)
+    expect(items.map((item) => item.url).sort()).toEqual([
+      "https://forge.example/acme/lib/pulls/2",
+      "https://github.com/acme/web/pull/1",
+    ])
+  })
+
+  it("stays inside the organization", async () => {
+    const mine = await setup()
+    const theirs = await makeRepo(test.db)
+    await stored(mine.repo.id, [pull(1)])
+    await stored(theirs.id, [pull(2)])
+    const result = await listOpenPulls(test.db, mine.orgId)
+    expect(result.items.map((item) => item.number)).toEqual([1])
+    expect(result.repositories.map((row) => row.id)).toEqual([mine.repo.id])
+    const asked = await listOpenPulls(test.db, mine.orgId, {
+      repoId: theirs.id,
+    })
+    expect(asked.items).toEqual([])
+    expect(asked.unreadable).toEqual([])
+  })
+
+  it("filters by repository and opener, and pages", async () => {
+    const { app, repo, orgId } = await setup()
+    const other = await makeRepo(test.db, {
+      appId: app.id,
+      fullName: "acme/lib",
+    })
+    await stored(repo.id, [pull(1), pull(2, renovate), pull(3)])
+    await stored(other.id, [pull(4)])
+    const people = await listOpenPulls(test.db, orgId, {
+      repoId: repo.id,
+      openedBy: "people",
+      limit: 1,
+      offset: 1,
+    })
+    expect(people.items.map((item) => item.number)).toEqual([1])
+    expect(people.total).toBe(2)
+    expect(people.counts).toEqual({ kaido: 0, people: 2, bots: 1 })
+  })
+
+  it("shows what is known, and names what could not be read", async () => {
+    const { app, repo, orgId } = await setup()
+    const never = await makeRepo(test.db, {
+      appId: app.id,
+      fullName: "acme/new",
+    })
+    const broken = await makeRepo(test.db, {
+      appId: app.id,
+      fullName: "acme/broken",
+    })
+    await stored(repo.id, [pull(1)], {
+      error: "GitHub could not be reached.",
+    })
+    await stored(broken.id, [], { readAt: null, error: "No access." })
+    const result = await listOpenPulls(test.db, orgId)
+    expect(result.items).toHaveLength(1)
+    expect(result.unreadable).toEqual([
+      { repo: "acme/broken", message: "No access.", readAt: null },
+      {
+        repo: "acme/web",
+        message: "GitHub could not be reached.",
+        readAt: day(20).toISOString(),
+      },
+    ])
+    expect(result.notReadYet).toEqual([never.fullName])
+  })
+
+  it("is an MCP tool, with the words as the forge wrote them", async () => {
+    const { repo } = await setup()
+    const admin = await makeAdmin(test.db)
+    await stored(repo.id, [pull(1, { title: "<img src=x> [a](http://x)" })])
+    const result = await mcpCall({ db: test.db, admin }, "list_pull_requests")
+    expect(result.structuredContent).toMatchObject({
+      pullRequests: [{ title: "<img src=x> [a](http://x)", repo: "acme/web" }],
+      total: 1,
+    })
+  })
+})
