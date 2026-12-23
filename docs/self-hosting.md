@@ -183,8 +183,9 @@ issue and tell the watchers. When you chose the fix yourself, "not a bug" comes
 back to you instead, and approving it closes the issue. "Needs a person" sends
 it to your review, for instance with a question about scope. Answer in a comment
 for the fixer, then choose fix: the next session gets the question and your
-answer. It never closes a trusted request, or an issue with a comment it had not received. An
-issue that got a new report after the session started is reviewed again. The
+answer. If the reviewer starts the next fix before anybody answered, it becomes a
+pull request and is not merged. The fixer never closes a trusted request, or an
+issue with a comment it had not received. An issue that got a new report after the session started is reviewed again. The
 session has read what the public wrote, so check closed issues if that matters
 to you.
 

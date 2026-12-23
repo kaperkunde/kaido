@@ -1,9 +1,11 @@
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import type { AbandonReason } from "@/lib/generated/prisma/enums"
+import { ABANDON } from "@/lib/strings/fix"
 
 import { oneLine } from "./claude-sessions"
 import { scrub } from "./scrub"
+import { eventAt } from "./store"
 
 /**
  * How a session says it ends without a change: the first line of its last
@@ -49,6 +51,38 @@ export function readAbandon(message: string | undefined): Abandoned | null {
   return note ? { reason, note } : null
 }
 
+/** The run of an issue that last stopped for a person, if that still stands. */
+async function stopped(db: Db, issueId: string, except?: string) {
+  const found = await db.fixRun.findFirst({
+    where: {
+      issueId,
+      state: "abandoned",
+      ...(except ? { id: { not: except } } : {}),
+    },
+    orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+  })
+  if (found?.abandonReason !== "needs_person") return null
+  // A fix merged since then settled it.
+  const merged = await db.fixRun.count({
+    where: { issueId, state: "merged", updatedAt: { gte: found.createdAt } },
+  })
+  return merged > 0 ? null : found
+}
+
+/**
+ * Whether the fixer stopped for a person and nobody on the team commented
+ * since. The next session then decides for itself.
+ */
+export async function unanswered(db: Db, issueId: string): Promise<boolean> {
+  const found = await stopped(db, issueId)
+  if (!found) return false
+  const since = eventAt(found, ABANDON.timeline) ?? found.updatedAt
+  const comments = await db.activityEntry.count({
+    where: { issueId, type: "fixer_comment", createdAt: { gt: since } },
+  })
+  return comments === 0
+}
+
 /**
  * What an earlier run of the issue stopped for a person with, or null. A
  * trusted run takes only what was written from reports that are still trusted.
@@ -58,11 +92,8 @@ export async function askedBefore(
   run: FixRun,
   trustedReportIds: string[] | null,
 ): Promise<string | null> {
-  const found = await db.fixRun.findFirst({
-    where: { issueId: run.issueId, id: { not: run.id }, state: "abandoned" },
-    orderBy: [{ createdAt: "desc" }, { number: "desc" }],
-  })
-  if (found?.abandonReason !== "needs_person") return null
+  const found = await stopped(db, run.issueId, run.id)
+  if (!found) return null
   if (
     run.trustedPerson !== null &&
     !(
@@ -72,13 +103,5 @@ export async function askedBefore(
   ) {
     return null
   }
-  // A fix merged since then settled it.
-  const merged = await db.fixRun.count({
-    where: {
-      issueId: run.issueId,
-      state: "merged",
-      updatedAt: { gte: found.createdAt },
-    },
-  })
-  return merged > 0 ? null : found.abandonNote
+  return found.abandonNote
 }

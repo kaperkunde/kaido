@@ -172,6 +172,8 @@ export const ABANDON = {
   by: "Fixer",
   timeline: "Abandoned",
   outcome: (reason: string) => `Abandoned: ${reason}`,
+  unanswered:
+    "Nobody answered what the fixer asked, so this is a pull request for a person.",
   review: {
     needs_person:
       "The fixer ended without a change: it needs a person to decide. To go on, answer in a comment for the fixer, then choose fix.",

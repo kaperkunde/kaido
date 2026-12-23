@@ -12,8 +12,10 @@ import { usedBy } from "@/lib/core/repos/links"
 import { runsToday, trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Issue, Repo, VerdictSource } from "@/lib/generated/prisma/client"
+import { ABANDON } from "@/lib/strings/fix"
 import { trustActivity } from "@/lib/strings/trust"
 
+import { unanswered } from "./abandon"
 import { landing } from "./delivery"
 import { latestTest } from "./reproduce"
 import { ACTIVE_STATES } from "./states"
@@ -104,8 +106,15 @@ export async function queueFixRun(
     : null
   const picked = verdict?.delivery === "branch_only" ? null : verdict?.delivery
   const strategy = landing(repo, picked)
+  // What the fixer asked is then its own to decide: a person sees that before
+  // it is merged, unless one said fix with the question in front of them.
+  const undecided =
+    !reproduceOnly &&
+    strategy === "merge_dev" &&
+    verdict?.source !== "human" &&
+    (await unanswered(db, issue.id))
   const deliveryByRules = Boolean(
-    verdict?.deliveryByRules && picked === strategy,
+    verdict?.deliveryByRules && picked === strategy && !undecided,
   )
   const event = deliveryByRules
     ? "Queued, delivery chosen by the rules"
@@ -137,9 +146,17 @@ export async function queueFixRun(
     // A trusted verdict queued again (a retry) after the trust went: it does
     // not merge. An approval is a new verdict, which carries the suggested "pr".
     const lapsed = trusted && !requester && strategy === "merge_dev"
-    const detail = requester
-      ? trustActivity.runDetail(requester.name, verdict!.reviewerSaid ?? "fix")
-      : undefined
+    const detail = [
+      requester
+        ? trustActivity.runDetail(
+            requester.name,
+            verdict!.reviewerSaid ?? "fix",
+          )
+        : null,
+      undecided ? ABANDON.unanswered : null,
+    ]
+      .filter(Boolean)
+      .join(" ")
     return tx.fixRun.create({
       data: {
         orgId: issue.orgId,
@@ -147,7 +164,7 @@ export async function queueFixRun(
         issueId: issue.id,
         repoId: repo.id,
         verdictId: input.verdictId ?? null,
-        strategy: lapsed ? "pr" : strategy,
+        strategy: lapsed || undecided ? "pr" : strategy,
         deliveryByRules: deliveryByRules && !lapsed,
         baseBranch: repo.baseBranch,
         targetBranch: repo.targetBranch,

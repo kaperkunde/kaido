@@ -115,6 +115,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   next to the team's comments, unless a fix has merged since or the fixer
   stopped again for another reason. A trusted run takes it only from a trusted
   run whose reports are all still trusted.
+- While nobody commented on such a stop, a run the reviewer starts does not
+  merge: the fixer settles the question itself, so it is a pull request
+  (`unanswered`). A person who says fix has seen the question.
 - "Not a bug" on a fix a person chose goes back to them, with closing as the
   suggestion. "Already fixed" closes.
 - A session that pushed ends with `KAIDO-NOTE` and a note for whoever merges
