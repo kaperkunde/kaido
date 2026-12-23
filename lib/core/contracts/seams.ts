@@ -2,8 +2,10 @@ import type {
   Channel,
   FixRun,
   Issue,
+  IssueKind,
   NotificationKind,
   Report,
+  Severity,
   Verdict,
 } from "@/lib/generated/prisma/client"
 
@@ -94,7 +96,12 @@ export type ApplyDecisionInput = {
   by?: Decider | null
   reviewRunId?: string | null
   now?: Date
+  /** What a review rated the issue. Left out: no review rated it. */
+  triage?: Triage
 }
+
+/** What kind of issue it is and, for a bug, how bad. */
+export type Triage = { kind: IssueKind | null; severity: Severity | null }
 
 export type AppliedDecision = { verdict: Verdict }
 

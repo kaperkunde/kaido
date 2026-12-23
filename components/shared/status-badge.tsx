@@ -40,6 +40,7 @@ const FIX: Record<FixState, [string, Tone]> = {
   branch_only: ["Branch pushed", "success"],
   failed: ["Failed", "danger"],
   cancelled: ["Cancelled", "neutral"],
+  abandoned: ["Abandoned", "neutral"],
 }
 
 export function FixStateBadge({ state }: { state: FixState }) {
