@@ -690,6 +690,21 @@ enum CloseReason {
   duplicate
 }
 
+enum IssueKind {
+  bug
+  feature
+  question
+  other
+}
+
+/// S1: down, data lost or people exposed. S4: small or cosmetic.
+enum Severity {
+  S1
+  S2
+  S3
+  S4
+}
+
 model Issue {
   id                 String       @id @default(cuid())
   orgId              String
@@ -709,6 +724,14 @@ model Issue {
   appSuggestedId     String?
   appReason          String?
   closeReason        CloseReason?
+  /// What holds: a person's where they set it, else the latest review's. Only
+  /// a bug has a severity (lib/core/issues/triage.ts).
+  kind               IssueKind?
+  severity           Severity?
+  kindByHand         Boolean      @default(false)
+  severityByHand     Boolean      @default(false)
+  reviewedKind       IssueKind?
+  reviewedSeverity   Severity?
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)
   maybeDuplicates    Issue[]      @relation("maybeDuplicate")
@@ -746,6 +769,7 @@ model Issue {
   @@unique([forgeRepoId, forgeNumber])
   @@index([appId, status])
   @@index([orgId, status])
+  @@index([orgId, severity])
 }
 
 enum WatcherChannel {
@@ -831,36 +855,39 @@ enum VerdictState {
 }
 
 model Verdict {
-  id              String        @id @default(cuid())
-  issueId         String
-  issue           Issue         @relation("verdictIssue", fields: [issueId], references: [id], onDelete: Cascade)
-  reviewRunId     String?
-  reviewRun       ReviewRun?    @relation(fields: [reviewRunId], references: [id], onDelete: SetNull)
-  source          VerdictSource
-  kind            VerdictKind
-  repoId          String?
-  repo            Repo?         @relation(fields: [repoId], references: [id], onDelete: SetNull)
-  closeReason     CloseReason?
-  duplicateOfId   String?
-  duplicateOf     Issue?        @relation("verdictDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
-  question        String?
-  reasoning       String        @default("")
+  id                 String        @id @default(cuid())
+  issueId            String
+  issue              Issue         @relation("verdictIssue", fields: [issueId], references: [id], onDelete: Cascade)
+  reviewRunId        String?
+  reviewRun          ReviewRun?    @relation(fields: [reviewRunId], references: [id], onDelete: SetNull)
+  source             VerdictSource
+  kind               VerdictKind
+  repoId             String?
+  repo               Repo?         @relation(fields: [repoId], references: [id], onDelete: SetNull)
+  closeReason        CloseReason?
+  duplicateOfId      String?
+  duplicateOf        Issue?        @relation("verdictDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  question           String?
+  reasoning          String        @default("")
   /// human_review: the Decision it recommends.
-  recommended     Json?
+  recommended        Json?
   /// fix: how it was chosen to land. Null: the repository's strategy.
-  delivery        FixStrategy?
+  delivery           FixStrategy?
   /// The AI issue reviewer chose `delivery`, following the rules.
-  deliveryByRules Boolean       @default(false)
-  state           VerdictState  @default(executed)
+  deliveryByRules    Boolean       @default(false)
+  state              VerdictState  @default(executed)
   /// A trusted request: the list entry that applied (null for an admin's own),
   /// who that is, and what the AI issue reviewer had said.
   trustedRequesterId String?
   trustedName        String?
   reviewerSaid       String?
+  /// Why a fixer ended without a change, when that sent the issue to a person.
+  /// Untrusted: shown to the team as plain text, never put in a prompt.
+  fixerNote          String?
   /// The admin who approved or chose it.
-  decidedById     String?
-  decidedAt       DateTime?
-  createdAt       DateTime      @default(now())
+  decidedById        String?
+  decidedAt          DateTime?
+  createdAt          DateTime      @default(now())
 
   activity      ActivityEntry[]
   fixRuns       FixRun[]
@@ -901,6 +928,8 @@ enum ActivityType {
   reply
   status
   fix_run
+  /// A comment from the team for the fixer.
+  fixer_comment
 }
 
 model ActivityEntry {
@@ -919,7 +948,24 @@ model ActivityEntry {
   sentToCount Int?
   createdAt   DateTime     @default(now())
 
+  deliveries FixerDelivery[]
+
   @@index([issueId, createdAt])
+}
+
+/// One comment for the fixer and one run whose session it was, or was to be,
+/// handed to. The key makes sure a session gets it once.
+model FixerDelivery {
+  commentId String
+  comment   ActivityEntry @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  fixRunId  String
+  fixRun    FixRun        @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  /// Null: not known to have arrived.
+  sentAt    DateTime?
+  failed    Boolean       @default(false)
+
+  @@id([commentId, fixRunId])
+  @@index([fixRunId])
 }
 
 // ---------------------------------------------------------------------------
@@ -939,57 +985,71 @@ enum FixState {
   branch_only
   failed
   cancelled
+  /// The fixer ended without a change, on purpose.
+  abandoned
+}
+
+enum AbandonReason {
+  already_fixed
+  not_a_bug
+  needs_person
 }
 
 model FixRun {
-  id              String       @id @default(cuid())
-  orgId           String
-  org             Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  id                 String         @id @default(cuid())
+  orgId              String
+  org                Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
   /// Per organization, from Organization.fixRunCounter.
-  number          Int
-  issueId         String
-  issue           Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
-  repoId          String
-  repo            Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
-  verdictId       String?
-  verdict         Verdict?     @relation(fields: [verdictId], references: [id], onDelete: SetNull)
-  state           FixState     @default(queued)
+  number             Int
+  issueId            String
+  issue              Issue          @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  repoId             String
+  repo               Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  verdictId          String?
+  verdict            Verdict?       @relation(fields: [verdictId], references: [id], onDelete: SetNull)
+  state              FixState       @default(queued)
   /// The repo's settings as they were when the run was queued, or the way the
   /// verdict chose where the repository allowed it.
-  strategy        FixStrategy
+  strategy           FixStrategy
   /// The rules chose `strategy`.
-  deliveryByRules Boolean      @default(false)
-  baseBranch      String
-  targetBranch    String?
+  deliveryByRules    Boolean        @default(false)
+  baseBranch         String
+  targetBranch       String?
   /// A run for a trusted request: who it counts against ("github:<id>" or
   /// "admin:<id>"), the list entry, the name shown, and the reports its task
   /// was built from. All empty for any other run.
   trustedPerson      String?
   trustedRequesterId String?
   trustedName        String?
-  trustedReportIds   String[] @default([])
-  sessionId       String?
-  sessionUrl      String?
-  branch          String?
-  prNumber        Int?
-  prUrl           String?
-  ciState         String?
+  trustedReportIds   String[]       @default([])
+  sessionId          String?
+  sessionUrl         String?
+  branch             String?
+  prNumber           Int?
+  prUrl              String?
+  ciState            String?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
-  summary         String?
-  blockedOn       String?
-  outcome         String?
-  error           String?
-  attempts        Int          @default(0)
+  summary            String?
+  blockedOn          String?
+  abandonReason      AbandonReason?
+  /// The session's explanation. Untrusted: team only, never put in a prompt.
+  abandonNote        String?
+  /// When the session wrote the message that abandoned it.
+  abandonSaidAt      DateTime?
+  outcome            String?
+  error              String?
+  attempts           Int            @default(0)
   /// [{ at, event, detail? }]
-  timeline        Json         @default("[]")
+  timeline           Json           @default("[]")
   /// The task exactly as sent.
-  taskText        String?
-  createdAt       DateTime     @default(now())
-  startedAt       DateTime?
-  updatedAt       DateTime     @default(now()) @updatedAt
-  finishedAt      DateTime?
+  taskText           String?
+  createdAt          DateTime       @default(now())
+  startedAt          DateTime?
+  updatedAt          DateTime       @default(now()) @updatedAt
+  finishedAt         DateTime?
 
-  activity ActivityEntry[]
+  activity   ActivityEntry[]
+  deliveries FixerDelivery[]
 
   @@unique([orgId, number])
   @@index([orgId, trustedPerson, createdAt])
