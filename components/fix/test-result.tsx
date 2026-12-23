@@ -22,7 +22,7 @@ export function TestResult({
           <span className="font-mono break-all">{branch}</span>
         </p>
       )}
-      <FixerNote note={note} />
+      <FixerNote note={note} step="reproduce" />
     </div>
   )
 }

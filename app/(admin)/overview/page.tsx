@@ -92,7 +92,10 @@ export default async function OverviewPage() {
                     <p className="mt-1 break-words">
                       {item.appChoice?.reason ?? item.verdict?.reasoning}
                     </p>
-                    <FixerNote note={item.fixerNote} />
+                    <FixerNote
+                      note={item.fixerNote}
+                      step={item.fixerNoteStep}
+                    />
                   </div>
                   {item.appChoice ? (
                     <AppChoice

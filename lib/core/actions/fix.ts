@@ -112,7 +112,11 @@ const detail = summary.extend({
       detail: z.string().optional(),
     }),
   ),
-  taskText: z.string().nullable(),
+  testTaskText: z
+    .string()
+    .nullable()
+    .describe("The reproducing session's task, once a fixing one followed it."),
+  taskText: z.string().nullable().describe("The last session's task."),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   queuedNext: z.array(z.number().int()),

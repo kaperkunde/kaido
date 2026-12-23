@@ -40,6 +40,8 @@ describe("the tasks", () => {
     const task = buildTask({ ...input, step: "reproduce" })
     expect(task).toContain("smallest failing test")
     expect(task).toContain("Change no product code")
+    // A fix in the test's own file would count as no fix.
+    expect(task).toContain("in a file that holds no product code")
     expect(task).toContain("KAIDO-REPRODUCED")
     expect(task).toContain("KAIDO-NOT-REPRODUCED")
     expect(task).toContain("KAIDO-ABANDON:")

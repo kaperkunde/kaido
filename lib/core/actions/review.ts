@@ -65,6 +65,9 @@ const kind = z.enum([
   "human_review",
 ])
 
+const fixerNoteStep = z
+  .enum(["reproduce", "fix"])
+  .describe("Which session wrote fixerNote.")
 const issueKind = z.enum(["bug", "feature", "question", "other"])
 const severity = z.enum(["S1", "S2", "S3", "S4"])
 
@@ -323,6 +326,7 @@ export const getIssue = defineAction({
           .describe(
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
+        fixerNoteStep: fixerNoteStep.nullable(),
       })
       .nullable(),
     activity: z.array(
@@ -400,6 +404,7 @@ export const listReviewQueue = defineAction({
           .describe(
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
+        fixerNoteStep: fixerNoteStep.nullable(),
         recommended: decisionSchema.nullable(),
         suggestion: z.string().nullable(),
         fixRepos: z.array(fixRepo),

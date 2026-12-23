@@ -165,6 +165,7 @@ export async function issueDetail(db: Db, issueId: string) {
             byRules: !awaiting.trustedName,
             // The session's own words: shown as plain text, to the team.
             fixerNote: awaiting.fixerNote,
+            fixerNoteStep: awaiting.fixerNoteStep,
           }
         : null,
     activity: activity.map((entry) => ({

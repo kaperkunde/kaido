@@ -139,6 +139,7 @@ async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
         : undefined,
       reasoning: why!,
       fixerNote: run.abandonNote,
+      fixerNoteStep: run.step,
       trustedName: trusted,
       state: "awaiting_review",
     },
@@ -175,8 +176,9 @@ async function notReproduced(
             ? { delivery: run.strategy }
             : {}),
       },
-      reasoning: REPRODUCE.review,
+      reasoning: run.error ? REPRODUCE.unused : REPRODUCE.review,
       fixerNote: run.testNote,
+      fixerNoteStep: "reproduce",
       trustedName: trusted,
       state: "awaiting_review",
     },

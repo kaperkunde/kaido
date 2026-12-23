@@ -273,8 +273,37 @@ describe("reproduce, then fix", () => {
     expect(await read(id)).toMatchObject({
       testResult: "not_reproduced",
       testBranch: null,
+      // The session's own words, without Kaido's.
+      testNote: "test/export.test.ts fails on the date.",
     })
     expect(started(1).baseBranch).toBe("main")
+    expect(started(1).task).toContain("its test could not be used")
+  })
+
+  it("tells a person why a test could not be used", async () => {
+    const at = await setUp({
+      redGreen: true,
+      onlyReproduced: true,
+      protectedPaths: ["infra/**"],
+    })
+    const id = await queue(at)
+    await pass()
+    branch(at, "claude/test", ["infra/x.yml"])
+    await end(id, YES, "claude/test")
+    const { awaiting } = await issueDetail(test.db, at.issue.id)
+    expect(awaiting!.reasoning).toContain("could not be used")
+    expect(awaiting!.fixerNote).toBe("test/export.test.ts fails on the date.")
+  })
+
+  it("keeps what each of the two sessions was given", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    await red(at, id)
+    expect(await read(id)).toMatchObject({
+      testTaskText: started(0).task,
+      taskText: started(1).task,
+    })
   })
 
   it("fixes anyway, with the notes, when it cannot be reproduced", async () => {
@@ -305,6 +334,7 @@ describe("reproduce, then fix", () => {
     expect(detail.awaiting).toMatchObject({
       recommended: { kind: "fix", repoId: at.repo.id },
       fixerNote: "I exported three files. All were right.",
+      fixerNoteStep: "reproduce",
     })
     expect(detail.awaiting!.reasoning).not.toContain("three files")
 
@@ -322,6 +352,17 @@ describe("reproduce, then fix", () => {
     })
     await pass()
     expect(started(1).task).toContain("All were right.")
+  })
+
+  it("says that the reproducer wrote it when it needs a person", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    await end(id, "KAIDO-ABANDON: needs_person\nWhich time zone is meant?")
+    expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
+      fixerNote: "Which time zone is meant?",
+      fixerNoteStep: "reproduce",
+    })
   })
 
   it("lets a reproducer abandon", async () => {
@@ -648,7 +689,12 @@ describe("stopping", () => {
     await pass()
     fakes.fixer.signedIn = false
     await red(at, id)
-    expect(await read(id)).toMatchObject({ state: "starting", step: "fix" })
+    expect(await read(id)).toMatchObject({
+      state: "starting",
+      step: "fix",
+      taskText: null,
+      testTaskText: started(0).task,
+    })
     await stopFixRun(test.db, id, by.name, now)
     fakes.fixer.signedIn = true
     await pass()

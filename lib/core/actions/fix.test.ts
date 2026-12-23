@@ -2,13 +2,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin, makeApp, makeConnection, makeRepo } from "@/test/factories"
+import {
+  makeAdmin,
+  makeApp,
+  makeConnection,
+  makeIssue,
+  makeRepo,
+} from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
 import {
   finishLogin,
   getFixerStatus,
   getFixSetup,
+  reproduceBug,
   startLogin,
   updateFixSetup,
 } from "./fix"
@@ -139,6 +146,34 @@ describe("fix setup", () => {
     ).toMatchObject({ repos: [{ rulesChooseDelivery: true }] })
     await on(repo.id, { rulesChooseDelivery: false, targetBranch: "dev" })
     expect(await saved()).toMatchObject({ targetBranch: null })
+  })
+
+  it("reproduces only in the organization at hand", async () => {
+    const other = await setUp()
+    const theirs = await makeIssue(test.db, {
+      appId: other.app.id,
+      kind: "bug",
+      lastReviewedAt: new Date(),
+    })
+    const { app } = await setUp()
+    const ask = (input: Record<string, unknown>) =>
+      executeAction(reproduceBug, ctx, { number: theirs.number, ...input })
+    // The number is theirs alone.
+    expect(await ask({})).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    // The number is ours, the repository is theirs.
+    const ours = await makeIssue(test.db, {
+      appId: app.id,
+      kind: "bug",
+      lastReviewedAt: new Date(),
+    })
+    await test.db.repo.update({
+      where: { id: other.repo.id },
+      data: { fixingEnabled: true },
+    })
+    expect(
+      await ask({ number: ours.number, repoId: other.repo.id }),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    expect(await test.db.fixRun.count()).toBe(0)
   })
 
   it("does not reach another organization's repository", async () => {

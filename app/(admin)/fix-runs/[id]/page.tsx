@@ -55,6 +55,25 @@ const Row = ({
   </div>
 )
 
+/** The task of one session, exactly as sent. */
+const Given = ({ title, task }: { title: string; task: string | null }) => (
+  <>
+    <h2>{title}</h2>
+    {task ? (
+      <>
+        <p className="text-muted-foreground text-sm">{RUNS.givenNote}</p>
+        <Disclosure title={RUNS.show}>
+          <pre className="font-mono text-xs break-words whitespace-pre-wrap">
+            {task}
+          </pre>
+        </Disclosure>
+      </>
+    ) : (
+      <p className="text-muted-foreground">{RUNS.givenNothing}</p>
+    )}
+  </>
+)
+
 export default async function FixRunPage({
   params,
 }: {
@@ -157,7 +176,7 @@ export default async function FixRunPage({
               <p className="font-semibold">
                 {ABANDON.reason[run.abandonReason]}
               </p>
-              <FixerNote note={run.abandonNote} />
+              <FixerNote note={run.abandonNote} step={run.step} />
             </div>
           )}
           {run.summary && (
@@ -171,19 +190,13 @@ export default async function FixRunPage({
 
       <Card>
         <CardContent className="flex flex-col gap-3">
-          <h2>{RUNS.given}</h2>
-          {run.taskText ? (
-            <>
-              <p className="text-muted-foreground text-sm">{RUNS.givenNote}</p>
-              <Disclosure title={RUNS.show}>
-                <pre className="font-mono text-xs break-words whitespace-pre-wrap">
-                  {run.taskText}
-                </pre>
-              </Disclosure>
-            </>
-          ) : (
-            <p className="text-muted-foreground">{RUNS.givenNothing}</p>
+          {run.testTaskText && (
+            <Given title={RUNS.givenReproducer} task={run.testTaskText} />
           )}
+          <Given
+            title={run.step === "reproduce" ? RUNS.givenReproducer : RUNS.given}
+            task={run.taskText}
+          />
         </CardContent>
       </Card>
 

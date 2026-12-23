@@ -49,7 +49,7 @@ function work(input: TaskInput): string[] {
     return [
       `- Start from the branch \`${input.baseBranch}\`.`,
       "- Write the smallest failing test that proves the bug. Run it and see it fail for the right reason.",
-      "- Commit only the test. Change no product code and fix nothing.",
+      "- Commit only the test, in a file that holds no product code. Change no product code and fix nothing.",
     ]
   }
   if (input.test) {
@@ -67,7 +67,7 @@ function earlier(input: TaskInput): string | null {
   if (!input.testNote) return null
   const lead = input.test
     ? "A first session wrote this about its failing test."
-    : "A first session tried to reproduce this with a failing test and could not. This is what it wrote."
+    : "A first session tried to reproduce this with a failing test and could not, or its test could not be used. This is what it wrote."
   return `${lead}\n${quote(input.testNote, "reproducer's note", SUMMARY_MAX)}`
 }
 

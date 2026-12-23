@@ -122,6 +122,7 @@ export const RUNS = {
   retrying: "Queueing…",
   timeline: "Timeline",
   given: "What the fixer was given",
+  givenReproducer: "What the reproducer was given",
   givenNothing: "Nothing sent yet.",
   givenNote: "Report text is quoted as data. No secrets.",
   show: "Show the exact task",
@@ -195,6 +196,10 @@ export const REPRODUCE = {
   run: (number: number) => `Fix run #${number}`,
   review:
     "The bug could not be reproduced with a failing test. Approve to fix it without one.",
+  unused:
+    "A failing test was written, but it could not be used: the fix run says why. Approve to fix the bug without it.",
+  said: "The reproducer wrote",
+  by: "Reproducer",
 }
 
 /** Comments the team writes for the fixer. */

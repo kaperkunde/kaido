@@ -97,12 +97,14 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   be saved.
 - A reproducer ends with `KAIDO-REPRODUCED` or `KAIDO-NOT-REPRODUCED`
   (`lib/core/fix/reproduce.ts`), or abandons. Its test counts when the branch
-  has changes and touches no protected file. Kaido does not run it.
+  has changes and touches no protected file. Kaido does not run it. A pushed
+  test counts over an abandon, as a pushed fix does.
 - The test branch is never merged and gets no pull request. A fix branch that
   changes nothing beyond the test's files counts as no change.
 - `reproduce_issue` runs the first session alone and leaves the issue as it
   is. A later fix starts from the branch while it is where it was and no fix
-  has merged since. A trusted run takes only a test made by a trusted run.
+  has merged since. A trusted run takes only a test made by a trusted run, and
+  every report that test was written from has to be trusted still.
 - A person who approves a fix after a failed try is not sent round again.
 
 ## Seams between areas

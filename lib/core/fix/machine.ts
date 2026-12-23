@@ -490,7 +490,8 @@ async function reproductionEnded(
   if (checked.violation) {
     return afterTest(db, run, now, {
       testResult: "not_reproduced",
-      testNote: `The test could not be used. ${checked.violation}`,
+      testNote: said.note,
+      unused: `The test could not be used. ${checked.violation}`,
     })
   }
   return afterTest(db, run, now, {
@@ -507,9 +508,14 @@ async function afterTest(
   db: Db,
   run: FixRun,
   now: Date,
-  test: {
+  {
+    unused,
+    ...test
+  }: {
     testResult: "reproduced" | "not_reproduced"
     testNote: string
+    /** Why a test that was pushed is not used, in Kaido's words. */
+    unused?: string
     testBranch?: string
     testSha?: string
     testFiles?: string[]
@@ -517,6 +523,7 @@ async function afterTest(
 ) {
   const found = test.testResult === "reproduced"
   const event = found ? "Reproduced" : "Not reproduced"
+  const detail = unused ?? test.testNote
   const { onlyReproduced } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
@@ -529,11 +536,11 @@ async function afterTest(
         state: found ? "reproduced" : "not_reproduced",
         outcome: event,
         blockedOn: null,
-        error: null,
+        error: unused ?? null,
       },
       now,
       event,
-      test.testNote,
+      detail,
     )
     if (done) await settle(db, done)
     return
@@ -545,6 +552,8 @@ async function afterTest(
       ...test,
       state: "starting",
       step: "fix",
+      testTaskText: run.taskText,
+      taskText: null,
       attempts: 0,
       sessionId: null,
       sessionUrl: null,
@@ -554,7 +563,7 @@ async function afterTest(
     },
     now,
     event,
-    test.testNote,
+    detail,
   )
   if (next) await archiveSession(run)
 }

@@ -22,7 +22,7 @@ import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
-import { ABANDON, COMMENTS } from "@/lib/strings/fix"
+import { ABANDON, COMMENTS, REPRODUCE } from "@/lib/strings/fix"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { REVIEWER, TRIAGE, UI } from "@/lib/strings/review"
 import { trustCopy } from "@/lib/strings/trust"
@@ -247,8 +247,12 @@ export default async function IssuePage({
           <div>
             <h2>{UI.waitingTitle}</h2>
             <p className="text-muted-foreground text-xs">
-              {awaiting.fixerNote ? ABANDON.by : REVIEWER} ·{" "}
-              <RelativeTime date={awaiting.at} />
+              {!awaiting.fixerNote
+                ? REVIEWER
+                : awaiting.fixerNoteStep === "reproduce"
+                  ? REPRODUCE.by
+                  : ABANDON.by}{" "}
+              · <RelativeTime date={awaiting.at} />
             </p>
           </div>
           {awaiting.label && (
@@ -257,7 +261,7 @@ export default async function IssuePage({
             </p>
           )}
           <p className="break-words">{awaiting.reasoning}</p>
-          <FixerNote note={awaiting.fixerNote} />
+          <FixerNote note={awaiting.fixerNote} step={awaiting.fixerNoteStep} />
           <ReviewActions
             number={number}
             recommended={awaiting.recommended}

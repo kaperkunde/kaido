@@ -64,6 +64,7 @@ export async function runDetail(db: Db, run: Row) {
     error: run.error,
     attempts: run.attempts,
     timeline: timelineOf(run),
+    testTaskText: run.testTaskText,
     taskText: run.taskText,
     startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null,
