@@ -155,6 +155,7 @@ export const PULL_RUN = {
     `It failed twice in a row for the same reason: ${why}`,
   tooOften: (why: string) =>
     `The fixer tried several times, and it still fails: ${why}`,
+  refusedOften: (why: string) => `It was refused several times: ${why}`,
   needsYou: "Needs you",
   heldBy: (run: number) => `Fix run #${run} works on it first`,
   heldDone: (run: number) => `Fix run #${run} is done with it`,
@@ -188,6 +189,8 @@ export const PULL_RUN = {
   draft: "The pull request became a draft.",
   rebased: "The base branch changed.",
   pushed: "Somebody else pushed to it.",
+  unknownAuthors:
+    "The fix run is done, but who made the newest commits could not be read.",
   fork: "It comes from a fork: the fixer does not work on those.",
   mergedByOther: "It was merged.",
   fine: "Nothing is wrong with it any more.",

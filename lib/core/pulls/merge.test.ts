@@ -8,9 +8,16 @@ import {
   vi,
 } from "vitest"
 
+import type { ForgeCommit } from "@/lib/core/contracts/forge"
 import { timelineOf } from "@/lib/core/fix/store"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin, makeFixRun, makeIssue, makeRepo } from "@/test/factories"
+import {
+  makeGithubApp,
+  makeAdmin,
+  makeFixRun,
+  makeIssue,
+  makeRepo,
+} from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { mcpCall, mcpRequest } from "@/test/mcp"
 import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
@@ -938,11 +945,28 @@ describe("a press that stays wanted", () => {
     expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
-  it("can be cancelled while it needs a person", async () => {
+  it("stops where the fixer says that a person must decide", async () => {
     const { repo } = await begins()
     await finishes(repo, { said: "KAIDO-LEFT: It should not be fixed." })
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      outcome: expect.stringContaining("Not merged."),
+      note: "It should not be fixed.",
+      blockedOn: null,
+    })
+    // Green for another reason is not their answer.
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed")])
+    await bench.pass(11)
+    await bench.pass(11)
+    expect(merges()).toEqual([])
+  })
+
+  it("can be cancelled while it needs a person", async () => {
+    const { repo } = await begins()
+    const why = "The deploy key has expired."
+    await finishes(repo, { said: `KAIDO-ABANDON: needs_person\n${why}` })
     const { id, blockedOn } = await bench.run(repo.id)
-    expect(blockedOn).toBe("It should not be fixed.")
+    expect(blockedOn).toBe(why)
     await cancelMerge(test.db, {
       orgId: repo.orgId,
       runId: id,
@@ -954,6 +978,66 @@ describe("a press that stays wanted", () => {
     await bench.pass(11)
     expect((await bench.run(repo.id)).state).toBe("cancelled")
     expect(merges()).toEqual([])
+  })
+
+  it("takes a new press after the person pushed the fix themselves", async () => {
+    const { repo } = await begins()
+    await finishes(repo, {
+      said: "KAIDO-ABANDON: needs_person\nThe key has expired.",
+    })
+    const stuck = await bench.run(repo.id)
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:mine")
+    fakes.forge.checks.set("sha:mine", [ciCheck("passed")])
+    expect(await press(repo, { fix: true, head: "sha:mine" })).toMatchObject({
+      ok: true,
+    })
+    expect(
+      await test.db.pullRun.findUniqueOrThrow({ where: { id: stuck.id } }),
+    ).toMatchObject({ state: "cancelled" })
+    await bench.pass()
+    await bench.pass(3)
+    expect(merges()).toMatchObject([{ args: [1, "sha:mine", {}] }])
+  })
+
+  it("keeps no reason from the queue once it waits for checks", async () => {
+    const { repo } = await setUp()
+    fakes.fixer.signedIn = false
+    await press(repo, { fix: true })
+    await bench.pass()
+    expect((await bench.run(repo.id)).blockedOn).toContain("not signed in")
+    // They ran again, and passed this time.
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed")])
+    await bench.pass()
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      blockedOn: null,
+    })
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("asks again more and more rarely where the forge keeps refusing", async () => {
+    const { repo } = await setUp({ checks: [ciCheck("passed")] })
+    fakes.forge.refuseMerge = true
+    await pressed(repo)
+    for (let i = 0; i < 4; i++) await bench.pass()
+    const before = await bench.run(repo.id)
+    expect(before.blockedOn).toContain("The forge said no.")
+    const tried = merges().length
+    for (let i = 0; i < 36; i++) await bench.pass(11)
+    const after = await bench.run(repo.id)
+    expect(after).toMatchObject({
+      state: "checking",
+      blockedOn: before.blockedOn,
+      failures: before.failures,
+      timeline: before.timeline,
+    })
+    // Six and a half hours: not each ten minutes, but not never.
+    expect(merges().length - tried).toBeGreaterThan(3)
+    expect(merges().length - tried).toBeLessThan(8)
+    fakes.forge.refuseMerge = false
+    for (let i = 0; i < 7; i++) await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
   it("merges where a session that pushed nothing was right", async () => {
@@ -1054,6 +1138,33 @@ describe("a button that no longer says what would happen", () => {
 
 describe("a press while a fix run has the branch", () => {
   const head = "claude/fix-1"
+  const byKaido: ForgeCommit = {
+    sha: "k",
+    author: "kaido-test[bot]",
+    committer: "web-flow",
+    verified: true,
+    message: "Merge main",
+  }
+  const bySession = (id: string): ForgeCommit => ({
+    sha: id,
+    author: "claude",
+    committer: "claude",
+    verified: true,
+    message: `Fix it\n\nClaude-Session: https://claude.ai/code/${id}`,
+  })
+  /** What is on the branch since the press; `based`: also in the base. */
+  function pushedSince(
+    repo: Repo,
+    commits: ForgeCommit[] | null,
+    based: string[] = [],
+  ) {
+    const at = `${repo.fullName}:`
+    fakes.forge.commits.set(`${at}sha:${head}...sha:new`, commits)
+    fakes.forge.commits.set(
+      `${at}main...sha:new`,
+      commits && commits.filter((row) => !based.includes(row.sha)),
+    )
+  }
 
   async function held(
     data: Partial<Parameters<typeof makeFixRun>[1]> = {},
@@ -1075,8 +1186,11 @@ describe("a press while a fix run has the branch", () => {
       strategy: "pr",
       prNumber: 1,
       branch: head,
+      sessionId: "cse_7",
       ...data,
     })
+    await test.db.githubApp.deleteMany()
+    await makeGithubApp(test.db)
     const result = await press(repo, {
       head: `sha:${head}`,
       fix: true,
@@ -1108,11 +1222,63 @@ describe("a press while a fix run has the branch", () => {
     expect(bench.sessions()).toEqual([])
 
     await set({ state: "pr_open", headSha: "sha:new" })
+    pushedSince(repo, [byKaido, bySession("session_7")])
     fakes.forge.checks.set("sha:new", [ciCheck("passed")])
     await bench.pass()
     await bench.pass(3)
     expect((await bench.run(repo.id)).state).toBe("merged")
     expect(merges()).toMatchObject([{ args: [1, "sha:new", {}] }])
+  })
+
+  it.each<[string, ForgeCommit[] | null, string]>([
+    [
+      "a colleague's, under the session's own",
+      [{ ...byKaido, author: "kim", committer: "kim" }, bySession("session_7")],
+      "Somebody else pushed",
+    ],
+    [
+      "one that only claims to be the session's",
+      [{ ...bySession("session_7"), verified: false }],
+      "Somebody else pushed",
+    ],
+    [
+      "one signed by somebody else in Kaido's name",
+      [{ ...byKaido, committer: "kim" }],
+      "Somebody else pushed",
+    ],
+    ["another session's", [bySession("session_8")], "Somebody else pushed"],
+    [
+      "one that names no session",
+      [{ ...bySession("session_7"), message: "Fix it" }],
+      "Somebody else pushed",
+    ],
+    ["not readable", null, "could not be read"],
+    ["none at all", [], "Somebody else pushed"],
+  ])("does not merge with commits that are %s", async (_, commits, why) => {
+    const { repo, set } = await held()
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    fakes.forge.checks.set("sha:new", [ciCheck("passed")])
+    pushedSince(repo, commits)
+    // The fix machine takes whatever is on the branch for the run's.
+    await set({ state: "pr_open", headSha: "sha:new" })
+    await bench.pass()
+    await bench.pass(3)
+    const run = await bench.run(repo.id)
+    expect(run.state).toBe("stopped")
+    expect(run.outcome).toContain(why)
+    expect(merges()).toEqual([])
+  })
+
+  it("takes what a merge of the base branch brought in", async () => {
+    const { repo, set } = await held()
+    const theirs = { ...byKaido, sha: "m", author: "kim", committer: "kim" }
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    fakes.forge.checks.set("sha:new", [ciCheck("passed")])
+    pushedSince(repo, [theirs, bySession("session_7")], ["m"])
+    await set({ state: "pr_open", headSha: "sha:new" })
+    await bench.pass()
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
   it("goes to the fixer where that is red", async () => {

@@ -88,6 +88,16 @@ export function withFailure(
   }
 }
 
+/** Whether the newest failure was this very one. */
+export function sameAsLast(
+  run: Pick<PullRun, "failures">,
+  kind: PullFailure["kind"],
+  checks: FailedCheck[],
+): boolean {
+  const last = failuresOf(run).at(-1)
+  return last?.kind === kind && failureKey(last.checks) === failureKey(checks)
+}
+
 /** A session ended: what it changed and what it said. */
 export function withTry(
   run: Pick<PullRun, "failures">,

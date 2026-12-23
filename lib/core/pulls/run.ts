@@ -50,11 +50,13 @@ import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 import { CLOSE, PULL_RUN } from "@/lib/strings/pulls"
 
+import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
 import { fixClaim } from "./claims"
 import {
   failuresOf,
   inWords,
+  sameAsLast,
   untried,
   usualChecks,
   whatFails,
@@ -78,6 +80,8 @@ const MINUTE = 60_000
 /** How long the forge may keep refusing a step. */
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 const FORGE_WAIT = "Waiting for the forge"
+/** How often a merge is tried that the forge refuses again and again. */
+const REFUSED_EVERY_MS = 60 * MINUTE
 /** Once one check failed: how long the others may take to show theirs too. */
 const ALL_CHECKS_MS = 15 * MINUTE
 /** Queued for a new session, as if none had been there. */
@@ -182,7 +186,11 @@ async function failed(
   const { failures, goOn, tooMany } = withFailure(run, kind, checks)
   if (goOn) return failures
   const why = inWords(checks)
-  const said = tooMany ? PULL_RUN.tooOften(why) : PULL_RUN.sameTwice(why)
+  const said = !tooMany
+    ? PULL_RUN.sameTwice(why)
+    : kind === "forge"
+      ? PULL_RUN.refusedOften(why)
+      : PULL_RUN.tooOften(why)
   await needsPerson(db, run, now, said, { failures })
   return null
 }
@@ -474,7 +482,12 @@ async function start(
     if (pr.mergeable === null) return
     // Green after all: what a press waits for.
     if (run.merge) {
-      await movePull(db, run, { state: "checking", checkingAt: now }, now)
+      await movePull(
+        db,
+        run,
+        { state: "checking", checkingAt: now, blockedOn: null, error: null },
+        now,
+      )
       return
     }
     await end(db, run, now, "cancelled", PULL_RUN.fine)
@@ -650,7 +663,8 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   }
   const message = poll.lastMessage?.text
   const close = readClose(message)
-  const left = close ?? readLeft(message) ?? readAbandon(message)?.note
+  const abandoned = readAbandon(message)
+  const left = close ?? readLeft(message) ?? abandoned?.note
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const fresh = heard(run, poll)
@@ -728,8 +742,8 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     })
     return
   }
-  if (left && run.merge) {
-    // What stops it is outside the code, or for a person to decide.
+  if (left && run.merge && abandoned?.reason === "needs_person") {
+    // What stops it is outside the code. Once that is solved it merges.
     const failures = withTry(run, { files: [], said: left })
     await needsPerson(db, run, now, left, { failures })
     return
@@ -943,7 +957,7 @@ export async function finishMerge(
   if (!result.ok) {
     const transient =
       result.code === "UNAVAILABLE" || result.code === "RATE_LIMITED"
-    if (transient && waited <= CI_TIMEOUT_MS) {
+    if (transient && !isStuck(run) && waited <= CI_TIMEOUT_MS) {
       await movePull(
         db,
         merging,
@@ -952,15 +966,24 @@ export async function finishMerge(
       )
       return
     }
+    const refusal = {
+      name: PULL_RUN.refusal,
+      url: null,
+      step: null,
+      error: result.message,
+    }
+    // A person knows already: nothing new to say, and nothing to count.
+    if (isStuck(run) && (transient || sameAsLast(run, "forge", [refusal]))) {
+      await movePull(
+        db,
+        merging,
+        { state: "checking", blockedOn: run.blockedOn, checkingAt: now },
+        now,
+      )
+      return
+    }
     // Often it came to conflict a moment ago: the next look tells.
-    const failures = await failed(db, merging, now, "forge", [
-      {
-        name: PULL_RUN.refusal,
-        url: null,
-        step: null,
-        error: result.message,
-      },
-    ])
+    const failures = await failed(db, merging, now, "forge", [refusal])
     if (!failures) return
     await movePull(
       db,
@@ -1019,6 +1042,7 @@ async function takeOver(
   run: PullRun,
   fixId: string,
   sha: string | null,
+  linked: Linked,
   now: Date,
 ): Promise<void> {
   const fix = await db.fixRun.findUnique({ where: { id: fixId } })
@@ -1034,6 +1058,26 @@ async function takeOver(
   if (sha !== run.headSha && fix && fix.state !== "pr_open") {
     await end(db, run, now, "stopped", PULL_RUN.heldEnded(fix.number))
     return
+  }
+  if (sha !== run.headSha) {
+    // The fix run takes whatever is on its branch for its own.
+    const pushed = await onlyOurs(db, linked, {
+      repoId: run.repoId,
+      base: run.baseRef,
+      from: run.headSha,
+      to: sha,
+    })
+    if (
+      !pushed.ok &&
+      (pushed.code === "UNAVAILABLE" || pushed.code === "RATE_LIMITED")
+    ) {
+      return forgeTrouble(db, run, now, pushed.message)
+    }
+    if (!pushed.ok || !pushed.ours) {
+      const why = pushed.ok ? PULL_RUN.pushed : PULL_RUN.unknownAuthors
+      await end(db, run, now, "stopped", why)
+      return
+    }
   }
   await movePull(
     db,
@@ -1072,7 +1116,7 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   if (claimed) {
     return waitFor(db, run, claimed, pr.mergeable === false, now)
   }
-  if (run.heldById) return takeOver(db, run, run.heldById, sha, now)
+  if (run.heldById) return takeOver(db, run, run.heldById, sha, linked, now)
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const checks = await failingOn(linked, run.headSha)
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
@@ -1105,7 +1149,16 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
   else if (pr.mergeable !== true && verdict !== "failed") verdict = "pending"
 
-  if (isStuck(run) && (verdict === "failed" || verdict === "pending")) {
+  // Refused again since a person was told.
+  const refused =
+    failuresOf(run).at(-1)?.kind === "forge" &&
+    since > (eventAt(run, PULL_RUN.needsYou) ?? since)
+  if (
+    isStuck(run) &&
+    (verdict === "failed" ||
+      verdict === "pending" ||
+      (refused && waited < REFUSED_EVERY_MS))
+  ) {
     // Looked at: not again for a while.
     await movePull(db, run, { error: null }, now)
     return

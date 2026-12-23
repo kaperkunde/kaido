@@ -88,12 +88,18 @@ export async function requestMerge(
 
   const stuck = existing?.merge && isStuck(existing)
   if (existing?.merge && !stuck) return answer(existing, true)
-  if (existing && existing.headSha !== sha) {
-    if (existing.state !== "queued") return fail("CONFLICT", MERGE.older)
+  // One that waits for a person has no session: a new press takes its place
+  // where they pushed what was missing themselves.
+  const older =
+    existing !== null &&
+    (existing.headSha !== sha || (stuck && existing.baseRef !== pr.base))
+  if (existing && older) {
+    if (existing.state !== "queued" && !stuck)
+      return fail("CONFLICT", MERGE.older)
     await movePull(
       db,
       existing,
-      { state: "cancelled", outcome: PULL_RUN.pushed },
+      { state: "cancelled", outcome: PULL_RUN.pushed, blockedOn: null },
       input.now,
       PULL_RUN.state.cancelled,
     )
