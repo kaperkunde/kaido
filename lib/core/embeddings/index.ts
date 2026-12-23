@@ -2,12 +2,11 @@ import type { EmbeddingsProvider } from "@/lib/core/contracts/embeddings"
 import { overrides } from "@/lib/core/overrides"
 import { env } from "@/lib/env"
 
-import { createFakeEmbeddings } from "./fake"
-import { openAICompatible, type PackageFactory } from "./openai-compatible"
-
 // TODO(seam:intake): once a `@kaperkunde/ai` with `/embeddings` is published,
-// pin it and import `openAICompatibleEmbeddings` here in place of this.
-const openAICompatibleEmbeddings = undefined as PackageFactory | undefined
+// pin it, import `openAICompatibleEmbeddings` from there and drop `./client`.
+import { openAICompatibleEmbeddings } from "./client"
+import { createFakeEmbeddings } from "./fake"
+import { openAICompatible } from "./openai-compatible"
 
 let provider: EmbeddingsProvider | undefined
 

@@ -169,6 +169,22 @@ describe("a repository used by several apps", () => {
     expect(requests).toHaveLength(0)
   })
 
+  it("adds a copy once its app is chosen, without embedding it", async () => {
+    const at = await setUp()
+    answer = sure("phone")
+    const same = { title: "Crash on start", body: "Every time" }
+    const first = await at.open(ghIssue(same))
+    // Nothing can be embedded from here on: the text alone settles it.
+    fakes.embeddings.down = true
+    const second = await at.open(ghIssue(same))
+    const issue = await at.issueOf(first.number)
+    expect(issue).toMatchObject({ appId: at.phone.id, reportCount: 2 })
+    expect(issue.reports.map((report) => report.forgeRef).sort()).toEqual(
+      [`issue:${first.number}`, `issue:${second.number}`].sort(),
+    )
+    expect(await test.db.issue.count({ where: { appId: at.phone.id } })).toBe(1)
+  })
+
   it("lets the reviewer choose once, and everything later follows", async () => {
     const at = await setUp()
     answer = sure("phone")

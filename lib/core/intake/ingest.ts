@@ -12,7 +12,11 @@ import { countCollapsed } from "@/lib/core/reporters/flood"
 import { hashToken } from "@/lib/core/security/tokens"
 import { listedEntries } from "@/lib/core/trust/evaluate"
 import { textHash } from "@/lib/core/trust/text"
-import { setIssueEmbedding, setReportEmbedding } from "@/lib/core/vectors"
+import {
+  copyReportEmbedding,
+  setIssueEmbedding,
+  setReportEmbedding,
+} from "@/lib/core/vectors"
 import type { Db, DbTx } from "@/lib/db"
 import { forgeNames } from "@/lib/strings/forge"
 import { trustActivity, trustErrors } from "@/lib/strings/trust"
@@ -26,6 +30,7 @@ import type {
   WatcherChannel,
 } from "@/lib/generated/prisma/client"
 
+import { exactIssue } from "./exact"
 import { nearestIssue } from "./match"
 
 const NOT_ACCEPTED = "This app does not accept reports at that trust level."
@@ -194,8 +199,14 @@ async function place(
   },
 ): Promise<Placed> {
   // Which app comes before matching: that works per app.
-  const match =
-    embedded && !undecided && !routing
+  const matching = !undecided && !routing
+  // The same text needs no model, and no threshold.
+  const exact = matching
+    ? await exactIssue(tx, { appId: app.id, text: report.text, now })
+    : null
+  const match = exact
+    ? { issueId: exact.issueId, similarity: 1 }
+    : embedded && matching
       ? await nearestIssue(tx, {
           appId: app.id,
           vector: embedded.vector,
@@ -204,8 +215,13 @@ async function place(
         })
       : null
   const merged =
-    !ownIssue && match !== null && match.similarity >= app.dedupeHigh
-  const maybe = match !== null && !merged && match.similarity >= app.dedupeLow
+    !ownIssue &&
+    match !== null &&
+    (exact !== null || match.similarity >= app.dedupeHigh)
+  const maybe =
+    match !== null &&
+    !merged &&
+    (exact !== null || match.similarity >= app.dedupeLow)
 
   let issue: Issue
   if (merged) {
@@ -262,6 +278,9 @@ async function place(
         forgeUrl: forge.url,
       },
     })
+  }
+  if (exact && !embedded) {
+    await copyReportEmbedding(tx, exact.reportId, report.id)
   }
   const updated = await tx.report.update({
     where: { id: report.id },
@@ -407,8 +426,6 @@ export async function ingestReport(
   })
   if (known?.blockedAt) return fail("FORBIDDEN", BLOCKED)
 
-  // Outside the transaction: it is a call to another service.
-  const embedded = held || replyTo ? null : await embedSafely(text)
   const channel = channelFor(app, input, trust)
   const { author, admin } = input
   // A trusted request keeps its own issue: merged into another, it could land
@@ -427,6 +444,18 @@ export async function ingestReport(
   const filedBy = admin
     ? trustActivity.filed(admin.name, admin.throughMcp)
     : undefined
+
+  // A copy of a report the app already has needs no model: it joins that
+  // issue in `place`, which looks again under the lock.
+  const copy =
+    !held &&
+    !replyTo &&
+    !ownIssue &&
+    !input.appUndecided &&
+    !input.appRouting &&
+    (await exactIssue(db, { appId: app.id, text, now })) !== null
+  // Outside the transaction: it is a call to another service.
+  const embedded = held || replyTo || copy ? null : await embedSafely(text)
 
   const data = {
     appId: app.id,
@@ -566,7 +595,8 @@ export async function confirmReport(
   }
 
   const now = input.now ?? new Date()
-  const embedded = await embedSafely(report.text)
+  const copy = await exactIssue(db, { appId: app.id, text: report.text, now })
+  const embedded = copy ? null : await embedSafely(report.text)
   const placed = await db.$transaction(async (tx) => {
     await lockApp(tx, app.id)
     // Claims the report: a second click finds it no longer pending.

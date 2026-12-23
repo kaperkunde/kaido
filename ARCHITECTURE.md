@@ -37,6 +37,19 @@ So is one admin step: adding a trusted requester
 (`confirmTrustedRequesterAction`). It takes an admin's browser, so it must not
 become an MCP tool.
 
+## Duplicates
+
+- A report whose text an open or recently closed issue of the app already holds
+  joins it without a model (`lib/core/intake/exact.ts`). Only whitespace, line
+  endings and Unicode form are set aside: `report_text_key`, a function in the
+  database, with an expression index. It takes the vector of the report it
+  repeats. A trusted request keeps its own issue, flagged.
+- A copy is not news: it asks for no new review and does not send a fix run's
+  issue back to the reviewer (`hasNews`).
+- Other reports are compared by their vectors (`intake/match.ts`).
+  `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
+  publishes its client.
+
 ## Trusted requesters
 
 What a listed person asks for is fixed, whatever the AI issue reviewer would

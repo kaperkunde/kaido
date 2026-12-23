@@ -1,4 +1,5 @@
 import { eventAt } from "@/lib/core/fix/store"
+import { hasNews } from "@/lib/core/intake/exact"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
@@ -52,17 +53,13 @@ async function unreadComment(db: Db, run: FixRun): Promise<boolean> {
   )
 }
 
-/** Whether a report came in after the session was given its task. */
+/**
+ * Whether a report with something new came in after the session was given its
+ * task.
+ */
 async function unreadReport(db: Db, run: FixRun): Promise<boolean> {
   const since = sessionStart(run)
-  if (!since) return false
-  const count = await db.report.count({
-    where: {
-      issueId: run.issueId,
-      OR: [{ createdAt: { gt: since } }, { confirmedAt: { gt: since } }],
-    },
-  })
-  return count > 0
+  return since ? hasNews(db, run.issueId, since) : false
 }
 
 /** Whose trusted request this is or was; null for an ordinary one. */

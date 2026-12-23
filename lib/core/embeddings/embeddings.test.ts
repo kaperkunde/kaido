@@ -14,6 +14,7 @@ import { makeApp, makeIssue, makeReport } from "@/test/factories"
 import { createTestDb, type TestDb } from "@/test/db"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { openAICompatibleEmbeddings } from "./client"
 import { openAICompatible, type PackageOptions } from "./openai-compatible"
 import { embeddingsStatus, reembedBatch } from "./reembed"
 
@@ -64,7 +65,10 @@ describe("the package adapter", () => {
 
   it("sends text unencrypted only on a local network", () => {
     const at = (url: string) => () =>
-      openAICompatible(config({ KAIDO_EMBEDDINGS_BASE_URL: url }), undefined)
+      openAICompatible(
+        config({ KAIDO_EMBEDDINGS_BASE_URL: url }),
+        openAICompatibleEmbeddings,
+      )
     for (const url of [
       "https://embed.example/v1",
       "http://localhost:11434/v1",
@@ -86,7 +90,10 @@ describe("the package adapter", () => {
 
   it("refuses headers that are not an object of strings", () => {
     expect(() =>
-      openAICompatible(config({ KAIDO_EMBEDDINGS_HEADERS: "[1]" }), undefined),
+      openAICompatible(
+        config({ KAIDO_EMBEDDINGS_HEADERS: "[1]" }),
+        openAICompatibleEmbeddings,
+      ),
     ).toThrow(/KAIDO_EMBEDDINGS_HEADERS/)
   })
 })

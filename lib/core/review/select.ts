@@ -1,3 +1,4 @@
+import { hasNews } from "@/lib/core/intake/exact"
 import type { Db } from "@/lib/db"
 import type { IssueStatus } from "@/lib/generated/prisma/client"
 
@@ -18,11 +19,6 @@ export async function issuesToReview(
       number: true,
       status: true,
       lastReviewedAt: true,
-      reports: {
-        orderBy: { createdAt: "desc" },
-        select: { createdAt: true, confirmedAt: true },
-        take: 5,
-      },
       verdicts: {
         where: { state: { not: "replaced" } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -31,15 +27,17 @@ export async function issuesToReview(
       },
     },
   })
-  return issues
-    .filter((issue) => {
-      const reviewed = issue.lastReviewedAt
-      if (issue.status === "new" || !reviewed) return true
-      const news = issue.reports.some(
-        (report) => (report.confirmedAt ?? report.createdAt) > reviewed,
-      )
-      if (news) return true
-      return issue.status === "open" && issue.verdicts[0]?.kind === "hold"
-    })
-    .map(({ id, number }) => ({ id, number }))
+  const due: { id: string; number: number }[] = []
+  for (const issue of issues) {
+    const reviewed = issue.lastReviewedAt
+    if (
+      issue.status === "new" ||
+      !reviewed ||
+      (issue.status === "open" && issue.verdicts[0]?.kind === "hold") ||
+      (await hasNews(db, issue.id, reviewed))
+    ) {
+      due.push({ id: issue.id, number: issue.number })
+    }
+  }
+  return due
 }

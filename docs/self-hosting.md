@@ -65,9 +65,10 @@ Kaperkunde's own install.
 
 ## Models and embeddings
 
-> **This release ships without the embeddings client**: duplicates are not
-> merged automatically yet. Reports are stored and marked for embedding.
-> Settings for it are below.
+A report with the same text as one the app already has is merged without any
+model. Finding reports that only say the same thing takes embeddings: the
+endpoint's `/embeddings`, as OpenAI answers it. While it is off or down, reports
+are stored and marked for embedding.
 
 The default is OpenAI's `text-embedding-3-small` at 1024 dimensions. A metered
 gateway that wants its own header works the same way:
@@ -78,7 +79,9 @@ KAIDO_EMBEDDINGS_API_KEY=...
 KAIDO_EMBEDDINGS_HEADERS={"x-gateway-account":"support"}
 ```
 
-After changing model or dimensions, re-embed (MCP tool `reembed_all`).
+After an outage, or after changing model or dimensions, re-embed (MCP tool
+`reembed_all`, until `remaining` is 0). It gives stored reports their vectors;
+it does not merge issues that already exist.
 
 ## Forges
 

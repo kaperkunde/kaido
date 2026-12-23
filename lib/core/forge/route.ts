@@ -1,5 +1,6 @@
 import { embedSafely } from "@/lib/core/embeddings/safe"
 import { lockApp } from "@/lib/core/intake/ingest"
+import { exactIssue } from "@/lib/core/intake/exact"
 import { nearestIssue } from "@/lib/core/intake/match"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { moveReports } from "@/lib/core/issues/move-reports"
@@ -180,26 +181,37 @@ async function apply(
   const open = issue.status !== "closed"
   // Matching works per app, so it happens now that there is one.
   const first = issue.reports[0]?.text
-  const embedded = open && first ? await embedSafely(first) : null
+  // As at intake: a trusted request keeps its own issue.
+  const ownIssue = (await trustedReports(db, { ...issue, appId })).length > 0
+  // The same text as a report the app has needs no model.
+  const text = open ? first : undefined
+  const copy =
+    app && text && !ownIssue ? await exactIssue(db, { appId, text, now }) : null
+  const embedded = text && !copy ? await embedSafely(text) : null
   const chosen = app
     ? routingActivity.chosen(label, app.name, choice.reason)
     : routingActivity.unlinked(label)
 
-  // As at intake: a trusted request keeps its own issue.
-  const ownIssue = (await trustedReports(db, { ...issue, appId })).length > 0
-
   const merged = await db.$transaction(async (tx) => {
     await lockApp(tx, appId)
     if (appId !== issue.appId) await moveReports(tx, issue, appId, now)
-    const match = embedded
-      ? await nearestIssue(tx, {
-          appId,
-          vector: embedded.vector,
-          provider: embedded.provider,
-          now,
-        })
-      : null
-    if (match && app && !ownIssue && match.similarity >= app.dedupeHigh) {
+    const exact = text ? await exactIssue(tx, { appId, text, now }) : null
+    const match = exact
+      ? { issueId: exact.issueId, similarity: 1 }
+      : embedded
+        ? await nearestIssue(tx, {
+            appId,
+            vector: embedded.vector,
+            provider: embedded.provider,
+            now,
+          })
+        : null
+    if (
+      match &&
+      app &&
+      !ownIssue &&
+      (exact || match.similarity >= app.dedupeHigh)
+    ) {
       const done = await mergeInto(
         tx,
         issue,
@@ -210,7 +222,7 @@ async function apply(
       await note(tx, done.issueId, chosen)
       return done
     }
-    const maybe = match && app && match.similarity >= app.dedupeLow
+    const maybe = match && app && (exact || match.similarity >= app.dedupeLow)
     await tx.issue.update({
       where: { id: issue.id },
       data: {
