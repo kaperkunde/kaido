@@ -25,6 +25,7 @@ const pull: StoredPull = {
   rules: null,
   conflicts: false,
   createdAt: now.toISOString(),
+  databases: null,
   closed: false,
 }
 const run: NonNullable<Around["run"]> = {
@@ -52,6 +53,7 @@ const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
     {
       fixRun: null,
       needsPerson: false,
+      hold: null,
       requiredChecks: [],
       run: undefined,
       now,
@@ -205,6 +207,7 @@ describe("whether it is your move", () => {
     ["a review", { review: "required" }],
     ["handed over by Kaido", {}, { needsPerson: true }],
     ["blocked by GitHub", { rules: "blocked" }],
+    ["a step that comes first", { checks: "running" }, { hold: "Move data." }],
     ["a question of the fixer", {}, { run: { ...run, state: "blocked" } }],
     ["a question of the fix run", {}, { fixRun: fix("blocked") }],
     ["a fix run that waits for an answer", {}, { fixRun: fix("paused") }],

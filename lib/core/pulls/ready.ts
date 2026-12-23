@@ -39,6 +39,8 @@ export type Around = {
   } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
+  /** Why it must not be merged yet, however green (./hold). */
+  hold: string | null
   requiredChecks: string[]
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
@@ -54,7 +56,7 @@ function awaited(run: Pick<PullRun, "awaits" | "headSha">): string[] | null {
 export type Standing = {
   /**
    * Null: it is ready. The names of checks in it are untrusted, and so is what
-   * the fixer says that it waits for.
+   * the fixer says that it waits for or needs first.
    */
   waitsFor: string | null
   /** Nothing goes on until a person does or chooses something. */
@@ -169,6 +171,7 @@ export function standing(
   if (droppedByRenovate(pull)) return you(CLOSE.dropped)
   if (pull.draft) return others(WAITS.draft)
   if (around.fixRun) return fixing(around.fixRun, false)
+  if (around.hold) return you(around.hold)
   if (closeWhy(pull, run)?.older === false) return you(WAITS.close)
   if (pull.conflicts) return you(WAITS.conflicts(pull.base))
   if (pull.checks === "failed") return you(WAITS.failed(pull.failed))

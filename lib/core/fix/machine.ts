@@ -11,6 +11,7 @@ import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { onlyOurs } from "@/lib/core/pulls/authors"
 import { whatFails } from "@/lib/core/pulls/failures"
+import { readHold } from "@/lib/core/pulls/hold"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
@@ -2213,6 +2214,13 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   if (checked.violation) {
     return toHuman(checked.violation, CI.passed, undefined, checked.files)
   }
+  // Green, but a step outside the code comes first.
+  const held = await readHold(db, linked, {
+    repoId: run.repoId,
+    number: run.prNumber!,
+  })
+  if (!held.ok) return forgeTrouble(db, run, now, held.message, giveUp)
+  if (held.why) return toHuman(held.why, CI.passed)
   // The last look: removed, edited or replied to since it was queued, it waits.
   const lost = await lostTrust(db, run)
   if (lost) return toHuman(trustNotes[lost], CI.passed)
