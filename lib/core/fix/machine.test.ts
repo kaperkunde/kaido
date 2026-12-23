@@ -20,7 +20,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { retryFixRun, stopFixRun } from "./control"
 import { pullRequestMerged } from "./hooks"
-import { CI_TIMEOUT_MS, judgeChecks } from "./machine"
+import { CI_TIMEOUT_MS, judgeChecks, NO_CHECKS_MS } from "./machine"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -366,9 +366,43 @@ describe("merge to dev when CI passes", () => {
     expect(run.prNumber).toBe(main!.number)
   })
 
-  it("counts checks that never finish, or never appear, as failed", async () => {
+  it("hands over soon when the repository has no checks", async () => {
     const { id, repo } = await toCi()
+    await pass(NO_CHECKS_MS / MINUTE - 1)
+    expect((await read(id)).state).toBe("waiting_ci")
     await pass()
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      ciState: "no checks",
+      outcome: expect.stringContaining("has no checks"),
+    })
+    expect(prsOf(repo).some((pr) => pr.merged)).toBe(false)
+  })
+
+  it("waits the whole time for a check that is required by name", async () => {
+    const { id } = await toCi()
+    const { repoId } = await read(id)
+    await test.db.repo.update({
+      where: { id: repoId },
+      data: { requiredChecks: ["test"] },
+    })
+    await pass(NO_CHECKS_MS / MINUTE + 5)
+    expect((await read(id)).state).toBe("waiting_ci")
+    await pass(CI_TIMEOUT_MS / MINUTE)
+    expect((await read(id)).ciState).toBe("timed out")
+  })
+
+  it("does not take unreadable checks for none", async () => {
+    const { id } = await toCi()
+    fakes.forge.getChecks = async () => fail("UNAVAILABLE", "Not now.")
+    await pass(NO_CHECKS_MS / MINUTE + 5)
+    expect((await read(id)).state).toBe("waiting_ci")
+  })
+
+  it("counts checks that never finish as failed", async () => {
+    const { id, branch, repo } = await toCi()
+    fakes.forge.checks.set(branch, [check("pending")])
+    await pass(NO_CHECKS_MS / MINUTE + 5)
     expect((await read(id)).state).toBe("waiting_ci")
     await pass(CI_TIMEOUT_MS / MINUTE)
     expect(await read(id)).toMatchObject({
@@ -428,6 +462,35 @@ describe("protected paths", () => {
       ])
     },
   )
+})
+
+describe("a protected file the team asked for", () => {
+  it("is allowed in the task and ends as a pull request for a person", async () => {
+    const at = await setUp({
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      protectedPaths: [".github/**"],
+    })
+    const id = await queue(at)
+    const { issueId } = await read(id)
+    await test.db.activityEntry.create({
+      data: { issueId, type: "fixer_comment", body: "Add a CI workflow." },
+    })
+    await pass()
+    expect((await read(id)).taskText).toContain(
+      "only where a team comment asks for that change",
+    )
+    const { repo } = await push(id, [".github/workflows/ci.yml"])
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: expect.stringContaining(".github/workflows/ci.yml"),
+    })
+    expect(prsOf(repo)).toMatchObject([
+      { base: "main", labels: ["needs-human"], merged: false },
+    ])
+  })
 })
 
 describe("sessions that block, fail or push nothing", () => {

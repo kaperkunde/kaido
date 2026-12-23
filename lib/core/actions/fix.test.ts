@@ -96,6 +96,18 @@ describe("fix setup", () => {
     ).toMatchObject({ fixingEnabled: true, protectedPaths: ["infra/**"] })
   })
 
+  it("keeps the required checks when they are left out", async () => {
+    const { repo } = await setUp()
+    const saved = async () =>
+      (await test.db.repo.findUniqueOrThrow({ where: { id: repo.id } }))
+        .requiredChecks
+    await on(repo.id, { requiredChecks: ["test"] })
+    await on(repo.id)
+    expect(await saved()).toEqual(["test"])
+    await on(repo.id, { requiredChecks: [] })
+    expect(await saved()).toEqual([])
+  })
+
   it("refuses Forgejo, a missing permission and a missing branch", async () => {
     const forgejo = await setUp("forgejo")
     expect(await on(forgejo.repo.id)).toMatchObject({

@@ -25,7 +25,8 @@ export type FixSetupInput = {
   redGreen?: boolean
   /** Left out: as it is. Off without redGreen. */
   onlyReproduced?: boolean
-  requiredChecks: string[]
+  /** Left out: as they are. */
+  requiredChecks?: string[]
   protectedPaths: string[]
   environmentId: string | null
   /** Left out: as they are. */
