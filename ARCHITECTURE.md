@@ -87,6 +87,16 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.
 
+## Instructions for the fixer
+
+- `Repo.fixerInstructions` is written by admins only, goes into every task of
+  the repository in its own section, unquoted, and keeps email addresses.
+- Only with instructions may a session push one more branch, named
+  `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
+  the session was started with (`get_session`); `claude/extra-…` is never it.
+- A run whose instructions would cut the task's rules, or leave a trusted
+  request out, fails and says so.
+
 ## Seams between areas
 
 `grep -rn "TODO(seam" lib components app` lists what is still a stub. The

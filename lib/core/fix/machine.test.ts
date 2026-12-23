@@ -12,6 +12,7 @@ import {
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
+import { INSTRUCTIONS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
@@ -151,6 +152,61 @@ describe("the pr strategy", () => {
       outcome: "Closed without merging",
     })
     expect(fixRunSettled).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("instructions for the fixer", () => {
+  const instructions = "Also offer the fix upstream."
+
+  it("puts them in the task, and never takes the extra branch for the fix", async () => {
+    const at = await setUp({
+      fixerInstructions: instructions,
+      targetBranch: "dev",
+    })
+    const id = await queue(at)
+    await pass()
+    let run = await read(id)
+    expect(run.taskText).toContain(instructions)
+    expect(run.taskText).toContain("Never push to `main` or `dev`")
+
+    for (const branch of ["claude/extra-upstream", "Claude/Extra-x"]) {
+      fakes.forge.branches.add(`${at.repo.fullName}:${branch}`)
+      fakes.forge.diffs.set(`${at.repo.fullName}:${branch}`, {
+        files: ["src/sync.ts"],
+        additions: 1,
+        deletions: 0,
+      })
+    }
+    // Twice: the session is tried once more, then the run fails.
+    for (const branch of ["claude/extra-upstream", "Claude/Extra-x"]) {
+      run = await read(id)
+      fakes.fixer.set(run.sessionId!, { state: "turn_ended", branch })
+      await pass()
+      await pass()
+    }
+    expect(await read(id)).toMatchObject({
+      state: "failed",
+      branch: null,
+      error: "No branch was pushed.",
+    })
+    expect(prsOf(at.repo.fullName)).toEqual([])
+  })
+
+  it("does not start a session that would lose a trusted request", async () => {
+    const at = await setUp({ fixerInstructions: "b".repeat(4000) })
+    const paths = Array.from({ length: 50 }, (_, i) => `${i}${"p".repeat(190)}`)
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { protectedPaths: [...paths, ...paths.map((p) => `x${p}`)] },
+    })
+    const sessions = fakes.fixer.sessions.size
+    const id = await queue(at)
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "failed",
+      error: INSTRUCTIONS.noRoom,
+    })
+    expect(fakes.fixer.sessions.size).toBe(sessions)
   })
 })
 

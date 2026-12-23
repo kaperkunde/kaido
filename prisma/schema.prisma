@@ -526,6 +526,8 @@ model Repo {
   requiredChecks      String[]        @default([])
   protectedPaths      String[]        @default([])
   fixerEnvironmentId  String?
+  /// Admins' standing instructions, in every fix task of this repository.
+  fixerInstructions   String          @default("")
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @default(now()) @updatedAt
 
