@@ -297,6 +297,12 @@ function Card({
   const target = approvable?.kind === "fix" ? approvable.repoId : repoId
   const notesLands = target ? landing(item, target, repos) : null
 
+  const applied = (decision: Decision) =>
+    finish(
+      doneWord(decision),
+      decision.kind === "close" || decision.kind === "duplicate",
+    )
+
   /** One thing at a time, also against a second tap. */
   function act(work: () => Promise<unknown>) {
     if (busy.current) return
@@ -618,6 +624,7 @@ function Card({
                   className={WIDE}
                   notes={text}
                   onNotes={setText}
+                  onApplied={applied}
                 />
               )}
               {otherFix && (
@@ -654,6 +661,7 @@ function Card({
                 held={item.verdict?.deliveryByRules === false}
                 notes={text}
                 onNotes={setText}
+                onApplied={applied}
               />
             )}
           </div>

@@ -17,6 +17,8 @@ import { setVerdictAction } from "@/lib/actions/review"
 import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
 import { UI } from "@/lib/strings/review"
 
+import { announce } from "@/components/shared/announcer"
+
 import {
   choosable,
   DeliveryField,
@@ -46,6 +48,7 @@ export function VerdictPicker({
   notes,
   onNotes,
   className = TARGET,
+  onApplied,
 }: {
   number: number
   fixRepos: FixRepo[]
@@ -58,6 +61,7 @@ export function VerdictPicker({
   onNotes?: (notes: string) => void
   /** The trigger's, where it sits in a row of larger buttons. */
   className?: string
+  onApplied?: (decision: Decision) => void
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -190,6 +194,7 @@ export function VerdictPicker({
             <Button
               className={TARGET}
               disabled={pending || !chosen}
+              aria-busy={pending || undefined}
               onClick={() =>
                 chosen &&
                 run(
@@ -202,11 +207,13 @@ export function VerdictPicker({
                   () => {
                     setOpen(false)
                     write("")
+                    announce(UI.applied)
+                    onApplied?.(chosen)
                   },
                 )
               }
             >
-              {UI.apply}
+              {pending ? UI.applying : UI.apply}
             </Button>
           </DialogFooter>
         </DialogContent>

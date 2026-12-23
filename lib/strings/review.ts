@@ -69,6 +69,8 @@ export const UI = {
   chooseTitle: "Choose another verdict",
   setVerdict: "Set verdict",
   apply: "Apply verdict",
+  applying: "Applying…",
+  applied: "Verdict applied.",
   applyHint: `Runs as if the ${REVIEWER} had decided it`,
   suggests: "Suggests",
   askLabel: "ask the reporter",
