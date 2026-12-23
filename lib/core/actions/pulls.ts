@@ -7,7 +7,9 @@ import {
   type AnyAction,
 } from "@/lib/core/contracts/action"
 import { LIVE } from "@/lib/core/apps/live"
+import { findingViews } from "@/lib/core/fix/findings"
 import { outsideView } from "@/lib/core/fix/outside"
+import { issueWaitedFor, runInclude } from "@/lib/core/fix/read"
 import { timelineOf } from "@/lib/core/fix/store"
 import { ruleCapReached, startPullCare } from "@/lib/core/pulls/care"
 import { closePull } from "@/lib/core/pulls/close"
@@ -22,12 +24,17 @@ import {
   storedRule,
 } from "@/lib/core/pulls/rule"
 import { stopPullRun } from "@/lib/core/pulls/stop"
-import { isStuck, PULL_ACTIVE, waitsOutside } from "@/lib/core/pulls/store"
+import {
+  isStuck,
+  PULL_ACTIVE,
+  waitsForIssue,
+  waitsOutside,
+} from "@/lib/core/pulls/store"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { PULLS } from "@/lib/strings/pulls"
 
-import { outsideWait } from "./fix"
+import { findings, issueWait, outsideWait } from "./fix"
 
 const openedBy = z.enum(OPENERS)
 
@@ -439,7 +446,10 @@ const runSummary = z.object({
 })
 
 const runRow = {
-  include: { repo: { select: { fullName: true } } },
+  include: {
+    repo: { select: { fullName: true } },
+    waitingForIssue: runInclude.waitingForIssue,
+  },
 } as const
 
 function summary(
@@ -450,7 +460,7 @@ function summary(
     repo: run.repo.fullName,
     number: run.prNumber,
     title: run.title,
-    state: isStuck(run) ? "blocked" : run.state,
+    state: isStuck(run) && !waitsForIssue(run) ? "blocked" : run.state,
     merge: run.merge,
     judged: judgedAs(run),
     mergeAsked: run.trigger === "merge" || (run.merge && run.mergeBy !== null),
@@ -515,6 +525,8 @@ export const getPullRun = defineAction({
       blockedOn: z.string().nullable(),
       error: z.string().nullable(),
       waitsOutside: outsideWait,
+      waitingForIssue: issueWait,
+      findings,
       taskText: z.string().nullable(),
       timeline: z.array(
         z.object({
@@ -544,6 +556,9 @@ export const getPullRun = defineAction({
         blockedOn: run.blockedOn,
         error: run.error,
         waitsOutside: waitsOutside(run) ? outsideView(run) : null,
+        waitingForIssue:
+          run.waitingForIssue && issueWaitedFor(run.waitingForIssue, run.orgId),
+        findings: await findingViews(ctx.db, { pullRunId: run.id }),
         taskText: run.taskText,
         timeline: timelineOf(run),
       },

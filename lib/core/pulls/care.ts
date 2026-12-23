@@ -106,14 +106,18 @@ export async function tries(
       headSha: true,
       closeWhy: true,
       holdWhy: true,
+      waitingForIssueId: true,
     },
     take: 20,
   })
   const [last] = worked
   if (!asked) {
     // It said that this one can be closed, or needs a step outside the code:
-    // that is for a person to answer.
-    if ((last?.closeWhy || last?.holdWhy) && last.headSha === pull.headSha) {
+    // that is for a person to answer. Or it waits for an issue it filed.
+    if (
+      (last?.closeWhy || last?.holdWhy || last?.waitingForIssueId) &&
+      last.headSha === pull.headSha
+    ) {
       return { fresh: false, allowed: false }
     }
     const pressed = await db.pullRun.findFirst({

@@ -13,6 +13,8 @@ export type Overrides = {
   fixer?: Fixer
   forge?: ForgeAdapter
   mail?: (message: MailMessage) => Promise<void>
+  /** When this Kaido began to run (`fix/findings.ts`). */
+  startedAt?: Date
 }
 
 const key = Symbol.for("kaido.overrides")

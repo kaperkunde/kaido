@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 
 import { CloseOrCancel } from "@/components/fix/close-or-cancel"
 import { WaitsOutside } from "@/components/fix/waits-outside"
+import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
@@ -17,6 +18,7 @@ import { getFixRun } from "@/lib/core/actions/fix"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
+import { FINDING } from "@/lib/strings/findings"
 import {
   ABANDON,
   DELIVERY,
@@ -111,13 +113,17 @@ export default async function FixRunPage({
                 !run.waitsOutside
               }
               canRetry={run.state === "failed" || run.state === "cancelled"}
-              canStart={run.state === "queued" && run.waitingFor !== null}
+              canStart={
+                run.state === "queued" &&
+                (run.waitingFor ?? run.waitingForIssue) !== null
+              }
             />
           </>
         }
       />
       {(run.state === "queued" || run.state === "starting") &&
-        !run.waitingFor && <FixerPause />}
+        !run.waitingFor &&
+        !run.waitingForIssue && <FixerPause />}
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
           <FixStateBadge
@@ -126,6 +132,7 @@ export default async function FixRunPage({
             question={run.question}
             outOfUsage={run.outOfUsage}
             waitingFor={run.waitingFor}
+            waitingForIssue={run.waitingForIssue}
           />
           {run.trustedBy && (
             <Pill tone="success">
@@ -168,6 +175,12 @@ export default async function FixRunPage({
         </Card>
       )}
 
+      {run.waitingForIssue && (
+        <WaitsForIssue issue={run.waitingForIssue}>
+          <FixerNote note={run.waitNote} step={run.step} />
+        </WaitsForIssue>
+      )}
+
       {run.waitsOutside && (
         <WaitsOutside wait={run.waitsOutside}>
           <CloseOrCancel
@@ -177,6 +190,12 @@ export default async function FixRunPage({
           />
         </WaitsOutside>
       )}
+
+      <Findings
+        title={FINDING.title}
+        hint={FINDING.hint}
+        findings={run.findings}
+      />
 
       <LinkedPulls fixRunId={run.id} />
 
@@ -257,12 +276,14 @@ export default async function FixRunPage({
               )}
             </div>
           )}
-          {run.waitNote && !(run.waitingFor && run.state === "queued") && (
-            <div>
-              <h3 className="font-semibold">{WAIT.waited}</h3>
-              <FixerNote note={run.waitNote} step={run.step} />
-            </div>
-          )}
+          {run.waitNote &&
+            !run.waitingForIssue &&
+            !(run.waitingFor && run.state === "queued") && (
+              <div>
+                <h3 className="font-semibold">{WAIT.waited}</h3>
+                <FixerNote note={run.waitNote} step={run.step} />
+              </div>
+            )}
           {run.mergeNote && (
             <div>
               <h3 className="font-semibold">{RUNS.mergeNote}</h3>

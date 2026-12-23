@@ -12,7 +12,7 @@ import { holdReason } from "./hold"
 import { judgedAs, leftFor } from "./judge"
 import { closeWhy, notStarted, standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
-import { isOver, isStuck } from "./store"
+import { isOver, isStuck, waitsForIssue } from "./store"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -60,6 +60,7 @@ const runBrief = {
   awaits: true,
   outsideAt: true,
   outsideNote: true,
+  waitingForIssueId: true,
   protectedFiles: true,
   protectedWhy: true,
 } as const
@@ -70,16 +71,17 @@ type Brief = Pick<PullRun, keyof typeof runBrief>
 function brief(run: Brief | undefined, head: string, closed: boolean) {
   // Opened again: what is left of it is what the fixer said.
   const reopened = run?.state === "closed" && !closed
+  const asks = run !== undefined && isStuck(run) && !waitsForIssue(run)
   return run
     ? {
         runId: run.id,
-        state: isStuck(run)
+        state: asks
           ? ("blocked" as const)
           : reopened
             ? ("stopped" as const)
             : run.state,
         merge: run.merge,
-        stuck: run.merge && isStuck(run),
+        stuck: run.merge && asks,
         asks:
           run.merge && run.headSha === head && run.protectedFiles.length > 0,
         missing: run.headSha === head ? run.missingChecks : [],

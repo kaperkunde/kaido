@@ -1,4 +1,5 @@
 import { openQuestion, readCloseAdvice } from "@/lib/core/fix/abandon"
+import { findingViews, FIXER_REPORTER } from "@/lib/core/fix/findings"
 import { questionOf } from "@/lib/core/fix/question"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { currentId, fixRepos } from "@/lib/core/review/execute"
@@ -8,6 +9,7 @@ import { readOptions, readsShown } from "@/lib/core/repos/reads"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
 import { MAIN } from "@/lib/strings/main"
 import { trustActivity, trustCopy } from "@/lib/strings/trust"
 
@@ -29,6 +31,7 @@ function reporterName(reporter: {
 }): string {
   if (reporter.forgeLogin) return `@${reporter.forgeLogin}`
   if (reporter.externalId === MAIN_REPORTER) return MAIN.by
+  if (reporter.externalId === FIXER_REPORTER) return FINDING.reporter
   if (reporter.externalId.startsWith("anon:")) return "anonymous"
   if (reporter.externalId.startsWith("email:")) {
     const address = reporter.externalId.slice("email:".length)
@@ -223,6 +226,10 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
     })),
     fixRepos: repos,
     readRepos,
+    /** The runs whose fixer told of what this issue is about. */
+    filedByFixer: await findingViews(db, { issueId }),
+    /** What the fixer told of while it worked on this one. */
+    fixerFindings: await findingViews(db, { fixRun: { issueId } }),
     /** The newest run that reproduced, or was asked to. */
     reproduction: tried
       ? {

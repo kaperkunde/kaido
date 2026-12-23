@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The fixer can file an issue for what stood in its way and is not its task: a
+  fault or limit of Kaido, a permission or tool it lacks, a separate bug. The
+  issue says so, links to the run and back, is reviewed first like any other,
+  and a fix for it always needs your approval. The same problem again joins the
+  open issue, and one run files at most three. Problems with Kaido itself go to
+  the app you choose under Settings, Fixer; without one they stay on the run.
+  So does what could carry something private to others, until you file it. Where
+  a change would let the run go on, the run waits for that issue and goes on by
+  itself once it is solved and live. Over MCP: `file_fixer_finding`,
+  `get_kaido_problem_app`, `set_kaido_problem_app`, and `findings` and
+  `waitingForIssue` on runs. New migration.
 - Kaido may merge and close open pull requests by itself, by your rule for them.
   Off until you turn it on under Settings, Fixer. The fixer then judges each one:
   merge it, get it green and merge it, close it as out of date, or leave it for

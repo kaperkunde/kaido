@@ -18,6 +18,7 @@ import {
   keptDelivery,
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
+import { fromFixer } from "@/lib/core/fix/findings"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { endPaused } from "@/lib/core/fix/settle"
 import {
@@ -43,6 +44,7 @@ import { onlyTrustedReports } from "@/lib/core/trust/evaluate"
 import { trustedVerdict, type Trusted } from "@/lib/core/trust/verdict"
 import type { Db } from "@/lib/db"
 import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
@@ -359,6 +361,9 @@ async function apply(
     } else if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
+    } else if (decision.kind === "fix" && (await fromFixer(db, issue.id))) {
+      // The fixer gives itself no work and no wider rights.
+      decision = heldBack(decision, FINDING.approval, null)
     }
     if (options.held) decision = heldBack(decision, options.held, trusted)
   } else {

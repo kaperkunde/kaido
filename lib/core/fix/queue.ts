@@ -82,6 +82,7 @@ export async function resumeRun(
         ? { strategy: "pr", deliveryByRules: false }
         : {}),
       state: "queued",
+      waitingForIssueId: null,
       abandonReason: null,
       outcome: null,
       error: null,

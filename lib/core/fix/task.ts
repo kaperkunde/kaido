@@ -10,6 +10,7 @@ import {
   NOTE_MAX,
   REPRODUCER_ABANDON_RULES,
 } from "./abandon"
+import { findingRules } from "./findings"
 import type { OtherWork } from "./inflight"
 import { NOTE_RULES } from "./note"
 import { outsideRules } from "./outside"
@@ -320,8 +321,8 @@ export function doesNotFit(input: TaskInput): boolean {
 }
 
 /**
- * `short` leaves out what each repository holds, how to ask for one and how to
- * recommend closing the issue.
+ * `short` leaves out what each repository holds, how to ask for one, how to
+ * recommend closing the issue and how to tell of a problem elsewhere.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -347,7 +348,11 @@ function assemble(input: TaskInput, short: boolean) {
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
       : null,
     ...(reproducing
-      ? [REPRODUCER_ABANDON_RULES, REPRODUCE_END_RULES]
+      ? [
+          REPRODUCER_ABANDON_RULES,
+          REPRODUCE_END_RULES,
+          ...(short ? [] : [findingRules(false)]),
+        ]
       : [
           ABANDON_RULES,
           ...(short ? [] : [CLOSE_RULE, NEEDS_REPO_RULE]),
@@ -355,6 +360,7 @@ function assemble(input: TaskInput, short: boolean) {
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
             : []),
           NOTE_RULES,
+          ...(short ? [] : [findingRules(true)]),
         ]),
   ].filter((line) => line !== null)
 

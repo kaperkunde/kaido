@@ -2,7 +2,7 @@ import type { AbandonReason, FixState } from "@/lib/generated/prisma/enums"
 
 /**
  * A run in one of these holds one of its repository's places, unless it waits
- * for another fix (`waitingForId`).
+ * for another fix (`waitingForId`) or an issue (`waitingForIssueId`).
  */
 export const BUSY_STATES: FixState[] = [
   "starting",
@@ -11,6 +11,12 @@ export const BUSY_STATES: FixState[] = [
   "branch_pushed",
   "waiting_ci",
 ]
+
+/** The `where` for runs that wait for no other fix and no issue. */
+export const NOT_WAITING = {
+  waitingForId: null,
+  waitingForIssueId: null,
+} as const
 
 /** The run is over. `pr_open` is not: it waits for a person to merge. */
 export const FINAL_STATES: FixState[] = [

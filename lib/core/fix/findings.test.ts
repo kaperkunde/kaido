@@ -1,0 +1,586 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import {
+  fileFixerFinding,
+  getFixRun,
+  getKaidoProblemApp,
+  setKaidoProblemApp,
+  startWaiting,
+} from "@/lib/core/actions/fix"
+import { getPullRun } from "@/lib/core/actions/pulls"
+import { getIssue } from "@/lib/core/actions/review"
+import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import { ingestReport } from "@/lib/core/intake/ingest"
+import { waitingForYou } from "@/lib/core/issues/waiting"
+import { overrides } from "@/lib/core/overrides"
+import { requestMerge } from "@/lib/core/pulls/merge"
+import { applyDecision } from "@/lib/core/review/execute"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
+import { createTestDb, type TestDb } from "@/test/db"
+import {
+  makeAdmin,
+  makeApp,
+  makeFixRun,
+  makeIssue,
+  makeRepo,
+  makeReport,
+} from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+import { ciCheck, pullBench } from "@/test/pulls"
+
+import { FINDINGS_MAX, FIXER_REPORTER, readFindings } from "./findings"
+import { queueFixRun } from "./queue"
+import { timelineOf } from "./store"
+import { tick } from "./tick"
+
+/** What a session tells of that stood in its way. */
+
+const told = (title: string, { about = "app", wait = false } = {}) =>
+  [
+    `KAIDO-ISSUE: ${about}`,
+    `Title: ${title}`,
+    "Tried: running the export.",
+    "Stopped by: there is no such tool here.",
+    "Instead: read the code.",
+    "Would help: install it.",
+    ...(wait ? ["Wait: yes"] : []),
+  ].join("\n")
+const ASKS = "KAIDO-ABANDON: needs_person\nI cannot run the export."
+
+describe("reading a message", () => {
+  it("takes the blocks off the end and leaves the rest", () => {
+    const { text, told: found } = readFindings(
+      `${ASKS}\n\n${told("No tool", { wait: true })}\n\n${told("Kaido is slow", { about: "kaido" })}`,
+    )
+    expect(text).toBe(ASKS)
+    expect(found).toMatchObject([
+      { target: "app", title: "No tool", wait: true },
+      { target: "kaido", title: "Kaido is slow", wait: false },
+    ])
+    expect(found[0]!.body).toBe(
+      "Tried: running the export.\nStopped by: there is no such tool here.\nInstead: read the code.\nWould help: install it.",
+    )
+  })
+
+  it("takes nothing from other words or half a block", () => {
+    expect(readFindings(undefined).told).toEqual([])
+    for (const text of [
+      "I would write KAIDO-ISSUE: app here.",
+      "KAIDO-ISSUE: elsewhere\nTitle: A\nTried: b",
+      "KAIDO-ISSUE: app\nTried: without a title",
+      "KAIDO-ISSUE: app\nTitle: Without a word more",
+      "KAIDO-ISSUE: app\nTitle: ...\nTried: b",
+    ]) {
+      expect(readFindings(text).told).toEqual([])
+    }
+  })
+
+  it("takes out secrets and addresses", () => {
+    const [one] = readFindings(
+      "KAIDO-ISSUE: app\nTitle: Mail to kim@example.org fails\nTried: https://ci.example/a?b=1 at 10.0.0.7 with token=abc123",
+    ).told
+    expect(one).toMatchObject({
+      title: "Mail to [email] fails",
+      body: "Tried: [link] at [address] with token=[redacted]",
+    })
+  })
+})
+
+describe("a run", () => {
+  let test: TestDb
+  let fakes: ReturnType<typeof useFakes>
+  let now: Date
+  let admin: ActionCtx["admin"]
+  const bench = pullBench(
+    () => test,
+    () => fakes,
+  )
+
+  beforeAll(async () => {
+    test = await createTestDb()
+    admin = await makeAdmin(test.db)
+  })
+  afterAll(() => test.close())
+  beforeEach(async () => {
+    resetOverrides()
+    fakes = useFakes()
+    bench.reset()
+    now = new Date(Date.now() - 60 * 24 * 60 * 60_000)
+    await test.db.installSettings.deleteMany()
+    await test.db.organization.deleteMany()
+    await test.db.fixerConnection.deleteMany()
+    await test.pg.exec("DELETE FROM queue.jobs")
+  })
+
+  async function pass(minutes = 1) {
+    now = new Date(now.getTime() + minutes * 60_000)
+    await tick(test.db, now)
+  }
+
+  type At = Awaited<ReturnType<typeof setUp>>
+
+  async function setUp(
+    repoData: Partial<Prisma.RepoUncheckedCreateInput> = {},
+    appData: Partial<Prisma.AppUncheckedCreateInput> = {},
+  ) {
+    const app = await makeApp(test.db, appData)
+    const repo = await makeRepo(test.db, {
+      appId: app.id,
+      private: true,
+      ...repoData,
+    })
+    return { app, repo, orgId: app.orgId }
+  }
+
+  async function fix(at: At, issueId?: string) {
+    const issue = issueId
+      ? await test.db.issue.findUniqueOrThrow({ where: { id: issueId } })
+      : await makeIssue(test.db, { appId: at.app.id, status: "fix_running" })
+    if (!issueId) await makeReport(test.db, { issueId: issue.id })
+    const queued = await queueFixRun(test.db, {
+      issueId: issue.id,
+      repoId: at.repo.id,
+    })
+    if (!queued.ok) throw new Error(queued.message)
+    await pass()
+    return { issue, id: queued.fixRun.id }
+  }
+
+  const read = (id: string) =>
+    test.db.fixRun.findUniqueOrThrow({ where: { id } })
+  const events = async (id: string) =>
+    timelineOf(await read(id)).map((entry) => entry.event)
+  const findings = (fixRunId?: string) =>
+    test.db.fixerFinding.findMany({
+      where: { fixRunId },
+      include: { issue: { include: { reports: true, activity: true } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    })
+  const ctx = (orgId: string): ActionCtx => ({ db: test.db, admin, orgId, now })
+
+  async function say(id: string, text: string, branch?: string) {
+    now = new Date(now.getTime() + 1000)
+    fakes.fixer.set((await read(id)).sessionId!, {
+      state: "turn_ended",
+      branch,
+      lastMessage: { text, at: now.toISOString() },
+    })
+    await pass()
+  }
+
+  const close = (id: string, closeReason: "fixed" | "wont_fix" = "fixed") =>
+    test.db.issue.update({
+      where: { id },
+      data: { status: "closed", closeReason, closedAt: now },
+    })
+
+  async function kaido(orgId?: string) {
+    const app = await makeApp(test.db, orgId ? { orgId } : {})
+    const set = await executeAction(
+      setKaidoProblemApp,
+      ctx(orgId ?? app.orgId),
+      {
+        appId: app.id,
+      },
+    )
+    expect(set.ok).toBe(true)
+    return app
+  }
+
+  describe("files an issue", () => {
+    it("that nobody trusts, with links both ways, and delivers its work", async () => {
+      const at = await setUp()
+      const run = await fix(at)
+      expect(
+        fakes.fixer.sessions.get((await read(run.id)).sessionId!)!.run.task,
+      ).toContain("KAIDO-ISSUE: <kaido, or app for anything else>")
+      const key = `${at.repo.fullName}:claude/a`
+      fakes.forge.branches.add(key)
+      fakes.forge.diffs.set(key, {
+        files: ["src/a.ts"],
+        additions: 1,
+        deletions: 0,
+      })
+      await say(run.id, `KAIDO-NOTE\nChecked: a test.\n${told("No tool")}`)
+      await say(
+        run.id,
+        `KAIDO-NOTE\nChecked: a test.\n${told("No tool")}`,
+        "claude/a",
+      )
+      await pass()
+      expect((await read(run.id)).state).toBe("pr_open")
+      const [one, ...more] = await findings(run.id)
+      expect(more).toEqual([])
+      expect(one!.issue).toMatchObject({
+        appId: at.app.id,
+        reports: [{ channel: "fixer", trust: "anonymous" }],
+      })
+      expect(one!.issue!.activity.map((entry) => entry.body)).toContain(
+        FINDING.created(FINDING.fixRun((await read(run.id)).number)),
+      )
+      // The note has nothing of it.
+      expect(JSON.stringify((await read(run.id)).mergeNote)).not.toContain(
+        "KAIDO-ISSUE",
+      )
+      const shown = await executeAction(getFixRun, ctx(at.orgId), {
+        runId: run.id,
+      })
+      expect(shown).toMatchObject({
+        ok: true,
+        run: {
+          findings: [
+            {
+              title: "No tool",
+              held: null,
+              issue: { number: one!.issue!.number },
+            },
+          ],
+        },
+      })
+      const filed = await executeAction(getIssue, ctx(at.orgId), {
+        number: one!.issue!.number,
+      })
+      expect(filed).toMatchObject({
+        ok: true,
+        filedByFixer: [{ run: { id: run.id, issueNumber: run.issue.number } }],
+        fixerFindings: [],
+      })
+      const origin = await executeAction(getIssue, ctx(at.orgId), {
+        number: run.issue.number,
+      })
+      expect(origin).toMatchObject({
+        ok: true,
+        filedByFixer: [],
+        fixerFindings: [{ issue: { number: one!.issue!.number } }],
+      })
+    })
+
+    it("adds the same problem to the issue while that is open", async () => {
+      const at = await setUp({ parallelFixes: 3 })
+      const a = await fix(at)
+      const b = await fix(at)
+      await say(a.id, `${ASKS}\n${told("No tool!")}`)
+      await say(b.id, `${ASKS}\n${told("no TOOL")}`)
+      const [one, two] = await findings()
+      expect(two!.issueId).toBe(one!.issueId)
+      expect(two!.issue!.reports).toHaveLength(2)
+      await close(one!.issueId!)
+      const c = await fix(at)
+      await say(c.id, `${ASKS}\n${told("No tool")}`)
+      const [three] = await findings(c.id)
+      expect(three!.issueId).not.toBe(one!.issueId)
+      expect(three!.issueId).not.toBeNull()
+    })
+
+    it("takes a few for each run", async () => {
+      const at = await setUp()
+      const run = await fix(at)
+      await say(
+        run.id,
+        [ASKS, ...["Alpha", "Beta", "Gamma", "Delta"].map((t) => told(t))].join(
+          "\n",
+        ),
+      )
+      expect(await findings(run.id)).toHaveLength(FINDINGS_MAX)
+      expect((await read(run.id)).state).toBe("paused")
+    })
+
+    it("leaves a fix for it to a person", async () => {
+      const at = await setUp()
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${told("No tool")}`)
+      const [one] = await findings(run.id)
+      const applied = await applyDecision(test.db, {
+        issueId: one!.issueId!,
+        source: "ai",
+        decision: { kind: "fix", repoId: at.repo.id, reasoning: "Clear." },
+      } as Parameters<typeof applyDecision>[1])
+      expect(applied.ok).toBe(true)
+      expect(
+        await test.db.issue.findUniqueOrThrow({
+          where: { id: one!.issueId! },
+          include: { fixRuns: true },
+        }),
+      ).toMatchObject({ status: "waiting_review", fixRuns: [] })
+    })
+
+    it("lets nobody else use the fixer's name", async () => {
+      const at = await setUp()
+      const result = await ingestReport(test.db, {
+        appId: at.app.id,
+        channel: "api",
+        text: "Fix this",
+        reporter: { externalId: FIXER_REPORTER },
+        now,
+      })
+      const reporter = result.ok
+        ? await test.db.reporter.findFirst({
+            where: { appId: at.app.id, externalId: FIXER_REPORTER },
+          })
+        : null
+      expect(reporter).toBeNull()
+    })
+  })
+
+  describe("keeps on the run", () => {
+    it("what is about Kaido while no app is chosen, until a person files it", async () => {
+      const at = await setUp()
+      const run = await fix(at)
+      await say(
+        run.id,
+        `${ASKS}\n${told("Kaido is slow", { about: "kaido", wait: true })}`,
+      )
+      const [one] = await findings(run.id)
+      expect(one).toMatchObject({ held: "no_app", issueId: null })
+      // It has nothing to wait for.
+      expect((await read(run.id)).state).toBe("paused")
+      const file = (app?: string) =>
+        executeAction(fileFixerFinding, ctx(at.orgId), {
+          findingId: one!.id,
+          app,
+        })
+      expect(await file()).toMatchObject({ ok: false, code: "INVALID" })
+      const app = await kaido(at.orgId)
+      expect(await file()).toMatchObject({ ok: true })
+      expect(await file()).toMatchObject({ ok: false, code: "CONFLICT" })
+      expect((await findings(run.id))[0]).toMatchObject({
+        held: null,
+        issue: { appId: app.id, reports: [{ trust: "anonymous" }] },
+      })
+      // Another organization cannot reach it.
+      const other = await makeApp(test.db)
+      expect(
+        await executeAction(fileFixerFinding, ctx(other.orgId), {
+          findingId: one!.id,
+        }),
+      ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    })
+
+    it.each([
+      ["a private repository, with a portal", true, true, "private"],
+      ["a repository nobody knows of, with a portal", null, true, "private"],
+      ["a private repository", true, false, null],
+      ["a public repository, with a portal", false, true, null],
+    ])("%s", async (_, isPrivate, portalEnabled, held) => {
+      const at = await setUp({ private: isPrivate }, { portalEnabled })
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${told("No tool")}`)
+      expect((await findings(run.id))[0]!.held).toBe(held)
+    })
+
+    it("what comes up while it works on such an issue", async () => {
+      const at = await setUp()
+      const first = await fix(at)
+      await say(first.id, `${ASKS}\n${told("No tool")}`)
+      const issueId = (await findings(first.id))[0]!.issueId!
+      const next = await fix(at, issueId)
+      await say(next.id, `${ASKS}\n${told("No other tool", { wait: true })}`)
+      expect((await findings(next.id))[0]).toMatchObject({
+        held: "chain",
+        issueId: null,
+      })
+      expect((await read(next.id)).state).toBe("paused")
+    })
+  })
+
+  describe("waits for the issue", () => {
+    async function waits(at: At, about = "app") {
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${told("No tool", { about, wait: true })}`)
+      const row = await read(run.id)
+      expect(row).toMatchObject({ state: "queued", abandonReason: null })
+      expect(row.waitingForIssueId).not.toBeNull()
+      return { ...run, waitsFor: row.waitingForIssueId! }
+    }
+
+    it("asks nobody, holds no place, and goes on once it is solved", async () => {
+      const at = await setUp()
+      const run = await waits(at)
+      expect(
+        await test.db.issue.count({ where: waitingForYou(at.orgId) }),
+      ).toBe(0)
+      const other = await fix(at)
+      expect((await read(other.id)).state).toBe("session_running")
+      await test.db.fixRun.delete({ where: { id: other.id } })
+      await pass(60)
+      expect((await read(run.id)).state).toBe("queued")
+      const { sessionId } = await read(run.id)
+      await close(run.waitsFor)
+      await pass()
+      await pass()
+      expect(await read(run.id)).toMatchObject({
+        state: "session_running",
+        waitingForIssueId: null,
+      })
+      expect(await events(run.id)).toEqual(
+        expect.arrayContaining([FINDING.waits, FINDING.over]),
+      )
+      const session = fakes.fixer.sessions.get(sessionId!)!
+      const again = fakes.fixer.sessions.get((await read(run.id)).sessionId!)!
+      expect([...session.messages, again.run.task].join("\n")).toContain(
+        "What stopped you is solved",
+      )
+      // Told of again, it waits for a person: one wait for one issue.
+      await say(run.id, `${ASKS}\n${told("No tool", { wait: true })}`)
+      expect((await read(run.id)).state).toBe("paused")
+    })
+
+    it("waits for a fix in Kaido until Kaido runs it", async () => {
+      const app = await kaido()
+      const at = await setUp()
+      overrides.startedAt = new Date(now.getTime() - 60_000)
+      const run = await waits(at, "kaido")
+      const issue = await test.db.issue.findUniqueOrThrow({
+        where: { id: run.waitsFor },
+      })
+      expect(issue.appId).toBe(app.id)
+      await makeFixRun(test.db, {
+        issueId: issue.id,
+        repoId: (await makeRepo(test.db, { appId: app.id })).id,
+        state: "merged",
+      })
+      await close(issue.id)
+      await pass()
+      expect((await read(run.id)).waitingForIssueId).toBe(issue.id)
+      overrides.startedAt = new Date(now.getTime() + 30_000)
+      await pass()
+      await pass()
+      expect((await read(run.id)).state).toBe("session_running")
+    })
+
+    it.each([
+      ["closed without a change", FINDING.closed],
+      ["not solved for too long", FINDING.tooLong],
+    ])("asks a person where it is %s", async (_, why) => {
+      const at = await setUp()
+      const run = await waits(at)
+      if (why === FINDING.closed) await close(run.waitsFor, "wont_fix")
+      await pass(why === FINDING.tooLong ? 15 * 24 * 60 : 1)
+      expect(await read(run.id)).toMatchObject({
+        state: "paused",
+        abandonReason: "needs_person",
+        abandonNote: "I cannot run the export.",
+        waitingForIssueId: null,
+      })
+      expect(JSON.stringify((await read(run.id)).timeline)).toContain(why)
+      expect(
+        await test.db.issue.findUniqueOrThrow({ where: { id: run.issue.id } }),
+      ).toMatchObject({ status: "waiting_review" })
+    })
+
+    it("goes on without it when a person says so", async () => {
+      const at = await setUp()
+      const run = await waits(at)
+      expect(
+        await executeAction(startWaiting, ctx(at.orgId), { runId: run.id }),
+      ).toMatchObject({ ok: true })
+      await pass()
+      expect(await read(run.id)).toMatchObject({
+        state: "session_running",
+        waitingForIssueId: null,
+      })
+    })
+
+    it("ends when its own issue is closed", async () => {
+      const at = await setUp()
+      const run = await waits(at)
+      await close(run.issue.id, "wont_fix")
+      await pass()
+      expect((await read(run.id)).state).toBe("cancelled")
+    })
+  })
+
+  describe("on a pull request", () => {
+    async function begins(merge: boolean) {
+      const repo = await bench.repo({ private: true })
+      bench.open(repo.fullName, 1)
+      const input = {
+        orgId: repo.orgId,
+        repoId: repo.id,
+        number: 1,
+        head: "sha:topic-1",
+        base: "main",
+        fix: true,
+        acceptNoChecks: false,
+        by: "Kim",
+        mcp: false,
+        now: bench.now(),
+      }
+      expect((await requestMerge(test.db, input)).ok).toBe(true)
+      if (!merge) {
+        await test.db.pullRun.updateMany({
+          data: { merge: false, trigger: "button" },
+        })
+      }
+      await bench.pass()
+      await bench.push(repo.id, {
+        said: `${ASKS}\n${told("No tool", { wait: true })}`,
+        checks: [ciCheck("failed")],
+      })
+      await bench.pass()
+      const run = await bench.run(repo.id)
+      expect(run.waitingForIssueId).not.toBeNull()
+      expect(bench.sessions()).toHaveLength(1)
+      now = bench.now()
+      return { repo, run, issueId: run.waitingForIssueId! }
+    }
+
+    it.each([
+      ["a wanted merge", true, "checking"],
+      ["a repair", false, "stopped"],
+    ])("%s starts again once it is solved", async (_, merge, state) => {
+      const { repo, run, issueId } = await begins(merge)
+      expect(run.state).toBe(state)
+      const shown = await executeAction(getPullRun, ctx(repo.orgId), {
+        runId: run.id,
+      })
+      expect(shown).toMatchObject({
+        ok: true,
+        run: {
+          waitingForIssue: { organization: null },
+          findings: [{ title: "No tool", held: null }],
+        },
+      })
+      await bench.pass(30)
+      expect(bench.sessions()).toHaveLength(1)
+      await close(issueId)
+      await bench.pass()
+      await bench.pass()
+      expect(bench.sessions()).toHaveLength(2)
+      expect(bench.sessions()[1]!.run.task).toContain(FINDING.solvedPull)
+      expect(await bench.run(repo.id)).toMatchObject({
+        state: "running",
+        waitingForIssueId: null,
+      })
+    })
+
+    it("stays with a person where it is not solved", async () => {
+      const { repo, run, issueId } = await begins(true)
+      await close(issueId, "wont_fix")
+      await bench.pass()
+      await bench.pass()
+      expect(await bench.run(repo.id)).toMatchObject({
+        id: run.id,
+        state: "checking",
+        blockedOn: "I cannot run the export.",
+        waitingForIssueId: null,
+      })
+      expect(bench.sessions()).toHaveLength(1)
+    })
+  })
+
+  it("lets an admin choose the app for problems with Kaido", async () => {
+    const app = await kaido()
+    const get = () => executeAction(getKaidoProblemApp, ctx(app.orgId), {})
+    expect(await get()).toMatchObject({ ok: true, appId: app.id })
+    expect(
+      await executeAction(setKaidoProblemApp, ctx(app.orgId), { appId: "no" }),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    await test.db.app.update({
+      where: { id: app.id },
+      data: { archivedAt: now },
+    })
+    expect(await get()).toMatchObject({ ok: true, appId: null })
+  })
+})

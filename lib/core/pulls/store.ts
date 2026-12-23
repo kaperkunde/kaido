@@ -30,6 +30,11 @@ export const isOver = (state: PullRunState) => PULL_FINAL.includes(state)
 export const isStuck = (run: Pick<PullRun, "state" | "blockedOn">) =>
   run.state === "checking" && run.blockedOn !== null
 
+/** So does this one, but it goes on by itself once that issue is solved. */
+export const waitsForIssue = (
+  run: Pick<PullRun, "state" | "blockedOn" | "waitingForIssueId">,
+) => isStuck(run) && run.waitingForIssueId !== null
+
 /** Its session waits for checks that fail for a reason outside the code. */
 export const waitsOutside = (run: Pick<PullRun, "state" | "outsideAt">) =>
   run.state === "checking" && run.outsideAt !== null
@@ -53,10 +58,15 @@ export async function movePull(
 ): Promise<PullRun | null> {
   const state = (change.state as PullRunState | undefined) ?? run.state
   const ending = isOver(state) && !isOver(run.state)
+  // A wait for an issue ends with whatever happens next.
+  const goesOn = state !== run.state || change.blockedOn === null
   const { count } = await db.pullRun.updateMany({
     where: { id: run.id, version: run.version },
     data: {
       ...change,
+      ...(goesOn && change.waitingForIssueId === undefined
+        ? { waitingForIssueId: null }
+        : {}),
       version: run.version + 1,
       updatedAt: now,
       ...(ending ? { activeKey: null, finishedAt: now } : {}),
