@@ -361,6 +361,28 @@ describe("what stays with a person whatever the verdict", () => {
     await settles(repo)
   })
 
+  it("one that moves a database", async () => {
+    const { repo } = await judging()
+    fakes.forge.patches.set(`${repo.fullName}#1`, [
+      {
+        path: "docker-compose.yml",
+        patch: "@@ -1 +1 @@\n-  image: postgres:16\n+  image: postgres:19",
+      },
+    ])
+    await says(repo, MERGE)
+    await settles(repo)
+    expect((await bench.run(repo.id)).outcome).toContain("Postgres 16 to 19")
+  })
+
+  it("one that needs a step outside the code, as the session says", async () => {
+    const { repo } = await judging()
+    expect(bench.sessions()[0]!.run.task).toContain("KAIDO-FIRST:")
+    await says(repo, "KAIDO-FIRST: Turn the queue on.")
+    await settles(repo)
+    expect((await bench.run(repo.id)).holdWhy).toBe("Turn the queue on.")
+    expect(await care(repo)).toMatchObject({ started: 0 })
+  })
+
   it("a merge that the forge refuses", async () => {
     const { repo } = await judging()
     fakes.forge.refuseMerge = true

@@ -70,7 +70,7 @@ import type {
 import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
-import { CLOSE, JUDGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { CLOSE, HOLD, JUDGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
@@ -87,13 +87,14 @@ import {
   withTry,
   type PullFailure,
 } from "./failures"
+import { readHold } from "./hold"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { appRules, effectiveRule } from "./rule"
 import { archive } from "./stop"
 import { isOver, isStuck, movePull, waitsOutside } from "./store"
-import { buildPullTask, readClose, readLeft } from "./task"
+import { buildPullTask, readClose, readLeft, readStep } from "./task"
 
 /**
  * One step of one run on an open pull request. The session commits on a branch
@@ -690,6 +691,7 @@ async function start(
     appRules: await appRules(db, repo.id),
     judge: judging,
     askedFor: run.merge,
+    knownStep: run.merge ? run.acceptedHold : null,
     draft: pr.draft,
     running: checks.runs.some((check) => check.state === "pending"),
     conflicts,
@@ -878,7 +880,8 @@ async function watchOutside(
   return null
 }
 
-async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
+async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
+  let run = current
   const fixer = getFixer()
   const overdue =
     run.startedAt !== null &&
@@ -905,6 +908,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
       : null)
   const abandoned = readAbandon(message)
   const left = close?.why ?? readLeft(message) ?? abandoned?.note
+  const step = left ? null : readStep(message)
   const outside = left ? null : readOutside(message)
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
@@ -913,7 +917,7 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     ended && fresh
       ? endedOnLimit(
           poll,
-          Boolean(left || verdict || outside || readNote(message)),
+          Boolean(left || verdict || step || outside || readNote(message)),
           now,
         )
       : null,
@@ -1001,7 +1005,13 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
     })
     return
   }
-  const note = verdict ? verdict.note : readNote(message)
+  if (step && run.holdWhy !== step.why) {
+    // Kept whatever becomes of what it pushed.
+    const kept = await movePull(db, run, { holdWhy: step.why }, now)
+    if (!kept) return
+    run = kept
+  }
+  const note = (verdict ?? step ?? { note: readNote(message) }).note
   const said =
     note ?? outside ?? verdict?.reason ?? (message ? plain([message]) : null)
   const judged =
@@ -1034,6 +1044,10 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
   // Another commit counts over it: that one is judged anew.
   if (nothing && outside && (await onGithub(db, run.repoId))) {
     return waitOutside(db, run, now, outside)
+  }
+  if (nothing && step) {
+    await end(db, run, now, "stopped", HOLD.said, { note, detail: step.why })
+    return
   }
   const byRule = acts && verdict?.verdict === "merge"
   if (nothing && (run.merge || byRule)) {
@@ -1215,6 +1229,15 @@ export async function finishMerge(
     head: run.headRef,
   })
   if (claimed) return waitFor(db, run, claimed, false, now)
+  const held = await readHold(db, linked, {
+    repoId: run.repoId,
+    number: run.prNumber,
+  })
+  if (!held.ok) return forgeTrouble(db, run, now, held.message)
+  if (held.why && held.why !== run.acceptedHold) {
+    await end(db, run, now, "stopped", held.why)
+    return
+  }
   if (run.protectedFiles.length > 0) {
     await end(db, run, now, "passed", PULL_RUN.pressAgain)
     return

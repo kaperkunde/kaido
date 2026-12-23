@@ -1,8 +1,10 @@
+import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
 import type { Prisma, PullRequestSnapshot } from "@/lib/generated/prisma/client"
 import { PULLS } from "@/lib/strings/pulls"
 
+import { databaseMoves } from "./database"
 import { storedPulls, toStored, type StoredPull } from "./snapshot"
 
 /**
@@ -23,6 +25,8 @@ const AT_ONCE = 4
 const SOON_MS = 2000
 /** How long one that Kaido merged or closed stays in the list, as that. */
 const DONE_MS = 10 * MINUTE
+/** Diffs read in one go, each a request. The next read does the rest. */
+const DIFFS_AT_ONCE = 30
 
 export async function markPullsStale(
   db: Db,
@@ -93,6 +97,41 @@ async function justDone(
   })
 }
 
+/**
+ * Which of them move a database, from their diffs. A diff is read once for each
+ * head commit. A merge looks again, so one that is not read yet is only shown
+ * without the warning.
+ */
+async function withDatabases(
+  db: Db,
+  repoId: string,
+  { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
+  pulls: StoredPull[],
+): Promise<StoredPull[]> {
+  const row = await db.pullRequestSnapshot.findUnique({ where: { repoId } })
+  const known = new Map(
+    storedPulls(row?.items).map((pull) => [pull.number, pull]),
+  )
+  let left = DIFFS_AT_ONCE
+  const out: StoredPull[] = []
+  for (const pull of pulls) {
+    const before = known.get(pull.number)
+    let databases =
+      before?.headSha === pull.headSha && before.base === pull.base
+        ? before.databases
+        : null
+    if (!databases && !pull.draft && left > 0) {
+      left--
+      const read = await forge.readPullFiles(repo, pull.number)
+      if (read.ok) databases = databaseMoves(read.files)
+      // A forge that refuses is not asked for the others too.
+      else left = 0
+    }
+    out.push({ ...pull, databases })
+  }
+  return out
+}
+
 async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
   const save = (data: {
     items?: object[]
@@ -109,7 +148,14 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       await save({ error: listed.message })
       return
     }
-    const items = listed.pullRequests.map(toStored)
+    const items = found.ok
+      ? await withDatabases(
+          db,
+          repoId,
+          found,
+          listed.pullRequests.map(toStored),
+        )
+      : []
     await save({
       items: [...items, ...(await justDone(db, repoId, items, now))],
       readAt: now,

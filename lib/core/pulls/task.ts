@@ -1,11 +1,12 @@
 import { ABANDON_MARK, CLOSE_MARK } from "@/lib/core/fix/abandon"
+import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
   currentFailure,
   earlierFailures,
   type Failure,
   type FailedCheck,
 } from "@/lib/core/fix/failures"
-import { NOTE_MARK } from "@/lib/core/fix/note"
+import { NOTE_MARK, readNote } from "@/lib/core/fix/note"
 import { outsideRules } from "@/lib/core/fix/outside"
 import {
   isWorkflow,
@@ -30,6 +31,9 @@ export const LEFT_MARK = "KAIDO-LEFT:"
 /** Kaido closes it itself if nothing is against it. `CLOSE_MARK` asks first. */
 export const CLOSE_SURE_MARK = "KAIDO-CLOSE-SURE:"
 
+/** Fine in itself, but a step outside the code comes before the merge. */
+export const STEP_MARK = "KAIDO-FIRST:"
+
 export type PullTaskInput = {
   repo: string
   number: number
@@ -45,6 +49,8 @@ export type PullTaskInput = {
   judge: boolean
   /** A person asked for this one by name, to be merged once green. */
   askedFor: boolean
+  /** Why it should not be merged yet, which that person was told. */
+  knownStep?: string | null
   draft: boolean
   conflicts: boolean
   failing: FailedCheck[]
@@ -151,6 +157,13 @@ export function buildPullTask(input: PullTaskInput): string {
           "Do not try the same again. If the same failure came back, find out first whether something outside the code causes it.",
         ]
       : []),
+    ...(input.knownStep
+      ? [
+          "",
+          `The team knows this already and merges all the same, so do not say it again with \`${STEP_MARK}\`:`,
+          quote(input.knownStep, "known step", 1500),
+        ]
+      : []),
     "",
     "Rules:",
     "- This session starts from the pull request's branch. Commit on top of it and push only to your session's claude/ branch. Kaido adds your commits to the pull request.",
@@ -171,6 +184,7 @@ export function buildPullTask(input: PullTaskInput): string {
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,
     `${ABANDON_MARK} needs_person`,
     "<in one or two plain sentences: what is in the way, and what the person must do and where>",
+    `- If it is fine in itself, but must not be merged and deployed before a step outside the code is done, start your last message with a line \`${STEP_MARK} <which step, in one or two plain sentences>\`. An example is a database image of a new major version: checks start with an empty database, and the real data has to be moved first. Only what you find in the code decides that. Push what gets its checks green all the same, and put your note below that line. A person then decides.`,
     ...(input.judge ? JUDGE_RULES : LEAVE_RULES),
     input.judge
       ? "- When you have pushed commits, go on below those two lines with a short note for the team, in plain text like this. Put the note in the commit message too, without its first line, and leave out @names, issue numbers, links and addresses there."
@@ -202,6 +216,25 @@ export function readClose(
   const sure = after(CLOSE_SURE_MARK, message)
   const why = sure ?? after(CLOSE_MARK, message)
   return why ? { why, sure: sure !== null && sure !== NO_REASON } : null
+}
+
+const STEP_MAX = 500
+
+/** The step that comes before a merge, and the note below it if it pushed. */
+export function readStep(
+  message: string | undefined,
+): { why: string; note: string | null } | null {
+  const [first = "", ...rest] = (message ?? "").trim().split(/\r\n?|\n/)
+  // The step may go on over some lines, up to the note.
+  const at = rest.findIndex((line) => line.trimEnd() === NOTE_MARK)
+  const own = at === -1 ? rest : rest.slice(0, at)
+  const why = after(STEP_MARK, [first, ...own].join("\n"))
+  return why
+    ? {
+        why: oneLine(why, STEP_MAX),
+        note: at === -1 ? null : readNote(rest.slice(at).join("\n")),
+      }
+    : null
 }
 
 function after(mark: string, message: string | undefined): string | null {

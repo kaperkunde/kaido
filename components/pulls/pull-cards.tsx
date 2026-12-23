@@ -49,10 +49,13 @@ export function Words({ text }: { text: string }) {
 function FixerRun({
   run,
   judged,
+  hold,
 }: {
   run: NonNullable<PullRow["fixer"]>
   /** The card says above what became of it, and why. */
   judged: boolean
+  /** Said above: not a second time. */
+  hold: string | null
 }) {
   return (
     <div className="border-border mt-2 flex flex-col gap-1 border-t pt-2">
@@ -66,7 +69,9 @@ function FixerRun({
             <PullStatePill state={run.state} />
           )
         )}
-        {run.outcome && !judged && <Words text={run.outcome} />}
+        {run.outcome && !judged && !(hold && run.outcome.endsWith(hold)) && (
+          <Words text={run.outcome} />
+        )}
       </div>
       {run.note && (
         <Disclosure title={PULLS.note}>
@@ -135,23 +140,28 @@ export function PullCards({
               {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
             </p>
           )}
-          {pull.waitsFor && (
+          {pull.hold && <Words text={pull.hold} />}
+          {pull.waitsFor && pull.waitsFor !== pull.hold && (
             <p className="text-sm wrap-anywhere">
               <bdi>{pull.waitsFor}</bdi>
             </p>
           )}
-          {pull.judged && <Judged {...pull.judged} />}
+          {pull.judged &&
+            !(pull.hold && pull.judged.reason.endsWith(pull.hold)) && (
+              <Judged {...pull.judged} />
+            )}
           {pull.protectedChange && <Words text={pull.protectedChange} />}
           {pull.fixer && !pull.merged && (
             <FixerRun
               run={pull.fixer}
               // Why it can be closed is in the run's outcome.
               judged={pull.judged !== null && pull.close === null}
+              hold={pull.hold}
             />
           )}
           {merge && pull.github && !pull.merged && !pull.closed && (
             <>
-              {pull.close !== null && <CloseButton pull={pull} />}
+              {pull.close !== null && !pull.hold && <CloseButton pull={pull} />}
               <MergeButton
                 pull={pull}
                 quiet={pull.close !== null && !pull.closeOlder}

@@ -100,13 +100,20 @@ export async function tries(
   const worked = await db.pullRun.findMany({
     where: { repoId, prNumber: pull.number, worked: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { fresh: true, startSha: true, headSha: true, closeWhy: true },
+    select: {
+      fresh: true,
+      startSha: true,
+      headSha: true,
+      closeWhy: true,
+      holdWhy: true,
+    },
     take: 20,
   })
   const [last] = worked
   if (!asked) {
-    // It said that this one can be closed: that is for a person to answer.
-    if (last?.closeWhy && last.headSha === pull.headSha) {
+    // It said that this one can be closed, or needs a step outside the code:
+    // that is for a person to answer.
+    if ((last?.closeWhy || last?.holdWhy) && last.headSha === pull.headSha) {
       return { fresh: false, allowed: false }
     }
     const pressed = await db.pullRun.findFirst({

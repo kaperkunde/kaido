@@ -8,6 +8,7 @@ import { JUDGE, PULLS } from "@/lib/strings/pulls"
 
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
+import { holdReason } from "./hold"
 import { judgedAs, leftFor } from "./judge"
 import { closeWhy, notStarted, waitsFor } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
@@ -53,6 +54,8 @@ const runBrief = {
   missingChecks: true,
   acceptNoChecks: true,
   closeWhy: true,
+  holdWhy: true,
+  acceptedHold: true,
   checkingAt: true,
   awaits: true,
   outsideAt: true,
@@ -182,19 +185,23 @@ export async function listOpenPulls(
       issue: { select: { number: true } },
     },
   })
-  // The newest run of the fixer on each.
-  const pullRuns = new Map(
-    (
-      await db.pullRun.findMany({
-        where: {
-          orgId,
-          repoId: { in: chosen.map((repo) => repo.id) },
-          prNumber: { in: found.map((pull) => pull.number) },
-        },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: runBrief,
-      })
-    ).map((run) => [`${run.repoId}#${run.prNumber}`, run] as const),
+  const allPullRuns = (
+    await db.pullRun.findMany({
+      where: {
+        orgId,
+        repoId: { in: chosen.map((repo) => repo.id) },
+        prNumber: { in: found.map((pull) => pull.number) },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: runBrief,
+    })
+  ).map((run) => [`${run.repoId}#${run.prNumber}`, run] as const)
+  // The newest run of the fixer on each, and the last step one asked for.
+  const pullRuns = new Map(allPullRuns)
+  const steps = new Map(
+    allPullRuns.flatMap(([key, run]) =>
+      run.holdWhy ? [[key, run.holdWhy] as const] : [],
+    ),
   )
   const byPull = new Map(
     runs.flatMap((run) =>
@@ -260,6 +267,19 @@ export async function listOpenPulls(
       pullRun?.headSha === pull.headSha ? pullRun : undefined,
       run?.state === "pr_for_human" ? run : undefined,
     ].find((row) => row && row.protectedFiles.length > 0)
+    const reason =
+      merged || closed || pull.draft
+        ? null
+        : holdReason(
+            pull.databases ?? [],
+            steps.get(`${pull.repoId}#${pull.number}`),
+          )
+    // A person was shown it and merges anyway.
+    const accepted =
+      pullRun?.merge &&
+      !isOver(pullRun.state) &&
+      pullRun.acceptedHold === reason
+    const hold = accepted ? null : reason
     const waits =
       merged || closed
         ? null
@@ -270,6 +290,7 @@ export async function listOpenPulls(
               merges,
             },
             needsPerson,
+            hold,
             requiredChecks: pull.requiredChecks,
             run: pullRun,
             now,
@@ -292,6 +313,7 @@ export async function listOpenPulls(
       ready: !merged && !closed && waits === null,
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor: waits,
+      hold,
       protectedChange:
         touched && !merged && !closed
           ? PULLS.protected(touched.protectedFiles, touched.protectedWhy)
