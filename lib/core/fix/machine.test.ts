@@ -464,6 +464,35 @@ describe("protected paths", () => {
   )
 })
 
+describe("a protected file the team asked for", () => {
+  it("is allowed in the task and ends as a pull request for a person", async () => {
+    const at = await setUp({
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      protectedPaths: [".github/**"],
+    })
+    const id = await queue(at)
+    const { issueId } = await read(id)
+    await test.db.activityEntry.create({
+      data: { issueId, type: "fixer_comment", body: "Add a CI workflow." },
+    })
+    await pass()
+    expect((await read(id)).taskText).toContain(
+      "only where a team comment asks for that change",
+    )
+    const { repo } = await push(id, [".github/workflows/ci.yml"])
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: expect.stringContaining(".github/workflows/ci.yml"),
+    })
+    expect(prsOf(repo)).toMatchObject([
+      { base: "main", labels: ["needs-human"], merged: false },
+    ])
+  })
+})
+
 describe("sessions that block, fail or push nothing", () => {
   it("waits for the person while blocked, then goes on", async () => {
     const at = await setUp()

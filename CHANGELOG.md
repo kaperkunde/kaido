@@ -10,6 +10,8 @@
   normally the one to fix.
 - A fix in a repository without any checks goes to a person after 10 minutes and
   says so, instead of after an hour as "CI did not finish in time".
+- The fixer may change protected files where the team or a trusted request asks
+  for that change. The pull request still always waits for a person.
 - When the fixer needs you, the issue says it is waiting for your answer and
   shows its whole question. Answer in the notes field and send it to fix.
 - Only deleted data, revoked or rotated secrets and replies to watchers are
