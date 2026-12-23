@@ -13,6 +13,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { addFixerComment, COMMENTS_MAX } from "./comments"
 import { queueFixRun } from "./queue"
+import { buildTask } from "./task"
 import { tick } from "./tick"
 
 let test: TestDb
@@ -162,6 +163,35 @@ describe("a comment for the fixer", () => {
     expect((await session(id)).messages).toHaveLength(1)
   })
 
+  it("does not wake a session that was stopped while others were sent", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    const start = fakes.fixer.start
+    fakes.fixer.start = async (input) => {
+      await comment(at.issue.id, "One")
+      await comment(at.issue.id, "Two")
+      return start(input)
+    }
+    await pass()
+    const running = await session(id)
+    const send = fakes.fixer.send
+    fakes.fixer.send = async (...message) => {
+      const sent = await send(...message)
+      await test.db.fixRun.update({
+        where: { id },
+        data: { state: "cancelled" },
+      })
+      return sent
+    }
+    await pass()
+    expect(running.messages).toHaveLength(1)
+    expect((await shown(at.issue.id))[1]).toEqual({
+      body: "Two",
+      sentTo: [],
+      failed: [],
+    })
+  })
+
   it("stays waiting when it cannot be sent, and is not sent again", async () => {
     const at = await setUp()
     const id = await queue(at)
@@ -194,5 +224,30 @@ describe("a comment for the fixer", () => {
       ok: false,
       code: "INVALID",
     })
+  })
+
+  it("leaves room for a trusted request however short the comments are", async () => {
+    const at = await setUp()
+    const written: string[] = []
+    for (;;) {
+      const body = `Look at file ${written.length} as well`
+      if (!(await comment(at.issue.id, body)).ok) break
+      written.push(body)
+    }
+    const request = `${"a".repeat(7990)} the end`
+    const task = buildTask({
+      repo: at.repo.fullName,
+      appName: at.app.name,
+      issueNumber: at.issue.number,
+      title: null,
+      summary: null,
+      reasoning: null,
+      reports: [request],
+      baseBranch: "main",
+      protectedPaths: [".github/**"],
+      trusted: true,
+      comments: written,
+    })
+    expect(task).toContain(request)
   })
 })

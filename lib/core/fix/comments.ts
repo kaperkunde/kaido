@@ -16,6 +16,9 @@ import { scrub } from "./scrub"
  */
 
 export const COMMENTS_MAX = 8000
+/** What each one takes in a task besides its words. */
+const HEADING = 20
+const sizeOf = (body: string) => scrub(body).length + HEADING
 /** The same words twice within this long is a double click. */
 const REPEAT_MS = 60 * 1000
 
@@ -51,12 +54,24 @@ export async function markSent(
   })
 }
 
-/** Sends one comment to a run's session, once. Null: it was already tried. */
+/**
+ * Sends one comment to a run's session, once. Null: it was already tried, or
+ * the session is no longer at work.
+ */
 async function send(
   db: Db,
   run: FixRun,
   comment: { id: string; body: string },
 ): Promise<boolean | null> {
+  // Looked at again for each one: a message wakes a session that was stopped.
+  const listening = await db.fixRun.count({
+    where: {
+      id: run.id,
+      sessionId: run.sessionId,
+      state: { in: [...LISTENING] },
+    },
+  })
+  if (listening === 0) return null
   const key = { commentId: comment.id, fixRunId: run.id }
   const { count } = await db.fixerDelivery.createMany({
     data: [key],
@@ -113,10 +128,10 @@ export async function addFixerComment(
     }
     // Every run gets all of them, so together they have to fit a task.
     const used = (await issueComments(db, issueId)).reduce(
-      (total, row) => total + scrub(row.body).length,
+      (total, row) => total + sizeOf(row.body),
       0,
     )
-    if (used + scrub(body).length > COMMENTS_MAX) {
+    if (used + sizeOf(body) > COMMENTS_MAX) {
       return fail("INVALID", COMMENTS.tooMuch(COMMENTS_MAX), {
         field: "text",
       })
