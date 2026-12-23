@@ -18,6 +18,7 @@ import {
   type GithubIssue,
 } from "./events"
 import { describeGithubFailure, readGithubBranches } from "./branches"
+import { readGithubHistory } from "./history"
 import { listGithubPulls } from "./pulls"
 
 /** GitHub caps a comparison's file list here; a longer one is incomplete. */
@@ -254,6 +255,8 @@ export function githubAdapter({
     },
 
     listOpenPullRequests: (repo) => listGithubPulls(client, repo),
+
+    readCheckHistory: (repo, input) => readGithubHistory(client, repo, input),
 
     readBranchRuns: (repo, input) => readGithubBranches(client, repo, input),
 

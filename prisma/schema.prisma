@@ -678,6 +678,11 @@ model PullRun {
   missingChecks  String[]       @default([])
   /// Those a person said to merge without, on the head they saw.
   acceptedChecks String[]       @default([])
+  /// What failed so far and what the fixer did about it, oldest first
+  /// (`lib/core/pulls/failures.ts`). Untrusted: a later task quotes it.
+  failures       Json           @default("[]")
+  /// The fix run whose branch it is: a merge that was asked for waits for it.
+  heldById       String?
   /// The head the run began at, and the one it stands at.
   startSha       String
   headSha        String
@@ -689,6 +694,7 @@ model PullRun {
   attempts       Int            @default(0)
   sessionId      String?
   sessionUrl     String?
+  /// In state checking: why the merge needs a person. It is still wanted.
   blockedOn      String?
   /// The session's own words. Untrusted.
   note           String?
@@ -974,8 +980,8 @@ model Issue {
 
   reports       Report[]
   watchers      Watcher[]
-  verdicts      Verdict[]       @relation("verdictIssue")
-  duplicateIn   Verdict[]       @relation("verdictDuplicateOf")
+  verdicts      Verdict[]         @relation("verdictIssue")
+  duplicateIn   Verdict[]         @relation("verdictDuplicateOf")
   activity      ActivityEntry[]
   fixRuns       FixRun[]
   notifications Notification[]

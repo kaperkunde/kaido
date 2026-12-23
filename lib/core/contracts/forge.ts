@@ -108,6 +108,14 @@ export type ForgeCheckRun = {
   suiteId?: string | null
 }
 
+/** Which checks ran where nothing kept them from it. Names are untrusted. */
+export type ForgeCheckHistory = {
+  /** On the pull request's newest commit without conflicts. Null: none seen. */
+  own: string[] | null
+  /** On each of the last ones merged into the same branch, newest first. */
+  merged: string[][]
+}
+
 /** One run on a branch of one workflow, or of one check without a workflow. */
 export type ForgeBranchRun = {
   /** The same for every run of that workflow or check. */
@@ -250,6 +258,11 @@ export interface ForgeAdapter {
       defaultBranch: string | null
     }>
   >
+  /** `except`: a commit to leave out, as its checks may still be to come. */
+  readCheckHistory(
+    repo: RepoName,
+    input: { number: number; base: string; except: string },
+  ): Promise<Result<ForgeCheckHistory>>
   /**
    * The runs on the newest commits of the default branch and of `second`, and
    * those of `again` as they are now. `missing`: of `again`, deleted since.

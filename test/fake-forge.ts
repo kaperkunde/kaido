@@ -4,6 +4,7 @@ import type {
   ForgeAccount,
   ForgeAdapter,
   ForgeBranchRun,
+  ForgeCheckHistory,
   ForgeCheckRun,
   ForgeIssue,
   ForgePullRequest,
@@ -66,6 +67,8 @@ export type FakeForge = ForgeAdapter & {
   checks: Map<string, ForgeCheckRun[]>
   /** Runs on main branches, by "repo:branch". The default one is "main". */
   branchRuns: Map<string, ForgeBranchRun[]>
+  /** Which checks normally run. Null: it cannot be read. */
+  history: ForgeCheckHistory | null
   /** Why a run failed, by suite. */
   failures: Map<string, { step: string | null; output: string | null }>
   sign(body: string, secret: string): string
@@ -102,6 +105,7 @@ export function fakeForge(): FakeForge {
     users: new Map(),
     heads: new Map(),
     branchRuns: new Map(),
+    history: { own: null, merged: [] },
     failures: new Map(),
     sign: (body, secret) => signBody(secret, body),
 
@@ -220,6 +224,12 @@ export function fakeForge(): FakeForge {
           }
         })
       return ok({ pullRequests, truncated: false, defaultBranch: "main" })
+    },
+    async readCheckHistory(repo, input) {
+      record("readCheckHistory", repo, input)
+      return forge.history
+        ? ok(forge.history)
+        : fail("UNAVAILABLE", "The forge did not answer.")
     },
     async readBranchRuns(repo, input) {
       record("readBranchRuns", repo, input)
