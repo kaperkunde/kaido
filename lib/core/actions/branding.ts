@@ -47,7 +47,6 @@ export const updateBrandingAction = defineAction({
   description:
     "Use this when changing how the public pages, sign-in and mail look.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({
     name: text(60, "The install's name."),
@@ -68,7 +67,6 @@ export const uploadLogoAction = defineAction({
   title: "Upload logo",
   description: "Use this when replacing the install's logo.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({
     data: z

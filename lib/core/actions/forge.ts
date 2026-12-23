@@ -277,7 +277,6 @@ export const disconnectForge = defineAction({
   description:
     "Use this when a forge connection with no repositories should be removed.",
   kind: "write",
-  destructive: true,
   input: z.object({ connectionId: connectionRef }),
   output: z.object({ removed: z.string() }),
   async run(ctx, { connectionId }) {
@@ -621,7 +620,6 @@ export const unlinkRepository = defineAction({
   description:
     "Use this when an app should stop using a repository. The repository and its history stay, and other apps keep using it.",
   kind: "write",
-  destructive: true,
   input: z.object({ app: appRef, repositoryId: repositoryRef }),
   output: z.object({ removed: z.string() }),
   async run(ctx, input) {

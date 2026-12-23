@@ -486,7 +486,6 @@ export const approveSuggestion = defineAction({
   description:
     "Use this when a person agrees with the verdict the AI issue reviewer suggests for a waiting issue. It takes effect at once and may queue a fix or message watchers.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   openWorld: true,
   input: z.object({
@@ -532,7 +531,6 @@ export const setVerdict = defineAction({
   description:
     "Use this when a person chooses the verdict for an issue, replacing any suggestion. It runs as if the AI issue reviewer had decided it and may queue a fix or message watchers.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   openWorld: true,
   input: z.object({
@@ -570,7 +568,6 @@ export const closeIssue = defineAction({
   description:
     "Use this when a person closes an issue with a reason. Watchers are told; spam counts against the reporters.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   openWorld: true,
   input: z.object({
@@ -783,7 +780,6 @@ export const reviewOneIssue = defineAction({
   description:
     "Use this when the AI issue reviewer should look at one issue now. Its verdict takes effect and replaces a suggestion that waits.",
   kind: "write",
-  destructive: true,
   openWorld: true,
   input: z.object({ number }),
   output: z.object({ status, verdict: z.string().nullable() }),
@@ -859,7 +855,6 @@ export const updateOrgRules = defineAction({
   description:
     "Use this when the organization-wide review rules should change. Read them with get_rules first.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({ rules }),
   output: z.object({ done: z.boolean() }),
@@ -880,7 +875,6 @@ export const updateAppRules = defineAction({
   description:
     "Use this when one app's review rules should change. They add to the organization's, and win where the two conflict.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({ app, rules }),
   output: z.object({ done: z.boolean() }),
@@ -901,7 +895,6 @@ export const setAlwaysReviewFixes = defineAction({
   description:
     "Use this when every fix of an app should, or should no longer, wait for a person's approval.",
   kind: "write",
-  destructive: true,
   idempotent: true,
   input: z.object({
     app,

@@ -226,7 +226,6 @@ export const blockReporter = changeReporter(
     title: "Block a reporter",
     description:
       "Use this when a reporter's reports should be rejected at intake from now on.",
-    destructive: true,
   },
   (reporter, now) => ({ blockedAt: reporter.blockedAt ?? now }),
 )
