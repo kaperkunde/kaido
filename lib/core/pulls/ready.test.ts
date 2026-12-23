@@ -40,6 +40,7 @@ const run: NonNullable<Around["run"]> = {
   awaits: { head: "a", names: [] },
   outsideAt: null,
   outsideNote: null,
+  protectedFiles: [],
 }
 const fix = (
   state: NonNullable<Around["fixRun"]>["state"],

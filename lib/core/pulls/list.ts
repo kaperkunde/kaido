@@ -4,6 +4,7 @@ import { parseRepoName } from "@/lib/core/forge/repo-name"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
+import { PULLS } from "@/lib/strings/pulls"
 
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
@@ -53,6 +54,8 @@ const runBrief = {
   awaits: true,
   outsideAt: true,
   outsideNote: true,
+  protectedFiles: true,
+  protectedWhy: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>
@@ -71,6 +74,8 @@ function brief(run: Brief | undefined, head: string, closed: boolean) {
             : run.state,
         merge: run.merge,
         stuck: run.merge && isStuck(run),
+        asks:
+          run.merge && run.headSha === head && run.protectedFiles.length > 0,
         missing: run.headSha === head ? run.missingChecks : [],
         outcome: reopened ? run.closeWhy : (run.outcome ?? run.blockedOn),
         note: run.note,
@@ -165,6 +170,8 @@ export async function listOpenPulls(
       branch: true,
       strategy: true,
       targetBranch: true,
+      protectedFiles: true,
+      protectedWhy: true,
       issue: { select: { number: true } },
     },
   })
@@ -218,6 +225,11 @@ export async function listOpenPulls(
     const holder = run && holds(run) ? run : null
     const merges = holder !== null && mergesItself(holder, pull)
     const { closed } = pull
+    // The newest that says so about what is there now.
+    const touched = [
+      pullRun?.headSha === pull.headSha ? pullRun : undefined,
+      run?.state === "pr_for_human" ? run : undefined,
+    ].find((row) => row && row.protectedFiles.length > 0)
     const waits =
       merged || closed
         ? null
@@ -250,6 +262,10 @@ export async function listOpenPulls(
       ready: !merged && !closed && waits === null,
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor: waits,
+      protectedChange:
+        touched && !merged && !closed
+          ? PULLS.protected(touched.protectedFiles, touched.protectedWhy)
+          : null,
       needsPerson,
       close: close?.why ?? null,
       closeOlder: close?.older ?? false,

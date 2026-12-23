@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Where you wanted the work (a trusted request, a fix you chose or approved, or
+  Merge pressed on a pull request), the fixer changes files under `.github`
+  itself if the solution needs it, without asking first. On a pull request it
+  adds the change to that same one. It never merges by itself: the card says
+  which protected files changed and why, and waits for one press on Merge. For
+  public reports nobody approved it still asks first. Protected `.env` files are
+  now off limits always, also where a comment asks for a change. New over MCP:
+  `protectedChange` and `fixer.asks` in `list_pull_requests`. New migration.
 - An app can send a report again without it being stored twice: give each try
   the same `Idempotency-Key` header. docs/intake-api.md says what else a client
   should do. New migration.
