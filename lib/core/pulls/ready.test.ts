@@ -36,6 +36,7 @@ const run: NonNullable<Around["run"]> = {
   missingChecks: [],
   blockedOn: null,
   closeWhy: null,
+  awaits: { head: "a", names: [] },
 }
 const fix = (
   state: NonNullable<Around["fixRun"]>["state"],
@@ -150,6 +151,21 @@ describe("whether a pull request is ready to merge", () => {
     expect(waits({ checks: "running", pending: ["test"] }, { run })).toBe(
       "Merges once these have passed: test",
     )
+    // One that only a look at the repository's other commits tells of, and
+    // before that look.
+    const missing = { head: "a", names: ["build"] }
+    expect(waits({}, { run: { ...run, awaits: missing } })).toBe(
+      "Merges once these have passed: build",
+    )
+    expect(
+      waits({ ran: ["build"] }, { run: { ...run, awaits: missing } }),
+    ).toBe("Checks passed. Merges in 2 minutes unless another one starts.")
+    for (const awaits of [null, { head: "older", names: [] }]) {
+      expect(waits({}, { run: { ...run, awaits } })).toBe(
+        "Merges once its checks have passed",
+      )
+    }
+    expect(waits({ conflicts: null }, { run })).toContain("look at conflicts")
     // They accepted that for another commit than the fixer's, or a required
     // check is still to come.
     expect(waits(none, { run: { ...accepted, startSha: "b" } })).toBe(

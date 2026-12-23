@@ -247,7 +247,9 @@ export async function requestMerge(
   }
   const before = await checksBefore(db, linked, run)
   if (!before.ok) return before
-  const expected = before.names.filter((name) => !accepted.includes(name))
+  const expected = [...before.names, ...before.held].filter(
+    (name) => !accepted.includes(name),
+  )
   if (expected.some((name) => !checks.runs.some((c) => c.name === name))) {
     return answer(run)
   }

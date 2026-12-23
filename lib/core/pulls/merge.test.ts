@@ -8,8 +8,9 @@ import {
   vi,
 } from "vitest"
 
-import type { ForgeCommit } from "@/lib/core/contracts/forge"
+import type { ForgeCheckRun, ForgeCommit } from "@/lib/core/contracts/forge"
 import { timelineOf } from "@/lib/core/fix/store"
+import { tick as readPulls } from "@/lib/core/pulls/read"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeGithubApp,
@@ -23,6 +24,7 @@ import { mcpCall, mcpRequest } from "@/test/mcp"
 import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
 
 import { startPullCare } from "./care"
+import { listOpenPulls } from "./list"
 import { cancelMerge, requestMerge, type MergeInput } from "./merge"
 
 let test: TestDb
@@ -593,6 +595,119 @@ describe("every check of the commit before the fix", () => {
     const again = await press(repo, { head: sha, mcp: true })
     expect(!again.ok && again.message).toContain("never ran on it: test")
     expect(merges()).toEqual([])
+  })
+})
+
+describe("what Renovate says about its own commits", () => {
+  const age = "renovate/stability-days"
+  const passed = [ciCheck("passed", "checks")]
+
+  /** Its lock file update, as Renovate left it; the fixer adds a commit. */
+  async function update(
+    state: ForgeCheckRun["state"],
+    pull: Parameters<typeof bench.open>[2] = {},
+  ) {
+    const { repo, open } = await setUp({
+      author: "renovate[bot]",
+      title: "Lock file maintenance",
+      checks: [ciCheck("failed", "checks"), ciCheck(state, age)],
+      ...pull,
+    })
+    await press(repo, { fix: true })
+    await bench.pass()
+    const { sha } = await bench.push(repo.id, { checks: passed })
+    await bench.pass()
+    open.mergeable = true
+    return { repo, sha }
+  }
+  const card = async (repo: Repo) => {
+    await test.db.pullRequestSnapshot.deleteMany()
+    await readPulls(test.db, bench.now())
+    const { items } = await listOpenPulls(test.db, repo.orgId, {}, bench.now())
+    return items[0]
+  }
+
+  it("is not waited for on the fixer's commit", async () => {
+    const { repo, sha } = await update("passed")
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+  })
+
+  it("is not waited for where only what ran before tells", async () => {
+    fakes.forge.history = { own: ["checks", age], merged: [] }
+    const { repo } = await update("passed", {
+      mergeable: false,
+      checks: [ciCheck("passed", age)],
+    })
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+
+    fakes.forge.history = { own: null, merged: [["checks", age], [age], [age]] }
+    const other = await update("passed", { mergeable: false, checks: [] })
+    await bench.pass(3)
+    expect((await bench.run(other.repo.id)).state).toBe("merged")
+  })
+
+  it("lets a run go on that waited for it before", async () => {
+    const { repo } = await update("passed")
+    // As the version before left it, forty minutes in.
+    await test.db.pullRun.updateMany({
+      data: { checkingAt: new Date(+bench.now() - 40 * MINUTE) },
+    })
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("comes to the person at once where the wait was not over", async () => {
+    const { repo, sha } = await update("pending")
+    await bench.pass()
+    expect((await card(repo))?.waitsFor).toBe(
+      `Merges once these have passed: ${age}`,
+    )
+    await bench.pass(3)
+    expect(merges()).toEqual([])
+    expect(await card(repo)).toMatchObject({
+      ready: false,
+      fixer: {
+        state: "stopped",
+        missing: [age],
+        outcome: expect.stringContaining("Renovate still held this update"),
+      },
+    })
+    // The one press it takes.
+    await press(repo, { head: sha, acceptMissing: [age] })
+    await bench.pass()
+    await bench.pass(3)
+    expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+  })
+
+  it("still counts on its own commit", async () => {
+    const { repo } = await setUp({
+      checks: [...passed, ciCheck("pending", age)],
+    })
+    await press(repo, { fix: true })
+    await bench.pass(5)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    expect((await card(repo))?.waitsFor).toBe(
+      "Merges once its checks have passed",
+    )
+    expect(merges()).toEqual([])
+  })
+
+  it("does not hide another check that is missing", async () => {
+    const { repo } = await update("passed", {
+      checks: [
+        ciCheck("failed", "checks"),
+        ciCheck("passed", "build"),
+        ciCheck("passed", age),
+      ],
+    })
+    await bench.pass(5)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    expect((await card(repo))?.waitsFor).toBe(
+      "Merges once these have passed: build",
+    )
   })
 })
 

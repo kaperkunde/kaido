@@ -19,6 +19,7 @@ type Run = Pick<
   | "headSha"
   | "blockedOn"
   | "closeWhy"
+  | "awaits"
 > & { missingChecks: string[] }
 
 export type Around = {
@@ -37,6 +38,12 @@ export type Around = {
   now: Date
 }
 
+/** The checks that the last look at this commit missed. Null: no look yet. */
+function awaited(run: Pick<PullRun, "awaits" | "headSha">): string[] | null {
+  const { head, names } = Object(run.awaits) as Record<string, unknown>
+  return head === run.headSha && Array.isArray(names) ? names.map(String) : null
+}
+
 /** What a merge that was pressed waits for. */
 function merging(
   pull: StoredPull,
@@ -51,10 +58,15 @@ function merging(
   if (pull.headSha !== run.headSha) return WAITS.thenMerge([])
   // The next look sends it to the fixer.
   if (pull.checks === "failed" || pull.conflicts) return WAITS.fixerThenMerge
-  const names = [...new Set([...pull.pending, ...absent])]
+  const missed = awaited(run)
+  // What is stored about the pull request can be the newer of the two.
+  const late = missed?.filter((name) => !pull.ran?.includes(name)) ?? []
+  const names = [...new Set([...pull.pending, ...absent, ...late])]
   const since = run.checkingAt ?? now
   const minutes = Math.ceil((+since + CI_SETTLE_MS - +now) / 60_000)
-  if (names.length === 0) {
+  // It says when only once it is known that nothing is missing.
+  if (missed && names.length === 0) {
+    if (pull.conflicts === null) return WAITS.conflictsUnknown
     if (pull.checks === "passed") return WAITS.passedSoFar(minutes)
     // Accepted for the commit they saw, not for one the fixer made.
     if (

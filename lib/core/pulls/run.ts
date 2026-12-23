@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util"
+
 import { ok, type Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
@@ -42,6 +44,7 @@ import {
 } from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { forgeFor } from "@/lib/core/forge"
+import { saidByBot } from "@/lib/core/forge/bots"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState, Repo } from "@/lib/generated/prisma/client"
@@ -876,14 +879,17 @@ async function watch(db: Db, run: PullRun, now: Date): Promise<void> {
 /**
  * The names of the checks that must show on a commit the fixer made: those of
  * the commit it started from, back through earlier runs that made that one. A
- * check that never registers is not a check that passed.
+ * check that never registers is not a check that passed. `held`: what a bot
+ * still waited for on its own commit. It says so only there, so the commit on
+ * top is not free of it.
  */
 export async function checksBefore(
   db: Db,
   linked: Linked,
   run: Pick<PullRun, "repoId" | "prNumber" | "startSha" | "headSha">,
-): Promise<Result<{ names: string[] }>> {
+): Promise<Result<{ names: string[]; held: string[] }>> {
   const names = new Set<string>()
+  const said = new Map<string, ForgeCheckRun["state"]>()
   const seen = new Set([run.headSha])
   let sha: string | undefined = run.startSha
   for (let step = 0; sha && step < 8; step++) {
@@ -891,7 +897,10 @@ export async function checksBefore(
       seen.add(sha)
       const checks = await linked.forge.getChecks(linked.repo, sha)
       if (!checks.ok) return checks
-      for (const check of checks.runs) names.add(check.name)
+      for (const { name, state } of checks.runs) {
+        if (!saidByBot(name)) names.add(name)
+        else if (!said.has(name)) said.set(name, state)
+      }
     }
     const earlier: { startSha: string }[] = await db.pullRun.findMany({
       where: { repoId: run.repoId, prNumber: run.prNumber, headSha: sha },
@@ -899,7 +908,8 @@ export async function checksBefore(
     })
     sha = earlier.find((row) => !seen.has(row.startSha))?.startSha
   }
-  return ok({ names: [...names] })
+  const held = [...said].filter(([, state]) => state === "pending")
+  return ok({ names: [...names], held: held.map(([name]) => name) })
 }
 
 /** What the checks on a commit come to, for a pull request. */
@@ -1107,8 +1117,8 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
       })
     : null
   // Until the fix run is done with its branch, its head is not looked at.
-  const held = claimed !== null || run.heldById !== null
-  const moved = changed(pr, held ? run.headSha : sha, run, run.headSha)
+  const waits = claimed !== null || run.heldById !== null
+  const moved = changed(pr, waits ? run.headSha : sha, run, run.headSha)
   if (moved) {
     await end(db, run, now, "stopped", moved)
     return
@@ -1144,6 +1154,9 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   const expected = [
     ...new Set([...repo.requiredChecks, ...before.names, ...(usual ?? [])]),
   ].filter((name) => !accepted.includes(name))
+  const absent = (names: string[]) =>
+    names.filter((name) => !checks.runs.some((row) => row.name === name))
+  const held = absent(before.held).filter((name) => !accepted.includes(name))
   let verdict = judge(checks.runs, expected, waited)
   // The forge needs a moment after a push to work out the conflicts.
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
@@ -1198,9 +1211,7 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
   }
   if (verdict === "pending") {
     if (waited > CI_TIMEOUT_MS) {
-      const missing = expected.filter(
-        (name) => !checks.runs.some((row) => row.name === name),
-      )
+      const missing = [...absent(expected), ...held]
       const why = missing.length
         ? PULL_RUN.missing(oneLine(missing.join(", ")))
         : PULL_RUN.noResult
@@ -1212,7 +1223,21 @@ async function check(db: Db, run: PullRun, now: Date): Promise<void> {
       })
       return
     }
-    if (run.error) await movePull(db, run, { error: null }, now)
+    // For the card: what is still to show, on this commit.
+    const awaits = {
+      head: run.headSha,
+      names: [...new Set([...absent(expected), ...held])],
+    }
+    const same = isDeepStrictEqual(run.awaits, awaits)
+    if (run.error || !same) {
+      await movePull(db, run, { error: null, awaits }, now)
+    }
+    return
+  }
+  if (held.length > 0) {
+    // Nobody will say on this commit that the wait is over.
+    const why = PULL_RUN.botWaits(oneLine(held.join(", ")))
+    await end(db, run, now, "stopped", why, { missingChecks: held })
     return
   }
   if (!run.merge) {

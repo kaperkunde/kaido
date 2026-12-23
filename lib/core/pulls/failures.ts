@@ -13,6 +13,7 @@ import {
   readFailures,
   type FailedCheck,
 } from "@/lib/core/fix/failures"
+import { saidByBot } from "@/lib/core/forge/bots"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import { PULL_RUN } from "@/lib/strings/pulls"
 
@@ -161,9 +162,10 @@ export function usualChecks({
   own,
   merged,
 }: ForgeCheckHistory): string[] | null {
-  if (own) return own
+  const ran = (names: string[]) => names.filter((name) => !saidByBot(name))
+  if (own) return ran(own)
   if (merged.length === 0) return null
-  const checked = merged.filter((names) => names.length > 0)
+  const checked = merged.map(ran).filter((names) => names.length > 0)
   return [...new Set(checked.flat())].filter(
     (name) =>
       checked.filter((names) => names.includes(name)).length * 2 >

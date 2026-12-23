@@ -197,6 +197,8 @@ export const PULL_RUN = {
   shared:
     "Its branch is one that others merge into, so the fixer does not push to it.",
   missing: (names: string) => `Not green: these checks never ran: ${names}`,
+  botWaits: (names: string) =>
+    `Its checks passed, but Renovate still held this update back (${names}), and it does not look at the fixer's commit.`,
   unknownChecks:
     "GitHub runs no checks while there are conflicts, and nothing merged before shows which normally run. Look at the checks that ran, then press Merge.",
   tooLarge: "Nothing was added: the change is too large to check.",

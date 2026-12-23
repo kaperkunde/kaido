@@ -50,6 +50,7 @@ const runBrief = {
   acceptNoChecks: true,
   closeWhy: true,
   checkingAt: true,
+  awaits: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>
