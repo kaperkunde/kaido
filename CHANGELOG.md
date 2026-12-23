@@ -5,6 +5,15 @@
 - Report a problem with Kaido, by the version number: admins file it in their
   own install, under an app named Kaido that the first report makes. Connect
   your fork to it to have it fixed. Also `report_kaido_problem` over MCP.
+- Pull requests say "Ready to merge" when they can be merged now, and otherwise
+  what they wait for. Ready ones come first, also on the overview, and an
+  issue and a fix run show their pull request. The words for checks are now
+  running, passed and failed, and an update that Renovate holds back is on hold.
+- Those pages update by themselves, and a finished check shows within seconds.
+  An App you made earlier needs two more events ticked for that:
+  docs/self-hosting.md, Forges.
+- Merge on a pull request without checks merges at once when its last change is
+  over two minutes old. Else the card says how long it waits, and then "Merged".
 - Fix setup: after a save, the switch and the boxes went back to how the page
   had loaded them, and the next save turned fixing off again. A save also no
   longer clears required checks the form did not show, or puts back a setting

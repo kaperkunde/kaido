@@ -42,6 +42,7 @@ export type FakeForge = ForgeAdapter & {
       ownBranch: boolean
       mergeable: boolean | null
       blocked: boolean
+      updatedAt?: Date
       headByPerson: boolean
     }
   >
@@ -258,6 +259,7 @@ export function fakeForge(): FakeForge {
           mergeable: open ? open.mergeable : true,
           blocked: open?.blocked ?? false,
           createdAt: new Date("2026-12-01T00:00:00Z"),
+          updatedAt: open?.updatedAt,
         },
       })
     },

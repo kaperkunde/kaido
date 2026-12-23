@@ -8,7 +8,7 @@ import { createTestDb, type TestDb } from "@/test/db"
 import { makeGithubApp, makeRepo } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
-import { tick } from "./read"
+import { markPullsStale, readStaleSoon, tick } from "./read"
 
 const MINUTE = 60_000
 const start = new Date("2026-12-10T12:00:00Z")
@@ -94,7 +94,7 @@ describe("reading open pull requests", () => {
       })
     }
     await tick(test.db, at(10))
-    await tick(test.db, at(12))
+    await tick(test.db, at(11))
     expect(reads()).toHaveLength(4)
   })
 
@@ -146,34 +146,96 @@ describe("reading open pull requests", () => {
     expect(reads()).toHaveLength(1)
   })
 
-  it("reads again at the next pass after a webhook", async () => {
-    const repo = await makeRepo(test.db)
+  it("does not hurry for one that only Renovate holds back", async () => {
+    await makeRepo(test.db)
+    let asked = 0
+    fakes.forge.listOpenPullRequests = async () => {
+      asked++
+      return ok({
+        pullRequests: [openPull(1, { checks: "held" })],
+        truncated: false,
+        defaultBranch: null,
+      })
+    }
     await tick(test.db, start)
-    const rawBody = JSON.stringify({
-      action: "synchronize",
-      installation: {
-        id: Number(
-          (
-            await test.db.forgeConnection.findUniqueOrThrow({
-              where: { id: repo.connectionId },
-            })
-          ).installationId,
-        ),
-      },
-      repository: { full_name: repo.fullName },
-      pull_request: { number: 1 },
-    })
-    await handleForgeWebhook(test.db, {
-      provider: "github",
-      rawBody,
-      headers: new Headers({
-        "x-github-event": "pull_request",
-        "x-github-delivery": `d-${repo.id}`,
-        "x-hub-signature-256": signBody("test-secret", rawBody),
-      }),
-      now: at(1),
-    })
-    await tick(test.db, at(2))
-    expect(reads()).toHaveLength(2)
+    await tick(test.db, at(4))
+    expect(asked).toBe(1)
   })
+
+  it("reads only what a delivery made old, once for a burst", async () => {
+    const [told, other] = [await makeRepo(test.db), await makeRepo(test.db)]
+    const now = new Date()
+    await tick(test.db, new Date(now.getTime() - 1000))
+    await markPullsStale(test.db, told.id, now)
+    await Promise.all([readStaleSoon(test.db, 0), readStaleSoon(test.db, 0)])
+    expect(reads().slice(2)).toMatchObject([{ repo: told.fullName }])
+    await readStaleSoon(test.db, 0)
+    expect(reads()).toHaveLength(3)
+    expect((await snapshot(other.id)).staleAt).toBeNull()
+  })
+
+  it("keeps one that Kaido merged for ten minutes", async () => {
+    const repo = await makeRepo(test.db)
+    fakes.forge.listOpenPullRequests = async () => list(1, 2)
+    await tick(test.db, start)
+    await test.db.pullRun.create({
+      data: {
+        orgId: repo.orgId,
+        repoId: repo.id,
+        prNumber: 1,
+        title: "Change 1",
+        headRef: "topic-1",
+        baseRef: "main",
+        startSha: "head-1",
+        headSha: "head-1",
+        trigger: "merge",
+        merge: true,
+        state: "merged",
+        finishedAt: at(1),
+      },
+    })
+    fakes.forge.listOpenPullRequests = async () => list()
+    await tick(test.db, at(5))
+    // The other was merged or closed elsewhere: it is simply gone.
+    expect((await snapshot(repo.id)).items).toMatchObject([{ number: 1 }])
+    await tick(test.db, at(12))
+    expect((await snapshot(repo.id)).items).toEqual([])
+  })
+
+  it.each([
+    ["pull_request", { action: "synchronize", pull_request: { number: 1 } }],
+    ["check_suite", { action: "completed" }],
+    ["status", { state: "success" }],
+  ])(
+    "reads again at the next pass after a %s delivery",
+    async (event, extra) => {
+      const repo = await makeRepo(test.db)
+      await tick(test.db, start)
+      const rawBody = JSON.stringify({
+        installation: {
+          id: Number(
+            (
+              await test.db.forgeConnection.findUniqueOrThrow({
+                where: { id: repo.connectionId },
+              })
+            ).installationId,
+          ),
+        },
+        repository: { full_name: repo.fullName },
+        ...extra,
+      })
+      await handleForgeWebhook(test.db, {
+        provider: "github",
+        rawBody,
+        headers: new Headers({
+          "x-github-event": event,
+          "x-github-delivery": `d-${repo.id}`,
+          "x-hub-signature-256": signBody("test-secret", rawBody),
+        }),
+        now: at(1),
+      })
+      await tick(test.db, at(2))
+      expect(reads()).toHaveLength(2)
+    },
+  )
 })

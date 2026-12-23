@@ -1,9 +1,9 @@
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
-import type { PullRequestSnapshot } from "@/lib/generated/prisma/client"
+import type { Prisma, PullRequestSnapshot } from "@/lib/generated/prisma/client"
 import { PULLS } from "@/lib/strings/pulls"
 
-import { storedPulls, toStored } from "./snapshot"
+import { storedPulls, toStored, type StoredPull } from "./snapshot"
 
 /**
  * Reads each connected repository's open pull requests into its snapshot. The
@@ -13,12 +13,16 @@ import { storedPulls, toStored } from "./snapshot"
 const MINUTE = 60_000
 /** How old a snapshot may get. A webhook makes it old at once. */
 const FRESH_MS = 5 * MINUTE
-/** While checks run or the forge is still looking for conflicts. */
-const UNSETTLED_MS = 2 * MINUTE
+/** While checks run or the forge is looking for conflicts: at every pass. */
+const UNSETTLED_MS = 50_000
 /** After a failure, webhook or not: a refusing forge is left alone. */
 const ERROR_MS = 10 * MINUTE
 const PER_TICK = 24
 const AT_ONCE = 4
+/** Deliveries come in bursts, and the forge adds the checks up after them. */
+const SOON_MS = 2000
+/** How long one that Kaido merged stays in the list, shown as merged. */
+const MERGED_MS = 10 * MINUTE
 
 export async function markPullsStale(
   db: Db,
@@ -61,6 +65,28 @@ async function claim(
   return taken.count === 1
 }
 
+/** Those the forge no longer lists because a press of Merge got them in. */
+async function justMerged(
+  db: Db,
+  repoId: string,
+  open: StoredPull[],
+  now: Date,
+): Promise<StoredPull[]> {
+  const merged = await db.pullRun.findMany({
+    where: {
+      repoId,
+      state: "merged",
+      finishedAt: { gt: new Date(now.getTime() - MERGED_MS) },
+    },
+    select: { prNumber: true },
+  })
+  if (merged.length === 0) return []
+  const numbers = new Set(merged.map((run) => run.prNumber))
+  for (const pull of open) numbers.delete(pull.number)
+  const before = await db.pullRequestSnapshot.findUnique({ where: { repoId } })
+  return storedPulls(before?.items).filter((pull) => numbers.has(pull.number))
+}
+
 async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
   const save = (data: {
     items?: object[]
@@ -77,8 +103,9 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       await save({ error: listed.message })
       return
     }
+    const items = listed.pullRequests.map(toStored)
     await save({
-      items: listed.pullRequests.map(toStored),
+      items: [...items, ...(await justMerged(db, repoId, items, now))],
       readAt: now,
       truncated: listed.truncated,
       error: null,
@@ -93,9 +120,38 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
   }
 }
 
+let soon: Promise<unknown> | null = null
+
+/** After a delivery: reads what it made old, without waiting for the minute. */
+export function readStaleSoon(db: Db, wait = SOON_MS): Promise<unknown> {
+  soon ??= new Promise((resolve) => setTimeout(resolve, wait)).then(() => {
+    // What is delivered from here on starts another one.
+    soon = null
+    return readDue(db, new Date(), {
+      pullRequestSnapshot: { staleAt: { not: null } },
+    }).catch((error) => {
+      console.error(
+        "[pulls] read after a delivery failed",
+        error instanceof Error ? error.name : "error",
+      )
+    })
+  })
+  return soon
+}
+
 /** Once a minute: reads what is due, the longest waiting first. */
 export async function tick(db: Db, now: Date): Promise<string> {
+  const read = await readDue(db, now)
+  return read === 0 ? "idle" : `read ${read}`
+}
+
+async function readDue(
+  db: Db,
+  now: Date,
+  where: Prisma.RepoWhereInput = {},
+): Promise<number> {
   const repos = await db.repo.findMany({
+    where,
     select: { id: true, pullRequestSnapshot: true },
   })
   const tried = (repo: (typeof repos)[number]) =>
@@ -113,5 +169,5 @@ export async function tick(db: Db, now: Date): Promise<string> {
     }
   }
   await Promise.all(Array.from({ length: AT_ONCE }, worker))
-  return read === 0 ? "idle" : `read ${read}`
+  return read
 }

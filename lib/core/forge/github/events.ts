@@ -84,6 +84,8 @@ export type GithubPayload = {
   issue?: GithubIssue
   comment?: GithubComment
   pull_request?: { number: number; merged?: boolean }
+  /** Of a `status` delivery. */
+  state?: string
   repository?: { full_name?: string }
   installation?: { id?: number }
   repositories_added?: { full_name: string }[]
@@ -164,6 +166,14 @@ export function parseGithubEvent(
       number: payload.pull_request.number,
       merged: Boolean(payload.pull_request.merged),
     }
+  }
+  // The App is told of these only where its owner ticked them.
+  if (
+    ((event === "check_suite" || event === "check_run") &&
+      payload.action === "completed") ||
+    (event === "status" && payload.state !== "pending")
+  ) {
+    return { ...base, type: "checks_finished" }
   }
   return null
 }

@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { Select } from "@kaperkunde/ui/input"
 
 import { NoOrganization } from "@/components/issues/parts"
+import { KeepFresh } from "@/components/pulls/keep-fresh"
 import { PullCards } from "@/components/pulls/pull-cards"
 import { PullNotices } from "@/components/pulls/pull-notices"
 import { PullRunList } from "@/components/pulls/pull-run-list"
@@ -79,9 +80,15 @@ export default async function PullRequestsPage({
     <>
       <PageHeader
         title={PULLS.title}
-        description={PULLS.openCount(total)}
+        description={[
+          PULLS.openCount(total),
+          result.ready > 0 && PULLS.readyCount(result.ready),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         actions={<RunFixerButton />}
       />
+      <KeepFresh />
       {rule.ok && rule.enabled && rule.capReached && (
         <p className="text-sm">{PULLS.capReached}</p>
       )}

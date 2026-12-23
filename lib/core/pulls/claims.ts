@@ -5,7 +5,7 @@ import type { FixState } from "@/lib/generated/prisma/enums"
  * The states in which a fix run still works on its branch or judges it. A run
  * at `pr_open` or later waits for a person, so its pull request is free.
  */
-const WORKING: FixState[] = [
+export const WORKING: FixState[] = [
   "starting",
   "session_running",
   "blocked",

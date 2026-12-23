@@ -132,6 +132,38 @@ describe("merging a green one", () => {
     expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
+  it("merges at once without checks where the last push is a while ago", async () => {
+    const { repo, open } = await setUp({ checks: [] })
+    open.updatedAt = new Date(bench.now().getTime() - 3 * MINUTE)
+    expect(await press(repo)).toMatchObject({ ok: false })
+    expect(await press(repo, { acceptNoChecks: true })).toMatchObject({
+      ok: true,
+      state: "merged",
+    })
+    expect(merges()).toHaveLength(1)
+  })
+
+  it("waits out what is left after a push just now", async () => {
+    const { repo, open } = await setUp({ checks: [] })
+    open.updatedAt = new Date(bench.now().getTime() - MINUTE - 1)
+    expect(await press(repo, { acceptNoChecks: true })).toMatchObject({
+      state: "checking",
+    })
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("does not take a missing required check for no checks", async () => {
+    const { repo, open } = await setUp(
+      { checks: [] },
+      { requiredChecks: ["test"] },
+    )
+    open.updatedAt = new Date(bench.now().getTime() - 60 * MINUTE)
+    await pressed(repo, { acceptNoChecks: true })
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    expect(merges()).toEqual([])
+  })
+
   it("keeps that answer while the forge works out conflicts", async () => {
     const { repo, open } = await setUp({ checks: [], mergeable: null })
     await press(repo, { acceptNoChecks: true })

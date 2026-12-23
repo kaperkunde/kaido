@@ -15,6 +15,7 @@ import {
   type Action,
   type ActionCtx,
 } from "@/lib/core/contracts/action"
+import { readStaleSoon } from "@/lib/core/pulls/read"
 import { kickJobs } from "@/lib/core/runner"
 import { getDb } from "@/lib/db"
 import { sameOrigin } from "@/lib/server/request"
@@ -54,6 +55,8 @@ async function perform<I extends z.ZodObject, O extends z.ZodObject>(
         revalidatePath("/", "layout")
         // What it left for a job, such as an import, starts now.
         kickJobs(ctx.db)
+        // And what it changed on a pull request shows.
+        void readStaleSoon(ctx.db)
       }
       return result as Result<Out<O>>
     },

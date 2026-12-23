@@ -41,7 +41,11 @@ describe("Forgejo's open pull requests", () => {
   it("reads every page, and each head's status", async () => {
     const statuses: Record<string, object> = {
       sha1: { state: "failure", total_count: 2 },
-      sha2: { state: "pending", total_count: 1 },
+      sha2: {
+        state: "pending",
+        total_count: 1,
+        statuses: [{ context: "test", status: "pending" }],
+      },
       sha3: { state: "", total_count: 0 },
       sha4: { state: "success", total_count: 1 },
     }
@@ -69,7 +73,13 @@ describe("Forgejo's open pull requests", () => {
     const result = await list()
     expect(result.ok && result.pullRequests).toMatchObject([
       { number: 1, checks: "failed", conflicts: true, isBot: false },
-      { number: 2, checks: "running", draft: true, conflicts: null },
+      {
+        number: 2,
+        checks: "running",
+        pending: ["test"],
+        draft: true,
+        conflicts: null,
+      },
       { number: 3, checks: "none", isBot: true, ownBranch: true },
       { number: 4, checks: "passed", ownBranch: false },
     ])
