@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
+import { COMMENTS } from "@/lib/strings/fix"
 import { QUEUE } from "@/lib/strings/review"
 
 import { TriageQueue, type QueueItem } from "./triage-queue"
@@ -21,7 +22,7 @@ const repo = (id: string) => ({
   delivery: null,
 })
 
-const item = (fixRepos: string[]) =>
+const item = (fixRepos: string[], resumes = false) =>
   ({
     number: 7,
     title: "Export leaves out attachments",
@@ -33,7 +34,7 @@ const item = (fixRepos: string[]) =>
     fixerNote: "Which limit?",
     fixerNoteStep: "fix",
     question: true,
-    askedBy: { repoId: "worker", strategy: "pr" },
+    askedBy: { repoId: "worker", strategy: "pr", resumes },
     recommended: null,
     recommendation: null,
     verdict: null,
@@ -55,9 +56,9 @@ const repos = {
   worker: { ...landing, rulesChooseDelivery: false },
 }
 
-const shown = (fixRepos: string[]) =>
+const shown = (fixRepos: string[], resumes = true) =>
   renderToStaticMarkup(
-    <TriageQueue items={[item(fixRepos)]} total={1} repos={repos} />,
+    <TriageQueue items={[item(fixRepos, resumes)]} total={1} repos={repos} />,
   )
 
 describe("a fixer's question on a card", () => {
@@ -66,6 +67,13 @@ describe("a fixer's question on a card", () => {
     expect(html).toContain(QUEUE.askedIn("acme/worker"))
     expect(html).toContain(QUEUE.effect.pr("worker"))
     expect(html).not.toContain("<select")
+  })
+
+  it("goes on with one tap, while the session waits", () => {
+    expect(shown(["web", "worker"])).toContain(COMMENTS.goOn)
+    expect(shown(["web", "worker"], false)).not.toContain(COMMENTS.goOn)
+    // Another repository is a new run: that needs a choice first.
+    expect(shown(["web"])).not.toContain(COMMENTS.goOn)
   })
 
   it("asks where to fix once that repository no longer allows it", () => {

@@ -1,6 +1,7 @@
 import type { Db } from "@/lib/db"
 
 import { settle } from "./settle"
+import { ACTIVE_STATES } from "./states"
 import { move } from "./store"
 
 /** The forge says a pull request was merged. */
@@ -12,7 +13,8 @@ export async function pullRequestMerged(
     where: {
       repoId: input.repoId,
       prNumber: input.prNumber,
-      state: { in: ["pr_open", "pr_for_human", "waiting_ci"] },
+      // Also while its session works on a comment, or waits.
+      state: { in: [...ACTIVE_STATES, "paused", "pr_for_human"] },
     },
   })
   for (const run of runs) {

@@ -25,12 +25,15 @@ export const PULLS = {
   into: (branch: string) => `into ${branch}`,
   draft: "Draft",
   checks: {
-    passed: "Checks pass",
-    failed: "Checks fail",
-    running: "Checks run",
+    passed: "Checks passed",
+    failed: "Checks failed",
+    running: "Checks running",
+    held: "On hold",
     none: "No checks",
     unknown: "Checks unknown",
   },
+  ready: "Ready to merge",
+  readyCount: (count: number) => `${count} ready to merge`,
   conflicts: "Has conflicts",
   needsPerson: "Needs a person",
   issue: (number: number) => `Issue #${number}`,
@@ -71,6 +74,53 @@ export const PULLS = {
   askedBy: (name: string) => `asked by ${name}`,
 }
 
+/** "build, test and 2 more". */
+function named(names: string[]) {
+  const shown = names.slice(0, 3).join(", ")
+  return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown
+}
+
+const within = (minutes: number) =>
+  minutes > 1 ? `in ${minutes} minutes` : "within a minute or so"
+
+/** Why a pull request is not ready to merge. */
+export const WAITS = {
+  draft: "Waits until it is no longer a draft",
+  fixer: "Waits for the fixer",
+  fixerAsks: "Waits for you: the fixer needs an answer",
+  conflicts: (base: string) => `Waits for its conflicts with ${base} to go`,
+  conflictsUnknown: "Waits for a look at conflicts",
+  failed: (names: string[]) =>
+    names.length ? `Waits for a fix: ${named(names)}` : "Waits for a fix",
+  running: (names: string[]) =>
+    names.length ? `Waits for ${named(names)}` : "Waits for its checks",
+  held: "Waits until the update is old enough for Renovate",
+  absent: (names: string[]) =>
+    `Waits for checks that did not run: ${named(names)}`,
+  unknown: "Its checks could not be read",
+  none: "No checks ran, so you decide",
+  review: {
+    changes: "Waits for the changes a review asks for",
+    required: "Waits for a review",
+  },
+  person: "Waits for you to look at it",
+  rules: {
+    blocked: "GitHub blocks it: a required review or check is missing",
+    behind: "Waits for the newest changes of the branch it goes into",
+  },
+  /** Merge was pressed. */
+  merging: "It is being merged.",
+  fixerThenMerge: "The fixer works on it first. Then it merges.",
+  thenMerge: (names: string[]) =>
+    names.length
+      ? `Merges once these have passed: ${named(names)}`
+      : "Merges once its checks have passed",
+  noChecksYet: (minutes: number) =>
+    `No checks so far. Merges ${within(minutes)} unless one starts.`,
+  passedSoFar: (minutes: number) =>
+    `Checks passed. Merges ${within(minutes)} unless another one starts.`,
+}
+
 /** One run of the fixer on a pull request. */
 export const PULL_RUN = {
   state: {
@@ -78,7 +128,7 @@ export const PULL_RUN = {
     starting: "Starting",
     running: "Fixing",
     blocked: "Needs you",
-    checking: "Waiting for checks",
+    checking: "Looking at checks",
     merging: "Merging",
     merged: "Merged",
     passed: "Green",
@@ -86,8 +136,8 @@ export const PULL_RUN = {
     failed: "Failed",
     cancelled: "Cancelled",
   },
-  green: "Checks pass. A person merges.",
-  toFixer: "Checks fail: the fixer gets it green first",
+  green: "Checks passed. A person merges.",
+  toFixer: "Checks failed: the fixer gets it green first",
   notMerged: (why: string) => `Not merged. ${why}`,
   mergedInto: (branch: string) => `Merged into ${branch}.`,
   atRequest: (name: string) => `At the request of ${name}`,
@@ -164,12 +214,11 @@ export const MERGE = {
   close: "Not now",
   cancel: "Cancel merge",
   cancelling: "Cancelling…",
-  waits: "Merges once green.",
   draft: "A draft cannot be merged.",
   noRepo: "That repository does not exist.",
   github: "Merging needs a GitHub repository.",
   merged: "It is merged already.",
-  changed: "It changed since you looked. Reload and press again.",
+  changed: "It changed since you looked. Look at it again, then press again.",
   older: "The fixer is working on an older commit of it. Stop that run first.",
   again: "It changed meanwhile. Press again.",
   nothingWaits: "No merge is waiting.",
@@ -193,8 +242,8 @@ export const MERGE = {
     target: (title: string, repo: string, number: number, base: string) =>
       `“${title}” (${repo} #${number}) into ${base}.`,
     green:
-      "Checks pass. Kaido waits for the checks, then merges. This can take a few minutes.",
-    none: "It has no checks. Kaido waits a few minutes for any to show, then merges without them.",
+      "Checks passed. Kaido makes sure that no more start, then merges. This can take a few minutes.",
+    none: "It has no checks. Kaido merges without them. After a push in the last 2 minutes it first waits for one to start.",
     fix: "The fixer first gets it green. It then merges without asking again.",
     working:
       "The fixer is working on it. Merge once green, without asking again?",
@@ -204,7 +253,11 @@ export const MERGE = {
       "With conflicts, it may ask you to press Merge once more after the fix.",
     noneFix:
       "If it conflicts, the fixer goes first and adds commits. If they have no checks, nothing is merged and you are asked again.",
-    wait: "Checks still run. It merges once they pass.",
+    wait: "Checks are still running. It merges once they pass.",
+    look: "Kaido looks at its checks and conflicts first. It merges once they are fine.",
+    required: (names: string) =>
+      `These required checks have not started on it: ${names}. It merges once they pass. Kaido waits an hour at most.`,
+    held: "Renovate holds this update until it is old enough. Kaido waits an hour at most, then you press again.",
     waitFix:
       "If they fail, the fixer gets it green first, and it then merges without asking again.",
     waitStop: "If they fail, nothing is merged.",

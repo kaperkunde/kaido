@@ -6,7 +6,7 @@ import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
 import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { paths } from "@/lib/core/urls"
-import { PULLS } from "@/lib/strings/pulls"
+import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { MergeButton } from "./merge-button"
 import { PullStatePill } from "./pull-state"
@@ -16,7 +16,8 @@ export type PullRow = Awaited<ReturnType<typeof listOpenPulls>>["items"][number]
 const CHECK_TONES: Record<PullRow["checks"], Tone> = {
   passed: "success",
   failed: "danger",
-  running: "warning",
+  running: "primary",
+  held: "neutral",
   none: "neutral",
   unknown: "neutral",
 }
@@ -29,7 +30,12 @@ function FixerRun({ run }: { run: NonNullable<PullRow["fixer"]> }) {
   return (
     <div className="border-border mt-2 flex flex-col gap-1 border-t pt-2">
       <p className="flex flex-wrap items-center gap-2">
-        <PullStatePill state={run.state} />
+        {/* A merge that waits says above what for. */}
+        {run.merge && run.state === "checking" ? (
+          <Pill tone="primary">{PULL_RUN.asked}</Pill>
+        ) : (
+          <PullStatePill state={run.state} />
+        )}
         {run.outcome && (
           <span className="min-w-0 text-sm wrap-anywhere">{run.outcome}</span>
         )}
@@ -85,6 +91,8 @@ export function PullCards({
             <bdi>{PULLS.into(pull.base)}</bdi>
           </p>
           <p className="mt-1 flex flex-wrap gap-1">
+            {pull.ready && <Pill tone="success">{PULLS.ready}</Pill>}
+            {pull.merged && <Pill tone="success">{PULL_RUN.state.merged}</Pill>}
             {pull.needsPerson && (
               <Pill tone="warning">{PULLS.needsPerson}</Pill>
             )}
@@ -94,8 +102,13 @@ export function PullCards({
             </Pill>
             {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
           </p>
-          {pull.fixer && <FixerRun run={pull.fixer} />}
-          {merge && pull.github && <MergeButton pull={pull} />}
+          {pull.waitsFor && (
+            <p className="text-sm wrap-anywhere">
+              <bdi>{pull.waitsFor}</bdi>
+            </p>
+          )}
+          {pull.fixer && !pull.merged && <FixerRun run={pull.fixer} />}
+          {merge && pull.github && !pull.merged && <MergeButton pull={pull} />}
           {(pull.issueNumber !== null || pull.fixRun) && (
             <p className="flex flex-wrap gap-x-4">
               {pull.issueNumber !== null && (

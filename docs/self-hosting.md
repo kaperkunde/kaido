@@ -88,7 +88,9 @@ it does not merge issues that already exist.
 - **GitHub:** Kaido creates a GitHub App for your install (connect a repository
   in the wizard or an app's repositories tab). There are no token settings. The
   App's webhook needs `KAIDO_URL` to be reachable from GitHub; without it,
-  issues are polled.
+  issues are polled. An App made before Kaido asked for check events shows a
+  finished check after a minute or so. For seconds, open the App's settings on
+  GitHub, Permissions & events, and tick **Check suite** and **Status**.
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.
 

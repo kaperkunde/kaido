@@ -5,16 +5,35 @@
 - Report a problem with Kaido, by the version number: admins file it in their
   own install, under an app named Kaido that the first report makes. Connect
   your fork to it to have it fixed. Also `report_kaido_problem` over MCP.
+- Pull requests say "Ready to merge" when they can be merged now, and otherwise
+  what they wait for. Ready ones come first, also on the overview, and an
+  issue and a fix run show their pull request. The words for checks are now
+  running, passed and failed, and an update that Renovate holds back is on hold.
+- Those pages update by themselves, and a finished check shows within seconds.
+  An App you made earlier needs two more events ticked for that:
+  docs/self-hosting.md, Forges.
+- Merge on a pull request without checks merges at once when its last change is
+  over two minutes old. Else the card says how long it waits, and then "Merged".
 - Fix setup: after a save, the switch and the boxes went back to how the page
   had loaded them, and the next save turned fixing off again. A save also no
   longer clears required checks the form did not show, or puts back a setting
   that was changed elsewhere before the page was refreshed.
+- `update_fix_setup` leaves every setting as it is that is left out, also the
+  protected paths, the environment and the branch to merge into. Give an empty
+  list or null to clear one.
 - The issue reviewer is told in which repository an issue was filed, which is
   normally the one to fix.
 - A fix in a repository without any checks goes to a person after 10 minutes and
   says so, instead of after an hour as "CI did not finish in time".
 - The fixer may change protected files where the team or a trusted request asks
   for that change. The pull request still always waits for a person.
+- When the fixer needs you, for example for a setting only you can change, its
+  session waits. Your answer, or one tap on "I did it, go on", goes to that same
+  session. Other fixes in the repository go on meanwhile. New migration.
+- A comment on an issue whose fix has an open pull request reaches the fixer
+  too. It can add commits to it, and Kaido checks them like the first ones.
+- A fix run says it waits for your answer only while it does. Afterwards it
+  reads "Answered" or "Ended", also for older runs.
 - When the fixer needs you, the issue says it is waiting for your answer and
   shows its whole question. Answer in the notes field and send it to fix.
 - Only deleted data, revoked or rotated secrets and replies to watchers are

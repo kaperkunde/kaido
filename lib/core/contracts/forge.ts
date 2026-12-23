@@ -59,6 +59,8 @@ export type ForgePullRequestState = {
   /** Branch protection says no: a required review or check is missing. */
   blocked: boolean
   createdAt: Date
+  /** The last push is no newer than this. */
+  updatedAt?: Date
 }
 
 /** An open pull request, as a forge lists it. Its words are untrusted. */
@@ -77,8 +79,19 @@ export type ForgeOpenPullRequest = {
   headSha: string
   headByPerson: boolean
   labels: string[]
-  /** "unknown" when the forge would not say. */
-  checks: "passed" | "failed" | "running" | "none" | "unknown"
+  /**
+   * "held": only a bot's own waiting time is not over, and nothing runs.
+   * "unknown": the forge would not say.
+   */
+  checks: "passed" | "failed" | "running" | "held" | "none" | "unknown"
+  /** The names of the checks that are not finished, and of those that failed. */
+  pending?: string[]
+  failed?: string[]
+  /** The names of all of them. Left out where they are not all known. */
+  ran?: string[]
+  /** What the forge says about reviews, and whether its rules let it merge. */
+  review?: "changes" | "required" | null
+  rules?: "blocked" | "behind" | null
   /** Null while the forge has not worked it out. */
   conflicts: boolean | null
   createdAt: Date
@@ -130,6 +143,8 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
   | { type: "pull_request_closed"; number: number; merged: boolean }
   /** Opened, pushed to, retitled and the like: the list of them is old. */
   | { type: "pull_request_changed"; number: number }
+  /** Checks on some commit finished: what the list says of them is old. */
+  | { type: "checks_finished" }
 )
 
 export type ForgeRepository = {

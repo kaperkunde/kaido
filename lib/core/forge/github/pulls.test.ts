@@ -116,6 +116,61 @@ describe("GitHub's open pull requests", () => {
     })
   })
 
+  it("names the checks, and knows Renovate's waiting time from a running one", async () => {
+    const run = (name: string, conclusion: string | null) => ({
+      __typename: "CheckRun",
+      name,
+      status: conclusion ? "COMPLETED" : "IN_PROGRESS",
+      conclusion,
+    })
+    const age = {
+      __typename: "StatusContext",
+      context: "renovate/stability-days",
+      state: "PENDING",
+    }
+    const checks = (state: string, nodes: object[], totalCount?: number) => ({
+      commits: {
+        nodes: [
+          {
+            commit: {
+              statusCheckRollup: {
+                state,
+                contexts: { totalCount: totalCount ?? nodes.length, nodes },
+              },
+            },
+          },
+        ],
+      },
+    })
+    route = () => ({
+      body: page([
+        node(1, checks("PENDING", [run("test", "SUCCESS"), age])),
+        node(2, checks("PENDING", [run("test", null), age])),
+        node(3, checks("PENDING", [age], 101)),
+        node(4, {
+          ...checks("FAILURE", [run("test", "FAILURE"), run("e2e", "SKIPPED")]),
+          mergeStateStatus: "BLOCKED",
+          reviewDecision: "REVIEW_REQUIRED",
+        }),
+      ]),
+    })
+    const result = await list()
+    expect(result.ok && result.pullRequests).toMatchObject([
+      { checks: "held", ran: ["test", "renovate/stability-days"] },
+      { checks: "running", pending: ["test", "renovate/stability-days"] },
+      { checks: "running" },
+      {
+        checks: "failed",
+        failed: ["test"],
+        pending: [],
+        review: "required",
+        rules: "blocked",
+      },
+    ])
+    // Not all of them were listed, so nothing is said about which ran.
+    expect(result.ok && result.pullRequests[2]).not.toHaveProperty("ran")
+  })
+
   it("keeps the list when only the checks are refused", async () => {
     route = () => ({
       body: {
@@ -185,6 +240,17 @@ describe("GitHub's open pull requests", () => {
         number: 7,
       })
     }
+    const told = (name: string, payload: object) =>
+      parseGithubEvent(
+        new Headers({ "x-github-event": name, "x-github-delivery": "d2" }),
+        { repository: { full_name: "acme/web" }, ...payload },
+      )
+    const finished = { type: "checks_finished" }
+    expect(told("check_suite", { action: "completed" })).toMatchObject(finished)
+    expect(told("check_run", { action: "completed" })).toMatchObject(finished)
+    expect(told("check_run", { action: "created" })).toBeNull()
+    expect(told("status", { state: "failure" })).toMatchObject(finished)
+    expect(told("status", { state: "pending" })).toBeNull()
     expect(event("assigned")).toBeNull()
     expect(event("closed")).toMatchObject({ type: "pull_request_closed" })
   })

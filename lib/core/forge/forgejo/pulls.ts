@@ -2,7 +2,7 @@ import { ok, type Result } from "@kaperkunde/next-kit"
 
 import type { ForgeOpenPullRequest, RepoName } from "@/lib/core/contracts/forge"
 
-import { looksLikeBot } from "../bots"
+import { looksLikeBot, onlyHeld } from "../bots"
 import { forgeRequest, type ForgeClient } from "../http"
 
 /** The open pull requests of a Forgejo or Gitea repository. */
@@ -36,21 +36,38 @@ const CHECKS: Record<string, ForgeOpenPullRequest["checks"]> = {
   pending: "running",
 }
 
+type Checks = Pick<ForgeOpenPullRequest, "checks" | "pending" | "failed">
+
 async function checksOf(
   client: ForgeClient,
   repo: RepoName,
   sha: string | undefined,
-): Promise<ForgeOpenPullRequest["checks"]> {
-  if (!sha) return "unknown"
-  const result = await forgeRequest<{ state?: string; total_count?: number }>(
-    client,
-    "GET",
-    `/repos/${repo}/commits/${encodeURIComponent(sha)}/status`,
-  )
-  if (!result.ok) return "unknown"
-  const { state, total_count } = result.data
-  if (!total_count) return "none"
-  return CHECKS[state ?? ""] ?? "unknown"
+): Promise<Checks> {
+  if (!sha) return { checks: "unknown" }
+  const result = await forgeRequest<{
+    state?: string
+    total_count?: number
+    statuses?: { context?: string; status?: string }[] | null
+  }>(client, "GET", `/repos/${repo}/commits/${encodeURIComponent(sha)}/status`)
+  if (!result.ok) return { checks: "unknown" }
+  const { state, total_count, statuses } = result.data
+  if (!total_count) return { checks: "none" }
+  const named = (of: ForgeOpenPullRequest["checks"]) => [
+    ...new Set(
+      (statuses ?? []).flatMap((row) =>
+        row.context && CHECKS[row.status ?? ""] === of ? [row.context] : [],
+      ),
+    ),
+  ]
+  const checks = CHECKS[state ?? ""] ?? "unknown"
+  const pending = named("running")
+  const whole = statuses?.length === total_count
+  return {
+    checks:
+      checks === "running" && whole && onlyHeld(pending) ? "held" : checks,
+    pending,
+    failed: named("failed"),
+  }
 }
 
 /** `repo` has been checked to be an "owner/name". */
@@ -96,10 +113,9 @@ export async function listForgejoPulls(
       // Forgejo repositories are not fixed or merged from here.
       headByPerson: false,
       labels: (row.labels ?? []).map((label) => label.name ?? ""),
-      checks:
-        Date.now() < deadline
-          ? await checksOf(client, repo, row.head?.sha)
-          : "unknown",
+      ...(Date.now() < deadline
+        ? await checksOf(client, repo, row.head?.sha)
+        : { checks: "unknown" as const }),
       // A draft is never "mergeable" there, conflicting or not.
       conflicts:
         draft || row.mergeable === undefined ? null : row.mergeable === false,

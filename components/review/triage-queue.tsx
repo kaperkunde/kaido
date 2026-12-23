@@ -24,6 +24,7 @@ import {
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
 import { paths } from "@/lib/core/urls"
+import { COMMENTS } from "@/lib/strings/fix"
 import { QUEUE } from "@/lib/strings/review"
 
 import { AppChoice } from "./app-choice"
@@ -285,6 +286,8 @@ function Card({
     recommended?.kind === "fix"
       ? landing(item, recommended.repoId, repos)
       : null
+  /** The answer goes to the session that asked. */
+  const resumes = askedHere && item.askedBy?.resumes === true
   const fixable = !appChoice && fixRepos.length > 0
   // Fixing was switched off since: approving would only be refused.
   const unavailable =
@@ -346,11 +349,11 @@ function Card({
    * A fix of the chosen repository, with what was typed. The suggested one is
    * an approval; any other is the person's own verdict.
    */
-  const fix = () =>
+  const fix = (words = text.trim()) =>
     act(async () => {
       const choosable = fixRepos.find((row) => row.id === target)?.delivery
       const lands = notesLands!.kind
-      const notes = text.trim() || undefined
+      const notes = words || undefined
       const suggested = fixesSuggested
       const state = suggested
         ? await approveReviewAction({
@@ -377,13 +380,20 @@ function Card({
         setConfirming(false)
         return setError(QUEUE.changed)
       }
-      finish(QUEUE.done.fix)
+      finish(resumes ? QUEUE.done.answer : QUEUE.done.fix)
     })
 
-  /** A comment the AI issue reviewer and the fixer read. */
+  /**
+   * A comment the AI issue reviewer and the fixer read. Beside a question it
+   * is no answer: that has a button of its own.
+   */
   const comment = () =>
     act(async () => {
-      const state = await commentToFixerAction({ number, text })
+      const state = await commentToFixerAction({
+        number,
+        text,
+        saveOnly: item.question,
+      })
       if (state.status === "error") return setError(state.error)
       setText("")
       setOpen(null)
@@ -393,7 +403,11 @@ function Card({
   const sendBack = () =>
     act(async () => {
       if (text.trim()) {
-        const saved = await commentToFixerAction({ number, text })
+        const saved = await commentToFixerAction({
+          number,
+          text,
+          saveOnly: true,
+        })
         if (saved.status === "error") return setError(saved.error)
         setText("")
       }
@@ -414,9 +428,9 @@ function Card({
     })
   }
 
-  /** A merge is pressed twice. */
+  /** A merge is pressed twice, but not again for a run that goes on. */
   const fixMerging = () =>
-    notesLands?.kind === "merge_dev" ? setConfirming(true) : fix()
+    notesLands?.kind === "merge_dev" && !resumes ? setConfirming(true) : fix()
 
   // Fix is on the card whatever is suggested.
   const otherFix = fixable && !item.question && approvable?.kind !== "fix"
@@ -580,7 +594,12 @@ function Card({
 
       {confirming ? (
         <div className="flex flex-wrap gap-2">
-          <Button size="lg" className={BUTTON} disabled={pending} onClick={fix}>
+          <Button
+            size="lg"
+            className={BUTTON}
+            disabled={pending}
+            onClick={() => fix()}
+          >
             {QUEUE.confirmMerge(notesLands!.branch)}
           </Button>
           <Button
@@ -598,14 +617,27 @@ function Card({
             <div className="flex gap-1.5">
               {item.question ? (
                 fixable && (
-                  <Button
-                    size="lg"
-                    className={WIDE}
-                    disabled={pending || !text.trim() || !repoId}
-                    onClick={fixMerging}
-                  >
-                    {QUEUE.answer}
-                  </Button>
+                  <>
+                    <Button
+                      size="lg"
+                      className={WIDE}
+                      disabled={pending || !text.trim() || !repoId}
+                      onClick={fixMerging}
+                    >
+                      {QUEUE.answer}
+                    </Button>
+                    {resumes && !text.trim() && (
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        className={WIDE}
+                        disabled={pending}
+                        onClick={() => fix(COMMENTS.goOnWords)}
+                      >
+                        {COMMENTS.goOn}
+                      </Button>
+                    )}
+                  </>
                 )
               ) : approvable ? (
                 <Button
@@ -682,7 +714,7 @@ function Card({
             className={`${BUTTON} self-start`}
             disabled={pending || !repoId}
             // This press is the confirmation a merge asks for.
-            onClick={fix}
+            onClick={() => fix()}
           >
             {notesLands?.kind === "merge_dev"
               ? QUEUE.confirmMerge(notesLands.branch)

@@ -12,24 +12,30 @@ export const SUGGESTED_PROTECTED_PATHS = [".github/**", "infra/**", "**/*.env*"]
 export const FORGEJO_REASON =
   "Fixing needs GitHub. Forgejo repositories cannot be fixed."
 
+/** A repository's protected paths, or what is offered until it is set up. */
+export const protectedPathsOf = (repo: {
+  fixingEnabled: boolean
+  protectedPaths: string[]
+}) =>
+  !repo.fixingEnabled && repo.protectedPaths.length === 0
+    ? SUGGESTED_PROTECTED_PATHS
+    : repo.protectedPaths
+
+/** What is left out stays as it is. */
 export type FixSetupInput = {
   repoId: string
   orgId: string
   enabled: boolean
   strategy: FixStrategy
   baseBranch: string
-  targetBranch: string | null
-  /** Left out: as it is. */
+  targetBranch?: string | null
   rulesChooseDelivery?: boolean
-  /** Left out: as it is. */
   redGreen?: boolean
-  /** Left out: as it is. Off without redGreen. */
+  /** Off without redGreen. */
   onlyReproduced?: boolean
-  /** Left out: as they are. */
   requiredChecks?: string[]
-  protectedPaths: string[]
-  environmentId: string | null
-  /** Left out: as they are. */
+  protectedPaths?: string[]
+  environmentId?: string | null
   instructions?: string
 }
 
@@ -51,7 +57,9 @@ export async function saveFixSetup(
   const targetBranch =
     input.strategy === "merge_dev" ||
     (rulesChooseDelivery && input.strategy === "pr")
-      ? input.targetBranch
+      ? input.targetBranch === undefined
+        ? repo.targetBranch
+        : input.targetBranch
       : null
 
   if (input.enabled) {
@@ -93,12 +101,12 @@ export async function saveFixSetup(
       fixingEnabled: input.enabled,
       strategy: input.strategy,
       baseBranch: input.baseBranch,
-      targetBranch,
+      targetBranch: input.targetBranch === undefined ? undefined : targetBranch,
       rulesChooseDelivery,
       redGreen,
       onlyReproduced,
       requiredChecks: input.requiredChecks,
-      protectedPaths: input.protectedPaths,
+      protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
       fixerEnvironmentId: input.environmentId,
       fixerInstructions: input.instructions,
     },

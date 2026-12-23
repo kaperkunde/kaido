@@ -120,6 +120,8 @@ export type QueueFixInput = {
   triage?: Triage
   /** Only reproduce: no fix follows. */
   reproduceOnly?: boolean
+  /** The person who decided it, by name. */
+  by?: string
 }
 
 export type QueuedFix = { fixRun: FixRun }

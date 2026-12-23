@@ -56,7 +56,8 @@ async function triedAlready(
     where: {
       issueId,
       trustedPerson: { not: null },
-      state: { in: FINAL_STATES },
+      // One that asks something was tried too.
+      state: { in: [...FINAL_STATES, "paused"] },
     },
     orderBy: { createdAt: "desc" },
   })

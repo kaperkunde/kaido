@@ -28,5 +28,6 @@ export function getFixer(): Fixer {
     send: unconfigured,
     stop: unconfigured,
     archive: unconfigured,
+    unarchive: unconfigured,
   }
 }

@@ -1105,6 +1105,9 @@ enum FixState {
   cancelled
   /// The fixer ended without a change, on purpose.
   abandoned
+  /// Its session is kept and waits; `abandonReason` says for what. It holds no
+  /// repository. A run that goes on is `queued` with its session.
+  paused
   /// A run that only reproduces pushed its failing test.
   reproduced
   /// No failing test could be written.
@@ -1174,6 +1177,11 @@ model FixRun {
   prNumber           Int?
   prUrl              String?
   ciState            String?
+  /// The commit of `branch` at the end of the session's last turn.
+  headSha            String?
+  /// A resumed session: when it wrote what it had said until then. Only newer
+  /// words are an answer.
+  heardAt            DateTime?
   /// Untrusted text from the session. Stored and shown, never put in a prompt.
   summary            String?
   /// The session's note for the person who merges, also shown in the pull

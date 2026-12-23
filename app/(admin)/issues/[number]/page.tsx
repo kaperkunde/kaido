@@ -7,6 +7,7 @@ import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
 import { CloseOrReopen } from "@/components/issues/header-actions"
+import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { AppChoice, MoveToApp } from "@/components/review/app-choice"
 import { FixingOff } from "@/components/review/fixing-off"
 import { ReviewActions } from "@/components/review/review-actions"
@@ -274,10 +275,16 @@ export default async function IssuePage({
         </section>
       )}
 
+      <LinkedPulls issueId={issue.id} />
+
       {/* Always in sight: not inside a tab. */}
       <Composer
         number={number}
         waiting={Boolean(awaiting)}
+        answers={
+          awaiting?.askedBy?.resumes &&
+          fixRepos.some((repo) => repo.id === awaiting.askedBy!.repoId)
+        }
         reviewable={!busy && !issue.appUndecided}
       />
 

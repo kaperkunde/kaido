@@ -38,7 +38,7 @@ export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
                 <FixStateBadge
                   state={run.state}
                   step={run.step}
-                  reason={run.abandonReason}
+                  question={run.question}
                 />
               </Link>
             </li>

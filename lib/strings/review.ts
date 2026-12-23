@@ -306,6 +306,7 @@ export const QUEUE = {
   reviewed: "Reviewed again",
   done: {
     fix: "Fix queued",
+    answer: "Answered",
     ask: "Question sent",
     hold: "On hold",
     close: "Closed",

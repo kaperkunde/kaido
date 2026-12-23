@@ -2,6 +2,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { getFixer } from "@/lib/core/fix/fixer"
+import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
@@ -155,6 +156,14 @@ export async function requestMerge(
   const accepted = red ? [] : absent
 
   const at = input.now
+  // Checks start at a push. Where none have by now and they said to merge
+  // without, there is nothing to wait for; after a newer push, what is left.
+  const settled = new Date(at.getTime() - CI_SETTLE_MS)
+  const quiet =
+    input.acceptNoChecks && checks.runs.length === 0 && pr.updatedAt
+      ? pr.updatedAt
+      : at
+  const since = new Date(Math.min(Math.max(+quiet, +settled), +at))
   const { count } = await db.pullRun.createMany({
     // Pressed twice at once: one run.
     skipDuplicates: true,
@@ -177,7 +186,7 @@ export async function requestMerge(
       fresh: true,
       startSha: sha,
       headSha: sha,
-      checkingAt: red ? null : at,
+      checkingAt: red ? null : since,
       createdAt: at,
       updatedAt: at,
       timeline: [{ at: at.toISOString(), event: PULL_RUN.asked, detail: by }],
@@ -196,10 +205,14 @@ export async function requestMerge(
   }
   // Merged at once only where every check that must show is known and passed.
   // Else CI may not have registered yet: the run waits for it to settle.
-  if (running || repo.requiredChecks.length === 0) return answer(run)
+  const none = checks.runs.length === 0 && since <= settled
+  if (running || (repo.requiredChecks.length === 0 && !none)) {
+    return answer(run)
+  }
   const before = await checksBefore(db, linked, run)
   if (!before.ok) return before
-  if (before.names.some((name) => !checks.runs.some((c) => c.name === name))) {
+  const expected = before.names.filter((name) => !accepted.includes(name))
+  if (expected.some((name) => !checks.runs.some((c) => c.name === name))) {
     return answer(run)
   }
 

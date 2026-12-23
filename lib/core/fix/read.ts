@@ -3,6 +3,8 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { ABANDON } from "@/lib/strings/fix"
 
+import { questionOf, questionSelect } from "./question"
+import { asksPerson } from "./states"
 import { timelineOf } from "./store"
 
 /** Fix runs as the screens and agents see them. */
@@ -13,6 +15,7 @@ export const runInclude = {
       number: true,
       title: true,
       app: { select: { slug: true, name: true } },
+      ...questionSelect,
     },
   },
   repo: { select: { id: true, fullName: true } },
@@ -37,6 +40,7 @@ export function runSummary(run: Row) {
     step: run.step,
     reproduceOnly: run.reproduceOnly,
     abandonReason: run.abandonReason,
+    question: questionOf(run, run.issue),
     createdAt: run.createdAt.toISOString(),
   }
 }
@@ -48,8 +52,9 @@ export async function runDetail(db: Db, run: Row) {
     orderBy: [{ createdAt: "asc" }, { number: "asc" }],
     select: { number: true },
   })
+  const summary = runSummary(run)
   return {
-    ...runSummary(run),
+    ...summary,
     baseBranch: run.baseBranch,
     targetBranch: run.targetBranch,
     branch: run.branch,
@@ -65,12 +70,19 @@ export async function runDetail(db: Db, run: Row) {
     blockedOn: run.blockedOn,
     // Also for runs stored before these words.
     outcome:
-      run.abandonReason === "needs_person" ? ABANDON.waiting : run.outcome,
+      summary.question && asksPerson(run)
+        ? ABANDON.question[summary.question]
+        : run.outcome,
     error: run.error,
     attempts: run.attempts,
     timeline: timelineOf(run).map((entry) =>
-      run.abandonReason === "needs_person" && entry.event === ABANDON.timeline
-        ? { ...entry, event: ABANDON.asked }
+      summary.question && entry.event === ABANDON.timeline
+        ? {
+            ...entry,
+            event: ABANDON.asked,
+            // The reason was stored ahead of the note, and said "waiting".
+            detail: entry.detail?.replace(ABANDON.storedReason, ""),
+          }
         : entry,
     ),
     testTaskText: run.testTaskText,

@@ -19,6 +19,8 @@ export type FakeFixer = Fixer & {
   >
   /** While true, sending a message fails. */
   refuseSend: boolean
+  /** While true, an archived session can be brought back. */
+  allowUnarchive: boolean
   set(externalId: string, poll: FixerPoll): void
 }
 
@@ -28,6 +30,7 @@ export function fakeFixer(): FakeFixer {
     signedIn: true,
     down: false,
     refuseSend: false,
+    allowUnarchive: false,
     sessions: new Map(),
     set(externalId, poll) {
       const session = fixer.sessions.get(externalId)
@@ -83,6 +86,16 @@ export function fakeFixer(): FakeFixer {
     async archive(externalId) {
       const session = fixer.sessions.get(externalId)
       if (session) session.archived = true
+      return ok()
+    },
+    async unarchive(externalId) {
+      const session = fixer.sessions.get(externalId)
+      if (fixer.down) return unavailable()
+      if (!fixer.allowUnarchive || !session) {
+        return fail("INVALID", "It asks for a trusted device.")
+      }
+      session.archived = false
+      session.poll = { ...session.poll, state: "turn_ended" }
       return ok()
     },
   }
