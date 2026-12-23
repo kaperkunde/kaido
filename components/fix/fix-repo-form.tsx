@@ -12,7 +12,7 @@ import { useActionState, useEffect, useState } from "react"
 
 import { updateFixSetupAction } from "@/lib/actions/fix"
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
-import { SETUP, STRATEGY } from "@/lib/strings/fix"
+import { INSTRUCTIONS, SETUP, STRATEGY } from "@/lib/strings/fix"
 
 export type FixRepo = {
   id: string
@@ -24,6 +24,7 @@ export type FixRepo = {
   requiredChecks: string[]
   protectedPaths: string[]
   environmentId: string | null
+  instructions: string
 }
 
 export function FixRepoForm({
@@ -46,6 +47,7 @@ export function FixRepoForm({
     requiredChecks: repo.requiredChecks.join(", "),
     protectedPaths: repo.protectedPaths.join("\n"),
     environmentId: repo.environmentId ?? "",
+    instructions: repo.instructions,
   })
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((current) => ({ ...current, [key]: value }))
@@ -169,6 +171,22 @@ export function FixRepoForm({
           className="font-mono"
           value={form.protectedPaths}
           onChange={(event) => set("protectedPaths", event.target.value)}
+        />
+      </Field>
+
+      <Field
+        label={INSTRUCTIONS.label}
+        htmlFor={id("instructions")}
+        hint={INSTRUCTIONS.hint}
+        error={errorOf("instructions")}
+      >
+        <Textarea
+          id={id("instructions")}
+          name="instructions"
+          rows={5}
+          maxLength={4000}
+          value={form.instructions}
+          onChange={(event) => set("instructions", event.target.value)}
         />
       </Field>
 
