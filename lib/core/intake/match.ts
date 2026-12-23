@@ -38,6 +38,7 @@ export async function nearestIssue(
     WHERE i."appId" = ${appId}
       AND NOT i."appUndecided"
       AND NOT i."mainBranch"
+      AND NOT i."outage"
       AND i."embedding" IS NOT NULL
       AND i."embeddingModel" = ${`${provider.name}:${provider.model}`}
       AND i."embeddingDims" = ${provider.dimensions}::integer

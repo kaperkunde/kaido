@@ -16,8 +16,10 @@ export function ChannelChip({
         ? "portal"
         : channel === "admin"
           ? "admin"
-          : provider === "forgejo"
-            ? "Forgejo"
-            : "GitHub"
+          : channel === "monitor"
+            ? "outage"
+            : provider === "forgejo"
+              ? "Forgejo"
+              : "GitHub"
   return <Pill>{label}</Pill>
 }

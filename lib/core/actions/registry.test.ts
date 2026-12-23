@@ -112,6 +112,7 @@ describe("the action registry", () => {
       "revoke_admin_invite",
       "revoke_admin_token",
       "revoke_api_key",
+      "revoke_outage_key",
       "rotate_webhook_secret",
     ])
   })

@@ -41,10 +41,12 @@ export const paths = {
   agents: () => "/agents",
   welcome: () => "/welcome",
   settings: (
-    page: "organization" | "branding" | "fixer" | "admins" | "trusted",
+    page:
+      "organization" | "branding" | "fixer" | "admins" | "trusted" | "outages",
   ) => `/settings/${page}`,
 
   apiReports: () => "/api/v1/reports",
+  apiOutages: () => "/api/v1/outages",
   openapi: () => "/api/v1/openapi.json",
   forgeWebhook: (provider: "github" | "forgejo") =>
     `/api/forge/${provider}/webhook`,

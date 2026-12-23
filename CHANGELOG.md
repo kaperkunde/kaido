@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Uptime Kuma can report outages through a webhook. A service that is down for 3
+  minutes becomes an issue, several at once become one, and it closes by itself
+  when the service is back. Set it up under Settings > Outages, or with
+  `create_outage_key`; docs/uptime-kuma.md has the steps. New over MCP:
+  `get_outage_settings`, `create_outage_key`, `revoke_outage_key`,
+  `set_outage_monitor`. Intake numbers now count outages too. New migration.
 - An app can send a report again without it being stored twice: give each try
   the same `Idempotency-Key` header. docs/intake-api.md says what else a client
   should do. New migration.

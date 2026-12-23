@@ -220,6 +220,7 @@ export async function appDetail(db: Db, app: App, now = new Date()) {
       api: count("api"),
       forge: count("forge"),
       portal: count("portal"),
+      monitor: count("monitor"),
     },
   }
 }

@@ -6,6 +6,7 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { moveReports } from "@/lib/core/issues/move-reports"
 import { kaidoJobs } from "@/lib/core/jobs"
 import { notifyWatchers } from "@/lib/core/notify"
+import { rememberApp } from "@/lib/core/outages/monitors"
 import { countCollapsed } from "@/lib/core/reporters/flood"
 import { appsUsing } from "@/lib/core/repos/links"
 import { chooseApp, type AppChoice } from "@/lib/core/review/route-app"
@@ -148,7 +149,9 @@ async function apply(
   const provider = issue.forgeRepo?.connection.provider
   const label = issue.mainBranch
     ? routingActivity.mainBranch
-    : `${provider ? forgeNames[provider] : "Repository"} issue #${issue.forgeNumber}`
+    : issue.outage
+      ? routingActivity.outage
+      : `${provider ? forgeNames[provider] : "Repository"} issue #${issue.forgeNumber}`
   const note = (tx: DbTx, issueId: string, body: string) =>
     tx.activityEntry.create({
       data: { issueId, type: "status", body, createdAt: now },
@@ -186,8 +189,8 @@ async function apply(
   // As at intake: a trusted request keeps its own issue.
   const ownIssue = (await trustedReports(db, { ...issue, appId })).length > 0
   // The same text as a report the app has needs no model.
-  // A failing main branch keeps its own issue, whatever it resembles.
-  const text = open && !issue.mainBranch ? first : undefined
+  // What Kaido made itself keeps its own issue, whatever it resembles.
+  const text = open && !issue.mainBranch && !issue.outage ? first : undefined
   const copy =
     app && text && !ownIssue ? await exactIssue(db, { appId, text, now }) : null
   const embedded = text && !copy ? await embedSafely(text) : null
@@ -237,6 +240,7 @@ async function apply(
         maybeDuplicateOfId: maybe ? match.issueId : null,
       },
     })
+    if (issue.outage) await rememberApp(tx, issue.id, appId, false)
     await note(tx, issue.id, chosen)
     return null
   })
@@ -264,13 +268,23 @@ export async function routeIssue(
   if (!issue?.appRouting) return "nothing to choose"
   const repoId =
     issue.forgeRepoId ?? (issue.mainBranch ? issue.reports[0]?.repoId : null)
-  const apps = repoId ? await appsUsing(db, repoId) : []
+  // An outage came from no repository: any of the apps can be it.
+  const apps = issue.outage
+    ? await db.app.findMany({
+        where: { orgId: issue.orgId },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      })
+    : repoId
+      ? await appsUsing(db, repoId)
+      : []
   // Outside the locks: a person need not wait for the model to choose first.
   const choice: AppChoice = apps.length
     ? await choose(db, issue, apps)
     : { sure: true, appId: issue.appId, reason: "" }
 
-  const key = `inlet:${repoId}:${issue.forgeNumber}`
+  const key = issue.outage
+    ? `route:${issue.id}`
+    : `inlet:${repoId}:${issue.forgeNumber}`
   return withLock(key, () =>
     withIssueLock(issueId, async () => {
       const current = await load(db, issueId)

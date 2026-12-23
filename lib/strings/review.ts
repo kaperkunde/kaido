@@ -31,6 +31,7 @@ export const NOTICES = {
     not_a_bug: "We looked at this: it works as designed.",
     spam: "This was closed.",
     duplicate: "This was closed as a duplicate.",
+    recovered: "This works again.",
   },
   fixStarted: "A fix for this is being worked on.",
   fixed: "A fix for this has been merged.",

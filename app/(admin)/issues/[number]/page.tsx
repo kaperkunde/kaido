@@ -61,7 +61,9 @@ export default async function IssuePage({
           <li key={report.id} className={`${CARD} flex flex-col gap-2`}>
             <p className="flex flex-wrap items-center gap-2 text-xs">
               <ChannelChip channel={report.channel} provider={provider} />
-              <TrustChip trust={report.trust} provider={provider} />
+              {report.channel !== "monitor" && (
+                <TrustChip trust={report.trust} provider={provider} />
+              )}
               {report.kind === "reply" && <Pill>{UI.reply}</Pill>}
               <span>{report.reporter}</span>
               {report.trusted && (

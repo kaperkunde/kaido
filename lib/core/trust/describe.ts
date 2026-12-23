@@ -54,6 +54,11 @@ function from(report: Described): string[] {
       ...(app ? ["Posted for them by the app:", quoted(app)] : []),
     ]
   }
+  if (report.channel === "monitor") {
+    return [
+      "From: Uptime Kuma, which watches the team's services. Nobody can answer a question. The cause can be outside the code. Kaido closes the issue once the service is back, unless a fix is under way.",
+    ]
+  }
   if (report.channel === "portal") {
     return ["From: somebody at the support portal."]
   }

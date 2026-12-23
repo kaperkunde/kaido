@@ -4,6 +4,7 @@ import type { Decider } from "@/lib/core/contracts/seams"
 import { embedSafely } from "@/lib/core/embeddings/safe"
 import { exactIssue } from "@/lib/core/intake/exact"
 import { nearestIssue } from "@/lib/core/intake/match"
+import { rememberApp } from "@/lib/core/outages/monitors"
 import { appUses } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
 import { forgeErrors, routingActivity } from "@/lib/strings/forge"
@@ -37,11 +38,27 @@ async function repoOf(
   return report?.repoId ?? null
 }
 
-/** The apps the issue can go to: none when it did not come from a repository. */
+/**
+ * The apps the issue can go to: any for an outage, else those of its
+ * repository, and none when it did not come from one.
+ */
 export async function appChoices(
   db: Db,
-  issue: { id: string; appId: string; forgeRepoId: string | null },
+  issue: {
+    id: string
+    orgId: string
+    appId: string
+    forgeRepoId: string | null
+    outage: boolean
+  },
 ): Promise<{ id: string; slug: string; name: string }[]> {
+  if (issue.outage) {
+    return db.app.findMany({
+      where: { orgId: issue.orgId },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, slug: true, name: true },
+    })
+  }
   const repoId = await repoOf(db, issue)
   if (!repoId) return []
   return db.app.findMany({
@@ -67,8 +84,10 @@ export async function appChoiceOf(
   db: Db,
   issue: {
     id: string
+    orgId: string
     appId: string
     forgeRepoId: string | null
+    outage: boolean
     appUndecided: boolean
     appRouting: boolean
     appSuggestedId: string | null
@@ -118,14 +137,18 @@ export async function setIssueApp(
     const app = await db.app.findFirst({
       where: { id: appId, orgId: issue.orgId },
     })
-    if (!app || !repoId || !(await appUses(db, appId, repoId))) {
+    const fits =
+      issue.outage || (repoId !== null && (await appUses(db, appId, repoId)))
+    if (!app || !fits) {
       return fail("INVALID", forgeErrors.noOtherApp, { field: "app" })
     }
     // What the first app's own users sent must not travel along.
     if (
       moving &&
       (issue.reports.some(
-        (report) => report.channel !== "forge" || report.repoId !== repoId,
+        (report) =>
+          report.channel !== "monitor" &&
+          (report.channel !== "forge" || report.repoId !== repoId),
       ) ||
         issue.watchers.some(
           (watcher) =>
@@ -136,8 +159,9 @@ export async function setIssueApp(
     }
 
     const open = issue.status !== "closed"
-    // Matching works per app, so it happens now that there is one.
-    const first = issue.reports[0]?.text
+    // Matching works per app, so it happens now that there is one. An outage
+    // is never matched.
+    const first = issue.outage ? undefined : issue.reports[0]?.text
     // The same text as a report of that app needs no model.
     const exact =
       open && first ? await exactIssue(db, { appId, text: first, now }) : null
@@ -181,6 +205,7 @@ export async function setIssueApp(
           ...(open ? { status: "new" as const, lastReviewedAt: null } : {}),
         },
       })
+      if (issue.outage) await rememberApp(tx, issueId, appId, true)
       await tx.verdict.updateMany({
         where: { issueId, state: "awaiting_review" },
         data: { state: "replaced" },

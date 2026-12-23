@@ -29,6 +29,7 @@ const channelCounts = z.object({
   api: z.number().int(),
   forge: z.number().int(),
   portal: z.number().int(),
+  monitor: z.number().int(),
 })
 
 const detail = z.object({

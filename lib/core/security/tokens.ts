@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto"
 /** API keys and admin tokens: shown once, stored as a hash and a prefix. */
 
 export const API_KEY_PREFIX = "kd_live_"
+export const OUTAGE_KEY_PREFIX = "kd_outage_"
 export const ADMIN_TOKEN_PREFIX = "kd_admin_"
 
 export function hashToken(token: string): string {
