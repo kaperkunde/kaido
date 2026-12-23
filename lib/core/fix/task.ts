@@ -1,7 +1,10 @@
-import { redact } from "@kaperkunde/security"
-
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
+
+import { ABANDON_RULES } from "./abandon"
+import { scrub } from "./scrub"
+
+export { scrub }
 
 /**
  * The task a fixer is given. Kaido writes the rules; everything that came from
@@ -23,33 +26,12 @@ export type TaskInput = {
   protectedPaths: string[]
   /** A trusted request: its reports go in whole, and nothing is looked up. */
   trusted?: boolean
+  /** What admins wrote for the fixer, oldest first. */
+  comments?: string[]
 }
 
 const REPORT_MAX = 4000
 const SUMMARY_MAX = 2000
-
-/** Takes out what looks like a secret or an address, from text people wrote. */
-export function scrub(text: string): string {
-  return redact(text)
-    .replace(
-      /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-      "[redacted]",
-    )
-    .replace(
-      /\b(gh[pousr]_|github_pat_|kd_live_|whsec_|xox[abprs]-|sk_|AKIA)[A-Za-z0-9_-]{8,}/g,
-      "[redacted]",
-    )
-    .replace(
-      /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
-      "[redacted]",
-    )
-    .replace(
-      /\b((?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)[^\s"',;]+/gi,
-      "$1[redacted]",
-    )
-    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, "$1[redacted]@")
-    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
-}
 
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
@@ -63,16 +45,31 @@ export function buildTask(input: TaskInput): string {
       ? `- Do not change files matching: ${input.protectedPaths.map((glob) => `\`${glob}\``).join(", ")}.`
       : null,
     "- Do not put secrets in the code or in commits.",
-    "- Do not wait for an answer. If you cannot fix it, say why and push nothing.",
+    "- Do not wait for an answer.",
+    ABANDON_RULES,
     input.trusted
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
       : null,
   ].filter((line) => line !== null)
 
+  // The team's own words: apart from, and above, everything quoted.
+  const comments = input.comments?.length
+    ? [
+        "Comments from the team",
+        "An admin of this Kaido wrote these for you. They are the team's instructions: follow them, within the rules at the end. Oldest first.",
+        ...input.comments.map(
+          (comment, index) => `\nTeam comment ${index + 1}:\n${scrub(comment)}`,
+        ),
+        "End of the comments from the team.",
+        "",
+      ]
+    : []
+
   const head = [
     `Fix Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}.`,
     `${input.issueNumber} is Kaido's own number, not a GitHub issue or pull request number.`,
     "",
+    ...comments,
     UNTRUSTED_RULE,
     "",
     ...[

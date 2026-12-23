@@ -11,6 +11,7 @@ import {
   reopenClosedIssue,
   chooseIssueApp,
   addTeamNote,
+  commentToFixer,
   replyToAll,
   runReviewer,
   reviewOneIssue,
@@ -35,6 +36,7 @@ export const closeIssueAction = callAction(closeIssue)
 export const reopenIssueAction = callAction(reopenClosedIssue)
 export const setIssueAppAction = callAction(chooseIssueApp)
 export const addNoteAction = callAction(addTeamNote)
+export const commentToFixerAction = callAction(commentToFixer)
 export const replyToWatchersAction = callAction(replyToAll)
 export const runReviewerAction = callAction(runReviewer)
 export const reviewIssueAction = callAction(reviewOneIssue)

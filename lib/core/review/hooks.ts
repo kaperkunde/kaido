@@ -1,8 +1,10 @@
 import { shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
-import type { FixState } from "@/lib/generated/prisma/client"
+import type { FixRun, FixState, Issue } from "@/lib/generated/prisma/client"
+import { ABANDON } from "@/lib/strings/fix"
 import { NOTICES } from "@/lib/strings/review"
 
 const ENDED: Partial<Record<FixState, string>> = {
@@ -11,6 +13,7 @@ const ENDED: Partial<Record<FixState, string>> = {
   branch_only: "A branch was pushed",
   failed: "Failed",
   cancelled: "Cancelled",
+  abandoned: "Abandoned",
 }
 
 const ACTIVE: FixState[] = [
@@ -22,6 +25,89 @@ const ACTIVE: FixState[] = [
   "pr_open",
   "waiting_ci",
 ]
+
+/** Whether an admin's comment for the fixer did not reach a run in time. */
+async function unreadComment(db: Db, run: FixRun): Promise<boolean> {
+  const comments = await db.activityEntry.findMany({
+    where: { issueId: run.issueId, type: "fixer_comment" },
+    select: { deliveries: { where: { fixRunId: run.id } } },
+  })
+  return comments.some(({ deliveries: [delivery] }) => {
+    if (!delivery?.sentAt) return true
+    // Sent after the session had written its last word.
+    return run.abandonSaidAt !== null && delivery.sentAt > run.abandonSaidAt
+  })
+}
+
+/** Whose trusted request this is or was; null for an ordinary one. */
+async function trustedRequest(
+  db: Db,
+  run: FixRun,
+  issue: Issue,
+): Promise<string | null> {
+  if (run.trustedName) return run.trustedName
+  const verdict = run.verdictId
+    ? await db.verdict.findUnique({ where: { id: run.verdictId } })
+    : null
+  if (verdict?.trustedName) return verdict.trustedName
+  return (await trustedReports(db, issue))[0]?.name ?? null
+}
+
+/**
+ * The fixer ended without a change. Its reason, from a closed list, closes the
+ * issue or hands it to a person. Its own words reach the team only.
+ */
+async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
+  const reason = run.abandonReason!
+  const trusted = await trustedRequest(db, run, issue)
+  // Why a person has to look, or null when Kaido may close the issue.
+  const why =
+    reason === "needs_person"
+      ? ABANDON.review.needs_person
+      : trusted
+        ? ABANDON.review.trusted
+        : (await unreadComment(db, run))
+          ? ABANDON.review.comment
+          : null
+  await db.verdict.updateMany({
+    where: { issueId: issue.id, state: "awaiting_review" },
+    data: { state: "replaced" },
+  })
+
+  if (why === null && reason !== "needs_person") {
+    const closeReason = reason === "already_fixed" ? "fixed" : "not_a_bug"
+    await db.issue.update({
+      where: { id: issue.id },
+      data: { status: "closed", closeReason, closedAt: new Date() },
+    })
+    await notifyWatchers(db, {
+      issueId: issue.id,
+      kind: closeReason === "fixed" ? "fixed" : "closed",
+      body: NOTICES.closed[closeReason],
+    })
+    return
+  }
+
+  await db.issue.update({
+    where: { id: issue.id },
+    data: { status: "waiting_review" },
+  })
+  await db.verdict.create({
+    data: {
+      issueId: issue.id,
+      source: "ai",
+      kind: "human_review",
+      // What is suggested for a trusted request cannot merge on its own.
+      recommended: trusted
+        ? { kind: "fix", repoId: run.repoId, delivery: "pr" }
+        : undefined,
+      reasoning: why!,
+      fixerNote: run.abandonNote,
+      trustedName: trusted,
+      state: "awaiting_review",
+    },
+  })
+}
 
 /** A fix run ended (merged, a PR for a person, failed, cancelled). */
 export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
@@ -36,7 +122,10 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     const issue = await db.issue.findUniqueOrThrow({
       where: { id: run.issueId },
     })
-    const body = `Fix run #${run.number} on ${shortRepo(run.repo.fullName)}: ${word}`
+    const why = run.abandonReason
+      ? `, ${ABANDON.reason[run.abandonReason]}`
+      : ""
+    const body = `Fix run #${run.number} on ${shortRepo(run.repo.fullName)}: ${word}${why}`
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
     })
@@ -68,6 +157,7 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       where: { issueId: issue.id, id: { not: run.id }, state: { in: ACTIVE } },
     })
     if (others > 0) return
+    if (run.state === "abandoned") return abandoned(db, run, issue)
     await db.issue.update({
       where: { id: issue.id },
       data: { status: "open" },

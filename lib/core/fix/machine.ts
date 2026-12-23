@@ -11,9 +11,17 @@ import { forgeFor } from "@/lib/core/forge"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
+import { ABANDON } from "@/lib/strings/fix"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
+import { readAbandon, type Abandoned } from "./abandon"
 import { oneLine } from "./claude-sessions"
+import {
+  claimForTask,
+  deliverWaiting,
+  issueComments,
+  markSent,
+} from "./comments"
 import { getFixer } from "./fixer"
 import { archiveSession, settle } from "./settle"
 import { eventAt, move, timelineOf } from "./store"
@@ -141,6 +149,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const used = trusted
     ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
     : issue.reports
+  const comments = await issueComments(db, issue.id)
   const task = buildTask({
     repo: repo.fullName,
     appName: issue.app.name,
@@ -152,7 +161,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     baseBranch: run.baseBranch,
     protectedPaths: protectedFor(run, repo.protectedPaths),
     trusted: Boolean(trusted),
+    comments: comments.map((comment) => comment.body),
   })
+  const commentIds = comments.map((comment) => comment.id)
   // Stored before the call: a crash during it still counts as a try.
   const starting = await move(
     db,
@@ -171,6 +182,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     now,
   )
   if (!starting) return
+  await claimForTask(db, run.id, commentIds)
 
   const session = await fixer.start({
     repo: repo.fullName,
@@ -210,7 +222,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!running) {
     await fixer.stop(session.externalId)
     await fixer.archive(session.externalId)
+    return
   }
+  await markSent(db, run.id, commentIds, now)
 }
 
 async function retryOrFail(db: Db, run: FixRun, now: Date, reason: string) {
@@ -251,6 +265,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       : waitWith(db, run, now, poll.message)
   }
   const summary = poll.summary ? oneLine(poll.summary, 500) : run.summary
+  // Before anything is judged: a comment that came in while it started.
+  if (poll.state === "blocked" || poll.state === "working") {
+    if (!overdue) await deliverWaiting(db, run)
+  }
 
   if (poll.state === "blocked") {
     const blockedOn = oneLine(poll.blockedOn ?? "The session waits for you.")
@@ -282,20 +300,25 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
 
-  // The turn ended, or the session was archived: what did it push?
+  // The turn ended, or the session was archived: what did it push? A branch
+  // with changes counts whatever it said; without one it may have abandoned.
+  const nothing = (reason: string) => {
+    const abandoned = readAbandon(poll.lastMessage?.text)
+    return abandoned
+      ? abandon(db, run, now, abandoned, poll.lastMessage?.at)
+      : retryOrFail(db, run, now, reason)
+  }
   const branch = usableBranch(poll.branch, run)
-  if (!branch) return retryOrFail(db, run, now, "No branch was pushed.")
+  if (!branch) return nothing("No branch was pushed.")
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
   const found = await linked.forge.getBranch(linked.repo, branch)
   if (!found.ok) return forgeTrouble(db, run, now, found.message, overdue)
-  if (!found.branch) {
-    return retryOrFail(db, run, now, "No branch was pushed.")
-  }
+  if (!found.branch) return nothing("No branch was pushed.")
   const diff = await linked.forge.compare(linked.repo, run.baseBranch, branch)
   if (!diff.ok) return forgeTrouble(db, run, now, diff.message, overdue)
   if (diff.files.length === 0) {
-    return retryOrFail(db, run, now, "The branch has no changes.")
+    return nothing("The branch has no changes.")
   }
   await move(
     db,
@@ -311,6 +334,35 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     "Branch pushed",
     `${diff.files.length} file${diff.files.length === 1 ? "" : "s"}, +${diff.additions} −${diff.deletions}`,
   )
+}
+
+/** The session ended without a change, and said which of the reasons. */
+async function abandon(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  { reason, note }: Abandoned,
+  saidAt: string | undefined,
+) {
+  const at = saidAt ? new Date(saidAt) : null
+  const label = ABANDON.reason[reason]
+  const done = await move(
+    db,
+    run,
+    {
+      state: "abandoned",
+      abandonReason: reason,
+      abandonNote: note,
+      abandonSaidAt: at && !Number.isNaN(at.getTime()) ? at : null,
+      outcome: ABANDON.outcome(label),
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    ABANDON.timeline,
+    `${label}: ${note}`,
+  )
+  if (done) await settle(db, done)
 }
 
 async function forgeTrouble(
