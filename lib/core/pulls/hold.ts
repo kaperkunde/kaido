@@ -5,16 +5,19 @@ import type { Db } from "@/lib/db"
 import { HOLD } from "@/lib/strings/pulls"
 
 import { DATABASES, databaseMoves, type DatabaseMove } from "./database"
+import { lastSaid, type Said } from "./opinion"
 
 /**
  * Why a pull request must not be merged as it is, however green: a step outside
- * the code comes first. Kaido sees one kind in the diff, the fixer can name any
- * (`PullRun.holdWhy`, untrusted). It holds until a person who was shown this
- * very reason merges anyway.
+ * the code comes first, or it has no use any more. Kaido sees one kind of step
+ * in the diff, the fixer (`PullRun.holdWhy`) and Kaido's opinion can name any;
+ * both are untrusted. It holds until a person who was shown this very reason
+ * merges anyway. An opinion on an older commit holds until there is a new one.
  */
 export function holdReason(
   moves: DatabaseMove[],
   fixer: string | null | undefined,
+  opinion: Said | null,
 ): string | null {
   const seen = moves.length
     ? HOLD.database(
@@ -23,14 +26,16 @@ export function holdReason(
         ),
       )
     : null
-  return seen || fixer ? HOLD.reason(seen, fixer ?? null) : null
+  if (seen || fixer) return HOLD.reason(seen, fixer ?? null)
+  if (opinion?.verdict === "step") return HOLD.step(opinion.step ?? "")
+  return opinion?.verdict === "close" ? HOLD.close(opinion.summary ?? "") : null
 }
 
 /** As it is now, for whatever is about to merge it. */
 export async function readHold(
   db: Db,
   { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
-  { repoId, number }: { repoId: string; number: number },
+  { repoId, number, head }: { repoId: string; number: number; head: string },
 ): Promise<Result<{ why: string | null }>> {
   const changed = await forge.readPullFiles(repo, number)
   if (!changed.ok) return changed
@@ -40,5 +45,14 @@ export async function readHold(
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { holdWhy: true },
   })
-  return ok({ why: holdReason(databaseMoves(changed.files), said?.holdWhy) })
+  const opinions = await db.pullOpinion.findMany({
+    where: { repoId, prNumber: number, verdict: { not: null } },
+  })
+  return ok({
+    why: holdReason(
+      databaseMoves(changed.files),
+      said?.holdWhy,
+      lastSaid(opinions, head),
+    ),
+  })
 }

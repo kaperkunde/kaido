@@ -2218,6 +2218,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   const held = await readHold(db, linked, {
     repoId: run.repoId,
     number: run.prNumber!,
+    head: sha,
   })
   if (!held.ok) return forgeTrouble(db, run, now, held.message, giveUp)
   if (held.why) return toHuman(held.why, CI.passed)

@@ -1,7 +1,9 @@
 import { Pill, type Tone } from "@/components/shared/pill"
 import type { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { LIMIT } from "@/lib/strings/fix"
-import { JUDGE, PULL_RUN } from "@/lib/strings/pulls"
+import { JUDGE, OPINION, PULL_RUN } from "@/lib/strings/pulls"
+
+import type { PullRow } from "./pull-cards"
 
 const TONES: Record<PullRunState, Tone> = {
   queued: "neutral",
@@ -23,6 +25,42 @@ const VERDICT_TONES: Record<PullVerdict, Tone> = {
   fix: "primary",
   close: "neutral",
   person: "warning",
+  step: "warning",
+}
+
+const OPINION_TONES: Record<keyof typeof OPINION.verdict, Tone> = {
+  merge: "success",
+  fix: "primary",
+  close: "neutral",
+  step: "warning",
+}
+
+/** What Kaido recommends, and why: the model's words, as plain text. */
+export function OpinionLine({
+  state,
+  verdict,
+  summary,
+}: NonNullable<PullRow["opinion"]>) {
+  if (!verdict) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {state === "failed"
+          ? OPINION.failed
+          : state === "paused"
+            ? OPINION.paused
+            : OPINION.looking}
+      </p>
+    )
+  }
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      {summary && <bdi className="text-sm wrap-anywhere">{summary}</bdi>}
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        {OPINION.recommends}
+        <Pill tone={OPINION_TONES[verdict]}>{OPINION.verdict[verdict]}</Pill>
+      </p>
+    </div>
+  )
 }
 
 /** What it was judged to need, and why: a session's words, as plain text. */

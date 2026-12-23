@@ -74,6 +74,7 @@ export const PULLS = {
   protected: (files: string[], why: string | null) =>
     `Changes protected files: ${files.join(", ")}.${why ? ` ${why}` : ""}`,
   more: "More",
+  working: "One moment…",
   details: "Details",
   runs: "Pull request runs",
   stop: "Stop run",
@@ -121,6 +122,9 @@ export const WAITS = {
     required: "Waits for a review",
   },
   person: "Waits for you to look at it",
+  /** Kaido's opinion on it. */
+  looking: "Being looked at",
+  fixFirst: "Waits for you: something has to be put right first",
   rules: {
     blocked: "GitHub blocks it: a required review or check is missing",
     behind: "Waits for the newest changes of the branch it goes into",
@@ -242,6 +246,7 @@ export const JUDGE = {
     fix: "Gets it green, then merges",
     close: "Out of date: closes it",
     person: "Left for you",
+    step: "Waits for a step first",
   },
   byRule: "By the team's rule",
   fork: "It comes from a fork.",
@@ -322,6 +327,10 @@ export const CLOSE = {
 export const HOLD = {
   database: (moves: string[]) =>
     `it moves the database from ${moves.join(" and from ")}, and its data has to be moved first.`,
+  /** By Kaido's opinion on it, in the model's words. */
+  step: (step: string) =>
+    `Don't merge this yet. A step outside the code comes first: ${step}`,
+  close: (why: string) => `Kaido recommends to close this. ${why}`,
   /** `fixer` is in the fixer's words. */
   reason: (seen: string | null, fixer: string | null) =>
     [
@@ -336,6 +345,51 @@ export const HOLD = {
   /** To another assistant. */
   confirm: (why: string) =>
     `${why}\nTell the person. If they merge it anyway, call this again with the text above as acceptHold.`,
+}
+
+/** What Kaido recommends for a pull request. */
+export const OPINION = {
+  recommends: "Kaido recommends",
+  verdict: {
+    merge: "Merge",
+    fix: "Fix first, then merge",
+    close: "Close",
+    step: "A step first",
+  },
+  looking: WAITS.looking,
+  paused: "The model is out of usage. Kaido looks at it once there is room.",
+  failed: "Kaido could not form an opinion on it.",
+  again: "Look again",
+  /** Without the model. */
+  red: (names: string[]) =>
+    `${names.length ? `These checks fail: ${named(names)}.` : "Its checks fail."} That has to be put right before the merge.`,
+  conflicts: (base: string) =>
+    `It has conflicts with ${base}. They have to be solved before the merge.`,
+  ownFix: "Kaido's fixer made this change.",
+  /** `why` is in the model's words. */
+  fixFirst: (why: string) =>
+    `Kaido recommends to put something right before the merge. ${why}`,
+  ask: (why: string, what: string) => `${why}\n\n${what}`,
+  mergeAnyway: "Merge it anyway?",
+  closeAnyway: "Close it anyway?",
+  recommendsInstead: (verdict: string, why: string) =>
+    `Kaido recommends: ${verdict}. ${why}`,
+  /** To another assistant. */
+  confirmMerge: (why: string) =>
+    `${why}\nTell the person. If the fixer should put it right first, call this again with fix and fixFirst. If they merge it as it is, call this again with the first line above as acceptHold.`,
+  confirmClose: (why: string) =>
+    `${why}\nTell the person. If they close it all the same, call this again with anyway.`,
+  /** What the fixer was given, among what failed. */
+  asked: "What Kaido found",
+  notFixed:
+    "The fixer changed nothing about what Kaido found. Look at its note, then decide.",
+  working: "The fixer is working on it already. Stop that run first.",
+  noModel: "No language model is configured (KAIDO_LLM_*).",
+  notOpen: "Kaido does not know such an open pull request.",
+  draft: "A draft gets no opinion.",
+  byRule:
+    "What is recommended here follows from fixed rules, not from the model.",
+  already: "It is being looked at already.",
 }
 
 /** The Merge button on a pull request. It says what it does. */

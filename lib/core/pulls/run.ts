@@ -70,7 +70,14 @@ import type {
 import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
-import { CLOSE, HOLD, JUDGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import {
+  CLOSE,
+  HOLD,
+  JUDGE,
+  OPINION,
+  PULL_RUN,
+  PULLS,
+} from "@/lib/strings/pulls"
 
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
@@ -124,6 +131,10 @@ const FROM_THE_START = {
 } as const
 
 type Linked = { forge: ForgeAdapter; repo: RepoName }
+
+/** The press was "fix, then merge", and nothing was fixed so far. */
+const isUnfixed = (run: PullRun) =>
+  run.toFix !== null && run.headSha === run.startSha
 
 const DAY = 24 * 60 * MINUTE
 
@@ -596,11 +607,12 @@ async function start(
   const fine = checks.failing.length === 0 && pr.mergeable !== false
   // After a person's press there is nothing left to judge.
   let judging = run.judging && !run.merge
+  const unfixed = run.merge && isUnfixed(run)
   if (fine) {
     // The forge has not said yet whether it conflicts: the next pass asks.
     if (pr.mergeable === null) return forgeAnswered(db, run, now)
     // Green after all, or on its way there: what a press waits for.
-    if (run.merge || run.outsideSince) {
+    if (!unfixed && (run.merge || run.outsideSince)) {
       await movePull(
         db,
         run,
@@ -609,7 +621,7 @@ async function start(
       )
       return
     }
-    if (!judging) {
+    if (!unfixed && !judging) {
       await end(db, run, now, "cancelled", PULL_RUN.fine)
       return
     }
@@ -657,11 +669,16 @@ async function start(
     return
   }
   const conflicts = pr.mergeable === false
-  const wrong = await whatFails(
-    linked,
-    checks.failing,
-    conflicts ? run.baseRef : null,
-  )
+  const wrong = [
+    ...(unfixed
+      ? [{ name: OPINION.asked, url: null, step: null, error: run.toFix }]
+      : []),
+    ...(await whatFails(
+      linked,
+      checks.failing,
+      conflicts ? run.baseRef : null,
+    )),
+  ]
   // Not from `starting`: a pass that stopped there may have sent it already.
   const stoppedAt =
     run.limitedAt ?? (run.state === "queued" ? run.outsideAt : null)
@@ -692,11 +709,13 @@ async function start(
     judge: judging,
     askedFor: run.merge,
     knownStep: run.merge ? run.acceptedHold : null,
+    toFix: unfixed ? run.toFix : null,
     draft: pr.draft,
     running: checks.runs.some((check) => check.state === "pending"),
     conflicts,
     failing: wrong.filter(
-      (row) => row.name !== PULL_RUN.conflictsWith(run.baseRef),
+      ({ name }) =>
+        name !== PULL_RUN.conflictsWith(run.baseRef) && name !== OPINION.asked,
     ),
     // The one it is about now is above.
     earlier: failures.filter((row) => row.kind !== "code" || row.tried),
@@ -1232,10 +1251,15 @@ export async function finishMerge(
   const held = await readHold(db, linked, {
     repoId: run.repoId,
     number: run.prNumber,
+    head: run.headSha,
   })
   if (!held.ok) return forgeTrouble(db, run, now, held.message)
   if (held.why && held.why !== run.acceptedHold) {
     await end(db, run, now, "stopped", held.why)
+    return
+  }
+  if (isUnfixed(run)) {
+    await end(db, run, now, "stopped", OPINION.notFixed)
     return
   }
   if (run.protectedFiles.length > 0) {

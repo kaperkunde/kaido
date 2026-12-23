@@ -4,9 +4,10 @@ import { plainBlock } from "@/lib/core/fix/note"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
-import { CLOSE, MERGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { CLOSE, MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { fixClaim } from "./claims"
+import { listOpenPulls } from "./list"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { storedPulls } from "./snapshot"
@@ -52,6 +53,8 @@ export async function closePull(
     /** Who pressed, or the run whose session was sure. */
     by: string | PullRun
     mcp: boolean
+    /** The person was told that Kaido recommends something else. */
+    anyway?: boolean
     now: Date
   },
 ): Promise<Result<{ already: boolean }>> {
@@ -74,6 +77,24 @@ export async function closePull(
     if (typeof by !== "string") {
       const why = await leftToPerson(db, by, seen)
       if (why) return fail("CONFLICT", why)
+    }
+    // On screen the button asks. Another assistant is told to.
+    if (typeof by === "string" && input.mcp && !input.anyway) {
+      const { items } = await listOpenPulls(
+        db,
+        input.orgId,
+        { repoId, number },
+        now,
+      )
+      const [row] = items
+      const { verdict, summary } = row?.opinion ?? {}
+      if (row?.head === sha && verdict && verdict !== "close") {
+        const why = OPINION.recommendsInstead(
+          OPINION.verdict[verdict],
+          summary ?? "",
+        )
+        return fail("CONFLICT", OPINION.confirmClose(why))
+      }
     }
     const claimed = await fixClaim(db, repoId, { number, head: pr.head })
     if (claimed) return fail("CONFLICT", PULL_RUN.claimed(claimed.number))

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Kaido looks at each open pull request before you do and says under its title
+  what it does and what it recommends: merge, fix first, close, or a step
+  outside the code first. That is the button; the rest is in the menu and asks
+  once. Failing checks, conflicts, database versions and what Renovate dropped
+  need no model; the others are read by the AI issue reviewer's model, once for
+  each new commit, which uses its credit from this version on. Nothing merges
+  against "close" or "a step first" unless a person confirms it. Over MCP:
+  `opinion` and `toFix` in `list_pull_requests`, `request_pull_opinion`,
+  `fixFirst` for `merge_pull_request` and `anyway` for `close_pull_request`,
+  which now refuses a close that goes against the opinion. New migration.
 - Kaido may merge and close open pull requests by itself, by your rule for them.
   Off until you turn it on under Settings, Fixer. The fixer then judges each one:
   merge it, get it green and merge it, close it as out of date, or leave it for
