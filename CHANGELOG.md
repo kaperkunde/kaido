@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report a problem with Kaido, by the version number: admins file it in their
+  own install, under an app named Kaido that the first report makes. Connect
+  your fork to it to have it fixed. Also `report_kaido_problem` over MCP.
 - When the fixer needs you, the issue says it is waiting for your answer and
   shows its whole question. Answer in the notes field and send it to fix.
 - Only deleted data, revoked or rotated secrets and replies to watchers are

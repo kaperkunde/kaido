@@ -7,10 +7,12 @@ import { RepositoryHeading } from "@/components/forge/repository-heading"
 import { UnlinkButton, UseButton } from "@/components/forge/row-actions"
 import { EmptyState } from "@/components/shared/empty-state"
 import { listRepositories } from "@/lib/core/actions/forge"
+import { KAIDO_APP_SLUG } from "@/lib/core/trust/kaido"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { findApp } from "@/lib/server/apps"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
+import { kaidoCopy } from "@/lib/strings/trust"
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
@@ -31,7 +33,10 @@ export default async function AppRepositoriesPage({
   return (
     <div className="flex flex-col gap-4">
       {uses.length === 0 ? (
-        <EmptyState title={forgeCopy.noneHere} />
+        <EmptyState
+          title={forgeCopy.noneHere}
+          description={app.slug === KAIDO_APP_SLUG && kaidoCopy.fork}
+        />
       ) : (
         <ul className="flex flex-col gap-2">
           {uses.map((repo) => (
