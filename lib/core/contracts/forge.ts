@@ -43,6 +43,26 @@ export type ForgePullRequest = {
   base: string
 }
 
+/** An open pull request, as a forge lists it. Its words are untrusted. */
+export type ForgeOpenPullRequest = {
+  number: number
+  title: string
+  author: string
+  isBot: boolean
+  draft: boolean
+  /** The branch it goes into. */
+  base: string
+  head: string
+  /** The head branch is in this repository, not in a fork. */
+  ownBranch: boolean
+  labels: string[]
+  /** "unknown" when the forge would not say. */
+  checks: "passed" | "failed" | "running" | "none" | "unknown"
+  /** Null while the forge has not worked it out. */
+  conflicts: boolean | null
+  createdAt: Date
+}
+
 export type ForgeCheckRun = {
   name: string
   state: "pending" | "passed" | "failed"
@@ -87,6 +107,8 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
       issue?: ForgeIssue
     }
   | { type: "pull_request_closed"; number: number; merged: boolean }
+  /** Opened, pushed to, retitled and the like: the list of them is old. */
+  | { type: "pull_request_changed"; number: number }
 )
 
 export type ForgeRepository = {
@@ -141,6 +163,12 @@ export interface ForgeAdapter {
     base: string,
     head: string,
   ): Promise<Result<{ files: string[]; additions: number; deletions: number }>>
+  /** Every open one, newest first. `truncated` when the list was cut off. */
+  listOpenPullRequests(
+    repo: RepoName,
+  ): Promise<
+    Result<{ pullRequests: ForgeOpenPullRequest[]; truncated: boolean }>
+  >
   findPullRequest(
     repo: RepoName,
     headBranch: string,

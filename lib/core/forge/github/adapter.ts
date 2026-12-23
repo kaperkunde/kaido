@@ -17,6 +17,7 @@ import {
   type GithubComment,
   type GithubIssue,
 } from "./events"
+import { listGithubPulls } from "./pulls"
 
 /** GitHub caps a comparison's file list here; a longer one is incomplete. */
 const COMPARE_FILES_MAX = 300
@@ -236,6 +237,8 @@ export function githubAdapter({
         deletions: files.reduce((sum, file) => sum + file.deletions, 0),
       })
     },
+
+    listOpenPullRequests: (repo) => listGithubPulls(client, repo),
 
     async findPullRequest(repo, headBranch) {
       const owner = repo.split("/")[0]

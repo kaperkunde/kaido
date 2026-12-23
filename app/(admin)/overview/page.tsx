@@ -5,6 +5,7 @@ import { FixerNote } from "@/components/fix/fixer-words"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
+import { OverviewPulls } from "@/components/pulls/overview-pulls"
 import { AppChoice } from "@/components/review/app-choice"
 import { ReviewActions } from "@/components/review/review-actions"
 import { RunButton } from "@/components/review/run-button"
@@ -54,7 +55,10 @@ export default async function OverviewPage() {
         actions={<RunButton label={UI.runReviewer} />}
       />
       {!firstApp ? (
-        <NoApp />
+        <>
+          <NoApp />
+          <OverviewPulls />
+        </>
       ) : (
         <>
           <section className={`${CARD} flex flex-col gap-3`}>
@@ -123,6 +127,8 @@ export default async function OverviewPage() {
               </div>
             ))}
           </dl>
+
+          <OverviewPulls />
 
           <section className="flex flex-col gap-2">
             <h2>{UI.recentFixRuns}</h2>

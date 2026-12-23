@@ -27,6 +27,7 @@ export const RESERVED_ORG_SLUGS: readonly string[] = [
   "mcp",
   "oauth",
   "overview",
+  "pull-requests",
   "reporters",
   "repositories",
   "rules",

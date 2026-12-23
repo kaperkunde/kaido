@@ -1,5 +1,6 @@
 import type { ForgeEvent } from "@/lib/core/contracts/forge"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
+import { markPullsStale } from "@/lib/core/pulls/read"
 import { verifyBody } from "@/lib/core/security/hmac"
 import { secretBox } from "@/lib/core/security/secrets"
 import type { Db } from "@/lib/db"
@@ -103,8 +104,12 @@ async function apply(
       await handleForgeIssue(db, repo, "polled", event.issue, now)
     }
     await handleForgeComment(db, repo, event.issueNumber, event.comment, now)
-  } else if (event.merged) {
-    await pullRequestMerged(db, { repoId: repo.id, prNumber: event.number })
+  } else {
+    // The stored list of open pull requests is old now.
+    await markPullsStale(db, repo.id, now)
+    if (event.type === "pull_request_closed" && event.merged) {
+      await pullRequestMerged(db, { repoId: repo.id, prNumber: event.number })
+    }
   }
 }
 

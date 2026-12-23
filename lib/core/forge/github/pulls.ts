@@ -1,0 +1,145 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import type { ForgeOpenPullRequest, RepoName } from "@/lib/core/contracts/forge"
+
+import { looksLikeBot } from "../bots"
+import { forgeRequest, type ForgeClient, type ForgeResponse } from "../http"
+import { parseRepoName } from "../repo-name"
+
+/**
+ * The open pull requests, over GraphQL: one request a page holds the checks and
+ * conflicts too, where REST needs three requests for every pull request.
+ */
+
+const MAX_PAGES = 10
+
+const QUERY = `query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 50, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title isDraft createdAt baseRefName headRefName isCrossRepository mergeable
+        author { login __typename }
+        labels(first: 20) { nodes { name } }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      }
+    }
+  }
+}`
+
+type Node = {
+  number: number
+  title: string
+  isDraft: boolean
+  createdAt: string
+  baseRefName: string
+  headRefName: string
+  isCrossRepository: boolean
+  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
+  author: { login: string; __typename: string } | null
+  labels: { nodes: { name: string }[] } | null
+  commits: {
+    nodes: ({
+      commit: { statusCheckRollup: { state: string } | null }
+    } | null)[]
+  }
+}
+
+type Answer = {
+  data?: {
+    repository?: {
+      pullRequests: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null }
+        nodes: Node[]
+      } | null
+    } | null
+  }
+  errors?: { type?: string; path?: (string | number)[] }[]
+}
+
+/** GitHub.com has it at /graphql, an Enterprise server at /api/graphql. */
+export const graphqlUrl = (restBase: string) =>
+  `${restBase.replace(/\/api\/v3$/, "/api")}/graphql`
+
+const CHECKS: Record<string, ForgeOpenPullRequest["checks"]> = {
+  SUCCESS: "passed",
+  FAILURE: "failed",
+  ERROR: "failed",
+  PENDING: "running",
+  EXPECTED: "running",
+}
+
+function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
+  const state = node.commits.nodes[0]?.commit.statusCheckRollup?.state
+  const author = node.author?.login ?? "ghost"
+  return {
+    number: node.number,
+    title: node.title,
+    author,
+    isBot: node.author?.__typename === "Bot" || looksLikeBot(author),
+    draft: node.isDraft,
+    base: node.baseRefName,
+    head: node.headRefName,
+    ownBranch: !node.isCrossRepository,
+    labels: (node.labels?.nodes ?? []).map((label) => label.name),
+    checks: state ? (CHECKS[state] ?? "unknown") : refused ? "unknown" : "none",
+    conflicts:
+      node.mergeable === "UNKNOWN" ? null : node.mergeable === "CONFLICTING",
+    createdAt: new Date(node.createdAt),
+  }
+}
+
+/** A GraphQL refusal comes with status 200. Its words are never passed on. */
+function refusal(errors: NonNullable<Answer["errors"]>) {
+  const types = errors.map((error) => error.type)
+  if (types.includes("RATE_LIMITED")) {
+    return fail("RATE_LIMITED", "GitHub is rate limiting. Try again later.")
+  }
+  if (types.includes("NOT_FOUND")) {
+    return fail("NOT_FOUND", "GitHub cannot find that, or has no access.")
+  }
+  if (types.includes("FORBIDDEN")) {
+    return fail("FORBIDDEN", "GitHub does not allow that: check permissions.")
+  }
+  return fail("UNAVAILABLE", "GitHub could not list the pull requests.")
+}
+
+// Its own function: the cursor it takes comes from what it last answered.
+const askPage = (
+  client: ForgeClient,
+  variables: { owner?: string; name?: string; after: string | null },
+): Promise<Result<ForgeResponse<Answer>>> =>
+  forgeRequest<Answer>(client, "POST", graphqlUrl(client.base), {
+    query: QUERY,
+    variables,
+  })
+
+export async function listGithubPulls(
+  client: ForgeClient,
+  repo: RepoName,
+): Promise<
+  Result<{ pullRequests: ForgeOpenPullRequest[]; truncated: boolean }>
+> {
+  const name = parseRepoName(repo)
+  if (!name) return fail("INVALID", "That is not a repository name.")
+  const [owner, repository] = name.split("/")
+  const pullRequests: ForgeOpenPullRequest[] = []
+  let after: string | null = null
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const response = await askPage(client, { owner, name: repository, after })
+    if (!response.ok) return response
+    const { data, errors = [] } = response.data
+    const found = data?.repository?.pullRequests
+    // Refused checks alone (an older installation) still leave the list.
+    const onlyChecks = errors.every((error) =>
+      error.path?.includes("statusCheckRollup"),
+    )
+    if (!found || !onlyChecks) return refusal(errors)
+    pullRequests.push(
+      ...found.nodes.map((node) => toPull(node, errors.length > 0)),
+    )
+    after = found.pageInfo.hasNextPage ? found.pageInfo.endCursor : null
+    if (!after) break
+  }
+  return ok({ pullRequests, truncated: after !== null })
+}
