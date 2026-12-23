@@ -96,15 +96,15 @@ export async function runDetail(db: Db, run: Row) {
         : run.outcome,
     error: run.error,
     attempts: run.attempts,
-    timeline: timelineOf(run).map((entry) =>
-      summary.question && entry.event === ABANDON.timeline
+    timeline: timelineOf(run).map(({ at, event, detail }) =>
+      summary.question && event === ABANDON.timeline
         ? {
-            ...entry,
+            at,
             event: ABANDON.asked,
             // The reason was stored ahead of the note, and said "waiting".
-            detail: entry.detail?.replace(ABANDON.storedReason, ""),
+            detail: detail?.replace(ABANDON.storedReason, ""),
           }
-        : entry,
+        : { at, event, ...(detail ? { detail } : {}) },
     ),
     testTaskText: run.testTaskText,
     taskText: run.taskText,

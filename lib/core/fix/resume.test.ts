@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { getFixRun, listFixRuns } from "@/lib/core/actions/fix"
 import {
   approveSuggestion,
+  closeIssue,
   commentToFixer,
   listReviewQueue,
   setVerdict,
@@ -11,6 +12,7 @@ import {
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { waitingForYou } from "@/lib/core/issues/waiting"
+import { fixClaim } from "@/lib/core/pulls/claims"
 import { applyDecision } from "@/lib/core/review/execute"
 import { createRequest } from "@/lib/core/trust/request"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -26,13 +28,9 @@ import {
 import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { stopFixRun } from "./control"
+import { FAILURES_MAX } from "./failures"
 import { pullRequestMerged } from "./hooks"
-import {
-  CI_TIMEOUT_MS,
-  MAX_CI_RETURNS,
-  NEEDS_HUMAN_LABEL,
-  RESUME_MAX_MS,
-} from "./machine"
+import { CI_TIMEOUT_MS, NEEDS_HUMAN_LABEL, RESUME_MAX_MS } from "./machine"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -846,8 +844,9 @@ describe("failed checks before Kaido merges", () => {
     expect(messages).toHaveLength(1)
     expect(messages[0]).toContain(CHECKS.words)
     expect(messages[0]).toMatch(
-      /<untrusted-\w+ source="failed checks">\nunit https:\/\/ci.example\/unit\n/,
+      /<untrusted-\w+ source="failed checks">\nunit · https:\/\/ci.example\/unit\n/,
     )
+    expect(messages[0]).not.toContain(CHECKS.earlier)
     expect(messages[0]).toContain(RESUME.samePull)
     expect(messages[0]).not.toContain(RESUME.noWords)
     expect(await statusOf(at)).toBe("fix_running")
@@ -863,21 +862,131 @@ describe("failed checks before Kaido merges", () => {
     expect((await session(at.id)).archived).toBe(true)
   })
 
-  it("reach a person once they went back often enough", async () => {
-    const at = await failedOnce()
-    for (let turn = 1; turn <= MAX_CI_RETURNS; turn++) {
-      await pass()
-      expect((await session(at.id)).messages).toHaveLength(turn)
-      checksAre(`try-${turn}`, "failed")
-      await push(at, at.id, `try-${turn}`)
-      await pass()
-      await pass()
-    }
+  /** The session pushed again, and the check failed with these words. */
+  async function failsAgain(at: At, sha: string, output: string) {
+    checksAre(sha, "failed")
+    fails(sha, output)
+    await push(at, at.id, sha)
+    await pass()
+    await pass()
+  }
+  const stands = (at: At, state: "queued" | "pr_open") =>
+    test.db.fixRun.update({ where: { id: at.id }, data: { state } })
+  const fails = (sha: string, output: string) => {
+    fakes.forge.checks.get(sha)![0]!.suiteId = sha
+    fakes.forge.failures.set(sha, { step: "Test", output })
+  }
+
+  it("reach a person when the same thing fails twice in a row", async () => {
+    const at = await setUp(mergeDev)
+    await pass()
+    await push(at, at.id, "one")
+    await pass()
+    checksAre("one", "failed")
+    fails("one", "Error: no such table (12 ms)")
+    await pass()
+    await failsAgain(at, "two", "Error: no such table (40 ms)")
     expect(await read(at.id)).toMatchObject({
       state: "pr_for_human",
-      outcome: "CI failed.",
+      outcome: CHECKS.outcome.same,
+      ciState: "failed",
     })
-    expect((await session(at.id)).messages).toHaveLength(MAX_CI_RETURNS)
+    expect((await session(at.id)).messages).toHaveLength(1)
+  })
+
+  it("go back while each has another reason, with all that failed before", async () => {
+    const at = await setUp(mergeDev)
+    await pass()
+    await push(at, at.id, "one")
+    await pass()
+    checksAre("one", "failed")
+    fails("one", "Error: reason 1a")
+    await pass()
+    for (let turn = 2; turn < FAILURES_MAX; turn++) {
+      await failsAgain(at, `try-${turn}`, `Error: reason ${turn}a`)
+      expect((await read(at.id)).state).not.toBe("pr_for_human")
+    }
+    await pass()
+    const last = (await session(at.id)).messages.at(-1)!
+    expect(last).toContain(CHECKS.earlier)
+    expect(last).toMatch(/source="earlier failures">\nFailure 1\n/)
+    expect(last).toContain("Error: reason 1a")
+    expect(last).toMatch(/Tried: Pushed try-2\.\n/)
+    expect(last).toMatch(/source="failed checks">\nunit · step: Test/)
+    // However they differ, not for ever.
+    await failsAgain(at, "last", "Error: reason z")
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: CHECKS.outcome.often,
+    })
+    // What is kept to compare is not for the screens.
+    const shown = await executeAction(getFixRun, ctx(at), { runId: at.id })
+    expect(JSON.stringify(shown)).not.toContain('"failed":')
+    expect(JSON.stringify(shown)).not.toContain('"said":')
+  })
+
+  it("may be somebody's to solve, and are merged after the answer", async () => {
+    const at = await failedOnce()
+    await pass()
+    await say(at.id, "KAIDO-ABANDON: needs_person\nSet the token in CI.")
+    expect(await read(at.id)).toMatchObject({
+      state: "paused",
+      strategy: "merge_dev",
+    })
+    await comment(at, "It is there now")
+    await pass()
+    checksAre("two", "failed")
+    await push(at, at.id, "two")
+    await pass()
+    await pass()
+    // The same words as before, but a person changed something since.
+    expect((await read(at.id)).state).toBe("session_running")
+    checksAre("three", "passed")
+    await push(at, at.id, "three")
+    await pass()
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("are not merged once the issue is closed during the repair", async () => {
+    const at = await failedOnce()
+    await pass()
+    await executeAction(closeIssue, ctx(at), {
+      number: at.issue.number,
+      reason: "wont_fix",
+    })
+    checksAre("two", "passed")
+    await push(at, at.id, "two")
+    await pass()
+    await pass(5)
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: CHECKS.issueClosed,
+    })
+    expect(fakes.forge.pullRequests.some((pr) => pr.merged)).toBe(false)
+  })
+
+  it("wake no session for an issue that closed before its turn", async () => {
+    const at = await failedOnce()
+    await executeAction(closeIssue, ctx(at), {
+      number: at.issue.number,
+      reason: "wont_fix",
+    })
+    const { messages } = await session(at.id)
+    const before = messages.length
+    await stands(at, "queued")
+    await pass()
+    expect((await read(at.id)).state).toBe("pr_for_human")
+    expect(messages).toHaveLength(before)
+  })
+
+  it("keep everybody else off the branch while it waits its turn", async () => {
+    const at = await failedOnce()
+    const pull = { number: 1, head: "claude/work" }
+    await stands(at, "queued")
+    expect(await fixClaim(test.db, at.repo.id, pull)).not.toBeNull()
+    await stands(at, "pr_open")
+    expect(await fixClaim(test.db, at.repo.id, pull)).toBeNull()
   })
 
   it("reach a person at once when the session pushes nothing", async () => {
@@ -927,6 +1036,113 @@ describe("failed checks before Kaido merges", () => {
   })
 })
 
+describe("conflicts before Kaido merges", () => {
+  /** Its first commit is up, and the forge says it clashes with dev. */
+  async function clashing(settings: Partial<Prisma.RepoUncheckedCreateInput>) {
+    const at = await setUp({
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      ...settings,
+    })
+    fakes.forge.branches.add(`${at.repo.fullName}:dev`)
+    await pass()
+    await push(at, at.id, "one")
+    mergeable = false
+    const get = fakes.forge.getPullRequest
+    fakes.forge.getPullRequest = async (...args) => {
+      const found = await get(...args)
+      if (found.ok) found.pullRequest.mergeable = mergeable
+      return found
+    }
+    await pass()
+    await pass()
+    return at
+  }
+  let mergeable: boolean | null
+
+  it("go back to the session, and it is merged after", async () => {
+    const at = await clashing({})
+    expect((await session(at.id)).messages).toHaveLength(1)
+    expect((await session(at.id)).messages[0]).toContain(
+      CHECKS.clashWords("dev"),
+    )
+    mergeable = true
+    checksAre("two", "passed")
+    await push(at, at.id, "two")
+    await pass()
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
+    expect(fakes.forge.pullRequests).toMatchObject([
+      { base: "dev", merged: true },
+    ])
+  })
+
+  it("reach a person when they are still there, on the pull request it has", async () => {
+    const at = await clashing({})
+    await push(at, at.id, "two")
+    await pass()
+    await pass()
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      ciState: "conflicts",
+      outcome: CHECKS.clash("dev"),
+      prNumber: 1,
+    })
+    // Its branch holds what is on dev: never into main.
+    expect(fakes.forge.pullRequests.map((pr) => pr.base)).toEqual(["dev"])
+
+    // A comment does not take away that it was to be merged.
+    await comment(at, "Take the newer one")
+    await pass()
+    mergeable = true
+    checksAre("three", "passed")
+    await push(at, at.id, "three")
+    await pass()
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("go back again when the branch it goes into moved on", async () => {
+    const at = await clashing({})
+    fakes.forge.heads.set(`${at.repo.fullName}:dev`, "dev-2")
+    await push(at, at.id, "two")
+    await pass()
+    await pass()
+    expect((await session(at.id)).messages).toHaveLength(2)
+  })
+
+  it("still leave a protected file to a person", async () => {
+    const at = await clashing({ protectedPaths: ["infra/**"] })
+    mergeable = true
+    checksAre("two", "passed")
+    const diff = { additions: 1, deletions: 0 }
+    const { fullName } = at.repo
+    // Seen from main nothing is there: it took back what dev had changed.
+    fakes.forge.diffs.set(`${fullName}:dev...claude/work`, {
+      ...diff,
+      files: ["infra/a.tf"],
+    })
+    await push(at, at.id, "two", ["src/a.ts"])
+    await pass()
+    expect(await read(at.id)).toMatchObject({ state: "pr_for_human" })
+  })
+
+  it("wait while the forge has not worked it out", async () => {
+    const at = await clashing({})
+    mergeable = null
+    fakes.forge.refuseMerge = true
+    checksAre("two", "passed")
+    await push(at, at.id, "two")
+    await pass()
+    await pass(3)
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    mergeable = true
+    fakes.forge.refuseMerge = false
+    await pass()
+    expect((await read(at.id)).state).toBe("merged")
+  })
+})
+
 describe("a comment on a pull request that is with a person", () => {
   /** Handed over because it changes a protected file. */
   async function handed(settings: Partial<Prisma.RepoUncheckedCreateInput>) {
@@ -970,7 +1186,7 @@ describe("a comment on a pull request that is with a person", () => {
     expect((await session(at.id)).messages).toHaveLength(1)
   })
 
-  it("goes to the pull request for the person after failed checks", async () => {
+  it("still lets Kaido merge after failed checks", async () => {
     const at = await setUp({ strategy: "merge_dev", targetBranch: "dev" })
     await pass()
     await push(at, at.id, "one")
@@ -990,8 +1206,16 @@ describe("a comment on a pull request that is with a person", () => {
     await pass()
     expect((await read(at.id)).state).toBe("session_running")
     expect((await session(at.id)).messages.at(-1)).toContain("skip that part")
+    checksAre("two", "passed")
     await push(at, at.id, "two")
-    expect(await read(at.id)).toMatchObject({ state: "pr_open", prNumber: 2 })
+    expect(await read(at.id)).toMatchObject({
+      state: "waiting_ci",
+      strategy: "merge_dev",
+      prNumber: 1,
+    })
+    await pass(3)
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
     expect(fakes.forge.pullRequests.map((pr) => pr.base)).toEqual([
       "dev",
       "main",

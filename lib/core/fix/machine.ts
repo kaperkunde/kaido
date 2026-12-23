@@ -8,9 +8,9 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
+import { withIssueLock } from "@/lib/core/issues/lock"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
-import { quoteUntrusted } from "@/lib/core/security/quote"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
@@ -36,6 +36,12 @@ import {
   sendWaiting,
   unsentComments,
 } from "./comments"
+import {
+  currentFailure,
+  earlierFailures,
+  readFailures,
+  type FailedCheck,
+} from "./failures"
 import { getFixer } from "./fixer"
 import { buildWords, otherWork } from "./inflight"
 import {
@@ -48,7 +54,17 @@ import {
 import { inert, noteSection, readNote } from "./note"
 import { resumeRun } from "./queue"
 import { keptTest, readReproduction } from "./reproduce"
+import {
+  clashWith,
+  failed,
+  mayNotReturn,
+  PUSHED,
+  returnsOf,
+  tookOver,
+  untold,
+} from "./returns"
 import { archiveSession, settle } from "./settle"
+import { CI } from "./states"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
 import {
@@ -89,8 +105,6 @@ export const CI_TIMEOUT_MS = 60 * MINUTE
 export const NO_CHECKS_MS = 10 * MINUTE
 /** Checks appear one by one: with no list of them, wait before believing. */
 export const CI_SETTLE_MS = 2 * MINUTE
-/** How often failed checks go back to the session before a person gets them. */
-export const MAX_CI_RETURNS = 2
 /** How long the forge may keep refusing a step. */
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 /** GitHub's compare lists no more files than this. */
@@ -496,42 +510,26 @@ async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
 const mergesInto = (run: FixRun) =>
   run.strategy === "merge_dev" ? run.targetBranch : null
 
-/** The failed checks the session has yet to be told of. */
-function untoldChecks(run: FixRun): string | null {
-  const last = timelineOf(run).findLast(({ event }) =>
-    [CHECKS.sentBack, RESUME.resumed].includes(event),
-  )
-  return last?.event === CHECKS.sentBack ? (last.detail ?? "") : null
-}
-
-/** Not after a turn that pushed nothing: the same commit would fail again. */
-function mayReturn(run: FixRun): boolean {
-  const events = timelineOf(run).map((entry) => entry.event)
-  const returns = events.filter((event) => event === CHECKS.sentBack).length
-  return (
-    run.sessionId !== null &&
-    returns < MAX_CI_RETURNS &&
-    (returns === 0 ||
-      events.lastIndexOf(PUSHED) > events.lastIndexOf(CHECKS.sentBack))
-  )
-}
-
 /** What a session is told when it goes on. */
 function resumeMessage(
   run: FixRun,
   comments: string[],
   waited: WaitEnded | null,
 ): string {
-  const checks = untoldChecks(run)
+  const back = untold(run)
+  const before = back && earlierFailures(back.before)
   return [
     ...(run.limitedAt ? [LIMIT.words] : []),
-    ...(checks !== null
-      ? [CHECKS.words, quoteUntrusted(checks, { label: "failed checks" })]
+    ...(back
+      ? back.now.clash
+        ? [CHECKS.clashWords(run.targetBranch!)]
+        : [CHECKS.words, currentFailure(back.now)]
       : []),
+    ...(before ? [CHECKS.earlier, before] : []),
     ...(waited ? [waited.words] : []),
     ...(comments.length > 0
       ? [RESUME.words]
-      : run.limitedAt || waited || checks !== null
+      : run.limitedAt || waited || back
         ? []
         : [RESUME.noWords]),
     ...comments,
@@ -539,9 +537,6 @@ function resumeMessage(
     ...(run.prNumber ? [RESUME.samePull] : []),
   ].join("\n\n")
 }
-
-/** The timeline event for a branch with something new to judge. */
-const PUSHED = "Branch pushed"
 
 /** The timeline event that says since when the session cannot be reached. */
 export const NO_SESSION = "Waiting for the session"
@@ -570,6 +565,12 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     }
     if (pr.ok && pr.pr.state === "closed") {
       return cancel(db, run, now, "Closed without merging")
+    }
+    if (issue.status === "closed") {
+      const result = linked.ok
+        ? await forHuman(db, run, now, linked, CHECKS.issueClosed)
+        : linked
+      return result.ok ? undefined : waitWith(db, run, now, result.message)
     }
   }
   const poll = await fixer.poll(run.sessionId!)
@@ -819,6 +820,12 @@ async function othersBranch(db: Db, run: FixRun, branch: string) {
   return count > 0
 }
 
+/** For the next failure, if there is one: what the session did about this one. */
+function saidOf(run: FixRun, text: string | undefined) {
+  if (!text || returnsOf(run).length === 0) return undefined
+  return { said: oneLine(scrub(oneLine(readNote(text) ?? text, 4000)), 800) }
+}
+
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const fixer = getFixer()
   const overdue =
@@ -918,6 +925,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
 
+  const said = saidOf(run, last)
   // The turn ended, or the session was archived. A question pauses the run,
   // whatever is on its branch by then.
   const abandoned = readAbandon(poll.lastMessage?.text)
@@ -962,6 +970,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       },
       now,
       RESUME.noCommits,
+      undefined,
+      said,
     )
     return
   }
@@ -1007,6 +1017,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     now,
     PUSHED,
     `${own.files.length} file${own.files.length === 1 ? "" : "s"}, +${own.additions} −${own.deletions}`,
+    said,
   )
 }
 
@@ -1202,6 +1213,7 @@ async function pause(
     now,
     ABANDON.asked,
     oneLine(note, 300),
+    saidOf(run, note),
   )
   if (paused) await settle(db, paused)
 }
@@ -1274,7 +1286,10 @@ async function guard(
     issue.mainBranch,
   )
   if (protectedPaths.length === 0) return { ok: true, violation: null }
-  const diff = await forge.compare(repo, run.baseBranch, branch)
+  // After a conflict its branch holds the target branch too: what is not there
+  // yet is the run's own, and what it took back from it.
+  const from = tookOver(run) ?? run.baseBranch
+  const diff = await forge.compare(repo, from, branch)
   if (!diff.ok) return { ok: false, message: diff.message }
   if (diff.files.length >= COMPARE_LIMIT) {
     return {
@@ -1323,13 +1338,14 @@ async function ownPull(
   run: FixRun,
   { forge, repo }: Forge,
 ): Promise<
-  { ok: true; pr: ForgePullRequest } | { ok: false; message: string }
+  | { ok: true; pr: ForgePullRequest; mergeable: boolean | null }
+  | { ok: false; message: string }
 > {
   const found = await forge.getPullRequest(repo, run.prNumber!)
   if (!found.ok) return found
-  const { state, merged, head, base } = found.pullRequest
+  const { state, merged, head, base, mergeable } = found.pullRequest
   const pr = { number: run.prNumber!, url: run.prUrl!, state, merged }
-  return { ok: true, pr: { ...pr, head, base } }
+  return { ok: true, pr: { ...pr, head, base }, mergeable }
 }
 
 /** The branch's pull request into `base`, opened if there is none. */
@@ -1347,7 +1363,7 @@ async function pullRequestInto(
   if (own && !own.ok) return own
   let existing = own?.pr ?? null
   if (existing?.base !== base) {
-    const found = await forge.findPullRequest(repo, branch)
+    const found = await forge.findPullRequest(repo, branch, base)
     if (!found.ok) return { ok: false, message: found.message }
     existing = found.pullRequest
   }
@@ -1381,7 +1397,10 @@ async function pullRequestInto(
     : { ok: false, message: opened.message }
 }
 
-/** A pull request to the base branch that only a person merges. */
+/**
+ * A pull request to the base branch that only a person merges. `ciState` says
+ * whether a comment may let Kaido merge it after all (`resumeRun`).
+ */
 async function forHuman(
   db: Db,
   run: FixRun,
@@ -1389,6 +1408,7 @@ async function forHuman(
   linked: Forge,
   reason: string,
   failing: ForgeCheckRun[] = [],
+  ciState: string | null = null,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const links = failing
     .map((check) => `- ${oneLine(check.name, 100)}: ${check.url ?? "no link"}`)
@@ -1398,7 +1418,7 @@ async function forHuman(
     run,
     linked,
     run.branch!,
-    run.baseBranch,
+    tookOver(run) ?? run.baseBranch,
     {
       note: [`Needs a person: ${inert(reason)}`, links]
         .filter(Boolean)
@@ -1418,7 +1438,9 @@ async function forHuman(
       state: "pr_for_human",
       prNumber: opened.pr.number,
       prUrl: opened.pr.url,
+      ciState,
       outcome: reason,
+      blockedOn: null,
       error: null,
     },
     now,
@@ -1550,8 +1572,12 @@ async function afterFirst(
     await forgeTrouble(db, run, now, brought.message, giveUp)
     return null
   }
-  // No check runs on it like this. The fixer on pull requests may take it.
-  if (!brought.ok && run.strategy === "merge_dev") return toHuman(WAIT.clash)
+  // Where Kaido merges into that same branch, its session solves the conflict
+  // before anything is judged (`watchChecks`).
+  const target = mergesInto(run)
+  if (!brought.ok && target && target !== run.baseBranch) {
+    return toHuman(WAIT.clash)
+  }
   return move(
     db,
     run,
@@ -1633,8 +1659,14 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   }
 
   const lost = run.strategy === "branch_only" ? null : await lostTrust(db, run)
-  if (lost) {
-    const result = await forHuman(db, run, now, linked, trustNotes[lost])
+  const stop =
+    lost !== null
+      ? trustNotes[lost]
+      : mergesInto(run) && (await issueClosed(db, run))
+        ? CHECKS.issueClosed
+        : null
+  if (stop) {
+    const result = await forHuman(db, run, now, linked, stop)
     if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
     return
   }
@@ -1653,7 +1685,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   }
 
   const toTarget = mergesInto(run)
-  const base = toTarget ?? run.baseBranch
+  const base = toTarget ?? tookOver(run) ?? run.baseBranch
   const opened = await pullRequestInto(db, run, linked, branch, base)
   if (!opened.ok) return forgeTrouble(db, run, now, opened.message, giveUp)
   const { pr } = opened
@@ -1666,7 +1698,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       state: toTarget ? "waiting_ci" : "pr_open",
       prNumber: pr.number,
       prUrl: pr.url,
-      ciState: toTarget ? "pending" : null,
+      ciState: toTarget ? CI.pending : null,
       outcome: null,
       error: null,
     },
@@ -1709,9 +1741,6 @@ export function judgeChecks(
     : { state: "pending" }
 }
 
-/** As many failed checks are named to the session. */
-const FAILING_MAX = 20
-
 /** The timeline event that says which commit the checks are read on. */
 const WATCHING = "Waiting for checks"
 
@@ -1731,22 +1760,78 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   ) => {
     const noted = await move(db, run, { ciState }, now)
     if (!noted) return
-    const result = await forHuman(db, noted, now, linked, reason, failing)
+    const result = await forHuman(
+      db,
+      noted,
+      now,
+      linked,
+      reason,
+      failing,
+      ciState,
+    )
     if (!result.ok) await forgeTrouble(db, noted, now, result.message, giveUp)
+  }
+  /** To the session that wrote it, or to a person. */
+  const sendBack = async (
+    checks: FailedCheck[],
+    sha: string,
+    failing: ForgeCheckRun[] | null,
+  ) => {
+    const facts = failed(checks)
+    const ciState = failing ? CI.failed : CI.conflicts
+    // Closed or without its trust, a person decides before more is done.
+    const lost = await lostTrust(db, run)
+    const stop = (await issueClosed(db, run))
+      ? CHECKS.issueClosed
+      : lost && trustNotes[lost]
+    if (stop) return toHuman(stop, ciState, failing ?? undefined)
+    const refused = mayNotReturn(run, {
+      key: facts.failed.key,
+      clash: !failing,
+    })
+    if (refused) {
+      return failing
+        ? toHuman(CHECKS.outcome[refused], ciState, failing)
+        : toHuman(CHECKS.clash(run.targetBranch!), ciState)
+    }
+    await resumeRun(
+      db,
+      run,
+      failing ? CHECKS.sentBack : CHECKS.clashed,
+      now,
+      { headSha: sha, ciState },
+      checks
+        .map(({ name, step, url }) =>
+          [name, failing && step, url].filter(Boolean).join(" · "),
+        )
+        .join(", "),
+      facts,
+    )
+  }
+
+  const own = await ownPull(run, linked)
+  if (!own.ok) return forgeTrouble(db, run, now, own.message, giveUp)
+  if (own.pr.merged) {
+    return merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
+  }
+  if (own.pr.state === "closed") {
+    return cancel(db, run, now, "Closed without merging")
   }
 
   // Checked, compared and merged: one and the same commit.
   const head = await linked.forge.getBranch(linked.repo, branch)
   if (!head.ok) return forgeTrouble(db, run, now, head.message, giveUp)
   const sha = head.branch?.sha
-  if (!sha) {
-    const found = await linked.forge.findPullRequest(linked.repo, branch)
-    const gone = found.ok ? found.pullRequest : null
-    if (gone?.number === run.prNumber && gone?.merged) {
-      return merged(db, run, now, gone, `Merged into ${run.targetBranch}`)
-    }
-    return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
+  if (!sha) return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
+  // With conflicts it cannot merge, and often no check runs at all. Null: the
+  // forge has not worked it out yet.
+  const clashes = async () => {
+    const target = await linked.forge.getBranch(linked.repo, run.targetBranch!)
+    if (!target.ok) return forgeTrouble(db, run, now, target.message, giveUp)
+    const at = target.branch?.sha ?? "unknown"
+    return sendBack(clashWith(run.targetBranch!, at), sha, null)
   }
+  if (own.mergeable === false) return clashes()
   // With no required checks named, the wait for them to appear counts from
   // when this commit was first seen. The time limit still counts from the
   // pull request, or the session's last turn on it, so pushing cannot stretch
@@ -1766,28 +1851,8 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     : { state: "pending" }
 
   if (verdict.state === "failed") {
-    // Without its trust, a person decides before the session does more.
-    if (
-      mayReturn(run) &&
-      !(await issueClosed(db, run)) &&
-      !(await lostTrust(db, run))
-    ) {
-      await resumeRun(
-        db,
-        run,
-        CHECKS.sentBack,
-        now,
-        { headSha: sha, ciState: "failed" },
-        verdict.failing
-          .slice(0, FAILING_MAX)
-          .map((check) =>
-            `${oneLine(check.name, 100)} ${check.url ?? ""}`.trim(),
-          )
-          .join(", "),
-      )
-      return
-    }
-    return toHuman("CI failed.", "failed", verdict.failing)
+    const why = await readFailures(linked.forge, linked.repo, verdict.failing)
+    return sendBack(why, sha, verdict.failing)
   }
   if (verdict.state === "pending") {
     if (
@@ -1796,19 +1861,16 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
       requiredChecks.length === 0 &&
       waited >= NO_CHECKS_MS
     ) {
-      return toHuman(
-        "This repository has no checks, so Kaido does not merge.",
-        "no checks",
-      )
+      return toHuman(CHECKS.noChecks, CI.none)
     }
     // A first look that comes late still gives the checks their short wait.
     if (age > CI_TIMEOUT_MS && (waited >= CI_SETTLE_MS || giveUp)) {
-      return toHuman("CI did not finish in time.", "timed out")
+      return toHuman(CHECKS.timedOut, CI.timedOut)
     }
     await move(
       db,
       run,
-      { ciState: "pending", error: checks.ok ? null : checks.message },
+      { ciState: CI.pending, error: checks.ok ? null : checks.message },
       now,
     )
     return
@@ -1817,35 +1879,30 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   // The branch may have moved since it was last compared.
   const checked = await guard(db, run, linked, sha)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
-  if (checked.violation) return toHuman(checked.violation, "passed")
-  const found = await linked.forge.findPullRequest(linked.repo, branch)
-  if (!found.ok) return forgeTrouble(db, run, now, found.message, giveUp)
-  const pr = found.pullRequest
-  const target = `Merged into ${run.targetBranch}`
-  if (pr?.number === run.prNumber && pr.merged) {
-    return merged(db, run, now, pr, target)
-  }
+  if (checked.violation) return toHuman(checked.violation, CI.passed)
   // The last look: removed, edited or replied to since it was queued, it waits.
   const lost = await lostTrust(db, run)
-  if (lost) return toHuman(trustNotes[lost], "passed")
-  const result = await linked.forge.mergePullRequest(
-    linked.repo,
-    run.prNumber!,
-    sha,
+  if (lost) return toHuman(trustNotes[lost], CI.passed)
+  // With the issue's lock: it cannot be closed between the look and the merge.
+  const result = await withIssueLock(run.issueId, async () =>
+    (await issueClosed(db, run))
+      ? null
+      : linked.forge.mergePullRequest(linked.repo, run.prNumber!, sha),
   )
+  if (!result) return toHuman(CHECKS.issueClosed, CI.passed)
   if (!result.ok) {
     if (result.code === "UNAVAILABLE" && age <= CI_TIMEOUT_MS) {
       return waitWith(db, run, now, result.message)
     }
-    return toHuman("The merge was refused.", "passed")
+    // Something else may have been merged since it was looked at.
+    const after = await ownPull(run, linked)
+    if (after.ok && after.mergeable === false) return clashes()
+    if (after.ok && after.mergeable === null && age <= CI_TIMEOUT_MS) {
+      return waitWith(db, run, now, result.message)
+    }
+    return toHuman(CHECKS.refused, CI.passed)
   }
-  await merged(
-    db,
-    run,
-    now,
-    { ...pr!, number: run.prNumber!, url: run.prUrl! },
-    target,
-  )
+  await merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
 }
 
 /** Moves one run one step. */

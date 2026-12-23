@@ -27,8 +27,11 @@ import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
 import { latestTest } from "./reproduce"
 import { archiveSession, endPaused } from "./settle"
-import { ACTIVE_STATES } from "./states"
-import { move } from "./store"
+import { ACTIVE_STATES, CI } from "./states"
+import { move, type TimelineFacts } from "./store"
+
+/** `ciState` of a run a person got for something its session can repair. */
+const REPAIRABLE: string[] = [CI.failed, CI.timedOut, CI.conflicts]
 
 class NoLongerTrusted extends Error {}
 
@@ -42,7 +45,8 @@ export async function wakeRepo(db: Db, repoId: string, reason: string) {
  * or one whose pull request is open and has something new to do. It takes its
  * turn in the repository's queue, and then the session gets every comment it has
  * not had. `event` says why it goes on. What was handed to a person stays with
- * one: Kaido does not merge it any more.
+ * one, and Kaido does not merge it any more, unless only its checks or a
+ * conflict stood in the way: then it is still to be merged once they are solved.
  */
 export async function resumeRun(
   db: Db,
@@ -62,14 +66,18 @@ export async function resumeRun(
     | "ciState"
   > = {},
   detail?: string,
+  facts?: TimelineFacts,
 ): Promise<FixRun | null> {
   const handed = run.state === "pr_for_human"
+  const stillMerges = REPAIRABLE.includes(run.ciState ?? "")
   const queued = await move(
     db,
     run,
     {
       ...change,
-      ...(handed ? { strategy: "pr", deliveryByRules: false } : {}),
+      ...(handed && !stillMerges
+        ? { strategy: "pr", deliveryByRules: false }
+        : {}),
       state: "queued",
       abandonReason: null,
       outcome: null,
@@ -79,6 +87,7 @@ export async function resumeRun(
     now,
     event,
     detail,
+    facts,
   )
   if (queued && handed) {
     await db.issue.updateMany({

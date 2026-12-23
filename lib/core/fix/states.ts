@@ -52,3 +52,13 @@ export function asksPerson(run: {
     (run.state === "paused" || run.state === "abandoned")
   )
 }
+
+/** What became of a run's checks, as `ciState` says it. */
+export const CI = {
+  pending: "pending",
+  passed: "passed",
+  failed: "failed",
+  timedOut: "timed out",
+  none: "no checks",
+  conflicts: "conflicts",
+}

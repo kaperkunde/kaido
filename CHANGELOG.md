@@ -36,10 +36,14 @@
 - Where a fix run merges its pull request by itself, the card says so and has no
   Merge. Merge on one that a fix run still works on waits for that run.
 - Where Kaido merges once checks pass, failed checks go back to the fixer first,
-  in its own session, twice at most. A person gets the pull request after that,
-  or at once when the fixer has nothing to change.
+  in its own session, with all that failed before. So do conflicts. A person
+  gets the pull request when the same thing fails twice in a row, or at once
+  when the fixer has nothing to change. A fixer that finds the cause outside the
+  repository asks you to do that step.
 - A comment on an issue reaches the fixer also while its pull request is with a
-  person and open. A person still merges that one.
+  person and open. If only its checks or a conflict stood in the way, Kaido
+  still merges it after that. Else a person does.
+- Kaido no longer merges a fix whose issue was closed meanwhile.
 - Several fixes at once in one repository: "Fixes at once" in the fix setup, 1
   to 5, or `parallelFixes` over MCP. A new repository starts with 3; one you
   already have stays at 1 until you change it. Each fix sees what else is under

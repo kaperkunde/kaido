@@ -327,14 +327,21 @@ wizard does not take it for the user's own first app.
   nothing; with one, the branch is checked as the first time. It never opens a
   second pull request or starts a second session.
 - So does one at `pr_for_human`, although that run is over: a comment takes it up
-  again, unless a later run in the repository took its place. From then on it is
-  a pull request for a person (`strategy` becomes `pr`), so Kaido never merges
-  what it once handed over. The tick sees when it is merged or closed.
-- Where Kaido merges, failed checks go back to the session first
-  (`MAX_CI_RETURNS`), with their names and links quoted. A person gets them
-  after that, or at once when the session pushed nothing, is gone, or the trust
-  the run rests on went. How often is counted from the run's timeline. Checks on
-  a `pr_open` run are not watched here: "The fixer on pull requests" does that.
+  again, unless a later run in the repository took its place. Handed over for its
+  checks or a conflict (`ciState`), it is still merged once those are solved.
+  For any other reason it is from then on a pull request for a person
+  (`strategy` becomes `pr`). The tick sees when it is merged or closed.
+- Where Kaido merges, failed checks and conflicts go back to the session first,
+  with what failed before and what it did about that, quoted. The timeline keeps
+  this (`lib/core/fix/returns.ts`). A person gets it when the last two failures
+  are the same (`failureKey`: check, step and error), after `FAILURES_MAX` in
+  all, or at once when the session pushed nothing, is gone, or the trust the run
+  rests on went. What a person says starts the count again. Checks on a
+  `pr_open` run are not watched here: "The fixer on pull requests" does that.
+- For a conflict the session merges the target branch into its own. From then on
+  protected files are looked for against that branch, and the work only goes
+  there.
+- Kaido never merges for a closed issue: a person gets the pull request.
 - A person's answer may send a trusted run on whose trust has gone since. It is
   checked before the merge as always, and then becomes a pull request for a
   person. A new session checks it before it starts.
