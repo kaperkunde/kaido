@@ -9,6 +9,7 @@ import type {
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
+import { onlyOurs } from "@/lib/core/pulls/authors"
 import { whatFails } from "@/lib/core/pulls/failures"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
@@ -533,6 +534,60 @@ async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
 const mergesInto = (run: FixRun) =>
   run.strategy === "merge_dev" ? run.targetBranch : null
 
+/**
+ * Whether all that came onto the run's branch since `headSha` is Kaido's own.
+ * Its branch is open to the team, and Kaido merges only what it knows. `turned`:
+ * the run's session just ended its turn. What is not Kaido's never becomes
+ * `headSha`, so it is seen again wherever the run goes on.
+ */
+async function known(
+  db: Db,
+  run: FixRun,
+  linked: Forge,
+  sha: string,
+  turned = false,
+): Promise<{ ok: true; ours: boolean } | { ok: false; message: string }> {
+  if (sha === run.headSha) return { ok: true, ours: true }
+  const found = await onlyOurs(db, linked, {
+    repoId: run.repoId,
+    bases: [run.targetBranch, run.baseBranch].filter((name) => name !== null),
+    // What it was built on is another fix's, judged with that one.
+    from: run.headSha ?? run.buildsOnSha,
+    to: sha,
+    turn: !turned ? undefined : run.headSha === null ? "first" : "later",
+  })
+  if (found.ok) return found
+  return found.code === "UNAVAILABLE" || found.code === "RATE_LIMITED"
+    ? { ok: false, message: found.message }
+    : { ok: true, ours: false }
+}
+
+/** A person merges it: what is on the branch is not all Kaido's. */
+const leaveMerge = (db: Db, run: FixRun, now: Date) =>
+  move(
+    db,
+    run,
+    { strategy: "pr", deliveryByRules: false },
+    now,
+    CHECKS.byOthers,
+  )
+
+/**
+ * A turn that ended without its work being judged: what it pushed is kept as
+ * known, as nobody can tell later whose it was.
+ */
+async function keepPushed(db: Db, run: FixRun, now: Date) {
+  if (!run.prNumber || !mergesInto(run)) return run
+  const linked = await forgeFor(db, run.repoId)
+  const head = linked.ok
+    ? await linked.forge.getBranch(linked.repo, run.branch!)
+    : null
+  const sha = head?.ok ? head.branch?.sha : null
+  if (!linked.ok || !sha || sha === run.headSha) return run
+  const pushed = await known(db, run, linked, sha, true)
+  return pushed.ok && pushed.ours ? move(db, run, { headSha: sha }, now) : run
+}
+
 type Outside = {
   words: string[]
   rules: string[]
@@ -658,6 +713,19 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   const waited = run.waitingSince ? await waitEnded(db, run, now) : null
   if (run.waitingSince && !waited) return
+  if (run.prNumber && mergesInto(run)) {
+    // Somebody may have taken it over while no session worked on it.
+    const linked = await forgeFor(db, run.repoId)
+    const head = linked.ok
+      ? await linked.forge.getBranch(linked.repo, run.branch!)
+      : linked
+    if (!head.ok) return waitWith(db, run, now, head.message)
+    if (head.branch?.sha !== run.headSha) {
+      const left = await leaveMerge(db, run, now)
+      if (!left) return
+      run = left
+    }
+  }
   // Stored before the call: after a crash during it, `advance` finds a session
   // that may be at work, and gives it up before anything else starts.
   const starting = await move(
@@ -742,9 +810,12 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
       run.id,
       waiting.map((comment) => comment.id),
     )
+    // From the queue nothing was asked of it, so nothing there is its own.
+    const kept = run.state === "queued" ? run : await keepPushed(db, run, now)
+    if (!kept) return
     await move(
       db,
-      run,
+      kept,
       // What a session that did get the message pushed is checked first.
       {
         state:
@@ -804,9 +875,11 @@ function heard(run: FixRun, { lastMessage }: FixerPoll): boolean {
  * judge. The pull request stays, once what is on it was checked.
  */
 async function recheck(db: Db, run: FixRun, now: Date, reason: string) {
+  const kept = await keepPushed(db, run, now)
+  if (!kept) return
   await move(
     db,
-    run,
+    kept,
     { state: "branch_pushed", blockedOn: null, error: null },
     now,
     reason,
@@ -910,7 +983,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       : null,
     now,
   )
-  if (limit) return hold(db, run, now, limit)
+  if (limit) {
+    const kept = await keepPushed(db, run, now)
+    return kept ? hold(db, kept, now, limit) : undefined
+  }
   // Right after it was woken, its record can still be the one from before.
   const tells =
     (ended && fresh) ||
@@ -981,7 +1057,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   // whatever is on its branch by then.
   const abandoned = readAbandon(poll.lastMessage?.text)
   if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
-    return pause(db, run, now, abandoned, poll)
+    const kept = await keepPushed(db, run, now)
+    return kept ? pause(db, kept, now, abandoned, poll) : undefined
   }
   // Else, what did it push? A branch with changes counts whatever it said;
   // without one it may have abandoned.
@@ -1060,13 +1137,17 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (since.files.length === 0) return nothing(WAIT.nothingAdded)
     own = since
   }
+  const pushed = mergesInto(run)
+    ? await known(db, run, linked, sha, true)
+    : { ok: true as const, ours: true }
+  if (!pushed.ok) return forgeTrouble(db, run, now, pushed.message, overdue)
   await move(
     db,
     run,
     {
       state: "branch_pushed",
       branch,
-      headSha: sha,
+      ...(pushed.ours ? { headSha: sha } : {}),
       summary,
       mergeNote: readNote(poll.lastMessage?.text) ?? run.mergeNote,
       blockedOn: null,
@@ -1847,6 +1928,22 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       return cancel(db, run, now, "Closed without merging")
     }
   }
+  let others = false
+  if (mergesInto(run)) {
+    const head = await linked.forge.getBranch(linked.repo, branch)
+    if (!head.ok) return forgeTrouble(db, run, now, head.message, giveUp)
+    const sha = head.branch?.sha
+    if (!sha) return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
+    const pushed = await known(db, run, linked, sha)
+    if (!pushed.ok) return forgeTrouble(db, run, now, pushed.message, giveUp)
+    others = !pushed.ours
+    // What the other fix brings in goes on top, and becomes `headSha`.
+    if (others && run.buildsOnSha) {
+      const left = await leaveMerge(db, run, now)
+      if (!left) return
+      run = left
+    }
+  }
   if (run.buildsOnSha) {
     const next = await afterFirst(db, run, now, linked, giveUp)
     if (!next) return
@@ -1866,7 +1963,9 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       ? trustNotes[lost]
       : mergesInto(run) && (await issueClosed(db, run))
         ? CHECKS.issueClosed
-        : null
+        : others && mergesInto(run)
+          ? CHECKS.byOthers
+          : null
   if (stop) {
     const result = await forHuman(db, run, now, linked, stop)
     if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
@@ -1957,7 +2056,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   const branch = run.branch!
   const toHuman = async (
     reason: string,
-    ciState: string,
+    ciState: string | null,
     failing?: ForgeCheckRun[],
   ) => {
     const noted = await move(db, run, { ciState }, now)
@@ -2029,17 +2128,21 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   // forge has not worked it out yet.
   const clashes = async () =>
     sendBack(await whatFails(linked, [], run.targetBranch!), sha, null)
-  if (own.mergeable === false) return clashes()
+  // Whoever pushed it, it is judged only where it is Kaido's to merge.
+  const pushed = await known(db, run, linked, sha)
+  if (!pushed.ok) return forgeTrouble(db, run, now, pushed.message, giveUp)
+  if (!pushed.ours) return toHuman(CHECKS.byOthers, null)
   // With no required checks named, the wait for them to appear counts from
   // when this commit was first seen. The time limit still counts from the
   // pull request, or the session's last turn on it, so pushing cannot stretch
   // it.
   if (timelineOf(run).findLast((e) => e.event === WATCHING)?.detail !== sha) {
-    const noted = await move(db, run, {}, now, WATCHING, sha)
+    const noted = await move(db, run, { headSha: sha }, now, WATCHING, sha)
     if (!noted) return
     run = noted
   }
   const waited = now.getTime() - eventAt(run, WATCHING)!.getTime()
+  if (own.mergeable === false) return clashes()
   const checks = await linked.forge.getChecks(linked.repo, sha)
   const { requiredChecks } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },

@@ -240,7 +240,18 @@ export function fakeForge(): FakeForge {
       const commits = forge.commits.get(`${repo}:${base}...${head}`)
       return commits === null
         ? fail("NOT_FOUND", "The forge cannot find that.")
-        : ok({ commits: commits ?? [] })
+        : ok({
+            // Else a session's, which does not always name itself.
+            commits: commits ?? [
+              {
+                sha: head,
+                author: "claude",
+                committer: "claude",
+                verified: true,
+                message: "Change",
+              },
+            ],
+          })
     },
     async readPullStanding(repo, number) {
       record("readPullStanding", repo, number)

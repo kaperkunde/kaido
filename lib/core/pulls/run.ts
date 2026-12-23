@@ -1174,7 +1174,7 @@ async function takeOver(
     // The fix run takes whatever is on its branch for its own.
     const pushed = await onlyOurs(db, linked, {
       repoId: run.repoId,
-      base: run.baseRef,
+      bases: [run.baseRef],
       from: run.headSha,
       to: sha,
     })

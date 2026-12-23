@@ -13,6 +13,11 @@ import type { Db } from "@/lib/db"
  * is open to the whole team, so its newest commit alone does not say.
  */
 
+type Failed = Extract<
+  Awaited<ReturnType<ForgeAdapter["commitsSince"]>>,
+  { ok: false }
+>
+
 /** The account that Claude Code's cloud sessions commit and sign as. */
 const SESSION_ACCOUNT = "claude"
 /** GitHub's own, for what an App merges through its API. */
@@ -26,43 +31,71 @@ const byApp = (commit: ForgeCommit, slug: string | undefined) =>
   commit.author?.toLowerCase() === `${slug.toLowerCase()}[bot]` &&
   commit.committer === FORGE_ACCOUNT
 
+const bySession = (commit: ForgeCommit) =>
+  commit.author === SESSION_ACCOUNT && commit.committer === SESSION_ACCOUNT
+
 /** The session a commit says it is from: other people have some too. */
 const sessionOf = (commit: ForgeCommit) =>
-  commit.author === SESSION_ACCOUNT && commit.committer === SESSION_ACCOUNT
-    ? ([...commit.message.matchAll(SESSION)].at(-1)?.[1] ?? null)
-    : null
+  [...commit.message.matchAll(SESSION)].at(-1)?.[1] ?? null
 
+/**
+ * `from`: the commit that was known. Null: none was.
+ * `turn`: a session just ended its turn, so a commit that names no session is
+ * taken for its own; not all do. In a run's first turn, a commit may also name
+ * one that the run had before and that is not stored any more.
+ */
 export async function onlyOurs(
   db: Db,
   { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
   {
     repoId,
-    base,
+    bases,
     from,
     to,
-  }: { repoId: string; base: string; from: string; to: string },
+    turn,
+  }: {
+    repoId: string
+    /** What a merge of one of these brought in was merged there already. */
+    bases: string[]
+    from: string | null
+    to: string
+    turn?: "first" | "later"
+  },
 ): Promise<Result<{ ours: boolean }, CompareErrorCode>> {
-  const [since, beyond] = await Promise.all([
-    forge.commitsSince(repo, from, to),
-    forge.commitsSince(repo, base, to),
-  ])
-  if (!since.ok) return since
-  if (!beyond.ok) return beyond
-  // What a merge of the base branch brought in was merged there already.
-  const own = new Set(beyond.commits.map((commit) => commit.sha))
-  const added = since.commits.filter((commit) => own.has(commit.sha))
+  const read = await Promise.all(
+    [...new Set(from === null ? bases : [from, ...bases])].map((start) =>
+      forge.commitsSince(repo, start, to),
+    ),
+  )
+  let added: ForgeCommit[] | null = null
+  for (const beyond of read) {
+    if (!beyond.ok) {
+      // One of them can be too far behind to list. Without it more is looked
+      // at, never less.
+      if (beyond.code === "TOO_LARGE" || beyond.code === "NOT_FOUND") continue
+      return beyond
+    }
+    const own = new Set(beyond.commits.map((commit) => commit.sha))
+    added = (added ?? beyond.commits).filter((commit) => own.has(commit.sha))
+  }
+  if (!added) return read.find((beyond) => !beyond.ok) as Failed
   // It moved without a new commit: somebody set it back.
   if (added.length === 0) return ok({ ours: false })
   const app = await db.githubApp.findUnique({
     where: { id: "install" },
     select: { slug: true },
   })
-  const rest = added.filter((commit) => !byApp(commit, app?.slug))
-  const sessions = new Set(rest.map(sessionOf))
-  if (sessions.has(null) || !added.every((commit) => commit.verified)) {
+  const written = added.filter((commit) => !byApp(commit, app?.slug))
+  if (
+    !added.every((commit) => commit.verified) ||
+    !written.every(bySession) ||
+    (!turn && written.some((commit) => sessionOf(commit) === null))
+  ) {
     return ok({ ours: false })
   }
-  for (const id of sessions) {
+  const named =
+    turn === "first" ? [] : written.flatMap((c) => sessionOf(c) ?? [])
+  for (const id of new Set(named)) {
     // The same id goes by two prefixes.
     const where = {
       repoId,

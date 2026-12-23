@@ -370,7 +370,7 @@ wizard does not take it for the user's own first app.
   again, unless a later run in the repository took its place. Handed over for its
   checks or a conflict (`ciState`), it is still merged once those are solved.
   For any other reason it is from then on a pull request for a person
-  (`strategy` becomes `pr`). The tick sees when it is merged or closed.
+  (`strategy` becomes `pr`), also when somebody else pushed to it. The tick sees when it is merged or closed.
 - Where Kaido merges, failed checks and conflicts go back to the session first,
   with what failed before and what it did about that, quoted. The timeline keeps
   this (`lib/core/fix/returns.ts`). A person gets it when the last two failures
@@ -378,6 +378,13 @@ wizard does not take it for the user's own first app.
   all, or at once when the session pushed nothing, is gone, or the trust the run
   rests on went. What a person says starts the count again. Checks on a
   `pr_open` run are not watched here: "The fixer on pull requests" does that.
+- Kaido merges only commits it knows, as the branch is open to the team.
+  `FixRun.headSha` is the last one that was its own. What came after it is
+  looked at when a turn ends, before the checks, and before a comment goes to
+  the session (`known`, by `onlyOurs`). At the end of a turn a signed commit of
+  the sessions' account that names no session is taken for this session's; at
+  any other time it has to name one of Kaido's. Anything else leaves the merge
+  to a person, and never becomes `headSha`.
 - For a conflict the session merges the target branch into its own. From then on
   protected files are looked for against that branch, and the work only goes
   there.

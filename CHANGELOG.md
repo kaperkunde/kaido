@@ -35,6 +35,9 @@
   card names every check a merge waits for.
 - Where a fix run merges its pull request by itself, the card says so and has no
   Merge. Merge on one that a fix run still works on waits for that run.
+- Kaido no longer merges its own pull request once somebody else pushed to the
+  branch, also when that was before a comment or while the session worked. A
+  person merges it then.
 - Checks that fail for a reason outside the code, such as no free machine or a
   service that was down, no longer come to you. The fixer runs the failed jobs
   again and waits. The run says for what, holds no place and goes on by itself.

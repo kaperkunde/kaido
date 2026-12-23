@@ -11,6 +11,7 @@ import {
   setVerdict,
 } from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import type { ForgeCommit } from "@/lib/core/contracts/forge"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import { fixClaim } from "@/lib/core/pulls/claims"
@@ -1120,6 +1121,7 @@ describe("failed checks before Kaido merges", () => {
   it("have their whole time again after the session's turn", async () => {
     const at = await failedOnce()
     await pass()
+    fakes.fixer.set((await read(at.id)).sessionId!, { state: "working" })
     await pass(CI_TIMEOUT_MS / 60_000 + 5)
     checksAre("two", "pending")
     await push(at, at.id, "two")
@@ -1128,6 +1130,193 @@ describe("failed checks before Kaido merges", () => {
     expect((await read(at.id)).state).toBe("waiting_ci")
     await pass(CI_TIMEOUT_MS / 60_000)
     expect((await read(at.id)).ciState).toBe("timed out")
+  })
+})
+
+/** The branch holds this commit now, on top of what was there. */
+function commits(
+  at: At,
+  from: string,
+  sha: string,
+  change: Partial<ForgeCommit> = {},
+) {
+  const { fullName } = at.repo
+  const commit = {
+    sha,
+    author: "sam",
+    committer: "sam",
+    verified: true,
+    message: "Half done",
+    ...change,
+  }
+  for (const base of new Set([from, "one", "dev", "main"])) {
+    const key = `${fullName}:${base}...${sha}`
+    fakes.forge.commits.set(key, [
+      ...(fakes.forge.commits.get(`${fullName}:${base}...${from}`) ?? []),
+      commit,
+    ])
+  }
+  fakes.forge.heads.set(`${fullName}:claude/work`, sha)
+  checksAre(sha, "passed")
+}
+const isMerged = () => fakes.forge.pullRequests.some((pr) => pr.merged)
+
+describe("commits of somebody else on a branch that Kaido merges", () => {
+  const byClaude = { author: "claude", committer: "claude" }
+
+  async function waits() {
+    const at = await setUp({ strategy: "merge_dev", targetBranch: "dev" })
+    await pass()
+    await push(at, at.id, "one")
+    await pass()
+    checksAre("one", "pending")
+    await pass()
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    return at
+  }
+  /** The checks failed and the session had nothing to change. */
+  async function handed() {
+    const at = await waits()
+    checksAre("one", "failed")
+    await pass()
+    await pass()
+    await say(at.id, "Not mine.", "claude/work")
+    await pass()
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      strategy: "merge_dev",
+      ciState: "failed",
+      headSha: "one",
+    })
+    return at
+  }
+
+  it("stay with a person when the session changes nothing after a comment", async () => {
+    const at = await handed()
+    commits(at, "one", "two")
+    await comment(at, "Half done, do not merge yet")
+    await pass()
+    expect(await events(at.id)).toContain(CHECKS.byOthers)
+    await say(at.id, "Nothing to change.", "claude/work")
+    await pass(5)
+    await pass(5)
+    expect(isMerged()).toBe(false)
+    expect((await read(at.id)).strategy).toBe("pr")
+  })
+
+  it("stay with a person when they come while the session works", async () => {
+    const at = await handed()
+    await comment(at, "Try once more")
+    await pass()
+    commits(at, "one", "two")
+    commits(at, "two", "three", byClaude)
+    await push(at, at.id, "three")
+    await pass(5)
+    await pass(5)
+    expect(isMerged()).toBe(false)
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: CHECKS.byOthers,
+    })
+    // Nor after another comment.
+    await comment(at, "And now?")
+    await pass()
+    await say(at.id, "Nothing to change.", "claude/work")
+    await pass(5)
+    await pass(5)
+    expect(isMerged()).toBe(false)
+  })
+
+  it("stay with a person when they come while the checks run", async () => {
+    const at = await waits()
+    commits(at, "one", "two")
+    await pass(5)
+    await pass(5)
+    expect(isMerged()).toBe(false)
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: CHECKS.byOthers,
+    })
+  })
+
+  it("stay with a person when they come before the first turn ends", async () => {
+    const at = await setUp({ strategy: "merge_dev", targetBranch: "dev" })
+    await pass()
+    commits(at, "main", "one")
+    await push(at, at.id, "one")
+    await pass(5)
+    await pass(5)
+    expect(isMerged()).toBe(false)
+    expect((await read(at.id)).state).toBe("pr_for_human")
+  })
+
+  it("are told from the session's, which need not name it", async () => {
+    const at = await handed()
+    await comment(at, "Try once more")
+    await pass()
+    commits(at, "one", "two", { ...byClaude, message: "Fix the export" })
+    await push(at, at.id, "two")
+    await pass()
+    await pass(5)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("are told from another person's session, which is named", async () => {
+    const at = await handed()
+    await comment(at, "Try once more")
+    await pass()
+    commits(at, "one", "two", {
+      ...byClaude,
+      message: "Mine\n\nClaude-Session: https://claude.ai/code/session_other",
+    })
+    await push(at, at.id, "two")
+    await pass(5)
+    await pass(5)
+    expect(isMerged()).toBe(false)
+  })
+
+  it("are told from it too where one branch is too far behind to list", async () => {
+    const at = await handed()
+    await comment(at, "Try once more")
+    await pass()
+    commits(at, "one", "two", { ...byClaude, message: "Fix the export" })
+    fakes.forge.commits.set(`${at.repo.fullName}:main...two`, null)
+    await push(at, at.id, "two")
+    await pass()
+    await pass(5)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("are told from what a session pushed that then was silent", async () => {
+    const at = await handed()
+    await comment(at, "Try once more")
+    await pass()
+    commits(at, "one", "two", { ...byClaude, message: "Fix the export" })
+    await pass(6 * 60 + 5)
+    await pass()
+    await pass(5)
+    expect(await events(at.id)).toContain(RESUME.failed)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("are told from what the session pushed before it asked", async () => {
+    const at = await waits()
+    checksAre("one", "failed")
+    await pass()
+    await pass()
+    commits(at, "one", "two", { ...byClaude, message: "Fix the export" })
+    await say(
+      at.id,
+      "KAIDO-ABANDON: needs_person\nSet the token in CI.",
+      "claude/work",
+    )
+    expect((await read(at.id)).state).toBe("paused")
+    await comment(at, "It is there now")
+    await pass()
+    await say(at.id, "Then it is done.", "claude/work")
+    await pass()
+    await pass(5)
+    expect((await read(at.id)).state).toBe("merged")
   })
 })
 

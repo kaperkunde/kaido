@@ -341,6 +341,18 @@ describe("merge to dev when CI passes", () => {
     await pass(5)
     // A new push, with only its first check in so far.
     fakes.forge.heads.set(`${repo}:${branch}`, "pushed-since")
+    const sessionId = (await read(id)).sessionId!.replace(/^\w+?_/, "")
+    for (const base of ["dev", "main", `sha:${branch}`]) {
+      fakes.forge.commits.set(`${repo}:${base}...pushed-since`, [
+        {
+          sha: "pushed-since",
+          author: "claude",
+          committer: "claude",
+          verified: true,
+          message: `More\n\nClaude-Session: https://claude.ai/code/session_${sessionId}`,
+        },
+      ])
+    }
     fakes.forge.checks.set("pushed-since", [check("passed", "lint")])
     fakes.forge.diffs.set(`${repo}:pushed-since`, {
       files: ["src/a.ts"],

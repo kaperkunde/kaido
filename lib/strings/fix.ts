@@ -247,6 +247,8 @@ export const CHECKS = {
   clash: (branch: string) =>
     `It has conflicts with ${branch} that the fixer did not solve.`,
   noChecks: "This repository has no checks, so Kaido does not merge.",
+  /** Also in the timeline. */
+  byOthers: "Somebody else pushed to it, so a person merges it.",
   timedOut: "CI did not finish in time.",
   refused: "The merge was refused.",
   issueClosed: "The issue was closed, so Kaido does not merge.",
