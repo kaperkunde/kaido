@@ -139,6 +139,18 @@ until you clear it.
 On an issue, choose **For the fixer** where you write a note. A running session
 gets it at once, and every later fix run of the issue has it. It starts no run.
 
+### Who decides what is wrong
+
+A report is a claim. The AI issue reviewer cannot see your code, so it says what
+was reported, not that it is right. The fixer reads the code, checks the
+problem, looks for the cause and chooses its own fix, also when the report
+proposes one and also for a trusted request. When it is done it writes a note
+for the person who merges: how it checked, what it did differently, what could
+break and what it did not check. You find it on the fix run and in the pull
+request. Kaido takes out secrets and makes links and mentions harmless there,
+but does not check what it says. The note is in the commit message too, as the
+session wrote it.
+
 ### Instructions for the fixer
 
 Under a repository's fix setup you can write instructions that every fix there
@@ -159,16 +171,19 @@ For example, for a fork:
 > development branch. Put only that fix on it, in upstream's style and wording.
 > Leave out anything private and anything copied from a report, also in commit
 > messages and the description. If you cannot open the pull request, push the
-> branch and give the compare link in your last message.
+> branch and give the compare link at the end of your note.
 
 The session can open a pull request upstream only if its GitHub access allows
-it. Read its last message from the fix run's Claude session.
+it. Its note is on the fix run.
 
 ### When the fixer stops
 
 A session may end without a change. "Already fixed" and "not a bug" close the
-issue and tell the watchers; "needs a person" sends it to your review. It never
-closes a trusted request, or an issue with a comment it had not received. An
+issue and tell the watchers. When you chose the fix yourself, "not a bug" comes
+back to you instead, and approving it closes the issue. "Needs a person" sends
+it to your review, for instance with a question about scope. Answer in a comment
+for the fixer, then choose fix: the next session gets the question and your
+answer. It never closes a trusted request, or an issue with a comment it had not received. An
 issue that got a new report after the session started is reviewed again. The
 session has read what the public wrote, so check closed issues if that matters
 to you.
@@ -182,8 +197,9 @@ Two boxes in a repository's fix setup, both off at first.
   that. A second starts from it, checks the test, corrects it if it is wrong,
   and fixes the bug. Both are one fix run.
 - **Only fix bugs that were reproduced.** A bug the first session could not
-  reproduce goes to you with what it tried. Without this box it is fixed
-  anyway, with those notes. Bugs a test cannot prove are fixed as usual.
+  reproduce goes to you with what it tried. Without this box a second session
+  gets those notes and looks for the cause. It fixes the bug only if it finds
+  one, and else sends it to you. Bugs a test cannot prove are fixed as usual.
 
 **Reproduce** on a reviewed bug writes the test and stops there. The issue
 stays as it is, and a later fix starts from the branch. The branch with only
