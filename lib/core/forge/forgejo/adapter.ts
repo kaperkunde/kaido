@@ -176,6 +176,7 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
     closePullRequest: async () => fail("INVALID", "Only done on GitHub."),
     commitsSince: async () => fail("INVALID", "Only read on GitHub."),
     readPullFiles: async () => fail("INVALID", "Only read on GitHub."),
+    findText: async () => fail("INVALID", "Only read on GitHub."),
     readPullStanding: async () => fail("INVALID", "Only read on GitHub."),
     readCheckHistory: async () => fail("INVALID", "Only read on GitHub."),
     readBranchRuns: async () => fail("INVALID", "Only read on GitHub."),
