@@ -130,10 +130,7 @@ export default async function OverviewPage() {
 
           <OverviewPulls />
 
-          <section className="flex flex-col gap-2">
-            <h2>{UI.recentFixRuns}</h2>
-            <RecentFixRuns orgId={org.id} limit={5} />
-          </section>
+          <RecentFixRuns orgId={org.id} limit={5} />
 
           <section className={`${CARD} flex flex-col gap-2`}>
             <h2>AI issue reviewer</h2>
