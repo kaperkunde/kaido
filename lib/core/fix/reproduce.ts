@@ -96,7 +96,8 @@ export async function keptTest(
       issueId: run.issueId,
       repoId: run.repoId,
       state: "merged",
-      createdAt: { gte: found.createdAt },
+      // When it was merged: the run itself may be older than the test.
+      updatedAt: { gte: found.createdAt },
     },
   })
   return merged > 0 ? null : found

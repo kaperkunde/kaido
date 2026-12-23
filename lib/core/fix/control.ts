@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
 import { REPRODUCE } from "@/lib/strings/fix"
@@ -78,6 +79,13 @@ export async function retryFixRun(
  * as it is; a later fix starts from the test.
  */
 export async function reproduceIssue(
+  db: Db,
+  input: { issueId: string; repoId?: string },
+): Promise<Result<{ runId: string; number: number }>> {
+  return withIssueLock(input.issueId, () => queueReproduction(db, input))
+}
+
+async function queueReproduction(
   db: Db,
   input: { issueId: string; repoId?: string },
 ): Promise<Result<{ runId: string; number: number }>> {

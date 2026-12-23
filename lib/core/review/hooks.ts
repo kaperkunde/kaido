@@ -4,7 +4,12 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
-import type { FixRun, FixState, Issue } from "@/lib/generated/prisma/client"
+import type {
+  FixRun,
+  FixState,
+  Issue,
+  Repo,
+} from "@/lib/generated/prisma/client"
 import { ABANDON, REPRODUCE } from "@/lib/strings/fix"
 import { NOTICES } from "@/lib/strings/review"
 
@@ -141,7 +146,11 @@ async function abandoned(db: Db, run: FixRun, issue: Issue): Promise<void> {
 }
 
 /** No failing test, and only reproduced bugs are fixed here: a person. */
-async function notReproduced(db: Db, run: FixRun, issue: Issue): Promise<void> {
+async function notReproduced(
+  db: Db,
+  run: FixRun & { repo: Repo },
+  issue: Issue,
+): Promise<void> {
   const trusted = await trustedRequest(db, run, issue)
   await db.verdict.updateMany({
     where: { issueId: issue.id, state: "awaiting_review" },
@@ -160,7 +169,7 @@ async function notReproduced(db: Db, run: FixRun, issue: Issue): Promise<void> {
         kind: "fix",
         repoId: run.repoId,
         // As this run would have landed; never a merge for a trusted request.
-        ...(trusted
+        ...(trusted || (run.strategy === "pr" && run.repo.strategy !== "pr")
           ? { delivery: "pr" }
           : run.deliveryByRules
             ? { delivery: run.strategy }

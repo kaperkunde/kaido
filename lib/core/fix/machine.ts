@@ -102,6 +102,9 @@ async function lostTrust(db: Db, run: FixRun): Promise<Lost | null> {
   return "lost" in checked ? checked.lost : null
 }
 
+/** The timeline event that says since when the test's branch cannot be read. */
+const NO_ANSWER = "Waiting for the forge"
+
 /**
  * The failing test a run starts from: an earlier run's is taken over here, and
  * one the run has must still be where it was. Null: not now.
@@ -123,7 +126,12 @@ async function startingPoint(
     ? await linked.forge.getBranch(linked.repo, branch)
     : linked
   if (!found.ok) {
-    await move(db, run, { blockedOn: found.message }, now)
+    if (timelineOf(run).at(-1)?.event !== NO_ANSWER) {
+      const { message } = found
+      await move(db, run, { blockedOn: message }, now, NO_ANSWER, message)
+    } else if (stuck(run, NO_ANSWER, now, FORGE_TIMEOUT_MS)) {
+      await fail(db, run, now, found.message)
+    }
     return null
   }
   const sha = found.branch?.sha
@@ -144,6 +152,7 @@ async function startingPoint(
       testSha: kept.testSha,
       testFiles: kept.testFiles,
       testNote: kept.testNote,
+      trustedReportIds: kept.trustedReportIds,
     },
     now,
     "Starting from a failing test",
@@ -172,9 +181,13 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (run.attempts === 0 && issue.status === "closed") {
     return cancel(db, run, now, "The issue was closed")
   }
-  // A retry reads the reports afresh, so only the person has to hold.
+  // A retry reads the reports afresh, so only the person has to hold. What a
+  // reproducer left was written from its reports: those have to hold too.
   const checked = run.trustedPerson
-    ? await stillTrusted(db, { ...run, trustedReportIds: [] })
+    ? await stillTrusted(
+        db,
+        run.testResult ? run : { ...run, trustedReportIds: [] },
+      )
     : null
   if (checked && "lost" in checked) {
     await cancel(db, run, now, trustNotes[checked.lost])
@@ -311,6 +324,24 @@ function usableBranch(branch: string | undefined, run: FixRun) {
     : null
 }
 
+/**
+ * Whether the branch belongs to another run: its failing test, which is never
+ * delivered, or, for a test, its fix.
+ */
+async function othersBranch(db: Db, run: FixRun, branch: string) {
+  const count = await db.fixRun.count({
+    where: {
+      repoId: run.repoId,
+      id: { not: run.id },
+      OR: [
+        { testBranch: branch },
+        ...(run.step === "reproduce" ? [{ branch }] : []),
+      ],
+    },
+  })
+  return count > 0
+}
+
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const fixer = getFixer()
   const overdue =
@@ -372,7 +403,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       : retryOrFail(db, run, now, reason)
   }
   const branch = usableBranch(poll.branch, run)
-  if (!branch) return nothing("No branch was pushed.")
+  if (!branch || (await othersBranch(db, run, branch))) {
+    return nothing("No branch was pushed.")
+  }
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
   const found = await linked.forge.getBranch(linked.repo, branch)
@@ -422,30 +455,33 @@ async function reproductionEnded(
 ): Promise<void> {
   const message = poll.lastMessage?.text
   const abandoned = readAbandon(message)
-  if (abandoned) {
-    return abandon(db, run, now, abandoned, poll.lastMessage?.at)
-  }
   const said = readReproduction(message)
-  if (!said) {
+  if (!said && !abandoned) {
     return retryOrFail(db, run, now, "The session did not say how it went.")
   }
-  if (said.result === "not_reproduced") {
+  if (said?.result === "not_reproduced") {
     return afterTest(db, run, now, {
       testResult: "not_reproduced",
       testNote: said.note,
     })
   }
+  const nothing = () =>
+    abandoned
+      ? abandon(db, run, now, abandoned, poll.lastMessage?.at)
+      : retryOrFail(db, run, now, "No test was pushed.")
   const branch = usableBranch(poll.branch, run)
-  if (!branch) return retryOrFail(db, run, now, "No test was pushed.")
+  if (!branch || (await othersBranch(db, run, branch))) return nothing()
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
   const found = await linked.forge.getBranch(linked.repo, branch)
   if (!found.ok) return forgeTrouble(db, run, now, found.message, overdue)
-  if (!found.branch) return retryOrFail(db, run, now, "No test was pushed.")
+  if (!found.branch) return nothing()
   const diff = await linked.forge.compare(linked.repo, run.baseBranch, branch)
   if (!diff.ok) return forgeTrouble(db, run, now, diff.message, overdue)
-  if (diff.files.length === 0) {
-    return retryOrFail(db, run, now, "No test was pushed.")
+  if (diff.files.length === 0) return nothing()
+  // As for a fix: what was pushed counts over an abandon, so nothing closes.
+  if (!said) {
+    return retryOrFail(db, run, now, "The session did not say how it went.")
   }
   const checked = await guard(db, run, linked, branch)
   if (!checked.ok) {
