@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A public status page opens only with its private link, which whoever reported
+  or follows the issue gets after sending and by mail; the webhook's `issue.url`
+  has it too. Without it, the address answers as if there were no such issue,
+  and following and "+1" are refused. Signed-in admins can open every one.
+  Status links in mails sent before this stop working; the next mail has the new
+  one.
 - "Hide completed" on Fix runs and on Pull requests leaves only what is
   unfinished; the same button shows everything again. A fix whose pull request
   waits for you counts as unfinished, now also for `active` of `list_fix_runs`.

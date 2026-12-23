@@ -81,6 +81,15 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
 
+## Status pages
+
+An issue's number can be guessed, so its public page opens only with the key in
+its private link (`lib/core/portal/status-link.ts`), or for a signed-in admin.
+Follow and +1 need the key too. It is made from the issue's id and
+`KAIDO_AUTH_SECRET`, one for each issue, without an end. Give `statusPath` only
+to who reported or follows the issue: right after sending, by mail, in the app's
+webhook. Never put it on the forge or in the public API's answer.
+
 ## Problems with Kaido itself
 
 `lib/core/trust/kaido.ts`: an admin's report about Kaido is a request for the

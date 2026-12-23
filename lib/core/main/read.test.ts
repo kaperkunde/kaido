@@ -432,7 +432,9 @@ describe("main branches", () => {
         data: { portalEnabled: true },
         include: { org: true },
       })
-      expect(await publicIssue(test.db, app, issue.number)).toBeNull()
+      expect(
+        await publicIssue(test.db, app, issue.number, { admin: true }),
+      ).toBeNull()
     })
 
     it("asks which app where several use the repository", async () => {

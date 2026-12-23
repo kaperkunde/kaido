@@ -15,11 +15,14 @@ export function StatusForms({
   org,
   app,
   number,
+  linkKey,
   open,
 }: {
   org: string
   app: string
   number: number
+  /** Of the page's private link: the forms work only with it. */
+  linkKey: string
   /** A closed issue takes no more +1s. */
   open: boolean
 }) {
@@ -30,6 +33,7 @@ export function StatusForms({
       <input type="hidden" name="org" value={org} />
       <input type="hidden" name="app" value={app} />
       <input type="hidden" name="number" value={number} />
+      <input type="hidden" name="key" value={linkKey} />
     </>
   )
   return (
