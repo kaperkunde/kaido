@@ -22,6 +22,11 @@ export type FixerPoll = {
   branch?: string
   summary?: string
   blockedOn?: string
+  /**
+   * The newest thing the session itself wrote, once its turn has ended: its
+   * words whole, and when it wrote them.
+   */
+  lastMessage?: { text: string; at?: string }
 }
 
 export interface Fixer {
@@ -34,6 +39,11 @@ export interface Fixer {
     run: FixerStart,
   ): Promise<Result<{ externalId: string; url: string | null }>>
   poll(externalId: string): Promise<Result<FixerPoll>>
+  /**
+   * Puts a message into a session, as if its owner typed it. A failure does
+   * not say the message did not arrive: never send it to that session again.
+   */
+  send(externalId: string, message: string): Promise<Result>
   stop(externalId: string): Promise<Result>
   archive(externalId: string): Promise<Result>
 }

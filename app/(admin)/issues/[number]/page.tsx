@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 
+import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { Composer } from "@/components/issues/composer"
@@ -8,18 +9,21 @@ import { CloseOrReopen } from "@/components/issues/header-actions"
 import { AppChoice, MoveToApp } from "@/components/review/app-choice"
 import { ReviewActions } from "@/components/review/review-actions"
 import { RunButton } from "@/components/review/run-button"
+import { TriageForm } from "@/components/review/triage-form"
 import { VerdictPicker } from "@/components/review/verdict-picker"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
+import { SeverityBadge } from "@/components/shared/severity-badge"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
+import { ABANDON, COMMENTS } from "@/lib/strings/fix"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
-import { REVIEWER, UI } from "@/lib/strings/review"
+import { REVIEWER, TRIAGE, UI } from "@/lib/strings/review"
 import { trustCopy } from "@/lib/strings/trust"
 
 const CARD = "border-border bg-card rounded-card border p-4"
@@ -100,7 +104,7 @@ export default async function IssuePage({
                 tone={
                   entry.type === "reply"
                     ? "primary"
-                    : entry.type === "note"
+                    : entry.type === "note" || entry.type === "fixer_comment"
                       ? "warning"
                       : "neutral"
                 }
@@ -113,9 +117,13 @@ export default async function IssuePage({
                       ? UI.reply
                       : entry.type === "created"
                         ? "Created"
-                        : (entry.author ?? "Kaido")}
+                        : entry.type === "fixer_comment"
+                          ? COMMENTS.chip
+                          : (entry.author ?? "Kaido")}
               </Pill>
-              {(entry.type === "note" || entry.type === "reply") && (
+              {(entry.type === "note" ||
+                entry.type === "reply" ||
+                entry.type === "fixer_comment") && (
                 <span className="font-semibold">{entry.author}</span>
               )}
               <span className="text-muted-foreground">
@@ -138,6 +146,7 @@ export default async function IssuePage({
             ) : (
               <p className="break-words whitespace-pre-wrap">{entry.body}</p>
             )}
+            {entry.fixer && <CommentDelivery {...entry.fixer} />}
           </li>
         ))}
       </ul>
@@ -174,6 +183,8 @@ export default async function IssuePage({
           status={issue.status}
           maybeDuplicateOf={issue.maybeDuplicateOf}
         />
+        {issue.kind && <Pill>{TRIAGE.kinds[issue.kind]}</Pill>}
+        <SeverityBadge severity={issue.severity} />
         {issue.verdict && !awaiting && (
           <Pill tone="primary">
             {UI.verdict}: {issue.verdict.label}
@@ -195,6 +206,21 @@ export default async function IssuePage({
           />
         )}
       </div>
+
+      <TriageForm
+        // Fresh after a save or a review.
+        key={[
+          issue.kind,
+          issue.severity,
+          issue.kindByHand,
+          issue.severityByHand,
+        ].join()}
+        number={number}
+        kind={issue.kind}
+        severity={issue.severity}
+        kindByHand={issue.kindByHand}
+        severityByHand={issue.severityByHand}
+      />
 
       {appChoice?.undecided && !closed && (
         <section
@@ -220,7 +246,8 @@ export default async function IssuePage({
           <div>
             <h2>{UI.waitingTitle}</h2>
             <p className="text-muted-foreground text-xs">
-              {REVIEWER} · <RelativeTime date={awaiting.at} />
+              {awaiting.fixerNote ? ABANDON.by : REVIEWER} ·{" "}
+              <RelativeTime date={awaiting.at} />
             </p>
           </div>
           {awaiting.label && (
@@ -229,6 +256,7 @@ export default async function IssuePage({
             </p>
           )}
           <p className="break-words">{awaiting.reasoning}</p>
+          <FixerNote note={awaiting.fixerNote} />
           <ReviewActions
             number={number}
             recommended={awaiting.recommended}

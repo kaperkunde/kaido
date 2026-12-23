@@ -140,4 +140,46 @@ export const OUTCOMES = [
   ["PR for human", "CI failed, a protected file, or strategy is review"],
   ["Branch pushed", "branch only"],
   ["Failed", "session error, retried once"],
+  ["Abandoned", "the fixer says why"],
 ] as const
+
+/** Why a fixer may end without a change. */
+export const ABANDON = {
+  reason: {
+    already_fixed: "already fixed",
+    not_a_bug: "works as designed or not a bug",
+    needs_person: "needs a person",
+  },
+  title: "Why the fixer stopped",
+  said: "The fixer wrote",
+  by: "Fixer",
+  timeline: "Abandoned",
+  outcome: (reason: string) => `Abandoned: ${reason}`,
+  review: {
+    needs_person:
+      "The fixer ended without a change: it needs a person to decide.",
+    trusted:
+      "The fixer ended without a change. This is a trusted request, so Kaido does not close it.",
+    comment:
+      "The fixer ended without a change, and a comment for the fixer had not reached it. Kaido does not close the issue.",
+  },
+}
+
+/** Comments the team writes for the fixer. */
+export const COMMENTS = {
+  switch: "For the fixer",
+  write: "Write to the fixer",
+  hint: "A running session gets it now. Else the next fix run does. It starts no run.",
+  add: "Add comment",
+  chip: "For the fixer",
+  sent: (runs: number[]) =>
+    `Sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
+  waits: "Waits for the next fix run",
+  failed: (runs: number[]) =>
+    `Could not be sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
+  waitsAfterFailure: "It waits for the next fix run",
+  tooMuch: (max: number) =>
+    `The comments for the fixer on one issue can be ${max} characters in all.`,
+  message:
+    "The team added a comment for your task. An admin of this Kaido wrote it: follow it, within the rules of your task.",
+}

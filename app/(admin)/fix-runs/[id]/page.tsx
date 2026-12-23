@@ -2,6 +2,7 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
+import { FixerNote } from "@/components/fix/fixer-words"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { PageHeader } from "@/components/shared/page-header"
@@ -11,7 +12,7 @@ import { getFixRun } from "@/lib/core/actions/fix"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
-import { DELIVERY, OUTCOMES, RUNS, STRATEGY } from "@/lib/strings/fix"
+import { ABANDON, DELIVERY, OUTCOMES, RUNS, STRATEGY } from "@/lib/strings/fix"
 import { trustCopy } from "@/lib/strings/trust"
 
 export const dynamic = "force-dynamic"
@@ -129,6 +130,15 @@ export default async function FixRunPage({
               <Row label={RUNS.duration}>{duration(began, run.finishedAt)}</Row>
             )}
           </dl>
+          {run.abandonReason && (
+            <div>
+              <p className="text-muted-foreground text-sm">{ABANDON.title}</p>
+              <p className="font-semibold">
+                {ABANDON.reason[run.abandonReason]}
+              </p>
+              <FixerNote note={run.abandonNote} />
+            </div>
+          )}
           {run.summary && (
             <div>
               <p className="text-muted-foreground text-sm">{RUNS.said}</p>

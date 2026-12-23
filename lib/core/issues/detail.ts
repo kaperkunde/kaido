@@ -57,7 +57,10 @@ export async function issueDetail(db: Db, issueId: string) {
     db.activityEntry.findMany({
       where: { issueId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      include: { verdict: true },
+      include: {
+        verdict: true,
+        deliveries: { include: { fixRun: { select: { number: true } } } },
+      },
     }),
     repoNames(db, row.orgId),
     fixRepos(db, row.appId),
@@ -148,6 +151,8 @@ export async function issueDetail(db: Db, issueId: string) {
             label: verdictLabelOf(awaiting.recommended, names),
             // A trusted request's "pull request" is Kaido's own choice.
             byRules: !awaiting.trustedName,
+            // The session's own words: shown as plain text, to the team.
+            fixerNote: awaiting.fixerNote,
           }
         : null,
     activity: activity.map((entry) => ({
@@ -156,6 +161,17 @@ export async function issueDetail(db: Db, issueId: string) {
       author: entry.authorName,
       body: entry.body,
       sentToCount: entry.sentToCount,
+      // Which fix runs a comment for the fixer reached.
+      fixer:
+        entry.type === "fixer_comment"
+          ? {
+              sentTo: runNumbers(
+                entry.deliveries,
+                (row) => row.sentAt !== null,
+              ),
+              failed: runNumbers(entry.deliveries, (row) => row.failed),
+            }
+          : null,
       createdAt: entry.createdAt.toISOString(),
       verdict: entry.verdict
         ? {
@@ -167,6 +183,16 @@ export async function issueDetail(db: Db, issueId: string) {
     })),
     fixRepos: repos,
   }
+}
+
+function runNumbers<T extends { fixRun: { number: number } }>(
+  rows: T[],
+  wanted: (row: T) => boolean,
+): number[] {
+  return rows
+    .filter(wanted)
+    .map((row) => row.fixRun.number)
+    .sort((a, b) => a - b)
 }
 
 function verdictLabelOf(

@@ -9,8 +9,16 @@ export type FakeFixer = Fixer & {
   down: boolean
   sessions: Map<
     string,
-    { run: FixerStart; poll: FixerPoll; stopped: boolean; archived: boolean }
+    {
+      run: FixerStart
+      poll: FixerPoll
+      stopped: boolean
+      archived: boolean
+      messages: string[]
+    }
   >
+  /** While true, sending a message fails. */
+  refuseSend: boolean
   set(externalId: string, poll: FixerPoll): void
 }
 
@@ -19,6 +27,7 @@ export function fakeFixer(): FakeFixer {
   const fixer: FakeFixer = {
     signedIn: true,
     down: false,
+    refuseSend: false,
     sessions: new Map(),
     set(externalId, poll) {
       const session = fixer.sessions.get(externalId)
@@ -49,6 +58,7 @@ export function fakeFixer(): FakeFixer {
         poll: { state: "working" },
         stopped: false,
         archived: false,
+        messages: [],
       })
       return ok({
         externalId,
@@ -58,6 +68,12 @@ export function fakeFixer(): FakeFixer {
     async poll(externalId) {
       if (fixer.down) return unavailable()
       return ok(fixer.sessions.get(externalId)?.poll ?? { state: "gone" })
+    },
+    async send(externalId, message) {
+      const session = fixer.sessions.get(externalId)
+      if (fixer.down || fixer.refuseSend || !session) return unavailable()
+      session.messages.push(message)
+      return ok()
     },
     async stop(externalId) {
       const session = fixer.sessions.get(externalId)

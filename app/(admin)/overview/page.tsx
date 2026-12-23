@@ -1,6 +1,7 @@
 import { ButtonLink } from "@kaperkunde/ui/button"
 import Link from "next/link"
 
+import { FixerNote } from "@/components/fix/fixer-words"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
@@ -10,6 +11,7 @@ import { RunButton } from "@/components/review/run-button"
 import { TARGET } from "@/components/review/target"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
+import { SeverityBadge } from "@/components/shared/severity-badge"
 import { getOverview, listReviewQueue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
@@ -77,7 +79,8 @@ export default async function OverviewPage() {
                       className="font-semibold break-words hover:underline"
                     >
                       #{item.number} {item.title}
-                    </Link>
+                    </Link>{" "}
+                    <SeverityBadge severity={item.severity} />
                     <p className="text-muted-foreground text-xs">
                       {item.appName}
                     </p>
@@ -89,6 +92,7 @@ export default async function OverviewPage() {
                     <p className="mt-1 break-words">
                       {item.appChoice?.reason ?? item.verdict?.reasoning}
                     </p>
+                    <FixerNote note={item.fixerNote} />
                   </div>
                   {item.appChoice ? (
                     <AppChoice

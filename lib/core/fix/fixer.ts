@@ -25,6 +25,7 @@ export function getFixer(): Fixer {
     loginFinish: unconfigured,
     start: unconfigured,
     poll: unconfigured,
+    send: unconfigured,
     stop: unconfigured,
     archive: unconfigured,
   }

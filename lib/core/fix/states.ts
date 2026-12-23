@@ -16,6 +16,7 @@ export const FINAL_STATES: FixState[] = [
   "branch_only",
   "failed",
   "cancelled",
+  "abandoned",
 ]
 
 export const ACTIVE_STATES: FixState[] = ["queued", ...BUSY_STATES, "pr_open"]

@@ -33,7 +33,7 @@ describe("adding trusted requesters to existing rows", () => {
     const pg = await PGlite.create({ extensions: { vector } })
     const all = await migrationSql()
     const at = all.findIndex((m) => m.name === ADD)
-    expect(at).toBe(all.length - 1)
+    expect(at).toBeGreaterThan(0)
     for (const { sql } of all.slice(0, at)) await pg.exec(sql)
     await pg.exec(OLD_DATA)
     await pg.exec(all[at]!.sql)

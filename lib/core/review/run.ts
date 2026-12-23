@@ -275,6 +275,7 @@ async function reviewOne(
       source: "ai",
       reviewRunId: run.id,
       now,
+      triage: answer?.triage,
       decision: answer
         ? offeredOnly(answer.decision, repos)
         : {
