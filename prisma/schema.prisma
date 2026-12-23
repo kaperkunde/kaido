@@ -526,6 +526,10 @@ model Repo {
   requiredChecks      String[]        @default([])
   protectedPaths      String[]        @default([])
   fixerEnvironmentId  String?
+  /// A bug that can be tested gets a failing test before its fix.
+  redGreen            Boolean         @default(false)
+  /// With redGreen: a bug that was not reproduced goes to a person.
+  onlyReproduced      Boolean         @default(false)
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @default(now()) @updatedAt
 
@@ -732,6 +736,8 @@ model Issue {
   severityByHand     Boolean      @default(false)
   reviewedKind       IssueKind?
   reviewedSeverity   Severity?
+  /// The latest review says a failing test can prove this bug.
+  testable           Boolean      @default(false)
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)
   maybeDuplicates    Issue[]      @relation("maybeDuplicate")
@@ -987,6 +993,21 @@ enum FixState {
   cancelled
   /// The fixer ended without a change, on purpose.
   abandoned
+  /// A run that only reproduces pushed its failing test.
+  reproduced
+  /// No failing test could be written.
+  not_reproduced
+}
+
+/// Which session a run is at.
+enum FixStep {
+  reproduce
+  fix
+}
+
+enum ReproResult {
+  reproduced
+  not_reproduced
 }
 
 enum AbandonReason {
@@ -1022,6 +1043,17 @@ model FixRun {
   trustedRequesterId String?
   trustedName        String?
   trustedReportIds   String[]       @default([])
+  step               FixStep        @default(fix)
+  /// An admin asked to reproduce: no fix follows in this run.
+  reproduceOnly      Boolean        @default(false)
+  testResult         ReproResult?
+  /// The branch with the failing test, the commit it was at, and its files.
+  /// It is never merged and never gets a pull request.
+  testBranch         String?
+  testSha            String?
+  testFiles          String[]       @default([])
+  /// What the reproducer wrote. Untrusted: a later task quotes it as data.
+  testNote           String?
   sessionId          String?
   sessionUrl         String?
   branch             String?
