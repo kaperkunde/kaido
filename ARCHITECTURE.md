@@ -108,6 +108,40 @@ wizard does not take it for the user's own first app.
   author; never by a branch name or title alone. Links are built from the
   connection's host, not taken from an answer.
 
+## Main branches
+
+- `lib/core/main` reads what ran on the default branch of each GitHub
+  repository, and on the branch fixes are merged into where that is another:
+  the check suites and statuses of its newest 20 commits, plus the last known
+  run of each workflow by its id. One GraphQL request each five minutes, two
+  while something fails or runs, at the next minute after a merge or a finished
+  check on such a branch was delivered,
+  ten after a refusal. The screens read only `MainBranchCheck`.
+- A workflow is what its newest run that passed or failed says, on whatever
+  commit. Cancelled and skipped runs say nothing, and one under way leaves the
+  state as it was. Runs set off by issues or pull requests do not count. A
+  workflow that was deleted or turned off is dropped, and so is a check without
+  a workflow once it is quiet for 14 days.
+- The App has `checks: read` and `statuses: read`, not `actions: read`, which
+  every install's owner would have to accept. So logs are not read, only the
+  failed step and the errors noted on the check. Where the App is not told of
+  checks, a pass is seen by the next read, within about three minutes. Where
+  GitHub does not show the workflow of a run, each job stands for itself.
+- A failure that lasts 10 minutes, with no newer run under way (at most an hour
+  of waiting), becomes a real issue (`Issue.mainBranch`), so that deciding,
+  counting and fixing it are what they are for any other. There is one for each
+  repository, branch and workflow. A new failure adds a line; a pass closes it,
+  after a session at work has finished, and stops a fix that waits in the queue
+  or for a person; a failure within a week reopens it. One
+  a person closed otherwise stays closed until the workflow passed.
+- The AI issue reviewer judges it only when a person asks, and picks its app
+  where several use the repository. It is not pushed to the forge, matched with reports or
+  shown on the portal: its title names a repository.
+- The fixer is told that the cause may be a permission, a secret or a setting
+  elsewhere, to say then what a person must do and where, and never to run or
+  re-run a workflow, release or deploy. `.github/**` is always protected for it,
+  so a person merges a change to a workflow.
+
 ## The fixer on pull requests
 
 - `lib/core/pulls/care.ts` picks by facts: failing checks or conflicts, no

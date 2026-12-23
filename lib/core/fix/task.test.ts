@@ -22,6 +22,12 @@ const outside = (task: string) =>
   task.replace(/<(untrusted-[0-9a-f]+)[^>]*>\n[\s\S]*?\n<\/\1>/g, "")
 
 describe("the fixer's task", () => {
+  it("says a failing main branch may need a person, and to run nothing", () => {
+    const words = "Never run, re-run or trigger a workflow"
+    expect(outside(buildTask({ ...input, mainBranch: true }))).toContain(words)
+    expect(buildTask(input)).not.toContain(words)
+  })
+
   it("quotes everything that came from the public, and states the rules", () => {
     const task = buildTask(input)
     for (const words of [

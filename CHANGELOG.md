@@ -44,6 +44,12 @@
   too. It can add commits to it, and Kaido checks them like the first ones.
 - A fix run says it waits for your answer only while it does. Afterwards it
   reads "Answered" or "Ended", also for older runs.
+- Main branches, beside Pull requests: what CI, releases and deploys last did on
+  the main branch of every GitHub repository, failing first; the overview shows
+  it only when something fails. A failure that lasts 10 minutes becomes one
+  issue that waits for you with a Fix button, and closes by itself once it
+  passes. Also `list_main_branches` over MCP. Your GitHub App needs no new
+  permission; with the two events above ticked, a pass shows within a minute. New migration.
 - When the fixer needs you, the issue says it is waiting for your answer and
   shows its whole question. Answer in the notes field and send it to fix.
 - Only deleted data, revoked or rotated secrets and replies to watchers are

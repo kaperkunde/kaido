@@ -37,6 +37,7 @@ export async function nearestIssue(
       ON original."id" = i."duplicateOfId" AND original."appId" = i."appId"
     WHERE i."appId" = ${appId}
       AND NOT i."appUndecided"
+      AND NOT i."mainBranch"
       AND i."embedding" IS NOT NULL
       AND i."embeddingModel" = ${`${provider.name}:${provider.model}`}
       AND i."embeddingDims" = ${provider.dimensions}::integer

@@ -213,7 +213,8 @@ async function reviewOne(
   )
   const repoIds = repos.map((repo) => repo.id)
   const canChooseDelivery = repos.some((repo) => repo.delivery)
-  const canSync = issue.app.pushIssuesToForge && !issue.forgeUrl
+  const canSync =
+    issue.app.pushIssuesToForge && !issue.forgeUrl && !issue.mainBranch
   const requesters = await trustedReports(db, issue)
   const messages = reviewMessages(
     rulesMessage(issue.org.rules, issue.app.rules),

@@ -1,5 +1,6 @@
 import type { ForgeEvent } from "@/lib/core/contracts/forge"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
+import { markMainStale } from "@/lib/core/main/read"
 import { markPullsStale } from "@/lib/core/pulls/read"
 import { verifyBody } from "@/lib/core/security/hmac"
 import { secretBox } from "@/lib/core/security/secrets"
@@ -107,7 +108,11 @@ async function apply(
   } else {
     // The stored list of open pull requests is old now.
     await markPullsStale(db, repo.id, now)
+    if (event.type === "checks_finished") {
+      await markMainStale(db, repo.id, now, event.branches)
+    }
     if (event.type === "pull_request_closed" && event.merged) {
+      await markMainStale(db, repo.id, now)
       await pullRequestMerged(db, { repoId: repo.id, prNumber: event.number })
     }
   }

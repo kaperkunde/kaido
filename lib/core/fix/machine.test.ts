@@ -465,6 +465,34 @@ describe("protected paths", () => {
   )
 })
 
+describe("a fix for a failing main branch", () => {
+  it.each([[["infra/**"]], [[]]])(
+    "never merges a change to a workflow by itself (%j)",
+    async (protectedPaths) => {
+      const at = await setUp({
+        strategy: "merge_dev",
+        targetBranch: "dev",
+        protectedPaths,
+      })
+      const id = await queue(at)
+      await test.db.issue.update({
+        where: { id: (await read(id)).issueId },
+        data: { mainBranch: true },
+      })
+      await pass()
+      expect((await read(id)).taskText).toContain("`.github/**`")
+      const { repo } = await push(id, [".github/workflows/ci.yml"])
+      await pass()
+      await pass()
+      expect(await read(id)).toMatchObject({
+        state: "pr_for_human",
+        outcome: expect.stringContaining(".github/workflows/ci.yml"),
+      })
+      expect(prsOf(repo)).toMatchObject([{ base: "main", merged: false }])
+    },
+  )
+})
+
 describe("a protected file the team asked for", () => {
   it("is allowed in the task and ends as a pull request for a person", async () => {
     const at = await setUp({

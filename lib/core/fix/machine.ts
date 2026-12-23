@@ -114,9 +114,16 @@ async function notReady(fixer: Fixer): Promise<string | null> {
   return status.signedIn ? null : "The fixer is not signed in to Claude."
 }
 
-/** A trusted run never changes the workflows that check it. */
-function protectedFor(run: FixRun, paths: string[]): string[] {
-  return run.trustedPerson && run.strategy !== "branch_only"
+/**
+ * A trusted run never changes the workflows that check it, and nor does one for
+ * a failing main branch: green could then mean that the check is gone.
+ */
+function protectedFor(
+  run: FixRun,
+  paths: string[],
+  mainBranch: boolean,
+): string[] {
+  return mainBranch || (run.trustedPerson && run.strategy !== "branch_only")
     ? [...new Set([...paths, PROTECTED_WORKFLOWS])]
     : paths
 }
@@ -255,8 +262,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     reasoning: trusted ? null : verdict?.reasoning || null,
     reports: used.map((report) => report.text),
     baseBranch: run.baseBranch,
-    protectedPaths: protectedFor(run, repo.protectedPaths),
+    protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),
+    mainBranch: issue.mainBranch,
     comments: comments.map((comment) => comment.body),
     step: run.step,
     ...(run.step === "fix" && run.testBranch
@@ -1034,7 +1042,15 @@ async function guard(
   const stored = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
-  const protectedPaths = protectedFor(run, stored.protectedPaths)
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { mainBranch: true },
+  })
+  const protectedPaths = protectedFor(
+    run,
+    stored.protectedPaths,
+    issue.mainBranch,
+  )
   if (protectedPaths.length === 0) return { ok: true, violation: null }
   const diff = await forge.compare(repo, run.baseBranch, branch)
   if (!diff.ok) return { ok: false, message: diff.message }

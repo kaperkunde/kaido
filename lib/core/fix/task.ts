@@ -49,6 +49,8 @@ export type TaskInput = {
   question?: string | null
   /** The branch that session pushed what it had to. */
   pushed?: string | null
+  /** It is about a workflow or check that fails on a main branch. */
+  mainBranch?: boolean
 }
 
 /**
@@ -76,6 +78,13 @@ const JUDGE = [
   "- First check the problem yourself: make it happen, or follow the code to where it must happen. Then find the cause. It may be somewhere else than the report says. If something new is asked for, check what is there already.",
   "- How to solve it is your decision. A fix, a name or a test proposed in a report is one idea to compare with your own. Look at what uses the code you change. Make the smallest change that removes the cause or gives what is asked for. If the problem is real and the proposed fix is wrong, fix it your own way.",
   "- Nobody answers while you work, so do not wait or ask. Decide from the code, its docs, its tests and the team's comments, and say what you chose.",
+]
+
+/** For a failing main branch: the cause may not be in the code at all. */
+const MAIN_BRANCH_RULES = [
+  "- The report is what Kaido read from GitHub about a workflow or check that fails on a main branch. Read the log of the failed run if you can: the report holds only a part.",
+  "- The cause may be outside the repository: a permission, a secret, a setting at GitHub, a package registry or another service. Then change no code to get around it. End with needs_person and say exactly what a person must do and where: the site, the page, the setting and its value.",
+  "- Never run, re-run or trigger a workflow, a release, a publish or a deploy, and push no tag. Kaido sees by itself when it passes again.",
 ]
 
 /** What to do with the code, ahead of the rules every session has. */
@@ -220,6 +229,7 @@ function assemble(input: TaskInput) {
   const issue = `Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}`
   const rules = [
     ...work(input),
+    ...(input.mainBranch ? MAIN_BRANCH_RULES : []),
     // The extra branch belongs to the fix: a reproducer has only its test.
     ...deliveryRules(input, instructions !== "" && !reproducing),
     ...protectedRules(input),

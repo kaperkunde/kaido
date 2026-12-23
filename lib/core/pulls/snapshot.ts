@@ -7,7 +7,7 @@ import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
 /** Control characters, and the ones that reorder text on screen. */
 const HIDDEN = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]+/gu
 
-const clean = (value: string, max: number) =>
+export const clean = (value: string, max: number) =>
   value.replace(HIDDEN, " ").trim().slice(0, max)
 
 const item = z.object({

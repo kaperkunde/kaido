@@ -5,6 +5,7 @@ import { actions as branding } from "./branding"
 import { actions as fix } from "./fix"
 import { actions as forge } from "./forge"
 import { actions as intake } from "./intake"
+import { actions as main } from "./main"
 import { actions as orgs } from "./orgs"
 import { actions as pulls } from "./pulls"
 import { actions as review } from "./review"
@@ -21,4 +22,5 @@ export const registry: readonly AnyAction[] = [
   ...branding,
   ...trust,
   ...pulls,
+  ...main,
 ]
