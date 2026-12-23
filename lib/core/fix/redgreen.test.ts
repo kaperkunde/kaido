@@ -387,8 +387,8 @@ describe("reproduce, then fix", () => {
     })
   })
 
-  it("takes one run per repository at a time", async () => {
-    const at = await setUp()
+  it("takes one run at a time where the limit is one", async () => {
+    const at = await setUp({ redGreen: true, parallelFixes: 1 })
     const first = await queue(at)
     const other = await makeIssue(test.db, {
       appId: at.app.id,

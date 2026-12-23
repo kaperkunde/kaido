@@ -468,8 +468,12 @@ describe("a repository used by several apps", () => {
     })
   })
 
-  it("runs one fix at a time across its apps", async () => {
+  it("counts the fixes of all its apps together", async () => {
     const at = await setUp()
+    await test.db.repo.update({
+      where: { id: at.id },
+      data: { parallelFixes: 1 },
+    })
     const queue = async (appId: string, number: number) => {
       const issue = await test.db.issue.create({
         data: {

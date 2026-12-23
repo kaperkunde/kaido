@@ -142,7 +142,7 @@ async function pushed(fix: Fix) {
 
 describe("a session that reaches the limit in the middle", () => {
   it("is paused, not failed, and the same one goes on after the reset", async () => {
-    const fix = await setUp()
+    const fix = await setUp({ parallelFixes: 1 })
     const next = await another(fix)
     await pass()
     const { sessionId } = await read(fix.id)
