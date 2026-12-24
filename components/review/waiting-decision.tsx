@@ -1,6 +1,7 @@
 import type { z } from "zod"
 
 import { CloseOrCancel } from "@/components/fix/close-or-cancel"
+import { AskContext } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
@@ -27,6 +28,7 @@ export function WaitingDecision({
   const why = (
     <>
       <p className="break-words">{awaiting.reasoning}</p>
+      <AskContext ask={ask} />
       <FixerNote
         note={awaiting.fixerNote}
         step={awaiting.fixerNoteStep}

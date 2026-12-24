@@ -52,7 +52,7 @@ export const ABANDON_RULES = rules(ASK_RULES)
 
 /** For a task without room: a question asked so is shown with its note. */
 export const SHORT_ABANDON_RULES = rules([
-  "  Here, first finish and push all that does not need it. Put the question or step on its own last line, its options named. The answer comes to this session.",
+  "  First finish and push all that does not need it. Put what to do or answer, and why, on its own last line, options named. The answer comes to this session.",
 ])
 
 /**

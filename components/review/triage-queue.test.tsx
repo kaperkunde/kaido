@@ -104,6 +104,7 @@ describe("a fixer's question on a card", () => {
 describe("a question that stands apart from the note", () => {
   const ask = {
     question: "Follow the <b>system</b>?",
+    why: "The docs settle <i>neither</i>.",
     done: "The colours are pushed.",
     answers: [
       { answer: "Follow it", then: "The toggle goes.", recommended: true },
@@ -115,12 +116,15 @@ describe("a question that stands apart from the note", () => {
     const html = shown(["worker"], true, { ask, fixerNote: "A long story." })
     const order = [
       "Follow the &lt;b&gt;system&lt;/b&gt;?",
+      "The docs settle &lt;i&gt;neither&lt;/i&gt;.",
       "Follow it",
       `(${ABANDON.recommended})`,
       "The toggle goes.",
       "Keep it",
       "The toggle stays.",
       COMMENTS.otherAnswer,
+      ABANDON.done,
+      "The colours are pushed.",
       ABANDON.whole,
       "A long story.",
       ABANDON.cancelFix,

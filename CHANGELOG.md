@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A question from the fixer now says in one sentence what you should do or
+  answer, with why it cannot go on by itself right below. What it did and
+  checked so far moved below your answer, labelled as background. Over MCP:
+  `why` in `ask`. A question asked before this has no `why`.
 - An app can say that a report comes from an account your team trusts, with
   `reporterTrusted` in the intake API. It is then handled like a trusted
   requester's issue. Off until you allow it for an API key, in the browser, on

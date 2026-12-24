@@ -194,7 +194,8 @@ export const ABANDON = {
   said: "The fixer wrote",
   asks: "The fixer asks",
   recommended: "recommended",
-  done: "Done already",
+  whyAsked: "Why it needs you",
+  done: "Background: what the fixer did and checked so far",
   asked: "Asked you a question",
   waiting: "Waiting for your answer",
   /** What has become of a question. */

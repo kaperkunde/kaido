@@ -150,10 +150,11 @@ describe("a fixer that abandons", () => {
     const id = await running(at)
     await say(
       id,
-      "KAIDO-ABANDON: needs_person\nI looked.\nKAIDO-ASK: Which one?\nRecommended: A | It is A.\nOption: B | It is B.",
+      "KAIDO-ABANDON: needs_person\nI looked.\nKAIDO-ASK: Which one?\nWhy: Both fit.\nRecommended: A | It is A.\nOption: B | It is B.",
     )
     const ask = {
       question: "Which one?",
+      why: "Both fit.",
       done: null,
       answers: [
         { answer: "A", then: "It is A.", recommended: true },

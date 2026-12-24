@@ -13,6 +13,7 @@ import { ASK_MARK, readAsk } from "./ask"
 
 const ASK = [
   "KAIDO-ASK: Should dark mode follow the system?",
+  "Why: The docs settle neither.",
   "Done: The colours are pushed.",
   "Recommended: Follow the system | The toggle goes away.",
   "Option: Keep the toggle | It stays, with one more choice.",
@@ -20,6 +21,7 @@ const ASK = [
 
 const PARTS = {
   question: "Should dark mode follow the system?",
+  why: "The docs settle neither.",
   done: "The colours are pushed.",
   answers: [
     {
@@ -43,7 +45,7 @@ describe("the question apart from a session's note", () => {
     expect(ABANDON_RULES).toContain(ASK_MARK)
   })
 
-  it("takes the question, the answers and what is done", () => {
+  it("takes the question, the reason, the answers and what is done", () => {
     expect(said(`I looked.\n\nconst a = 1\n\n${ASK}`)).toEqual({
       advice: null,
       ask: PARTS,
@@ -82,11 +84,17 @@ describe("the question apart from a session's note", () => {
     ).toEqual({
       ask: {
         question: "Add the key. It goes under Settings.",
+        why: null,
         done: null,
         answers: [],
       },
       note: "Why.\nKAIDO-REPOSITORY: acme/core",
     })
+  })
+
+  it("reads one from before it said why", () => {
+    const { ask } = readAsk("KAIDO-ASK: Which?\nDone: Half.\nOption: A | It.")
+    expect(ask).toMatchObject({ question: "Which?", why: null, done: "Half." })
   })
 
   it("recommends one, and loses no line it does not know", () => {
