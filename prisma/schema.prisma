@@ -436,17 +436,21 @@ model App {
 }
 
 model ApiKey {
-  id         String    @id @default(cuid())
-  appId      String
-  app        App       @relation(fields: [appId], references: [id], onDelete: Cascade)
-  label      String
+  id            String    @id @default(cuid())
+  appId         String
+  app           App       @relation(fields: [appId], references: [id], onDelete: Cascade)
+  label         String
   /// The first characters of the key, to tell keys apart.
-  prefix     String
+  prefix        String
   /// SHA-256 hex of the whole key. The key itself is never stored.
-  keyHash    String    @unique
-  createdAt  DateTime  @default(now())
-  lastUsedAt DateTime?
-  revokedAt  DateTime?
+  keyHash       String    @unique
+  createdAt     DateTime  @default(now())
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+  /// From then on, reports sent with this key may say that their reporter is
+  /// trusted. Set by an admin in the browser; empty: such a word counts nothing.
+  trustedAt     DateTime?
+  trustedByName String?
 
   @@index([appId])
 }
@@ -974,7 +978,8 @@ model Report {
   authorAssociation String?
   /// "app:<slug>" for a GitHub App posting for them, "mcp" for an agent.
   postedVia         String?
-  /// SHA-256 of the text a signed delivery showed the author to have written.
+  /// SHA-256 of the text a signed delivery showed the author to have written,
+  /// or that an app sent for an account it trusts.
   /// Null: never shown, or somebody else has edited it since.
   vouchedHash       String?
   /// When the forge issue was opened, from the signed delivery that vouched.
@@ -982,6 +987,9 @@ model Report {
   /// A signed delivery showed somebody else editing the text. It is never
   /// vouched for again, whatever arrives later.
   editedByOtherAt   DateTime?
+  /// channel api: the key whose app said that the reporter is trusted. Not a
+  /// relation: the key as it is now decides whether that counts.
+  vouchedKeyId      String?
   /// The author commented on the issue after opening it: a person reads it.
   repliedAt         DateTime?
   /// channel admin: the admin who filed it.
