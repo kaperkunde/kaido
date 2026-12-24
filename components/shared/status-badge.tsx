@@ -5,6 +5,7 @@ import type {
 } from "@/lib/generated/prisma/enums"
 
 import type { QuestionState } from "@/lib/core/fix/question"
+import { FINDING } from "@/lib/strings/findings"
 import { ABANDON, LIMIT, OUTSIDE, WAIT } from "@/lib/strings/fix"
 
 import { Pill, type Tone } from "./pill"
@@ -61,6 +62,7 @@ export function FixStateBadge({
   question,
   outOfUsage,
   waitingFor,
+  waitingForIssue,
 }: {
   state: FixState
   step?: FixStep
@@ -70,7 +72,12 @@ export function FixStateBadge({
   outOfUsage?: boolean
   /** It goes on by itself after another fix. */
   waitingFor?: { issueNumber: number } | null
+  /** Or after an issue it filed. */
+  waitingForIssue?: { number: number; organization: string | null } | null
 }) {
+  if (waitingForIssue) {
+    return <Pill>{FINDING.chipWaiting(waitingForIssue)}</Pill>
+  }
   if (waitingFor) return <Pill>{WAIT.chip(waitingFor.issueNumber)}</Pill>
   if (outOfUsage) return <Pill>{LIMIT.chip}</Pill>
   const [label, tone] =

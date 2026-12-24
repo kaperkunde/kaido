@@ -226,6 +226,22 @@ issue with a comment it had not received. An issue that got a new report after t
 session has read what the public wrote, so check closed issues if that matters
 to you.
 
+### When something stood in the fixer's way
+
+The fixer can file an issue for a problem outside its task: a permission or tool
+it lacks, a separate bug, or something wrong with Kaido. It is marked as filed by
+the fixer, and a fix for it needs your approval. Choose under **Settings, Fixer**
+which app gets the problems with Kaido itself; without one they stay on the run.
+
+Some stay on the run until you file them there, above all where the fixer could
+read a private repository and others can see the app's issues. Read those before
+you file them: Kaido takes out secrets and addresses, but cannot know what else
+is private.
+
+A run that such a change would let go on waits for the issue and goes on by
+itself once you close it as fixed, or its fix is merged. For a fix in Kaido it
+waits until your Kaido has started again, so deploy the fix with that start.
+
 ### Red/green
 
 Two boxes in a repository's fix setup, both off at first.

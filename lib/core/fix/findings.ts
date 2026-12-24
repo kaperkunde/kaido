@@ -1,0 +1,602 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import type { FixerPoll } from "@/lib/core/contracts/fixer"
+import { ingestReport } from "@/lib/core/intake/ingest"
+import { overrides } from "@/lib/core/overrides"
+import { readsForPull, readsOf } from "@/lib/core/repos/reads"
+import type { Db } from "@/lib/db"
+import type {
+  App,
+  FindingHold,
+  FindingTarget,
+  FixerFinding,
+  FixRun,
+  Issue,
+  Prisma,
+  PullRun,
+} from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
+
+import { plain } from "./abandon"
+import { oneLine } from "./claude-sessions"
+
+/**
+ * A session tells of a problem outside its task that stood in its way: a fault
+ * or limit of Kaido, a right or a tool it lacks, a separate bug. It does so at
+ * the end of its last message. Its words are information and nothing more: they
+ * come in as a report nobody trusts, the reviewer looks first, and a person
+ * approves a fix (`review/execute.ts`). Where an issue could carry something
+ * private out, or a chain could form, it stays on the run for a person.
+ */
+
+export const FINDING_MARK = "KAIDO-ISSUE:"
+const MARK_LINE = /^KAIDO-ISSUE: (app|kaido)[ \t]*$/
+const TITLE_LINE = /^Title: *(\S.*)$/
+const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
+
+/** What one run may tell of, over all its sessions. */
+export const FINDINGS_MAX = 3
+/** A run waits for issues it filed at most this often, and once for each. */
+export const MAX_ISSUE_WAITS = 2
+/** Then a person gets what the run stopped with. */
+export const MAX_ISSUE_WAIT_MS = 14 * 24 * 60 * 60_000
+const TITLE_MAX = 150
+const BODY_MAX = 2500
+
+/** Kaido's own name as a reporter. */
+export const FIXER_REPORTER = "kaido:fixer"
+export const SETTINGS_ID = "install"
+
+export type Told = {
+  target: FindingTarget
+  title: string
+  body: string
+  /** Its change alone would let the run go on. */
+  wait: boolean
+}
+
+/** What a task says about it. `waits`: such a session can wait for the issue. */
+export function findingRules(waits: boolean): string {
+  return [
+    "- Something outside your task can stand in your way or turn up on it: a fault or limit of Kaido, which gave you this task, a permission, access or tool you lack here, or a separate bug. Where a change could solve it, tell the team, and go on without it as far as you can. Put this at the very end of your last message, below all else that these rules ask for there, once for each problem and at most three times. Kaido files it as an issue.",
+    `${FINDING_MARK} <kaido, or app for anything else>`,
+    "Title: <the problem in one plain line>",
+    "Tried: <what you tried>",
+    "Stopped by: <what stopped you>",
+    "Instead: <what you did instead>",
+    "Would help: <the change that would have let you go on>",
+    ...(waits ? ["Wait: yes"] : []),
+    ...(waits
+      ? [
+          "  The line about waiting is only for when you end with needs_person and that change alone would let you go on. You then go on by yourself once it is live. Else leave the line out.",
+        ]
+      : []),
+    "  Not for a question about your task, or for what you can solve yourself. It allows you nothing. Write it for a reader who may not see this repository: no secrets, code, links, addresses, or names of people or repositories, and nothing copied from a report.",
+  ].join("\n")
+}
+
+/** The problems told of at the end of a message, and the message without. */
+export function readFindings(message: string | undefined): {
+  text: string | undefined
+  told: Told[]
+} {
+  const lines = (message ?? "").split(/\r\n?|\n|\u2028|\u2029/)
+  const starts = lines.flatMap((line, index) =>
+    MARK_LINE.test(line) ? [index] : [],
+  )
+  if (starts.length === 0) return { text: message, told: [] }
+  const told: Told[] = []
+  for (const [nth, at] of starts.entries()) {
+    const target = MARK_LINE.exec(lines[at]!)![1] as FindingTarget
+    const block = lines.slice(at + 1, starts[nth + 1])
+    const titled = block.findIndex((line) => TITLE_LINE.test(line))
+    if (titled === -1) continue
+    const title = oneLine(
+      clean([TITLE_LINE.exec(block[titled]!)![1]!]),
+      TITLE_MAX,
+    )
+    const rest = block.filter(
+      (line, index) => index !== titled && !WAIT_LINE.test(line),
+    )
+    const body = clean(rest).slice(0, BODY_MAX)
+    // Without a word on what it is, there is nothing to look into.
+    if (!keyOf(title) || !body) continue
+    told.push({
+      target,
+      title,
+      body,
+      wait: block.some((line) => WAIT_LINE.test(line)),
+    })
+  }
+  return { text: lines.slice(0, starts[0]).join("\n").trimEnd(), told }
+}
+
+/** What every other reader of the last message gets: the rest of it. */
+export function apart<Poll extends FixerPoll>(
+  poll: Poll,
+): { poll: Poll; told: Told[] } {
+  if (!poll.lastMessage) return { poll, told: [] }
+  const { text = "", told } = readFindings(poll.lastMessage.text)
+  return {
+    poll: { ...poll, lastMessage: { ...poll.lastMessage, text } },
+    told,
+  }
+}
+
+/** Without links and machine addresses too: others may read the issue. */
+const clean = (lines: string[]) =>
+  plain(lines)
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"')\]]+/gi, "[link]")
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[address]")
+
+export const keyOf = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+
+type Run =
+  { fix: FixRun; pull?: undefined } | { pull: PullRun; fix?: undefined }
+
+const ofRun = ({ fix, pull }: Run) =>
+  fix ? { fixRunId: fix.id } : { pullRunId: pull.id }
+
+const appInclude = {
+  repos: { select: { repo: { select: { private: true } } } },
+} satisfies Prisma.AppInclude
+type TargetApp = Prisma.AppGetPayload<{ include: typeof appInclude }>
+
+/** Others than the team may see its issues, or what comes of them. */
+const isOpen = (app: TargetApp) =>
+  app.portalEnabled || app.repos.some(({ repo }) => repo.private !== true)
+
+const liveApp = (db: Db, where: Prisma.AppWhereInput) =>
+  db.app.findFirst({
+    where: { AND: [where, { archivedAt: null }] },
+    include: appInclude,
+  })
+
+export async function kaidoProblemsApp(db: Db): Promise<string | null> {
+  const row = await db.installSettings.findUnique({
+    where: { id: SETTINGS_ID },
+    select: { kaidoProblemsAppId: true },
+  })
+  return row?.kaidoProblemsAppId ?? null
+}
+
+/** The app it belongs to, or why Kaido cannot tell. */
+async function targetApp(
+  db: Db,
+  run: Run,
+  target: FindingTarget,
+): Promise<TargetApp | "no_app" | "several_apps"> {
+  if (target === "kaido") {
+    const id = await kaidoProblemsApp(db)
+    return (id && (await liveApp(db, { id }))) || "no_app"
+  }
+  if (run.fix) {
+    const { appId } = await db.issue.findUniqueOrThrow({
+      where: { id: run.fix.issueId },
+      select: { appId: true },
+    })
+    return (await liveApp(db, { id: appId })) ?? "no_app"
+  }
+  const apps = await db.app.findMany({
+    where: { archivedAt: null, repos: { some: { repoId: run.pull.repoId } } },
+    include: appInclude,
+    take: 2,
+  })
+  return apps.length === 1 ? apps[0]! : "several_apps"
+}
+
+/** Whether all that its sessions could read is public. Not known: no. */
+async function readsPublic(db: Db, { fix, pull }: Run): Promise<boolean> {
+  const repo = await db.repo.findUniqueOrThrow({
+    where: { id: (fix ?? pull).repoId },
+  })
+  if (repo.private !== false) return false
+  if (fix) return readsOf(fix.reads).every((read) => read.private === false)
+  const extra = await readsForPull(db, pull, repo)
+  return extra.ok && extra.reads.every((read) => read.private === false)
+}
+
+const FROM_FIXER = { reports: { some: { channel: "fixer" as const } } }
+
+/** Whether a fixer filed what the issue is about, or a part of it. */
+export async function fromFixer(db: Db, issueId: string): Promise<boolean> {
+  return (await db.issue.count({ where: { id: issueId, ...FROM_FIXER } })) > 0
+}
+
+/** Whether the run itself works on what a fixer filed. */
+async function onFinding(db: Db, { fix, pull }: Run): Promise<boolean> {
+  if (fix) return fromFixer(db, fix.issueId)
+  const { repoId, prNumber } = pull
+  const runs = await db.fixRun.count({
+    where: { repoId, prNumber, issue: FROM_FIXER },
+  })
+  return runs > 0
+}
+
+/** When this Kaido began to run: what was merged later is not in it. */
+const STARTED = new Date(Date.now() - process.uptime() * 1000)
+
+/** What has become of an issue somebody waits for. */
+export type Standing = "waiting" | "live" | "closed"
+
+/**
+ * Solved is closed as fixed. In Kaido itself a merged fix also has to run,
+ * which it does at the earliest after the next start.
+ */
+export async function standingOf(
+  db: Db,
+  issueId: string,
+): Promise<{ issue: Issue; standing: Standing } | null> {
+  let issue = await db.issue.findUnique({ where: { id: issueId } })
+  const seen = new Set<string>()
+  while (issue?.duplicateOfId && !seen.has(issue.id)) {
+    seen.add(issue.id)
+    issue = await db.issue.findUnique({ where: { id: issue.duplicateOfId } })
+  }
+  if (!issue) return null
+  if (issue.status !== "closed") return { issue, standing: "waiting" }
+  if (issue.closeReason !== "fixed") return { issue, standing: "closed" }
+  const merged =
+    issue.appId === (await kaidoProblemsApp(db)) &&
+    (await db.fixRun.count({
+      where: { issueId: issue.id, state: "merged" },
+    })) > 0
+  const runs = overrides.startedAt ?? STARTED
+  return {
+    issue,
+    standing:
+      merged && issue.closedAt && runs <= issue.closedAt ? "waiting" : "live",
+  }
+}
+
+/** The issue the same problem is under already, while that is not solved. */
+async function sameProblem(
+  db: Db,
+  finding: FixerFinding,
+  app: App,
+): Promise<Issue | null> {
+  const rows = await db.fixerFinding.findMany({
+    where: {
+      key: finding.key,
+      id: { not: finding.id },
+      issue: { appId: app.id },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 10,
+  })
+  for (const { issueId } of rows) {
+    const found = issueId && (await standingOf(db, issueId))
+    if (
+      found &&
+      found.standing === "waiting" &&
+      found.issue.appId === app.id &&
+      !found.issue.appUndecided
+    ) {
+      return found.issue
+    }
+  }
+  return null
+}
+
+async function runName(db: Db, { fix, pull }: Run): Promise<string> {
+  if (fix) return FINDING.fixRun(fix.number)
+  const repo = await db.repo.findUniqueOrThrow({
+    where: { id: pull.repoId },
+    select: { fullName: true },
+  })
+  return FINDING.pullRun(repo.fullName, pull.prNumber)
+}
+
+/** Files it, or adds it to the issue it is under. */
+async function file(
+  db: Db,
+  run: Run,
+  finding: FixerFinding,
+  app: App,
+  now: Date,
+  by?: string,
+): Promise<Result<{ issue: Issue }>> {
+  const same = await sameProblem(db, finding, app)
+  // A repository's name stays inside its own organization.
+  const name =
+    run.pull && app.orgId !== finding.orgId
+      ? FINDING.pullRun("", run.pull.prNumber)
+      : await runName(db, run)
+  const filed = await ingestReport(db, {
+    appId: app.id,
+    channel: "fixer",
+    text: `${finding.title}\n\n${finding.body}`,
+    reporter: { externalId: FIXER_REPORTER },
+    issueNumber: same?.number,
+    filedBy: FINDING.created(name, by),
+    // A pass that stopped half-way files it once all the same.
+    sendKey: `finding:${finding.id}`,
+    now,
+  })
+  if (!filed.ok) return filed
+  const issue = filed.issue!
+  await db.fixerFinding.update({
+    where: { id: finding.id },
+    data: { issueId: issue.id, held: null },
+  })
+  if (filed.outcome === "merged" || filed.outcome === "reply") {
+    await db.activityEntry.create({
+      data: {
+        issueId: issue.id,
+        type: "status",
+        body: FINDING.again(name),
+        createdAt: now,
+      },
+    })
+  }
+  if (run.fix && run.fix.issueId !== issue.id) {
+    await db.activityEntry.create({
+      data: {
+        issueId: run.fix.issueId,
+        type: "fix_run",
+        fixRunId: run.fix.id,
+        body: FINDING.told(await nameOf(db, issue, finding.orgId), name),
+        createdAt: now,
+      },
+    })
+  }
+  return ok({ issue })
+}
+
+/** An issue's number, and its organization where that is not `orgId`. */
+export async function nameOf(
+  db: Db,
+  issue: Pick<Issue, "number" | "orgId">,
+  orgId: string,
+) {
+  if (issue.orgId === orgId) return { number: issue.number, organization: null }
+  const { slug } = await db.organization.findUniqueOrThrow({
+    where: { id: issue.orgId },
+    select: { slug: true },
+  })
+  return { number: issue.number, organization: slug }
+}
+
+/** Files one, or leaves it on the run and says why. */
+async function settleOne(
+  db: Db,
+  run: Run,
+  finding: FixerFinding,
+  now: Date,
+): Promise<FixerFinding> {
+  const app = await targetApp(db, run, finding.target)
+  const held: FindingHold | null =
+    typeof app === "string"
+      ? app
+      : (await onFinding(db, run))
+        ? "chain"
+        : isOpen(app) && !(await readsPublic(db, run))
+          ? "private"
+          : null
+  if (held === null && typeof app !== "string") {
+    if ((await file(db, run, finding, app, now)).ok) {
+      return db.fixerFinding.findUniqueOrThrow({ where: { id: finding.id } })
+    }
+  }
+  return db.fixerFinding.update({
+    where: { id: finding.id },
+    data: { held: held ?? "refused" },
+  })
+}
+
+export type Kept = {
+  finding: FixerFinding
+  /** Not told of before in this run. */
+  fresh: boolean
+  wait: boolean
+}
+
+/**
+ * Keeps what a session told of when its turn ended, and files what may be. The
+ * same message is read again while a run waits for the forge, so a problem the
+ * run told of before is no news. A failure here never stops the run.
+ */
+export async function keepFindings(
+  db: Db,
+  run: Run,
+  told: Told[],
+  now: Date,
+): Promise<Kept[]> {
+  const kept: Kept[] = []
+  for (const { target, title, body, wait } of told) {
+    try {
+      const where = ofRun(run)
+      const key = keyOf(title)
+      let finding = await db.fixerFinding.findFirst({
+        where: { ...where, key },
+      })
+      const fresh = finding === null
+      if (!finding) {
+        if ((await db.fixerFinding.count({ where })) >= FINDINGS_MAX) continue
+        finding = await db.fixerFinding.create({
+          data: {
+            ...where,
+            orgId: (run.fix ?? run.pull).orgId,
+            target,
+            title,
+            body,
+            key,
+            createdAt: now,
+          },
+        })
+      }
+      if (!finding.issueId && !finding.held) {
+        finding = await settleOne(db, run, finding, now)
+      }
+      kept.push({ finding, fresh, wait })
+    } catch (error) {
+      console.error(
+        "[fix] a finding was not kept",
+        error instanceof Error ? error.name : "error",
+      )
+    }
+  }
+  return kept
+}
+
+/** For the run's timeline: what is new. */
+export async function toldLine(db: Db, kept: Kept[]): Promise<string | null> {
+  const lines: string[] = []
+  for (const { finding, fresh } of kept) {
+    if (!fresh) continue
+    const issue =
+      finding.issueId &&
+      (await db.issue.findUnique({ where: { id: finding.issueId } }))
+    lines.push(
+      issue
+        ? `${FINDING.filedAs(await nameOf(db, issue, finding.orgId))}: ${finding.title}`
+        : finding.title,
+    )
+  }
+  return lines.join(". ") || null
+}
+
+/**
+ * The issue the run is to wait for, noted as waited for, or null: it does not
+ * ask to, may not again, or there is nothing to wait for.
+ */
+export async function issueToWaitFor(
+  db: Db,
+  run: Run,
+  kept: Kept[],
+  now: Date,
+): Promise<Issue | null> {
+  // Every run on a pull request counts: a new one goes on where one stopped.
+  const waits = await db.fixerFinding.findMany({
+    where: {
+      waitedAt: { not: null },
+      ...(run.fix
+        ? { fixRunId: run.fix.id }
+        : {
+            pullRun: { repoId: run.pull.repoId, prNumber: run.pull.prNumber },
+          }),
+    },
+    select: { issueId: true },
+  })
+  if (waits.length >= MAX_ISSUE_WAITS) return null
+  for (const { finding, wait } of kept) {
+    if (!wait || !finding.issueId) continue
+    const found = await standingOf(db, finding.issueId)
+    if (
+      found?.standing !== "waiting" ||
+      waits.some((row) => row.issueId === finding.issueId) ||
+      // Waiting for what it is itself about would never end.
+      found.issue.id === run.fix?.issueId
+    ) {
+      continue
+    }
+    await db.fixerFinding.update({
+      where: { id: finding.id },
+      data: { waitedAt: now },
+    })
+    return found.issue
+  }
+  return null
+}
+
+/** A person has read it and files it all the same. */
+export async function fileFinding(
+  db: Db,
+  input: {
+    orgId: string
+    findingId: string
+    /** Its slug in the organization. Left out: the app it belongs to. */
+    app?: string
+    by: string
+    now: Date
+  },
+): Promise<Result<{ number: number; organization: string }>> {
+  const row = await db.fixerFinding.findFirst({
+    where: { id: input.findingId, orgId: input.orgId },
+    include: { fixRun: true, pullRun: true },
+  })
+  if (!row) return fail("NOT_FOUND", FINDING.noFinding)
+  const { fixRun, pullRun, ...finding } = row
+  if (finding.issueId) return fail("CONFLICT", FINDING.filedAlready)
+  const run: Run = fixRun ? { fix: fixRun } : { pull: pullRun! }
+  const app = input.app
+    ? await liveApp(db, { orgId: input.orgId, slug: input.app })
+    : await targetApp(db, run, finding.target)
+  if (!app || typeof app === "string") {
+    return fail("INVALID", FINDING.chooseApp, { field: "app" })
+  }
+  const filed = await file(db, run, finding, app, input.now, input.by)
+  if (!filed.ok) return filed
+  const org = await db.organization.findUniqueOrThrow({
+    where: { id: app.orgId },
+    select: { slug: true },
+  })
+  return ok({ number: filed.issue.number, organization: org.slug })
+}
+
+const viewInclude = {
+  issue: {
+    select: {
+      number: true,
+      status: true,
+      orgId: true,
+      org: { select: { slug: true } },
+    },
+  },
+  fixRun: {
+    select: { id: true, number: true, issue: { select: { number: true } } },
+  },
+  pullRun: {
+    select: {
+      id: true,
+      prNumber: true,
+      repo: { select: { fullName: true } },
+    },
+  },
+} satisfies Prisma.FixerFindingInclude
+
+/** Findings as the screens and agents see them. */
+export async function findingViews(
+  db: Db,
+  where: Prisma.FixerFindingWhereInput,
+) {
+  const rows = await db.fixerFinding.findMany({
+    where,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    include: viewInclude,
+    take: 50,
+  })
+  return rows.map((row) => ({
+    id: row.id,
+    about: row.target,
+    title: row.title,
+    text: row.body,
+    held: row.issue ? null : row.held,
+    issue: row.issue && {
+      number: row.issue.number,
+      status: row.issue.status,
+      organization: row.issue.orgId === row.orgId ? null : row.issue.org.slug,
+    },
+    run: row.fixRun
+      ? {
+          kind: "fix" as "fix" | "pull",
+          id: row.fixRun.id,
+          name: FINDING.fixRun(row.fixRun.number),
+          issueNumber: row.fixRun.issue.number as number | null,
+        }
+      : {
+          kind: "pull" as "fix" | "pull",
+          id: row.pullRun!.id,
+          name: FINDING.pullRun(
+            row.pullRun!.repo.fullName,
+            row.pullRun!.prNumber,
+          ),
+          issueNumber: null,
+        },
+    createdAt: row.createdAt.toISOString(),
+  }))
+}

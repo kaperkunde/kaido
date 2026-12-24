@@ -2,6 +2,8 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
+import { Findings, WaitsForIssue } from "@/components/fix/findings"
+import { FixerNote } from "@/components/fix/fixer-words"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { WaitsOutside } from "@/components/fix/waits-outside"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
@@ -12,6 +14,7 @@ import { getPullRun } from "@/lib/core/actions/pulls"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
+import { FINDING } from "@/lib/strings/findings"
 import { RUNS } from "@/lib/strings/fix"
 import { PULLS } from "@/lib/strings/pulls"
 
@@ -70,10 +73,24 @@ export default async function PullRunPage({
         {run.outcome && run.outcome !== run.judged?.reason && (
           <p className="wrap-anywhere">{run.outcome}</p>
         )}
-        {waits && !isOver(run.state) && <p className="break-words">{waits}</p>}
+        {waits && !run.waitingForIssue && !isOver(run.state) && (
+          <p className="break-words">{waits}</p>
+        )}
       </div>
 
+      {run.waitingForIssue && (
+        <WaitsForIssue issue={run.waitingForIssue}>
+          {!isOver(run.state) && <FixerNote note={waits} step="fix" />}
+        </WaitsForIssue>
+      )}
+
       {run.waitsOutside && <WaitsOutside wait={run.waitsOutside} />}
+
+      <Findings
+        title={FINDING.title}
+        hint={FINDING.hint}
+        findings={run.findings}
+      />
 
       {run.note && (
         <Card>

@@ -58,6 +58,15 @@ import {
 } from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { saidByBot } from "@/lib/core/forge/bots"
+import {
+  apart,
+  issueToWaitFor,
+  keepFindings,
+  MAX_ISSUE_WAIT_MS,
+  nameOf,
+  standingOf,
+  toldLine,
+} from "@/lib/core/fix/findings"
 import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
@@ -68,6 +77,7 @@ import type {
   Repo,
 } from "@/lib/generated/prisma/client"
 import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
+import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 import {
@@ -102,7 +112,7 @@ import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { readRebase, sameTitle } from "./rebase"
 import { appRules, effectiveRule } from "./rule"
 import { archive } from "./stop"
-import { isOver, isStuck, movePull, waitsOutside } from "./store"
+import { activeKey, isOver, isStuck, movePull, waitsOutside } from "./store"
 import { buildPullTask, readClose, readLeft, readStep } from "./task"
 
 /**
@@ -155,6 +165,7 @@ async function end(
     verdict?: PullVerdict
     reason?: string
     closeWhy?: string
+    waitingForIssueId?: string
   } = {},
 ): Promise<PullRun | null> {
   // Somebody waits for a merge: say that there was none.
@@ -173,6 +184,7 @@ async function end(
       verdict: extra.verdict,
       reason: extra.reason,
       closeWhy: extra.closeWhy,
+      waitingForIssueId: extra.waitingForIssueId ?? null,
     },
     now,
     PULL_RUN.state[state],
@@ -194,7 +206,11 @@ async function needsPerson(
   run: PullRun,
   now: Date,
   why: string,
-  extra: { failures?: PullFailure[]; note?: string | null } = {},
+  extra: {
+    failures?: PullFailure[]
+    note?: string | null
+    waitingForIssueId?: string
+  } = {},
 ): Promise<void> {
   const waits = await movePull(
     db,
@@ -209,7 +225,7 @@ async function needsPerson(
       ...NOT_OUTSIDE,
     },
     now,
-    PULL_RUN.needsYou,
+    extra.waitingForIssueId ? FINDING.waits : PULL_RUN.needsYou,
     why,
   )
   if (waits) {
@@ -790,6 +806,7 @@ async function start(
     reads: extra.reads,
     fixedPrivate: extra.fixedPrivate,
     reruns: (await onGithub(db, run.repoId)) !== null,
+    solved: eventAt(run, FINDING.over) !== null,
   })
   // Stored before the call: a crash during it still counts as a try.
   const starting = await movePull(
@@ -971,12 +988,13 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await sessionFailed(db, run, now, PULL_RUN.lost)
     return
   }
-  const poll = await fixer.poll(run.sessionId)
-  if (!poll.ok) {
-    if (overdue) await sessionFailed(db, run, now, poll.message)
-    else await movePull(db, run, { error: poll.message }, now)
+  const polled = await fixer.poll(run.sessionId)
+  if (!polled.ok) {
+    if (overdue) await sessionFailed(db, run, now, polled.message)
+    else await movePull(db, run, { error: polled.message }, now)
     return
   }
+  const { poll, told } = apart(polled)
   const message = poll.lastMessage?.text
   // A person's press or cancel meanwhile counts over the verdict.
   const acts = run.judging && !run.merge
@@ -998,7 +1016,14 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     ended && fresh
       ? endedOnLimit(
           poll,
-          Boolean(left || verdict || step || outside || readNote(message)),
+          Boolean(
+            left ||
+            verdict ||
+            step ||
+            outside ||
+            readNote(message) ||
+            told.length > 0,
+          ),
           now,
         )
       : null,
@@ -1063,6 +1088,19 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       : startAgain(db, run, now, RESUME.silent)
   }
 
+  const findings = await keepFindings(db, { pull: run }, told, now)
+  const line = await toldLine(db, findings)
+  if (line) {
+    const noted = await movePull(db, run, {}, now, FINDING.noted, line)
+    if (!noted) return
+    run = noted
+  }
+  // Only what stopped it can be waited for.
+  const waitsFor =
+    abandoned?.reason === "needs_person" && !close
+      ? (await issueToWaitFor(db, { pull: run }, findings, now))?.id
+      : undefined
+
   // The turn ended. Words that say "leave it" count over anything pushed.
   if (close) {
     // A merge that was asked for is dropped: they decide again.
@@ -1076,13 +1114,17 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   if (left && run.merge && abandoned?.reason === "needs_person") {
     // What stops it is outside the code. Once that is solved it merges.
     const failures = withTry(run, { files: [], said: left })
-    await needsPerson(db, run, now, left, { failures })
+    await needsPerson(db, run, now, left, {
+      failures,
+      waitingForIssueId: waitsFor,
+    })
     return
   }
   if (left) {
     await end(db, run, now, "stopped", PULL_RUN.leftAlone, {
       note: left,
       detail: left,
+      waitingForIssueId: waitsFor,
     })
     return
   }
@@ -1708,6 +1750,82 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     }
   }
   await finishMerge(db, run, { pr, linked }, now)
+}
+
+/**
+ * Runs that wait for an issue their session filed: a merge that was asked for,
+ * and one that is over. Once that is solved and live, the fixer starts again.
+ */
+export async function endPullWaits(db: Db, now: Date): Promise<void> {
+  const runs = await db.pullRun.findMany({
+    where: { waitingForIssueId: { not: null } },
+    orderBy: { createdAt: "asc" },
+    take: 100,
+  })
+  for (const run of runs) {
+    const issueId = run.waitingForIssueId!
+    const found = await standingOf(db, issueId)
+    const wait = await db.fixerFinding.findFirst({
+      where: { pullRunId: run.id, waitedAt: { not: null } },
+      orderBy: { waitedAt: "desc" },
+      select: { waitedAt: true },
+    })
+    const long =
+      now.getTime() - (wait?.waitedAt ?? run.createdAt).getTime() >=
+      MAX_ISSUE_WAIT_MS
+    if (found?.standing === "waiting" && !long) continue
+    const solved = found?.standing === "live"
+    const why = solved
+      ? FINDING.filedAs(await nameOf(db, found.issue, run.orgId))
+      : found?.standing === "waiting"
+        ? FINDING.tooLong
+        : FINDING.closed
+    const over = isOver(run.state)
+    const done = await movePull(
+      db,
+      run,
+      solved && !over ? { ...FROM_THE_START } : { waitingForIssueId: null },
+      now,
+      // Without a solution it is a person's, as any other that asks.
+      solved ? FINDING.over : PULL_RUN.needsYou,
+      why,
+    )
+    if (!done || !solved) continue
+    if (over) await runAgain(db, done, why, now)
+    await wakeRepo(db, run.repoId, "what stopped it is solved")
+  }
+}
+
+/** A new run where one is over. `start` looks whether it is still due. */
+async function runAgain(db: Db, run: PullRun, why: string, now: Date) {
+  const later = await db.pullRun.count({
+    where: {
+      repoId: run.repoId,
+      prNumber: run.prNumber,
+      createdAt: { gt: run.createdAt },
+    },
+  })
+  if (later > 0) return
+  await db.pullRun.createMany({
+    skipDuplicates: true,
+    data: {
+      orgId: run.orgId,
+      repoId: run.repoId,
+      prNumber: run.prNumber,
+      activeKey: activeKey(run.repoId, run.prNumber),
+      title: run.title,
+      headRef: run.headRef,
+      baseRef: run.baseRef,
+      trigger: run.trigger === "merge" ? "button" : run.trigger,
+      askedBy: run.askedBy,
+      judging: run.judging,
+      startSha: run.headSha,
+      headSha: run.headSha,
+      createdAt: now,
+      updatedAt: now,
+      timeline: [{ at: now.toISOString(), event: FINDING.over, detail: why }],
+    },
+  })
 }
 
 /** Moves one run one step. */

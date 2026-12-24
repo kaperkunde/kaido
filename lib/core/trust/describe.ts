@@ -39,6 +39,11 @@ export const cleanLabel = (label: string) =>
 
 function from(report: Described): string[] {
   if (report.channel === "admin") return ["From: an admin of this install."]
+  if (report.channel === "fixer") {
+    return [
+      "From: the coding agent of this install, about what stood in its way while it worked on something else. It may be wrong. It cannot answer a question.",
+    ]
+  }
   if (report.channel === "forge") {
     const who = report.authorId
       ? `From: GitHub account ${report.authorId}${

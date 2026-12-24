@@ -12,6 +12,7 @@ import { embeddingsStatus, reembedBatch } from "@/lib/core/embeddings/reembed"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { collapsedToday } from "@/lib/core/reporters/flood"
 import type { App, Prisma, Reporter } from "@/lib/generated/prisma/client"
+import { Channel } from "@/lib/generated/prisma/enums"
 
 /** Reporters, embeddings, intake numbers and the test report. */
 
@@ -161,7 +162,7 @@ export const getReporter = defineAction({
       z.object({
         issue: z.number().int().nullable(),
         kind: z.enum(["report", "reply"]),
-        channel: z.enum(["api", "forge", "portal", "admin", "monitor"]),
+        channel: z.enum(Object.values(Channel) as [Channel, ...Channel[]]),
         createdAt: z.string(),
       }),
     ),
@@ -333,8 +334,8 @@ export const getIntakeStats = defineAction({
     const groups = await ctx.db.report.groupBy({
       by: ["channel"],
       where: {
-        // What admins file is not intake.
-        channel: { not: "admin" },
+        // What admins and the fixer file is not intake.
+        channel: { notIn: ["admin", "fixer"] },
         appId,
         app: { orgId: org.orgId },
         createdAt: {
@@ -345,7 +346,7 @@ export const getIntakeStats = defineAction({
     })
     const byChannel = { api: 0, forge: 0, portal: 0, monitor: 0 }
     for (const group of groups) {
-      if (group.channel !== "admin") {
+      if (group.channel !== "admin" && group.channel !== "fixer") {
         byChannel[group.channel] = group._count._all
       }
     }

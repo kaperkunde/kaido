@@ -206,6 +206,7 @@ export default async function IssuesPage({
                     ["portal", "Portal"],
                     ["admin", "Admin"],
                     ["monitor", "Outage"],
+                    ["fixer", "Fixer"],
                   ],
                 )}
                 {select("app", "App", filter.app ?? "", [

@@ -1,0 +1,147 @@
+import { Card, CardContent } from "@kaperkunde/ui/card"
+import Link from "next/link"
+import type { ReactNode } from "react"
+
+import { Pill } from "@/components/shared/pill"
+import { LIVE } from "@/lib/core/apps/live"
+import type { findingViews } from "@/lib/core/fix/findings"
+import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
+import { FINDING } from "@/lib/strings/findings"
+import { WAIT } from "@/lib/strings/fix"
+
+import { FileFinding } from "./file-finding"
+
+type Finding = Awaited<ReturnType<typeof findingViews>>[number]
+type IssueRef = { number: number; organization: string | null }
+
+const LINK =
+  "text-primary inline-flex min-h-11 items-center font-medium hover:underline md:min-h-0"
+
+/** An issue of another organization has no page in this one. */
+const ToIssue = ({ issue, text }: { issue: IssueRef; text: string }) =>
+  issue.organization ? (
+    <span>{text}</span>
+  ) : (
+    <Link href={paths.issue(issue.number)} className={LINK}>
+      {text}
+    </Link>
+  )
+
+/** The apps a person can choose from, where Kaido could not tell. */
+async function appsToChoose() {
+  const org = await currentOrg(await requireAdmin())
+  return org
+    ? getDb().app.findMany({
+        where: { orgId: org.id, ...LIVE },
+        orderBy: { name: "asc" },
+        select: { slug: true, name: true },
+      })
+    : []
+}
+
+/**
+ * Problems outside its task that the fixer told of. `from`: on the issue they
+ * became, with the runs they came from. Nothing when there are none.
+ */
+export async function Findings({
+  title,
+  hint,
+  findings,
+  from = false,
+}: {
+  title: string
+  hint: string
+  findings: Finding[]
+  from?: boolean
+}) {
+  if (findings.length === 0) return null
+  const choose = ({ held }: Finding) =>
+    held === "no_app" || held === "several_apps"
+  const apps = findings.some(choose) ? await appsToChoose() : []
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3">
+        <div>
+          <h2>{title}</h2>
+          <p className="text-muted-foreground text-sm">{hint}</p>
+        </div>
+        <ul className="flex flex-col gap-3">
+          {findings.map((finding) =>
+            from ? (
+              <li key={finding.id}>
+                <Link
+                  href={
+                    finding.run.kind === "fix"
+                      ? paths.fixRun(finding.run.id)
+                      : paths.pullRun(finding.run.id)
+                  }
+                  className={`${LINK} wrap-anywhere`}
+                >
+                  {FINDING.fromRun(finding.run.name, finding.run.issueNumber)}
+                </Link>
+              </li>
+            ) : (
+              <li
+                key={finding.id}
+                className="border-border flex flex-col gap-2 border-l-2 pl-3"
+              >
+                {/* The session's own words: plain text only. */}
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 font-medium wrap-anywhere">
+                    {finding.title}
+                  </span>
+                  <Pill>{FINDING.about[finding.about]}</Pill>
+                </p>
+                <p className="text-sm wrap-anywhere whitespace-pre-wrap">
+                  {finding.text}
+                </p>
+                {finding.issue ? (
+                  <ToIssue
+                    issue={finding.issue}
+                    text={FINDING.filedAs(finding.issue)}
+                  />
+                ) : (
+                  <>
+                    <p className="text-muted-foreground text-sm">
+                      {finding.held
+                        ? FINDING.held[finding.held]
+                        : FINDING.pending}
+                    </p>
+                    {finding.held && (
+                      <FileFinding
+                        findingId={finding.id}
+                        apps={choose(finding) ? apps : null}
+                      />
+                    )}
+                  </>
+                )}
+              </li>
+            ),
+          )}
+        </ul>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** The run goes on by itself once an issue it filed is solved. */
+export function WaitsForIssue({
+  issue,
+  children,
+}: {
+  issue: IssueRef
+  children?: ReactNode
+}) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2">
+        <h2>{FINDING.waitTitle(issue)}</h2>
+        <p className="text-muted-foreground text-sm">{WAIT.itself}</p>
+        <ToIssue issue={issue} text={FINDING.filedAs(issue)} />
+        {children}
+      </CardContent>
+    </Card>
+  )
+}

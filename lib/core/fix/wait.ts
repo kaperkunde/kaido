@@ -76,7 +76,8 @@ export function waitIsOver(target: FixRun | null, until: WaitUntil): boolean {
     isFinal(target.state) ||
     target.state === "paused" ||
     // It waits itself. One that is only held until a merge is ready.
-    (target.state === "queued" && target.waitingForId !== null) ||
+    (target.state === "queued" &&
+      (target.waitingForId !== null || target.waitingForIssueId !== null)) ||
     (target.state === "waiting_outside" && target.prNumber === null) ||
     (until === "pull_request" && hasPull(target))
   )

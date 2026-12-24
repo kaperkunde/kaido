@@ -99,6 +99,10 @@ export const WAITS = {
   fixerAsks: "Waits for you: the fixer needs an answer",
   /** The merge is wanted, and something only a person can solve is in the way. */
   you: "Waits for you",
+  /** An issue the fixer filed about what stopped it. */
+  issue: "Waits for an issue the fixer filed. Then the fixer goes on by itself",
+  issueThenMerge:
+    "Waits for an issue the fixer filed. Then the fixer goes on, and it merges",
   close: "Waits for you: the fixer says that it can be closed",
   /** A fix run has its branch. */
   fixAsks: (run: number) => `Waits for you: fix run #${run} needs an answer`,
