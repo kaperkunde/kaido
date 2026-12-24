@@ -1,15 +1,17 @@
 import { githubHost } from "@/lib/core/forge/github/app"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
+import { llmConfig } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
-import { JUDGE, PULLS } from "@/lib/strings/pulls"
+import { JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
 
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason } from "./hold"
 import { judgedAs, leftFor } from "./judge"
+import { lastSaid, modelPaused, ownWords, recommend } from "./opinion"
 import { closeWhy, notStarted, standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 import { isOver, isStuck, waitsForIssue } from "./store"
@@ -91,6 +93,14 @@ function brief(run: Brief | undefined, head: string, closed: boolean) {
       }
     : null
 }
+
+/** It was judged so by the team's rule, and something kept Kaido from it. */
+const judgedUseless = (run: Brief | undefined, pull: StoredPull) =>
+  run?.verdict === "close" &&
+  run.state === "stopped" &&
+  run.headSha === pull.headSha
+    ? run.reason
+    : null
 
 function linkFor(
   connection: { provider: ForgeProvider; baseUrl: string | null },
@@ -184,6 +194,9 @@ export async function listOpenPulls(
       targetBranch: true,
       protectedFiles: true,
       protectedWhy: true,
+      headSha: true,
+      mergeNote: true,
+      outcome: true,
       issue: { select: { number: true } },
     },
   })
@@ -205,6 +218,20 @@ export async function listOpenPulls(
       run.holdWhy ? [[key, run.holdWhy] as const] : [],
     ),
   )
+  const opinions = Map.groupBy(
+    await db.pullOpinion.findMany({
+      where: {
+        repoId: { in: chosen.map((repo) => repo.id) },
+        prNumber: { in: found.map((pull) => pull.number) },
+      },
+    }),
+    (row) => `${row.repoId}#${row.prNumber}`,
+  )
+  const model = !llmConfig().enabled
+    ? "off"
+    : (await modelPaused(db, now))
+      ? "paused"
+      : "on"
   const byPull = new Map(
     runs.flatMap((run) =>
       run.prNumber ? [[`${run.repoId}#${run.prNumber}`, run] as const] : [],
@@ -269,13 +296,44 @@ export async function listOpenPulls(
       pullRun?.headSha === pull.headSha ? pullRun : undefined,
       run?.state === "pr_for_human" ? run : undefined,
     ].find((row) => row && row.protectedFiles.length > 0)
-    const reason =
+    const close = merged || closed || holder ? null : closeWhy(pull, pullRun)
+    const rows = opinions.get(`${pull.repoId}#${pull.number}`) ?? []
+    const heldBy = (said: (typeof rows)[number] | null) =>
       merged || closed || pull.draft
         ? null
         : holdReason(
             pull.databases ?? [],
             steps.get(`${pull.repoId}#${pull.number}`),
+            said,
           )
+    const reason = heldBy(
+      lastSaid(
+        rows.filter((row) => row.verdict),
+        pull.headSha,
+      ),
+    )
+    // A fix run at work has not finished it yet.
+    const opinion =
+      merged || closed || pull.draft || holder || pull.provider !== "github"
+        ? null
+        : recommend(pull, {
+            step: heldBy(null),
+            close:
+              close && !close.older ? close.why : judgedUseless(pullRun, pull),
+            own: run ? ownWords(run, pull.headSha) : null,
+            rows,
+            model,
+          })
+    const toFix =
+      opinion?.verdict === "fix"
+        ? rows.find(
+            (row) =>
+              row.verdict === "fix" &&
+              !row.pending &&
+              row.headSha === pull.headSha &&
+              row.baseRef === pull.base,
+          )
+        : undefined
     // A person was shown it and merges anyway.
     const accepted =
       pullRun?.merge &&
@@ -293,11 +351,16 @@ export async function listOpenPulls(
             },
             needsPerson,
             hold,
+            advice:
+              opinion?.state === "looking"
+                ? "looking"
+                : opinion?.verdict === "fix"
+                  ? "fix"
+                  : null,
             requiredChecks: pull.requiredChecks,
             run: pullRun,
             now,
           })
-    const close = merged || closed || holder ? null : closeWhy(pull, pullRun)
     return {
       repoId: pull.repoId,
       repo: pull.repo,
@@ -317,6 +380,8 @@ export async function listOpenPulls(
       waitsFor,
       needsYou,
       hold,
+      opinion,
+      toFix: toFix ? OPINION.fixFirst(toFix.summary ?? "") : null,
       protectedChange:
         touched && !merged && !closed
           ? PULLS.protected(touched.protectedFiles, touched.protectedWhy)

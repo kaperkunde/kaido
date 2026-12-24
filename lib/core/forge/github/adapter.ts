@@ -40,6 +40,7 @@ type GithubPullState = {
   merged?: boolean
   draft?: boolean
   title: string
+  body?: string | null
   user: { login: string } | null
   head: { ref: string; sha: string; repo: { full_name?: string } | null }
   base: { ref: string }
@@ -60,6 +61,9 @@ const toPull = (pr: GithubPull): ForgePullRequest => ({
 
 const refPath = (ref: string) =>
   ref.split("/").map(encodeURIComponent).join("/")
+
+/** Places one search gives. */
+const PLACES_MAX = 10
 
 const PASSED = new Set(["success", "neutral", "skipped"])
 
@@ -269,6 +273,33 @@ export function githubAdapter({
       })
     },
 
+    async findText(repo, text) {
+      const name = parseRepoName(repo)
+      // It goes into a search: nothing in it may read as another condition.
+      if (!name || !/^[\w@./-]+$/.test(text)) {
+        return fail("INVALID", "That cannot be searched for.")
+      }
+      const query = encodeURIComponent(`"${text}" repo:${name}`)
+      const result = await forgeRequest<{
+        items: { path: string; text_matches?: { fragment: string }[] }[]
+      }>(
+        client,
+        "GET",
+        `/search/code?per_page=${PLACES_MAX}&q=${query}`,
+        undefined,
+        "application/vnd.github.text-match+json",
+      )
+      if (!result.ok) return result
+      return ok({
+        places: result.data.items.map((item) => ({
+          path: item.path,
+          lines: (item.text_matches ?? [])
+            .map((row) => row.fragment)
+            .join("\n"),
+        })),
+      })
+    },
+
     async commitsSince(repo, base, head) {
       type Commit = {
         sha: string
@@ -293,6 +324,22 @@ export function githubAdapter({
           verified: row.commit.verification?.verified ?? false,
           message: row.commit.message,
         })),
+      })
+    },
+
+    async readLastPush(repo, branch) {
+      const query = new URLSearchParams({
+        ref: `refs/heads/${branch}`,
+        direction: "desc",
+        per_page: "1",
+      })
+      const result = await call<
+        { after: string; actor: { login: string } | null }[]
+      >("GET", repo, `/activity?${query}`)
+      if (!result.ok) return result
+      const [last] = result.data
+      return ok({
+        push: last ? { sha: last.after, by: last.actor?.login ?? null } : null,
       })
     },
 
@@ -407,6 +454,7 @@ export function githubAdapter({
           merged: Boolean(pr.merged),
           draft: Boolean(pr.draft),
           title: pr.title,
+          body: pr.body ?? "",
           author: pr.user?.login ?? "ghost",
           head: pr.head.ref,
           headSha: pr.head.sha,

@@ -148,6 +148,28 @@ wizard does not take it for the user's own first app.
   author; never by a branch name or title alone. Links are built from the
   connection's host, not taken from an answer.
 
+## Kaido's opinion on a pull request
+
+- `recommend` (`lib/core/pulls/opinion.ts`) says merge, fix, close or step, for
+  the list alone: fixed rules first, on what is stored, then the `PullOpinion`
+  of this head commit and base. A step or a close by the model counts over
+  failing checks. Drafts, and what a fix run still works on, get none.
+- `opinion-tick.ts` (its own scheduler area, in the background) asks the
+  reviewer's model where the list says `looking`: ten a minute at most, one at
+  a time. A bot's rebase with the same added and removed lines (`diffKey`) takes
+  the old one over. Three tries ten minutes apart, then it is `failed`.
+- Usage that is out (`outOfUsage`) is no try: nobody is asked for 15 minutes,
+  and the rows say `paused`. Those count as ready again, so that a model without
+  credit does not hide them from the badge; `looking` ones do not count.
+- The model gets the diff, the description and, for up to three dependencies
+  that change, where a code search finds them (`findText`). All of it is quoted,
+  and only the tool's answer counts. It never merges or closes.
+- It holds merges by `holdReason` and nothing else, so every way to merge asks
+  it. One on an older commit holds until there is a new one.
+- "Fix first" does not hold: a press has to send the reason back, or `fixFirst`,
+  which gives it to the fixer (`PullRun.toFix`). That run merges only once the
+  fixer pushed something.
+
 ## Main branches
 
 - `lib/core/main` reads what ran on the default branch of each GitHub
@@ -219,6 +241,14 @@ wizard does not take it for the user's own first app.
   has not changed for the settle time; else it waits for the checks to settle. A
   push by another, another base, a draft or a close drops it. A merge settles
   fix runs through `pullRequestMerged`.
+- One push by another does not drop a press: Renovate or Dependabot rebasing the
+  update it opened (`lib/core/pulls/rebase.ts`). The bot made the push, every
+  commit beyond the base is signed as its own or was added by the fixer in this
+  run, and title, branch and base are the same, with no file more than on the
+  commit the person saw. The run goes on at the new head and waits for the
+  checks that ran before (`startSha` stays). The title is compared until the
+  merge, as a bot writes it after the push. Where the fixer's commits are gone,
+  what they were tried for no longer counts.
 - Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
   longer merges: the run goes on until it is green and then ends, for one more
   press. A press at that head while it goes on counts as that one.
@@ -230,6 +260,7 @@ wizard does not take it for the user's own first app.
   of another major version, as checks start with an empty database
   (`database.ts`; CI and test files do not count). The fixer names any other
   with `KAIDO-FIRST:` (`PullRun.holdWhy`), which stays through later pushes.
+  Kaido's opinion can name one too, or say that it has no use any more.
   `requestMerge`, `finishMerge` and a fix run that merges by itself each read
   the diff again. Only a person who sends the same reason back (`acceptHold`)
   gets past it, so a new reason holds again. The list keeps what a diff showed
@@ -407,6 +438,13 @@ wizard does not take it for the user's own first app.
   `KAIDO-CLOSE: <wont_fix|not_a_bug|already_fixed> <why>`. That line stays the
   first of `abandonNote`, and `readCloseAdvice` takes it apart as `closeAdvice`.
   It is a button for a person and has no effect of its own.
+- The question stands apart from the technical note, as the last lines of that
+  message (`KAIDO-ASK:`, `lib/core/fix/ask.ts`): what is asked, what is done, and
+  the answers with what follows from each. They stay in `abandonNote`, at the end
+  that `keepEnd` keeps, and `readSaid` takes them apart as `ask`. Screens show
+  them first and fold the note. A note without them is shown as it is. An answer
+  is the session's words until a person presses it: the button sends exactly what
+  is on it, as a team comment.
 - Closing the issue ends a paused run and archives its session, also with a pull
   request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
   the same and leaves the issue open, with nothing waiting.

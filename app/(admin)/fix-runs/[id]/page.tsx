@@ -6,15 +6,18 @@ import { CloseOrCancel } from "@/components/fix/close-or-cancel"
 import { WaitsOutside } from "@/components/fix/waits-outside"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerPause } from "@/components/fix/fixer-pause"
+import { FixerAsk } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
+import { WaitingDecision } from "@/components/review/waiting-decision"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { FixStateBadge } from "@/components/shared/status-badge"
 import { getFixRun } from "@/lib/core/actions/fix"
+import { getIssue } from "@/lib/core/actions/review"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
@@ -89,6 +92,13 @@ export default async function FixRunPage({
   const result = await runQuery(getFixRun, { runId: (await params).id })
   if (!result.ok) notFound()
   const { run } = result
+  // Its question is answered here too, as on the issue.
+  const issue =
+    run.ask && run.question === "waiting"
+      ? await runQuery(getIssue, { number: run.issueNumber })
+      : null
+  const asking =
+    issue?.ok && issue.awaiting?.askedBy?.runId === run.id ? issue : null
   const note = run.blockedOn ?? run.error
   // startedAt moves on a retry or a resume: count from the first session.
   const began =
@@ -152,6 +162,8 @@ export default async function FixRunPage({
         </p>
         {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
       </div>
+
+      {asking && <WaitingDecision detail={asking} />}
 
       {run.waitingFor && (
         <Card>
@@ -242,7 +254,7 @@ export default async function FixRunPage({
               note={run.testNote}
             />
           )}
-          {run.abandonReason && (
+          {run.abandonReason && !asking && (
             <div>
               {run.question ? (
                 <p className="font-semibold">
@@ -260,10 +272,12 @@ export default async function FixRunPage({
                   </p>
                 </>
               )}
+              {run.ask && <FixerAsk ask={run.ask} />}
               <FixerNote
                 note={run.abandonNote}
                 step={run.step}
                 question={run.question === "waiting"}
+                folded={run.ask !== null}
               />
               {run.question === "waiting" && !run.reproduceOnly && (
                 <div className="mt-2">

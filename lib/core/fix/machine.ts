@@ -31,12 +31,7 @@ import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
-import {
-  askedBefore,
-  readAbandon,
-  readCloseAdvice,
-  type Abandoned,
-} from "./abandon"
+import { askedBefore, readAbandon, readSaid, type Abandoned } from "./abandon"
 import { oneLine } from "./claude-sessions"
 import {
   claimForTask,
@@ -1516,7 +1511,7 @@ async function pause(
   { reason, note }: Abandoned,
   poll: FixerPoll,
 ) {
-  const { advice } = readCloseAdvice(note)
+  const { advice, ask } = readSaid(note)
   const paused = await move(
     db,
     run,
@@ -1535,7 +1530,9 @@ async function pause(
     now,
     ABANDON.asked,
     oneLine(
-      advice ? `${ABANDON.advises[advice.reason]} ${advice.why}` : note,
+      advice
+        ? `${ABANDON.advises[advice.reason]} ${advice.why}`
+        : (ask?.question ?? note),
       300,
     ),
     saidOf(run, note),
@@ -2254,6 +2251,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   const held = await readHold(db, linked, {
     repoId: run.repoId,
     number: run.prNumber!,
+    head: sha,
   })
   if (!held.ok) return forgeTrouble(db, run, now, held.message, giveUp)
   if (held.why) return toHuman(held.why, CI.passed)

@@ -469,6 +469,35 @@ describe("a run", () => {
       ).toMatchObject({ status: "waiting_review" })
     })
 
+    it("shows the question it stopped with, and asks it in the end", async () => {
+      const at = await setUp()
+      const run = await fix(at)
+      await say(
+        run.id,
+        `${ASKS}\nKAIDO-ASK: Can you run it?\nRecommended: Yes | I go on.\n${told("No tool", { wait: true })}`,
+      )
+      const shown = async () =>
+        executeAction(getFixRun, ctx(at.orgId), { runId: run.id })
+      expect(await shown()).toMatchObject({
+        run: {
+          waitNote: "I cannot run the export.\nCan you run it?",
+          waitingForIssue: { organization: null },
+        },
+      })
+      await close((await read(run.id)).waitingForIssueId!, "wont_fix")
+      await pass()
+      expect(await shown()).toMatchObject({
+        run: {
+          state: "paused",
+          abandonNote: "I cannot run the export.",
+          ask: { question: "Can you run it?", answers: [{ answer: "Yes" }] },
+        },
+      })
+      expect(timelineOf(await read(run.id)).at(-1)!.detail).toBe(
+        `${FINDING.closed} Can you run it?`,
+      )
+    })
+
     it("goes on without it when a person says so", async () => {
       const at = await setUp()
       const run = await waits(at)

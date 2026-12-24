@@ -1,9 +1,8 @@
 import { notFound } from "next/navigation"
 
-import { CloseOrCancel } from "@/components/fix/close-or-cancel"
 import { WaitingFix } from "@/components/fix/waiting-fix"
 import { Findings } from "@/components/fix/findings"
-import { CommentDelivery, FixerNote } from "@/components/fix/fixer-words"
+import { CommentDelivery } from "@/components/fix/fixer-words"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { Reproduction } from "@/components/fix/reproduction"
@@ -13,8 +12,6 @@ import { DetailSections } from "@/components/issues/detail-sections"
 import { CloseOrReopen } from "@/components/issues/header-actions"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { AppChoice, MoveToApp } from "@/components/review/app-choice"
-import { FixingOff } from "@/components/review/fixing-off"
-import { ReviewActions } from "@/components/review/review-actions"
 import { Rating } from "@/components/review/rating"
 import {
   ReviewProgress,
@@ -23,6 +20,7 @@ import {
 import { RunButton } from "@/components/review/run-button"
 import { underWay } from "@/components/review/under-way"
 import { VerdictPicker } from "@/components/review/verdict-picker"
+import { WaitingDecision } from "@/components/review/waiting-decision"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
@@ -33,9 +31,9 @@ import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { FINDING } from "@/lib/strings/findings"
-import { ABANDON, COMMENTS, REPRODUCE } from "@/lib/strings/fix"
+import { COMMENTS } from "@/lib/strings/fix"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
-import { REVIEWER, UI } from "@/lib/strings/review"
+import { UI } from "@/lib/strings/review"
 import { trustCopy } from "@/lib/strings/trust"
 
 const CARD = "border-border bg-card rounded-card border p-4"
@@ -252,56 +250,7 @@ export default async function IssuePage({
         <MoveToApp number={number} apps={appChoice.apps} />
       )}
 
-      {awaiting && (
-        <section className={`${CARD} border-warning flex flex-col gap-2`}>
-          <div>
-            <h2>
-              {awaiting.question ? ABANDON.waitingTitle : UI.waitingTitle}
-            </h2>
-            <p className="text-muted-foreground text-xs">
-              {!awaiting.fixerNote
-                ? REVIEWER
-                : awaiting.fixerNoteStep === "reproduce"
-                  ? REPRODUCE.by
-                  : ABANDON.by}{" "}
-              · <RelativeTime date={awaiting.at} />
-            </p>
-          </div>
-          {awaiting.label && (
-            <p>
-              {UI.suggests} <Pill tone="primary">{awaiting.label}</Pill>
-            </p>
-          )}
-          <p className="break-words">{awaiting.reasoning}</p>
-          <FixerNote
-            note={awaiting.fixerNote}
-            step={awaiting.fixerNoteStep}
-            question={awaiting.question}
-          />
-          {awaiting.question && awaiting.askedBy && (
-            <CloseOrCancel
-              number={number}
-              runId={awaiting.askedBy.runId}
-              advice={awaiting.closeAdvice}
-            />
-          )}
-          {fixRepos.length === 0 && !issue.appUndecided && (
-            <FixingOff app={issue.app} name={issue.appName} />
-          )}
-          <ReviewActions
-            number={number}
-            recommended={awaiting.recommended}
-            byRules={awaiting.byRules}
-            question={awaiting.question}
-            askedBy={awaiting.askedBy}
-            recommendation={awaiting.recommendation}
-            reads={awaiting.reads}
-            asks={awaiting.asks}
-            readRepos={detail.readRepos}
-            fixRepos={fixRepos}
-          />
-        </section>
-      )}
+      <WaitingDecision detail={detail} />
 
       <Findings
         title={FINDING.filedBy}

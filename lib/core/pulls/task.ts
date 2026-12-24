@@ -53,6 +53,8 @@ export type PullTaskInput = {
   askedFor: boolean
   /** Why it should not be merged yet, which that person was told. */
   knownStep?: string | null
+  /** What Kaido's opinion says is wrong with it, to be put right first. */
+  toFix?: string | null
   draft: boolean
   conflicts: boolean
   failing: FailedCheck[]
@@ -72,7 +74,7 @@ export type PullTaskInput = {
   reruns: boolean
 }
 
-const VERDICTS: Record<PullVerdict, string> = {
+const VERDICTS: Record<Exclude<PullVerdict, "step">, string> = {
   merge:
     "the rule clearly says that one like this may be merged, and what you read of its diff bears that out. Push nothing. Kaido merges it once its checks pass.",
   fix: "the rule clearly says that one like this may be merged, but its checks fail or it has conflicts. Push the commits that get it green. Kaido merges it once its checks pass.",
@@ -162,6 +164,13 @@ export function buildPullTask(input: PullTaskInput): string {
         ]
       : []),
     ...(input.solved ? ["", FINDING.solvedPull] : []),
+    ...(input.toFix
+      ? [
+          "",
+          "Kaido looked at its diff before and says that this has to be put right before the merge. It did not see the rest of the code, so check first whether it is so. If it is, put it right. If it is not, push nothing and say why:",
+          quote(input.toFix, "what to put right", 1000),
+        ]
+      : []),
     ...(input.knownStep
       ? [
           "",

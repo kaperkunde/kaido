@@ -4,7 +4,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { ABANDON } from "@/lib/strings/fix"
 
-import { readCloseAdvice } from "./abandon"
+import { readSaid } from "./abandon"
 import { findingViews } from "./findings"
 import { outsideView } from "./outside"
 import { questionOf, questionSelect } from "./question"
@@ -94,7 +94,8 @@ export async function runDetail(db: Db, run: Row) {
     select: { number: true },
   })
   const summary = runSummary(run)
-  const { advice, note } = readCloseAdvice(run.abandonNote)
+  const { advice, ask, note } = readSaid(run.abandonNote)
+  const waited = readSaid(run.waitNote)
   return {
     ...summary,
     baseBranch: run.baseBranch,
@@ -109,9 +110,12 @@ export async function runDetail(db: Db, run: Row) {
     ciState: run.ciState,
     summary: run.summary,
     abandonNote: note,
+    ask,
     closeAdvice: advice,
     mergeNote: run.mergeNote,
-    waitNote: run.waitNote,
+    // It may have asked before it could wait for an issue.
+    waitNote:
+      [waited.note, waited.ask?.question].filter(Boolean).join("\n") || null,
     findings: await findingViews(db, { fixRunId: run.id }),
     parallelFixes: run.repo.parallelFixes,
     testResult: run.testResult,

@@ -11,16 +11,25 @@ export function FixNotes({
   value,
   onChange,
   question = false,
+  offered = false,
 }: {
   value: string
   onChange: (value: string) => void
   /** It answers what the fixer asked. */
   question?: boolean
+  /** Beside answers to choose from. */
+  offered?: boolean
 }) {
   const id = useId()
   return (
     <Field
-      label={question ? COMMENTS.answer : COMMENTS.notes}
+      label={
+        offered
+          ? COMMENTS.otherAnswer
+          : question
+            ? COMMENTS.answer
+            : COMMENTS.notes
+      }
       htmlFor={id}
       hint={COMMENTS.notesHint}
     >

@@ -3,6 +3,7 @@ import type { FixRun, Issue } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { ABANDON, WAIT } from "@/lib/strings/fix"
 
+import { readSaid } from "./abandon"
 import { oneLine } from "./claude-sessions"
 import { MAX_ISSUE_WAIT_MS, nameOf, standingOf } from "./findings"
 import { settle } from "./settle"
@@ -97,6 +98,7 @@ export async function endIssueWaits(
       now.getTime() - (run.waitingSince ?? now).getTime() >= MAX_ISSUE_WAIT_MS
     if (found?.standing === "waiting" && !long) continue
     const why = found?.standing === "waiting" ? FINDING.tooLong : FINDING.closed
+    const { ask, note } = readSaid(run.waitNote)
     const asks = await move(
       db,
       run,
@@ -111,7 +113,7 @@ export async function endIssueWaits(
       },
       now,
       ABANDON.asked,
-      oneLine(`${why} ${run.waitNote}`, 300),
+      oneLine(`${why} ${ask?.question ?? note ?? ""}`, 300),
     )
     if (asks) await settle(db, asks)
   }

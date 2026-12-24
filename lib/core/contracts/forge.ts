@@ -49,6 +49,8 @@ export type ForgePullRequestState = {
   merged: boolean
   draft: boolean
   title: string
+  /** Its description. Untrusted. */
+  body?: string
   author: string
   head: string
   headSha: string
@@ -272,6 +274,14 @@ export interface ForgeAdapter {
     number: number,
   ): Promise<Result<{ files: ForgeFileChange[] }>>
   /**
+   * Where the default branch has this text, with the lines around it. A few
+   * places at most. Untrusted.
+   */
+  findText(
+    repo: RepoName,
+    text: string,
+  ): Promise<Result<{ places: { path: string; lines: string }[] }>>
+  /**
    * The commits of `head` that `base` does not have. TOO_LARGE: not all of
    * them can be listed.
    */
@@ -280,6 +290,14 @@ export interface ForgeAdapter {
     base: string,
     head: string,
   ): Promise<Result<{ commits: ForgeCommit[] }, CompareErrorCode>>
+  /**
+   * The newest push to a branch: the commit it ended at, and the account that
+   * made it, which a commit does not say. Null: the forge knows of none.
+   */
+  readLastPush(
+    repo: RepoName,
+    branch: string,
+  ): Promise<Result<{ push: { sha: string; by: string | null } | null }>>
   /** Every open one, newest first. `truncated` when the list was cut off. */
   listOpenPullRequests(repo: RepoName): Promise<
     Result<{

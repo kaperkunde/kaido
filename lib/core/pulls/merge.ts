@@ -11,13 +11,14 @@ import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
-import { HOLD, MERGE, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { HOLD, MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { sharedHead } from "./care"
 import { fixClaim, mergesItself } from "./claims"
 import { startOver } from "./failures"
 import { readHold } from "./hold"
 import { look } from "./look"
+import { saysToFix } from "./opinion"
 import { markPullsStale } from "./read"
 import { checksBefore, finishMerge } from "./run"
 import { activeKey, isOver, isStuck, movePull } from "./store"
@@ -38,11 +39,19 @@ export type MergeInput = {
   base: string
   /** The person was told that the fixer works first, and then it merges. */
   fix: boolean
+  /**
+   * They want what Kaido's opinion found (`fix`) put right by the fixer before
+   * the merge, also where the checks pass.
+   */
+  fixFirst?: boolean
   /** The person was told that there are no checks. */
   acceptNoChecks: boolean
   /** Checks that never ran, which the person was told and merges without. */
   acceptMissing?: string[]
-  /** The reason not to merge it yet, which the person was told (./hold). */
+  /**
+   * The reason not to merge it yet, which the person was told: a hold
+   * (./hold), or what the opinion says to fix first.
+   */
   acceptHold?: string
   by: string
   mcp: boolean
@@ -95,6 +104,7 @@ export async function requestMerge(
   const held = await readHold(db, linked, {
     repoId: repo.id,
     number: input.number,
+    head: sha,
   })
   if (!held.ok) return held
   const acceptedHold =
@@ -135,6 +145,27 @@ export async function requestMerge(
     if (existing.sessionId) await getFixer().archive(existing.sessionId)
     existing = null
   }
+  // A fix run at work on it goes first anyway.
+  const wrong =
+    claimed || held.why
+      ? null
+      : await saysToFix(db, {
+          repoId: repo.id,
+          prNumber: input.number,
+          headSha: sha,
+          baseRef: pr.base,
+        })
+  const advice = wrong === null ? null : OPINION.fixFirst(wrong)
+  /** They merge it as it is, and were not told what is wrong with it. */
+  const untold = () => {
+    if (advice === null || input.acceptHold === advice) return null
+    return fail(
+      "CONFLICT",
+      input.mcp ? OPINION.confirmMerge(advice) : MERGE.changed,
+    )
+  }
+  if (input.fixFirst && wrong === null) return confirm(MERGE.changed)
+  if (input.fixFirst && existing) return fail("CONFLICT", OPINION.working)
   // The fixer would have closed it, and a person wants it in.
   const keep =
     (await db.pullRun.count({
@@ -148,6 +179,8 @@ export async function requestMerge(
   if (existing) {
     // The fixer is at it already: merge when it is green.
     if (!input.fix) return confirm(MERGE.confirmWorking)
+    const refused = stuck ? null : untold()
+    if (refused) return refused
     const attached = await movePull(
       db,
       existing,
@@ -160,6 +193,8 @@ export async function requestMerge(
           : {}),
         merge: true,
         mergeBy: input.by,
+        // The update they saw, which a bot's rebase has to stay.
+        title: pr.title.slice(0, 300),
         keep,
         acceptedHold,
         mayFix: true,
@@ -186,7 +221,8 @@ export async function requestMerge(
   // What is wrong with it is the fix run's until that is done.
   const red =
     !claimed &&
-    (pr.mergeable === false ||
+    (Boolean(input.fixFirst) ||
+      pr.mergeable === false ||
       checks.runs.some((check) => check.state === "failed"))
   const running =
     claimed !== null ||
@@ -207,7 +243,10 @@ export async function requestMerge(
       return fail("CONFLICT", MERGE.fixingOff(repo.fullName))
     }
     if (!input.fix) return confirm(MERGE.confirmFix)
-  } else if (!running && checks.runs.length === 0 && !input.acceptNoChecks) {
+  }
+  const refused = red ? null : untold()
+  if (refused) return refused
+  if (!red && !running && checks.runs.length === 0 && !input.acceptNoChecks) {
     return confirm(MERGE.confirmNoChecks)
   }
 
@@ -259,6 +298,7 @@ export async function requestMerge(
       mergeBy: input.by,
       keep,
       acceptedHold,
+      toFix: red ? wrong : null,
       // A press on screen stays wanted, also where checks fail after it.
       mayFix: (input.fix || !input.mcp) && fixable,
       conflicted: pr.mergeable === false,

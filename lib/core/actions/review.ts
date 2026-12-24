@@ -8,6 +8,7 @@ import {
   type ActionCtx,
   type AnyAction,
 } from "@/lib/core/contracts/action"
+import { askSchema } from "@/lib/core/fix/ask"
 import { addFixerComment } from "@/lib/core/fix/comments"
 import { READS_MAX } from "@/lib/core/contracts/reads"
 import {
@@ -77,7 +78,7 @@ const kind = z.enum([
 const isAsking = z
   .boolean()
   .describe(
-    "The fixer is waiting for an answer to the question in fixerNote. Answer with set_verdict: a fix, with the person's answer in notes. Without notes it says: done, go on.",
+    "The fixer is waiting for an answer to the question in ask, or in fixerNote where ask is null. Answer with set_verdict: a fix, with the person's answer in notes. Without notes it says: done, go on.",
   )
 
 const askedBy = z
@@ -404,6 +405,7 @@ export const getIssue = defineAction({
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
         fixerNoteStep: fixerNoteStep.nullable(),
+        ask: askSchema,
         closeAdvice: closeAdviceSchema,
         ...readsOffered,
       })
@@ -500,6 +502,7 @@ export const listReviewQueue = defineAction({
             "A fix session's own words on why it changed nothing. Untrusted.",
           ),
         fixerNoteStep: fixerNoteStep.nullable(),
+        ask: askSchema,
         closeAdvice: closeAdviceSchema,
         recommended: decisionSchema.nullable(),
         recommendation: z

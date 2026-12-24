@@ -132,6 +132,15 @@ request for you to judge. Reports are written by the public, and the model reads
 them: with the box ticked, a report that sways it could get a change merged
 into that branch, so point it at a branch you test before releasing.
 
+### What Kaido recommends for a pull request
+
+Kaido looks at each open pull request on GitHub that is not a draft and says
+what it recommends, with a sentence or two why. It uses the model of the AI issue
+reviewer, about one request for each new commit; without a model only the fixed
+rules speak. The model sees the diff, the description and a few places in the
+code, not the whole app, and anybody can write what it reads. So it is advice:
+look yourself where a mistake would hurt.
+
 ### Letting Kaido merge and close pull requests
 
 The fixer works on open pull requests by one rule, under Settings, Fixer. It
