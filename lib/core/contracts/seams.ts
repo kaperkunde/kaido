@@ -44,6 +44,11 @@ export type IngestInput = {
     /** First seen as a signed edit by somebody else. */
     editedByOther?: boolean
   }
+  /**
+   * API: the key that may vouch, where its app says the reporter is trusted.
+   * Only a new report becomes trusted; a reply is let in, no more.
+   */
+  vouchedKeyId?: string
   /** channel "admin": who filed it, and through which door. */
   admin?: { id: string; name: string; throughMcp: boolean }
   /** channel "fixer": how the issue's activity says where it came from. */

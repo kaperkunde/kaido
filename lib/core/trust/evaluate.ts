@@ -15,11 +15,14 @@ export type Requester = {
   text: string
   /** The author has commented since: a person reads that first. */
   replied: boolean
-  /** The repository the issue was opened in; null for an admin's request. */
+  /** The repository the issue was opened in; null for any other. */
   repoId: string | null
-  /** Who asked: "github:<id>", "email:<address>" or "admin:<id>". */
+  /**
+   * Who asked: "github:<id>", "email:<address>", "admin:<id>" or
+   * "api:<reporter's row>".
+   */
   person: string
-  /** The list entry; null for an admin, who needs none. */
+  /** The list entry; null for an admin or an app's account: they need none. */
   entryId: string | null
   /** For the audit trail and the screens. The model reads it: no address. */
   name: string
@@ -66,7 +69,7 @@ export async function trustedReports(
     where: {
       issueId: issue.id,
       pendingEmail: false,
-      channel: { in: ["forge", "admin", "portal"] },
+      channel: { in: ["forge", "admin", "portal", "api"] },
       reporter: { blockedAt: null },
     },
     orderBy: { createdAt: "asc" },
@@ -108,6 +111,15 @@ export async function trustedReports(
     githubIds: written.map((report) => report.authorId!),
     emails: [...confirmed.values()],
   })
+  // An app speaks for its own accounts only, while its key may.
+  const keys = await db.apiKey.findMany({
+    where: {
+      id: { in: reports.flatMap((report) => report.vouchedKeyId ?? []) },
+      appId: issue.appId,
+      revokedAt: null,
+      trustedAt: { not: null },
+    },
+  })
   const admins = new Map(
     (
       await db.user.findMany({
@@ -146,6 +158,25 @@ export async function trustedReports(
               label: "admin",
             },
           ]
+    }
+    if (report.channel === "api") {
+      const key = keys.find(
+        (row) =>
+          row.id === report.vouchedKeyId && row.trustedAt! <= report.createdAt,
+      )
+      return key &&
+        report.kind === "report" &&
+        report.vouchedHash === textHash(report.text)
+        ? [
+            {
+              ...base,
+              person: `api:${report.reporterId}`,
+              entryId: null,
+              name: trustActivity.appAccount(key.label),
+              label: "app account",
+            },
+          ]
+        : []
     }
     const email = confirmed.get(report.id)
     if (!email && !written.includes(report)) return []

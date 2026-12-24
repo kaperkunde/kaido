@@ -28,6 +28,12 @@ export const reportRequestSchema = z.strictObject({
     .boolean()
     .optional()
     .describe("True when your app has confirmed that the address is theirs."),
+  reporterTrusted: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when the signed-in account is one your team trusts: what it asks for is always fixed. Counts only for a new report of up to 8,000 characters, with a key an admin allowed to say so.",
+    ),
   text: z
     .string()
     .trim()
@@ -63,6 +69,12 @@ export const reportResponseSchema = z.object({
     .enum(["new", "merged", "maybe_duplicate", "reply"])
     .describe(
       "new: a new issue. merged: added to an existing one. maybe_duplicate: a new issue that looks like another. reply: added as an answer.",
+    ),
+  trusted: z
+    .boolean()
+    .optional()
+    .describe(
+      "Only when reporterTrusted was sent as true: whether it counted. If false, the report was handled like any other.",
     ),
 })
 export type ReportResponse = z.infer<typeof reportResponseSchema>

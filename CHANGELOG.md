@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An app can say that a report comes from an account your team trusts, with
+  `reporterTrusted` in the intake API. It is then handled like a trusted
+  requester's issue. Off until you allow it for an API key, in the browser, on
+  the app's API keys page; the answer says whether it counted. New over MCP:
+  `untrust_api_key`, and `trustedAt` and `trustedBy` in `list_api_keys`. New
+  migration.
 - An email address can be a trusted requester, under Settings > Trusted
   requesters or as `email` in `propose_trusted_requester`. What its owner sends
   through an app's portal and confirms with the mailed link is treated like a

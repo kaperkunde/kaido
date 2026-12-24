@@ -12,6 +12,7 @@ import {
 } from "vitest"
 
 import { retryFixRun, stopFixRun } from "@/lib/core/fix/control"
+import { trustApiKey, untrustApiKey } from "@/lib/core/apps/keys"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { tick } from "@/lib/core/fix/tick"
 import { handleForgeIssue } from "@/lib/core/forge/inlet"
@@ -29,6 +30,7 @@ import { submitReport } from "@/lib/core/portal/submit"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
+  makeApiKey,
   makeApp,
   makeConnection,
   makeGithubApp,
@@ -1475,6 +1477,128 @@ describe("a comment that arrives before its issue", () => {
   it("counts as imported before the first import is done", async () => {
     const { stored } = await early({ importedAt: null })
     expect((await stored())!.metadata).toMatchObject({ imported: true })
+  })
+})
+
+describe("an account that an app trusts", () => {
+  async function sent({ allow = true } = {}) {
+    const at = await setUp()
+    const key = await makeApiKey(test.db, at.app.id)
+    const allowKey = (when: Date) =>
+      trustApiKey(test.db, {
+        orgId: at.org.id,
+        app: at.app.slug,
+        id: key.id,
+        by: at.by.name,
+        now: when,
+      })
+    if (allow) await allowKey(now)
+    const report = (over: { text?: string; issueNumber?: number } = {}) =>
+      ingestReport(test.db, {
+        appId: at.app.id,
+        channel: "api",
+        text: `Add a dark mode ${++number}`,
+        reporter: { externalId: "kim-1" },
+        vouchedKeyId: key.id,
+        now,
+        ...over,
+      })
+    const result = await report()
+    if (!result.ok || !result.issue) throw new Error("not stored")
+    return { at, key, allow: allowKey, report, issue: result.issue }
+  }
+
+  it("has its request fixed and merged like a listed person's", async () => {
+    const { at, issue } = await sent()
+    await review(issue.id)
+    expect(await latestVerdict(issue.id)).toMatchObject({
+      kind: "fix",
+      state: "executed",
+      trustedName: "an account the app trusts (key Test)",
+      trustedRequesterId: null,
+      reviewerSaid: "close · spam",
+    })
+    expect(requests[0]!.prompt).toContain(
+      'Requester: trusted ("app account"), checked by Kaido.',
+    )
+    await pass()
+    await push(at, issue.id)
+    await pass()
+    await pass()
+    await pass(2)
+    expect((await latestRun(issue.id)).state).toBe("merged")
+  })
+
+  it("is trusted only from when the key was allowed, and while it is", async () => {
+    const { at, key, allow, issue } = await sent({ allow: false })
+    expect(await trusted(at, issue.id)).toBe(false)
+    await allow(new Date(now.getTime() + 1))
+    expect(await trusted(at, issue.id)).toBe(false)
+    await untrustApiKey(test.db, at.app.id, key.id)
+    await allow(now)
+    expect(await trusted(at, issue.id)).toBe(true)
+    // A second press keeps the date.
+    await allow(new Date(now.getTime() + 1))
+    expect(await trusted(at, issue.id)).toBe(true)
+    await test.db.apiKey.update({
+      where: { id: key.id },
+      data: { revokedAt: now },
+    })
+    expect(await trusted(at, issue.id)).toBe(false)
+  })
+
+  it("does not merge once the key may no longer vouch", async () => {
+    const { at, key, issue } = await sent()
+    await review(issue.id)
+    await pass()
+    await untrustApiKey(test.db, at.app.id, key.id)
+    await push(at, issue.id)
+    await pass()
+    await pass()
+    await pass(2)
+    expect((await latestRun(issue.id)).state).toBe("pr_for_human")
+    expect(merges()).toEqual([])
+  })
+
+  it("is not trusted in another app, or with another text", async () => {
+    const { at, issue } = await sent()
+    const other = await makeApp(test.db, { orgId: at.org.id })
+    const move = (appId: string) =>
+      test.db.issue.update({ where: { id: issue.id }, data: { appId } })
+    await move(other.id)
+    expect(await trusted(at, issue.id)).toBe(false)
+    await move(at.app.id)
+    expect(await trusted(at, issue.id)).toBe(true)
+    await test.db.report.updateMany({
+      where: { issueId: issue.id },
+      data: { text: "Something else" },
+    })
+    expect(await trusted(at, issue.id)).toBe(false)
+  })
+
+  it("goes to a person after a reply", async () => {
+    const { report, issue } = await sent()
+    expect(
+      await report({ issueNumber: issue.number, text: "Or a light one." }),
+    ).toMatchObject({ ok: true, report: { vouchedKeyId: null } })
+    await review(issue.id)
+    expect(await latestVerdict(issue.id)).toMatchObject({
+      kind: "human_review",
+      state: "awaiting_review",
+    })
+  })
+
+  it("cannot be allowed from another organization", async () => {
+    const { at, key } = await sent({ allow: false })
+    expect(
+      await trustApiKey(test.db, {
+        orgId: (await makeOrg(test.db)).id,
+        app: at.app.slug,
+        id: key.id,
+        by: "x",
+        now,
+      }),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
   })
 })
 

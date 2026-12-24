@@ -13,6 +13,8 @@ import { makeApiKey, makeApp } from "@/test/factories"
 import { createTestDb, type TestDb } from "@/test/db"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { trustApiKey } from "@/lib/core/apps/keys"
+
 import { handleReport, LIMITS, MAX_BODY_BYTES } from "./api"
 import { openApiDocument } from "./openapi"
 import { reportRequestSchema, reportResponseSchema } from "./schema"
@@ -219,5 +221,66 @@ describe("the OpenAPI document", () => {
     ].map((match) => match[1]!)
     expect(refs.length).toBeGreaterThan(0)
     for (const ref of refs) expect(schemas[ref]).toBeDefined()
+  })
+})
+
+describe("reporterTrusted", () => {
+  const trusted = { reporter: "kim", reporterTrusted: true, text: "Dark mode" }
+
+  async function allowed() {
+    const at = await setup()
+    const done = await trustApiKey(test.db, {
+      orgId: at.app.orgId,
+      app: at.app.slug,
+      id: at.keyId,
+      by: "Admin",
+      now: new Date(),
+    })
+    expect(done.ok).toBe(true)
+    return at
+  }
+
+  it("counts with a key that may vouch, also without an address", async () => {
+    const { key, keyId } = await allowed()
+    const response = await post(key, trusted)
+    expect(response.status).toBe(201)
+    const body = reportResponseSchema.parse(await response.json())
+    expect(body.trusted).toBe(true)
+    expect(
+      await test.db.report.findUniqueOrThrow({ where: { id: body.id } }),
+    ).toMatchObject({ vouchedKeyId: keyId, trust: "anonymous" })
+  })
+
+  it("counts nothing with any other key, and says so", async () => {
+    const { key } = await setup()
+    expect((await post(key, trusted)).status).toBe(403)
+    const response = await post(key, { ...trusted, email: "kim@example.org" })
+    const body = await response.json()
+    expect(body.trusted).toBe(false)
+    expect(
+      await test.db.report.findUniqueOrThrow({ where: { id: body.id } }),
+    ).toMatchObject({ vouchedKeyId: null, vouchedHash: null })
+  })
+
+  it("is not assumed, and not for a reply or a text too long", async () => {
+    const { key } = await allowed()
+    const plain = await (await post(key, report())).json()
+    expect(plain).not.toHaveProperty("trusted")
+    for (const over of [{ issueId: plain.issue }, { text: "x".repeat(8001) }]) {
+      const response = await post(key, { ...report(), ...trusted, ...over })
+      expect(response.status).toBe(201)
+      expect(await response.json()).toMatchObject({ trusted: false })
+    }
+  })
+
+  it("keeps an issue of its own, and answers a second try the same", async () => {
+    const { key } = await allowed()
+    const first = await (await post(key, { ...report(), text: "Same" })).json()
+    const send = async () =>
+      (await post(key, { ...trusted, text: "Same" }, undefined, "k1")).json()
+    const own = await send()
+    expect(own).toMatchObject({ outcome: "maybe_duplicate", trusted: true })
+    expect(own.issue).not.toBe(first.issue)
+    expect(await send()).toEqual(own)
   })
 })

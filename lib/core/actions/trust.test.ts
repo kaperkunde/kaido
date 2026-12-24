@@ -32,6 +32,14 @@ describe("trusted requesters over MCP", () => {
     ])
   })
 
+  it("has no tool that lets an API key vouch, only one that stops it", () => {
+    expect(
+      registry
+        .map((action) => action.name)
+        .filter((name) => /trust.*key|key.*trust/.test(name)),
+    ).toEqual(["untrust_api_key"])
+  })
+
   it("proposes without trusting, and says an agent filed a request", async () => {
     const fakes = useFakes()
     fakes.forge.users.set("sam", {
