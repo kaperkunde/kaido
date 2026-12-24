@@ -78,6 +78,21 @@ describe("trusted requesters over MCP", () => {
       await test.db.trustedRequester.findFirst({ where: { id: entry!.id } }),
     ).toMatchObject({ removedByName: admin.name })
 
+    await call("propose_trusted_requester", { email: "Ann@Example.org" })
+    await call("propose_trusted_requester", { login: "sam", email: "a@b.de" })
+    await call("propose_trusted_requester", {})
+    expect(
+      await test.db.trustedRequester.findMany({ where: { removedAt: null } }),
+    ).toMatchObject([
+      {
+        email: "ann@example.org",
+        githubId: null,
+        login: null,
+        proposedViaMcp: true,
+        confirmedAt: null,
+      },
+    ])
+
     await call("create_request", { app: app.slug, text: "Add a dark mode" })
     expect(await test.db.report.findFirst()).toMatchObject({
       channel: "admin",

@@ -13,6 +13,7 @@ import {
   tooMany,
   within,
 } from "@/lib/core/portal/shared"
+import { listedEntries } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import { publicStrings } from "@/lib/strings/public"
 
@@ -79,13 +80,26 @@ export async function submitReport(
   if (!within(5, HOUR / 6, `report:ip:${ipHash}`)) return tooMany()
   if (email && !within(5, HOUR, `mail:${email}`)) return tooMany()
 
+  // From a trusted address nothing is reviewed, merged or closed before the
+  // owner has confirmed it: until then it is anybody's.
+  const listed =
+    email !== null &&
+    app.acceptedTrust.includes("verified_email") &&
+    (
+      await listedEntries(
+        db,
+        { orgId: app.orgId, appId: app.id },
+        { emails: [email] },
+      )
+    ).length > 0
+
   const ingested = await ingestReport(db, {
     appId: app.id,
     channel: "portal",
     text: checked.text,
     reporter: { email },
     ipHash,
-    holdForConfirmation: Boolean(email) && rules.holdEmail,
+    holdForConfirmation: Boolean(email) && (rules.holdEmail || listed),
     now,
   })
   if (!ingested.ok) return ingested

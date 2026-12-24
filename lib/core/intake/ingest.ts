@@ -10,7 +10,7 @@ import {
 import { notifyWatchers } from "@/lib/core/notify"
 import { countCollapsed } from "@/lib/core/reporters/flood"
 import { hashToken } from "@/lib/core/security/tokens"
-import { listedEntries } from "@/lib/core/trust/evaluate"
+import { addressOf, listedEntries } from "@/lib/core/trust/evaluate"
 import { textHash, TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import {
   copyReportEmbedding,
@@ -499,9 +499,11 @@ export async function ingestReport(
       author?.vouched &&
       author.id &&
       (
-        await listedEntries(db, { orgId: app.orgId, appId: app.id }, [
-          author.id,
-        ])
+        await listedEntries(
+          db,
+          { orgId: app.orgId, appId: app.id },
+          { githubIds: [author.id] },
+        )
       ).length > 0,
     )
   const filedBy = admin
@@ -656,6 +658,23 @@ export async function ingestReport(
   return ok({ report, issue, outcome })
 }
 
+/** Whether confirming this held report makes it a trusted request. */
+async function willBeTrusted(
+  db: Db,
+  app: App,
+  report: Pick<Report, "text" | "createdAt">,
+  reporter: Reporter,
+): Promise<boolean> {
+  const email = addressOf(reporter.externalId)
+  if (!email || report.text.length > TRUSTED_TEXT_MAX) return false
+  const entries = await listedEntries(
+    db,
+    { orgId: app.orgId, appId: app.id },
+    { emails: [email] },
+  )
+  return entries.some((entry) => entry.confirmedAt! <= report.createdAt)
+}
+
 /**
  * A held report's address was confirmed: trust is raised and the report
  * reaches an issue. Confirming twice answers "already_received".
@@ -680,7 +699,11 @@ export async function confirmReport(
   }
 
   const now = input.now ?? new Date()
-  const copy = await exactIssue(db, { appId: app.id, text: report.text, now })
+  // As at intake: a trusted request keeps its own issue.
+  const ownIssue = await willBeTrusted(db, app, report, reporter)
+  const copy = ownIssue
+    ? null
+    : await exactIssue(db, { appId: app.id, text: report.text, now })
   const embedded = copy ? null : await embedSafely(report.text)
   const placed = await db.$transaction(async (tx) => {
     await lockApp(tx, app.id)
@@ -713,6 +736,7 @@ export async function confirmReport(
       reporter: confirmed,
       channel: "email",
       embedded,
+      ownIssue,
       now,
     })
   }, TRANSACTION)

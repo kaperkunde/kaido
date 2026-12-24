@@ -64,8 +64,14 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   an admin added them, and the stored text still matches the hash taken then
   (or a signed edit by the same account). A text too long to store whole never
   counts. A signed edit by anybody else ends it for good. Admins' own requests
-  count too. Imported or polled issues, transferred ones, comments, the portal
-  and Forgejo never do.
+  count too. Imported or polled issues, transferred ones, comments and Forgejo
+  never do.
+- A portal report counts when its address is on the list, it was sent after an
+  admin added it, and the owner used the link mailed for that very report. The
+  confirm page shows the text, since anybody can type an address. Until then the
+  report is held, whatever the app accepts: nobody reviews, merges or closes it.
+  An app's own word for an address (`emailTrusted`) never counts. Their name in
+  verdicts, activity and prompts is the entry's label, never the address.
 - A report through the API counts when its app said `reporterTrusted` with a key
   that an admin had allowed to by then (`ApiKey.trustedAt`), and that still may.
   The report keeps the key (`vouchedKeyId`) and the hash of its text. It counts
@@ -74,7 +80,7 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
 - The reviewer may ask or point to a duplicate. Anything else becomes a fix.
-- A comment by the requester after opening is not trusted and not ignored: a
+- A comment or portal reply by the requester after opening is not trusted and not ignored: a
   person decides, before the review, the session and the merge. The same holds
   when anybody but Kaido closes the issue. A comment handled before its issue
   is stored pulls the issue in first, as a poll would.

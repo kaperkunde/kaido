@@ -2,6 +2,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { ForgeAccount } from "@/lib/core/contracts/forge"
 import { adapterFor } from "@/lib/core/forge/adapters"
+import { cleanEmail } from "@/lib/core/portal/shared"
 import type { Db } from "@/lib/db"
 import type { TrustedRequester } from "@/lib/generated/prisma/client"
 import { trustErrors } from "@/lib/strings/trust"
@@ -9,8 +10,9 @@ import { trustErrors } from "@/lib/strings/trust"
 import { cleanLabel } from "./describe"
 
 /**
- * The list of trusted GitHub accounts. An entry does nothing until an admin
- * confirms it in the browser, and is never deleted: removing one marks it.
+ * The list of trusted GitHub accounts and email addresses. An entry does
+ * nothing until an admin confirms it in the browser, and is never deleted:
+ * removing one marks it.
  */
 
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
@@ -59,21 +61,34 @@ async function lookUp(
 const picture = (account: ForgeAccount) =>
   account.avatarUrl?.startsWith("https://") ? account.avatarUrl : null
 
+type Proposal = {
+  orgId: string
+  /** One of the two. */
+  login?: string
+  email?: string
+  label?: string
+  appId?: string | null
+  /** The account the admin was shown, where they picked one already seen. */
+  githubId?: string | null
+  by: By
+  throughMcp: boolean
+  now: Date
+}
+
 export async function proposeTrusted(
   db: Db,
-  input: {
-    orgId: string
-    login: string
-    label?: string
-    appId?: string | null
-    /** The account the admin was shown, where they picked one already seen. */
-    githubId?: string | null
-    by: By
-    throughMcp: boolean
-    now: Date
-  },
+  input: Proposal,
 ): Promise<Result<{ entry: TrustedRequester }>> {
-  const login = input.login.trim().replace(/^@/, "")
+  if (Boolean(input.login) === Boolean(input.email)) {
+    return fail("INVALID", trustErrors.oneOf, { field: "login" })
+  }
+  if (input.email) {
+    const email = cleanEmail(input.email)
+    return email
+      ? store(db, input, { email })
+      : fail("INVALID", trustErrors.badEmail, { field: "email" })
+  }
+  const login = input.login!.trim().replace(/^@/, "")
   if (!LOGIN.test(login)) {
     return fail("INVALID", trustErrors.badLogin, { field: "login" })
   }
@@ -91,11 +106,34 @@ export async function proposeTrusted(
   if (input.githubId && input.githubId !== account.id) {
     return fail("CONFLICT", trustErrors.changed, { field: "login" })
   }
+  return store(db, input, {
+    githubId: account.id,
+    login: account.login,
+    avatarUrl: picture(account),
+    accountCreatedAt: account.createdAt,
+  })
+}
+
+type Who =
+  | { email: string }
+  | {
+      githubId: string
+      login: string
+      avatarUrl: string | null
+      accountCreatedAt: Date | null
+    }
+
+/** Proposes them, unless they are listed or proposed already. */
+async function store(
+  db: Db,
+  input: Omit<Proposal, "login" | "email" | "githubId">,
+  who: Who,
+): Promise<Result<{ entry: TrustedRequester }>> {
   const appId = input.appId ?? null
   const existing = await db.trustedRequester.findFirst({
     where: {
       orgId: input.orgId,
-      githubId: account.id,
+      ...("email" in who ? { email: who.email } : { githubId: who.githubId }),
       appId,
       removedAt: null,
     },
@@ -109,11 +147,8 @@ export async function proposeTrusted(
     data: {
       orgId: input.orgId,
       appId,
-      githubId: account.id,
-      login: account.login,
+      ...who,
       label: cleanLabel(input.label ?? ""),
-      avatarUrl: picture(account),
-      accountCreatedAt: account.createdAt,
       proposedById: input.by.userId,
       proposedByName: input.by.name,
       proposedViaMcp: input.throughMcp,
@@ -135,11 +170,12 @@ export async function confirmTrusted(
   const proposal = await db.trustedRequester.findFirst({
     where: { id: input.id, orgId: input.orgId },
   })
-  if (proposal && !proposal.removedAt && !proposal.confirmedAt) {
+  const githubId = proposal?.githubId
+  if (githubId && !proposal.removedAt && !proposal.confirmedAt) {
     const found = await lookUp(
       db,
       input.orgId,
-      (forge) => forge.findUserById(proposal.githubId),
+      (forge) => forge.findUserById(githubId),
       trustErrors.accountGone,
     )
     if (!found.ok) return found
@@ -168,6 +204,7 @@ export async function confirmTrusted(
       where: {
         orgId: input.orgId,
         githubId: entry.githubId,
+        email: entry.email,
         appId: entry.appId,
         removedAt: null,
         confirmedAt: { not: null },
@@ -242,6 +279,7 @@ export async function listTrusted(db: Db, orgId: string) {
     id: row.id,
     githubId: row.githubId,
     login: row.login,
+    email: row.email,
     label: row.label,
     avatarUrl: row.avatarUrl,
     accountCreatedAt: row.accountCreatedAt?.toISOString() ?? null,
@@ -266,7 +304,9 @@ export async function listTrusted(db: Db, orgId: string) {
     seen: await seen(
       db,
       orgId,
-      rows.filter((row) => !row.removedAt).map((row) => row.githubId),
+      rows.flatMap((row) =>
+        row.githubId && !row.removedAt ? [row.githubId] : [],
+      ),
     ),
   }
 }

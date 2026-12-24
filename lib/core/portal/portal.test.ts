@@ -146,6 +146,7 @@ describe("confirmation", () => {
     expect(await previewLink(test.db, app, token)).toMatchObject({
       kind: "report",
       done: false,
+      text: TEXT,
     })
     expect((await reportsOf(app))[0]!.confirmedAt).toBeNull()
 
@@ -207,6 +208,25 @@ describe("confirmation", () => {
     expect(
       await test.db.watcher.findMany({ where: { issueId: issue.id } }),
     ).toMatchObject([{ channel: "email" }])
+  })
+
+  it("does not go by an address an app gave the reporter", async () => {
+    const app = await portalApp()
+    const sent = await submit(app, { email: "eve@example.org" })
+    const first = linkIn()
+    await ingest.ingestReport(test.db, {
+      appId: app.id,
+      channel: "api",
+      text: "Something else.",
+      reporter: {
+        externalId: "email:ann@example.org",
+        email: "eve@example.org",
+        emailTrusted: true,
+      },
+    })
+    const pending = (sent as unknown as { pending: string }).pending
+    await changeAddress(test.db, app, pending, "ann@example.org")
+    expect((await redeemLink(test.db, app, first)).ok).toBe(false)
   })
 
   it("resends, and moves to another address", async () => {

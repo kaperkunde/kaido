@@ -20,8 +20,9 @@ import { trustCopy as words } from "@/lib/strings/trust"
 
 type Entry = {
   id: string
-  githubId: string
-  login: string
+  githubId: string | null
+  login: string | null
+  email: string | null
   label: string
   avatarUrl: string | null
   accountCreatedAt: string | null
@@ -54,7 +55,7 @@ function Person({ entry }: { entry: Entry }) {
           className="rounded-full"
         />
       )}
-      @{entry.login}
+      {entry.email ?? `@${entry.login}`}
       {entry.label && <Pill>{entry.label}</Pill>}
     </span>
   )
@@ -94,11 +95,15 @@ export function TrustedRequesters({
                 </p>
                 <dl className="flex flex-col gap-1">
                   {[
-                    [words.columns.id, entry.githubId],
-                    [
-                      words.columns.created,
-                      entry.accountCreatedAt?.slice(0, 10) ?? "—",
-                    ],
+                    ...(entry.githubId
+                      ? [
+                          [words.columns.id, entry.githubId],
+                          [
+                            words.columns.created,
+                            entry.accountCreatedAt?.slice(0, 10) ?? "—",
+                          ],
+                        ]
+                      : []),
                     [words.columns.app, appliesTo(entry)],
                     [
                       words.columns.proposed,
@@ -153,7 +158,10 @@ export function TrustedRequesters({
               header: words.columns.person,
               cell: (entry) => <Person entry={entry} />,
             },
-            { header: words.columns.id, cell: (entry) => entry.githubId },
+            {
+              header: words.columns.id,
+              cell: (entry) => entry.githubId ?? "—",
+            },
             { header: words.columns.app, cell: appliesTo },
             {
               header: words.columns.added,
@@ -192,9 +200,11 @@ export function TrustedRequesters({
             event.preventDefault()
             const form = event.currentTarget
             const data = new FormData(form)
+            const who = String(data.get("who") ?? "").trim()
             propose.run(
               {
-                login: String(data.get("login") ?? ""),
+                // "@sam" is a login, "sam@example.org" an address.
+                ...(who.indexOf("@") > 0 ? { email: who } : { login: who }),
                 label: String(data.get("label") ?? "") || undefined,
                 app: String(data.get("app") ?? "") || undefined,
               },
@@ -202,14 +212,10 @@ export function TrustedRequesters({
             )
           }}
         >
-          <Field
-            label={words.login}
-            htmlFor="trust-login"
-            className="md:flex-1"
-          >
+          <Field label={words.who} htmlFor="trust-who" className="md:flex-1">
             <Input
-              id="trust-login"
-              name="login"
+              id="trust-who"
+              name="who"
               required
               autoCapitalize="none"
               autoCorrect="off"
@@ -295,7 +301,10 @@ export function TrustedRequesters({
                 header: words.columns.person,
                 cell: (entry) => <Person entry={entry} />,
               },
-              { header: words.columns.id, cell: (entry) => entry.githubId },
+              {
+                header: words.columns.id,
+                cell: (entry) => entry.githubId ?? "—",
+              },
               { header: words.columns.app, cell: appliesTo },
               {
                 header: words.columns.added,

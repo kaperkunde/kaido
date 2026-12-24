@@ -28,8 +28,10 @@ const by = (ctx: ActionCtx) => ({ userId: ctx.admin.id, name: ctx.admin.name })
 
 const entry = z.object({
   id: z.string(),
-  githubId: z.string(),
-  login: z.string(),
+  /** Null for an email address, as is the login. */
+  githubId: z.string().nullable(),
+  login: z.string().nullable(),
+  email: z.string().nullable(),
   label: z.string(),
   avatarUrl: z.string().nullable(),
   accountCreatedAt: z.string().nullable(),
@@ -50,7 +52,7 @@ export const listTrustedRequesters = defineAction({
   name: "list_trusted_requesters",
   title: "List trusted requesters",
   description:
-    "Use this when you need to know whose GitHub issues are always fixed, what waits for an admin to confirm, who was removed, and which reporting accounts are not listed.",
+    "Use this when you need to know whose GitHub issues or portal reports are always fixed, what waits for an admin to confirm, who was removed, and which reporting accounts are not listed.",
   kind: "read",
   input: z.object({}),
   output: z.object({
@@ -68,12 +70,25 @@ export const proposeTrustedRequester = defineAction({
   name: "propose_trusted_requester",
   title: "Propose a trusted requester",
   description:
-    "Use this when somebody's own GitHub issues should always be fixed. This only proposes them: an admin confirms it in the browser, under Settings, Trusted requesters, and nothing changes until then.",
+    "Use this when somebody's own GitHub issues, or the reports they send through an app's portal from an email address they confirm, should always be fixed. Give a login or an email. This only proposes them: an admin confirms it in the browser, under Settings, Trusted requesters, and nothing changes until then.",
   kind: "write",
   openWorld: true,
   idempotent: true,
   input: z.object({
-    login: z.string().trim().min(1).max(40).describe("Their GitHub login."),
+    login: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe("Their GitHub login."),
+    email: z
+      .string()
+      .trim()
+      .min(1)
+      .max(254)
+      .optional()
+      .describe("Instead of a login: their address, for portal reports."),
     label: z
       .string()
       .trim()
@@ -87,7 +102,10 @@ export const proposeTrustedRequester = defineAction({
       .optional()
       .describe("The account id you expect, to be sure it is still them."),
   }),
-  output: z.object({ entryId: z.string(), githubId: z.string() }),
+  output: z.object({
+    entryId: z.string(),
+    githubId: z.string().nullable(),
+  }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
@@ -104,6 +122,7 @@ export const proposeTrustedRequester = defineAction({
     const result = await proposeTrusted(ctx.db, {
       orgId: org.orgId,
       login: input.login,
+      email: input.email,
       label: input.label,
       appId,
       githubId: input.githubId,

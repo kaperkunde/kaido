@@ -1,3 +1,4 @@
+import { resetRateLimits } from "@kaperkunde/security"
 import type { FakeLlm, FakeRequest } from "@kaperkunde/ai/testing"
 import {
   afterAll,
@@ -22,6 +23,10 @@ import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { reviewIssue } from "@/lib/core/review/run"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { signBody } from "@/lib/core/security/hmac"
+import { findApp } from "@/lib/core/portal/apps"
+import { redeemLink } from "@/lib/core/portal/confirm"
+import { portalReplyUrl, submitReply } from "@/lib/core/portal/reply"
+import { submitReport } from "@/lib/core/portal/submit"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -40,7 +45,12 @@ import {
 } from "@/test/fakes"
 
 import { trustedReports } from "./evaluate"
-import { confirmTrusted, proposeTrusted, removeTrusted } from "./list"
+import {
+  confirmTrusted,
+  listTrusted,
+  proposeTrusted,
+  removeTrusted,
+} from "./list"
 import { createRequest } from "./request"
 import { textHash } from "./text"
 
@@ -1589,5 +1599,166 @@ describe("an account that an app trusts", () => {
         now,
       }),
     ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+  })
+})
+
+describe("a trusted email address, at the portal", () => {
+  const ANN = "ann@example.org"
+  const WISH = "Please add an export of the yearly numbers."
+
+  async function portal({ label = "owner" } = {}) {
+    resetRateLimits()
+    const at = await setUp({}, { listed: false })
+    await test.db.app.update({
+      where: { id: at.app.id },
+      data: { portalEnabled: true },
+    })
+    const app = (await findApp(test.db, at.org.slug, at.app.slug))!
+    const key = { orgId: at.org.id, by: at.by, now }
+    const proposed = await proposeTrusted(test.db, {
+      ...key,
+      email: " Ann@Example.org ",
+      label,
+      throughMcp: false,
+    })
+    if (!proposed.ok) throw new Error(proposed.message)
+    const entry = { ...key, id: proposed.entry.id }
+    const list = async () =>
+      expect(await confirmTrusted(test.db, entry)).toMatchObject({ ok: true })
+    const send = async (text = WISH, email = ANN) => {
+      now = new Date(now.getTime() + 1000)
+      const sent = await submitReport(test.db, {
+        app,
+        text,
+        email,
+        honeypot: "",
+        ip: "203.0.113.1",
+        now,
+      })
+      expect(sent).toMatchObject({ ok: true, kind: "check_email" })
+      return test.db.report.findFirstOrThrow({
+        where: { appId: at.app.id },
+        orderBy: { createdAt: "desc" },
+      })
+    }
+    const confirm = async () => {
+      const url = new URL(fakes.mail.at(-1)!.cta!.url)
+      const done = await redeemLink(
+        test.db,
+        app,
+        url.searchParams.get("token")!,
+        now,
+      )
+      if (!done.ok || !done.issue) throw new Error("not confirmed")
+      return done.issue.id
+    }
+    return { at, app, entry, list, send, confirm }
+  }
+
+  it("is held until confirmed, then fixed, without the address", async () => {
+    const { at, entry, list, send, confirm } = await portal()
+    await list()
+    expect(await send()).toMatchObject({ pendingEmail: true, issueId: null })
+    const id = await confirm()
+    expect(await trusted(at, id)).toBe(true)
+
+    await review(id)
+    expect(requests[0]!.prompt).toContain(
+      'Requester: trusted ("owner"), checked by Kaido.',
+    )
+    expect(requests[0]!.prompt).not.toContain(ANN)
+    expect(await latestVerdict(id)).toMatchObject({
+      kind: "fix",
+      trustedName: "owner",
+      trustedRequesterId: entry.id,
+      reviewerSaid: "close · spam",
+    })
+    await pass()
+    const run = await latestRun(id)
+    expect(run).toMatchObject({
+      trustedPerson: `email:${ANN}`,
+      strategy: "merge_dev",
+    })
+    expect(run.taskText).toContain(WISH)
+
+    await removeTrusted(test.db, entry)
+    expect(await trusted(at, id)).toBe(false)
+  })
+
+  it("has a name without a label too, and shows on the list", async () => {
+    const { at, list, send, confirm } = await portal({ label: "" })
+    await list()
+    await send()
+    const issue = await issueRow(await confirm())
+    const [requester] = await trustedReports(test.db, issue)
+    expect(requester!.name).toBe("a trusted email address")
+    expect((await listTrusted(test.db, at.org.id)).entries).toMatchObject([
+      { email: ANN, login: null, githubId: null, status: "trusted" },
+    ])
+  })
+
+  it("keeps its own issue when another has the same text", async () => {
+    const { at, list, send, confirm } = await portal()
+    await list()
+    const other = await send(WISH, "eve@example.org")
+    expect(other.issueId).not.toBeNull()
+    await send()
+    const id = await confirm()
+    expect(id).not.toBe(other.issueId)
+    expect(await trusted(at, id)).toBe(true)
+    expect(await trusted(at, other.issueId!)).toBe(false)
+  })
+
+  it("does not count when sent before the entry, or too long", async () => {
+    const { at, list, send, confirm } = await portal()
+    await send()
+    now = new Date(now.getTime() + 1000)
+    await test.db.trustedRequester.updateMany({
+      where: { orgId: at.org.id },
+      data: { confirmedAt: now },
+    })
+    expect(await trusted(at, await confirm())).toBe(false)
+    await list()
+    await send("long ".repeat(1700))
+    expect(await trusted(at, await confirm())).toBe(false)
+  })
+
+  it("does not count through the API, whatever the app says", async () => {
+    const { at, list } = await portal()
+    await list()
+    for (const externalId of ["u1", `email:${ANN}`]) {
+      const sent = await ingestReport(test.db, {
+        appId: at.app.id,
+        channel: "api",
+        text: `${WISH} ${externalId}`,
+        reporter: { externalId, email: ANN, emailTrusted: true },
+        now: new Date(now.getTime() + 1000),
+      })
+      if (!sent.ok || !sent.issue) throw new Error("not stored")
+      expect(await trusted(at, sent.issue.id)).toBe(false)
+    }
+  })
+
+  it("goes to a person once they reply", async () => {
+    const { app, list, send, confirm } = await portal()
+    await list()
+    const report = await send()
+    const id = await confirm()
+    now = new Date(now.getTime() + 1000)
+    const url = await portalReplyUrl(
+      test.db,
+      { issueId: id, reporterId: report.reporterId },
+      now,
+    )
+    const replied = await submitReply(test.db, {
+      app,
+      token: new URL(url!).searchParams.get("reply")!,
+      text: "Better not, I was wrong.",
+      ip: "203.0.113.1",
+      now,
+    })
+    expect(replied).toMatchObject({ ok: true })
+    await review(id)
+    expect(await latestVerdict(id)).toMatchObject({ kind: "human_review" })
   })
 })

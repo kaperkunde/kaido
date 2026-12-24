@@ -1210,8 +1210,9 @@ model Outage {
 // Trusted requesters
 // ---------------------------------------------------------------------------
 
-/// A GitHub account whose own requests are always fixed. Never deleted: a
-/// removed one is marked, so the list is its own history.
+/// Whose own requests are always fixed: a GitHub account, or an email address
+/// for reports through the portal. Never both (a check in the database). Never
+/// deleted: a removed one is marked, so the list is its own history.
 model TrustedRequester {
   id               String       @id @default(cuid())
   orgId            String
@@ -1220,9 +1221,11 @@ model TrustedRequester {
   /// app must never widen the entry to all of them.
   appId            String?
   /// The account's numeric id. Logins can change hands; this cannot.
-  githubId         String
+  githubId         String?
   /// As it was when the entry was proposed.
-  login            String
+  login            String?
+  /// Lower case.
+  email            String?
   label            String       @default("")
   avatarUrl        String?
   accountCreatedAt DateTime?
@@ -1240,6 +1243,7 @@ model TrustedRequester {
   removedAt        DateTime?
 
   @@index([orgId, githubId])
+  @@index([orgId, email])
 }
 
 // ---------------------------------------------------------------------------

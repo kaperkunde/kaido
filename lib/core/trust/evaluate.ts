@@ -1,11 +1,12 @@
 import type { Db, DbTx } from "@/lib/db"
 import { trustActivity } from "@/lib/strings/trust"
 
-import { textHash } from "./text"
+import { textHash, TRUSTED_TEXT_MAX } from "./text"
 
 /**
  * Who a report may be trusted as. Code decides this from stored facts and the
- * list as it is now; nothing in a report's text, login or address counts.
+ * list as it is now; nothing in a report's text or login counts, and an address
+ * only once its owner used the link Kaido mailed for that report.
  */
 
 export type Requester = {
@@ -16,31 +17,43 @@ export type Requester = {
   replied: boolean
   /** The repository the issue was opened in; null for any other. */
   repoId: string | null
-  /** Who asked: "github:<id>", "admin:<id>" or "api:<reporter's row>". */
+  /**
+   * Who asked: "github:<id>", "email:<address>", "admin:<id>" or
+   * "api:<reporter's row>".
+   */
   person: string
   /** The list entry; null for an admin or an app's account: they need none. */
   entryId: string | null
-  /** For the audit trail and the screens. */
+  /** For the audit trail and the screens. The model reads it: no address. */
   name: string
   label: string
 }
 
 type IssueKey = { id: string; orgId: string; appId: string }
 
-/** The entries that count for an account in an app, the app's own first. */
+/** What intake names a reporter known only by this address. */
+const EMAIL_ID = "email:"
+
+/** The address behind such a name. */
+export const addressOf = (externalId: string) =>
+  externalId.startsWith(EMAIL_ID) ? externalId.slice(EMAIL_ID.length) : null
+
+/** The entries that count for these people in an app, the app's own first. */
 export async function listedEntries(
   db: DbTx,
   { orgId, appId }: { orgId: string; appId: string },
-  githubIds: string[],
+  { githubIds = [], emails = [] }: { githubIds?: string[]; emails?: string[] },
 ) {
-  if (githubIds.length === 0) return []
+  if (githubIds.length === 0 && emails.length === 0) return []
   const rows = await db.trustedRequester.findMany({
     where: {
       orgId,
-      githubId: { in: githubIds },
       confirmedAt: { not: null },
       removedAt: null,
-      OR: [{ appId: null }, { appId }],
+      AND: [
+        { OR: [{ githubId: { in: githubIds } }, { email: { in: emails } }] },
+        { OR: [{ appId: null }, { appId }] },
+      ],
     },
     orderBy: { confirmedAt: "asc" },
   })
@@ -56,11 +69,12 @@ export async function trustedReports(
     where: {
       issueId: issue.id,
       pendingEmail: false,
-      channel: { in: ["forge", "admin", "api"] },
+      channel: { in: ["forge", "admin", "portal", "api"] },
       reporter: { blockedAt: null },
     },
     orderBy: { createdAt: "asc" },
     include: {
+      reporter: { select: { externalId: true } },
       repo: {
         select: { orgId: true, connection: { select: { provider: true } } },
       },
@@ -80,11 +94,23 @@ export async function trustedReports(
       report.vouchedHash !== null &&
       report.vouchedHash === textHash(report.text),
   )
-  const entries = await listedEntries(
-    db,
-    issue,
-    written.map((report) => report.authorId!),
+  // The click on the mailed link vouches for the text its page showed.
+  const confirmed = new Map(
+    reports.flatMap((report) => {
+      const email = addressOf(report.reporter.externalId)
+      return report.channel === "portal" &&
+        report.kind === "report" &&
+        report.confirmedAt !== null &&
+        report.text.length <= TRUSTED_TEXT_MAX &&
+        email
+        ? [[report.id, email] as const]
+        : []
+    }),
   )
+  const entries = await listedEntries(db, issue, {
+    githubIds: written.map((report) => report.authorId!),
+    emails: [...confirmed.values()],
+  })
   // An app speaks for its own accounts only, while its key may.
   const keys = await db.apiKey.findMany({
     where: {
@@ -152,14 +178,34 @@ export async function trustedReports(
           ]
         : []
     }
-    if (!written.includes(report)) return []
+    const email = confirmed.get(report.id)
+    if (!email && !written.includes(report)) return []
     // Being added does not reach back to what was opened before.
     const entry = entries.find(
       (row) =>
-        row.githubId === report.authorId &&
-        row.confirmedAt! <= report.openedAt!,
+        (email ? row.email === email : row.githubId === report.authorId) &&
+        row.confirmedAt! <=
+          (report.channel === "forge" ? report.openedAt! : report.createdAt),
     )
     if (!entry) return []
+    if (email) {
+      return [
+        {
+          ...base,
+          // As with a comment on the forge: a person reads what they added.
+          replied: reports.some(
+            (row) =>
+              row.kind === "reply" &&
+              row.reporterId === report.reporterId &&
+              row.createdAt >= report.createdAt,
+          ),
+          person: `${EMAIL_ID}${email}`,
+          entryId: entry.id,
+          name: entry.label || trustActivity.byEmail,
+          label: entry.label,
+        },
+      ]
+    }
     return [
       {
         ...base,
