@@ -11,7 +11,7 @@ import type { Db, DbTx } from "@/lib/db"
  */
 
 export type LinkPreview =
-  | { kind: "report"; number: number | null; done: boolean }
+  | { kind: "report"; number: number | null; done: boolean; text: string }
   | { kind: "follow"; number: number }
 
 type IssueRef = { id: string; number: number }
@@ -37,6 +37,8 @@ export async function previewLink(
         kind: "report",
         number: report.issue?.number ?? null,
         done: Boolean(report.confirmedAt),
+        // Anybody can type an address: its owner sees what they vouch for.
+        text: report.text,
       }
     : null
 }
@@ -52,8 +54,8 @@ async function findReport(
     include: { issue: { select: { id: true, number: true } }, reporter: true },
   })
   if (!report) return null
-  const { externalId, email } = report.reporter
-  return externalId === `email:${e}` || email === e ? report : null
+  // Not the reporter's `email`: an app can set that through the API.
+  return report.reporter.externalId === `email:${e}` ? report : null
 }
 
 /** The address is proven: the reporter is verified and watches by email. */

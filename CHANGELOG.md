@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An email address can be a trusted requester, under Settings > Trusted
+  requesters or as `email` in `propose_trusted_requester`. What its owner sends
+  through an app's portal and confirms with the mailed link is treated like a
+  trusted GitHub issue. The confirm page now shows the report. In
+  `list_trusted_requesters`, `githubId` and `login` can be null. New migration.
 - Uptime Kuma can report outages through a webhook. A service that is down for 3
   minutes becomes an issue, several at once become one, and it closes by itself
   when the service is back. Set it up under Settings > Outages, or with
