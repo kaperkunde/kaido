@@ -1,5 +1,6 @@
 import { LinkTabs } from "@/components/shared/link-tabs"
 import { paths } from "@/lib/core/urls"
+import { OUTAGES } from "@/lib/strings/outages"
 import { trustCopy } from "@/lib/strings/trust"
 
 export default function SettingsLayout({
@@ -17,6 +18,7 @@ export default function SettingsLayout({
           { href: paths.settings("fixer"), label: "Fixer" },
           { href: paths.settings("admins"), label: "Admins" },
           { href: paths.settings("trusted"), label: trustCopy.tab },
+          { href: paths.settings("outages"), label: OUTAGES.tab },
         ]}
       />
       {children}

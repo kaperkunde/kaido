@@ -176,7 +176,12 @@ export const inputStrings = {
   confirmHint: "Off: unverified reports are still accepted",
   limited: "Rate limited per IP.",
   total: (n: number) => `${n} ${n === 1 ? "report" : "reports"}, last 30 days`,
-  via: { api: "via API", forge: "via repository", portal: "via portal" },
+  via: {
+    api: "via API",
+    forge: "via repository",
+    portal: "via portal",
+    monitor: "from outages",
+  },
 }
 
 export const agentStrings = {

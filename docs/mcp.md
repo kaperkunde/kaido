@@ -26,6 +26,7 @@ To wire up an app from its own repository, ask your agent to call
 - **fix:** `get_fix_setup`, `update_fix_setup`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
+- **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 
 Repositories belong to the organization: `add_repository` adds one, and
@@ -44,8 +45,8 @@ deleted, a secret or token revoked or rotated, or a message a person asked to
 send. These are `remove_admin`, `remove_app`
 (only one without issues or reports is deleted), `remove_logo`, `remove_repository` (its fix
 runs go with it), `reply_to_watchers`, `reset_branding` (the logo goes),
-`revoke_admin_invite`, `revoke_admin_token`, `revoke_api_key` and
-`rotate_webhook_secret`.
+`revoke_admin_invite`, `revoke_admin_token`, `revoke_api_key`, `revoke_outage_key`
+and `rotate_webhook_secret`.
 
 Verdicts, fixes, closing an issue and changing settings can be undone or done
 again, so they are not marked. A verdict can still notify watchers.

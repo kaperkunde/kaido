@@ -4,6 +4,7 @@ import { questionOf } from "@/lib/core/fix/question"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { currentId, fixRepos } from "@/lib/core/review/execute"
 import { MAIN_REPORTER } from "@/lib/core/main/checks"
+import { OUTAGE_REPORTER } from "@/lib/core/outages/issue"
 import { reviewProgress } from "@/lib/core/review/progress"
 import { readOptions, readsShown } from "@/lib/core/repos/reads"
 import { trustedReports } from "@/lib/core/trust/evaluate"
@@ -11,6 +12,7 @@ import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { MAIN } from "@/lib/strings/main"
+import { OUTAGES } from "@/lib/strings/outages"
 import { trustActivity, trustCopy } from "@/lib/strings/trust"
 
 import { appChoiceOf } from "./app-choice"
@@ -31,6 +33,7 @@ function reporterName(reporter: {
 }): string {
   if (reporter.forgeLogin) return `@${reporter.forgeLogin}`
   if (reporter.externalId === MAIN_REPORTER) return MAIN.by
+  if (reporter.externalId === OUTAGE_REPORTER) return OUTAGES.source
   if (reporter.externalId === FIXER_REPORTER) return FINDING.reporter
   if (reporter.externalId.startsWith("anon:")) return "anonymous"
   if (reporter.externalId.startsWith("email:")) {

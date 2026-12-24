@@ -746,7 +746,7 @@ export const chooseIssueApp = defineAction({
   name: "set_issue_app",
   title: "Set an issue's app",
   description:
-    "Use this when an issue from a repository that serves several apps has no app chosen yet, or went to the wrong one.",
+    "Use this when an issue from a repository that serves several apps, or from an outage, has no app chosen yet or went to the wrong one.",
   kind: "write",
   idempotent: true,
   input: z.object({ number, app }),

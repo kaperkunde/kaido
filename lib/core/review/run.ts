@@ -250,7 +250,10 @@ async function reviewOne(
     .map((option) => (trusted ? option : { ...option, apps: [] }))
   const readNames = reads.map((option) => option.fullName)
   const canSync =
-    issue.app.pushIssuesToForge && !issue.forgeUrl && !issue.mainBranch
+    issue.app.pushIssuesToForge &&
+    !issue.forgeUrl &&
+    !issue.mainBranch &&
+    !issue.outage
   const requesters = await trustedReports(db, issue)
   const messages = reviewMessages(
     rulesMessage(issue.org.rules, issue.app.rules),

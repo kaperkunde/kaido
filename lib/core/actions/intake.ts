@@ -298,6 +298,7 @@ const channels = z.object({
   api: z.number().int(),
   forge: z.number().int(),
   portal: z.number().int(),
+  monitor: z.number().int(),
 })
 
 export const getIntakeStats = defineAction({
@@ -343,7 +344,7 @@ export const getIntakeStats = defineAction({
       },
       _count: { _all: true },
     })
-    const byChannel = { api: 0, forge: 0, portal: 0 }
+    const byChannel = { api: 0, forge: 0, portal: 0, monitor: 0 }
     for (const group of groups) {
       if (group.channel !== "admin" && group.channel !== "fixer") {
         byChannel[group.channel] = group._count._all
@@ -351,7 +352,7 @@ export const getIntakeStats = defineAction({
     }
     return ok({
       days: input.days,
-      total: byChannel.api + byChannel.forge + byChannel.portal,
+      total: Object.values(byChannel).reduce((sum, n) => sum + n, 0),
       byChannel,
     })
   },

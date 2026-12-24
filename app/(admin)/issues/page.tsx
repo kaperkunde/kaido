@@ -205,6 +205,7 @@ export default async function IssuesPage({
                     ["forge", "Forge"],
                     ["portal", "Portal"],
                     ["admin", "Admin"],
+                    ["monitor", "Outage"],
                     ["fixer", "Fixer"],
                   ],
                 )}

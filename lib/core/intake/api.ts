@@ -72,7 +72,7 @@ export function problemResponse(
 }
 
 /** Null when the request is within the limit. */
-function limited(key: string, limit: RateLimit): Response | null {
+export function limited(key: string, limit: RateLimit): Response | null {
   const result = checkRateLimit(key, limit)
   if (result.allowed) return null
   const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000))
@@ -85,7 +85,7 @@ function limited(key: string, limit: RateLimit): Response | null {
 }
 
 /** The body as text, or null when it is longer than the limit. */
-async function readBody(request: Request): Promise<string | null> {
+export async function readBody(request: Request): Promise<string | null> {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
     return null
   }

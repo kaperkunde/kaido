@@ -32,7 +32,7 @@ export default async function InputsPage({
   const { app } = found
   const portal = paths.portal(org.slug, app.slug)
   const counts = app.reportsLast30Days
-  const total = counts.api + counts.forge + counts.portal
+  const total = counts.api + counts.forge + counts.portal + counts.monitor
   // Named after the host when the app's repositories are all on one.
   const repos = await runQuery(listRepositories, { app: app.id })
   const hosts = new Set(
@@ -108,7 +108,7 @@ export default async function InputsPage({
         <CardContent className="flex flex-col gap-2">
           <h2>{inputStrings.total(total)}</h2>
           <ul className="flex flex-wrap gap-x-6 gap-y-1">
-            {(["api", "forge", "portal"] as const).map((channel) => (
+            {(["api", "forge", "portal", "monitor"] as const).map((channel) => (
               <li key={channel}>
                 <span className="font-semibold">{share(counts[channel])}%</span>{" "}
                 <span className="text-muted-foreground">{via[channel]}</span>

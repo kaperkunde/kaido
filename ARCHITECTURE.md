@@ -205,6 +205,29 @@ wizard does not take it for the user's own first app.
   for a reason outside the code"). `.github/**` is always protected for it,
   so a person merges a change to a workflow ("Protected files").
 
+## Outages
+
+- `POST /api/v1/outages` takes Uptime Kuma's own webhook with an organization's
+  `OutageKey`. `lib/core/outages/kuma.ts` reads it and drops query strings,
+  sign-ins and secrets before anything is stored. It only writes down an
+  `Outage`; the tick (`outages/raise.ts`) makes the issue after 3 minutes, so a
+  restart in between leaves nothing. Times are Kaido's own.
+- An issue is made of all that went down within 2 minutes of the first. By then
+  all of those are known, so its title never has to grow. One monitor and
+  several are kept apart: down alone later is another issue.
+- `Issue.outage` is a real issue that the AI issue reviewer judges by the rules.
+  Like a failing main branch it is not matched with reports, shown on the portal
+  or pushed to the forge by itself. Its one report always says how things stand.
+- It closes as `recovered`, a reason only Kaido uses, when all it names are up
+  and no fix is under way or waits for an answer. That is decided at the moment
+  of recovery only, so one a person reopens stays open.
+- An issue whose app is not known takes the route of a shared repository's
+  (`forge/route`), among all apps of the organization. The answer is kept on the
+  monitor when the issue is about one. Only live apps are chosen from, and the
+  monitors of an archived app make no issues.
+- Monitor numbers are per Uptime Kuma, so monitors belong to a key. A new key
+  takes over those of a revoked one by number and name.
+
 ## The fixer on pull requests
 
 - `lib/core/pulls/care.ts` picks by facts: failing checks or conflicts, no

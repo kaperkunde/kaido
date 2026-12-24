@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Uptime Kuma can report outages through a webhook. A service that is down for 3
+  minutes becomes an issue, several at once become one, and it closes by itself
+  when the service is back. Set it up under Settings > Outages, or with
+  `create_outage_key`; docs/uptime-kuma.md has the steps. New over MCP:
+  `get_outage_settings`, `create_outage_key`, `revoke_outage_key`,
+  `set_outage_monitor`. Intake numbers now count outages too. New migration.
 - The fixer can file an issue for what stood in its way and is not its task: a
   fault or limit of Kaido, a permission or tool it lacks, a separate bug. The
   issue says so, links to the run and back, is reviewed first like any other,

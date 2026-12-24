@@ -4,12 +4,22 @@ import { tick as fix } from "@/lib/core/fix/tick"
 import { tick as forge } from "@/lib/core/forge/tick"
 import { tick as main } from "@/lib/core/main/read"
 import { tick as notify } from "@/lib/core/notify/tick"
+import { tick as outages } from "@/lib/core/outages/raise"
 import { tick as opinions } from "@/lib/core/pulls/opinion-tick"
 import { tick as pulls } from "@/lib/core/pulls/read"
 import { tick as review } from "@/lib/core/review/tick"
 import type { Db } from "@/lib/db"
 
-const AREAS = { review, fix, forge, notify, pulls, opinions, main }
+const AREAS = {
+  review,
+  fix,
+  forge,
+  notify,
+  pulls,
+  opinions,
+  main,
+  outages,
+}
 const KEPT_MS = 7 * 24 * 60 * 60 * 1000
 
 /** The one scheduled job: every minute, each area's tick. */

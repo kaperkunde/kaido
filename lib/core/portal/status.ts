@@ -64,6 +64,7 @@ async function visibleIssue(
     issue.appId !== app.id ||
     issue.appUndecided ||
     issue.mainBranch ||
+    issue.outage ||
     issue.closeReason === "spam" ||
     !("admin" in access || isStatusKey(issue.id, access.key))
   ) {

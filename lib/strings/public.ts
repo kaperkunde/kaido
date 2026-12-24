@@ -72,6 +72,7 @@ export const publicStrings = {
     not_a_bug: "This is not a bug",
     spam: "Closed",
     duplicate: "This is tracked elsewhere",
+    recovered: "This works again",
     other: "Closed",
   },
   duplicateOf: (number: number) => `See issue #${number}`,

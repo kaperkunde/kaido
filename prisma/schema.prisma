@@ -383,6 +383,8 @@ model Organization {
   findings         FixerFinding[]
 
   trustedRequesters TrustedRequester[]
+  outageKeys        OutageKey[]
+  outageMonitors    OutageMonitor[]
 }
 
 enum TrustLevel {
@@ -425,6 +427,7 @@ model App {
   reports         Report[]
   issues          Issue[]
   webhookDelivery WebhookDelivery?
+  outageMonitors  OutageMonitor[]
   problemsOf      InstallSettings[]
 
   @@unique([orgId, slug])
@@ -906,6 +909,8 @@ enum Channel {
   portal
   /// Filed by an admin in Kaido, in the browser or through MCP.
   admin
+  /// An outage that Uptime Kuma reported (lib/core/outages).
+  monitor
   /// Filed by a fix session about what stood in its way. Never trusted.
   fixer
 }
@@ -1002,6 +1007,8 @@ enum CloseReason {
   not_a_bug
   spam
   duplicate
+  /// An outage that ended. Only Kaido closes with this.
+  recovered
 }
 
 enum IssueKind {
@@ -1050,6 +1057,8 @@ model Issue {
   testable           Boolean      @default(false)
   /// Kaido made it for a failing main branch (lib/core/main). Never public.
   mainBranch         Boolean      @default(false)
+  /// Kaido made it for an outage (lib/core/outages). Never public.
+  outage             Boolean      @default(false)
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)
   maybeDuplicates    Issue[]      @relation("maybeDuplicate")
@@ -1083,6 +1092,7 @@ model Issue {
   fixRuns       FixRun[]
   notifications Notification[]
   mainChecks    MainBranchCheck[]
+  outages       Outage[]
   /// What fixers filed as this issue, and the runs that wait for it.
   findings      FixerFinding[]
   waitedBy      FixRun[]          @relation("waitingForIssue")
@@ -1114,6 +1124,76 @@ model Watcher {
   notifications Notification[]
 
   @@unique([issueId, reporterId])
+}
+
+// ---------------------------------------------------------------------------
+// Outages, as Uptime Kuma reports them (lib/core/outages)
+// ---------------------------------------------------------------------------
+
+/// Lets one Uptime Kuma report outages to the organization, and nothing else.
+model OutageKey {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  label      String
+  /// The first characters of the key, to tell keys apart.
+  prefix     String
+  /// SHA-256 hex of the whole key. The key itself is never stored.
+  keyHash    String       @unique
+  createdAt  DateTime     @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  monitors OutageMonitor[]
+
+  @@index([orgId])
+}
+
+/// A monitor that called. Its name and address are untrusted.
+model OutageMonitor {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// Numbers are per Uptime Kuma, and each has a key of its own.
+  keyId      String
+  key        OutageKey    @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  externalId String
+  name       String
+  /// Uptime Kuma's type, e.g. "http" or "push".
+  kind       String       @default("")
+  /// Without its query string or a sign-in.
+  address    String?
+  /// Null: the AI issue reviewer chooses once there is an issue.
+  appId      String?
+  app        App?         @relation(fields: [appId], references: [id], onDelete: SetNull)
+  appByHand  Boolean      @default(false)
+  ignored    Boolean      @default(false)
+  createdAt  DateTime     @default(now())
+  lastSeenAt DateTime     @default(now())
+
+  outages Outage[]
+
+  @@unique([keyId, externalId])
+  @@index([orgId])
+  @@index([appId])
+}
+
+/// One time a monitor was down. One that ends before it has an issue is deleted.
+model Outage {
+  id        String        @id @default(cuid())
+  monitorId String
+  monitor   OutageMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  issueId   String?
+  issue     Issue?        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  /// The latest one. Untrusted.
+  message   String        @default("")
+  startedAt DateTime
+  /// Null: still down.
+  endedAt   DateTime?
+
+  @@index([monitorId, startedAt])
+  @@index([issueId])
+  @@index([endedAt, issueId, startedAt])
 }
 
 // ---------------------------------------------------------------------------

@@ -71,6 +71,8 @@ async function pushNew(db: Db, now: Date): Promise<number> {
       app: { ...LIVE, pushIssuesToForge: true, repos: { some: {} } },
       // It names a repository, maybe a private one, and is there already.
       mainBranch: false,
+      // It names a service of the team, maybe a private one.
+      outage: false,
       status: { notIn: ["new", "closed"] },
       forgeNumber: null,
       forgeUrl: null,
