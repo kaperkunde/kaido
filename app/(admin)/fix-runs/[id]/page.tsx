@@ -6,7 +6,7 @@ import { CloseOrCancel } from "@/components/fix/close-or-cancel"
 import { WaitsOutside } from "@/components/fix/waits-outside"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerPause } from "@/components/fix/fixer-pause"
-import { FixerAsk } from "@/components/fix/fixer-ask"
+import { AskContext, FixerAsk } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
@@ -273,6 +273,7 @@ export default async function FixRunPage({
                 </>
               )}
               {run.ask && <FixerAsk ask={run.ask} />}
+              <AskContext ask={run.ask} />
               <FixerNote
                 note={run.abandonNote}
                 step={run.step}

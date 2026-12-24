@@ -26,6 +26,11 @@ export function FixerAsk({
       <div>
         <p className="text-muted-foreground text-sm">{ABANDON.asks}</p>
         <p className="font-semibold break-words">{ask.question}</p>
+        {ask.why && (
+          <p className="text-sm break-words">
+            {ABANDON.whyAsked}: {ask.why}
+          </p>
+        )}
       </div>
       {ask.answers.length > 0 && (
         <ul className="flex flex-col gap-3">
@@ -67,11 +72,20 @@ export function FixerAsk({
           })}
         </ul>
       )}
-      {ask.done && (
-        <p className="text-sm break-words">
-          {ABANDON.done}: {ask.done}
-        </p>
-      )}
+    </div>
+  )
+}
+
+/**
+ * What the fixer did before it asked. It stands with the note, below the
+ * answer, so that nobody takes it for the question. Untrusted: plain text only.
+ */
+export function AskContext({ ask }: { ask: Ask | null }) {
+  if (!ask?.done) return null
+  return (
+    <div>
+      <p className="text-muted-foreground text-sm">{ABANDON.done}</p>
+      <p className="text-sm break-words">{ask.done}</p>
     </div>
   )
 }

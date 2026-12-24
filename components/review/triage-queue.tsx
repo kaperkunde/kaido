@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react"
 import type { z } from "zod"
 
 import { CloseOrCancel } from "@/components/fix/close-or-cancel"
-import { FixerAsk, withWords } from "@/components/fix/fixer-ask"
+import { AskContext, FixerAsk, withWords } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { Pill } from "@/components/shared/pill"
 import {
@@ -531,6 +531,7 @@ function Card({
           {reasoning}
         </p>
       )}
+      <AskContext ask={ask} />
       {item.fixerNote && (
         <div className={expanded || item.question ? "" : "line-clamp-4"}>
           <FixerNote

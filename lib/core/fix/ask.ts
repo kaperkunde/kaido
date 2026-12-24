@@ -15,8 +15,9 @@ const ANSWER_MAX = 200
 
 export const ASK_RULES = [
   "  Here, first finish and push all that does not need it. End the message with these lines, in plain words for somebody who reads only them, on a phone:",
-  `  ${ASK_MARK} <the question or step, in one or two sentences>`,
-  "  Done: <what you finished and pushed already, in one sentence>",
+  `  ${ASK_MARK} <what the person should do or answer, in one sentence, like "Please merge develop into main.">`,
+  "  Why: <why you cannot do it, in one sentence>",
+  "  Done: <what you finished and checked, in one sentence; nothing still to do>",
   "  Recommended: <the answer you would take, in a few words> | <what happens then, in one sentence>",
   "  Option: <another answer> | <what happens then>",
   "  Each answer is a button: two to four in all, none for a step. The answer comes to this session.",
@@ -25,7 +26,16 @@ export const ASK_RULES = [
 export const askSchema = z
   .object({
     question: z.string(),
-    done: z.string().nullable().describe("What it finished already."),
+    why: z
+      .string()
+      .nullable()
+      .describe("Why it cannot go on without the person."),
+    done: z
+      .string()
+      .nullable()
+      .describe(
+        "What it finished and checked already: context, not what it asks.",
+      ),
     answers: z.array(
       z.object({
         answer: z.string(),
@@ -41,7 +51,7 @@ export const askSchema = z
 
 export type FixerAsk = NonNullable<z.infer<typeof askSchema>>
 
-const PART = /^(Done|Recommended|Option):\s*(.*)$/
+const PART = /^(Why|Done|Recommended|Option):\s*(.*)$/
 
 /** A note with its question apart. Without one, the note as it is. */
 export function readAsk(note: string | null): {
@@ -52,7 +62,7 @@ export function readAsk(note: string | null): {
   const at = lines.findLastIndex((line) => line.trim().startsWith(ASK_MARK))
   if (at === -1) return { ask: null, note }
   const question = [lines[at]!.trim().slice(ASK_MARK.length).trim()]
-  const ask: FixerAsk = { question: "", done: null, answers: [] }
+  const ask: FixerAsk = { question: "", why: null, done: null, answers: [] }
   /** What is no part of the question stays in the note. */
   const rest = lines.slice(0, at)
   let asking = true
@@ -60,6 +70,10 @@ export function readAsk(note: string | null): {
     const [, part, words = ""] = PART.exec(line.replace(/^[-*] /, "")) ?? []
     if (part) {
       asking = false
+      if (part === "Why") {
+        ask.why = words || null
+        continue
+      }
       if (part === "Done") {
         ask.done = words || null
         continue
