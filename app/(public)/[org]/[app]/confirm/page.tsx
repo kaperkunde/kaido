@@ -34,6 +34,16 @@ export default async function ConfirmPage({
                 ? t.confirmFollow(link.number)
                 : t.confirmReport}
             </p>
+            {link.kind === "report" && (
+              <div className="border-border flex flex-col gap-1 border-y py-3 text-left">
+                <p className="text-muted-foreground text-sm">
+                  {t.confirmCheck}
+                </p>
+                <p className="max-h-80 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
+                  {link.text}
+                </p>
+              </div>
+            )}
             <ConfirmForm org={org} app={slug} token={token} />
           </>
         ) : (

@@ -4,12 +4,14 @@ export const PROTECTED_WORKFLOWS = ".github/**"
 
 export const trustErrors = {
   badLogin: "That is not a GitHub login.",
+  badEmail: "That is not an email address.",
+  oneOf: "Give a GitHub login or an email address, not both.",
   noGithub: "Connect GitHub to this organization first.",
   noAccount: "GitHub has no account with that login.",
   notAPerson: "Only a person's account can be trusted.",
   changed:
     "That login now belongs to another account. Look at it again before you add it.",
-  listed: "That account is already on the list.",
+  listed: "That is already on the list.",
   noEntry: "That entry does not exist.",
   removed: "That entry was removed. Propose it again.",
   noApp: "That app does not exist.",
@@ -33,6 +35,8 @@ export const trustNotes = {
 }
 
 export const trustActivity = {
+  /** For an entry without a label. Never the address: the model reads this. */
+  byEmail: "a trusted email address",
   verdict: (name: string, said: string) =>
     `trusted request from ${name} (the reviewer said ${said})`,
   runDetail: (name: string, said: string) =>
@@ -46,11 +50,12 @@ export const trustActivity = {
 export const trustCopy = {
   tab: "Trusted requesters",
   title: "Trusted requesters",
-  lead: "What these GitHub accounts ask for in their own issues is always fixed. It still has to pass the checks.",
+  lead: "What these people ask for is always fixed: a GitHub account in its own issues, an email address through an app's portal. It still has to pass the checks.",
   rules: [
     "Only a new issue they open themselves counts. Imported issues and comments do not.",
-    "If they comment on their issue afterwards, a person decides.",
-    "To stop a fix, comment on the issue or close it.",
+    "For an email address, only a portal report counts, once they open the link Kaido mails them and confirm it. Reports through the API do not.",
+    "If they comment on their issue or reply afterwards, a person decides.",
+    "To stop a fix, comment on the issue, reply or close it.",
     "It merges only where fixes are merged and a branch is named. Otherwise you get a pull request.",
     "Changes to protected files, and to .github, always wait for a person.",
     "The issues you file with New request are trusted too.",
@@ -58,15 +63,15 @@ export const trustCopy = {
   list: "On the list",
   empty: "Nobody is on the list yet.",
   waiting: "Waiting to be confirmed",
-  waitingHint: "Check that this is the right account. Then add it.",
-  fromNow: "Only what they open from now on counts.",
+  waitingHint: "Check that this is the right person. Then add them.",
+  fromNow: "Only what they send from now on counts.",
   confirm: "Add to the list",
   discard: "Discard",
   remove: "Remove",
   lookUp: "Look up",
   lookingUp: "Looking up…",
   propose: "Add someone",
-  login: "GitHub login",
+  who: "GitHub login or email address",
   label: "Label (optional)",
   labelHint: "A word your rules can use, such as owner.",
   app: "Applies to",

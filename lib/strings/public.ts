@@ -51,6 +51,7 @@ export const publicStrings = {
 
   confirmTitle: "Confirm your email",
   confirmReport: "Confirm your address to finish sending your report.",
+  confirmCheck: "Confirm only if you wrote this:",
   confirmFollow: (number: number) =>
     `Confirm your address to follow issue #${number}.`,
   confirmButton: "Confirm",

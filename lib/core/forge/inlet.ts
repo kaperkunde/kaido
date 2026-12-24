@@ -6,7 +6,7 @@ import type {
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { notifyWatchers } from "@/lib/core/notify"
 import { appsUsing } from "@/lib/core/repos/links"
-import { textHash } from "@/lib/core/trust/text"
+import { textHash, TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import type { Db } from "@/lib/db"
 import type {
   App,
@@ -30,7 +30,7 @@ export type InletAction = "opened" | "edited" | "reopened" | "closed" | "polled"
 export type InletResult =
   "ingested" | "replied" | "updated" | "closed" | "reopened" | "ignored"
 
-const TEXT_MAX = 8000
+const TEXT_MAX = TRUSTED_TEXT_MAX
 
 const fullText = (issue: ForgeIssue) => `${issue.title}\n\n${issue.body}`.trim()
 const reportText = (issue: ForgeIssue) => fullText(issue).slice(0, TEXT_MAX)
