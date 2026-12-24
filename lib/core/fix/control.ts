@@ -10,7 +10,7 @@ import { openQuestion } from "./abandon"
 import { getFixer } from "./fixer"
 import { queueFixRun, wakeRepo } from "./queue"
 import { settle } from "./settle"
-import { ACTIVE_STATES, isFinal } from "./states"
+import { ACTIVE_STATES, isFinal, NOT_WAITING } from "./states"
 import { move } from "./store"
 
 /** A person stops a run, or tries one again. */
@@ -101,7 +101,7 @@ export async function endPassed(db: Db, run: FixRun, now: Date) {
   if (ended) await settle(db, ended)
 }
 
-/** A run that waits for another fix takes the next free place instead. */
+/** A run that waits for another fix, or an issue, takes the next free place. */
 export async function startWaitingRun(
   db: Db,
   runId: string,
@@ -111,13 +111,13 @@ export async function startWaitingRun(
   const run = await db.fixRun.findUnique({ where: { id: runId } })
   if (!run) return fail("NOT_FOUND", "That fix run does not exist.")
   // One that is ready has nothing to start: its pull request has to wait.
-  if (run.state !== "queued" || !run.waitingForId) {
+  if (run.state !== "queued" || !(run.waitingForId || run.waitingForIssueId)) {
     return fail("CONFLICT", WAIT.notWaiting)
   }
   const started = await move(
     db,
     run,
-    { waitingForId: null },
+    { ...NOT_WAITING },
     now,
     WAIT.startedBy(by),
   )

@@ -1,0 +1,88 @@
+/** What a fixer files about something that stood in its way. */
+
+/** "#12", with its organization where that is another one. */
+const named = (issue: { number: number; organization?: string | null }) =>
+  issue.organization
+    ? `#${issue.number} (${issue.organization})`
+    : `#${issue.number}`
+
+export const FINDING = {
+  reporter: "The fixer",
+  chip: "fixer",
+  /** On a run. */
+  title: "What stood in its way",
+  hint: "The fixer's own words. Kaido did not check them.",
+  about: {
+    app: "In the app",
+    kaido: "In Kaido itself",
+  },
+  filedAs: (issue: Parameters<typeof named>[0]) => `Filed as ${named(issue)}`,
+  pending: "Being filed",
+  held: {
+    no_app:
+      "Not filed: no app is chosen for problems with Kaido (Settings, Fixer).",
+    several_apps: "Not filed: this repository serves several apps. Choose one.",
+    private:
+      "Not filed: the fixer could read a repository that may be private, and others may see this app's issues. Check that nothing private is in it before you file it.",
+    chain:
+      "Not filed: the run works on something a fixer filed. You decide whether this is worth an issue of its own.",
+    refused: "Not filed: the app did not take it.",
+  },
+  file: "File as an issue",
+  filing: "Filing…",
+  app: "App",
+  chooseApp: "Choose an app.",
+  noFinding: "The fixer told of no such problem.",
+  filedAlready: "That is filed already.",
+  /** On an issue. */
+  filedBy: "Filed by the fixer",
+  filedByHint: "Information, not a request: a fix for it needs your approval.",
+  fromRun: (run: string, issue: number | null) =>
+    issue === null ? `In ${run}` : `In ${run} for #${issue}`,
+  filedFrom: "The fixer filed while working on this",
+  fixRun: (number: number) => `fix run #${number}`,
+  pullRun: (repo: string, number: number) =>
+    `the run on pull request ${repo}#${number}`,
+
+  /** In an issue's activity. */
+  created: (run: string, by?: string) =>
+    `Filed by the fixer in ${run}${by ? `, approved by ${by}` : ""}`,
+  again: (run: string) => `The fixer met this again in ${run}`,
+  told: (issue: Parameters<typeof named>[0], run: string) =>
+    `The fixer filed ${named(issue)} in ${run}`,
+
+  /** In a run's timeline. */
+  noted: "Told of a problem",
+  waits: "Waiting for an issue it filed",
+  waitsFor: (issue: Parameters<typeof named>[0]) =>
+    `It goes on by itself once ${named(issue)} is solved and live.`,
+  over: "What stopped it is solved",
+  closed: "The issue it waited for was closed without a change.",
+  tooLong: "It waited 14 days for an issue.",
+
+  chipWaiting: (issue: Parameters<typeof named>[0]) =>
+    `Waiting for ${named(issue)}`,
+  waitTitle: (issue: Parameters<typeof named>[0]) =>
+    `Waiting until ${named(issue)} is solved and live`,
+
+  /** Why a person approves a fix. */
+  approval: "The fixer filed this, so a person approves a fix for it.",
+
+  /** To the session. */
+  solved: (base: string) =>
+    `What stopped you is solved, and the change is live. First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then try again what did not work.`,
+  solvedPull:
+    "What stopped an earlier session is solved, and the change is live. Try again what did not work for it.",
+  pushedTo: (branch: string) =>
+    `The earlier session may have pushed work to the branch \`${branch}\`. Look there first, and take over into your own branch what is right.`,
+}
+
+export const KAIDO_PROBLEMS = {
+  title: "Problems with Kaido",
+  hint: "The fixer can file what it finds wrong with Kaido itself, or misses in it. Choose the app that gets those issues, for instance the one for your own copy of Kaido.",
+  label: "App for problems with Kaido",
+  none: "None: they stay on the run",
+  save: "Save",
+  saved: "Saved.",
+  noApp: "That app does not exist.",
+}

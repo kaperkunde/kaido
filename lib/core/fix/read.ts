@@ -5,9 +5,10 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { ABANDON } from "@/lib/strings/fix"
 
 import { readSaid } from "./abandon"
+import { findingViews } from "./findings"
 import { outsideView } from "./outside"
 import { questionOf, questionSelect } from "./question"
-import { asksPerson } from "./states"
+import { asksPerson, NOT_WAITING } from "./states"
 import { timelineOf } from "./store"
 
 /** Fix runs as the screens and agents see them. */
@@ -23,8 +24,24 @@ export const runInclude = {
   },
   repo: { select: { id: true, fullName: true, parallelFixes: true } },
   waitingFor: { select: { issue: { select: { number: true } } } },
+  waitingForIssue: {
+    select: {
+      number: true,
+      orgId: true,
+      org: { select: { slug: true } },
+    },
+  },
   buildsOn: { select: { issue: { select: { number: true } } } },
 } satisfies Prisma.FixRunInclude
+
+/** An issue a run waits for, which can be in another organization. */
+export const issueWaitedFor = (
+  issue: { number: number; orgId: string; org: { slug: string } },
+  orgId: string,
+) => ({
+  number: issue.number,
+  organization: issue.orgId === orgId ? null : issue.org.slug,
+})
 
 type Row = Prisma.FixRunGetPayload<{ include: typeof runInclude }>
 
@@ -52,6 +69,8 @@ export function runSummary(run: Row) {
       until: run.waitUntil ?? "merged",
       since: (run.waitingSince ?? run.updatedAt).toISOString(),
     },
+    waitingForIssue:
+      run.waitingForIssue && issueWaitedFor(run.waitingForIssue, run.orgId),
     waitsOutside:
       run.state === "waiting_outside"
         ? // The session's own words: shown as plain text, to the team.
@@ -68,7 +87,7 @@ export async function runDetail(db: Db, run: Row) {
     where: {
       repoId: run.repoId,
       state: "queued",
-      waitingForId: null,
+      ...NOT_WAITING,
       id: { not: run.id },
     },
     orderBy: [{ createdAt: "asc" }, { number: "asc" }],
@@ -76,6 +95,7 @@ export async function runDetail(db: Db, run: Row) {
   })
   const summary = runSummary(run)
   const { advice, ask, note } = readSaid(run.abandonNote)
+  const waited = readSaid(run.waitNote)
   return {
     ...summary,
     baseBranch: run.baseBranch,
@@ -93,7 +113,10 @@ export async function runDetail(db: Db, run: Row) {
     ask,
     closeAdvice: advice,
     mergeNote: run.mergeNote,
-    waitNote: run.waitNote,
+    // It may have asked before it could wait for an issue.
+    waitNote:
+      [waited.note, waited.ask?.question].filter(Boolean).join("\n") || null,
+    findings: await findingViews(db, { fixRunId: run.id }),
     parallelFixes: run.repo.parallelFixes,
     testResult: run.testResult,
     testBranch: run.testBranch,

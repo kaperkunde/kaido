@@ -1,6 +1,6 @@
 import { nextIssueNumber } from "@/lib/core/counters"
 import { endPassed, stopFixRun } from "@/lib/core/fix/control"
-import { BUSY_STATES } from "@/lib/core/fix/states"
+import { BUSY_STATES, NOT_WAITING } from "@/lib/core/fix/states"
 import { queueRouting } from "@/lib/core/forge/route"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
@@ -356,7 +356,7 @@ export async function closeMainIssue(
       where: {
         issueId,
         state: { in: BUSY_STATES.filter((state) => state !== "blocked") },
-        waitingForId: null,
+        ...NOT_WAITING,
       },
     })
     if (working > 0) return false
@@ -387,8 +387,9 @@ export async function closeMainIssue(
       OR: [
         { state: "blocked" },
         { state: "queued", prNumber: null },
-        // Waits for another fix: a passing branch needs neither.
+        // Waits for another fix or an issue: a passing branch needs neither.
         { waitingForId: { not: null } },
+        { waitingForIssueId: { not: null } },
         { state: "waiting_outside", prNumber: null },
       ],
     },

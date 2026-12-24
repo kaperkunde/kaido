@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 
 import { WaitingFix } from "@/components/fix/waiting-fix"
+import { Findings } from "@/components/fix/findings"
 import { CommentDelivery } from "@/components/fix/fixer-words"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
@@ -29,6 +30,7 @@ import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
+import { FINDING } from "@/lib/strings/findings"
 import { COMMENTS } from "@/lib/strings/fix"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { UI } from "@/lib/strings/review"
@@ -59,7 +61,9 @@ export default async function IssuePage({
           <li key={report.id} className={`${CARD} flex flex-col gap-2`}>
             <p className="flex flex-wrap items-center gap-2 text-xs">
               <ChannelChip channel={report.channel} provider={provider} />
-              <TrustChip trust={report.trust} provider={provider} />
+              {report.channel !== "fixer" && (
+                <TrustChip trust={report.trust} provider={provider} />
+              )}
               {report.kind === "reply" && <Pill>{UI.reply}</Pill>}
               <span>{report.reporter}</span>
               {report.trusted && (
@@ -248,6 +252,17 @@ export default async function IssuePage({
 
       <WaitingDecision detail={detail} />
 
+      <Findings
+        title={FINDING.filedBy}
+        hint={FINDING.filedByHint}
+        findings={detail.filedByFixer}
+        from
+      />
+      <Findings
+        title={FINDING.filedFrom}
+        hint={FINDING.hint}
+        findings={detail.fixerFindings}
+      />
       <WaitingFix issueId={issue.id} number={number} />
       <LinkedPulls issueId={issue.id} />
       <FixerPause issueId={issue.id} />

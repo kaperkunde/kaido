@@ -70,6 +70,7 @@ function trustFor(input: IngestInput): TrustLevel {
   if (input.channel === "forge") return "forge_account"
   // A signed-in admin: their address is the one they sign in with.
   if (input.channel === "admin") return "verified_email"
+  if (input.channel === "fixer") return "anonymous"
   const { emailTrusted, emailConfirmed } = input.reporter
   if (!emailOf(input)) return "anonymous"
   return emailTrusted || emailConfirmed ? "verified_email" : "unverified_email"
@@ -216,8 +217,16 @@ async function place(
           now,
         })
       : null
+  // Copies of a closed issue join it, but a fixer tells of what it met now.
+  const closed =
+    report.channel === "fixer" &&
+    match !== null &&
+    (await tx.issue.count({
+      where: { id: match.issueId, status: "closed" },
+    })) > 0
   const merged =
     !ownIssue &&
+    !closed &&
     match !== null &&
     (exact !== null || match.similarity >= app.dedupeHigh)
   const maybe =
@@ -453,13 +462,18 @@ export async function ingestReport(
   const accepted =
     input.channel === "forge" ||
     input.channel === "admin" ||
+    // Kaido files it: no stranger, and trusted no more for that.
+    input.channel === "fixer" ||
     app.acceptedTrust.includes(trust) ||
     // A held report may still become a verified one.
     (held && app.acceptedTrust.includes("verified_email"))
   if (!accepted) return fail("FORBIDDEN", NOT_ACCEPTED)
 
   // Kaido names admins' own requests this way, and nobody else may.
-  if (input.channel !== "admin" && /^admin:/i.test(externalId)) {
+  if (
+    (input.channel !== "admin" && /^admin:/i.test(externalId)) ||
+    (input.channel !== "fixer" && /^kaido:fixer$/i.test(externalId))
+  ) {
     return fail("INVALID", trustErrors.reservedId, { field: "reporter" })
   }
   const known = await db.reporter.findUnique({
@@ -484,7 +498,7 @@ export async function ingestReport(
     )
   const filedBy = admin
     ? trustActivity.filed(admin.name, admin.throughMcp)
-    : undefined
+    : input.filedBy
 
   // A copy of a report the app already has needs no model: it joins that
   // issue in `place`, which looks again under the lock.
@@ -492,6 +506,8 @@ export async function ingestReport(
     !held &&
     !replyTo &&
     !ownIssue &&
+    // One that is met again after it was closed becomes an issue of its own.
+    input.channel !== "fixer" &&
     !input.appUndecided &&
     !input.appRouting &&
     (await exactIssue(db, { appId: app.id, text, now })) !== null
@@ -560,7 +576,9 @@ export async function ingestReport(
           kind: "reply",
         },
       })
-      const waited = replyTo.status === "waiting_reporter"
+      // The fixer met it again; that answers no question.
+      const waited =
+        replyTo.status === "waiting_reporter" && input.channel !== "fixer"
       const issue = await tx.issue.update({
         where: { id: replyTo.id },
         data: { lastReportAt: now, ...(waited ? { status: "open" } : {}) },

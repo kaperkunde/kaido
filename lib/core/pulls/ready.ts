@@ -6,7 +6,7 @@ import { CLOSE, WAITS } from "@/lib/strings/pulls"
 
 import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
-import { isOver, isStuck, waitsOutside } from "./store"
+import { isOver, isStuck, waitsForIssue, waitsOutside } from "./store"
 
 /**
  * Whether a pull request can be merged now, and if not, what it waits for and
@@ -26,6 +26,7 @@ type Run = Pick<
   | "awaits"
   | "outsideAt"
   | "outsideNote"
+  | "waitingForIssueId"
   | "protectedFiles"
 > & { missingChecks: string[] }
 
@@ -83,6 +84,7 @@ function merging(
   const asks = run.protectedFiles.length > 0
   const fixer = asks ? WAITS.fixerThenPress : WAITS.fixerThenMerge
   if (run.state !== "checking") return others(fixer)
+  if (waitsForIssue(run)) return others(WAITS.issueThenMerge)
   if (isStuck(run)) return you(WAITS.you)
   // What is stored is about another commit than the one that waits.
   if (pull.headSha !== run.headSha) return others(WAITS.thenMerge([]))
@@ -173,6 +175,9 @@ export function standing(
   if (droppedByRenovate(pull)) return you(CLOSE.dropped)
   if (pull.draft) return others(WAITS.draft)
   if (around.fixRun) return fixing(around.fixRun, false)
+  if (run?.waitingForIssueId && run.headSha === pull.headSha) {
+    return others(WAITS.issue)
+  }
   if (around.hold) return you(around.hold)
   if (closeWhy(pull, run)?.older === false) return you(WAITS.close)
   if (pull.conflicts) return you(WAITS.conflicts(pull.base))

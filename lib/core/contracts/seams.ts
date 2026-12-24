@@ -46,6 +46,8 @@ export type IngestInput = {
   }
   /** channel "admin": who filed it, and through which door. */
   admin?: { id: string; name: string; throughMcp: boolean }
+  /** channel "fixer": how the issue's activity says where it came from. */
+  filedBy?: string
   /** A reply to this issue (its number in the app's organization). */
   issueNumber?: number | null
   metadata?: Record<string, string | number | boolean | null>

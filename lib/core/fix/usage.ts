@@ -8,6 +8,7 @@ import { LIMIT } from "@/lib/strings/fix"
 import { getFixer } from "./fixer"
 import type { Limit } from "./limit"
 import { wakeRepo } from "./queue"
+import { NOT_WAITING } from "./states"
 
 /**
  * One pause for the one account every session runs on: out of usage or nearly,
@@ -294,8 +295,8 @@ export async function endIdlePause(db: Db, now: Date): Promise<void> {
   const waiting = { state: { in: ["queued" as const, "starting" as const] } }
   if (
     (await db.fixRun.count({
-      // One that waits for another fix has nothing to start yet.
-      where: { ...waiting, waitingForId: null },
+      // One that waits for another fix or an issue has nothing to start yet.
+      where: { ...waiting, ...NOT_WAITING },
     })) > 0 ||
     (await db.pullRun.count({ where: waiting })) > 0
   ) {

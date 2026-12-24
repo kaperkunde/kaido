@@ -27,6 +27,7 @@ import {
   RETRY,
   WAIT,
 } from "@/lib/strings/fix"
+import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
@@ -47,9 +48,11 @@ import {
   readFailures,
   type FailedCheck,
 } from "./failures"
+import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
 import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
+import { solvedFor, waitForIssue } from "./issue-wait"
 import {
   endedOnLimit,
   limitInError,
@@ -271,6 +274,7 @@ async function waitEnded(
     words: WAIT.alone,
     change: { buildsOnId: null, buildsOnSha: null },
   }
+  if (solvedFor(run)) return { ...alone, words: FINDING.solved(run.baseBranch) }
   const { kind, target } = await afterWait(db, run)
   if (!target) return alone
   const { number } = await db.issue.findUniqueOrThrow({
@@ -393,7 +397,15 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       run.abandonNote && run.branch !== run.testBranch && !run.buildsOnSha
         ? run.branch
         : null,
-    waited: ended && { note: run.waitNote!, words: ended.words },
+    waited: ended && {
+      note: run.waitNote!,
+      words: [
+        ended.words,
+        ...(solvedFor(run) && run.branch && run.branch !== run.testBranch
+          ? [FINDING.pushedTo(run.branch)]
+          : []),
+      ].join("\n"),
+    },
     // With one at a time there is nothing beside it.
     others:
       repo.parallelFixes > 1 && run.step === "fix"
@@ -954,12 +966,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     now.getTime() - run.startedAt.getTime() > SESSION_TIMEOUT_MS
   if (!run.sessionId) return retryOrFail(db, run, now, "The session was lost.")
 
-  const poll = await fixer.poll(run.sessionId)
-  if (!poll.ok) {
+  const polled = await fixer.poll(run.sessionId)
+  if (!polled.ok) {
     return overdue
-      ? giveUp(db, run, now, poll.message)
-      : waitWith(db, run, now, poll.message)
+      ? giveUp(db, run, now, polled.message)
+      : waitWith(db, run, now, polled.message)
   }
+  const { poll, told } = apart(polled)
   const summary = poll.summary ? oneLine(poll.summary, 500) : run.summary
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
@@ -974,7 +987,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
             readReproduction(last) ||
             readNote(last) ||
             readWait(last) ||
-            readOutside(last),
+            readOutside(last) ||
+            told.length > 0,
           ),
           now,
         )
@@ -1050,13 +1064,35 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
 
+  const findings = await keepFindings(db, { fix: run }, told, now)
+  const line = await toldLine(db, findings)
+  if (line) {
+    const noted = await move(db, run, {}, now, FINDING.noted, line)
+    if (!noted) return
+    run = noted
+  }
   const said = saidOf(run, last)
   // The turn ended, or the session was archived. A question pauses the run,
   // whatever is on its branch by then.
   const abandoned = readAbandon(poll.lastMessage?.text)
   if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
     const kept = await keepPushed(db, run, now)
-    return kept ? pause(db, kept, now, abandoned, poll) : undefined
+    if (!kept) return
+    const issue = await issueToWaitFor(db, { fix: kept }, findings, now)
+    if (!issue) return pause(db, kept, now, abandoned, poll)
+    await waitForIssue(
+      db,
+      kept,
+      issue,
+      {
+        note: abandoned.note,
+        saidAt: timeOf(poll.lastMessage?.at),
+        // What it finished first, for a new session if this one is lost.
+        branch: kept.branch ?? usableBranch(poll.branch, kept),
+      },
+      now,
+    )
+    return
   }
   // Else, what did it push? A branch with changes counts whatever it said;
   // without one it may have abandoned.

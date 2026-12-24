@@ -498,6 +498,33 @@ wizard does not take it for the user's own first app.
   person. A new session checks it before it starts.
 - A run that only reproduces does not pause: it changes nothing on the issue.
 
+## What stood in a fixer's way
+
+- A session's only way to Kaido is its last message. Blocks at the very end of
+  it (`KAIDO-ISSUE: app|kaido`, a title and a few lines) tell of a problem
+  outside its task. `lib/core/fix/findings.ts` takes them off before anything
+  else reads the message, and keeps each once a run in `FixerFinding`, three at
+  most. So they are filed when a turn ends, not while the session works.
+- Filed is reported: channel `fixer`, reporter `kaido:fixer`, which no other
+  channel may use, and trust `anonymous`. The reviewer looks first, and its
+  "fix" for such an issue waits for a person (`review/execute.ts`), whatever the
+  app's settings. A fixer gives itself no work and no rights.
+- The same title for the same app joins the issue while that is unsolved. After
+  that it is a new issue, never a reply to a closed one.
+- What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin
+  chooses. `held` says why one stays on its run instead, for a person to file:
+  no app chosen, several apps on the repository, a run that itself works on
+  something a fixer filed, or a private source. The last is when the session
+  could read a repository not known to be public, and the app has a portal or a
+  repository not known to be private.
+- With `Wait: yes` and `needs_person`, the run waits for the issue
+  (`waitingForIssueId`): a fix run as `queued` with its session, without a place
+  (`issue-wait.ts`); a pull request run where it stopped (`endPullWaits`). At
+  most two waits, one for each issue. Solved is closed as fixed. In Kaido's own
+  app a merged fix must also run, so that waits for the next start of the
+  process: Kaido does not know which commit it is. Closed otherwise, or after 14
+  days, a person gets the question.
+
 ## Who judges a report
 
 - `ReviewRun.pending` holds the issues a run still has to finish, and

@@ -3,9 +3,10 @@ import { isOver, PULL_BUSY } from "@/lib/core/pulls/store"
 import type { Db } from "@/lib/db"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 
+import { endIssueWaits } from "./issue-wait"
 import { advance } from "./machine"
 import { wakeRepo } from "./queue"
-import { BUSY_STATES, isFinal } from "./states"
+import { BUSY_STATES, isFinal, NOT_WAITING } from "./states"
 import { giveTurnBack, mayStart } from "./usage"
 import { endWaits } from "./wait"
 
@@ -13,8 +14,8 @@ import { endWaits } from "./wait"
  * One job per repository. A pass works every run that holds one of its places
  * side by side, then fills the free places one by one (`Repo.parallelFixes`):
  * runs that are half done first, then fix runs, then pull request runs.
- * Several repositories run side by side too. A run that waits for another fix
- * or for something outside the code holds no place. While the fixer is paused (`usage.ts`) none starts and none
+ * Several repositories run side by side too. A run that waits for another fix,
+ * for an issue or for something outside the code holds no place. While the fixer is paused (`usage.ts`) none starts and none
  * goes on.
  */
 
@@ -38,6 +39,7 @@ export async function fixPass(
   now: Date,
 ): Promise<string> {
   await endWaits(db, repoId, now)
+  await endIssueWaits(db, repoId, now)
   await watchOutside(db, repoId, now)
   const repo = await db.repo.findUnique({
     where: { id: repoId },
@@ -46,7 +48,7 @@ export async function fixPass(
   const busy: Job[] = [
     ...(
       await db.fixRun.findMany({
-        where: { repoId, state: { in: BUSY_STATES }, waitingForId: null },
+        where: { repoId, state: { in: BUSY_STATES }, ...NOT_WAITING },
         orderBy: oldestFix,
       })
     ).map((fix) => ({ fix })),
@@ -137,7 +139,7 @@ async function nextJob(
   tried: string[],
 ): Promise<Job | null> {
   const fixes = await db.fixRun.findMany({
-    where: { repoId, state: { in: BUSY_STATES }, waitingForId: null },
+    where: { repoId, state: { in: BUSY_STATES }, ...NOT_WAITING },
     select: { issueId: true, prNumber: true },
   })
   const pulls = await db.pullRun.findMany({
@@ -149,7 +151,7 @@ async function nextJob(
   const fix = {
     repoId,
     state: "queued" as const,
-    waitingForId: null,
+    ...NOT_WAITING,
     id: { notIn: tried },
     // A fix starts from the test that a run for its issue still writes.
     issueId: { notIn: fixes.map((row) => row.issueId) },
@@ -201,6 +203,7 @@ async function fixStep(
     after.state === "paused" ||
     after.state === "waiting_outside" ||
     after.waitingForId !== null ||
+    after.waitingForIssueId !== null ||
     // Its wait was over at once, or it starts anew: it is next in line.
     (after.state === "queued" && run.state !== "queued" && !after.limitedAt)
   return {
@@ -240,7 +243,7 @@ async function greenMerges(db: Db, repoId: string, now: Date): Promise<Done> {
 async function waiting(db: Db, repoId: string): Promise<boolean> {
   const where = { repoId, state: "queued" as const }
   return (
-    (await db.fixRun.findFirst({ where: { ...where, waitingForId: null } })) !==
+    (await db.fixRun.findFirst({ where: { ...where, ...NOT_WAITING } })) !==
       null || (await db.pullRun.findFirst({ where })) !== null
   )
 }

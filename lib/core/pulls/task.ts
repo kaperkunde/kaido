@@ -6,6 +6,7 @@ import {
   type Failure,
   type FailedCheck,
 } from "@/lib/core/fix/failures"
+import { findingRules } from "@/lib/core/fix/findings"
 import { NOTE_MARK, readNote } from "@/lib/core/fix/note"
 import { outsideRules } from "@/lib/core/fix/outside"
 import {
@@ -16,6 +17,7 @@ import {
 import { scrub } from "@/lib/core/fix/scrub"
 import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import type { PullVerdict } from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 /**
@@ -66,6 +68,8 @@ export type PullTaskInput = {
   instructions: string
   reads: TaskInput["reads"]
   fixedPrivate: boolean | null
+  /** An issue an earlier session waited for is solved. */
+  solved?: boolean
   /** Failed jobs can be run again there. */
   reruns: boolean
 }
@@ -159,6 +163,7 @@ export function buildPullTask(input: PullTaskInput): string {
           "Do not try the same again. If the same failure came back, find out first whether something outside the code causes it.",
         ]
       : []),
+    ...(input.solved ? ["", FINDING.solvedPull] : []),
     ...(input.toFix
       ? [
           "",
@@ -203,6 +208,7 @@ export function buildPullTask(input: PullTaskInput): string {
     "Cause: what you found, and how you solved it.",
     "Could break: what may change for whoever uses this code.",
     "Not checked: what you could not check.",
+    findingRules(true),
   ]
     .filter((line) => line !== null)
     .join("\n")
