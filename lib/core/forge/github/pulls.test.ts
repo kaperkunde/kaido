@@ -81,6 +81,36 @@ describe("GitHub's open pull requests", () => {
     })
     expect(server.requests[0]).toMatchObject({ method: "GET" })
   })
+
+  it("finds where the code has a text, and searches for nothing else", async () => {
+    route = () => ({
+      body: {
+        items: [
+          { path: "src/a.ts", text_matches: [{ fragment: 'from "@a/b"' }] },
+          { path: "src/b.ts" },
+        ],
+      },
+    })
+    const forge = githubAdapter({
+      client: client(),
+      missing: async () => ok({ missing: [] }),
+    })
+    expect(await forge.findText("acme/web", "@a/b")).toEqual({
+      ok: true,
+      places: [
+        { path: "src/a.ts", lines: 'from "@a/b"' },
+        { path: "src/b.ts", lines: "" },
+      ],
+    })
+    expect(decodeURIComponent(JSON.stringify(server.requests[0]))).toContain(
+      "repo:acme/web",
+    )
+    server.requests.length = 0
+    expect(await forge.findText("acme/web", 'x" repo:other/one')).toMatchObject(
+      { ok: false },
+    )
+    expect(server.requests).toEqual([])
+  })
   const list = () => listGithubPulls(client(), "acme/web")
   const after = (request: FakeRequest) =>
     (request.body as { variables: { after: string | null } }).variables.after

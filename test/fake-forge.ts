@@ -33,6 +33,8 @@ export type FakeForge = ForgeAdapter & {
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
   /** What pull requests change, by "repo#number". Null: it cannot be read. */
   patches: Map<string, ForgeFileChange[] | null>
+  /** Where the code has a text. Null: it cannot be searched. */
+  places: Map<string, { path: string; lines: string }[] | null>
   /** By "repo:base...head". Null: they cannot be read. */
   commits: Map<string, ForgeCommit[] | null>
   /** Who pushed a branch's head last, as "repo:branch"; nobody known else. */
@@ -51,10 +53,12 @@ export type FakeForge = ForgeAdapter & {
       merged: boolean
       draft: boolean
       title: string
+      body?: string
       author: string
       head: string
       base: string
       ownBranch: boolean
+      isBot?: boolean
       mergeable: boolean | null
       blocked: boolean
       updatedAt?: Date
@@ -111,6 +115,7 @@ export function fakeForge(): FakeForge {
     branches: new Set(),
     diffs: new Map(),
     patches: new Map(),
+    places: new Map(),
     commits: new Map(),
     pushers: new Map(),
     pullRequests: [],
@@ -226,7 +231,7 @@ export function fakeForge(): FakeForge {
             number: Number(key.split("#")[1]),
             title: pr.title,
             author: pr.author,
-            isBot: false,
+            isBot: pr.isBot ?? false,
             draft: pr.draft,
             base: pr.base,
             head: pr.head,
@@ -254,6 +259,13 @@ export function fakeForge(): FakeForge {
       return files === null
         ? fail("UNAVAILABLE", "The forge did not answer.")
         : ok({ files: files ?? [] })
+    },
+    async findText(repo, text) {
+      record("findText", repo, text)
+      const places = forge.places.get(text)
+      return places === null
+        ? fail("RATE_LIMITED", "The forge is rate limiting.")
+        : ok({ places: places ?? [] })
     },
     async commitsSince(repo, base, head) {
       record("commitsSince", repo, base, head)
@@ -358,6 +370,7 @@ export function fakeForge(): FakeForge {
           merged: open?.merged ?? made!.merged,
           draft: open?.draft ?? false,
           title: open?.title ?? made!.title,
+          body: open?.body ?? "",
           author: open?.author ?? "kaido",
           head,
           headSha: headOf(repo, head),

@@ -41,6 +41,8 @@ export type Around = {
   needsPerson: boolean
   /** Why it must not be merged yet, however green (./hold). */
   hold: string | null
+  /** Kaido's opinion is still to come, or says to fix something first. */
+  advice: "looking" | "fix" | null
   requiredChecks: string[]
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
@@ -185,5 +187,7 @@ export function standing(
   if (pull.review) return you(WAITS.review[pull.review])
   if (around.needsPerson) return you(WAITS.person)
   if (pull.rules) return you(WAITS.rules[pull.rules])
-  return pull.conflicts === null ? others(WAITS.conflictsUnknown) : you(null)
+  if (pull.conflicts === null) return others(WAITS.conflictsUnknown)
+  if (around.advice === "looking") return others(WAITS.looking)
+  return you(around.advice === "fix" ? WAITS.fixFirst : null)
 }
