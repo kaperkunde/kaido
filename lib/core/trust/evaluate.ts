@@ -1,4 +1,5 @@
 import type { Db, DbTx } from "@/lib/db"
+import { trustActivity } from "@/lib/strings/trust"
 
 import { textHash } from "./text"
 
@@ -13,11 +14,11 @@ export type Requester = {
   text: string
   /** The author has commented since: a person reads that first. */
   replied: boolean
-  /** The repository the issue was opened in; null for an admin's request. */
+  /** The repository the issue was opened in; null for any other. */
   repoId: string | null
-  /** Who asked: "github:<id>" or "admin:<id>". */
+  /** Who asked: "github:<id>", "admin:<id>" or "api:<reporter's row>". */
   person: string
-  /** The list entry; null for an admin, who needs none. */
+  /** The list entry; null for an admin or an app's account: they need none. */
   entryId: string | null
   /** For the audit trail and the screens. */
   name: string
@@ -55,7 +56,7 @@ export async function trustedReports(
     where: {
       issueId: issue.id,
       pendingEmail: false,
-      channel: { in: ["forge", "admin"] },
+      channel: { in: ["forge", "admin", "api"] },
       reporter: { blockedAt: null },
     },
     orderBy: { createdAt: "asc" },
@@ -84,6 +85,15 @@ export async function trustedReports(
     issue,
     written.map((report) => report.authorId!),
   )
+  // An app speaks for its own accounts only, while its key may.
+  const keys = await db.apiKey.findMany({
+    where: {
+      id: { in: reports.flatMap((report) => report.vouchedKeyId ?? []) },
+      appId: issue.appId,
+      revokedAt: null,
+      trustedAt: { not: null },
+    },
+  })
   const admins = new Map(
     (
       await db.user.findMany({
@@ -123,13 +133,31 @@ export async function trustedReports(
             },
           ]
     }
+    if (report.channel === "api") {
+      const key = keys.find(
+        (row) =>
+          row.id === report.vouchedKeyId && row.trustedAt! <= report.createdAt,
+      )
+      return key &&
+        report.kind === "report" &&
+        report.vouchedHash === textHash(report.text)
+        ? [
+            {
+              ...base,
+              person: `api:${report.reporterId}`,
+              entryId: null,
+              name: trustActivity.appAccount(key.label),
+              label: "app account",
+            },
+          ]
+        : []
+    }
     if (!written.includes(report)) return []
     // Being added does not reach back to what was opened before.
     const entry = entries.find(
       (row) =>
         row.githubId === report.authorId &&
-        row.confirmedAt! <=
-          (report.channel === "forge" ? report.openedAt! : report.createdAt),
+        row.confirmedAt! <= report.openedAt!,
     )
     if (!entry) return []
     return [

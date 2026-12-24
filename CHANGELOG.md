@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An app can say that a report comes from an account your team trusts, with
+  `reporterTrusted` in the intake API. It is then handled like a trusted
+  requester's issue. Off until you allow it for an API key, in the browser, on
+  the app's API keys page; the answer says whether it counted. New over MCP:
+  `untrust_api_key`, and `trustedAt` and `trustedBy` in `list_api_keys`. New
+  migration.
 - Uptime Kuma can report outages through a webhook. A service that is down for 3
   minutes becomes an issue, several at once become one, and it closes by itself
   when the service is back. Set it up under Settings > Outages, or with

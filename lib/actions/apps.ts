@@ -12,6 +12,7 @@ import {
   listApiKeys,
   createApiKey,
   revokeApiKey,
+  untrustApiKey,
   getIntegrationInstructions,
 } from "@/lib/core/actions/apps"
 import { callAction } from "@/lib/server/action"
@@ -27,6 +28,7 @@ export const sendTestWebhookAction = callAction(sendTestWebhook)
 export const listApiKeysAction = callAction(listApiKeys)
 export const createApiKeyAction = callAction(createApiKey)
 export const revokeApiKeyAction = callAction(revokeApiKey)
+export const untrustApiKeyAction = callAction(untrustApiKey)
 export const getIntegrationInstructionsAction = callAction(
   getIntegrationInstructions,
 )

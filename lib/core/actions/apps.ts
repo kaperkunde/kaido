@@ -328,6 +328,9 @@ export const listApiKeys = defineAction({
         createdAt: z.string(),
         lastUsedAt: z.string().nullable(),
         revokedAt: z.string().nullable(),
+        /** Since when it may say that a reporter is trusted. */
+        trustedAt: z.string().nullable(),
+        trustedBy: z.string().nullable(),
       }),
     ),
   }),
@@ -391,6 +394,26 @@ export const revokeApiKey = defineAction({
   },
 })
 
+export const untrustApiKey = defineAction({
+  name: "untrust_api_key",
+  title: "Stop an API key from vouching",
+  description:
+    "Use this when reports sent with an intake API key should no longer be able to name trusted reporters. It takes effect at once, also for fixes not yet merged; the key goes on working. Only an admin in the browser can allow it, on the app's API keys page.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({
+    app,
+    id: z.string().min(1).describe("The key's id, from list_api_keys."),
+  }),
+  output: z.object({ done: z.boolean() }),
+  async run(ctx, input) {
+    const found = await anyApp(ctx, input.app)
+    if (!found.ok) return found
+    const done = await keys.untrustApiKey(ctx.db, found.app.id, input.id)
+    return done.ok ? ok({ done: true }) : done
+  },
+})
+
 export const getIntegrationInstructions = defineAction({
   name: "get_integration_instructions",
   title: "Get integration instructions",
@@ -432,5 +455,6 @@ export const actions: AnyAction[] = [
   listApiKeys,
   createApiKey,
   revokeApiKey,
+  untrustApiKey,
   getIntegrationInstructions,
 ]

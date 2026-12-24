@@ -33,9 +33,10 @@ action is missing from either door.
 Public forms (portal, sign-in, consent) are plain server actions in
 `lib/actions` and are not in the registry.
 
-So is one admin step: adding a trusted requester
-(`confirmTrustedRequesterAction`). It takes an admin's browser, so it must not
-become an MCP tool.
+So are two admin steps: adding a trusted requester
+(`confirmTrustedRequesterAction`) and letting an API key vouch for reporters
+(`trustApiKeyAction`). They take an admin's browser, so they must not become MCP
+tools.
 
 ## Duplicates
 
@@ -63,8 +64,13 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   an admin added them, and the stored text still matches the hash taken then
   (or a signed edit by the same account). A text too long to store whole never
   counts. A signed edit by anybody else ends it for good. Admins' own requests
-  count too. Imported or polled issues, transferred ones, comments, the API,
-  the portal and Forgejo never do.
+  count too. Imported or polled issues, transferred ones, comments, the portal
+  and Forgejo never do.
+- A report through the API counts when its app said `reporterTrusted` with a key
+  that an admin had allowed to by then (`ApiKey.trustedAt`), and that still may.
+  The report keeps the key (`vouchedKeyId`) and the hash of its text. It counts
+  in the key's own app only. A reply by the same reporter is what a comment is
+  for an issue on GitHub: a person decides.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
 - The reviewer may ask or point to a duplicate. Anything else becomes a fix.

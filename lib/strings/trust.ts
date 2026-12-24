@@ -27,7 +27,7 @@ export const trustNotes = {
   again:
     "This is a trusted request that already had a fix run. A person decides whether to try again.",
   lapsed:
-    "This request is no longer trusted: the person was removed from the list, or somebody else changed the text.",
+    "This request is no longer trusted: the person was removed from the list, the app's key may no longer vouch, or somebody else changed the text.",
   replied:
     "The person who asked has replied or closed it since (or somebody else closed it). Read the issue first.",
 }
@@ -39,6 +39,7 @@ export const trustActivity = {
     `Trusted request from ${name}. The reviewer said ${said}.`,
   lapsed: "No longer a trusted request",
   replied: "The requester replied or closed it: a person decides",
+  appAccount: (key: string) => `an account the app trusts (key ${key})`,
   filed: (name: string, throughMcp: boolean) =>
     throughMcp ? `Filed by ${name} through an agent` : `Filed by ${name}`,
 }
@@ -54,6 +55,7 @@ export const trustCopy = {
     "It merges only where fixes are merged and a branch is named. Otherwise you get a pull request.",
     "Changes to protected files, and to .github, always wait for a person.",
     "The issues you file with New request are trusted too.",
+    "So is what an app sends for an account it trusts, with an API key you allowed to say so (the app's API keys).",
   ],
   list: "On the list",
   empty: "Nobody is on the list yet.",

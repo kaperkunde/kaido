@@ -153,7 +153,17 @@ export const keyStrings = {
   copy: "Copy key",
   download: "Download .env",
   copyNow: "Copy it now. After you leave this page you can only rotate it.",
-  columns: { key: "Key", created: "Created", used: "Last used" },
+  columns: {
+    key: "Key",
+    created: "Created",
+    used: "Last used",
+    trust: "Trusted accounts",
+  },
+  mayVouch: (name: string) => `Allowed by ${name}`,
+  allow: "Allow",
+  stop: "Stop",
+  trustNote:
+    "Trusted accounts: allow it, and what the app sends with reporterTrusted is always fixed, like a trusted requester's issue. Whoever holds the key can then have changes made, so allow it only for a key on a server you trust. Only what comes in from then on counts.",
   note: "Keys are shown once and stored as hashes. Rate limits apply per key, per reporter and per IP.",
   none: "No keys yet",
 }

@@ -181,6 +181,8 @@ export async function handleReport(
       email: input.email,
       emailTrusted: input.emailTrusted,
     },
+    vouchedKeyId:
+      input.reporterTrusted && found.key.trustedAt ? found.key.id : undefined,
     issueNumber: input.issueId,
     metadata: input.metadata,
     ipHash,
@@ -202,6 +204,9 @@ export async function handleReport(
         result.outcome === "already_received"
           ? firstOutcome(result.report)
           : result.outcome,
+      ...(input.reporterTrusted
+        ? { trusted: result.report.vouchedKeyId !== null }
+        : {}),
     },
     { status: 201 },
   )

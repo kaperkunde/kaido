@@ -11,7 +11,7 @@ import { notifyWatchers } from "@/lib/core/notify"
 import { countCollapsed } from "@/lib/core/reporters/flood"
 import { hashToken } from "@/lib/core/security/tokens"
 import { listedEntries } from "@/lib/core/trust/evaluate"
-import { textHash } from "@/lib/core/trust/text"
+import { textHash, TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import {
   copyReportEmbedding,
   setIssueEmbedding,
@@ -459,7 +459,14 @@ export async function ingestReport(
 
   const held = Boolean(input.holdForConfirmation) && !replyTo
   const trust = trustFor(input)
+  const vouchedFor = input.channel === "api" ? input.vouchedKeyId : undefined
+  const vouchedKeyId =
+    vouchedFor && !replyTo && text.length <= TRUSTED_TEXT_MAX
+      ? vouchedFor
+      : null
   const accepted =
+    // Also what is not trusted for it, such as their reply: no stranger.
+    vouchedFor !== undefined ||
     input.channel === "forge" ||
     input.channel === "admin" ||
     // Kaido files it: no stranger, and trusted no more for that.
@@ -487,6 +494,7 @@ export async function ingestReport(
   // on one that is closed, or be lost among somebody else's words.
   const ownIssue =
     input.channel === "admin" ||
+    vouchedKeyId !== null ||
     Boolean(
       author?.vouched &&
       author.id &&
@@ -525,6 +533,7 @@ export async function ingestReport(
     ipHash: input.ipHash ?? null,
     sendKeyHash: again?.sendKeyHash ?? null,
     createdAt: now,
+    ...(vouchedKeyId ? { vouchedKeyId, vouchedHash: textHash(text) } : {}),
     ...(input.channel === "forge" && author
       ? {
           authorId: author.id ?? null,
@@ -575,6 +584,16 @@ export async function ingestReport(
           issueId: replyTo.id,
           kind: "reply",
         },
+      })
+      // A reply is not trusted, so a person reads it before anything merges.
+      await tx.report.updateMany({
+        where: {
+          issueId: replyTo.id,
+          reporterId: reporter.id,
+          vouchedKeyId: { not: null },
+          repliedAt: null,
+        },
+        data: { repliedAt: now },
       })
       // The fixer met it again; that answers no question.
       const waited =

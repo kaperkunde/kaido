@@ -4,6 +4,8 @@ import { API_KEY_PREFIX, hashToken, newToken } from "@/lib/core/security/tokens"
 import type { Db } from "@/lib/db"
 import type { ApiKey, App } from "@/lib/generated/prisma/client"
 
+const NO_KEY = "That key does not exist or is revoked."
+
 /** The app an intake API key belongs to, or null. `bearer` is the key itself. */
 export async function verifyApiKey(
   db: Db,
@@ -40,6 +42,8 @@ export async function listApiKeys(db: Db, appId: string) {
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
     revokedAt: row.revokedAt?.toISOString() ?? null,
+    trustedAt: row.trustedAt?.toISOString() ?? null,
+    trustedBy: row.trustedByName,
   }))
 }
 
@@ -50,6 +54,41 @@ export async function createApiKey(db: Db, appId: string, label: string) {
     data: { appId, label, keyHash: hash, prefix },
   })
   return { id: row.id, label: row.label, prefix, key: token }
+}
+
+/**
+ * Lets the key's reports name trusted reporters, from now on. Only a signed-in
+ * admin's browser gets here (lib/actions/trust): it is no action in the
+ * registry, so no MCP client can call it.
+ */
+export async function trustApiKey(
+  db: Db,
+  input: { orgId: string; app: string; id: string; by: string; now: Date },
+): Promise<Result> {
+  const where = {
+    id: input.id,
+    revokedAt: null,
+    app: { orgId: input.orgId, slug: input.app, archivedAt: null },
+  }
+  // A second press keeps the first date: a later one would drop what came since.
+  await db.apiKey.updateMany({
+    where: { ...where, trustedAt: null },
+    data: { trustedAt: input.now, trustedByName: input.by },
+  })
+  return (await db.apiKey.count({ where })) ? ok() : fail("NOT_FOUND", NO_KEY)
+}
+
+/** Takes effect at once, also for fixes not yet merged. */
+export async function untrustApiKey(
+  db: Db,
+  appId: string,
+  id: string,
+): Promise<Result> {
+  const { count } = await db.apiKey.updateMany({
+    where: { id, appId },
+    data: { trustedAt: null, trustedByName: null },
+  })
+  return count ? ok() : fail("NOT_FOUND", NO_KEY)
 }
 
 export async function revokeApiKey(
