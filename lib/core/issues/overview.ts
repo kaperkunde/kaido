@@ -149,6 +149,7 @@ export async function overview(db: Db, orgId: string, now: Date) {
       time: org.reviewTime,
       weekday: org.reviewWeekday,
       timezone: org.reviewTimezone,
+      onArrival: org.reviewOnArrival,
     },
   }
 }

@@ -2,25 +2,50 @@ import { jobRunStore } from "@/lib/core/job-runs"
 import { startPullCare } from "@/lib/core/pulls/care"
 import type { Db } from "@/lib/db"
 
-import { claimName } from "./progress"
+import { arrivalRetry, arrivalRunGoesOn, claimName } from "./progress"
 import { startReviewRun } from "./run"
 import { dueKey } from "./schedule"
+import { issuesToReview } from "./select"
+
+/** Reviews what came in since the last look. False: nothing to do now. */
+async function reviewArrivals(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<boolean> {
+  if ((await issuesToReview(db, orgId, true)).length === 0) return false
+  if (await arrivalRetry(db, orgId, now)) return false
+  // Refused while another run goes on: a later tick takes what is left.
+  return (await startReviewRun(db, { orgId, trigger: "arrival" })).ok
+}
 
 /**
- * Once a minute: start the AI issue reviewer where its schedule is due. The
- * run goes on in the background, so the other areas' ticks are not held up.
+ * Once a minute: start the AI issue reviewer where its schedule is due, or
+ * where new issues came in and are not to wait for that. The run goes on in the
+ * background, so the other areas' ticks are not held up.
  */
 export async function tick(db: Db, now: Date): Promise<string> {
   const orgs = await db.organization.findMany({
-    where: { reviewFrequency: { not: "manual" } },
+    where: {
+      OR: [{ reviewFrequency: { not: "manual" } }, { reviewOnArrival: true }],
+    },
   })
   const claims = jobRunStore(db)
   let started = 0
   for (const org of orgs) {
     const key = dueKey(org, now)
-    if (!key) continue
-    const claim = await claims.claim(claimName(org.id), key)
-    if (!claim) continue
+    // One for new issues would make the scheduled run fail, and its claim be
+    // used up: it is still due at the next tick.
+    const claim =
+      key && !(await arrivalRunGoesOn(db, org.id, now))
+        ? await claims.claim(claimName(org.id), key)
+        : null
+    if (!claim) {
+      if (org.reviewOnArrival && (await reviewArrivals(db, org.id, now))) {
+        started++
+      }
+      continue
+    }
     // The fixer's look at open pull requests goes with the review, and does
     // not depend on it.
     if (org.pullCare) {

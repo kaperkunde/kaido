@@ -553,6 +553,11 @@ wizard does not take it for the user's own first app.
 - `ReviewRun.pending` holds the issues a run still has to finish, and
   `lib/core/review/progress.ts` says from it and the schedule what happens with
   a new issue. `nextDue` must keep agreeing with `dueKey`, which starts runs.
+- With `Organization.reviewOnArrival` (off by default) the tick also starts a run
+  over the issues that are still `new`, whatever the schedule. It is the same
+  review: rules, approvals and strategies hold, and nothing goes to the fixer
+  unread. After a run with an error the next such run waits 15 minutes. A
+  scheduled run that is due meanwhile starts after it.
 - The reviewer cannot see the code. It passes on what a report claims and what
   nobody checked, never that it is right or how to fix it.
 - The fixer checks the problem, finds the cause and chooses the fix

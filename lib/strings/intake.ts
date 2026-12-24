@@ -61,6 +61,7 @@ export const testReport = {
   review: "AI review",
   reviewManual: "Runs when you start it.",
   reviewNext: (time: string, zone: string) => `Next run at ${time} (${zone}).`,
+  reviewOnArrival: "Runs as soon as an issue comes in.",
   reviewHourly: "Runs every hour.",
   webhook: "Webhook",
   webhookState: {

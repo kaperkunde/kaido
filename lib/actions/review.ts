@@ -22,6 +22,7 @@ import {
   setAlwaysReviewFixes,
   getReviewSchedule,
   updateReviewSchedule,
+  setReviewOnArrival,
   listReviewRuns,
   getOverview,
 } from "@/lib/core/actions/review"
@@ -48,5 +49,6 @@ export const updateAppRulesAction = callAction(updateAppRules)
 export const setAlwaysReviewFixesAction = callAction(setAlwaysReviewFixes)
 export const getReviewScheduleAction = callAction(getReviewSchedule)
 export const updateReviewScheduleAction = callAction(updateReviewSchedule)
+export const setReviewOnArrivalAction = callAction(setReviewOnArrival)
 export const listReviewRunsAction = callAction(listReviewRuns)
 export const getOverviewAction = callAction(getOverview)

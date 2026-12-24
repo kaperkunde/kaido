@@ -2,6 +2,7 @@ import { ButtonLink } from "@kaperkunde/ui/button"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 
 import { NoOrganization } from "@/components/issues/parts"
+import { ArrivalSwitch } from "@/components/review/arrival-switch"
 import { RulesEditor } from "@/components/review/rules-editor"
 import { RunButton } from "@/components/review/run-button"
 import { ScheduleForm } from "@/components/review/schedule-form"
@@ -100,6 +101,7 @@ export default async function RulesPage({
           <p className="text-muted-foreground">
             {UI.waitingCount(schedule.queued)}
           </p>
+          <ArrivalSwitch on={schedule.onArrival} />
           <Disclosure
             title={UI.editSchedule}
             description={[

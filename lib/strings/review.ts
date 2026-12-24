@@ -2,6 +2,8 @@
 
 export const REVIEWER = "AI issue reviewer"
 
+const ALWAYS = "Always ask for review before fixing"
+
 /** The fixed verdict set, as screen 07 lists it. */
 export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
   {
@@ -84,6 +86,7 @@ export const UI = {
     fixRuns: "Fix runs in progress",
     nextReview: "Next AI review",
     onDemand: "on demand",
+    onArrival: "as issues come in",
   },
   runNow: "Run now",
   runReviewer: `Run ${REVIEWER} now`,
@@ -95,6 +98,8 @@ export const UI = {
   queued: (count: number) =>
     `${count} ${count === 1 ? "issue is" : "issues are"} queued.`,
   editSchedule: "Edit schedule",
+  onArrival: "Fix new issues as they come in",
+  onArrivalHint: `The ${REVIEWER} looks at each new issue within about a minute, and what it wants fixed goes straight to the fixer. Your rules and "${ALWAYS}" still hold. Off: new issues wait for the schedule.`,
   every: {
     manual: "Runs when you ask.",
     hourly: "Runs every hour",
@@ -183,7 +188,7 @@ export const UI = {
     "Plain prose. Both sets apply. Where they conflict, the app’s rules win.",
   save: "Save",
   saved: "Saved",
-  always: "Always ask for review before fixing",
+  always: ALWAYS,
   alwaysHint: "Every fix waits for your approval",
   verdicts: `Verdicts the ${REVIEWER} can give`,
   verdictsHint: "Fixed set. Cannot be changed",

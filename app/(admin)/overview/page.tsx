@@ -38,7 +38,11 @@ export default async function OverviewPage() {
     [summary.maybeDuplicates, UI.counters.maybeDuplicates],
     [summary.fixRunsInProgress, UI.counters.fixRuns],
     [
-      schedule.frequency === "manual" ? UI.counters.onDemand : schedule.time,
+      schedule.onArrival
+        ? UI.counters.onArrival
+        : schedule.frequency === "manual"
+          ? UI.counters.onDemand
+          : schedule.time,
       UI.counters.nextReview,
     ],
   ] as const
@@ -85,6 +89,7 @@ export default async function OverviewPage() {
           <section className={`${CARD} flex flex-col gap-2`}>
             <h2>AI issue reviewer</h2>
             <p>
+              {schedule.onArrival && `${UI.onArrival}. `}
               {UI.every[schedule.frequency]}
               {schedule.frequency !== "manual" &&
                 ` · ${schedule.time} (${schedule.timezone})`}

@@ -14,9 +14,11 @@ export async function TestReportCard({ appId }: TestReportCardProps) {
     include: { org: true },
   })
   if (!app) return null
-  const { reviewFrequency, reviewTime, reviewTimezone } = app.org
-  const review =
-    reviewFrequency === "manual"
+  const { reviewFrequency, reviewOnArrival, reviewTime, reviewTimezone } =
+    app.org
+  const review = reviewOnArrival
+    ? words.reviewOnArrival
+    : reviewFrequency === "manual"
       ? words.reviewManual
       : reviewFrequency === "hourly"
         ? words.reviewHourly
