@@ -10,6 +10,8 @@ const REVIEWABLE: IssueStatus[] = ["new", "open", "waiting_reporter"]
 export async function issuesToReview(
   db: Db,
   orgId: string,
+  /** Only those no review has decided on yet. */
+  onlyNew = false,
 ): Promise<{ id: string; number: number }[]> {
   const issues = await db.issue.findMany({
     // One with no app yet has no rules to be reviewed by.
@@ -17,7 +19,7 @@ export async function issuesToReview(
     where: {
       orgId,
       app: LIVE,
-      status: { in: REVIEWABLE },
+      status: onlyNew ? "new" : { in: REVIEWABLE },
       appUndecided: false,
       mainBranch: false,
     },

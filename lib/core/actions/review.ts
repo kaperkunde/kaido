@@ -235,6 +235,9 @@ const schedule = z.object({
   time: z.string(),
   weekday: z.number().int(),
   timezone: z.string(),
+  onArrival: z
+    .boolean()
+    .describe("New issues are reviewed as they come in as well."),
 })
 
 async function findIssue(
@@ -1076,6 +1079,7 @@ export const getReviewSchedule = defineAction({
       time: row.reviewTime,
       weekday: row.reviewWeekday,
       timezone: row.reviewTimezone,
+      onArrival: row.reviewOnArrival,
       model: row.model,
       models: config.models,
       configured: config.enabled,
@@ -1140,6 +1144,30 @@ export const updateReviewSchedule = defineAction({
   },
 })
 
+export const setReviewOnArrival = defineAction({
+  name: "set_review_on_arrival",
+  title: "Fix new issues as they come in",
+  description:
+    "Use this when new issues should, or should no longer, be reviewed and sent to the fixer as they come in instead of waiting for the scheduled review. The rules and each app's approval setting still hold.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({
+    enabled: z
+      .boolean()
+      .describe("True: new issues no longer wait for the schedule."),
+  }),
+  output: z.object({ done: z.boolean() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    await ctx.db.organization.update({
+      where: { id: org.orgId },
+      data: { reviewOnArrival: input.enabled },
+    })
+    return ok({ done: true })
+  },
+})
+
 export const listReviewRuns = defineAction({
   name: "list_review_runs",
   title: "List review runs",
@@ -1159,7 +1187,7 @@ export const listReviewRuns = defineAction({
     runs: z.array(
       z.object({
         id: z.string(),
-        trigger: z.enum(["schedule", "manual", "single"]),
+        trigger: z.enum(["schedule", "manual", "single", "arrival"]),
         model: z.string().nullable(),
         issuesReviewed: z.number().int(),
         counts: z.record(z.string(), z.number()),
@@ -1240,6 +1268,7 @@ export const actions: AnyAction[] = [
   setAlwaysReviewFixes,
   getReviewSchedule,
   updateReviewSchedule,
+  setReviewOnArrival,
   listReviewRuns,
   getOverview,
 ]

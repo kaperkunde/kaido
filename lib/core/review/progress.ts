@@ -13,6 +13,8 @@ export const STALE_MS = 60 * 60 * 1000
 const SINGLE_STALE_MS = 10 * 60 * 1000
 /** From this long before a scheduled run, there is no point in asking. */
 const SOON_MS = 5 * 60 * 1000
+/** After a run with an error, new issues wait this long for the next try. */
+const RETRY_MS = 15 * 60 * 1000
 
 export const PROGRESS_STATES = [
   "running",
@@ -55,6 +57,37 @@ export async function isBeingReviewed(
   return runs > 0
 }
 
+/** A run for issues that came in is under way: the scheduled one waits. */
+export async function arrivalRunGoesOn(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<boolean> {
+  const runs = await db.reviewRun.count({
+    where: { AND: [unfinishedRuns(orgId, now), { trigger: "arrival" }] },
+  })
+  return runs > 0
+}
+
+/**
+ * Until when new issues are not reviewed on arrival, as the last run failed.
+ * Without it, a model that is down would be asked every minute.
+ */
+export async function arrivalRetry(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<Date | null> {
+  const last = await db.reviewRun.findFirst({
+    where: { orgId, trigger: { not: "single" }, finishedAt: { not: null } },
+    orderBy: { startedAt: "desc" },
+    select: { error: true, finishedAt: true },
+  })
+  if (!last?.error || !last.finishedAt) return null
+  const at = new Date(last.finishedAt.getTime() + RETRY_MS)
+  return at > now ? at : null
+}
+
 /** What holds for a new issue that no run has in hand. */
 async function upcoming(
   db: Db,
@@ -64,10 +97,12 @@ async function upcoming(
 ): Promise<ReviewProgress> {
   if (!llmConfig().enabled) return { state: "off", at: null }
   const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } })
-  const next = nextDue(org, now)
-  if (!next || env().KAIDO_SCHEDULER === "off") {
-    return { state: "unscheduled", at: null }
-  }
+  if (env().KAIDO_SCHEDULER === "off") return { state: "unscheduled", at: null }
+  const retry = org.reviewOnArrival ? await arrivalRetry(db, orgId, now) : null
+  if (org.reviewOnArrival && !retry) return { state: "soon", at: null }
+  const planned = nextDue(org, now)
+  const next = retry && (!planned || retry < planned) ? retry : planned
+  if (!next) return { state: "unscheduled", at: null }
   const key = dueKey(org, now)
   if (key && !runGoesOn) {
     const claim = await db.jobRun.findUnique({

@@ -358,6 +358,8 @@ model Organization {
   /// 0 = Sunday; used when the frequency is weekly.
   reviewWeekday   Int             @default(1)
   reviewTimezone  String          @default("UTC")
+  /// Whether new issues are reviewed as they come in, next to the schedule.
+  reviewOnArrival Boolean         @default(false)
   /// Empty: the install's KAIDO_LLM_MODEL.
   model           String?
   /// What the fixer does with open pull requests, in plain words. Empty: the
@@ -1309,6 +1311,8 @@ enum ReviewTrigger {
   schedule
   manual
   single
+  /// New issues, as they came in.
+  arrival
 }
 
 model ReviewRun {

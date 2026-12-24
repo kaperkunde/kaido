@@ -464,7 +464,10 @@ function modelOf(
   }
 }
 
-/** Starts a run over an organization's open issues and returns at once. */
+/**
+ * Starts a run over an organization's open issues, or on arrival only the new
+ * ones, and returns at once.
+ */
 export async function startReviewRun(
   db: Db,
   input: { orgId: string; trigger: ReviewTrigger; now?: Date },
@@ -490,7 +493,7 @@ export async function startReviewRun(
       },
     })
     if (unfinished > 0) return busy()
-    const issues = await issuesToReview(db, org.id)
+    const issues = await issuesToReview(db, org.id, input.trigger === "arrival")
     const model = modelOf(config, org.model)
     const run = await db.reviewRun.create({
       data: {
