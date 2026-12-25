@@ -370,6 +370,13 @@ wizard does not take it for the user's own first app.
   `needs_person`. Only the
   reason has an effect (`lib/core/review/hooks.ts`); the explanation is shown to
   the team.
+- A session can be done and still be reported as working. Where its newest
+  message is one of these ends and nothing followed for 10 minutes, its turn
+  counts as ended (`lib/core/fix/quiet.ts`), also for a pull request run. Not
+  with words from before a comment it was sent, or before the usage limit.
+- A branch that somebody merged by hand before Kaido had a pull request for it
+  is gone or has no changes left. The run then ends as merged, where that went
+  into its base or target branch.
 - Kaido closes only over what the session had: a comment that did not reach it
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.

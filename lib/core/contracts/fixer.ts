@@ -25,8 +25,8 @@ export type FixerPoll = {
   summary?: string
   blockedOn?: string
   /**
-   * The newest thing the session itself wrote, once its turn has ended: its
-   * words whole, and when it wrote them.
+   * The newest thing the session itself wrote: its words whole, and when it
+   * wrote them. Of one that works, it is not known to be its last word.
    */
   lastMessage?: { text: string; at?: string }
   /** The account is out of usage until then, as the session's record says. */

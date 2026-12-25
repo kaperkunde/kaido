@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A fix no longer stays open, and then fails after six hours, when its session
+  has finished but is still reported as working: 10 minutes after the session's
+  closing message, Kaido goes on with it. The same holds for pull requests the
+  fixer works on. And a fix whose branch you merged by hand before Kaido opened
+  a pull request now ends as merged, where it was started again.
 - A question from the fixer now says in one sentence what you should do or
   answer, with why it cannot go on by itself right below. What it did and
   checked so far moved below your answer, labelled as background. Over MCP:

@@ -265,14 +265,16 @@ describe("the claude-sessions fixer", () => {
     expect(server.calls[0]!.args).toMatchObject({ messages: 1 })
   })
 
-  it("reads no message of a session that is still at work", async () => {
+  it("reads what a session at work wrote last, but not of one that is blocked", async () => {
     const server = fakeServer()
-    server.answers.session_status = {
+    const messages = [{ text: "Looking", at: "2030-01-01T00:00:00Z" }]
+    server.answers.session_status = { state: "working", messages }
+    expect(await server.fixer.poll("cse_1")).toMatchObject({
       state: "working",
-      messages: [{ text: "Looking" }],
-    }
-    const poll = await server.fixer.poll("cse_1")
-    expect(poll).not.toHaveProperty("lastMessage")
+      lastMessage: messages[0],
+    })
+    server.answers.session_status = { state: "needs_answer", messages }
+    expect(await server.fixer.poll("cse_1")).not.toHaveProperty("lastMessage")
   })
 
   it("signs in, stops and archives", async () => {

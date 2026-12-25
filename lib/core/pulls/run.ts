@@ -46,6 +46,7 @@ import {
   type Seen,
 } from "@/lib/core/fix/outside"
 import { wakeRepo } from "@/lib/core/fix/queue"
+import { readQuiet } from "@/lib/core/fix/quiet"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
 import { eventAt, timelineOf } from "@/lib/core/fix/store"
 import {
@@ -994,8 +995,8 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     else await movePull(db, run, { error: polled.message }, now)
     return
   }
-  const { poll, told } = apart(polled)
-  const message = poll.lastMessage?.text
+  const { poll: reported, told } = apart(polled)
+  const message = reported.lastMessage?.text
   // A person's press or cancel meanwhile counts over the verdict.
   const acts = run.judging && !run.merge
   const verdict = readVerdict(message)
@@ -1009,24 +1010,21 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const left = close?.why ?? readLeft(message) ?? abandoned?.note
   const step = left ? null : readStep(message)
   const outside = left ? null : readOutside(message)
+  // Its last words are an end Kaido knows.
+  const finished = Boolean(
+    left || verdict || step || outside || readNote(message) || told.length > 0,
+  )
+  const fresh = heard(run, reported)
+  const poll = readQuiet(
+    reported,
+    finished && fresh,
+    [eventAt(run, LIMIT.stopped)],
+    now,
+  )
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
-  const fresh = heard(run, poll)
   const limit = await confirmLimit(
-    ended && fresh
-      ? endedOnLimit(
-          poll,
-          Boolean(
-            left ||
-            verdict ||
-            step ||
-            outside ||
-            readNote(message) ||
-            told.length > 0,
-          ),
-          now,
-        )
-      : null,
+    ended && fresh ? endedOnLimit(poll, finished, now) : null,
     now,
   )
   if (limit) return hold(db, run, now, limit)
