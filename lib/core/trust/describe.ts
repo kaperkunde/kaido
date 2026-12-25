@@ -11,6 +11,8 @@ import type { Requester } from "./evaluate"
 export type Described = {
   id: string
   channel: string
+  /** channel admin: null when the report is not the admin's own. */
+  adminId: string | null
   authorId: string | null
   authorLogin: string | null
   authorAssociation: string | null
@@ -38,7 +40,13 @@ export const cleanLabel = (label: string) =>
     .slice(0, 40)
 
 function from(report: Described): string[] {
-  if (report.channel === "admin") return ["From: an admin of this install."]
+  if (report.channel === "admin") {
+    return [
+      report.adminId
+        ? "From: an admin of this install."
+        : "From: somebody who wrote to the team, for example by email. An admin passed it on.",
+    ]
+  }
   if (report.channel === "fixer") {
     return [
       "From: the coding agent of this install, about what stood in its way while it worked on something else. It may be wrong. It cannot answer a question.",

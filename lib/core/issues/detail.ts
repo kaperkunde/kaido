@@ -158,7 +158,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       kind: report.kind,
       trust: report.trust,
       reporter:
-        report.channel === "admin"
+        report.channel === "admin" && report.adminId
           ? (report.authorLogin ?? trustCopy.admin)
           : reporterName(report.reporter),
       trusted: trusted.some((row) => row.reportId === report.id),

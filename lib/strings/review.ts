@@ -49,9 +49,22 @@ export const MAIL = {
     reply: "A reply about your report",
   },
   heading: (number: number, app: string) => `Issue #${number} · ${app}`,
-  reason: (app: string) => `You get this because you reported this to ${app}.`,
+  reason: (app: string) =>
+    `You get this because you reported this to ${app} or follow it.`,
   answer: "Answer",
   status: "See the status",
+}
+
+/** Adding somebody who gets an issue's news. */
+export const WATCH = {
+  email: "Email address",
+  add: "Add watcher",
+  hint: "They get this issue’s updates by email from now on, without confirming. Check the address.",
+  added: "Added. They get the updates from now on.",
+  already: "That address already gets the updates.",
+  badEmail: "That is not an email address.",
+  blocked: "That address is blocked. Unblock it under Reporters first.",
+  activity: "Added a watcher by email",
 }
 
 export const UI = {

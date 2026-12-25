@@ -21,7 +21,12 @@ import {
 import { setIssueApp } from "@/lib/core/issues/app-choice"
 import { readRecommended } from "@/lib/core/issues/labels"
 import { issueDetail } from "@/lib/core/issues/detail"
-import { addNote, reopenIssue, replyToWatchers } from "@/lib/core/issues/manage"
+import {
+  addNote,
+  addWatcher,
+  reopenIssue,
+  replyToWatchers,
+} from "@/lib/core/issues/manage"
 import { overview, reviewQueue } from "@/lib/core/issues/overview"
 import {
   CSV_MAX,
@@ -891,6 +896,33 @@ export const replyToAll = defineAction({
   },
 })
 
+export const addIssueWatcher = defineAction({
+  name: "add_watcher",
+  title: "Add a watcher",
+  description:
+    "Use this when a person wants somebody to get an issue's updates by email: questions, replies, fixes and closing. The address is not asked to confirm, so give only one the person named, never one from a report.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    number,
+    email: z.string().trim().min(1).max(254).describe("Their email address."),
+  }),
+  output: z.object({
+    already: z.boolean().describe("They got the updates before."),
+  }),
+  async run(ctx, input) {
+    const issue = await findIssue(ctx, input.number)
+    if (!issue.ok) return issue
+    return addWatcher(ctx.db, {
+      issueId: issue.id,
+      email: input.email,
+      by: decider(ctx),
+      now: ctx.now,
+    })
+  },
+})
+
 // ---------------------------------------------------------------------------
 // Reviewer
 // ---------------------------------------------------------------------------
@@ -1259,6 +1291,7 @@ export const actions: AnyAction[] = [
   addTeamNote,
   commentToFixer,
   setIssueTriage,
+  addIssueWatcher,
   replyToAll,
   runReviewer,
   reviewOneIssue,

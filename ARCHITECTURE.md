@@ -77,6 +77,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   The report keeps the key (`vouchedKeyId`) and the hash of its text. It counts
   in the key's own app only. A reply by the same reporter is what a comment is
   for an issue on GitHub: a person decides.
+- A report an admin passes on for somebody (`file_report`) has channel `admin`
+  and no `adminId`: it is not trusted, also when the address is on the list. An
+  address an admin gives, there or with `add_watcher`, is mailed unconfirmed.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
 - The reviewer may ask or point to a duplicate. Anything else becomes a fix.

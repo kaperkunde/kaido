@@ -14,6 +14,7 @@ import {
   commentToFixer,
   setIssueTriage,
   replyToAll,
+  addIssueWatcher,
   runReviewer,
   reviewOneIssue,
   getRules,
@@ -41,6 +42,7 @@ export const addNoteAction = callAction(addTeamNote)
 export const setIssueTriageAction = callAction(setIssueTriage)
 export const commentToFixerAction = callAction(commentToFixer)
 export const replyToWatchersAction = callAction(replyToAll)
+export const addWatcherAction = callAction(addIssueWatcher)
 export const runReviewerAction = callAction(runReviewer)
 export const reviewIssueAction = callAction(reviewOneIssue)
 export const getRulesAction = callAction(getRules)

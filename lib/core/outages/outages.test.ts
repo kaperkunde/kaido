@@ -502,6 +502,7 @@ describe("outages", () => {
     const report = {
       id: "r",
       channel: "monitor",
+      adminId: null,
       authorId: null,
       authorLogin: null,
       authorAssociation: null,

@@ -7,6 +7,7 @@ import { cookies } from "next/headers"
 import { trustApiKey } from "@/lib/core/apps/keys"
 import {
   createNewRequest,
+  fileReport,
   listTrustedRequesters,
   proposeTrustedRequester,
   removeTrustedRequester,
@@ -23,6 +24,11 @@ export const proposeTrustedRequesterAction = callAction(proposeTrustedRequester)
 export const removeTrustedRequesterAction = callAction(removeTrustedRequester)
 export const createRequestAction = formAction(createNewRequest, (form) => ({
   app: form.get("app"),
+  text: form.get("text"),
+}))
+export const fileReportAction = formAction(fileReport, (form) => ({
+  app: form.get("app"),
+  email: form.get("email"),
   text: form.get("text"),
 }))
 export const reportKaidoAction = formAction(reportKaido, (form) => ({

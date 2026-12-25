@@ -68,7 +68,7 @@ function externalIdFor(input: IngestInput): string {
 
 function trustFor(input: IngestInput): TrustLevel {
   if (input.channel === "forge") return "forge_account"
-  // A signed-in admin: their address is the one they sign in with.
+  // A signed-in admin, or the address an admin says a report came from.
   if (input.channel === "admin") return "verified_email"
   if (input.channel === "fixer") return "anonymous"
   const { emailTrusted, emailConfirmed } = input.reporter
@@ -83,8 +83,8 @@ function channelFor(
   trust: TrustLevel,
 ): WatcherChannel {
   if (input.channel === "forge") return "forge"
-  // They watch it in Kaido.
-  if (input.channel === "admin") return "none"
+  // They watch their own requests in Kaido.
+  if (input.channel === "admin" && input.admin) return "none"
   if (trust === "anonymous") return "none"
   if (input.channel === "api") return app.webhookUrl ? "webhook" : "none"
   return input.reporter.emailConfirmed ? "email" : "none"
@@ -493,7 +493,7 @@ export async function ingestReport(
   // A trusted request keeps its own issue: merged into another, it could land
   // on one that is closed, or be lost among somebody else's words.
   const ownIssue =
-    input.channel === "admin" ||
+    (input.channel === "admin" && admin !== undefined) ||
     vouchedKeyId !== null ||
     Boolean(
       author?.vouched &&
