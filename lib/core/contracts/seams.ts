@@ -27,7 +27,7 @@ export type IngestInput = {
     email?: string | null
     /** API: the app vouches for the address. */
     emailTrusted?: boolean
-    /** Portal: they clicked the confirmation link. */
+    /** They clicked the confirmation link, or an admin gave the address. */
     emailConfirmed?: boolean
     forgeLogin?: string | null
   }
@@ -49,9 +49,12 @@ export type IngestInput = {
    * Only a new report becomes trusted; a reply is let in, no more.
    */
   vouchedKeyId?: string
-  /** channel "admin": who filed it, and through which door. */
+  /**
+   * channel "admin": who asks for it, and through which door. Left out when an
+   * admin passes on somebody else's report, which is not trusted for that.
+   */
   admin?: { id: string; name: string; throughMcp: boolean }
-  /** channel "fixer": how the issue's activity says where it came from. */
+  /** Not an admin's own request: how the issue's activity says where it came from. */
   filedBy?: string
   /** A reply to this issue (its number in the app's organization). */
   issueNumber?: number | null
