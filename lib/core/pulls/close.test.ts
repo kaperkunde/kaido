@@ -111,6 +111,28 @@ describe("a pull request the fixer would close", () => {
     expect(bench.sessions()[0]!.run.task).toContain("KAIDO-CLOSE:")
   })
 
+  it("says so too where the finished session is reported as working", async () => {
+    const { repo } = await recommended({
+      before: async (repo) => {
+        fakes.fixer.set((await bench.run(repo.id)).sessionId!, {
+          state: "working",
+          lastMessage: {
+            text: `KAIDO-CLOSE: ${WHY}`,
+            at: bench.now().toISOString(),
+          },
+        })
+        await bench.pass(5)
+        expect((await bench.run(repo.id)).state).toBe("running")
+        await bench.pass(5)
+        expect(await bench.run(repo.id)).toMatchObject({
+          state: "stopped",
+          closeWhy: WHY,
+        })
+      },
+    })
+    expect(await shown(repo)).toMatchObject({ close: WHY })
+  })
+
   it("no longer says so once somebody pushed", async () => {
     const { repo } = await recommended()
     fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:new")

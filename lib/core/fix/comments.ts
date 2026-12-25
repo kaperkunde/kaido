@@ -103,6 +103,15 @@ async function send(
   return sent.ok
 }
 
+/** When the run's session last got a comment. */
+export async function lastSent(db: Db, runId: string): Promise<Date | null> {
+  const { _max } = await db.fixerDelivery.aggregate({
+    where: { fixRunId: runId },
+    _max: { sentAt: true },
+  })
+  return _max.sentAt
+}
+
 /** They were not taken: the run can be tried with them again. */
 async function unclaim(db: Db, runId: string, ids: string[]) {
   await db.fixerDelivery.deleteMany({

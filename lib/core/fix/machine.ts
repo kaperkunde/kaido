@@ -37,6 +37,7 @@ import {
   claimForTask,
   deliverWaiting,
   issueComments,
+  lastSent,
   markFailed,
   markSent,
   sendWaiting,
@@ -77,6 +78,7 @@ import {
   type Seen,
 } from "./outside"
 import { resumeRun } from "./queue"
+import { readQuiet } from "./quiet"
 import { keptTest, readReproduction } from "./reproduce"
 import {
   failed,
@@ -972,27 +974,29 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       ? giveUp(db, run, now, polled.message)
       : waitWith(db, run, now, polled.message)
   }
-  const { poll, told } = apart(polled)
+  const { poll: reported, told } = apart(polled)
+  const last = reported.lastMessage?.text
+  // Its last words are an end Kaido knows.
+  const finished = Boolean(
+    readAbandon(last) ||
+    readReproduction(last) ||
+    readNote(last) ||
+    readWait(last) ||
+    readOutside(last) ||
+    told.length > 0,
+  )
+  const fresh = heard(run, reported)
+  const poll = readQuiet(
+    reported,
+    finished && fresh,
+    [await lastSent(db, run.id), eventAt(run, LIMIT.stopped)],
+    now,
+  )
   const summary = poll.summary ? oneLine(poll.summary, 500) : run.summary
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
-  const fresh = heard(run, poll)
-  const last = poll.lastMessage?.text
   const limit = await confirmLimit(
-    ended && fresh
-      ? endedOnLimit(
-          poll,
-          Boolean(
-            readAbandon(last) ||
-            readReproduction(last) ||
-            readNote(last) ||
-            readWait(last) ||
-            readOutside(last) ||
-            told.length > 0,
-          ),
-          now,
-        )
-      : null,
+    ended && fresh ? endedOnLimit(poll, finished, now) : null,
     now,
   )
   if (limit) {
@@ -1122,7 +1126,11 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
   const found = await linked.forge.getBranch(linked.repo, branch)
   if (!found.ok) return forgeTrouble(db, run, now, found.message, overdue)
-  if (!found.branch) return nothing("No branch was pushed.")
+  if (!found.branch) {
+    return (await mergedAlready(db, run, now, linked, branch, overdue))
+      ? undefined
+      : nothing("No branch was pushed.")
+  }
   const { sha } = found.branch
   if (run.prNumber && sha === run.headSha) {
     if (outside !== null) return waitOutside(db, run, now, outside)
@@ -1149,7 +1157,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const diff = await linked.forge.compare(linked.repo, run.baseBranch, branch)
   if (!diff.ok) return forgeTrouble(db, run, now, diff.message, overdue)
   if (diff.files.length === 0) {
-    return nothing("The branch has no changes.")
+    return (await mergedAlready(db, run, now, linked, branch, overdue))
+      ? undefined
+      : nothing("The branch has no changes.")
   }
   // A failing test on its own is never delivered.
   if (run.testSha) {
@@ -1196,6 +1206,33 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     `${own.files.length} file${own.files.length === 1 ? "" : "s"}, +${own.additions} −${own.deletions}`,
     said,
   )
+}
+
+/**
+ * Somebody merged the session's branch before Kaido had a pull request for it:
+ * then it is gone, or has no changes left. True: the run was seen to.
+ */
+async function mergedAlready(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  { forge, repo }: Forge,
+  branch: string,
+  overdue: boolean,
+): Promise<boolean> {
+  // One that Kaido knows of is followed by its number.
+  if (run.prNumber) return false
+  const found = await forge.findPullRequest(repo, branch)
+  if (!found.ok) {
+    await forgeTrouble(db, run, now, found.message, overdue)
+    return true
+  }
+  const pr = found.pullRequest
+  if (!pr?.merged || ![run.baseBranch, run.targetBranch].includes(pr.base)) {
+    return false
+  }
+  await merged(db, { ...run, branch }, now, pr, `Merged into ${pr.base}`)
+  return true
 }
 
 async function severalAtOnce(db: Db, run: FixRun): Promise<boolean> {
@@ -1805,6 +1842,7 @@ async function merged(
     run,
     {
       state: "merged",
+      branch: run.branch,
       prNumber: pr.number,
       prUrl: pr.url,
       outcome: detail,

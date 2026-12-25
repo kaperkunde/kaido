@@ -260,10 +260,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
               ? "blocked"
               : "working"
       const { branch, summary, usage_limit: limit } = session.data.session
-      const last =
-        state === "turn_ended" || state === "gone"
-          ? status.data.messages?.[0]
-          : undefined
+      const last = state === "blocked" ? undefined : status.data.messages?.[0]
       return ok({
         ...(last
           ? {
