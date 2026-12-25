@@ -145,23 +145,43 @@ async function follow(
     where: { id: value.i, appId: app.id },
   })
   if (!issue) return gone()
-  await db.$transaction(async (tx) => {
-    const externalId = `email:${value.e}`
+  await followByEmail(db, issue, value.e, now)
+  return ok({ issue })
+}
+
+/**
+ * Makes an address a watcher. Only for one whose owner used its link, or that
+ * an admin gives: from then on Kaido mails it.
+ */
+export async function followByEmail(
+  db: Db,
+  issue: { id: string; appId: string },
+  email: string,
+  now: Date,
+): Promise<"added" | "already" | "blocked"> {
+  return db.$transaction(async (tx) => {
+    const { appId } = issue
+    const externalId = `email:${email}`
     const reporter = await tx.reporter.upsert({
-      where: { appId_externalId: { appId: app.id, externalId } },
+      where: { appId_externalId: { appId, externalId } },
       create: {
-        appId: app.id,
+        appId,
         externalId,
-        email: value.e,
+        email,
         emailVerifiedAt: now,
         trust: "verified_email",
         lastSeenAt: now,
       },
       update: { lastSeenAt: now },
     })
-    if (reporter.blockedAt) return
-    await verifyReporter(tx, reporter, value.e, now)
+    if (reporter.blockedAt) return "blocked"
+    const before = await tx.watcher.findUnique({
+      where: {
+        issueId_reporterId: { issueId: issue.id, reporterId: reporter.id },
+      },
+    })
+    await verifyReporter(tx, reporter, email, now)
     await watchByEmail(tx, issue.id, reporter.id)
+    return before && before.channel !== "none" ? "already" : "added"
   })
-  return ok({ issue })
 }

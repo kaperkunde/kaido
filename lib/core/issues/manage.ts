@@ -2,7 +2,10 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { Decider } from "@/lib/core/contracts/seams"
 import { notifyWatchers } from "@/lib/core/notify"
+import { followByEmail } from "@/lib/core/portal/confirm"
+import { cleanEmail } from "@/lib/core/portal/shared"
 import type { Db } from "@/lib/db"
+import { WATCH } from "@/lib/strings/review"
 
 import { withIssueLock } from "./lock"
 
@@ -78,6 +81,37 @@ export async function replyToWatchers(
       },
     })
     return ok({ sentTo: notified.queued })
+  })
+}
+
+/** Somebody who gets the issue's news by email from now on. */
+export async function addWatcher(
+  db: Db,
+  input: { issueId: string; email: string; by: Decider; now: Date },
+): Promise<Result<{ already: boolean }>> {
+  const { issueId, by, now } = input
+  const email = cleanEmail(input.email)
+  if (!email) return fail("INVALID", WATCH.badEmail, { field: "email" })
+  return withIssueLock(issueId, async () => {
+    const issue = await db.issue.findUnique({ where: { id: issueId } })
+    if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+    const outcome = await followByEmail(db, issue, email, now)
+    if (outcome === "blocked") {
+      return fail("CONFLICT", WATCH.blocked, { field: "email" })
+    }
+    if (outcome === "already") return ok({ already: true })
+    await db.activityEntry.create({
+      data: {
+        issueId,
+        type: "status",
+        authorId: by.userId,
+        authorName: by.name,
+        // Never the address.
+        body: WATCH.activity,
+        createdAt: now,
+      },
+    })
+    return ok({ already: false })
   })
 }
 

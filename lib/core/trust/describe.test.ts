@@ -5,6 +5,7 @@ import { cleanLabel, fromLines } from "./describe"
 const report = (over: object) => ({
   id: "r1",
   channel: "api",
+  adminId: null,
   authorId: null,
   authorLogin: null,
   authorAssociation: null,
@@ -23,6 +24,13 @@ describe("the lines above a report", () => {
       const lines = fromLines(report({ reporter: { externalId } }), undefined)
       expect(lines.join("\n")).not.toContain("jane@example.com")
     }
+  })
+
+  it("tell an admin's own request from a report they pass on", () => {
+    const lines = (adminId: string | null) =>
+      fromLines(report({ channel: "admin", adminId }), undefined)
+    expect(lines("u1")[0]).toBe("From: an admin of this install.")
+    expect(lines(null)[0]).toContain("An admin passed it on.")
   })
 
   it("keep a claim in a name or a label from reading as Kaido's", () => {

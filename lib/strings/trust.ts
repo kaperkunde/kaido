@@ -113,6 +113,21 @@ export const requestCopy = {
   noApps: "Add an app first.",
 }
 
+/** Filing what somebody told the team outside Kaido. */
+export const receivedCopy = {
+  link: "File a report you received",
+  title: "File a report you received",
+  lead: "For what somebody sent you outside Kaido, for example by email. It is handled like any other report, not as your own request.",
+  email: "Their email address",
+  emailHint:
+    "They get the issue’s updates there, without confirming. Check the address.",
+  text: "What did they write?",
+  textHint: "It can join an issue that is about the same.",
+  send: "File report",
+  activity: (name: string, throughMcp: boolean) =>
+    `Filed by ${name}${throughMcp ? " through an agent" : ""} for somebody who wrote to the team`,
+}
+
 /** Reporting a problem with Kaido itself. */
 export const kaidoCopy = {
   appName: "Kaido",

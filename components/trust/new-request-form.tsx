@@ -2,21 +2,47 @@
 
 import { IDLE, type ActionState } from "@kaperkunde/next-kit"
 import { FormError } from "@kaperkunde/ui/form-status"
-import { Select, Textarea } from "@kaperkunde/ui/input"
+import { Input, Select, Textarea } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
 import { SubmitButton } from "@kaperkunde/ui/submit-button"
 import { useRouter } from "next/navigation"
 import { useActionState, useEffect, type ReactNode } from "react"
 
-import { createRequestAction, reportKaidoAndSwitch } from "@/lib/actions/trust"
+import {
+  createRequestAction,
+  fileReportAction,
+  reportKaidoAndSwitch,
+} from "@/lib/actions/trust"
+import { MAX_TEXT_CHARS } from "@/lib/core/intake/schema"
 import { paths } from "@/lib/core/urls"
-import { kaidoCopy, requestCopy as words } from "@/lib/strings/trust"
+import {
+  kaidoCopy,
+  receivedCopy,
+  requestCopy as words,
+} from "@/lib/strings/trust"
 
-export function NewRequestForm({
-  apps,
-}: {
-  apps: { slug: string; name: string }[]
-}) {
+type Apps = { slug: string; name: string }[]
+
+function AppField({ apps, typed }: { apps: Apps; typed?: string }) {
+  return (
+    <Field label={words.app} htmlFor="request-app">
+      <Select
+        id="request-app"
+        name="app"
+        className="min-h-11"
+        defaultValue={typed}
+      >
+        {apps.map((app) => (
+          <option key={app.slug} value={app.slug}>
+            {app.name}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  )
+}
+
+export function NewRequestForm({ apps }: { apps: Apps }) {
   const [state, action] = useActionState(createRequestAction, IDLE)
   const typed = state.status === "error" ? state.values : undefined
 
@@ -28,20 +54,43 @@ export function NewRequestForm({
       label={words.text}
       send={words.send}
     >
-      <Field label={words.app} htmlFor="request-app">
-        <Select
-          id="request-app"
-          name="app"
+      <AppField apps={apps} typed={typed?.app} />
+    </RequestForm>
+  )
+}
+
+/** Somebody else's words, with the address that gets the updates. */
+export function ReceivedReportForm({ apps }: { apps: Apps }) {
+  const [state, action] = useActionState(fileReportAction, IDLE)
+  const typed = state.status === "error" ? state.values : undefined
+
+  if (apps.length === 0) return <p>{words.noApps}</p>
+  return (
+    <RequestForm
+      state={state}
+      action={action}
+      label={receivedCopy.text}
+      hint={receivedCopy.textHint}
+      maxLength={MAX_TEXT_CHARS}
+      send={receivedCopy.send}
+    >
+      <AppField apps={apps} typed={typed?.app} />
+      <Field label={receivedCopy.email} htmlFor="request-email">
+        <Input
+          id="request-email"
+          name="email"
+          type="email"
+          required
+          maxLength={254}
+          autoComplete="off"
           className="min-h-11"
-          defaultValue={typed?.app}
-        >
-          {apps.map((app) => (
-            <option key={app.slug} value={app.slug}>
-              {app.name}
-            </option>
-          ))}
-        </Select>
+          aria-describedby="request-email-hint"
+          defaultValue={typed?.email}
+        />
       </Field>
+      <p id="request-email-hint" className="text-muted-foreground text-sm">
+        {receivedCopy.emailHint}
+      </p>
     </RequestForm>
   )
 }
@@ -64,12 +113,16 @@ function RequestForm({
   state,
   action,
   label,
+  hint = words.textHint,
+  maxLength = 8000,
   send,
   children,
 }: {
   state: ActionState<{ number: number }>
   action: (form: FormData) => void
   label: string
+  hint?: string
+  maxLength?: number
   send: string
   children?: ReactNode
 }) {
@@ -92,13 +145,13 @@ function RequestForm({
           name="text"
           rows={8}
           required
-          maxLength={8000}
+          maxLength={maxLength}
           aria-describedby="request-hint"
           defaultValue={typed?.text}
         />
       </Field>
       <p id="request-hint" className="text-muted-foreground text-sm">
-        {words.textHint}
+        {hint}
       </p>
       <FormError error={state.status === "error" ? state.error : null} />
       <SubmitButton size="lg" className="min-h-11" pendingText={words.sending}>

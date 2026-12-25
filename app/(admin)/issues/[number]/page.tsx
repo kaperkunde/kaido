@@ -7,6 +7,7 @@ import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { Reproduction } from "@/components/fix/reproduction"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
+import { AddWatcher } from "@/components/issues/add-watcher"
 import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
 import { CloseOrReopen } from "@/components/issues/header-actions"
@@ -100,6 +101,7 @@ export default async function IssuePage({
             provider ? forgeNames[provider] : undefined,
           )}
         </p>
+        <AddWatcher number={number} />
       </section>
     </>
   )

@@ -12,8 +12,9 @@ import {
   proposeTrusted,
   removeTrusted,
 } from "@/lib/core/trust/list"
+import { MAX_TEXT_CHARS } from "@/lib/core/intake/schema"
 import { reportKaidoProblem } from "@/lib/core/trust/kaido"
-import { createRequest } from "@/lib/core/trust/request"
+import { createRequest, fileReceivedReport } from "@/lib/core/trust/request"
 import { trustErrors } from "@/lib/strings/trust"
 
 /**
@@ -193,6 +194,47 @@ export const createNewRequest = defineAction({
   },
 })
 
+export const fileReport = defineAction({
+  name: "file_report",
+  title: "File a report somebody sent you",
+  description:
+    "Use this when somebody told the team of a problem or a wish outside Kaido, for example by email, and an admin wants it filed for them. It is handled like any other report, not as a trusted request, and may join an issue about the same. That person gets the issue's updates by email and is not asked to confirm.",
+  kind: "write",
+  openWorld: true,
+  input: z.object({
+    app: app.describe("The app's slug."),
+    email: z
+      .string()
+      .trim()
+      .min(1)
+      .max(254)
+      .describe("The address of the person who reported it."),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_TEXT_CHARS)
+      .describe("What they wrote, as plain text."),
+  }),
+  output: z.object({
+    number: z.number().int(),
+    merged: z.boolean().describe("It joined an issue that was there."),
+  }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    return fileReceivedReport(ctx.db, {
+      orgId: org.orgId,
+      app: input.app,
+      email: input.email,
+      text: input.text,
+      by: by(ctx),
+      throughMcp: ctx.door === "mcp",
+      now: ctx.now,
+    })
+  },
+})
+
 export const reportKaido = defineAction({
   name: "report_kaido_problem",
   title: "Report a problem with Kaido",
@@ -220,5 +262,6 @@ export const actions: AnyAction[] = [
   proposeTrustedRequester,
   removeTrustedRequester,
   createNewRequest,
+  fileReport,
   reportKaido,
 ]
