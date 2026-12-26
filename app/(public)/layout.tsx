@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 
+import { AdminLink } from "@/components/public/admin-link"
 import { BrandHeader } from "@/components/shared/brand-header"
 import { Branded } from "@/components/shared/branded"
 import { PoweredBy } from "@/components/shared/powered-by"
@@ -26,7 +27,9 @@ export default async function PublicLayout({
     >
       <BrandHeader branding={branding} />
       <main className="flex flex-1 flex-col gap-4">{children}</main>
-      <PoweredBy branding={branding} />
+      <PoweredBy branding={branding}>
+        <AdminLink />
+      </PoweredBy>
     </Branded>
   )
 }
