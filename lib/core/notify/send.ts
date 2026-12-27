@@ -2,7 +2,7 @@ import { publicFetch } from "@kaperkunde/security/net"
 
 import { forgeFor } from "@/lib/core/forge"
 import { sendMail } from "@/lib/core/mail"
-import { confirmedEmail } from "@/lib/core/notify"
+import { confirmedEmail, keptBack } from "@/lib/core/notify"
 import { replyLink } from "@/lib/core/notify/reply-link"
 import { statusPath } from "@/lib/core/portal/status-link"
 import { secretBox } from "@/lib/core/security/secrets"
@@ -110,15 +110,22 @@ async function webhook(
   return error === null ? { ok: true } : { ok: false, error }
 }
 
-async function email(db: Db, row: Row, now: Date): Promise<Sent> {
+async function email(
+  db: Db,
+  row: Row,
+  now: Date,
+  withNumber: boolean,
+): Promise<Sent> {
   const to = confirmedEmail(row.watcher.reporter)
   if (!to) return { ok: false, error: "no confirmed address", final: true }
   const { app, org, number } = row.issue
   const status = statusUrl(row)
   const result = await sendMail(db, {
     to,
-    subject: `${MAIL.subject[row.kind]} (#${number})`,
-    heading: MAIL.heading(number, app.name),
+    subject: withNumber
+      ? `${MAIL.subject[row.kind]} (#${number})`
+      : MAIL.subject[row.kind],
+    heading: withNumber ? MAIL.heading(number, app.name) : app.name,
     paragraphs: [MAIL.subject[row.kind]],
     quote: bodyOf(row).split("\n"),
     cta:
@@ -216,14 +223,22 @@ export async function sendDue(
     if (claimed.count === 0) continue
     let result: Sent
     try {
+      // Asked again: it may have been made confidential since it was queued.
+      const issue = await db.issue.findUniqueOrThrow({
+        where: { id: row.issueId },
+        select: { confidential: true },
+      })
+      const kept = await keptBack(db, row.kind, issue, row.watcher.reporter)
       result =
-        row.channel === "webhook"
-          ? await webhook(db, row, now, deps)
-          : row.channel === "email"
-            ? await email(db, row, now)
-            : row.channel === "forge"
-              ? await forgeComment(db, row, posted)
-              : { ok: false, error: "no channel", final: true }
+        kept === "all"
+          ? { ok: false, error: "the issue is confidential", final: true }
+          : row.channel === "webhook"
+            ? await webhook(db, row, now, deps)
+            : row.channel === "email"
+              ? await email(db, row, now, kept === null)
+              : row.channel === "forge"
+                ? await forgeComment(db, row, posted)
+                : { ok: false, error: "no channel", final: true }
     } catch (error) {
       // Only the class: a message may hold an address or a secret.
       result = {

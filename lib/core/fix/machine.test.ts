@@ -230,7 +230,7 @@ describe("the note for the person who merges", () => {
     const { repo } = await push(id, undefined, NOTE)
     await pass()
     const { body } = prsOf(repo)[0]!
-    expect(body).toContain("written by a coding agent from public reports")
+    expect(body).toContain("written by a coding agent from reports: review")
     expect(body).toContain("Checked: a test with two files")
     expect(body).toContain("Kaido did not check it")
     expect(body).not.toMatch(/abc123|@sam|#3|https:\/\/|KAIDO-NOTE/)
@@ -266,6 +266,57 @@ describe("the note for the person who merges", () => {
     expect(body.indexOf("Checked:")).toBeGreaterThan(
       body.indexOf("Needs a person:"),
     )
+  })
+})
+
+describe("the pull request of a confidential issue", () => {
+  async function bodyFor(confidential: boolean) {
+    const at = await setUp({ strategy: "merge_dev", targetBranch: "dev" })
+    const id = await queue(at)
+    const { issueId } = await read(id)
+    await test.db.issue.update({
+      where: { id: issueId },
+      data: { confidential },
+    })
+    await pass()
+    const { branch, repo } = await push(id)
+    await pass()
+    await pass()
+    const { prNumber } = await read(id)
+    await test.db.pullRun.create({
+      data: {
+        orgId: at.app.orgId,
+        repoId: at.repo.id,
+        prNumber: prNumber!,
+        title: "A fix",
+        headRef: branch,
+        baseRef: "dev",
+        startSha: "a",
+        headSha: "a",
+        trigger: "schedule",
+        state: "stopped",
+        holdWhy: "Any visitor can read every invoice.",
+      },
+    })
+    fakes.forge.checks.set(branch, [check("passed")])
+    await pass(3)
+    const run = await read(id)
+    expect(run.state).toBe("pr_for_human")
+    // The team reads it in Kaido either way.
+    expect(run.outcome).toContain("every invoice")
+    const pull = prsOf(repo).find(({ base }) => base === "main")!
+    return pull.body.replace(/run \d+ for Kaido issue \d+/, "run")
+  }
+
+  it("does not say why a person is needed, nor that it is one", async () => {
+    const open = await bodyFor(false)
+    expect(open).toMatch(/^Needs a person: .*every invoice/)
+    const kept = await bodyFor(true)
+    expect(kept).toMatch(/^Needs a person\.\n/)
+    expect(kept).not.toContain("invoice")
+    // But for that line they are the same.
+    const rest = (body: string) => body.slice(body.indexOf("\n"))
+    expect(rest(kept)).toBe(rest(open))
   })
 })
 

@@ -93,24 +93,35 @@ const BLOCKED: Record<string, string> = {
   stalled: "The session lost contact with its environment.",
 }
 
+const fields = z.record(z.string(), z.unknown())
+
+/** A tool's input, also where the server sends it as text. */
+function readInput(input: unknown): unknown {
+  if (typeof input !== "string") return fields.safeParse(input).data?.command
+  try {
+    return fields.safeParse(JSON.parse(input)).data?.command ?? input
+  } catch {
+    return input
+  }
+}
+
 /**
- * What there is of a pending permission. The server may leave a long command
- * out, or all of it: a request can be declined without.
+ * What there is of a pending permission. The server says so where a command is
+ * too long to show, or may leave out all of it: a request can be declined
+ * without.
  */
 function readPermission(pending: unknown): FixerPermission {
-  const read = z.record(z.string(), z.unknown()).safeParse(pending)
-  const given = read.success ? read.data : {}
-  const input = z.record(z.string(), z.unknown()).safeParse(given.input)
+  const given = fields.safeParse(pending).data ?? {}
   const first = (...values: unknown[]) =>
     values.find((value) => typeof value === "string" && value.trim() !== "") as
       string | undefined
   const id = first(given.request_id)
   const tool = first(given.tool_name, given.tool)
-  const wants = first(
-    given.command,
-    input.success ? input.data.command : undefined,
-    given.description,
-  )
+  const withheld = first(given.input_withheld)
+  const described = first(given.description)
+  const wants =
+    first(given.command, readInput(given.input)) ??
+    first([withheld, described].filter(Boolean).join(" "))
   const why = first(given.reason, given.decision_reason)
   return {
     ...(id ? { id } : {}),
