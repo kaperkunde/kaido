@@ -23,6 +23,7 @@ import {
   INSTRUCTIONS,
   LIMIT,
   OUTSIDE,
+  PERMISSION,
   RESUME,
   RETRY,
   WAIT,
@@ -92,6 +93,7 @@ import {
   startWait,
   type Seen,
 } from "./outside"
+import { onPermission } from "./permission"
 import { resumeRun } from "./queue"
 import { readQuiet } from "./quiet"
 import { keptTest, readReproduction } from "./reproduce"
@@ -1140,6 +1142,29 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!overdue) await deliverWaiting(db, run)
   }
 
+  if (poll.state === "blocked" && poll.permission) {
+    await onPermission(run, poll.permission, now, async ({ person }, entry) => {
+      const moved = await move(
+        db,
+        run,
+        {
+          ...(person
+            ? { state: "blocked", blockedOn: PERMISSION.waits }
+            : { state: "session_running", blockedOn: null }),
+          // The time it waited for a person does not count.
+          ...(!person && run.state === "blocked" ? { startedAt: now } : {}),
+          summary,
+          error: null,
+        },
+        now,
+        entry?.event,
+        entry?.detail,
+        entry?.facts,
+      )
+      return moved !== null
+    })
+    return
+  }
   if (poll.state === "blocked") {
     const blockedOn = oneLine(poll.blockedOn ?? "The session waits for you.")
     await move(

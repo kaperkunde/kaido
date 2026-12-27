@@ -1,6 +1,7 @@
 import { Button, ButtonLink } from "@kaperkunde/ui/button"
 import { Input, Select } from "@kaperkunde/ui/input"
 
+import { PermissionsAsked } from "@/components/fix/permissions-asked"
 import { ExportButton } from "@/components/issues/export-button"
 import { NoOrganization, VerdictPill } from "@/components/issues/parts"
 import { landingsOf } from "@/components/review/landings"
@@ -136,6 +137,7 @@ export default async function IssuesPage({
           </>
         }
       />
+      {triaging && <PermissionsAsked />}
       {triaging && (
         <TriageQueue items={queue.items} total={queue.total} repos={repos} />
       )}

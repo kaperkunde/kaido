@@ -1,5 +1,10 @@
 import { githubHost } from "@/lib/core/forge/github/app"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
+import {
+  askedPermission,
+  ASKS_PERMISSION,
+  type PermissionAsk,
+} from "@/lib/core/fix/permission"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import { llmConfig } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
@@ -51,6 +56,7 @@ const runBrief = {
   verdict: true,
   reason: true,
   blockedOn: true,
+  sessionUrl: true,
   updatedAt: true,
   startSha: true,
   headSha: true,
@@ -72,7 +78,12 @@ const runBrief = {
 type Brief = Pick<PullRun, keyof typeof runBrief>
 
 /** What the list says about the fixer's run. */
-function brief(run: Brief | undefined, head: string, closed: boolean) {
+function brief(
+  run: Brief | undefined,
+  head: string,
+  closed: boolean,
+  permission: PermissionAsk | null,
+) {
   // Opened again: what is left of it is what the fixer said.
   const reopened = run?.state === "closed" && !closed
   const asks = run !== undefined && isStuck(run) && !waitsForIssue(run)
@@ -91,6 +102,8 @@ function brief(run: Brief | undefined, head: string, closed: boolean) {
         missing: run.headSha === head ? run.missingChecks : [],
         outcome: reopened ? run.closeWhy : (run.outcome ?? run.blockedOn),
         note: run.note,
+        permission,
+        sessionUrl: run.sessionUrl,
         at: run.updatedAt.toISOString(),
       }
     : null
@@ -219,6 +232,17 @@ export async function listOpenPulls(
     allPullRuns.flatMap(([key, run]) =>
       run.holdWhy ? [[key, run.holdWhy] as const] : [],
     ),
+  )
+  // Only these few are read with their timeline.
+  const permissions = new Map(
+    (
+      await db.pullRun.findMany({
+        where: {
+          id: { in: allPullRuns.map(([, run]) => run.id) },
+          ...ASKS_PERMISSION,
+        },
+      })
+    ).map((run) => [run.id, askedPermission(run)] as const),
   )
   const opinions = Map.groupBy(
     await db.pullOpinion.findMany({
@@ -369,9 +393,10 @@ export async function listOpenPulls(
       pullRun && pullRun.headSha === pull.headSha
         ? isOver(pullRun.state) || isStuck(pullRun)
         : false
+    const permission = (pullRun && permissions.get(pullRun.id)) ?? null
     return {
       ask:
-        needsYou && github
+        needsYou && github && !permission
           ? pullAsk({
               title: pull.title,
               base: pull.base,
@@ -424,7 +449,7 @@ export async function listOpenPulls(
       ownBranch: pull.ownBranch,
       fixing: pull.fixing,
       github,
-      fixer: brief(pullRun, pull.headSha, closed),
+      fixer: brief(pullRun, pull.headSha, closed, permission),
     }
   })
   all.sort(

@@ -15,7 +15,12 @@ vi.mock("@kaperkunde/ui/button", () => ({
     <button data-variant={variant} {...props} />
   ),
 }))
+vi.mock("@/lib/actions/fix", () => ({
+  goOnWithoutPermissionAction: vi.fn(),
+  stopFixRunAction: vi.fn(),
+}))
 vi.mock("@/lib/actions/pulls", () => ({
+  stopPullRunAction: vi.fn(),
   mergePullAction: vi.fn(),
   cancelPullMergeAction: vi.fn(),
   closePullAction: vi.fn(),
@@ -68,6 +73,8 @@ const fixer: NonNullable<PullRow["fixer"]> = {
   missing: [],
   outcome: null,
   note: null,
+  permission: null,
+  sessionUrl: null,
   at: "2026-12-01T00:00:00.000Z",
 }
 const fixRun = { id: "f", number: 28, working: true, merges: false }
@@ -366,6 +373,29 @@ describe("the button on a pull request", () => {
       expect(said("paused")).toContain("out of usage")
       expect(said("failed")).toContain("could not form an opinion")
     })
+  })
+
+  it("asks about a permission in place of all else, as plain text", () => {
+    const change: Partial<PullRow> = {
+      ready: false,
+      waitsFor: "Waits for you: the fixer needs an answer",
+      fixer: {
+        ...fixer,
+        merge: true,
+        state: "blocked",
+        outcome: "The session asks for a permission.",
+        permission: { wants: "rm -f <b>x</b>", why: "It deletes a file." },
+        sessionUrl: "https://fixer.example/s",
+      },
+    }
+    const shown = html(change)
+    expect(buttons(change)).toEqual([
+      "Go on without it (recommended)",
+      "Stop the fix",
+    ])
+    expect(shown).toContain("rm -f &lt;b&gt;x&lt;/b&gt;")
+    expect(shown).toContain("It deletes a file.")
+    expect(shown).toContain('href="https://fixer.example/s"')
   })
 
   it("takes a merge that waits back", () => {

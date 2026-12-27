@@ -54,6 +54,7 @@ import {
   wokenFor,
   type Seen,
 } from "@/lib/core/fix/outside"
+import { onPermission } from "@/lib/core/fix/permission"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { readQuiet } from "@/lib/core/fix/quiet"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
@@ -87,7 +88,7 @@ import {
   type PullVerdict,
   type Repo,
 } from "@/lib/generated/prisma/client"
-import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
+import { LIMIT, OUTSIDE, PERMISSION, RESUME } from "@/lib/strings/fix"
 import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
@@ -1077,6 +1078,28 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await noteLimit(db, recorded, run.startedAt, now)
   } else if (!recorded && (tells || poll.state === "blocked")) {
     await sessionWorks(db, run.startedAt, now)
+  }
+  if (poll.state === "blocked" && poll.permission) {
+    await onPermission(run, poll.permission, now, async ({ person }, entry) => {
+      const moved = await movePull(
+        db,
+        run,
+        {
+          ...(person
+            ? { state: "blocked", blockedOn: PERMISSION.waits }
+            : { state: "running", blockedOn: null }),
+          // The time it waited for a person does not count.
+          ...(!person && run.state === "blocked" ? { startedAt: now } : {}),
+          error: null,
+        },
+        now,
+        entry?.event,
+        entry?.detail,
+        entry?.facts,
+      )
+      return moved !== null
+    })
+    return
   }
   if (poll.state === "blocked") {
     const blockedOn = oneLine(poll.blockedOn ?? "The session waits for you.")

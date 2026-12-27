@@ -7,6 +7,7 @@ import { ABANDON } from "@/lib/strings/fix"
 import { readSaid } from "./abandon"
 import { findingViews } from "./findings"
 import { outsideView } from "./outside"
+import { askedPermission } from "./permission"
 import { questionOf, questionSelect } from "./question"
 import { asksPerson, NOT_WAITING } from "./states"
 import { timelineOf } from "./store"
@@ -123,6 +124,7 @@ export async function runDetail(db: Db, run: Row) {
     testBranch: run.testBranch,
     testNote: run.testNote,
     blockedOn: run.blockedOn,
+    permission: askedPermission(run),
     // Also for runs stored before these words.
     outcome:
       summary.question && asksPerson(run)

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerNote } from "@/components/fix/fixer-words"
+import { PermissionCard } from "@/components/fix/permission-card"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { WaitsOutside } from "@/components/fix/waits-outside"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
@@ -47,9 +48,9 @@ export default async function PullRunPage({
         actions={
           <>
             <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
-            {!isOver(run.state) && run.state !== "merging" && (
-              <StopRunButton runId={run.id} />
-            )}
+            {!isOver(run.state) &&
+              run.state !== "merging" &&
+              !run.permission && <StopRunButton runId={run.id} />}
           </>
         }
       />
@@ -73,10 +74,20 @@ export default async function PullRunPage({
         {run.outcome && run.outcome !== run.judged?.reason && (
           <p className="wrap-anywhere">{run.outcome}</p>
         )}
-        {waits && !run.waitingForIssue && !isOver(run.state) && (
-          <p className="break-words">{waits}</p>
-        )}
+        {waits &&
+          !run.permission &&
+          !run.waitingForIssue &&
+          !isOver(run.state) && <p className="break-words">{waits}</p>}
       </div>
+
+      {run.permission && (
+        <PermissionCard
+          pull
+          runId={run.id}
+          asked={run.permission}
+          sessionUrl={run.sessionUrl}
+        />
+      )}
 
       {run.waitingForIssue && (
         <WaitsForIssue issue={run.waitingForIssue}>

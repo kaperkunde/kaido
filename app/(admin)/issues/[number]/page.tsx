@@ -5,6 +5,7 @@ import { Findings } from "@/components/fix/findings"
 import { CommentDelivery } from "@/components/fix/fixer-words"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
+import { PermissionsAsked } from "@/components/fix/permissions-asked"
 import { Reproduction } from "@/components/fix/reproduction"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { AddWatcher } from "@/components/issues/add-watcher"
@@ -257,6 +258,7 @@ export default async function IssuePage({
         <MoveToApp number={number} apps={appChoice.apps} />
       )}
 
+      <PermissionsAsked issueId={issue.id} />
       <WaitingDecision detail={detail} repos={landingsOf(setup)} />
 
       <Findings
