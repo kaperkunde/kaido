@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto"
 
 export const API_KEY_PREFIX = "kd_live_"
 export const OUTAGE_KEY_PREFIX = "kd_outage_"
+export const ASK_KEY_PREFIX = "kd_ask_"
 export const ADMIN_TOKEN_PREFIX = "kd_admin_"
 
 export function hashToken(token: string): string {

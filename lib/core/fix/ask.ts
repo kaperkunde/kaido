@@ -120,6 +120,38 @@ export function readForm(given: unknown, allowed: AskAction[]): ReadForm {
   return { ask: null, draft, problems }
 }
 
+/**
+ * The same check for who can still put it right: an option that `readForm`
+ * leaves out is a problem here.
+ */
+export function checkForm(
+  given: unknown,
+  allowed: AskAction[],
+): { ask: Ask | null; problems: string[] } {
+  const { ask, problems: found } = readForm(given, allowed)
+  const problems = [...found]
+  const form = cleaned(given)
+  const options =
+    isObject(form) && Array.isArray(form.options) ? form.options : []
+  if (options.length > OPTIONS_MAX) {
+    problems.push(`options: at most ${OPTIONS_MAX}`)
+  }
+  for (const [index, option] of options.entries()) {
+    const at = `options.${index}`
+    if (!isObject(option)) {
+      problems.push(`${at}: is not an object`)
+    } else if (!allowed.includes(option.action as AskAction)) {
+      problems.push(`${at}.action: must be one of ${allowed.join(", ")}`)
+    } else {
+      const issues = askOptionSchema.safeParse(option).error?.issues ?? []
+      for (const { path, message } of issues) {
+        problems.push(`${[at, ...path].join(".")}: ${message}`)
+      }
+    }
+  }
+  return { ask: problems.length === 0 ? ask : null, problems }
+}
+
 const keyOf = (option: unknown) =>
   isObject(option) ? [option.action, option.answer] : null
 

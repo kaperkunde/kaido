@@ -13,6 +13,13 @@ import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import type { AskDraft } from "@/lib/core/contracts/ask"
 import { plain, readAbandon } from "@/lib/core/fix/abandon"
 import { PULL_ASKS, readAsk } from "@/lib/core/fix/ask"
+import {
+  askedByCall,
+  mayAskAgain,
+  newAskCall,
+  withAsked,
+  withoutKey,
+} from "@/lib/core/fix/ask-call"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
   currentFailure,
@@ -522,6 +529,7 @@ async function goOn(
   )
   if (!starting) return
   if (!alone) {
+    await mayAskAgain(db, { pullRunId: run.id }, run.limitedAt !== null)
     const sent = there.ok
       ? await fixer.send(sessionId, await goOnWords(db, run, wrong))
       : there
@@ -784,7 +792,9 @@ async function start(
   const failures = untried(run)
     ? failuresOf(run)
     : withFailure(run, "code", wrong, true).failures
+  const askCall = await newAskCall(db, { pullRunId: run.id })
   const task = buildPullTask({
+    askCall,
     repo: repo.fullName,
     number: run.prNumber,
     title: pr.title,
@@ -826,7 +836,7 @@ async function start(
       attempts: run.attempts + 1,
       conflicted: run.conflicted || conflicts,
       failures,
-      taskText: task,
+      taskText: withoutKey(task, askCall),
       sessionId: null,
       sessionUrl: null,
       blockedOn: null,
@@ -1003,7 +1013,24 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     else await movePull(db, run, { error: polled.message }, now)
     return
   }
-  const { poll: reported, told } = apart(polled)
+  const { poll: heardFrom, told } = apart(polled)
+  const fresh = heard(run, heardFrom)
+  // Read after the poll: a turn that ended made its calls before that.
+  const asked = await askedByCall(db, { pullRunId: run.id })
+  const reported = withAsked(heardFrom, asked, {
+    allowed: PULL_ASKS,
+    isEnd: (text) =>
+      Boolean(
+        readAbandon(text) ||
+        readClose(text) ||
+        readLeft(text) ||
+        readVerdict(text) ||
+        readStep(text) ||
+        readNote(text) ||
+        readOutside(text),
+      ),
+    now,
+  })
   const message = reported.lastMessage?.text
   // A person's press or cancel meanwhile counts over the verdict.
   const acts = run.judging && !run.merge
@@ -1027,7 +1054,6 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const finished = Boolean(
     left || verdict || step || outside || readNote(message) || told.length > 0,
   )
-  const fresh = heard(run, reported)
   const poll = readQuiet(
     reported,
     finished && fresh,
