@@ -56,6 +56,11 @@ export type IngestInput = {
   admin?: { id: string; name: string; throughMcp: boolean }
   /** Not an admin's own request: how the issue's activity says where it came from. */
   filedBy?: string
+  /**
+   * A new report gets an issue of its own that stays with the team: never on
+   * the forge or the portal, and nobody else's report joins it.
+   */
+  confidential?: boolean
   /** A reply to this issue (its number in the app's organization). */
   issueNumber?: number | null
   metadata?: Record<string, string | number | boolean | null>
