@@ -108,6 +108,13 @@ const pauseOf = (pause: PauseView | null) =>
     triesAt: pause.triesAt?.toISOString() ?? null,
   }
 
+export const machineWait = z
+  .object({ since: z.string() })
+  .nullable()
+  .describe(
+    "Set while its checks are queued because no machine is free to run them. It goes on by itself and asks nothing of a person.",
+  )
+
 export const outsideWait = z
   .object({
     note: z
@@ -239,6 +246,7 @@ const summary = z.object({
     ),
   waitingForIssue: issueWait,
   waitsOutside: outsideWait,
+  waitsForMachine: machineWait,
   buildsOnIssue: z
     .number()
     .int()

@@ -6,7 +6,7 @@ import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { PermissionCard } from "@/components/fix/permission-card"
 import { ExternalLink } from "@/components/fix/safe-link"
-import { WaitsOutside } from "@/components/fix/waits-outside"
+import { WaitsForMachine, WaitsOutside } from "@/components/fix/waits-outside"
 import { BlockCard } from "@/components/pulls/block-card"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
 import { Judged, PullStatePill } from "@/components/pulls/pull-state"
@@ -104,6 +104,8 @@ export default async function PullRunPage({
           {!isOver(run.state) && <FixerNote note={waits} step="fix" />}
         </WaitsForIssue>
       )}
+
+      {run.waitsForMachine && <WaitsForMachine wait={run.waitsForMachine} />}
 
       {run.waitsOutside && <WaitsOutside wait={run.waitsOutside} />}
 

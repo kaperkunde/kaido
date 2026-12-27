@@ -1,3 +1,4 @@
+import { pullWaitsForMachine } from "@/lib/core/fix/free-machine"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
@@ -37,6 +38,8 @@ export type Around = {
     state: FixState
     /** It merges it without a press. */
     merges: boolean
+    /** Its checks are queued: no machine is free. */
+    queued?: boolean
   } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
@@ -94,6 +97,9 @@ function merging(
   // The next look sends it to the fixer.
   if (pull.checks === "failed" || pull.conflicts) return others(fixer)
   if (asks) return others(WAITS.thenPress)
+  if (pullWaitsForMachine(run) && pull.checks === "running") {
+    return others(WAITS.machine(true))
+  }
   const missed = awaited(run)
   // What is stored about the pull request can be the newer of the two.
   const late = missed?.filter((name) => !pull.ran?.includes(name)) ?? []
@@ -126,7 +132,7 @@ export function notStarted(
 
 /** While a fix run has its branch. */
 function fixing(
-  { number, state, merges }: NonNullable<Around["fixRun"]>,
+  { number, state, merges, queued }: NonNullable<Around["fixRun"]>,
   pressed: boolean,
 ): Standing {
   if (state === "paused" || state === "blocked") {
@@ -134,6 +140,7 @@ function fixing(
   }
   if (pressed) return others(WAITS.fixThenMerge(number))
   if (!merges) return others(WAITS.fixer)
+  if (queued) return others(WAITS.machine(true))
   return others(
     ["waiting_ci", "branch_pushed", "waiting_outside"].includes(state)
       ? WAITS.mergesItself
@@ -175,7 +182,7 @@ export function standing(
     }
     return run.merge
       ? merging(pull, run, required, around.block, now)
-      : others(WAITS.fixer)
+      : others(pullWaitsForMachine(run) ? WAITS.machine(false) : WAITS.fixer)
   }
   if (droppedByRenovate(pull)) return you(CLOSE.dropped)
   if (pull.draft) return others(WAITS.draft)

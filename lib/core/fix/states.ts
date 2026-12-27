@@ -71,6 +71,8 @@ export function asksPerson(run: {
 /** What became of a run's checks, as `ciState` says it. */
 export const CI = {
   pending: "pending",
+  /** Pending, and all that is left is queued (`free-machine.ts`). */
+  queued: "waiting for a machine",
   passed: "passed",
   failed: "failed",
   timedOut: "timed out",

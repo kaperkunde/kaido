@@ -487,6 +487,22 @@ wizard does not take it for the user's own first app.
 - A person can pause the queue too (`set_fixer_pause`); that only stops what
   has not started, and only a person ends it.
 
+## Checks that wait for a machine
+
+- Checks may take 60 minutes (`CI_TIMEOUT_MS`), counted while one of them runs.
+  While all that is left is queued (`ForgeCheckRun.queued`, only from GitHub's
+  check runs), Kaido goes on waiting, for 3 days in all
+  (`lib/core/fix/free-machine.ts`). When that ends, the 60 minutes start anew.
+  A required or expected check that does not show is not a queued one.
+- A fix run says so in `ciState`, a pull request run in `awaits`. The fix run
+  stays `waiting_ci` but holds no place, is looked at every 3 minutes, and goes
+  on with a comment. After 3 days a person gets it; a merge that was asked for
+  stays asked.
+- A run a person got only for that time (`ciState` "timed out") goes on by
+  itself once the checks of the same commit are in (`lateChecks`): it is
+  delivered again, with every look on the way. Not when its branch moved, a
+  step comes first, or a later run or a pull request run is at it.
+
 ## Checks that fail for a reason outside the code
 
 - No free machine, a network fault, a service that was down: such a failure

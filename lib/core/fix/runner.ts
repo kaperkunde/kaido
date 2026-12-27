@@ -4,9 +4,11 @@ import type { Db } from "@/lib/db"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 
 import { endIssueWaits } from "./issue-wait"
+import { waitsForMachine } from "./free-machine"
 import { advance } from "./machine"
+import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
-import { BUSY_STATES, isFinal, NOT_WAITING } from "./states"
+import { BUSY_STATES, CI, isFinal, NOT_WAITING } from "./states"
 import { giveTurnBack, mayStart } from "./usage"
 import { endWaits } from "./wait"
 
@@ -15,8 +17,9 @@ import { endWaits } from "./wait"
  * side by side, then fills the free places one by one (`Repo.parallelFixes`):
  * runs that are half done first, then fix runs, then pull request runs.
  * Several repositories run side by side too. A run that waits for another fix,
- * for an issue or for something outside the code holds no place. While the fixer is paused (`usage.ts`) none starts and none
- * goes on.
+ * for an issue, for something outside the code or for a machine to run its
+ * checks holds no place. While the fixer is paused (`usage.ts`) none starts and
+ * none goes on.
  */
 
 const OLDEST = [{ createdAt: "asc" as const }]
@@ -51,7 +54,9 @@ export async function fixPass(
         where: { repoId, state: { in: BUSY_STATES }, ...NOT_WAITING },
         orderBy: oldestFix,
       })
-    ).map((fix) => ({ fix })),
+    )
+      .filter((fix) => !waitsForMachine(fix))
+      .map((fix) => ({ fix })),
     ...(
       await db.pullRun.findMany({
         where: { repoId, state: { in: PULL_BUSY } },
@@ -117,7 +122,18 @@ export async function fixPass(
 /** Runs that wait for something outside the code hold no place either. */
 async function watchOutside(db: Db, repoId: string, now: Date) {
   const runs = await db.fixRun.findMany({
-    where: { repoId, state: "waiting_outside" },
+    where: {
+      repoId,
+      OR: [
+        { state: "waiting_outside" },
+        {
+          state: "waiting_ci",
+          ciState: CI.queued,
+          ...NOT_WAITING,
+          updatedAt: { lte: new Date(now.getTime() - LOOK_EVERY_MS) },
+        },
+      ],
+    },
     orderBy: oldestFix,
   })
   for (const run of runs) {
@@ -202,6 +218,7 @@ async function fixStep(
     after.state === "pr_open" ||
     after.state === "paused" ||
     after.state === "waiting_outside" ||
+    waitsForMachine(after) ||
     after.waitingForId !== null ||
     after.waitingForIssueId !== null ||
     // Its wait was over at once, or it starts anew: it is next in line.

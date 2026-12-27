@@ -1,4 +1,4 @@
-import { OUTSIDE } from "./fix"
+import { MACHINE, OUTSIDE } from "./fix"
 
 /** The words of the pull requests screen and its overview section. */
 
@@ -186,6 +186,9 @@ export const WAITS = {
     names.length
       ? `Merges once these have passed: ${named(names)}`
       : "Merges once its checks have passed",
+  /** Its checks are queued. */
+  machine: (merges: boolean) =>
+    `${MACHINE.title}.${merges ? " Then it merges." : ""}`,
   /** Something outside the code, in the fixer's own words. */
   outside: (note: string, merges: boolean) =>
     `${merges ? "Merges once its checks have passed. " : ""}${OUTSIDE.line(note)}`,
@@ -255,6 +258,9 @@ export const PULL_RUN = {
   stillRed: "Checks still fail.",
   stillConflicts: "It still has conflicts.",
   noResult: "The checks did not finish in time.",
+  /** `merges`: it was asked for, and stays so. */
+  noMachine: (merges: boolean) =>
+    `No machine picked its tests up in 3 days. Look at what runs them.${merges ? " It still merges once they pass." : ""}`,
   leftAlone: "The fixer left it alone.",
   nothing: "The fixer pushed no commits.",
   refusedPush:
