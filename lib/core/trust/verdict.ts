@@ -119,6 +119,10 @@ export async function trustedVerdict(
       ? decision.repoId
       : (requesters.map((row) => offered(row.repoId)).find(Boolean) ??
         (repos.length === 1 ? repos[0]!.id : null))
+  const tried = await triedAlready(db, issue.id, requesters)
+  // No trusted run starts after a reply, so the run that found this did not
+  // know of it: their words count for more, and the reviewer judges again.
+  const disputed = replied && Boolean(tried?.found)
   // What a person is offered never merges by itself.
   const asPullRequest = (effect: Decision): Decision =>
     effect.kind === "fix" ? { ...effect, delivery: "pr" } : effect
@@ -133,7 +137,12 @@ export async function trustedVerdict(
     const note = replied
       ? `${trustNotes.replied} ${trustNotes.noRepo}`
       : trustNotes.noRepo
-    return toPerson(note, suggested ?? { kind: "hold" })
+    return toPerson(
+      note,
+      suggested && (!disputed || suggested.kind === "fix")
+        ? suggested
+        : { kind: "hold" },
+    )
   }
   const picked =
     decision.kind === "fix"
@@ -154,7 +163,10 @@ export async function trustedVerdict(
     ...(reads ? { reads } : {}),
   }
 
-  const tried = await triedAlready(db, issue.id, requesters)
+  if (disputed) {
+    const asksFix = decision.kind === "fix" || suggested?.kind === "fix"
+    return toPerson(trustNotes.replied, asksFix ? fix : { kind: "hold" })
+  }
   if (replied || tried) {
     // A second run would only find the same.
     return toPerson(

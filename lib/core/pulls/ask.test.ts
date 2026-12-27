@@ -7,7 +7,6 @@ import { pullAsk } from "./ask"
 
 const pull: Parameters<typeof pullAsk>[0] = {
   title: "Pin the runner",
-  base: "main",
   form: null,
   opinion: null,
   hold: null,
@@ -41,6 +40,10 @@ describe("what is asked about a pull request", () => {
     expect(ask.options.map((option) => option.action)).not.toContain(action)
   })
 
+  it("is about its title where there is nothing more to say", () => {
+    expect(pullAsk(pull).summary).toBe("Pin the runner")
+  })
+
   it("takes the session's words, and adds what is missing", () => {
     const form = {
       question: "Is the key renewed?",
@@ -64,6 +67,7 @@ describe("what is asked about a pull request", () => {
   it.each<[string, string, Partial<typeof pull>, string, string]>([
     ["merge", "checks fail", { red: true }, "fix", "fix"],
     ["merge", "a fork is red", { red: true, fixable: false }, "hold", "hold"],
+    ["fix", "a step comes first", { red: true, hold: "x" }, "hold", "hold"],
     ["merge", "it is stuck", { stuck: true }, "fix", "retry"],
     ["merge", "a fix run asks", { fixerAsks: true }, "hold", "fixer"],
     ["fix", "nothing is wrong", {}, "merge", "merge"],
