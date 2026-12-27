@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Software that people run themselves can send reports straight to Kaido without
+  an API key: `POST /api/v1/apps/<org>/<app>/reports`, for every app whose portal
+  is on, by the portal's settings and limits. The answer says whether the person
+  has to confirm their address first. See docs/intake-api.md, "Without a key".
 - On the card of an issue that waits for you, a reason that is cut short with "…"
   now has "More" right below it, which opens the whole text in its place.
 - A fix or a merge you asked for is no longer given up because its checks are

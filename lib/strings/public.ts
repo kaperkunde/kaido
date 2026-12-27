@@ -182,6 +182,6 @@ export const publicStrings = {
     signInCta: "Sign in",
     signInReason: "You asked for a sign-in link.",
     ignore: "If this was not you, ignore this mail. Nothing happens.",
-    reason: "Someone entered this address on our support page.",
+    reason: "Someone entered this address on our support page or in an app.",
   },
 }

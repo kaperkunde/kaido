@@ -7,6 +7,7 @@ import {
   clientIpFromHeaders,
   type RateLimit,
 } from "@kaperkunde/security"
+import type { z } from "zod"
 
 import { verifyApiKey } from "@/lib/core/apps/keys"
 import type { Db } from "@/lib/db"
@@ -48,6 +49,7 @@ const TITLES: Record<number, string> = {
   404: "Not found",
   409: "Conflict",
   413: "Content too large",
+  415: "Unsupported media type",
   429: "Too many requests",
   500: "Internal server error",
 }
@@ -106,6 +108,41 @@ export async function readBody(request: Request): Promise<string | null> {
   return Buffer.concat(chunks).toString("utf8")
 }
 
+/** The body as the schema has it, or the answer that says what is wrong. */
+export async function readInput<T>(
+  request: Request,
+  schema: z.ZodType<T>,
+): Promise<T | Response> {
+  const raw = await readBody(request)
+  if (raw === null) {
+    return problemResponse(413, "INVALID", "The request is too large.")
+  }
+  let body: unknown
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return problemResponse(400, "INVALID", "The body is not JSON.")
+  }
+  const parsed = schema.safeParse(body)
+  if (parsed.success) return parsed.data
+  const [issue] = parsed.error.issues
+  return problemResponse(400, "INVALID", issue?.message ?? "Not valid.", {
+    field: issue?.path.map(String).join(".") || undefined,
+  })
+}
+
+/** Null without the header; an answer when it is not usable. */
+export function readSendKey(request: Request): string | null | Response {
+  const sendKey = request.headers.get(SEND_KEY_HEADER)
+  return sendKey !== null && (!sendKey || sendKey.length > MAX_SEND_KEY_CHARS)
+    ? problemResponse(
+        400,
+        "INVALID",
+        `${SEND_KEY_HEADER} takes 1 to ${MAX_SEND_KEY_CHARS} characters.`,
+      )
+    : sendKey
+}
+
 /** What a report was answered with the first time it was sent. */
 function firstOutcome(report: Report): ReportResponse["outcome"] {
   if (report.kind === "reply") return "reply"
@@ -140,32 +177,10 @@ export async function handleReport(
   const byKey = limited(`intake:key:${found.key.id}`, LIMITS.key)
   if (byKey) return byKey
 
-  const raw = await readBody(request)
-  if (raw === null) {
-    return problemResponse(413, "INVALID", "The request is too large.")
-  }
-  let body: unknown
-  try {
-    body = JSON.parse(raw)
-  } catch {
-    return problemResponse(400, "INVALID", "The body is not JSON.")
-  }
-  const parsed = reportRequestSchema.safeParse(body)
-  if (!parsed.success) {
-    const [issue] = parsed.error.issues
-    return problemResponse(400, "INVALID", issue?.message ?? "Not valid.", {
-      field: issue?.path.map(String).join(".") || undefined,
-    })
-  }
-  const input = parsed.data
-  const sendKey = request.headers.get(SEND_KEY_HEADER)
-  if (sendKey !== null && (!sendKey || sendKey.length > MAX_SEND_KEY_CHARS)) {
-    return problemResponse(
-      400,
-      "INVALID",
-      `${SEND_KEY_HEADER} takes 1 to ${MAX_SEND_KEY_CHARS} characters.`,
-    )
-  }
+  const input = await readInput(request, reportRequestSchema)
+  if (input instanceof Response) return input
+  const sendKey = readSendKey(request)
+  if (sendKey instanceof Response) return sendKey
   const byReporter = limited(
     `intake:reporter:${found.app.id}:${input.reporter}`,
     LIMITS.reporter,

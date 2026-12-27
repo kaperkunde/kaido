@@ -51,6 +51,10 @@ reason.
 - One report sent twice is another matter: an app's `Idempotency-Key`
   (`Report.sendKeyHash`) makes the second try answer as the first. It is checked
   again under the app's intake lock.
+- Software people run themselves has no key. Its reports
+  (`lib/core/portal/api.ts`) go through `submitReport` like the portal's form:
+  the same switch, rules and limits, and nothing the sender says is vouched for.
+  Its `Idempotency-Key`s are kept apart from those of keyed apps.
 - Other reports are compared by their vectors (`intake/match.ts`).
   `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
   publishes its client.

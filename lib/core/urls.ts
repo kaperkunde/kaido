@@ -55,6 +55,9 @@ export const paths = {
   ) => `/settings/${page}`,
 
   apiReports: () => "/api/v1/reports",
+  /** Without a key, for an app whose portal is on. */
+  apiAppReports: (org: string, app: string) =>
+    `/api/v1/apps/${org}/${app}/reports`,
   apiOutages: () => "/api/v1/outages",
   apiAsk: () => "/api/v1/ask",
   openapi: () => "/api/v1/openapi.json",
