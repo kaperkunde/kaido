@@ -732,12 +732,19 @@ that fills a seam there must keep honouring its override.
   wrong (`sendBack`, `lib/core/fix/machine.ts`). Then the reviewer's model fills
   it in from the note (`lib/core/review/card.ts`, every minute, also for what
   waited before). Without a model, or after three failures, Kaido uses words of
-  its own, so nothing waits unseen.
+  its own. Until then the list has it as a row that says so (`beingPrepared`),
+  and no count does. One card that fails never stops the others.
+- Cut text with `upTo` or `oneLine` (`lib/core/fix/cut.ts`, `claude-sessions.ts`):
+  Postgres refuses JSON with half an emoji in it.
 - The button of a suggestion is always the stored decision, whatever a form
   says. For a question that recommends closing, that decision is stored with it.
+  For a trusted request the last run's finding decides (`foundBy`): no fix is
+  recommended after a run that found nothing to fix or would close the issue.
 - A pull request's card is put together when it is listed
   (`lib/core/pulls/ask.ts`): the session's form (`PullRun.ask`), then the
-  opinion, then Kaido's words.
+  opinion, then Kaido's words. The main button is the answer to the question. A
+  session's question whose answer cannot be done now gives way to Kaido's, and
+  for `hold` there is no main button.
 - Its words are untrusted plain text. Notes and reports below it are markdown
   drawn by `components/fix/markdown.tsx`: no HTML, no images, and a link shows
   its real address.
@@ -773,7 +780,8 @@ that fills a seam there must keep honouring its override.
 A design goal: the common actions take few taps on a phone, and happen where
 the thing is listed, without a page change. What waits for a person is decided
 on the Issues screen (`components/review/decision-card.tsx`, the same card on
-the issue's page): one tap to approve or to pick an answer, two to comment. The rarer choices sit one step away.
+the issue's page): one tap to approve or to pick an answer. What fits any issue
+(Hold, a comment, an answer of one's own, another decision) is behind "More".
 Keep one clear confirmation before a merge, a publish or a delete, and none for
 what is easy to undo. An approval must apply to what the person saw.
 

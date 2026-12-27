@@ -99,10 +99,11 @@ const CLOSES: Partial<Record<AskOption["action"], CloseReasonInput>> = {
   close_spam: "spam",
 }
 
-/** A button, and in one line what it does. */
+/** A button. */
 type Choice = {
   label: string
-  effect: string
+  /** What it does, in one line, where the label does not say it all. */
+  effect?: string
   disabled?: boolean
   /** It opens a form first. */
   opens?: boolean
@@ -118,8 +119,9 @@ const BUTTON =
 
 /**
  * One issue that waits for a person: what it is about, what is asked, and a
- * button for each answer, the recommended one first. It is the same in the
- * list and on the issue's page. All that explains it is folded below.
+ * button for each answer, the recommended one first. What fits any issue is
+ * behind "More". It is the same in the list and on the issue's page. All that
+ * explains it is folded below.
  */
 export function DecisionCard({
   item,
@@ -137,6 +139,7 @@ export function DecisionCard({
   const id = useId()
   const { number, recommended, fixRepos, appChoice, ask } = item
   const [open, setOpen] = useState<"words" | "fix" | null>(null)
+  const [more, setMore] = useState(false)
   const [text, setText] = useState("")
   const [detail, setDetail] = useState<Detail | null>(null)
   const [note, setNote] = useState<string>()
@@ -323,14 +326,14 @@ export function DecisionCard({
     if (reason) {
       return {
         label: QUEUE.approve.close[reason],
-        effect: reason === "spam" ? QUEUE.effect.spam : QUEUE.effect.close,
+        effect: then ?? (reason === "spam" ? QUEUE.effect.spam : undefined),
       }
     }
     switch (action) {
       case "comment":
         return {
           label: answer!,
-          effect: then ?? CARD.sends,
+          effect: then,
           disabled: !fixable || !target,
         }
       case "fix":
@@ -342,13 +345,13 @@ export function DecisionCard({
               : QUEUE.approve.fix,
           effect:
             opens || !lands
-              ? QUEUE.effect.chooses
+              ? undefined
               : fixEffect(repoName(item, target), lands),
           disabled: !fixable,
           opens,
         }
       case "hold":
-        return { label: QUEUE.approve.hold, effect: QUEUE.effect.hold }
+        return { label: QUEUE.approve.hold, effect: then }
       case "ask_reporter":
         return recommended?.kind === "ask"
           ? {
@@ -358,10 +361,7 @@ export function DecisionCard({
           : null
       case "duplicate":
         return recommended?.kind === "duplicate"
-          ? {
-              label: QUEUE.approve.duplicate(recommended.duplicateOf),
-              effect: QUEUE.effect.duplicate(recommended.duplicateOf),
-            }
+          ? { label: QUEUE.approve.duplicate(recommended.duplicateOf) }
           : null
       default:
         return null
@@ -386,9 +386,28 @@ export function DecisionCard({
     }
     return approve(recommended!)
   }
-  const choices = (ask ? [ask.recommended, ...ask.options] : []).map(
-    (option) => ({ option, one: choiceOf(option) }),
+  const choices = (ask ? [ask.recommended, ...ask.options] : []).flatMap(
+    (option, index) => {
+      const one = choiceOf(option)
+      // Holding fits any issue, unless it is what this one comes down to.
+      const general = index > 0 && option.action === "hold" && !option.then
+      return one ? [{ option, one, main: index === 0, general }] : []
+    },
   )
+  const button = ({ option, one, main }: (typeof choices)[number]) => (
+    <Button
+      key={`${option.action} ${option.answer}`}
+      variant={main ? undefined : "outline"}
+      size="lg"
+      className={BUTTON}
+      disabled={pending || one.disabled}
+      aria-expanded={one.opens ? open === "fix" : undefined}
+      onClick={() => press(option)}
+    >
+      {one.label}
+    </Button>
+  )
+  const explained = choices.filter(({ one }) => one.effect)
 
   /** One tap: what the fixer asks for, and the answer that it is there. */
   const asked = item.question ? item.asks.map((read) => read.repo) : []
@@ -433,7 +452,8 @@ export function DecisionCard({
       aria-labelledby={`${id}-title`}
       className={`bg-card rounded-card flex min-w-0 flex-col gap-3 border p-4 ${onPage ? "border-warning" : "border-border"}`}
     >
-      <div>
+      {/* The targets are taller than their words: without that empty space. */}
+      <div className={onPage ? "" : "-mt-3 -mb-2 md:mt-0"}>
         {onPage ? (
           <h2 id={`${id}-title`} className="break-words">
             {item.title}
@@ -539,22 +559,27 @@ export function DecisionCard({
         !appChoice && (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-2">
-              {choices.map(
-                ({ option, one }, index) =>
-                  one && (
-                    <Button
-                      key={index}
-                      variant={index === 0 ? undefined : "outline"}
-                      size="lg"
-                      className={BUTTON}
-                      disabled={pending || one.disabled}
-                      aria-expanded={one.opens ? open === "fix" : undefined}
-                      onClick={() => press(option)}
-                    >
-                      {one.label}
-                    </Button>
-                  ),
-              )}
+              {choices.filter(({ general }) => !general).map(button)}
+              <Button
+                variant="outline"
+                size="lg"
+                className={BUTTON}
+                aria-expanded={more}
+                aria-controls={`${id}-more`}
+                onClick={() => {
+                  setMore(!more)
+                  if (open === "words") setOpen(null)
+                }}
+              >
+                {QUEUE.more}
+              </Button>
+            </div>
+            <div
+              id={`${id}-more`}
+              hidden={!more}
+              className="flex flex-wrap gap-2"
+            >
+              {choices.filter(({ general }) => general).map(button)}
               <Button
                 variant="outline"
                 size="lg"
@@ -579,19 +604,21 @@ export function DecisionCard({
                 onApplied={done}
               />
             </div>
-            <ul className="text-muted-foreground flex flex-col gap-0.5 text-sm">
-              {choices.map(
-                ({ one }, index) =>
-                  one && (
-                    <li key={index} className="break-words">
-                      <span className="text-foreground font-medium">
-                        {one.label}
-                      </span>
-                      {index === 0 && ` (${ABANDON.recommended})`}: {one.effect}
-                    </li>
-                  ),
-              )}
-            </ul>
+            {explained.length > 0 && (
+              <ul className="text-muted-foreground flex flex-col gap-0.5 text-sm">
+                {explained.map(({ option, one, main }) => (
+                  <li
+                    key={`${option.action} ${option.answer}`}
+                    className="break-words"
+                  >
+                    <span className="text-foreground font-medium">
+                      {one.label}
+                    </span>
+                    {main && ` (${ABANDON.recommended})`}: {one.effect}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )
       )}
@@ -671,7 +698,10 @@ export function DecisionCard({
       )}
 
       {!appChoice && (
-        <details onToggle={(event) => loadReports(event.currentTarget.open)}>
+        <details
+          className="not-open:-mb-3 md:not-open:-mb-2"
+          onToggle={(event) => loadReports(event.currentTarget.open)}
+        >
           <summary className="flex min-h-11 cursor-pointer items-center text-sm underline md:min-h-8">
             {onPage ? CARD.detailsHere : CARD.details}
           </summary>
@@ -736,7 +766,8 @@ export function DecisionCard({
           </div>
         </details>
       )}
-      <div role="status" className="text-success text-sm">
+      {/* Always there, so that it is read out, and without a gap while empty. */}
+      <div role="status" className="text-success text-sm empty:-mt-3">
         {note}
       </div>
       <FormError error={error} />

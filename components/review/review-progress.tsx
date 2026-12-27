@@ -70,13 +70,16 @@ export function ReviewProgress({
 /** Keeps a page with new issues up to date. Once a page, not once a row. */
 export function ReviewRefresh({
   reviews,
+  soon = false,
 }: {
   reviews: (Progress | null | undefined)[]
+  /** Something else on it is about to change. */
+  soon?: boolean
 }) {
   const router = useRouter()
   const every = reviews.some(underWay)
     ? BUSY_MS
-    : reviews.some(Boolean)
+    : soon || reviews.some(Boolean)
       ? QUIET_MS
       : null
   useEffect(() => {

@@ -1,5 +1,13 @@
 import type { FakeLlm, FakeRequest } from "@kaperkunde/ai/testing"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 
 import { reviewQueue } from "@/lib/core/issues/overview"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -193,4 +201,99 @@ describe("a card that is not complete", () => {
       },
     ])
   })
+
+  it("cuts no character in half, wherever the cut falls", async () => {
+    for (const max of [300, 400]) {
+      // The dots take one, so half of it would be the last that fits.
+      for (const before of [max - 2, max - 1]) {
+        const at = await waiting({})
+        const text = `${"a".repeat(before)}\u{1F600} and so on`
+        await test.db.issue.update({
+          where: { id: at.issue.id },
+          data: max === 400 ? { publicSummary: text } : {},
+        })
+        await test.db.report.updateMany({
+          where: { issueId: at.issue.id },
+          data: { text },
+        })
+        await completeCards(test.db, now)
+        const [item] = await at.listed()
+        expect(item!.ask!.summary).toMatch(/^a+…$/)
+      }
+    }
+  })
+
+  it("does not stop the others when it fails", async () => {
+    const first = await waiting({ createdAt: new Date(now.getTime() - 1000) })
+    const next = await waiting({ createdAt: now })
+    const bad = await test.db.verdict.findFirstOrThrow({
+      where: { issueId: first.issue.id },
+    })
+    const db = test.db.$extends({
+      query: {
+        verdict: {
+          findUniqueOrThrow({ args, query }) {
+            if (args.where.id === bad.id) throw new Error("no such character")
+            return query(args)
+          },
+        },
+      },
+    }) as unknown as TestDb["db"]
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(await completeCards(db, now)).toBe(1)
+    expect(log).toHaveBeenCalledTimes(1)
+    log.mockRestore()
+    expect(await next.listed()).toHaveLength(1)
+    expect(await first.listed()).toEqual([])
+    // The others go before it from now on.
+    expect(
+      await test.db.verdict.findUniqueOrThrow({ where: { id: bad.id } }),
+    ).toMatchObject({ askTries: 1 })
+    await completeCards(test.db, now)
+    expect(await first.listed()).toHaveLength(1)
+  })
+
+  it.each([
+    ["already_fixed", "close", "fixed"],
+    ["not_a_bug", "close", "not_a_bug"],
+    ["already_fixed", "hold", undefined],
+  ] as const)(
+    "recommends no fix for a trusted request that waits after %s: %s",
+    async (abandonReason, kind, reason) => {
+      const at = await waiting(null)
+      const note = "It is there."
+      await makeFixRun(test.db, {
+        issueId: at.issue.id,
+        repoId: at.repo.id,
+        state: "abandoned",
+        abandonReason,
+        abandonNote: note,
+      })
+      if (kind === "hold") {
+        await makeReport(test.db, { issueId: at.issue.id, text: "Not for me" })
+      }
+      await test.db.verdict.create({
+        data: {
+          issueId: at.issue.id,
+          source: "ai",
+          kind: "human_review",
+          state: "awaiting_review",
+          recommended: { kind: "fix", repoId: at.repo.id, delivery: "pr" },
+          trustedName: "Sam",
+          fixerNote: note,
+        },
+      })
+      await completeCards(test.db, now)
+      expect(await at.listed()).toMatchObject([
+        {
+          recommended: { kind, ...(reason ? { reason } : {}) },
+          ask: {
+            recommended: {
+              action: kind === "hold" ? "hold" : `close_${reason}`,
+            },
+          },
+        },
+      ])
+    },
+  )
 })

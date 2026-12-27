@@ -2,6 +2,8 @@ import { z } from "zod"
 
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
 
+import { upTo } from "@/lib/core/fix/cut"
+
 import { DATABASES, type Database } from "./database"
 
 /** What a snapshot holds: the forge's words, cleaned and cut. */
@@ -10,7 +12,7 @@ import { DATABASES, type Database } from "./database"
 const HIDDEN = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]+/gu
 
 export const clean = (value: string, max: number) =>
-  value.replace(HIDDEN, " ").trim().slice(0, max)
+  upTo(value.replace(HIDDEN, " ").trim(), max)
 
 const item = z.object({
   number: z.number().int(),

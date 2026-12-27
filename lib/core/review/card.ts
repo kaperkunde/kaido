@@ -19,10 +19,12 @@ import {
 } from "@/lib/core/fix/ask"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { scrub } from "@/lib/core/fix/scrub"
+import { eventAt } from "@/lib/core/fix/store"
+import { hasNews } from "@/lib/core/intake/exact"
 import { issueTitle, readRecommended } from "@/lib/core/issues/labels"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import type { Db } from "@/lib/db"
-import { Prisma, type Issue } from "@/lib/generated/prisma/client"
+import { Prisma, type FixRun, type Issue } from "@/lib/generated/prisma/client"
 import { CARD } from "@/lib/strings/review"
 
 import { llmConfig, reviewRunner, strictTools } from "./llm"
@@ -62,6 +64,30 @@ export function decisionOf(action: AskAction): Decision | null {
   return close ? { kind: "close", reason: close[0] as CloseReasonInput } : null
 }
 
+/** Why a session that asks would rather close the issue, or null. */
+export function wouldClose(note: string | null): CloseReasonInput | null {
+  const { advice, draft } = readSaid(note)
+  if (advice) return advice.reason
+  const asked = draft.recommended && decisionOf(draft.recommended.action)
+  return asked?.kind === "close" ? asked.reason : null
+}
+
+/** The reason to close its issue that a run ended with, or null. */
+export function foundBy(
+  run: Pick<FixRun, "abandonReason" | "abandonNote">,
+): CloseReasonInput | null {
+  switch (run.abandonReason) {
+    case "already_fixed":
+      return "fixed"
+    case "not_a_bug":
+      return "not_a_bug"
+    case "needs_person":
+      return wouldClose(run.abandonNote)
+    default:
+      return null
+  }
+}
+
 /** What a person may want instead of what is suggested. */
 const instead = (action: AskAction): AskOption[] =>
   (action === "fix"
@@ -87,7 +113,7 @@ type Facts = {
 /** The card, or null while something is missing. */
 export function cardOf(facts: Facts): Ask | null {
   const { asks, draft, decision } = facts
-  const summary = draft.summary ?? facts.summary?.trim().slice(0, 400)
+  const summary = draft.summary ?? oneLine(facts.summary ?? "", 400)
   // A suggestion is Kaido's: its button does what it says, whatever a form has.
   const recommended = asks
     ? draft.recommended
@@ -124,7 +150,7 @@ export function ownCard(facts: Facts, issue: Shown): Ask {
     ...facts.draft,
     summary:
       facts.draft.summary ??
-      (facts.summary?.trim().slice(0, 400) ||
+      (oneLine(facts.summary ?? "", 400) ||
         oneLine(scrub(first?.text ?? ""), 300) ||
         issueTitle(issue.title, first?.text)),
     question:
@@ -150,6 +176,31 @@ const include = {
 type Waiting = Prisma.VerdictGetPayload<{ include: typeof include }>
 type Shown = Pick<Issue, "title"> & { reports: { text: string }[] }
 
+/**
+ * What is suggested. A trusted request that waits from before cards may have
+ * "fix" stored although its run had found nothing to fix: the finding decides.
+ */
+async function suggestedFor(db: Db, verdict: Waiting) {
+  const stored = readRecommended(verdict.recommended)
+  if (stored?.kind !== "fix" || !verdict.trustedName) return stored
+  const run = await db.fixRun.findFirst({
+    where: {
+      issueId: verdict.issueId,
+      reproduceOnly: false,
+      createdAt: { lte: verdict.createdAt },
+    },
+    orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+  })
+  const reason = run && foundBy(run)
+  if (!reason) return stored
+  const since = eventAt(run, "Session started") ?? run.createdAt
+  if (!(await hasNews(db, verdict.issueId, since))) {
+    return { kind: "close" as const, reason }
+  }
+  // The run did not know of it. The reviewer did.
+  return verdict.fixerNote ? { kind: "hold" as const } : stored
+}
+
 async function factsOf(db: Db, verdict: Waiting): Promise<Facts> {
   const asked = await openQuestion(db, verdict.issueId)
   const asks = asked !== null && asked.note === verdict.fixerNote
@@ -169,7 +220,9 @@ async function factsOf(db: Db, verdict: Waiting): Promise<Facts> {
           ].slice(0, OPTIONS_MAX),
         }
       : said.draft,
-    decision: readRecommended(verdict.recommended),
+    decision: asks
+      ? readRecommended(verdict.recommended)
+      : await suggestedFor(db, verdict),
     reasoning: verdict.reasoning,
     summary: verdict.issue.publicSummary,
   }
@@ -179,7 +232,9 @@ async function factsOf(db: Db, verdict: Waiting): Promise<Facts> {
 async function save(db: Db, verdict: Waiting, facts: Facts, ask: Ask) {
   // Approving it does what the main button says.
   const decision =
-    facts.asks || !facts.decision ? decisionOf(ask.recommended.action) : null
+    facts.asks || !facts.decision
+      ? decisionOf(ask.recommended.action)
+      : facts.decision
   await db.verdict.updateMany({
     where: {
       id: verdict.id,
@@ -307,7 +362,66 @@ const incomplete = {
   appUndecided: false,
 } satisfies Prisma.IssueWhereInput
 
-/** The cards that are not whole yet, also those from before there were any. */
+/** Only the class of error: a message may carry report text or a key. */
+const failed = (what: string, error: unknown) =>
+  console.error(
+    `[cards] ${what} failed: ${error instanceof Error ? error.name : "error"}`,
+  )
+
+/** Whether it has its whole card now. `mayAsk`: whether a model may be asked. */
+async function complete(
+  db: Db,
+  id: string,
+  mayAsk: () => boolean,
+): Promise<boolean> {
+  await giveCard(db, id)
+  const verdict = await db.verdict.findUniqueOrThrow({ where: { id }, include })
+  if (readStored(verdict.ask)) return true
+  if (!mayAsk()) return false
+  const config = llmConfig()
+  const facts = await factsOf(db, verdict)
+  const given = await askModel(
+    {
+      runModel: reviewRunner(config),
+      model: modelFor(verdict.issue.org.model, config),
+    },
+    verdict,
+    facts,
+  ).catch((error: unknown) => {
+    failed(`#${verdict.issue.number}`, error)
+    return null
+  })
+  const whole = given && {
+    ...facts,
+    // What the session filled in itself stands.
+    draft:
+      facts.asks || !facts.decision
+        ? { ...given, ...facts.draft }
+        : { ...facts.draft, summary: given.summary },
+  }
+  const ask = whole && cardOf(whole)
+  if (ask) {
+    await save(db, verdict, whole, ask)
+    return true
+  }
+  if (verdict.askTries + 1 >= MAX_TRIES) {
+    await save(db, verdict, facts, ownCard(facts, verdict.issue))
+    return true
+  }
+  await countTry(db, id)
+  return false
+}
+
+const countTry = (db: Db, id: string) =>
+  db.verdict.updateMany({
+    where: { id },
+    data: { askTries: { increment: 1 } },
+  })
+
+/**
+ * The cards that are not whole yet, also those from before there were any. One
+ * that fails is tried again after the others, and never stops them.
+ */
 export async function completeCards(db: Db, now: Date): Promise<number> {
   // Nothing says why these wait. They still have to be seen. Not at once: its
   // status is written a moment before the verdict.
@@ -320,16 +434,18 @@ export async function completeCards(db: Db, now: Date): Promise<number> {
     select: { id: true },
   })
   for (const { id } of bare) {
-    await db.verdict.create({
-      data: {
-        issueId: id,
-        source: "ai",
-        kind: "human_review",
-        recommended: { kind: "hold" },
-        state: "awaiting_review",
-        createdAt: now,
-      },
-    })
+    await db.verdict
+      .create({
+        data: {
+          issueId: id,
+          source: "ai",
+          kind: "human_review",
+          recommended: { kind: "hold" },
+          state: "awaiting_review",
+          createdAt: now,
+        },
+      })
+      .catch((error: unknown) => failed("an issue without a verdict", error))
   }
   const rows = await db.verdict.findMany({
     where: {
@@ -340,54 +456,14 @@ export async function completeCards(db: Db, now: Date): Promise<number> {
     orderBy: [{ askTries: "asc" }, { createdAt: "asc" }],
     select: { id: true },
   })
-  const config = llmConfig()
   let asked = 0
   let done = 0
   for (const { id } of rows) {
-    await giveCard(db, id)
-    const verdict = await db.verdict.findUniqueOrThrow({
-      where: { id },
-      include,
-    })
-    if (readStored(verdict.ask)) {
-      done++
-      continue
-    }
-    if (asked++ >= PER_PASS) continue
-    const facts = await factsOf(db, verdict)
-    const given = await askModel(
-      {
-        runModel: reviewRunner(config),
-        model: modelFor(verdict.issue.org.model, config),
-      },
-      verdict,
-      facts,
-    ).catch((error: unknown) => {
-      // Only the class of error: a message may carry report text or a key.
-      const name = error instanceof Error ? error.name : "error"
-      console.error(`[cards] #${verdict.issue.number} failed: ${name}`)
-      return null
-    })
-    const whole = given && {
-      ...facts,
-      // What the session filled in itself stands.
-      draft:
-        facts.asks || !facts.decision
-          ? { ...given, ...facts.draft }
-          : { ...facts.draft, summary: given.summary },
-    }
-    const ask = whole && cardOf(whole)
-    if (ask) {
-      await save(db, verdict, whole, ask)
-      done++
-    } else if (verdict.askTries + 1 >= MAX_TRIES) {
-      await save(db, verdict, facts, ownCard(facts, verdict.issue))
-      done++
-    } else {
-      await db.verdict.updateMany({
-        where: { id },
-        data: { askTries: { increment: 1 } },
-      })
+    try {
+      if (await complete(db, id, () => asked++ < PER_PASS)) done++
+    } catch (error) {
+      failed("a card", error)
+      await countTry(db, id).catch(() => {})
     }
   }
   return done

@@ -1,4 +1,5 @@
 import { decisionSchema, type Decision } from "@/lib/core/contracts/verdict"
+import { upTo } from "@/lib/core/fix/cut"
 import type {
   CloseReason,
   FixStrategy,
@@ -16,7 +17,7 @@ export function issueTitle(
   if (title) return title
   const line = (firstReport ?? "").trim().split("\n")[0]?.trim() ?? ""
   if (!line) return "Untitled"
-  return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line
+  return line.length > TITLE_MAX ? `${upTo(line, TITLE_MAX - 1)}…` : line
 }
 
 export function shortRepo(fullName: string): string {

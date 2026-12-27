@@ -285,6 +285,27 @@ describe("the reviewer", () => {
     expect(after.notifications).toEqual([])
   })
 
+  it("keeps a public summary with an emoji where it is cut", async () => {
+    // Cut at 500 as it is stored, and at 400 for the card.
+    for (const before of [399, 398, 499]) {
+      const { issue } = await setup()
+      answers = [
+        {
+          ...base,
+          publicSummary: `${"a".repeat(before)}\u{1F600}${"b".repeat(120)}`,
+          kind: "human_review",
+          recommended: { kind: "close", reason: "wont_fix" },
+        },
+      ]
+      const after = await one(issue.id)
+      expect(after.status).toBe("waiting_review")
+      expect(after.publicSummary).not.toContain("\uFFFD")
+      expect(after.verdicts[0]).toMatchObject({
+        ask: { summary: expect.stringMatching(/^a+…$/) },
+      })
+    }
+  })
+
   it("fills in the card itself, and is asked again where it did not", async () => {
     const { issue } = await setup()
     const suggestion = {
