@@ -8,6 +8,9 @@
   waits until then and goes on afterwards. Rules can plan it too, and Overview
   shows it. Over MCP: `set_next_review`, and `nextAt` and `nextByHand` in
   `get_review_schedule` and `get_overview`. New migration.
+- An admin who is signed in no longer has to type and confirm an address to
+  report something on the portal: the report is sent with their own, as for a
+  signed-in reporter.
 - An emoji where the output of a failed check is cut no longer keeps a fix or
   pull request run from being saved, and so from going on.
 - The first admin's password is no longer deleted when they first sign in with a

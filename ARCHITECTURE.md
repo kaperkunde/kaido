@@ -132,6 +132,8 @@ webhook. Never put it on the forge or in the public API's answer.
   Auth deletes the password of an unverified one at their first sign-in link.
 - A signed-in reporter's report needs no confirming, except from an address on
   the list of trusted requesters: a session that old may not start a fix.
+- An admin's own address counts the same on the report form (`signedInEmail`),
+  where they are not signed in as a reporter too. It opens no "My issues".
 - "My issues" lists what the address filed on the portal, or an admin passed on
   for it, once confirmed and only where the portal may show it (`ON_PORTAL`).
 

@@ -2,6 +2,7 @@ import { IDLE } from "@kaperkunde/next-kit"
 import { resetRateLimits } from "@kaperkunde/security"
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest"
 
+import { createAdmin, createAuth } from "@/lib/core/auth"
 import {
   mailSignIn,
   sessionEmail,
@@ -10,22 +11,25 @@ import {
 import { findApp } from "@/lib/core/portal/apps"
 import { submitReport } from "@/lib/core/portal/submit"
 import type { Db } from "@/lib/db"
+import { signedInEmail } from "@/lib/server/reporter"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { signIn } from "./auth"
-import { confirmLink, signInByLink } from "./portal"
+import { confirmLink, sendReport, signInByLink } from "./portal"
 
 // The forms that sign in or mail a sign-in link, with a browser's cookies.
 
 const web = vi.hoisted(() => ({
   jar: new Map<string, string>(),
+  /** An admin's session: Better Auth reads the header itself. */
+  headers: new Headers(),
   later: [] as (() => Promise<void>)[],
   db: null as unknown,
 }))
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers(),
+  headers: async () => web.headers,
   cookies: async () => ({
     get: (name: string) =>
       web.jar.has(name) ? { value: web.jar.get(name) } : undefined,
@@ -72,6 +76,7 @@ beforeEach(() => {
   resetRateLimits()
   mail = useFakes().mail
   web.jar.clear()
+  web.headers = new Headers()
   web.later.length = 0
 })
 
@@ -170,4 +175,57 @@ it("keeps an admin's links apart from reports with their address", async () => {
   expect(await askLink(ada)).toMatchObject({ code: "RATE_LIMITED" })
   for (const work of web.later) await work()
   expect(mail.map(({ to }) => to)).toEqual(Array(5).fill(ada))
+})
+
+it("takes an admin's own address on the portal as confirmed", async () => {
+  const bea = "bea@example.org"
+  const auth = createAuth(test.db)
+  const password = "a long enough password"
+  await createAdmin(auth, {
+    name: "Bea",
+    email: bea,
+    password,
+    verify: password,
+  })
+  const response = await auth.api.signInEmail({
+    body: { email: bea, password },
+    asResponse: true,
+  })
+  const report = (email: string) =>
+    sendReport(
+      IDLE,
+      form({ org, app: slug, email, text: `Bea met problem ${++sent}.` }),
+    )
+  const trustOf = async (email: string) =>
+    (
+      await test.db.report.findFirst({
+        where: { reporter: { email } },
+        orderBy: { createdAt: "desc" },
+      })
+    )?.trust
+
+  // Typed by a stranger it proves nothing.
+  await report(bea)
+  expect(mail.map(({ to }) => to)).toEqual([bea])
+  expect(await trustOf(bea)).toBe("unverified_email")
+
+  mail.length = 0
+  web.headers = new Headers({
+    cookie: response.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(";")[0])
+      .join("; "),
+  })
+  expect(await signedInEmail()).toBe(bea)
+  await report(bea)
+  expect(mail).toEqual([])
+  expect(await trustOf(bea)).toBe("verified_email")
+
+  // Another address is still not theirs.
+  await report(EVE)
+  expect(mail.map(({ to }) => to)).toEqual([EVE])
+
+  // Signed in as a reporter too, that address is the one offered.
+  await signInAs(ANN)
+  expect(await signedInEmail()).toBe(ANN)
 })

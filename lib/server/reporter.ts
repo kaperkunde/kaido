@@ -10,6 +10,7 @@ import {
 } from "@/lib/core/portal/account"
 import { siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
+import { currentAdmin } from "@/lib/server/session"
 
 /** Which reporter this browser is signed in as. Never an admin's session. */
 
@@ -22,6 +23,16 @@ export const currentReporter = cache(
     return email ? { email } : null
   },
 )
+
+/**
+ * The address a portal report is sent with, unasked: the reporter's, else the
+ * admin's own. It says whose address it is and opens nothing of an admin's.
+ */
+export async function signedInEmail(): Promise<string | null> {
+  const reporter = await currentReporter()
+  if (reporter) return reporter.email
+  return (await currentAdmin())?.email.toLowerCase() ?? null
+}
 
 /** Ends the session this browser had, so that none is left behind unseen. */
 export async function setReporterSession(token: string): Promise<void> {
