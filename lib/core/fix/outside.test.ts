@@ -10,6 +10,7 @@ import { tick as mainTick } from "@/lib/core/main/read"
 import { approveReview } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { ABANDON, CHECKS, OUTSIDE, RETRY } from "@/lib/strings/fix"
+import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -21,6 +22,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { readAsk } from "./ask"
 import { stopFixRun } from "./control"
 import { OUTSIDE_MARK, readOutside } from "./outside"
 import { queueFixRun } from "./queue"
@@ -314,7 +316,7 @@ describe("a main branch", () => {
     })
     expect(run.abandonNote).toContain(NOTE)
     expect(run.abandonNote).toContain("https://github.test/runs/26")
-    expect(run.abandonNote).toContain(OUTSIDE.answer)
+    expect(readAsk(run.abandonNote).ask).toMatchObject(OUTSIDE.ask)
     expect((await issueOf(id)).status).toBe("waiting_review")
     expect(
       await test.db.issue.count({ where: waitingForYou(repo.orgId) }),
@@ -338,7 +340,7 @@ describe("a main branch", () => {
 
   it("lets a session that asked before run it again after “retry”", async () => {
     const id = await setUp()
-    await say(id, "KAIDO-ABANDON: needs_person\nRun the job again.")
+    await say(id, withAsk("KAIDO-ABANDON: needs_person\nRun the job again."))
     expect((await read(id)).state).toBe("paused")
     await executeAction(setVerdict, ctx(repo.orgId), {
       number: (await issueOf(id)).number,
@@ -360,7 +362,10 @@ describe("a main branch", () => {
 
   it("still asks at once what only a person can do", async () => {
     const id = await setUp()
-    await say(id, "KAIDO-ABANDON: needs_person\nThe npm key expired. Renew it.")
+    await say(
+      id,
+      withAsk("KAIDO-ABANDON: needs_person\nThe npm key expired. Renew it."),
+    )
     expect((await read(id)).state).toBe("paused")
     expect((await issueOf(id)).status).toBe("waiting_review")
   })
@@ -481,7 +486,10 @@ describe("a fix's own pull request", () => {
 
   it.each([
     ["an answer in words", "Nothing to change."],
-    ["a question", "KAIDO-ABANDON: needs_person\nSet the token in CI."],
+    [
+      "a question",
+      withAsk("KAIDO-ABANDON: needs_person\nSet the token in CI."),
+    ],
   ])("counts 3 new days after %s", async (_, words) => {
     const { id } = await setUp({ strategy: "pr", targetBranch: null })
     // Its pull request is open, and somebody asked for something.

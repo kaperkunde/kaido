@@ -10,7 +10,9 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
+import type { AskDraft } from "@/lib/core/contracts/ask"
 import { plain, readAbandon } from "@/lib/core/fix/abandon"
+import { PULL_ASKS, readAsk } from "@/lib/core/fix/ask"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
   currentFailure,
@@ -71,11 +73,12 @@ import {
 import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
 import { readsForPull } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
-import type {
-  PullRun,
-  PullRunState,
-  PullVerdict,
-  Repo,
+import {
+  Prisma,
+  type PullRun,
+  type PullRunState,
+  type PullVerdict,
+  type Repo,
 } from "@/lib/generated/prisma/client"
 import { LIMIT, OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { FINDING } from "@/lib/strings/findings"
@@ -167,6 +170,7 @@ async function end(
     reason?: string
     closeWhy?: string
     waitingForIssueId?: string
+    ask?: AskDraft
   } = {},
 ): Promise<PullRun | null> {
   // Somebody waits for a merge: say that there was none.
@@ -185,6 +189,7 @@ async function end(
       verdict: extra.verdict,
       reason: extra.reason,
       closeWhy: extra.closeWhy,
+      ask: extra.ask ?? Prisma.DbNull,
       waitingForIssueId: extra.waitingForIssueId ?? null,
     },
     now,
@@ -211,6 +216,7 @@ async function needsPerson(
     failures?: PullFailure[]
     note?: string | null
     waitingForIssueId?: string
+    ask?: AskDraft
   } = {},
 ): Promise<void> {
   const waits = await movePull(
@@ -218,6 +224,8 @@ async function needsPerson(
     run,
     {
       ...extra,
+      // An earlier stop asked something else.
+      ask: extra.ask ?? Prisma.DbNull,
       state: "checking",
       blockedOn: why,
       checkingAt: now,
@@ -1007,7 +1015,12 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       ? { why: verdict.reason, sure: false }
       : null)
   const abandoned = readAbandon(message)
-  const left = close?.why ?? readLeft(message) ?? abandoned?.note
+  // Its form apart: what it has not filled in, Kaido adds (./ask).
+  const form = abandoned && readAsk(abandoned.note, PULL_ASKS)
+  const left =
+    close?.why ??
+    readLeft(message) ??
+    (form && (form.note ?? form.draft.question ?? abandoned.note))
   const step = left ? null : readStep(message)
   const outside = left ? null : readOutside(message)
   // Its last words are an end Kaido knows.
@@ -1114,6 +1127,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     const failures = withTry(run, { files: [], said: left })
     await needsPerson(db, run, now, left, {
       failures,
+      ask: form?.draft,
       waitingForIssueId: waitsFor,
     })
     return
@@ -1122,6 +1136,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await end(db, run, now, "stopped", PULL_RUN.leftAlone, {
       note: left,
       detail: left,
+      ask: form?.draft,
       waitingForIssueId: waitsFor,
     })
     return

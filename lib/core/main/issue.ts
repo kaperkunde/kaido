@@ -6,12 +6,13 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { storedPulls } from "@/lib/core/pulls/snapshot"
 import { appsUsing } from "@/lib/core/repos/links"
+import { giveCard } from "@/lib/core/review/card"
 import type { Db } from "@/lib/db"
-import type {
-  Issue,
-  MainBranchCheck,
+import {
   Prisma,
-  Repo,
+  type Issue,
+  type MainBranchCheck,
+  type Repo,
 } from "@/lib/generated/prisma/client"
 import { MAIN, MAIN_ISSUE } from "@/lib/strings/main"
 import { NOTICES } from "@/lib/strings/review"
@@ -244,14 +245,17 @@ async function handOver(
         where: { id: waiting.id },
         data: {
           reasoning,
-          ...(waiting.recommended === null ? { recommended } : {}),
+          // Null: Kaido suggests to leave it, until there is more to do.
+          recommended: recommended ?? Prisma.DbNull,
+          ask: Prisma.DbNull,
         },
       })
+      await giveCard(db, waiting.id)
     }
     return
   }
   if (await dealtWith(db, repo, issue, at(check.latestRun), now)) return
-  await db.verdict.create({
+  const verdict = await db.verdict.create({
     data: {
       issueId: issue.id,
       source: "ai",
@@ -266,6 +270,7 @@ async function handOver(
     where: { id: issue.id },
     data: { status: "waiting_review" },
   })
+  await giveCard(db, verdict.id)
 }
 
 /** Whether a closed issue is the one to go on in. */

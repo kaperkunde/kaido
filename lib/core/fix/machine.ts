@@ -31,7 +31,15 @@ import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
-import { askedBefore, readAbandon, readSaid, type Abandoned } from "./abandon"
+import {
+  ABANDON_MARK,
+  askedBefore,
+  plain,
+  readAbandon,
+  readSaid,
+  type Abandoned,
+} from "./abandon"
+import { ASK_MARK, ASK_RULES, splitForm } from "./ask"
 import { oneLine } from "./claude-sessions"
 import {
   claimForTask,
@@ -962,6 +970,84 @@ function saidOf(run: FixRun, text: string | undefined) {
   return { said: oneLine(scrub(oneLine(readNote(text) ?? text, 4000)), 800) }
 }
 
+/** Whether its session was sent back to complete the question it asked. */
+function completing(run: FixRun): boolean {
+  const since = eventAt(run, ABANDON.completing)
+  return (
+    since !== null &&
+    [ABANDON.asked, "Session started", RESUME.resumed].every((event) => {
+      const at = eventAt(run, event)
+      return at === null || at <= since
+    })
+  )
+}
+
+/** What it asked before it was sent back. */
+const askedFirst = (run: FixRun): Abandoned => ({
+  reason: "needs_person",
+  note: run.abandonNote ?? "",
+})
+
+/**
+ * Its question again, after it was sent back. It may say no more than the
+ * form: then the note it had stays with it.
+ */
+function askedAgain(
+  run: FixRun,
+  message: string | undefined,
+): Abandoned | null {
+  const given = readAbandon(message)
+  if (given && given.reason !== "needs_person") return given
+  const words = given?.note ?? plain((message ?? "").split(/\r\n?|\n/))
+  const split = splitForm(words)
+  // Not what it was asked for, and no fix either: what it had stands.
+  if (!split) return given ?? (readNote(message) ? null : askedFirst(run))
+  const had = splitForm(askedFirst(run).note)?.rest ?? askedFirst(run).note
+  return readAbandon(
+    `${ABANDON_MARK} needs_person\n${given && split.rest ? split.rest : had}\n${ASK_MARK} ${split.form}`,
+  )
+}
+
+/**
+ * A question that nobody could answer from a card goes back to its session,
+ * once. False: it could not be sent, so the question stands as it is.
+ */
+async function sendBack(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  { note }: Abandoned,
+  poll: FixerPoll,
+): Promise<boolean> {
+  const { problems } = readSaid(note)
+  if (problems.length === 0 || completing(run)) return false
+  // Stored before the call: after a crash during it, nothing is sent twice.
+  const sent = await move(
+    db,
+    run,
+    {
+      state: "session_running",
+      abandonNote: note,
+      abandonSaidAt: timeOf(poll.lastMessage?.at),
+      startedAt: now,
+      heardAt: timeOf(poll.lastMessage?.at) ?? now,
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    ABANDON.completing,
+    oneLine(problems.join("; "), 300),
+  )
+  // Somebody else moved it: the next pass looks again.
+  if (!sent) return true
+  const { ok } = await getFixer().send(
+    run.sessionId!,
+    ABANDON.complete(problems, ASK_RULES.join("\n")),
+  )
+  if (!ok) await pause(db, sent, now, { reason: "needs_person", note }, poll)
+  return true
+}
+
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const fixer = getFixer()
   const overdue =
@@ -984,6 +1070,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     readNote(last) ||
     readWait(last) ||
     readOutside(last) ||
+    (completing(run) && last?.includes(ASK_MARK)) ||
     told.length > 0,
   )
   const fresh = heard(run, reported)
@@ -1066,6 +1153,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         ? null
         : await confirmLimit(endedOnLimit(poll, false, now), now))
     if (lost && again) return hold(db, run, now, again)
+    // It only had to say its question better: that one stands.
+    if (lost && completing(run)) {
+      return pause(db, run, now, askedFirst(run), poll)
+    }
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
 
@@ -1079,12 +1170,17 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const said = saidOf(run, last)
   // The turn ended, or the session was archived. A question pauses the run,
   // whatever is on its branch by then.
-  const abandoned = readAbandon(poll.lastMessage?.text)
+  const abandoned = completing(run)
+    ? askedAgain(run, poll.lastMessage?.text)
+    : readAbandon(poll.lastMessage?.text)
   if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
     const kept = await keepPushed(db, run, now)
     if (!kept) return
     const issue = await issueToWaitFor(db, { fix: kept }, findings, now)
-    if (!issue) return pause(db, kept, now, abandoned, poll)
+    if (!issue) {
+      if (await sendBack(db, kept, now, abandoned, poll)) return
+      return pause(db, kept, now, abandoned, poll)
+    }
     await waitForIssue(
       db,
       kept,
@@ -1390,8 +1486,13 @@ async function askAfterWait(db: Db, run: FixRun, now: Date, seen: Seen) {
     run.outsideNote ?? OUTSIDE.noReason,
     url,
     failed,
-    OUTSIDE.answer,
   )
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { publicSummary: true, title: true },
+  })
+  const summary = issue.publicSummary ?? issue.title ?? OUTSIDE.summary
+  const ask = { summary: summary.slice(0, 400), ...OUTSIDE.ask }
   const noted = await move(db, run, NOT_OUTSIDE, now, OUTSIDE.tooLong)
   const paused =
     noted &&
@@ -1401,13 +1502,13 @@ async function askAfterWait(db: Db, run: FixRun, now: Date, seen: Seen) {
       {
         state: "paused",
         abandonReason: "needs_person",
-        abandonNote: note,
+        abandonNote: `${note}\n${ASK_MARK} ${JSON.stringify(ask)}`,
         abandonSaidAt: now,
         outcome: ABANDON.waiting,
       },
       now,
       ABANDON.asked,
-      oneLine(note, 300),
+      ask.question,
     ))
   if (paused) await settle(db, paused)
 }
@@ -1549,7 +1650,7 @@ async function pause(
   { reason, note }: Abandoned,
   poll: FixerPoll,
 ) {
-  const { advice, ask } = readSaid(note)
+  const { advice, draft } = readSaid(note)
   const paused = await move(
     db,
     run,
@@ -1570,7 +1671,7 @@ async function pause(
     oneLine(
       advice
         ? `${ABANDON.advises[advice.reason]} ${advice.why}`
-        : (ask?.question ?? note),
+        : (draft.question ?? note),
       300,
     ),
     saidOf(run, note),
@@ -1755,7 +1856,8 @@ async function pullRequestInto(
     head: branch,
     base,
     title,
-    body: [body, extra?.note, note].filter(Boolean).join("\n\n"),
+    // What a person has to do comes first.
+    body: [extra?.note, body, note].filter(Boolean).join("\n\n"),
     labels: extra?.labels,
   })
   return opened.ok

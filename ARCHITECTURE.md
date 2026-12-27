@@ -94,7 +94,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   else on GitHub. Trust is checked again when the run starts and before the
   merge; `.github/**` is protected. How many a person asks for is not limited.
 - Confirming a proposed person looks their account up again by its id.
-- A fixer that abandons a trusted request never closes it: a person decides.
+- A trusted request closes by itself only as already fixed. That it is no bug is
+  for a person to decide, with closing recommended: a fix is never suggested
+  right after a fixer found nothing to fix.
 - Reporter ids starting `admin:` belong to Kaido; the API refuses them.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
@@ -184,6 +186,11 @@ wizard does not take it for the user's own first app.
   the list alone: fixed rules first, on what is stored, then the `PullOpinion`
   of this head commit and base. A step or a close by the model counts over
   failing checks. Drafts, and what a fix run still works on, get none.
+- A card (`components/pulls/pull-cards.tsx`) starts with what a person is asked
+  ("What a person is asked"), else with one line on what is next and that nobody
+  has to act (`leadOf`). Then come why, the buttons, and the background.
+- For a fix run's own pull request the summary is the `What:` line of its note,
+  or `Cause:` in an older one.
 - `opinion-tick.ts` (its own scheduler area, in the background) asks the
   reviewer's model where the list says `looking`: ten a minute at most, one at
   a time. A bot's rebase with the same added and removed lines (`diffKey`) takes
@@ -493,20 +500,10 @@ wizard does not take it for the user's own first app.
   `resumeRun` (`lib/core/fix/queue.ts`) lets a waiting run go on: `queued` with a
   session id means "send this session on", in the repository's queue. The
   session then gets, in one message, every comment it has not had.
-- The other two reasons close an issue themselves, so they are narrow. With
-  `needs_person` a fixer may recommend closing it, on its second line:
-  `KAIDO-CLOSE: <wont_fix|not_a_bug|already_fixed> <why>`. That line stays the
-  first of `abandonNote`, and `readCloseAdvice` takes it apart as `closeAdvice`.
-  It is a button for a person and has no effect of its own.
-- The question stands apart from the technical note, as the last lines of that
-  message (`KAIDO-ASK:`, `lib/core/fix/ask.ts`): what the person should do or
-  answer, why it cannot go on without that, what is done, and the answers with
-  what follows from each. They stay in `abandonNote`, at the end
-  that `keepEnd` keeps, and `readSaid` takes them apart as `ask`. Screens show
-  the question, why and the answers first; what is done stands below as context,
-  with the note folded. A note without them is shown as it is. An answer
-  is the session's words until a person presses it: the button sends exactly what
-  is on it, as a team comment.
+- The other two reasons close an issue themselves, so they are narrow. What a
+  person decides or answers is asked with a form, see "What a person is asked".
+- An answer is the session's words until a person presses it: the button sends
+  exactly what is on it, as a team comment.
 - Closing the issue ends a paused run and archives its session, also with a pull
   request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
   the same and leaves the issue open, with nothing waiting.
@@ -707,6 +704,7 @@ signatures are final; the types are in `lib/core/contracts`.
 | `forgeFor`, `syncIssueToForge` (`forge`)          | forge    | review, fixer, intake |
 | `sendMail` (`mail`)                               | public   | auth, notify, portal  |
 | `tick(db, now)` of review, fix, forge, notify     | each     | the scheduler         |
+| `giveCard` (`review/card`)                        | review   | fixer, trust, main    |
 
 A repository belongs to an organization (`Repo.orgId`); apps use it through
 `AppRepo`. With several apps, the webhook only stores a new issue
@@ -728,12 +726,42 @@ UI seams: `ConnectRepoForm`, `ForgeInputsCard`, `ForgeIssueLink` (forge),
 Tests replace the outside world through `lib/core/overrides.ts`. A function
 that fills a seam there must keep honouring its override.
 
+## What a person is asked
+
+- Whatever waits for a person is one card: what it is about, what is asked, what
+  is recommended and up to three other choices. It is one form with one schema
+  (`lib/core/contracts/ask.ts`) for every agent, checked in one place
+  (`readForm`, `lib/core/fix/ask.ts`). An option is an action from a closed
+  list, or `comment` with a ready answer; one outside it is dropped. It only
+  offers a button: the usual permissions, merge rules and confirmations apply.
+- A fix or pull request session has no tool of Kaido's. It puts the form as JSON
+  after `KAIDO-ASK:` at the end of its last message; it stays in the stored note
+  and `readSaid` takes it apart. The lines used before still read as a form
+  without a summary, and `KAIDO-CLOSE:` on an issue as closing recommended. The
+  AI issue reviewer gives it in its verdict tool.
+- `Verdict.ask` holds the whole form; a CHECK in the database refuses one
+  without a summary, a question or a recommendation, and `waitingForYou` lists
+  no issue without it (one that asks for its app has a card of its own). Where
+  something is missing, the session is asked once, with the fields that are
+  wrong (`sendBack`, `lib/core/fix/machine.ts`). Then the reviewer's model fills
+  it in from the note (`lib/core/review/card.ts`, every minute, also for what
+  waited before). Without a model, or after three failures, Kaido uses words of
+  its own, so nothing waits unseen.
+- The button of a suggestion is always the stored decision, whatever a form
+  says. For a question that recommends closing, that decision is stored with it.
+- A pull request's card is put together when it is listed
+  (`lib/core/pulls/ask.ts`): the session's form (`PullRun.ask`), then the
+  opinion, then Kaido's words.
+- Its words are untrusted plain text. Notes and reports below it are markdown
+  drawn by `components/fix/markdown.tsx`: no HTML, no images, and a link shows
+  its real address.
+
 ## Few taps
 
 A design goal: the common actions take few taps on a phone, and happen where
 the thing is listed, without a page change. What waits for a person is decided
-on the Issues screen (`components/review/triage-queue.tsx`): one tap to
-approve, two to send back or comment. The rarer choices sit one step away.
+on the Issues screen (`components/review/decision-card.tsx`, the same card on
+the issue's page): one tap to approve or to pick an answer, two to comment. The rarer choices sit one step away.
 Keep one clear confirmation before a merge, a publish or a delete, and none for
 what is easy to undo. An approval must apply to what the person saw.
 

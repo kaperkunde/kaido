@@ -757,6 +757,9 @@ model PullRun {
   waitingForIssue   Issue?         @relation("pullWaitingForIssue", fields: [waitingForIssueId], references: [id], onDelete: SetNull)
   /// The session's own words. Untrusted.
   note              String?
+  /// What of the form for a person (`lib/core/contracts/ask.ts`) the session
+  /// that stopped for one filled in. Untrusted.
+  ask               Json?
   outcome           String?
   error             String?
   taskText          String?
@@ -1305,10 +1308,16 @@ model Verdict {
   trustedName        String?
   reviewerSaid       String?
   /// Why a fixer ended without a change, when that sent the issue to a person.
-  /// Untrusted: shown to the team as plain text, never put in a prompt.
+  /// Untrusted: in a prompt only quoted.
   fixerNote          String?
   /// Which session wrote fixerNote.
   fixerNoteStep      FixStep?
+  /// human_review: what the person is asked (`lib/core/contracts/ask.ts`). The
+  /// database refuses one without a summary, a question or a recommendation.
+  /// Null: Kaido still has to complete it, and nobody is asked so far.
+  ask                Json?
+  /// How often the model failed to complete it.
+  askTries           Int           @default(0)
   /// The admin who approved or chose it.
   decidedById        String?
   decidedAt          DateTime?

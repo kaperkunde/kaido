@@ -17,6 +17,7 @@ import { requestMerge } from "@/lib/core/pulls/merge"
 import { applyDecision } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
+import { ASK, withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -46,7 +47,7 @@ const told = (title: string, { about = "app", wait = false } = {}) =>
     "Would help: install it.",
     ...(wait ? ["Wait: yes"] : []),
   ].join("\n")
-const ASKS = "KAIDO-ABANDON: needs_person\nI cannot run the export."
+const ASKS = withAsk("KAIDO-ABANDON: needs_person\nI cannot run the export.")
 
 describe("reading a message", () => {
   it("takes the blocks off the end and leaves the rest", () => {
@@ -460,7 +461,7 @@ describe("a run", () => {
       expect(await read(run.id)).toMatchObject({
         state: "paused",
         abandonReason: "needs_person",
-        abandonNote: "I cannot run the export.",
+        abandonNote: withAsk("I cannot run the export."),
         waitingForIssueId: null,
       })
       expect(JSON.stringify((await read(run.id)).timeline)).toContain(why)
@@ -472,15 +473,12 @@ describe("a run", () => {
     it("shows the question it stopped with, and asks it in the end", async () => {
       const at = await setUp()
       const run = await fix(at)
-      await say(
-        run.id,
-        `${ASKS}\nKAIDO-ASK: Can you run it?\nRecommended: Yes | I go on.\n${told("No tool", { wait: true })}`,
-      )
+      await say(run.id, `${ASKS}\n${told("No tool", { wait: true })}`)
       const shown = async () =>
         executeAction(getFixRun, ctx(at.orgId), { runId: run.id })
       expect(await shown()).toMatchObject({
         run: {
-          waitNote: "I cannot run the export.\nCan you run it?",
+          waitNote: "I cannot run the export.\nMay the fixer go on?",
           waitingForIssue: { organization: null },
         },
       })
@@ -490,11 +488,11 @@ describe("a run", () => {
         run: {
           state: "paused",
           abandonNote: "I cannot run the export.",
-          ask: { question: "Can you run it?", answers: [{ answer: "Yes" }] },
+          ask: ASK,
         },
       })
       expect(timelineOf(await read(run.id)).at(-1)!.detail).toBe(
-        `${FINDING.closed} Can you run it?`,
+        `${FINDING.closed} ${ASK.question}`,
       )
     })
 

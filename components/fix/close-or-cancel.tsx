@@ -9,6 +9,32 @@ import { closeIssueAction } from "@/lib/actions/review"
 import type { CloseAdvice } from "@/lib/core/contracts/verdict"
 import { ABANDON } from "@/lib/strings/fix"
 
+/** Stops a fixer that waits for an answer. */
+export function CancelFix({
+  runId,
+  onDone,
+}: {
+  runId: string
+  onDone?: () => void
+}) {
+  const { pending, error, run } = useRun()
+  return (
+    <div className="flex flex-col gap-1">
+      <Button
+        variant="outline"
+        size="lg"
+        className="min-h-11 self-start"
+        disabled={pending}
+        onClick={() => run(() => stopFixRunAction({ runId }), onDone)}
+      >
+        {ABANDON.cancelFix}
+      </Button>
+      <p className="text-muted-foreground text-xs">{ABANDON.cancelHint}</p>
+      <FormError error={error} />
+    </div>
+  )
+}
+
 /**
  * The two ways out beside an answer, while the fixer waits for one: what it
  * recommends, and stopping it. One press each: a closed issue can be reopened.
@@ -17,15 +43,12 @@ export function CloseOrCancel({
   number,
   runId,
   advice,
-  onDone,
 }: {
   number: number
   runId: string
   advice: CloseAdvice | null
-  onDone?: (how: "closed" | "cancelled") => void
 }) {
   const { pending, error, run } = useRun()
-  const done = (how: "closed" | "cancelled") => () => onDone?.(how)
   return (
     <div className="bg-muted flex flex-col gap-2 rounded-lg p-3">
       {advice && (
@@ -35,35 +58,19 @@ export function CloseOrCancel({
           <p className="break-words">{advice.why}</p>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        {advice && (
-          <Button
-            size="lg"
-            className="min-h-11"
-            disabled={pending}
-            onClick={() =>
-              run(
-                () => closeIssueAction({ number, reason: advice.reason }),
-                done("closed"),
-              )
-            }
-          >
-            {ABANDON.closeIssue}
-          </Button>
-        )}
+      {advice && (
         <Button
-          variant="outline"
           size="lg"
-          className="min-h-11"
+          className="min-h-11 self-start"
           disabled={pending}
           onClick={() =>
-            run(() => stopFixRunAction({ runId }), done("cancelled"))
+            run(() => closeIssueAction({ number, reason: advice.reason }))
           }
         >
-          {ABANDON.cancelFix}
+          {ABANDON.closeIssue}
         </Button>
-      </div>
-      <p className="text-muted-foreground text-xs">{ABANDON.cancelHint}</p>
+      )}
+      <CancelFix runId={runId} />
       <FormError error={error} />
     </div>
   )

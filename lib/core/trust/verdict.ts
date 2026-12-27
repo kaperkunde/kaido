@@ -46,12 +46,15 @@ async function worthPointingTo(
   return running > 0 || (await trustedReports(db, target)).length > 0
 }
 
-/** A trusted run ended and nothing newer was asked since. */
+/**
+ * The trusted run that ended, where nothing newer was asked since: `found` is
+ * the reason to close it that the fixer gave, if it found nothing to fix.
+ */
 async function triedAlready(
   db: Db,
   issueId: string,
   requesters: Requester[],
-): Promise<boolean> {
+): Promise<{ found: "fixed" | "not_a_bug" | null } | null> {
   const run = await db.fixRun.findFirst({
     where: {
       issueId,
@@ -61,14 +64,22 @@ async function triedAlready(
     },
     orderBy: { createdAt: "desc" },
   })
-  if (!run) return false
+  if (!run) return null
   const newer = await db.report.count({
     where: {
       id: { in: requesters.map((row) => row.reportId) },
       createdAt: { gt: run.createdAt },
     },
   })
-  return newer === 0
+  if (newer > 0) return null
+  return {
+    found:
+      run.abandonReason === "already_fixed"
+        ? "fixed"
+        : run.abandonReason === "not_a_bug"
+          ? "not_a_bug"
+          : null,
+  }
 }
 
 /** Null for a request nobody trusted filed: the verdict stands as usual. */
@@ -145,8 +156,13 @@ export async function trustedVerdict(
   }
 
   if (replied) return toPerson(trustNotes.replied, fix)
-  if (await triedAlready(db, issue.id, requesters)) {
-    return toPerson(trustNotes.again, fix)
+  const tried = await triedAlready(db, issue.id, requesters)
+  if (tried) {
+    // A second run would only find the same.
+    return toPerson(
+      trustNotes.again,
+      tried.found ? { kind: "close", reason: tried.found } : fix,
+    )
   }
   return as({ ...fix, reasoning: decision.reasoning })
 }

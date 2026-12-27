@@ -6,6 +6,7 @@ import {
   setVerdict,
 } from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import { ASK } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -59,6 +60,7 @@ describe("a question from the fixer, in an app with two repositories", () => {
         state: "awaiting_review",
         reasoning: "The fixer asks.",
         fixerNote: "Which limit?",
+        ask: ASK,
       },
     })
     const ctx: ActionCtx = {
@@ -70,6 +72,8 @@ describe("a question from the fixer, in an app with two repositories", () => {
     const asked = {
       question: true,
       askedBy: { repoId: api.id, strategy: "pr" },
+      // An assistant asks the same as the card.
+      ask: ASK,
     }
 
     const queue = await executeAction(listReviewQueue, ctx, {})

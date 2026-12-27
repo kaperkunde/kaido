@@ -6,17 +6,18 @@ import { CloseOrCancel } from "@/components/fix/close-or-cancel"
 import { WaitsOutside } from "@/components/fix/waits-outside"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerPause } from "@/components/fix/fixer-pause"
-import { AskContext, FixerAsk } from "@/components/fix/fixer-ask"
+import { FixerAsk } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
+import { landingsOf } from "@/components/review/landings"
 import { WaitingDecision } from "@/components/review/waiting-decision"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { FixStateBadge } from "@/components/shared/status-badge"
-import { getFixRun } from "@/lib/core/actions/fix"
+import { getFixRun, getFixSetup } from "@/lib/core/actions/fix"
 import { getIssue } from "@/lib/core/actions/review"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
@@ -163,7 +164,12 @@ export default async function FixRunPage({
         {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
       </div>
 
-      {asking && <WaitingDecision detail={asking} />}
+      {asking && (
+        <WaitingDecision
+          detail={asking}
+          repos={landingsOf(await runQuery(getFixSetup, {}))}
+        />
+      )}
 
       {run.waitingFor && (
         <Card>
@@ -273,7 +279,6 @@ export default async function FixRunPage({
                 </>
               )}
               {run.ask && <FixerAsk ask={run.ask} />}
-              <AskContext ask={run.ask} />
               <FixerNote
                 note={run.abandonNote}
                 step={run.step}

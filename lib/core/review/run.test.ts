@@ -28,6 +28,7 @@ import {
 } from "@/test/fakes"
 
 import { resetEnv } from "@/lib/env"
+import { CARD } from "@/lib/strings/review"
 
 import { REVIEWER_BRIEF } from "./prompt"
 import { reviewIssue, startReviewRun } from "./run"
@@ -291,8 +292,38 @@ describe("the reviewer", () => {
     expect(after.verdicts[0]).toMatchObject({
       state: "awaiting_review",
       recommended: { kind: "close", reason: "wont_fix" },
+      // Without a card in both of its answers: Kaido's words.
+      ask: {
+        summary: base.publicSummary,
+        question: CARD.question.close_wont_fix,
+        recommended: { action: "close_wont_fix" },
+      },
     })
     expect(after.notifications).toEqual([])
+  })
+
+  it("fills in the card itself, and is asked again where it did not", async () => {
+    const { issue } = await setup()
+    const suggestion = {
+      ...base,
+      kind: "human_review",
+      recommended: { kind: "close", reason: "wont_fix" },
+    }
+    const ask = {
+      summary: "Sync stops after an hour.",
+      question: "May this stay as it is?",
+      recommended: { action: "close_wont_fix" },
+      options: [{ action: "hold" }],
+    }
+    answers = [
+      // Not what it suggests.
+      { ...suggestion, ask: { ...ask, recommended: { action: "hold" } } },
+      { ...suggestion, ask },
+    ]
+    const after = await one(issue.id)
+    expect(requests).toHaveLength(2)
+    expect(JSON.stringify(requests[1])).toContain("must be close_wont_fix")
+    expect(after.verdicts[0]).toMatchObject({ ask })
   })
 
   it("asks before fixing where the app says so", async () => {

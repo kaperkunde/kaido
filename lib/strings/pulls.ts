@@ -70,6 +70,11 @@ export const PULLS = {
       : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
   notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
   note: "What the fixer wrote",
+  /** Above the card's one line on what is next. */
+  noMove: "Nothing for you to do now",
+  /** Below the buttons. */
+  background: "Background: what the fixer did",
+  answerIn: (run: number) => `Answer in fix run #${run}`,
   /** `why` is in the fixer's words. */
   protected: (files: string[], why: string | null) =>
     `Changes protected files: ${files.join(", ")}.${why ? ` ${why}` : ""}`,
@@ -358,6 +363,22 @@ export const HOLD = {
 }
 
 /** What Kaido recommends for a pull request. */
+/** Kaido's own words on what a person is asked about a pull request. */
+export const PULL_ASK = {
+  summary: (title: string, base: string) => `It would change ${base}: ${title}`,
+  question: {
+    merge: "May this be merged?",
+    fix: "May the fixer put it right, and then merge it?",
+    close_pull_request: "May this be closed without a merge?",
+    hold: "Can you see to what has to happen before the merge?",
+    retry:
+      "Can you put right what is in the way, and then have it tried again?",
+    fixer: "The fixer has a question about this one. Can you answer it?",
+  },
+  hold: "It stays open until then.",
+  retry: "Kaido tries again, and merges it once its checks pass.",
+}
+
 export const OPINION = {
   recommends: "Kaido recommends",
   verdict: {

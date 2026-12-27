@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
+import { pullAsk } from "@/lib/core/pulls/ask"
+
 import { PullCards, type PullRow } from "./pull-cards"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }))
@@ -12,14 +14,6 @@ vi.mock("@kaperkunde/ui/button", () => ({
   }: React.ComponentProps<"button"> & { variant?: string }) => (
     <button data-variant={variant} {...props} />
   ),
-  buttonVariants: () => "",
-}))
-// Closed, it draws nothing on the server.
-vi.mock("@kaperkunde/ui/menu", () => ({
-  Menu: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-  MenuContent: ({ children }: React.PropsWithChildren) => <>{children}</>,
-  MenuTrigger: (props: React.ComponentProps<"button">) => <button {...props} />,
-  MenuItem: (props: React.ComponentProps<"button">) => <button {...props} />,
 }))
 vi.mock("@/lib/actions/pulls", () => ({
   mergePullAction: vi.fn(),
@@ -29,6 +23,7 @@ vi.mock("@/lib/actions/pulls", () => ({
 }))
 
 const pull: PullRow = {
+  ask: null,
   repoId: "r",
   repo: "acme/web",
   number: 1,
@@ -146,11 +141,7 @@ describe("the button on a pull request", () => {
       close: why,
       opinion: advises("close", { summary: why, byRule: true }),
     }
-    expect(buttons(change)).toEqual([
-      "Close pull request",
-      "More",
-      "Fix, then merge",
-    ])
+    expect(buttons(change)).toEqual(["Close pull request", "Fix, then merge"])
     expect(buttons({ ...change, dropped: true })).toEqual([
       "Close pull request",
     ])
@@ -159,7 +150,7 @@ describe("the button on a pull request", () => {
   it("offers that beside the merge once somebody pushed", () => {
     expect(
       buttons({ close: "main has it already.", closeOlder: true }),
-    ).toEqual(["Merge", "More", "Close pull request"])
+    ).toEqual(["Merge", "Close pull request"])
   })
 
   it("says why one was closed, and asks for nothing", () => {
@@ -174,20 +165,111 @@ describe("the button on a pull request", () => {
     expect(html(change)).not.toMatch(/>Closed</)
   })
 
+  describe("what is next", () => {
+    const order = (change: Partial<PullRow>, parts: string[]) => {
+      const shown = html(change)
+      const at = parts.map((part) => shown.indexOf(part))
+      expect(at).not.toContain(-1)
+      expect(at).toEqual(at.toSorted((a, b) => a - b))
+    }
+
+    /** As the list puts it together (lib/core/pulls/list.ts). */
+    const asked = (change: Partial<PullRow>): Partial<PullRow> => {
+      const row = { ...pull, ...change }
+      return {
+        ...change,
+        ask: pullAsk({
+          ...row,
+          form: null,
+          red: row.checks === "failed",
+          fixable: true,
+          stuck: row.fixer?.stuck ?? false,
+          fixerAsks: row.fixRun?.working ?? false,
+        }),
+      }
+    }
+
+    it("comes first, then why, the button, and the background last", () => {
+      order(
+        asked({
+          opinion: advises("merge"),
+          issueNumber: 7,
+          fixer: { ...fixer, state: "passed", outcome: "Checks are green." },
+        }),
+        [
+          "It updates the date picker.",
+          "May this be merged?",
+          ">Merge</button>",
+          "Checks passed",
+          "Kaido recommends",
+          "Background",
+          "Checks are green.",
+          "Issue #7",
+        ],
+      )
+    })
+
+    it("is nothing while others are at it, whatever is recommended", () => {
+      const change: Partial<PullRow> = {
+        opinion: advises("merge"),
+        checks: "running",
+        ready: false,
+        needsYou: false,
+        waitsFor: "Waits for build",
+      }
+      order(change, ["Nothing for you to do now", "Waits for build", "Merge"])
+    })
+
+    it("is to put right what stopped the fixer, with the reason", () => {
+      order(
+        asked({
+          ready: false,
+          waitsFor: "Waits for you",
+          checks: "failed",
+          opinion: advises("fix", { summary: "These checks fail: e2e." }),
+          fixer: {
+            ...fixer,
+            merge: true,
+            stuck: true,
+            state: "blocked",
+            outcome: "The key expired.",
+          },
+        }),
+        [
+          "Can you put right",
+          "The key expired.",
+          ">Try again</button>",
+          "Background",
+        ],
+      )
+    })
+
+    it("leads to the fix run that asks, once", () => {
+      const change = asked({
+        fixRun,
+        ready: false,
+        waitsFor: "Waits for you: fix run #28 needs an answer",
+      })
+      order(change, [
+        "Can you answer it?",
+        "Waits for you",
+        "Answer in fix run #28",
+        "</button>",
+      ])
+      expect(html(change)).not.toContain(">Fix run #28<")
+    })
+  })
+
   describe("one that must not be merged yet", () => {
     const hold = "Don't merge this yet: move the data."
     const held: Partial<PullRow> = { ready: false, hold, waitsFor: hold }
     const times = (text: string, part: string) => text.split(part).length - 1
 
-    it("says why, and offers to merge or to close it only in the menu", () => {
+    it("says why, and makes neither merging nor closing the main button", () => {
       const shown = html(held)
       expect(times(shown, "move the data.")).toBe(1)
       expect(shown).not.toContain("Ready to merge")
-      expect(buttons(held)).toEqual([
-        "More",
-        "Merge anyway",
-        "Close pull request",
-      ])
+      expect(buttons(held)).toEqual(["Merge anyway", "Close pull request"])
     })
 
     it("says it once where the fixer's run ended for it", () => {
@@ -203,9 +285,9 @@ describe("the button on a pull request", () => {
 
     it("offers no merge that cannot be, and no close under a fix run", () => {
       const fork = { ...held, checks: "failed" as const, ownBranch: false }
-      expect(buttons(fork)).toEqual(["More", "Close pull request"])
+      expect(buttons(fork)).toEqual(["Close pull request"])
       const run = { ...held, fixRun, waitsFor: "Waits for the fixer" }
-      expect(buttons(run)).toEqual(["More", "Merge anyway"])
+      expect(buttons(run)).toEqual(["Merge anyway"])
       expect(html(run)).toContain("Waits for the fixer")
       expect(html(run)).toContain("move the data.")
     })
@@ -216,35 +298,35 @@ describe("the button on a pull request", () => {
     const waits = { summary: null }
 
     it.each<[string, Partial<PullRow>, string[]]>([
-      ["merge", { opinion: advises("merge") }, ["Merge", "More", close]],
+      ["merge", { opinion: advises("merge") }, ["Merge", close]],
       [
         "fix",
         { opinion: advises("fix"), toFix: "Put it right." },
-        ["Fix, then merge", "More", "Merge", close],
+        ["Fix, then merge", "Merge", close],
       ],
-      ["close", { opinion: advises("close") }, [close, "More", "Merge anyway"]],
-      ["step", { opinion: advises("step") }, ["More", "Merge anyway", close]],
+      ["close", { opinion: advises("close") }, [close, "Merge anyway"]],
+      ["step", { opinion: advises("step") }, ["Merge anyway", close]],
       [
         "step, with the fixer's reason",
         { opinion: advises("step", { byRule: true }), hold: "Move the data." },
-        ["More", "Merge anyway", close],
+        ["Merge anyway", close],
       ],
       [
         "nothing for now",
         { opinion: advises(null, { state: "looking", ...waits }) },
-        ["More", "Merge", close],
+        ["Merge", close],
       ],
       [
         "nothing while its usage is out",
         { opinion: advises(null, { state: "paused", ...waits }) },
-        ["More", "Merge", close],
+        ["Merge", close],
       ],
       [
         "nothing, as it failed",
         { opinion: advises(null, { state: "failed", ...waits }) },
-        ["Merge", "More", close],
+        ["Merge", close],
       ],
-    ])("has %s as the button, and the others in the menu", (_, change, all) => {
+    ])("has %s as the button, and the others beside it", (_, change, all) => {
       expect(buttons(change).filter((name) => name !== "Look again")).toEqual(
         all,
       )

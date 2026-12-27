@@ -6,6 +6,7 @@ import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { issuesToReview } from "@/lib/core/review/select"
 import { createRequest } from "@/lib/core/trust/request"
 import { ABANDON } from "@/lib/strings/fix"
+import { ASK, askLine, withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -101,7 +102,55 @@ async function say(runId: string, text: string, branch?: string) {
 }
 
 const WHY = "See [the change](https://evil.example) @everyone"
-const abandon = (reason: string) => `KAIDO-ABANDON: ${reason}\n${WHY}`
+const abandon = (reason: string) => {
+  const said = `KAIDO-ABANDON: ${reason}\n${WHY}`
+  return reason === "needs_person" ? withAsk(said) : said
+}
+
+/** A trusted request whose fixer is at work. */
+async function trusted() {
+  const app = await makeApp(test.db)
+  await makeRepo(test.db, { appId: app.id })
+  const created = await createRequest(test.db, {
+    orgId: app.orgId,
+    app: app.slug,
+    text: "Add a dark mode",
+    by,
+    throughMcp: false,
+    now,
+  })
+  if (!created.ok) throw new Error(created.message)
+  const issue = await test.db.issue.findFirstOrThrow({
+    where: { appId: app.id },
+  })
+  // What the reviewer says does not matter: a trusted request is fixed.
+  const decided = await applyDecision(test.db, {
+    issueId: issue.id,
+    source: "ai",
+    decision: { kind: "close", reason: "spam", reasoning: "" },
+    now,
+  })
+  if (!decided.ok) throw new Error(decided.message)
+  await pass()
+  const id = (
+    await test.db.fixRun.findFirstOrThrow({ where: { issueId: issue.id } })
+  ).id
+  expect((await read(id)).trustedPerson).not.toBeNull()
+  await test.db.watcher.create({
+    data: {
+      issueId: issue.id,
+      reporterId: (
+        await makeReporter(test.db, {
+          appId: app.id,
+          email: "kim@example.org",
+          emailVerifiedAt: new Date(),
+        })
+      ).id,
+      channel: "email",
+    },
+  })
+  return { app, issue, id }
+}
 
 describe("a fixer that abandons", () => {
   it.each([
@@ -141,6 +190,7 @@ describe("a fixer that abandons", () => {
     expect(detail.awaiting).toMatchObject({
       recommended: null,
       fixerNote: WHY,
+      ask: ASK,
     })
     expect(detail.awaiting!.reasoning).not.toContain("evil.example")
   })
@@ -148,19 +198,14 @@ describe("a fixer that abandons", () => {
   it("shows its question apart from the note, everywhere it waits", async () => {
     const at = await setUp()
     const id = await running(at)
-    await say(
-      id,
-      "KAIDO-ABANDON: needs_person\nI looked.\nKAIDO-ASK: Which one?\nWhy: Both fit.\nRecommended: A | It is A.\nOption: B | It is B.",
-    )
     const ask = {
+      summary: "Two ways to export.",
       question: "Which one?",
       why: "Both fit.",
-      done: null,
-      answers: [
-        { answer: "A", then: "It is A.", recommended: true },
-        { answer: "B", then: "It is B.", recommended: false },
-      ],
+      recommended: { action: "comment", answer: "A", then: "It is A." },
+      options: [{ action: "comment", answer: "B", then: "It is B." }],
     }
+    await say(id, withAsk("KAIDO-ABANDON: needs_person\nI looked.", ask))
     const shown = { question: true, ask, fixerNote: "I looked." }
     const detail = await issueDetail(test.db, at.issue.id)
     expect(detail.awaiting).toMatchObject(shown)
@@ -217,40 +262,15 @@ describe("a fixer that abandons", () => {
     expect((await read(id)).state).toBe("abandoned")
   })
 
-  it("never closes a trusted request", async () => {
-    const app = await makeApp(test.db)
-    await makeRepo(test.db, { appId: app.id })
-    const created = await createRequest(test.db, {
-      orgId: app.orgId,
-      app: app.slug,
-      text: "Add a dark mode",
-      by,
-      throughMcp: false,
-      now,
-    })
-    if (!created.ok) throw new Error(created.message)
-    const issue = await test.db.issue.findFirstOrThrow({
-      where: { appId: app.id },
-    })
-    // What the reviewer says does not matter: a trusted request is fixed.
-    const decided = await applyDecision(test.db, {
-      issueId: issue.id,
-      source: "ai",
-      decision: { kind: "close", reason: "spam", reasoning: "" },
-      now,
-    })
-    if (!decided.ok) throw new Error(decided.message)
-    await pass()
-    const id = (
-      await test.db.fixRun.findFirstOrThrow({ where: { issueId: issue.id } })
-    ).id
-    expect((await read(id)).trustedPerson).not.toBeNull()
+  it("leaves it to a person that a trusted request is no bug", async () => {
+    const { issue, id } = await trusted()
     await say(id, abandon("not_a_bug"))
     expect((await issueOf(issue.id)).status).toBe("waiting_review")
     const verdict = await test.db.verdict.findFirstOrThrow({
       where: { issueId: issue.id, state: "awaiting_review" },
     })
-    expect(verdict.recommended).toMatchObject({ kind: "fix", delivery: "pr" })
+    // It just found nothing to fix: a second run would only say so again.
+    expect(verdict.recommended).toEqual({ kind: "close", reason: "not_a_bug" })
     expect(verdict.trustedName).not.toBeNull()
   })
 
@@ -396,6 +416,118 @@ describe("a fixer that abandons", () => {
   })
 })
 
+describe("a trusted request that is fixed already", () => {
+  it("closes by itself, says where, and tells who asked", async () => {
+    const { issue, id } = await trusted()
+    await say(
+      id,
+      "KAIDO-ABANDON: already_fixed\nThe menu has it since the last release.\nI looked at both themes.",
+    )
+    expect(await issueOf(issue.id)).toMatchObject({
+      status: "closed",
+      closeReason: "fixed",
+    })
+    const said = await test.db.activityEntry.findMany({
+      where: { issueId: issue.id },
+    })
+    expect(said.map((entry) => entry.body)).toContain(
+      ABANDON.closed.fixed("The menu has it since the last release."),
+    )
+    const sent = await notices(issue.id)
+    expect(sent).toHaveLength(1)
+    expect(JSON.stringify(sent[0]!.payload)).toContain("This is fixed.")
+    expect(JSON.stringify(sent[0]!.payload)).not.toContain("last release")
+  })
+
+  it("asks with closing as the main button where the fixer is not sure", async () => {
+    const { app, issue, id } = await trusted()
+    const ask = {
+      ...ASK,
+      recommended: { action: "close_fixed", then: "It is closed." },
+      options: [{ action: "comment", answer: "Build it anyway" }],
+    }
+    await say(id, withAsk("KAIDO-ABANDON: needs_person\nI think so.", ask))
+    const { items } = await reviewQueue(test.db, app.orgId)
+    expect(items).toMatchObject([
+      { ask, question: true, recommended: { kind: "close", reason: "fixed" } },
+    ])
+    const agreed = await approveReview(test.db, { issueId: issue.id, by, now })
+    expect(agreed.ok).toBe(true)
+    expect(await issueOf(issue.id)).toMatchObject({ closeReason: "fixed" })
+  })
+})
+
+describe("a question that is not complete", () => {
+  const BARE = "KAIDO-ABANDON: needs_person\nWhich one, A or B?"
+  const messagesOf = async (id: string) =>
+    fakes.fixer.sessions.get((await read(id)).sessionId!)!.messages
+  const listed = async (at: Awaited<ReturnType<typeof setUp>>) =>
+    (await reviewQueue(test.db, at.app.orgId)).items
+
+  it("goes back to its session once, which only has to add the form", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    await say(id, BARE)
+    expect((await read(id)).state).toBe("session_running")
+    expect(await listed(at)).toEqual([])
+    const [message] = await messagesOf(id)
+    expect(message).toContain("is missing")
+    expect(message).toContain('"summary"')
+    // Nothing new from it: it is not asked again.
+    await pass()
+    expect(await messagesOf(id)).toHaveLength(1)
+
+    await say(id, askLine())
+    expect((await read(id)).state).toBe("paused")
+    expect(await listed(at)).toMatchObject([
+      { ask: ASK, fixerNote: "Which one, A or B?", question: true },
+    ])
+  })
+
+  it("names the fields that are wrong", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    await say(id, withAsk(BARE, { ...ASK, summary: "", recommended: null }))
+    const [message] = await messagesOf(id)
+    expect(message).toMatch(/- summary: .*\n- recommended: is missing/)
+  })
+
+  it.each([
+    ["says something else", (id: string) => say(id, "I do not know.")],
+    ["says it as badly again", (id: string) => say(id, BARE)],
+  ])("is never lost where the session %s", async (_, then) => {
+    const at = await setUp()
+    const id = await running(at)
+    await say(id, BARE)
+    await then(id)
+    expect((await read(id)).state).toBe("paused")
+    expect(await messagesOf(id)).toHaveLength(1)
+    // Without a model Kaido has words of its own.
+    const [item] = await listed(at)
+    expect(item).toMatchObject({
+      fixerNote: "Which one, A or B?",
+      ask: { summary: "Export fails", recommended: { action: "comment" } },
+    })
+  })
+
+  it("is asked as it is where the session takes no message", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    fakes.fixer.refuseSend = true
+    await say(id, BARE)
+    expect((await read(id)).state).toBe("paused")
+    expect(await listed(at)).toHaveLength(1)
+  })
+
+  it("may turn out to be none", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    await say(id, BARE)
+    await say(id, abandon("already_fixed"))
+    expect(await issueOf(at.issue.id)).toMatchObject({ closeReason: "fixed" })
+  })
+})
+
 /** A person says fix: by approving a suggestion, or by picking it. */
 async function decidedByPerson(at: Awaited<ReturnType<typeof setUp>>) {
   await test.db.issue.update({
@@ -478,7 +610,7 @@ describe("a fix that a person decided on", () => {
     })
     await say(id, abandon("not_a_bug"))
     const { awaiting } = await issueDetail(test.db, at.issue.id)
-    expect(awaiting).toMatchObject({ recommended: null })
+    expect(awaiting).toMatchObject({ recommended: { kind: "hold" } })
   })
 })
 
@@ -488,7 +620,7 @@ describe("what the fixer asked", () => {
 
   async function asked(at: Awaited<ReturnType<typeof setUp>>) {
     const id = await running(at)
-    await say(id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
+    await say(id, withAsk(`KAIDO-ABANDON: needs_person\n${QUESTION}`))
     expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
     // Without a session to go back to, so the answer starts a new run. One
     // that goes on is in resume.test.ts.

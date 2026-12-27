@@ -1,4 +1,5 @@
 import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
+import { readStored } from "@/lib/core/fix/ask"
 import { findingViews, FIXER_REPORTER } from "@/lib/core/fix/findings"
 import { questionOf } from "@/lib/core/fix/question"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
@@ -138,7 +139,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
   )
   // The session's own words: shown as plain text, to the team.
   const asks = awaiting?.fixerNote != null && awaiting.fixerNote === asked?.note
-  const said = readSaid(awaiting?.fixerNote ?? null, asks)
+  const said = readSaid(awaiting?.fixerNote ?? null)
 
   return {
     appChoice: await appChoiceOf(db, row),
@@ -188,7 +189,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
             question: asks,
             askedBy: asks ? asked!.run : null,
             fixerNote: said.note,
-            ask: said.ask,
+            ask: readStored(awaiting.ask),
             closeAdvice:
               asked?.note === awaiting.fixerNote ? said.advice : null,
             fixerNoteStep: awaiting.fixerNoteStep,
