@@ -13,7 +13,7 @@ import { getOverview, listReviewQueue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
-import { QUEUE, UI } from "@/lib/strings/review"
+import { NEXT, QUEUE, UI } from "@/lib/strings/review"
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
@@ -33,6 +33,10 @@ export default async function OverviewPage() {
   }
   const [firstApp] = summary.apps
   const { schedule } = summary
+  const planned =
+    schedule.nextByHand && schedule.nextAt
+      ? NEXT.once(new Date(schedule.nextAt), schedule.timezone)
+      : null
   const counters = [
     [summary.newIssues, UI.counters.newIssues],
     [summary.maybeDuplicates, UI.counters.maybeDuplicates],
@@ -40,9 +44,11 @@ export default async function OverviewPage() {
     [
       schedule.onArrival
         ? UI.counters.onArrival
-        : schedule.frequency === "manual"
-          ? UI.counters.onDemand
-          : schedule.time,
+        : planned
+          ? planned
+          : schedule.frequency === "manual"
+            ? UI.counters.onDemand
+            : schedule.time,
       UI.counters.nextReview,
     ],
   ] as const
@@ -93,7 +99,8 @@ export default async function OverviewPage() {
               {UI.every[schedule.frequency]}
               {schedule.frequency !== "manual" &&
                 ` · ${schedule.time} (${schedule.timezone})`}
-              . {UI.queued(summary.queuedForReview)}
+              . {planned && `${NEXT.next}: ${planned}. `}
+              {UI.queued(summary.queuedForReview)}
             </p>
             <ButtonLink
               href={paths.rules()}

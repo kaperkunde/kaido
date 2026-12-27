@@ -3,6 +3,7 @@ import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
 import { readStored } from "@/lib/core/fix/ask"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
+import { scheduleView } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
 import { readOptions, readsShown } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
@@ -162,12 +163,6 @@ export async function overview(db: Db, orgId: string, now: Date) {
     maybeDuplicates,
     fixRunsInProgress: fixing,
     queuedForReview: waiting.length,
-    schedule: {
-      frequency: org.reviewFrequency,
-      time: org.reviewTime,
-      weekday: org.reviewWeekday,
-      timezone: org.reviewTimezone,
-      onArrival: org.reviewOnArrival,
-    },
+    schedule: scheduleView(org, now),
   }
 }

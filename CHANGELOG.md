@@ -14,6 +14,12 @@
   protected files are named once. Over MCP: `block` on `list_pull_requests`,
   `get_pull_run` and `merge_pull_request`, `mergeWorkflows` in the fix setup and
   `check_workflow_permission`. New migration.
+- Issues has the AI issue reviewer in one line above the list: run it now, plan
+  the next run, and whether new issues are looked at as they come in. A planned
+  run happens once, for example when new usage becomes available; the schedule
+  waits until then and goes on afterwards. Rules can plan it too, and Overview
+  shows it. Over MCP: `set_next_review`, and `nextAt` and `nextByHand` in
+  `get_review_schedule` and `get_overview`. New migration.
 - An admin who is signed in no longer has to type and confirm an address to
   report something on the portal: the report is sent with their own, as for a
   signed-in reporter.

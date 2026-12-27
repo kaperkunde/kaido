@@ -52,11 +52,17 @@ export function ClockTime({ at }: { at: string }) {
     () => false,
   )
   const date = new Date(at)
-  const today = here && date.toDateString() === new Date().toDateString()
+  const now = new Date()
+  const today = here && date.toDateString() === now.toDateString()
   const text = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
-    ...(today ? {} : { weekday: "short" }),
+    // A week away, the day's name alone would mean the wrong one.
+    ...(today
+      ? {}
+      : Math.abs(date.getTime() - now.getTime()) < 6 * 24 * 60 * 60_000
+        ? { weekday: "short" }
+        : { day: "numeric", month: "short" }),
     // Until the page runs, only the server's clock is known.
     ...(here ? {} : { timeZone: "UTC", timeZoneName: "short" }),
   }).format(date)

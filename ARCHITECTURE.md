@@ -651,6 +651,9 @@ wizard does not take it for the user's own first app.
   review: rules, approvals and strategies hold, and nothing goes to the fixer
   unread. After a run with an error the next such run waits 15 minutes. A
   scheduled run that is due meanwhile starts after it.
+- `Organization.reviewNextAt` is one scheduled run at a time a person chose.
+  The schedule waits for it: only that time is due until the tick has taken it
+  and cleared it. A period of the schedule that is due then counts as done.
 - The reviewer cannot see the code. It passes on what a report claims and what
   nobody checked, never that it is right or how to fix it.
 - The fixer checks the problem, finds the cause and chooses the fix

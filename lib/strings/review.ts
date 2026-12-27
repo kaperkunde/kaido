@@ -249,6 +249,37 @@ function inTime(at: Date, now: Date): string {
     : words.format(Math.round(hours / 24), "day")
 }
 
+/** Running the reviewer from the Issues screen, and planning one run. */
+export const NEXT = {
+  /** Short, beside each other on a phone. The title says it in full. */
+  arrival: "On arrival",
+  run: "Run now",
+  queued: (count: number) => `${count} queued`,
+  next: "Next",
+  none: "not planned",
+  title: "Plan the next run",
+  hint: `The ${REVIEWER} runs once at this time, on your own clock. Its schedule waits until then and goes on afterwards.`,
+  onArrival: "New issues are still looked at as they come in.",
+  at: "Start at",
+  save: "Plan run",
+  clear: "Clear",
+  edit: "Edit schedule",
+  planned: "Next run planned.",
+  cleared: "Back to the schedule.",
+  once: (at: Date, zone: string) =>
+    `${new Intl.DateTimeFormat("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: zone,
+    }).format(at)} (${zone})`,
+  past: "Choose a time that is still to come.",
+  far: (days: number) => `Choose a time within ${days} days.`,
+  off: "Scheduled work is off on this install (KAIDO_SCHEDULER).",
+}
+
 /** What happens with a new issue. */
 export const PROGRESS = {
   running: "Being reviewed",
