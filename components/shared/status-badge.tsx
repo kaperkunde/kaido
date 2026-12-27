@@ -6,7 +6,7 @@ import type {
 
 import type { QuestionState } from "@/lib/core/fix/question"
 import { FINDING } from "@/lib/strings/findings"
-import { ABANDON, LIMIT, OUTSIDE, WAIT } from "@/lib/strings/fix"
+import { ABANDON, LIMIT, MACHINE, OUTSIDE, WAIT } from "@/lib/strings/fix"
 
 import { Pill, type Tone } from "./pill"
 
@@ -63,6 +63,7 @@ export function FixStateBadge({
   outOfUsage,
   waitingFor,
   waitingForIssue,
+  waitsForMachine,
 }: {
   state: FixState
   step?: FixStep
@@ -74,11 +75,14 @@ export function FixStateBadge({
   waitingFor?: { issueNumber: number } | null
   /** Or after an issue it filed. */
   waitingForIssue?: { number: number; organization: string | null } | null
+  /** Or once a machine is free to run its checks. */
+  waitsForMachine?: object | null
 }) {
   if (waitingForIssue) {
     return <Pill>{FINDING.chipWaiting(waitingForIssue)}</Pill>
   }
   if (waitingFor) return <Pill>{WAIT.chip(waitingFor.issueNumber)}</Pill>
+  if (waitsForMachine) return <Pill>{MACHINE.chip}</Pill>
   if (outOfUsage) return <Pill>{LIMIT.chip}</Pill>
   const [label, tone] =
     step === "reproduce" && state === "session_running"

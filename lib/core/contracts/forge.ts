@@ -105,6 +105,8 @@ export type ForgeOpenPullRequest = {
 export type ForgeCheckRun = {
   name: string
   state: "pending" | "passed" | "failed"
+  /** Pending, and not started: it waits for a machine to run it. */
+  queued?: boolean
   url: string | null
   /**
    * What `describeFailure` takes, for this one check: its suite's id, or its

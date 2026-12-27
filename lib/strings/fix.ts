@@ -274,6 +274,8 @@ export const CHECKS = {
   /** Also in the timeline. */
   byOthers: "Somebody else pushed to it, so a person merges it.",
   timedOut: "CI did not finish in time.",
+  noMachine:
+    "No machine picked its tests up in 3 days. Look at what runs them. It still merges by itself once they pass.",
   refused: "The merge was refused.",
   issueClosed: "The issue was closed, so Kaido does not merge.",
   /** To the session, above the checks. */
@@ -320,6 +322,18 @@ export const PERMISSION = {
 /** To every session. Removing a file can stop it for a permission. */
 export const SCRATCH_RULE =
   "- Keep scratch files in a temporary folder outside the repository, never in its root folder, and do not clean them up."
+
+/** Checks that are queued: no machine is free to run them. */
+export const MACHINE = {
+  chip: "Waits for a free machine",
+  title: "Its tests wait for a free machine",
+  itself: "Nothing is wrong with it. It goes on by itself.",
+  /** In a run's timeline. */
+  waits: "Its tests wait for a free machine",
+  over: "Its tests no longer wait for a machine",
+  /** One that was left to a person because its checks took too long. */
+  again: "Its checks are in after all",
+}
 
 /** Checks that fail for a reason outside the code. */
 export const OUTSIDE = {

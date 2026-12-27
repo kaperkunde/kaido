@@ -7,6 +7,13 @@
   under "Reasoning, notes and reports". What matters to the answer stays, such
   as a repository the fix would read. Cards that wait for a fix of something the
   fixer filed are cleaned up. New migration.
+- A fix or a merge you asked for is no longer given up because its checks are
+  still queued for a machine. The 60 minutes count only while a check runs; a
+  queue may take 3 days. Meanwhile it says "Its tests wait for a free machine",
+  needs nobody, and lets other fixes start. Fixes that ended with "CI did not
+  finish in time" go on by themselves once those checks are in: they merge, or go
+  back to the fixer. Over MCP: `waitsForMachine` on fix runs and
+  `get_pull_run`.
 - Kaido's opinion on a pull request no longer says that a library is unused
   because GitHub's code search found nothing: that search does not cover every
   repository. Kaido then reads the files of the base branch. Where it can't, the
