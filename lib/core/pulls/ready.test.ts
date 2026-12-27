@@ -83,6 +83,25 @@ describe("whether a pull request is ready to merge", () => {
     )
   })
 
+  it("needs nobody while its checks are queued", () => {
+    const queued = { ...fix("waiting_ci", true), queued: true }
+    expect(stands({ checks: "running" }, { fixRun: queued })).toEqual({
+      waitsFor: "Its tests wait for a free machine. Then it merges.",
+      needsYou: false,
+    })
+    const awaits = { head: "a", names: [], queued: true }
+    expect(
+      waits({ checks: "running" }, { run: { ...run, merge: false, awaits } }),
+    ).toBe("Its tests wait for a free machine.")
+    // What was seen of another commit says nothing about this one.
+    expect(
+      waits(
+        { checks: "running" },
+        { run: { ...run, awaits: { ...awaits, head: "b" } } },
+      ),
+    ).toBe("Merges once its checks have passed")
+  })
+
   it("is ready when it is green and nothing holds it", () => {
     expect(waits({})).toBeNull()
     expect(waits({}, { run: { ...run, state: "passed" } })).toBeNull()

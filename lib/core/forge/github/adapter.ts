@@ -70,6 +70,12 @@ const PLACES_MAX = 10
 
 const PASSED = new Set(["success", "neutral", "skipped"])
 
+/**
+ * A check run before its job starts. Not "waiting": that one needs a person to
+ * let it go on.
+ */
+const NOT_STARTED = new Set(["queued", "pending", "requested"])
+
 /** GitHub's words for a branch rule, which it has no code for. */
 const RULE =
   /approving reviews?|reviews? (is|are) required|changes requested|code owner|rule violation|protected branch|branch protection|required status check|\brulesets?\b/i
@@ -453,6 +459,7 @@ export function githubAdapter({
               : PASSED.has(run.conclusion ?? "")
                 ? ("passed" as const)
                 : ("failed" as const),
+          ...(NOT_STARTED.has(run.status) ? { queued: true } : {}),
         })),
         ...statuses.rows.map((status) => ({
           name: status.context,

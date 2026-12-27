@@ -599,6 +599,77 @@ describe("a pull request a fix run owns", () => {
   })
 })
 
+describe("checks that wait for a machine", () => {
+  const queued = (name = "test"): ForgeCheckRun => ({
+    ...ciCheck("pending", name),
+    queued: true,
+  })
+  const set = (...checks: ForgeCheckRun[]) =>
+    fakes.forge.checks.set("sha:topic-1", checks)
+  const card = async (repo: Repo) => {
+    await test.db.pullRequestSnapshot.deleteMany()
+    await readPulls(test.db, bench.now())
+    const { items } = await listOpenPulls(test.db, repo.orgId, {}, bench.now())
+    return items[0]
+  }
+
+  it("keep a merge asked for through a long queue", async () => {
+    const { repo } = await setUp({ checks: [queued()] })
+    await press(repo)
+    for (let hour = 0; hour < 5; hour++) await bench.pass(60)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    expect(await card(repo)).toMatchObject({
+      waitsFor: "Its tests wait for a free machine. Then it merges.",
+      needsYou: false,
+    })
+    set(ciCheck("pending"))
+    await bench.pass()
+    await bench.pass(50)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    set(ciCheck("passed"))
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    const events = timelineOf(await bench.run(repo.id)).map((e) => e.event)
+    expect(events.filter((e) => /wait for a/.test(e))).toHaveLength(2)
+  })
+
+  it("still end a merge whose check runs too long or never shows", async () => {
+    const { repo } = await setUp({ checks: [queued()] })
+    await press(repo)
+    await bench.pass(120)
+    set(ciCheck("pending"), queued("other"))
+    await bench.pass()
+    await bench.pass(61)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      outcome: "Not merged. The checks did not finish in time.",
+    })
+
+    const other = await setUp(
+      { checks: [queued("other")] },
+      { requiredChecks: ["test"] },
+    )
+    await press(other.repo)
+    await bench.pass(61)
+    expect((await bench.run(other.repo.id)).state).toBe("stopped")
+  })
+
+  it("need a person after 3 days, and the merge stays asked", async () => {
+    const { repo } = await setUp({ checks: [queued()] })
+    await press(repo)
+    await bench.pass(3 * 24 * 60 - 5)
+    expect((await bench.run(repo.id)).blockedOn).toBeNull()
+    await bench.pass(6)
+    expect((await bench.run(repo.id)).blockedOn).toContain(
+      "No machine picked its tests up",
+    )
+    expect(await card(repo)).toMatchObject({ needsYou: true })
+    set(ciCheck("passed"))
+    await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+})
+
 describe("over MCP", () => {
   it("calls none of its writes destructive", async () => {
     const admin = await makeAdmin(test.db)

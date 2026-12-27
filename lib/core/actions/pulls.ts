@@ -8,6 +8,7 @@ import {
 } from "@/lib/core/contracts/action"
 import { LIVE } from "@/lib/core/apps/live"
 import { findingViews } from "@/lib/core/fix/findings"
+import { machineView, pullWaitsForMachine } from "@/lib/core/fix/free-machine"
 import { outsideView } from "@/lib/core/fix/outside"
 import { issueWaitedFor, runInclude } from "@/lib/core/fix/read"
 import { askedPermission } from "@/lib/core/fix/permission"
@@ -38,7 +39,13 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { PULLS } from "@/lib/strings/pulls"
 
-import { findings, issueWait, outsideWait, permission } from "./fix"
+import {
+  findings,
+  issueWait,
+  machineWait,
+  outsideWait,
+  permission,
+} from "./fix"
 
 const openedBy = z.enum(OPENERS)
 
@@ -586,6 +593,7 @@ export const getPullRun = defineAction({
       permission,
       error: z.string().nullable(),
       waitsOutside: outsideWait,
+      waitsForMachine: machineWait,
       waitingForIssue: issueWait,
       findings,
       taskText: z.string().nullable(),
@@ -619,6 +627,7 @@ export const getPullRun = defineAction({
         block: await blockOfRun(ctx.db, run),
         permission: askedPermission(run),
         error: run.error,
+        waitsForMachine: pullWaitsForMachine(run) ? machineView(run) : null,
         waitsOutside: waitsOutside(run) ? outsideView(run) : null,
         waitingForIssue:
           run.waitingForIssue && issueWaitedFor(run.waitingForIssue, run.orgId),

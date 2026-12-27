@@ -3,7 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { CloseOrCancel } from "@/components/fix/close-or-cancel"
-import { WaitsOutside } from "@/components/fix/waits-outside"
+import { WaitsForMachine, WaitsOutside } from "@/components/fix/waits-outside"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { FixerAsk } from "@/components/fix/fixer-ask"
@@ -146,6 +146,7 @@ export default async function FixRunPage({
             outOfUsage={run.outOfUsage}
             waitingFor={run.waitingFor}
             waitingForIssue={run.waitingForIssue}
+            waitsForMachine={run.waitsForMachine}
           />
           {run.trustedBy && (
             <Pill tone="success">
@@ -210,6 +211,8 @@ export default async function FixRunPage({
           <FixerNote note={run.waitNote} step={run.step} />
         </WaitsForIssue>
       )}
+
+      {run.waitsForMachine && <WaitsForMachine wait={run.waitsForMachine} />}
 
       {run.waitsOutside && (
         <WaitsOutside wait={run.waitsOutside}>

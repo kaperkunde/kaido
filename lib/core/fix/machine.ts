@@ -23,6 +23,7 @@ import {
   CHECKS,
   INSTRUCTIONS,
   LIMIT,
+  MACHINE,
   OUTSIDE,
   PERMISSION,
   RESUME,
@@ -85,6 +86,12 @@ import {
   saysLimit,
   wentOnAlone,
 } from "./limit"
+import {
+  allQueued,
+  latest,
+  MAX_QUEUE_MS,
+  waitsForMachine,
+} from "./free-machine"
 import { inert, noteSection, readNote } from "./note"
 import {
   afterLook,
@@ -102,7 +109,7 @@ import {
   type Seen,
 } from "./outside"
 import { onPermission } from "./permission"
-import { resumeRun } from "./queue"
+import { resumeRun, wakeRepo } from "./queue"
 import { readQuiet } from "./quiet"
 import { keptTest, readReproduction } from "./reproduce"
 import {
@@ -151,6 +158,7 @@ export const SESSION_TIMEOUT_MS = 6 * 60 * MINUTE
 export const RESUME_MAX_MS = 30 * 24 * 60 * MINUTE
 /** How long a resumed session may say nothing before it counts as lost. */
 export const UNHEARD_MS = 10 * MINUTE
+/** How long checks may take. While all that is left is queued, none counts. */
 export const CI_TIMEOUT_MS = 60 * MINUTE
 /** No check at all this long after a commit was seen: there will be none. */
 export const NO_CHECKS_MS = 10 * MINUTE
@@ -2361,12 +2369,23 @@ const WATCHING = "Waiting for checks"
 
 async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   let run = current
-  const since =
+  const began =
     eventAt(run, RESUME.rechecked) ?? eventAt(run, "Pull request opened") ?? now
+  // Queued at the last look: the time starts when that is over, or when the
+  // forge no longer says so.
+  const queued = waitsForMachine(run)
+  const since = queued
+    ? now
+    : latest(began, eventAt(run, MACHINE.over), eventAt(run, NO_ANSWER))
   const age = now.getTime() - since.getTime()
   const giveUp = age > CI_TIMEOUT_MS + FORGE_TIMEOUT_MS
+  const trouble = async (message: string) => {
+    if (!queued) return forgeTrouble(db, run, now, message, giveUp)
+    const change = { ciState: CI.pending, error: message }
+    await move(db, run, change, now, NO_ANSWER, message)
+  }
   const linked = await forgeFor(db, run.repoId)
-  if (!linked.ok) return forgeTrouble(db, run, now, linked.message, giveUp)
+  if (!linked.ok) return trouble(linked.message)
   const branch = run.branch!
   const toHuman = async (
     reason: string,
@@ -2427,7 +2446,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   }
 
   const own = await ownPull(run, linked)
-  if (!own.ok) return forgeTrouble(db, run, now, own.message, giveUp)
+  if (!own.ok) return trouble(own.message)
   if (own.pr.merged) {
     return merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
   }
@@ -2437,16 +2456,16 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
 
   // Checked, compared and merged: one and the same commit.
   const head = await linked.forge.getBranch(linked.repo, branch)
-  if (!head.ok) return forgeTrouble(db, run, now, head.message, giveUp)
+  if (!head.ok) return trouble(head.message)
   const sha = head.branch?.sha
-  if (!sha) return forgeTrouble(db, run, now, "The branch is gone.", giveUp)
+  if (!sha) return trouble("The branch is gone.")
   // With conflicts it cannot merge, and often no check runs at all. Null: the
   // forge has not worked it out yet.
   const clashes = async () =>
     sendBack(await whatFails(linked, [], run.targetBranch!), sha, null)
   // Whoever pushed it, it is judged only where it is Kaido's to merge.
   const pushed = await known(db, run, linked, sha)
-  if (!pushed.ok) return forgeTrouble(db, run, now, pushed.message, giveUp)
+  if (!pushed.ok) return trouble(pushed.message)
   if (!pushed.ours) return toHuman(CHECKS.byOthers, null)
   // With no required checks named, the wait for them to appear counts from
   // when this commit was first seen. The time limit still counts from the
@@ -2464,6 +2483,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return old ? undefined : clashes()
   }
   const checks = await linked.forge.getChecks(linked.repo, sha)
+  if (!checks.ok && queued) return trouble(checks.message)
   const { requiredChecks } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
   })
@@ -2471,6 +2491,34 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     ? judgeChecks(checks.runs, requiredChecks, waited)
     : { state: "pending" }
 
+  if (
+    verdict.state === "pending" &&
+    checks.ok &&
+    allQueued(checks.runs, requiredChecks)
+  ) {
+    if (now.getTime() - began.getTime() >= MAX_QUEUE_MS) {
+      return toHuman(CHECKS.noMachine, CI.timedOut)
+    }
+    await move(
+      db,
+      run,
+      { ciState: CI.queued, error: null },
+      now,
+      queued ? undefined : MACHINE.waits,
+    )
+    return
+  }
+  if (queued) {
+    const goesOn = await move(
+      db,
+      run,
+      { ciState: CI.pending },
+      now,
+      MACHINE.over,
+    )
+    if (!goesOn) return
+    run = goesOn
+  }
   if (verdict.state === "failed") {
     const why = await readFailures(linked.forge, linked.repo, verdict.failing)
     return sendBack(why, sha, verdict.failing)
@@ -2534,6 +2582,94 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return toHuman(CHECKS.refused, CI.passed)
   }
   await merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
+}
+
+/**
+ * A run a person got only because its checks were not done in time: once they
+ * are, it goes on as it was set to, and everything is looked at again on the
+ * way (`deliver`). Not where its branch has moved, or somebody else is at it.
+ * False: it stays with the person.
+ */
+export async function lateChecks(
+  db: Db,
+  run: FixRun,
+  now: Date,
+): Promise<boolean> {
+  const target = mergesInto(run)
+  if (
+    run.state !== "pr_for_human" ||
+    run.ciState !== CI.timedOut ||
+    !target ||
+    !run.branch ||
+    !run.headSha ||
+    !run.prNumber ||
+    (await issueClosed(db, run))
+  ) {
+    return false
+  }
+  const later = await db.fixRun.count({
+    where: {
+      issueId: run.issueId,
+      repoId: run.repoId,
+      reproduceOnly: false,
+      number: { gt: run.number },
+    },
+  })
+  if (later > 0) return false
+  const linked = await forgeFor(db, run.repoId)
+  if (!linked.ok) return false
+  const { forge, repo } = linked
+  const head = await forge.getBranch(repo, run.branch)
+  if (!head.ok || head.branch?.sha !== run.headSha) return false
+  const { fixingEnabled, requiredChecks } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+  })
+  if (!fixingEnabled) return false
+  const checks = await forge.getChecks(repo, run.headSha)
+  if (
+    !checks.ok ||
+    judgeChecks(checks.runs, requiredChecks, CI_SETTLE_MS).state === "pending"
+  ) {
+    return false
+  }
+  // The person has one into the base branch, which can be another one.
+  const pull = await forge.findPullRequest(repo, run.branch, target)
+  if (!pull.ok || pull.pullRequest?.state !== "open") return false
+  const taken = await db.pullRun.count({
+    where: {
+      repoId: run.repoId,
+      prNumber: { in: [run.prNumber, pull.pullRequest.number] },
+      activeKey: { not: null },
+    },
+  })
+  if (taken > 0) return false
+  // A step that comes first can be known on that one alone.
+  const held = await readHold(db, linked, {
+    repoId: run.repoId,
+    number: run.prNumber,
+    head: run.headSha,
+  })
+  if (!held.ok || held.why) return false
+  const goesOn = await move(
+    db,
+    run,
+    {
+      state: "branch_pushed",
+      ciState: null,
+      outcome: null,
+      error: null,
+      finishedAt: null,
+    },
+    now,
+    MACHINE.again,
+  )
+  if (!goesOn) return false
+  await db.issue.updateMany({
+    where: { id: run.issueId, status: "open" },
+    data: { status: "fix_running" },
+  })
+  await wakeRepo(db, run.repoId, `fix run ${run.number} goes on`)
+  return true
 }
 
 const isConfidential = async (db: Db, run: FixRun) =>
