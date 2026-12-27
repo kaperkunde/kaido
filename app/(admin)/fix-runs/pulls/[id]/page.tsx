@@ -7,6 +7,7 @@ import { FixerNote } from "@/components/fix/fixer-words"
 import { PermissionCard } from "@/components/fix/permission-card"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { WaitsOutside } from "@/components/fix/waits-outside"
+import { BlockCard } from "@/components/pulls/block-card"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
 import { Judged, PullStatePill } from "@/components/pulls/pull-state"
 import { StopRunButton } from "@/components/pulls/stop-run-button"
@@ -77,8 +78,17 @@ export default async function PullRunPage({
         {waits &&
           !run.permission &&
           !run.waitingForIssue &&
+          !run.block &&
           !isOver(run.state) && <p className="break-words">{waits}</p>}
       </div>
+
+      {run.block && (
+        <BlockCard
+          block={run.block}
+          repoId={run.repoId}
+          runId={isOver(run.state) ? null : run.id}
+        />
+      )}
 
       {run.permission && (
         <PermissionCard

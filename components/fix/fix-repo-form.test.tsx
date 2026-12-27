@@ -22,6 +22,8 @@ const repo: FixRepo = {
   onlyReproduced: false,
   requiredChecks: [],
   protectedPaths: [],
+  mergeWorkflows: true,
+  workflowPermission: { missing: false, steps: [] },
   environmentId: null,
   instructions: "",
   parallelFixes: 1,

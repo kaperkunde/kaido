@@ -2,6 +2,7 @@ import { createSign } from "node:crypto"
 
 import { ok, type Result } from "@kaperkunde/next-kit"
 
+import type { ForgeGrant } from "@/lib/core/contracts/forge"
 import { secretBox } from "@/lib/core/security/secrets"
 import type { GithubApp } from "@/lib/generated/prisma/client"
 
@@ -16,6 +17,8 @@ export const APP_PERMISSIONS = {
   checks: "read",
   statuses: "read",
   metadata: "read",
+  // Used for one thing only: see `workflowToken`.
+  workflows: "write",
 } as const
 
 /** The last two need no permission that is not above. */
@@ -71,13 +74,31 @@ export function appClient(app: GithubApp): ForgeClient {
   }
 }
 
-export type Installation = { id: string; login: string }
+export type Installation = {
+  id: string
+  login: string
+  /** The account is an organization's. Null: GitHub did not say. */
+  organization: boolean | null
+  /** What the account's owner has accepted. */
+  permissions: Record<string, string>
+}
 
-type RawInstallation = { id: number; account?: { login?: string } | null }
+type Account = { login?: string; type?: string } | null
+
+type RawInstallation = {
+  id: number
+  account?: Account
+  permissions?: Record<string, string>
+}
+
+const isOrganization = (account: Account | undefined) =>
+  account?.type ? account.type === "Organization" : null
 
 const toInstallation = (row: RawInstallation): Installation => ({
   id: String(row.id),
   login: row.account?.login ?? "unknown",
+  organization: isOrganization(row.account),
+  permissions: row.permissions ?? {},
 })
 
 /** Asks GitHub: an id from a URL is not to be trusted. */
@@ -109,6 +130,7 @@ export async function listInstallations(
 type Token = {
   token: string
   expiresAt: number
+  /** All that the installation has, also what the token was not given. */
   permissions: Record<string, string>
 }
 
@@ -119,6 +141,15 @@ export function forgetInstallationTokens(): void {
   tokens.clear()
 }
 
+const askToken = (app: GithubApp, installationId: string, body?: object) =>
+  forgeRequest<{ token: string; expires_at: string }>(
+    appClient(app),
+    "POST",
+    `/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
+    body,
+  )
+
+/** For everything Kaido does by itself: never with `workflows`. */
 export async function installationToken(
   app: GithubApp,
   installationId: string,
@@ -129,23 +160,87 @@ export async function installationToken(
   if (!fresh && cached && cached.expiresAt - Date.now() > 5 * 60_000) {
     return ok({ token: cached })
   }
-  const response = await forgeRequest<{
-    token: string
-    expires_at: string
-    permissions?: Record<string, string>
-  }>(
-    appClient(app),
-    "POST",
-    `/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
+  // One that is granted less than asked for is refused, so it asks first.
+  const found = await getInstallation(app, installationId)
+  if (!found.ok) return found
+  const { permissions } = found.installation
+  const others = Object.fromEntries(
+    Object.entries(permissions).filter(([name]) => name !== "workflows"),
   )
+  const response = await askToken(app, installationId, { permissions: others })
   if (!response.ok) return response
   const token = {
     token: response.data.token,
     expiresAt: Date.parse(response.data.expires_at),
-    permissions: response.data.permissions ?? {},
+    permissions,
   }
   tokens.set(key, token)
   return ok({ token })
+}
+
+/**
+ * For the one merge or branch update of a workflow change that a person
+ * pressed for: this repository only, and never kept. Null: the permission is
+ * missing. It is asked anew, so one accepted a moment ago counts.
+ */
+export async function workflowToken(
+  app: GithubApp,
+  installationId: string,
+  repository: string,
+): Promise<Result<{ token: string | null }>> {
+  const found = await getInstallation(app, installationId)
+  if (!found.ok) return found
+  if (found.installation.permissions.workflows !== "write") {
+    return ok({ token: null })
+  }
+  const response = await askToken(app, installationId, {
+    repositories: [repository],
+    permissions: {
+      contents: "write",
+      pull_requests: "write",
+      metadata: "read",
+      workflows: "write",
+    },
+  })
+  return response.ok ? ok({ token: response.data.token }) : response
+}
+
+/**
+ * Whether the installation has `workflows`, and the pages where a person sees
+ * to it. The addresses are built from the App's own host. Where GitHub does not
+ * say whose something is, a page that leads there does.
+ */
+export async function readGithubGrant(
+  app: GithubApp,
+  installationId: string,
+): Promise<Result<ForgeGrant>> {
+  const found = await getInstallation(app, installationId)
+  if (!found.ok) return found
+  const { id, login, organization, permissions } = found.installation
+  const about = await forgeRequest<{ slug?: string; owner?: Account }>(
+    appClient(app),
+    "GET",
+    "/app",
+  )
+  const { web } = githubHost(app.htmlUrl)
+  const settings = (owner: string, isOrg: boolean) =>
+    isOrg
+      ? `${web}/organizations/${encodeURIComponent(owner)}/settings`
+      : `${web}/settings`
+  const owner = about.ok ? about.data?.owner : null
+  const owned = isOrganization(owner)
+  const slug = (about.ok && about.data?.slug) || app.slug
+  return ok({
+    workflows: permissions.workflows === "write",
+    appPage:
+      owned === null
+        ? app.htmlUrl
+        : `${settings(owner?.login ?? app.ownerLogin, owned)}/apps/${encodeURIComponent(slug)}/permissions`,
+    installationPage:
+      organization === null
+        ? `${app.htmlUrl}/installations/new`
+        : `${settings(login, organization)}/installations/${encodeURIComponent(id)}`,
+  })
 }
 
 export function missingPermissions(granted: Record<string, string>): string[] {

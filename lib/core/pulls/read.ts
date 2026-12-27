@@ -1,11 +1,13 @@
 import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
+import { grantIsDue, refreshGrant } from "@/lib/core/forge/grant"
 import type { Db } from "@/lib/db"
 import type { Prisma, PullRequestSnapshot } from "@/lib/generated/prisma/client"
 import { PULLS } from "@/lib/strings/pulls"
 
+import { ciFiles, isWorkflowFile } from "./block"
 import { databaseMoves } from "./database"
-import { storedPulls, toStored, type StoredPull } from "./snapshot"
+import { clean, storedPulls, toStored, type StoredPull } from "./snapshot"
 
 /**
  * Reads each connected repository's open pull requests into its snapshot. The
@@ -97,12 +99,16 @@ async function justDone(
   })
 }
 
+/** As many of the files that run the checks as a card names. */
+const FILES_MAX = 20
+
 /**
- * Which of them move a database, from their diffs. A diff is read once for each
+ * Which of them move a database or change what runs the checks, from their
+ * diffs. A diff is read once for each
  * head commit. A merge looks again, so one that is not read yet is only shown
  * without the warning.
  */
-async function withDatabases(
+async function withDiffs(
   db: Db,
   repoId: string,
   { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
@@ -116,18 +122,23 @@ async function withDatabases(
   const out: StoredPull[] = []
   for (const pull of pulls) {
     const before = known.get(pull.number)
-    let databases =
-      before?.headSha === pull.headSha && before.base === pull.base
-        ? before.databases
-        : null
-    if (!databases && !pull.draft && left > 0) {
+    const same = before?.headSha === pull.headSha && before.base === pull.base
+    let { databases, ciFiles: ci } = same ? before : pull
+    if (!(databases && ci) && !pull.draft && left > 0) {
       left--
       const read = await forge.readPullFiles(repo, pull.number)
-      if (read.ok) databases = databaseMoves(read.files)
+      if (read.ok) {
+        databases = databaseMoves(read.files)
+        // Those that need a permission first: the list is cut.
+        ci = ciFiles(read.files)
+          .sort((a, b) => +isWorkflowFile(b) - +isWorkflowFile(a))
+          .slice(0, FILES_MAX)
+          .map((file) => clean(file, 300))
+      }
       // A forge that refuses is not asked for the others too.
       else left = 0
     }
-    out.push({ ...pull, databases })
+    out.push({ ...pull, databases, ciFiles: ci })
   }
   return out
 }
@@ -149,12 +160,7 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       return
     }
     const items = found.ok
-      ? await withDatabases(
-          db,
-          repoId,
-          found,
-          listed.pullRequests.map(toStored),
-        )
+      ? await withDiffs(db, repoId, found, listed.pullRequests.map(toStored))
       : []
     await save({
       items: [...items, ...(await justDone(db, repoId, items, now))],
@@ -162,6 +168,15 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       truncated: listed.truncated,
       error: null,
     })
+    const { connection } = await db.repo.findUniqueOrThrow({
+      where: { id: repoId },
+      select: { connection: true },
+    })
+    const wanted = items.some((pull) => pull.ciFiles?.some(isWorkflowFile))
+    // One that fails is asked again later: the list does not depend on it.
+    if (grantIsDue(connection, wanted, now)) {
+      await refreshGrant(db, connection.id, now)
+    }
   } catch (error) {
     // Only the class of error: a message may carry a title.
     console.error(

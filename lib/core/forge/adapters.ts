@@ -9,7 +9,13 @@ import { forgeErrors } from "@/lib/strings/forge"
 
 import { forgejoAdapter, forgejoClient } from "./forgejo/adapter"
 import { githubAdapter } from "./github/adapter"
-import { githubHost, installationToken, missingPermissions } from "./github/app"
+import {
+  githubHost,
+  installationToken,
+  missingPermissions,
+  readGithubGrant,
+  workflowToken,
+} from "./github/app"
 
 /** The adapter a connection signs in with. */
 export async function adapterFor(
@@ -34,18 +40,35 @@ export async function adapterFor(
   const { installationId } = connection
   if (!app || !installationId) return fail("UNAVAILABLE", forgeErrors.noApp)
   const host = githubHost(app.htmlUrl)
+  const client = {
+    name: "GitHub",
+    base: host.api,
+    userGiven: host.userGiven,
+    authorization: async () => {
+      const result = await installationToken(app, installationId)
+      return result.ok ? ok({ value: `Bearer ${result.token.token}` }) : result
+    },
+  }
   return ok({
     forge: githubAdapter({
-      client: {
-        name: "GitHub",
-        base: host.api,
-        userGiven: host.userGiven,
-        authorization: async () => {
-          const result = await installationToken(app, installationId)
-          return result.ok
-            ? ok({ value: `Bearer ${result.token.token}` })
-            : result
-        },
+      client,
+      readGrant: () => readGithubGrant(app, installationId),
+      withWorkflows: async (repo) => {
+        const result = await workflowToken(
+          app,
+          installationId,
+          repo.split("/")[1] ?? "",
+        )
+        if (!result.ok) return result
+        const { token } = result
+        return ok({
+          client: token
+            ? {
+                ...client,
+                authorization: async () => ok({ value: `Bearer ${token}` }),
+              }
+            : null,
+        })
       },
       missing: async () => {
         const result = await installationToken(app, installationId, {

@@ -27,6 +27,7 @@ const pull: StoredPull = {
   conflicts: false,
   createdAt: now.toISOString(),
   databases: null,
+  ciFiles: null,
   closed: false,
 }
 const run: NonNullable<Around["run"]> = {
@@ -57,6 +58,7 @@ const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
       needsPerson: false,
       hold: null,
       advice: null,
+      block: null,
       requiredChecks: [],
       run: undefined,
       now,

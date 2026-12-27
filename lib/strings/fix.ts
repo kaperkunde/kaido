@@ -69,6 +69,12 @@ export const SETUP = {
   paths: "Paths a fixer must not change",
   pathsHint:
     "One glob per line. A change to one becomes a PR for a human, never merged.",
+  mergeWorkflows:
+    "Kaido may merge workflow changes after a person presses Merge",
+  mergeWorkflowsHint:
+    "For files under .github only. Off: they are merged on GitHub.",
+  noWorkflows:
+    "The GitHub App lacks the “Workflows” permission, so this does not work yet for workflow files.",
   secrets: "No secrets in the fixer prompt",
   fixed: "Fixed",
   advanced: "Fixer environment",

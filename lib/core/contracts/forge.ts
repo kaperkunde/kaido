@@ -122,7 +122,20 @@ export type ForgeCommit = {
   message: string
 }
 
-export type ForgeFileChange = { path: string; patch: string | null }
+export type ForgeFileChange = {
+  path: string
+  patch: string | null
+  /** Where a renamed file was. */
+  from?: string
+}
+
+/** Whether the sign-in may change workflow files, and where a person sees to it. */
+export type ForgeGrant = {
+  workflows: boolean
+  /** The App's permissions, and its installation on the account. */
+  appPage: string | null
+  installationPage: string | null
+}
 
 /** Which checks ran where nothing kept them from it. Names are untrusted. */
 export type ForgeCheckHistory = {
@@ -214,6 +227,13 @@ export type CompareErrorCode =
   | "UNAVAILABLE"
   | "TOO_LARGE"
 
+/**
+ * NO_WORKFLOWS: it changes workflow files, and the App lacks the permission for
+ * that. RULE: a required review or a branch rule is in the way.
+ */
+export type RefusalCode =
+  Exclude<CompareErrorCode, "TOO_LARGE"> | "NO_WORKFLOWS" | "RULE"
+
 export interface ForgeAdapter {
   /** What the sign-in reaches. `truncated` when the list was cut off. */
   listRepositories(): Promise<
@@ -223,6 +243,8 @@ export interface ForgeAdapter {
   verifyAccess(
     repo: RepoName,
   ): Promise<Result<{ defaultBranch: string; missing: string[] }>>
+  /** Asked anew each time. */
+  readGrant(): Promise<Result<ForgeGrant>>
   /** Checked on the raw body, before parsing it. */
   verifyWebhook(headers: Headers, rawBody: string, secret: string): boolean
   /** Null for an event Kaido ignores. */
@@ -362,8 +384,16 @@ export interface ForgeAdapter {
     repo: RepoName,
     number: number,
   ): Promise<Result<{ pullRequest: ForgePullRequestState }>>
-  /** Moves a branch forward to a commit. Never forces: history stays. */
-  advanceBranch(repo: RepoName, branch: string, sha: string): Promise<Result>
+  /**
+   * Moves a branch forward to a commit. Never forces: history stays.
+   * `workflows`: the permission for workflow files may be used, if it needs it.
+   */
+  advanceBranch(
+    repo: RepoName,
+    branch: string,
+    sha: string,
+    options?: { workflows: boolean },
+  ): Promise<Result<object, RefusalCode>>
   /**
    * Merges a branch or a commit into a branch by a merge commit. CONFLICT: they clash.
    * `sha` is null when there was nothing to bring in.
@@ -385,14 +415,16 @@ export interface ForgeAdapter {
   /**
    * Merges only while the pull request's head is still `headSha`. With
    * `squashFirst`, by the first of squash, merge commit and rebase that the
-   * repository allows; else by a merge commit.
+   * repository allows; else by a merge commit. With `workflows`, a person
+   * pressed and it changes workflow files: only then is that permission used.
+   * `said` is the forge's own reason: short, untrusted, without secrets.
    */
   mergePullRequest(
     repo: RepoName,
     number: number,
     headSha: string,
-    options?: { squashFirst: boolean },
-  ): Promise<Result<{ sha: string }>>
+    options?: { squashFirst: boolean; workflows?: boolean },
+  ): Promise<Result<{ sha: string }, RefusalCode, { said: string | null }>>
   /** Null when no account has that login. */
   findUser(login: string): Promise<Result<{ account: ForgeAccount | null }>>
   /** By numeric id, which shows the login as it is now. */

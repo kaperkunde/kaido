@@ -61,22 +61,29 @@ describe("GitHub's open pull requests", () => {
     authorization: async () => ok({ value: "Bearer token" }),
   })
 
+  const access = {
+    withWorkflows: async () => ok({ client: null }),
+    readGrant: async () =>
+      ok({ workflows: false, appPage: null, installationPage: null }),
+    missing: async () => ok({ missing: [] }),
+  }
+
   it("reads each file's patch, and says where GitHub leaves one out", async () => {
     route = () => ({
       body: [
         { filename: "compose.yml", patch: "@@ -1 +1 @@\n-a\n+b" },
-        { filename: "logo.png" },
+        { filename: "logo.png", previous_filename: "old.png" },
       ],
     })
     const forge = githubAdapter({
       client: client(),
-      missing: async () => ok({ missing: [] }),
+      ...access,
     })
     expect(await forge.readPullFiles("acme/web", 7)).toEqual({
       ok: true,
       files: [
         { path: "compose.yml", patch: "@@ -1 +1 @@\n-a\n+b" },
-        { path: "logo.png", patch: null },
+        { path: "logo.png", patch: null, from: "old.png" },
       ],
     })
     expect(server.requests[0]).toMatchObject({ method: "GET" })
@@ -93,7 +100,7 @@ describe("GitHub's open pull requests", () => {
     })
     const forge = githubAdapter({
       client: client(),
-      missing: async () => ok({ missing: [] }),
+      ...access,
     })
     expect(await forge.findText("acme/web", "@a/b")).toEqual({
       ok: true,

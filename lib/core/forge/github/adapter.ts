@@ -3,7 +3,9 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
+  ForgeGrant,
   ForgePullRequest,
+  RefusalCode,
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { verifyBody } from "@/lib/core/security/hmac"
@@ -67,11 +69,22 @@ const PLACES_MAX = 10
 
 const PASSED = new Set(["success", "neutral", "skipped"])
 
+/** GitHub's words for a branch rule, which it has no code for. */
+const RULE =
+  /approving reviews?|reviews? (is|are) required|changes requested|code owner|rule violation|protected branch|branch protection|required status check|\brulesets?\b/i
+
 export function githubAdapter({
   client,
+  withWorkflows,
+  readGrant,
   missing,
 }: {
   client: ForgeClient
+  /** May change workflow files in this repository. Null: not permitted. */
+  withWorkflows: (
+    repo: RepoName,
+  ) => Promise<Result<{ client: ForgeClient | null }>>
+  readGrant: () => Promise<Result<ForgeGrant>>
   /** The permissions the installation lacks. */
   missing: () => Promise<Result<{ missing: string[] }>>
 }): ForgeAdapter {
@@ -87,10 +100,14 @@ export function githubAdapter({
     repo: RepoName,
     rest: string,
     body?: unknown,
+    {
+      as = client,
+      onRefused,
+    }: { as?: ForgeClient; onRefused?: (said: string | null) => void } = {},
   ) {
     const to = path(repo, rest)
     if (!to.ok) return to
-    return forgeRequest<T>(client, method, to.path, body)
+    return forgeRequest<T>(as, method, to.path, body, undefined, onRefused)
   }
 
   async function list<T>(
@@ -166,6 +183,8 @@ export function githubAdapter({
         missing: access.missing,
       })
     },
+
+    readGrant,
 
     verifyWebhook: (headers, rawBody, secret) =>
       verifyBody(secret, rawBody, headers.get("x-hub-signature-256")),
@@ -260,15 +279,17 @@ export function githubAdapter({
     },
 
     async readPullFiles(repo, number) {
-      const result = await list<{ filename: string; patch?: string }>(
-        repo,
-        `/pulls/${number}/files?per_page=100`,
-      )
+      const result = await list<{
+        filename: string
+        previous_filename?: string
+        patch?: string
+      }>(repo, `/pulls/${number}/files?per_page=100`)
       if (!result.ok) return result
       return ok({
         files: result.rows.map((row) => ({
           path: row.filename,
           patch: row.patch ?? null,
+          ...(row.previous_filename ? { from: row.previous_filename } : {}),
         })),
       })
     },
@@ -479,14 +500,31 @@ export function githubAdapter({
       })
     },
 
-    async advanceBranch(repo, branch, sha) {
-      const result = await call(
-        "PATCH",
-        repo,
-        `/git/refs/heads/${refPath(branch)}`,
-        { sha, force: false },
-      )
-      return result.ok ? ok() : result
+    async advanceBranch(repo, branch, sha, options) {
+      let said: string | null = null
+      const move = (as?: ForgeClient) =>
+        call(
+          "PATCH",
+          repo,
+          `/git/refs/heads/${refPath(branch)}`,
+          { sha, force: false },
+          { as, onRefused: (reason) => (said = reason) },
+        )
+      // GitHub takes a workflow file that another branch has already, as the
+      // session's has: the permission is only used where it does not.
+      const result = await move()
+      if (result.ok) return ok()
+      const refused =
+        result.code === "FORBIDDEN" ||
+        (result.code === "INVALID" && /workflow/i.test(said ?? ""))
+      if (!options?.workflows || !refused) return result
+      const wide = await withWorkflows(repo)
+      if (!wide.ok) return wide
+      if (!wide.client) {
+        return fail<RefusalCode>("NO_WORKFLOWS", result.message)
+      }
+      const again = await move(wide.client)
+      return again.ok ? ok() : again
     },
 
     async mergeBranch(repo, { into, from }) {
@@ -524,13 +562,29 @@ export function githubAdapter({
               ? "merge"
               : "rebase"
       }
+      const wide = options?.workflows ? await withWorkflows(repo) : null
+      if (wide && !wide.ok) return wide
+      let said: string | null = null
       const result = await call<{ sha: string }>(
         "PUT",
         repo,
         `/pulls/${number}/merge`,
         { sha: headSha, ...(method ? { merge_method: method } : {}) },
+        {
+          as: wide?.client ?? undefined,
+          onRefused: (reason) => (said = reason),
+        },
       )
-      return result.ok ? ok({ sha: result.data.sha }) : result
+      if (result.ok) return ok({ sha: result.data.sha })
+      const { code, message } = result
+      if (code === "UNAVAILABLE" || code === "RATE_LIMITED") return result
+      const why: RefusalCode =
+        said && RULE.test(said)
+          ? "RULE"
+          : code === "FORBIDDEN" && wide?.client === null
+            ? "NO_WORKFLOWS"
+            : code
+      return fail<RefusalCode>(why, message, { said })
     },
 
     addLabels,
