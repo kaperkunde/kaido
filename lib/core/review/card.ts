@@ -26,7 +26,9 @@ import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import { Prisma, type FixRun, type Issue } from "@/lib/generated/prisma/client"
+import { READS } from "@/lib/strings/reads"
 import { CARD } from "@/lib/strings/review"
+import { trustNotes } from "@/lib/strings/trust"
 
 import { llmConfig, reviewRunner, strictTools } from "./llm"
 
@@ -105,10 +107,38 @@ type Facts = {
   draft: AskDraft
   /** What is suggested, where it is no question. */
   decision: Decision | null
-  /** Kaido's own words on why a person has to look. */
+  /** Why a person has to look, for the team. */
   reasoning: string
+  /** The AI issue reviewer wrote that, with Kaido's notes before it. */
+  reviewed: boolean
   /** The reviewer's words for it, as on the public page. */
   summary: string | null
+}
+
+/** Kaido's notes that matter to who approves a fix the reviewer suggests. */
+const FIX_NOTES = [
+  READS.approval,
+  READS.named(["title"]),
+  trustNotes.noRepo,
+  trustNotes.again,
+  trustNotes.replied,
+]
+
+/**
+ * What the card says below its question. A suggested fix needs no reason: the
+ * summary has the problem, and the reviewer's notes only tell it again. They
+ * are in the details.
+ */
+function whyOf({ reasoning, reviewed }: Facts, action: AskAction): string {
+  if (!reviewed || action !== "fix") return oneLine(reasoning, 400)
+  const notes: string[] = []
+  let rest = reasoning
+  for (;;) {
+    const note = FIX_NOTES.find((text) => rest.startsWith(text))
+    if (!note) return notes.join(" ")
+    notes.push(note)
+    rest = rest.slice(note.length).trimStart()
+  }
 }
 
 /** The card, or null while something is missing. */
@@ -125,7 +155,7 @@ export function cardOf(facts: Facts): Ask | null {
     draft.question ??
     (!asks && recommended ? CARD.question[recommended.action] : undefined)
   if (!summary || !question || !recommended) return null
-  const why = draft.why ?? (asks ? undefined : oneLine(facts.reasoning, 400))
+  const why = draft.why ?? (asks ? undefined : whyOf(facts, recommended.action))
   return {
     summary,
     question,
@@ -229,6 +259,7 @@ async function factsOf(db: Db, verdict: Waiting): Promise<Facts> {
       ? readRecommended(verdict.recommended)
       : await suggestedFor(db, verdict),
     reasoning: verdict.reasoning,
+    reviewed: verdict.reviewRunId !== null,
     summary: verdict.issue.publicSummary,
   }
 }
