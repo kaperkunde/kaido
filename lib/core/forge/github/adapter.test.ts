@@ -564,6 +564,29 @@ describe("the GitHub adapter", () => {
     }
   })
 
+  it("tells a check that waits for a machine from one that runs", async () => {
+    for (const [status, queued] of [
+      ["queued", true],
+      ["pending", true],
+      ["in_progress", undefined],
+      // For a person's approval, not for a machine.
+      ["waiting", undefined],
+    ] as const) {
+      route = (request) => ({
+        body: request.url.includes("/check-runs")
+          ? {
+              check_runs: [
+                { name: "e2e", status, conclusion: null, html_url: null },
+              ],
+            }
+          : { statuses: [] },
+      })
+      const read = await adapter().getChecks("acme/web", "abc")
+      expect(read.ok && read.runs).toMatchObject([{ state: "pending" }])
+      expect(read.ok && read.runs[0]?.queued).toBe(queued)
+    }
+  })
+
   it("maps failures and never repeats the token or the answer", async () => {
     const cases: [FakeReply, string][] = [
       [{ status: 401 }, "UNAUTHORIZED"],
