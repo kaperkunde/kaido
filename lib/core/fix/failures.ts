@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import type { ForgeAdapter, ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { quoteUntrusted } from "@/lib/core/security/quote"
 
+import { upTo } from "./cut"
 import { scrub } from "./scrub"
 
 /**
@@ -48,7 +49,7 @@ const lines = (text: string) =>
     .filter(Boolean)
 
 const line = (text: string, max: number) =>
-  scrub(lines(text).join(" ")).slice(0, max)
+  upTo(scrub(lines(text).join(" ")), max)
 
 /** Asks the forge why each failed. One it cannot say is kept by its name. */
 export async function readFailures(
@@ -66,7 +67,7 @@ export async function readFailures(
           ? // By whole lines: a cut that moves would make two of one error.
             lines(scrub(why.output))
               .slice(-ERROR_LINES)
-              .map((row) => row.slice(0, LINE_MAX))
+              .map((row) => upTo(row, LINE_MAX))
               .join("\n")
           : null
       return {

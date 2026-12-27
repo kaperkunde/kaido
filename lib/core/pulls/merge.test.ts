@@ -26,6 +26,7 @@ import { mcpCall, mcpRequest } from "@/test/mcp"
 import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
 
 import { startPullCare } from "./care"
+import { failuresOf } from "./failures"
 import { listOpenPulls } from "./list"
 import { cancelMerge, requestMerge, type MergeInput } from "./merge"
 
@@ -1058,6 +1059,13 @@ describe("a press that stays wanted", () => {
     await bench.pass()
     return at
   }
+
+  it("saves a failure with an emoji right where its text is cut", async () => {
+    const { repo } = await begins(red(`${"x".repeat(199)}\u{1F600}`))
+    expect(bench.sessions()).toHaveLength(1)
+    const [failure] = failuresOf(await bench.run(repo.id))
+    expect(failure!.checks[0]!.error).toBe("x".repeat(199))
+  })
 
   it("goes on while the reason changes, and tells each try what was", async () => {
     const { repo } = await begins()

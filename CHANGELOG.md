@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An emoji where the output of a failed check is cut no longer keeps a fix or
+  pull request run from being saved, and so from going on.
 - The first admin's password is no longer deleted when they first sign in with a
   link by email. Settings, Admins has "Your password", to change it or to set one
   again where it was deleted; that signs you out in every other browser. Reports

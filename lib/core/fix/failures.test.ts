@@ -106,6 +106,20 @@ describe("what the forge says of a failure", () => {
     expect(found[0]!.error!.length).toBeLessThan(300)
     expect(found[1]).toEqual(check(null, null, "legacy"))
   })
+
+  it("is never cut in the middle of an emoji", async () => {
+    const at = (max: number) => `${"x".repeat(max - 1)}\u{1F600}`
+    const [found] = await readFailures(
+      {
+        describeFailure: async () => ok({ step: at(200), output: at(200) }),
+      },
+      "acme/web",
+      [{ name: at(100), state: "failed", url: null, suiteId: "s" }],
+    )
+    expect(found).toEqual(
+      check("x".repeat(199), "x".repeat(199), "x".repeat(99)),
+    )
+  })
 })
 
 describe("what the fixer is told", () => {
