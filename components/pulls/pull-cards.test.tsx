@@ -174,6 +174,91 @@ describe("the button on a pull request", () => {
     expect(html(change)).not.toMatch(/>Closed</)
   })
 
+  describe("what is next", () => {
+    const order = (change: Partial<PullRow>, parts: string[]) => {
+      const shown = html(change)
+      const at = parts.map((part) => shown.indexOf(part))
+      expect(at).not.toContain(-1)
+      expect(at).toEqual(at.toSorted((a, b) => a - b))
+    }
+
+    it("comes first, then why, the button, and the background last", () => {
+      order(
+        {
+          opinion: advises("merge"),
+          issueNumber: 7,
+          fixer: { ...fixer, state: "passed", outcome: "Checks are green." },
+        },
+        [
+          "Kaido recommends",
+          "Merge it",
+          "It updates the date picker.",
+          ">Merge</button>",
+          "Checks passed",
+          "Background",
+          "Checks are green.",
+          "Issue #7",
+        ],
+      )
+    })
+
+    it("is nothing while others are at it, whatever is recommended", () => {
+      const change: Partial<PullRow> = {
+        opinion: advises("merge"),
+        checks: "running",
+        ready: false,
+        needsYou: false,
+        waitsFor: "Waits for build",
+      }
+      order(change, ["Nothing for you to do now", "Waits for build", "Merge"])
+      expect(html(change)).not.toContain("Merge it")
+    })
+
+    it("is what is in the way, not the merge, where something is", () => {
+      const change: Partial<PullRow> = {
+        opinion: advises("merge"),
+        ready: false,
+        waitsFor: "Waits for a review",
+      }
+      order(change, ["Needs you", "Waits for a review", "Kaido recommends"])
+      expect(html(change)).not.toContain("Merge it")
+    })
+
+    it("is to put right what stopped the fixer, with the reason", () => {
+      order(
+        {
+          ready: false,
+          waitsFor: "Waits for you",
+          checks: "failed",
+          opinion: advises("fix", { summary: "These checks fail: e2e." }),
+          fixer: {
+            ...fixer,
+            merge: true,
+            stuck: true,
+            state: "blocked",
+            outcome: "The key expired.",
+          },
+        },
+        [
+          "Put this right",
+          "The key expired.",
+          ">Try again</button>",
+          "Background",
+        ],
+      )
+    })
+
+    it("leads to the fix run that asks, once", () => {
+      const change: Partial<PullRow> = {
+        fixRun,
+        ready: false,
+        waitsFor: "Waits for you: fix run #28 needs an answer",
+      }
+      order(change, ["Waits for you", "Answer in fix run #28", "</button>"])
+      expect(html(change)).not.toContain(">Fix run #28<")
+    })
+  })
+
   describe("one that must not be merged yet", () => {
     const hold = "Don't merge this yet: move the data."
     const held: Partial<PullRow> = { ready: false, hold, waitsFor: hold }

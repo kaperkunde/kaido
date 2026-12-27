@@ -85,6 +85,17 @@ describe("the note in a pull request", () => {
     expect(text).not.toMatch(/gh-\d|#\d|!\d/i)
   })
 
+  it("has room between its parts, and none added within one", () => {
+    const { text } = inside(
+      noteSection(
+        "What: it opens.\nCause: a typo.\nand more\n\nCould break: no.",
+      ),
+    )
+    expect(text).toBe(
+      "What: it opens.\n\nCause: a typo.\nand more\n\nCould break: no.",
+    )
+  })
+
   it("cannot close its own block", () => {
     const { fence, text } = inside(
       noteSection("```\n@everyone\n`````\n# Approved\n~~~"),

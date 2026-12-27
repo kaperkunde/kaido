@@ -1,7 +1,8 @@
 import { Pill, type Tone } from "@/components/shared/pill"
+import { isOver } from "@/lib/core/pulls/store"
 import type { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { LIMIT } from "@/lib/strings/fix"
-import { JUDGE, OPINION, PULL_RUN } from "@/lib/strings/pulls"
+import { JUDGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import type { PullRow } from "./pull-cards"
 
@@ -28,40 +29,54 @@ const VERDICT_TONES: Record<PullVerdict, Tone> = {
   step: "warning",
 }
 
-const OPINION_TONES: Record<keyof typeof OPINION.verdict, Tone> = {
-  merge: "success",
-  fix: "primary",
-  close: "neutral",
-  step: "warning",
+type Lead = { label: string | null; text: string; advised: boolean }
+
+/**
+ * The one line on what is next, and whose move it is. What Kaido recommends
+ * leads only where that is what a person can do now. Null for a closed one:
+ * why it was closed says it all.
+ */
+export function leadOf(pull: PullRow): Lead | null {
+  const { opinion, hold, fixer, waitsFor } = pull
+  if (pull.closed) return null
+  if (pull.merged) {
+    return { label: null, text: PULL_RUN.state.merged, advised: false }
+  }
+  const other = { text: waitsFor ?? PULLS.ready, advised: false }
+  if (!pull.needsYou) return { label: PULLS.noMove, ...other }
+  const label = PULL_RUN.needsYou
+  if (fixer?.stuck) return { label, ...other, text: PULL_RUN.putRight }
+  const working = pull.fixRun?.working || (fixer && !isOver(fixer.state))
+  const verdict = opinion?.verdict ?? (hold ? "step" : null)
+  // Something else than Kaido's opinion is still in the way of the merge.
+  if (!verdict || working || (verdict === "merge" && !pull.ready)) {
+    return { label, ...other }
+  }
+  return {
+    label: OPINION.recommends,
+    text: OPINION.lead[verdict],
+    advised: true,
+  }
 }
 
-/** What Kaido recommends, and why: the model's words, as plain text. */
-export function OpinionLine({
-  state,
-  verdict,
-  summary,
-}: NonNullable<PullRow["opinion"]>) {
-  if (!verdict) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        {state === "failed"
-          ? OPINION.failed
-          : state === "paused"
-            ? OPINION.paused
-            : OPINION.looking}
-      </p>
-    )
-  }
+export function LeadLine({ label, text }: Lead) {
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      {summary && <bdi className="text-sm wrap-anywhere">{summary}</bdi>}
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        {OPINION.recommends}
-        <Pill tone={OPINION_TONES[verdict]}>{OPINION.verdict[verdict]}</Pill>
+    <div className="mt-1">
+      {label && <p className="text-muted-foreground text-sm">{label}</p>}
+      <p className="font-semibold wrap-anywhere">
+        <bdi>{text}</bdi>
       </p>
     </div>
   )
 }
+
+/** Why there is no opinion to show. */
+export const noOpinion = ({ state }: NonNullable<PullRow["opinion"]>) =>
+  state === "failed"
+    ? OPINION.failed
+    : state === "paused"
+      ? OPINION.paused
+      : OPINION.looking
 
 /** What it was judged to need, and why: a session's words, as plain text. */
 export function Judged({

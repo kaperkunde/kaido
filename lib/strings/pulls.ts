@@ -70,6 +70,11 @@ export const PULLS = {
       : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
   notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
   note: "What the fixer wrote",
+  /** Above the card's one line on what is next. */
+  noMove: "Nothing for you to do now",
+  /** Below the buttons. */
+  background: "Background: what the fixer did",
+  answerIn: (run: number) => `Answer in fix run #${run}`,
   /** `why` is in the fixer's words. */
   protected: (files: string[], why: string | null) =>
     `Changes protected files: ${files.join(", ")}.${why ? ` ${why}` : ""}`,
@@ -181,6 +186,8 @@ export const PULL_RUN = {
     `The fixer tried several times, and it still fails: ${why}`,
   refusedOften: (why: string) => `It was refused several times: ${why}`,
   needsYou: "Needs you",
+  /** The reason stands below it. */
+  putRight: "Put this right, then press “Try again”",
   /** After 3 days of waiting for checks. */
   outsideMerge: "Put that right and press “Try again”.",
   outsideAlone: "Put that right, then run the checks again.",
@@ -360,6 +367,13 @@ export const HOLD = {
 /** What Kaido recommends for a pull request. */
 export const OPINION = {
   recommends: "Kaido recommends",
+  /** The same as something to do, above the buttons. */
+  lead: {
+    merge: "Merge it",
+    fix: "Fix it first, then merge",
+    close: "Close it",
+    step: "Do a step outside the code first, then merge",
+  },
   verdict: {
     merge: "Merge",
     fix: "Fix first, then merge",

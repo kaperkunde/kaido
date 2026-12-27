@@ -282,6 +282,12 @@ describe("Kaido's opinion on a pull request", () => {
         verdict: "merge",
         summary: "a wrong time zone, now UTC.",
       })
+      // What it changes for people comes before how it came about.
+      await test.db.fixRun.update({
+        where: { id: run.id },
+        data: { mergeNote: "What: times are right.\nCause: a time zone." },
+      })
+      expect(await decided(repo)).toMatchObject({ summary: "times are right." })
       // Somebody pushed on top: the note says nothing of that.
       await test.db.fixRun.update({
         where: { id: run.id },

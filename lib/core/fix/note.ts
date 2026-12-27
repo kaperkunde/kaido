@@ -12,13 +12,14 @@ const CUT = "\n[cut short]"
 const WIDTH = 100
 
 export const NOTE_RULES = [
-  "- When you have pushed a change, make your last message a short note for the person who merges it, in plain text like this, with nothing before it. Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report.",
+  "- When you have pushed a change, make your last message a short note for whoever merges it, in plain text like this, with nothing before it. Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report.",
   NOTE_MARK,
-  "Checked: how you checked the problem.",
-  "Cause: what you found, and how you solved it.",
-  "Different: what you did otherwise than the report proposed, and why.",
-  "Could break: what may change for whoever uses this code.",
-  "Not checked: what you could not check.",
+  "What: what changes for users, in plain words.",
+  "Checked: how you checked it.",
+  "Cause: what you found and did.",
+  "Different: what you did otherwise than the report, and why.",
+  "Could break: what may change for users of this code.",
+  "Not checked: what you could not.",
 ].join("\n")
 
 /** The note in the session's last message, without secrets; null for none. */
@@ -84,6 +85,8 @@ export function plainBlock(words: string): string {
   return `${fence}text\n${text}\n${fence}`
 }
 
-/** The note as a part of a pull request. */
+/** The note as a part of a pull request, with room between its parts. */
 export const noteSection = (note: string): string =>
-  `The coding agent wrote this about its change. Kaido did not check it.\n\n${plainBlock(note)}`
+  `The coding agent wrote this about its change. Kaido did not check it.\n\n${plainBlock(
+    note.replace(/([^\n])\n(?=[A-Z][a-z ]{2,20}: )/g, "$1\n\n"),
+  )}`

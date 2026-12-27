@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A pull request's card now says first what is next and whose move it is: what
+  Kaido recommends, what is in the way, or "Nothing for you to do now". Why and
+  the buttons follow, and checks, the fixer's work and links moved below them as
+  background. Where a fix run waits for your answer, the card links to it. The
+  fixer's note, on the card and in the pull request, starts with what changes
+  for people who use the app, and a pull request for a person starts with why.
 - A fix no longer stays open, and then fails after six hours, when its session
   has finished but is still reported as working: 10 minutes after the session's
   closing message, Kaido goes on with it. The same holds for pull requests the
