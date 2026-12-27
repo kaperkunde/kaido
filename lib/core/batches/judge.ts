@@ -1,0 +1,79 @@
+import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
+import { allQueued, MAX_QUEUE_MS } from "@/lib/core/fix/free-machine"
+import {
+  CI_SETTLE_MS,
+  CI_TIMEOUT_MS,
+  NO_CHECKS_MS,
+} from "@/lib/core/fix/machine"
+
+export type Judged =
+  | { state: "running"; busy: boolean; queued: boolean }
+  | { state: "passed" }
+  /** `timedOut`: they did not finish. */
+  | { state: "failed"; failing: ForgeCheckRun[]; timedOut: boolean }
+  /** These slow checks were skipped or did not start. */
+  | { state: "never"; names: string[] }
+  | { state: "no_machine" }
+
+/**
+ * How the checks on a batch's commit stand. Every slow check has to have run
+ * there: one that was skipped is one that is missing. The times are those of
+ * any other wait for checks (lib/core/fix/free-machine.ts).
+ */
+export function judgeBatch(
+  runs: ForgeCheckRun[],
+  { slow, required }: { slow: string[]; required: string[] },
+  at: { now: Date; testingAt: Date; runningAt: Date; busyAt: Date },
+): Judged {
+  const since = (from: Date) => at.now.getTime() - from.getTime()
+  const live = runs.filter(
+    ({ name, skipped }) =>
+      !skipped &&
+      (required.length === 0 || required.includes(name) || slow.includes(name)),
+  )
+  const failing = live.filter(({ state }) => state === "failed")
+  if (failing.length > 0) return { state: "failed", failing, timedOut: false }
+  const open = live.filter(({ state }) => state === "pending")
+  if (open.length > 0) {
+    const queued = allQueued(live, [])
+    if (queued && since(at.testingAt) >= MAX_QUEUE_MS) {
+      return { state: "no_machine" }
+    }
+    if (!queued && since(at.runningAt) > CI_TIMEOUT_MS) {
+      return {
+        state: "failed",
+        failing: open.map(({ name, url, suiteId }) => ({
+          name,
+          url,
+          suiteId,
+          state: "failed" as const,
+        })),
+        timedOut: true,
+      }
+    }
+    return { state: "running", busy: true, queued }
+  }
+  const names = slow.filter((name) => !live.some((run) => run.name === name))
+  if (names.length > 0) {
+    // A job that needs another one shows only when that is done.
+    return since(at.busyAt) >= NO_CHECKS_MS
+      ? { state: "never", names }
+      : { state: "running", busy: false, queued: false }
+  }
+  // A job can still show right after the push.
+  return since(at.testingAt) < CI_SETTLE_MS
+    ? { state: "running", busy: false, queued: false }
+    : { state: "passed" }
+}
+
+/** How one check stands on a commit. Skipped says nothing. */
+export function standsAt(
+  runs: ForgeCheckRun[],
+  name: string,
+): "passed" | "failed" | "unknown" {
+  const live = runs.filter((run) => run.name === name && !run.skipped)
+  if (live.some(({ state }) => state === "failed")) return "failed"
+  return live.length > 0 && live.every(({ state }) => state === "passed")
+    ? "passed"
+    : "unknown"
+}

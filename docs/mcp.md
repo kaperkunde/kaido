@@ -20,10 +20,10 @@ To wire up an app from its own repository, ask your agent to call
 - **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `untrust_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
 - **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `get_overview`
-- **pull requests:** `list_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`
+- **pull requests:** `list_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
-- **fix:** `get_fix_setup`, `update_fix_setup`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`
+- **fix:** `get_fix_setup`, `update_fix_setup`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
 - **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
@@ -68,6 +68,25 @@ A fix may carry `reads`: repositories its session gets beside the one it fixes.
 for (`asks`) and all on offer (`readRepos`). `approve_review` takes `reads` to
 replace the suggested ones, `set_verdict` takes them in the decision.
 `set_read_repository` says what an app's fixes may read and what it holds.
+
+## Testing merges together
+
+With slow tests and few machines, a repository can test the pull requests that
+are ready as one batch, and split it only when it fails. To turn it on:
+
+1. `update_fix_setup` with `slowChecks`: the names of the slow checks.
+2. A person adds the lines in `batchWorkflow` (`get_fix_setup`) to the workflow.
+   The slow jobs then run on `kaido-batch/**` only, so a pull request that is
+   merged outside Kaido goes without them.
+3. `try_batching`, until `batchReady` is true. `batchTrial` says how it went.
+4. `update_fix_setup` with `batching`, and `batchMax` for the largest batch.
+
+Kaido has to be allowed to push to the target branch: a batch lands as the very
+commit that was tested. `batch` in `list_pull_requests` says what is in it.
+`take_out_of_batch` and `stop_batch` take merges back; `merge_pull_request`
+asks for them again. To turn batching off for good, take the lines out of the
+workflow and empty `slowChecks` too: a slow check that is skipped never counts
+as passed.
 
 ## How a fix lands
 

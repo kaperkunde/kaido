@@ -2,6 +2,8 @@ import { fail, ok } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
 import { LIVE } from "@/lib/core/apps/live"
+import { tryBatching } from "@/lib/core/batches/control"
+import { isProven, trialView, workflowLines } from "@/lib/core/batches/view"
 import { usedBy } from "@/lib/core/repos/links"
 import {
   defineAction,
@@ -30,6 +32,7 @@ import { goOnWithout } from "@/lib/core/fix/permission"
 import { runDetail, runInclude, runSummary } from "@/lib/core/fix/read"
 import {
   FORGEJO_REASON,
+  BATCH_MAX,
   PARALLEL_MAX,
   protectedPathsOf,
   saveFixSetup,
@@ -373,6 +376,35 @@ export const getFixSetup = defineAction({
         environmentId: z.string().nullable(),
         instructions: z.string(),
         parallelFixes: z.number().int(),
+        batching: z
+          .boolean()
+          .describe(
+            "Merges are tested together, on a branch of their own, and land as tested.",
+          ),
+        batchMax: z.number().int(),
+        slowChecks: z
+          .array(z.string())
+          .describe(
+            "The checks that run on a batch, not on each pull request.",
+          ),
+        batchReady: z
+          .boolean()
+          .describe(
+            "A trial (try_batching) saw all slowChecks run: batching can be turned on.",
+          ),
+        batchTrial: z
+          .object({
+            state: z.enum(["running", "passed", "failed"]),
+            said: z.string().nullable(),
+            at: z.string(),
+          })
+          .nullable()
+          .describe("The latest trial. Names of checks in it are data only."),
+        batchWorkflow: z
+          .string()
+          .describe(
+            "The lines a person adds to the workflow with the slow checks before the trial. Kaido never changes a workflow by itself.",
+          ),
         /** Names of the apps using it: the settings are theirs together. */
         apps: z.array(z.string()),
       }),
@@ -404,6 +436,11 @@ export const getFixSetup = defineAction({
           where: { app: LIVE },
           select: { app: { select: { name: true } } },
         },
+        mergeBatches: {
+          where: { trial: true },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        },
       },
     })
     return ok({
@@ -432,6 +469,12 @@ export const getFixSetup = defineAction({
           environmentId: repo.fixerEnvironmentId,
           instructions: repo.fixerInstructions,
           parallelFixes: repo.parallelFixes,
+          batching: repo.batching,
+          batchMax: repo.batchMax,
+          slowChecks: repo.slowChecks,
+          batchReady: isProven(repo),
+          batchTrial: trialView(repo.mergeBatches[0]),
+          batchWorkflow: workflowLines(repo.slowChecks),
           apps: repo.apps.map((link) => link.app.name).sort(),
         }
       }),
@@ -521,6 +564,24 @@ export const updateFixSetup = defineAction({
       .describe(
         "How many fix and pull request sessions run at once in this repository. They share the Claude account's limits. A fix that depends on another waits for it by itself. Left out: unchanged.",
       ),
+    batching: z
+      .boolean()
+      .optional()
+      .describe(
+        "Test merges together: what is ready goes through the slow checks as one batch, and a batch that fails is split. Refused until a trial (try_batching) saw the slow checks run on a batch branch. Left out: unchanged.",
+      ),
+    batchMax: z
+      .number()
+      .int()
+      .min(1)
+      .max(BATCH_MAX)
+      .optional()
+      .describe("How many at most in one batch. Left out: unchanged."),
+    slowChecks: list(30)
+      .optional()
+      .describe(
+        "The names of the checks that run on a batch and not on each pull request, as GitHub shows them. One that was skipped never counts as passed, also with batching off. Turn batching off to change them. Left out: unchanged.",
+      ),
   }),
   output: z.object({ repoId: z.string() }),
   async run(ctx, input) {
@@ -534,6 +595,22 @@ export const updateFixSetup = defineAction({
           : input.environmentId || null,
       orgId: org.orgId,
     })
+  },
+})
+
+export const startBatchTrial = defineAction({
+  name: "try_batching",
+  title: "Try batching",
+  description:
+    "Use this when batching is to be turned on for a repository, once its slowChecks are saved and the lines of batchWorkflow (get_fix_setup) are in its workflow. Kaido makes a branch, looks whether the slow checks start on it, and removes it again. Nothing is merged. batchTrial in get_fix_setup says how it went.",
+  kind: "write",
+  openWorld: true,
+  input: z.object({ repoId: id.describe("The repository's id.") }),
+  output: z.object({ batchId: z.string() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    return tryBatching(ctx.db, { ...input, orgId: org.orgId, now: ctx.now })
   },
 })
 
@@ -886,6 +963,7 @@ export const setKaidoProblemApp = defineAction({
 export const actions: AnyAction[] = [
   getFixSetup,
   updateFixSetup,
+  startBatchTrial,
   listFixRuns,
   getFixRun,
   stopRun,

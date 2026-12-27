@@ -4,7 +4,7 @@ import type { Db } from "@/lib/db"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 
 import { endIssueWaits } from "./issue-wait"
-import { waitsForMachine } from "./free-machine"
+import { holdsNoPlace } from "./free-machine"
 import { advance } from "./machine"
 import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
@@ -17,8 +17,8 @@ import { endWaits } from "./wait"
  * side by side, then fills the free places one by one (`Repo.parallelFixes`):
  * runs that are half done first, then fix runs, then pull request runs.
  * Several repositories run side by side too. A run that waits for another fix,
- * for an issue, for something outside the code or for a machine to run its
- * checks holds no place. While the fixer is paused (`usage.ts`) none starts and
+ * for an issue, for something outside the code, for a machine to run its checks
+ * or for its turn in a batch holds no place. While the fixer is paused (`usage.ts`) none starts and
  * none goes on.
  */
 
@@ -55,7 +55,7 @@ export async function fixPass(
         orderBy: oldestFix,
       })
     )
-      .filter((fix) => !waitsForMachine(fix))
+      .filter((fix) => !holdsNoPlace(fix))
       .map((fix) => ({ fix })),
     ...(
       await db.pullRun.findMany({
@@ -128,7 +128,7 @@ async function watchOutside(db: Db, repoId: string, now: Date) {
         { state: "waiting_outside" },
         {
           state: "waiting_ci",
-          ciState: CI.queued,
+          ciState: { in: [CI.queued, CI.batch] },
           ...NOT_WAITING,
           updatedAt: { lte: new Date(now.getTime() - LOOK_EVERY_MS) },
         },
@@ -218,7 +218,7 @@ async function fixStep(
     after.state === "pr_open" ||
     after.state === "paused" ||
     after.state === "waiting_outside" ||
-    waitsForMachine(after) ||
+    holdsNoPlace(after) ||
     after.waitingForId !== null ||
     after.waitingForIssueId !== null ||
     // Its wait was over at once, or it starts anew: it is next in line.

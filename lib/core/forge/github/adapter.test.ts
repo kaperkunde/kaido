@@ -396,6 +396,98 @@ describe("the GitHub adapter", () => {
     expect(await merge()).toMatchObject({ ok: false, code: "CONFLICT" })
   })
 
+  it("merges with a message, and says when there was nothing to merge", async () => {
+    route = () => ({ status: 204 })
+    expect(
+      await adapter().mergeBranch("acme/web", {
+        into: "kaido-build/main",
+        from: "abc",
+        message: "Merge #7",
+      }),
+    ).toEqual({ ok: true, sha: null })
+    expect(server.requests[0]?.body).toEqual({
+      base: "kaido-build/main",
+      head: "abc",
+      commit_message: "Merge #7",
+    })
+  })
+
+  it("makes a branch at a commit, or at an empty one on top of it", async () => {
+    route = (request) => ({
+      status: request.method === "GET" ? 200 : 201,
+      body: request.method === "GET" ? { tree: { sha: "t1" } } : { sha: "e1" },
+    })
+    expect(
+      await adapter().createBranch("acme/web", "kaido-build/main", "abc"),
+    ).toEqual({ ok: true, sha: "abc" })
+    expect(server.requests).toMatchObject([
+      {
+        method: "POST",
+        url: "/repos/acme/web/git/refs",
+        body: { ref: "refs/heads/kaido-build/main", sha: "abc" },
+      },
+    ])
+    server.requests.length = 0
+    expect(
+      await adapter().createBranch("acme/web", "kaido-batch/main", "abc", {
+        empty: "Try it",
+      }),
+    ).toEqual({ ok: true, sha: "e1" })
+    expect(server.requests).toMatchObject([
+      { method: "GET", url: "/repos/acme/web/git/commits/abc" },
+      {
+        method: "POST",
+        url: "/repos/acme/web/git/commits",
+        body: { message: "Try it", tree: "t1", parents: ["abc"] },
+      },
+      {
+        method: "POST",
+        url: "/repos/acme/web/git/refs",
+        body: { ref: "refs/heads/kaido-batch/main", sha: "e1" },
+      },
+    ])
+  })
+
+  it("removes a branch, also one that is not there", async () => {
+    const remove = () => adapter().deleteBranch("acme/web", "kaido-batch/main")
+    route = () => ({ status: 204 })
+    expect(await remove()).toEqual({ ok: true })
+    expect(server.requests).toMatchObject([
+      {
+        method: "DELETE",
+        url: "/repos/acme/web/git/refs/heads/kaido-batch/main",
+      },
+    ])
+    const invalid = { status: 422, body: { message: "Reference not there" } }
+    route = ({ method }) => (method === "GET" ? { status: 404 } : invalid)
+    expect(await remove()).toEqual({ ok: true })
+    route = ({ method }) =>
+      method === "GET" ? { body: { object: { sha: "abc" } } } : invalid
+    expect(await remove()).toMatchObject({ ok: false, code: "INVALID" })
+  })
+
+  it("tells a check that was skipped from one that passed", async () => {
+    route = (request) => ({
+      body: request.url.includes("/check-runs")
+        ? {
+            check_runs: ["success", "skipped"].map((conclusion) => ({
+              name: conclusion,
+              status: "completed",
+              conclusion,
+              html_url: null,
+            })),
+          }
+        : { statuses: [] },
+    })
+    const read = await adapter().getChecks("acme/web", "abc")
+    expect(
+      read.ok && read.runs.map(({ state, skipped }) => [state, skipped]),
+    ).toEqual([
+      ["passed", undefined],
+      ["passed", true],
+    ])
+  })
+
   it("merges by the first method the repository allows, squash first", async () => {
     for (const [allowed, method] of [
       [{ allow_squash_merge: true }, "squash"],

@@ -1,5 +1,6 @@
 import { storedRun } from "@/lib/core/main/checks"
 import type { ForgeAdapter } from "@/lib/core/contracts/forge"
+import { ownChecks, type Batching } from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { OUTSIDE, RESUME } from "@/lib/strings/fix"
@@ -213,13 +214,16 @@ export async function lookAtPull(
   { forge, repo }: { forge: ForgeAdapter; repo: string },
   run: FixRun,
   required: string[],
+  stored: Batching,
 ): Promise<Seen> {
   const head = await forge.getBranch(repo, run.branch!)
   const sha = head.ok ? head.branch?.sha : null
   const found = sha ? await forge.getChecks(repo, sha) : null
   if (!found?.ok) return { state: "pending" }
-  const has = (name: string) => found.runs.some((check) => check.name === name)
-  const counted = found.runs.filter(
+  const own = ownChecks(stored, found.runs)
+  if (own.skipped.length > 0) return { state: "pending" }
+  const has = (name: string) => own.runs.some((check) => check.name === name)
+  const counted = own.runs.filter(
     ({ name }) => required.length === 0 || required.includes(name),
   )
   // One that failed before the others are done says nothing yet of them.

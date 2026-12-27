@@ -36,7 +36,12 @@ export function allQueued(runs: ForgeCheckRun[], required: string[]): boolean {
 export const waitsForMachine = (run: Pick<FixRun, "state" | "ciState">) =>
   run.state === "waiting_ci" && run.ciState === CI.queued
 
-/** The same for a run on a pull request, about the commit it checks. */
+/** It waits for others: for a machine, or for its turn in a batch. */
+export const holdsNoPlace = (run: Pick<FixRun, "state" | "ciState">) =>
+  waitsForMachine(run) ||
+  (run.state === "waiting_ci" && run.ciState === CI.batch)
+
+/** `waitsForMachine` for a run on a pull request, about the commit it checks. */
 export function pullWaitsForMachine(
   run: Pick<PullRun, "state" | "blockedOn" | "awaits" | "headSha">,
 ): boolean {

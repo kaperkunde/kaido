@@ -1,0 +1,585 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
+import { saveFixSetup } from "@/lib/core/fix/setup"
+import { queueFixRun } from "@/lib/core/fix/queue"
+import { listOpenPulls } from "@/lib/core/pulls/list"
+import { requestMerge } from "@/lib/core/pulls/merge"
+import { tick as readPulls } from "@/lib/core/pulls/read"
+import type { Prisma, Repo } from "@/lib/generated/prisma/client"
+import { BATCH } from "@/lib/strings/batches"
+import { createTestDb, type TestDb } from "@/test/db"
+import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+import { ciCheck, pullBench } from "@/test/pulls"
+
+import { stopBatch, takeOut, tryBatching } from "./control"
+
+/** Merges that are tested together. */
+
+let test: TestDb
+let fakes: ReturnType<typeof useFakes>
+const bench = pullBench(
+  () => test,
+  () => fakes,
+)
+/** What fails wherever this commit is in. */
+let bad: Set<string>
+/** Every commit whose slow checks ran: what is in it, without itself. */
+let tested: Map<string, string[]>
+let e2e: (inside: string[], sha: string) => ForgeCheckRun[]
+
+beforeAll(async () => {
+  test = await createTestDb()
+})
+afterAll(() => test.close())
+beforeEach(async () => {
+  resetOverrides()
+  fakes = useFakes()
+  bench.reset()
+  bad = new Set()
+  tested = new Map()
+  e2e = (inside) => [
+    ciCheck(inside.some((sha) => bad.has(sha)) ? "failed" : "passed", "e2e"),
+  ]
+  fakes.forge.checksOn = (inside, sha) => {
+    if (!sha.startsWith("made:")) return undefined
+    tested.set(
+      sha,
+      inside.filter((one) => one.startsWith("sha:topic")),
+    )
+    return e2e(inside, sha)
+  }
+  await test.db.fixRun.deleteMany()
+  await test.db.pullRun.deleteMany()
+  await test.db.repo.deleteMany()
+  await test.pg.exec("DELETE FROM queue.jobs")
+})
+
+const own = [
+  ciCheck("passed", "lint"),
+  { ...ciCheck("passed", "e2e"), skipped: true },
+]
+const topics = (...numbers: number[]) => numbers.map((n) => `sha:topic-${n}`)
+
+/** Some pull requests with their merge asked for, each with its own file. */
+async function setUp(
+  numbers: number[],
+  data: Partial<Prisma.RepoUncheckedCreateInput> = {},
+) {
+  const repo = await bench.repo({
+    batching: true,
+    slowChecks: ["e2e"],
+    batchProven: ["e2e"],
+    ...data,
+  })
+  fakes.forge.branches.add(`${repo.fullName}:main`)
+  for (const number of numbers) await open(repo, number)
+  return repo
+}
+async function open(repo: Repo, number: number, files = [`src/${number}.ts`]) {
+  bench.open(repo.fullName, number, { checks: own })
+  fakes.forge.patches.set(
+    `${repo.fullName}#${number}`,
+    files.map((path) => ({ path, patch: null })),
+  )
+  const asked = await requestMerge(test.db, {
+    orgId: repo.orgId,
+    repoId: repo.id,
+    number,
+    head: `sha:topic-${number}`,
+    base: "main",
+    by: "Kim",
+    mcp: false,
+    fix: false,
+    acceptNoChecks: false,
+    now: bench.now(),
+  })
+  if (!asked.ok) throw new Error(asked.message)
+}
+const states = async (repo: Repo, ...numbers: number[]) =>
+  Promise.all(
+    numbers.map(async (number) => (await bench.run(repo.id, number)).state),
+  )
+const batches = (repo: Repo) =>
+  test.db.mergeBatch.findMany({
+    where: { repoId: repo.id },
+    orderBy: [{ createdAt: "asc" }, { half: "asc" }],
+  })
+const entries = (repo: Repo) =>
+  test.db.mergeEntry.findMany({
+    where: { repoId: repo.id },
+    orderBy: { prNumber: "asc" },
+  })
+const mainOf = (repo: Repo) => fakes.forge.heads.get(`${repo.fullName}:main`)
+const moveMain = (repo: Repo, sha: string) =>
+  fakes.forge.heads.set(`${repo.fullName}:main`, sha)
+const leftBranches = () =>
+  [...fakes.forge.branches].filter((name) => /kaido-(batch|build)/.test(name))
+/** What was tested, in this order. */
+const runs = () => [...tested.values()]
+async function until(done: () => Promise<boolean>, passes = 60) {
+  for (let i = 0; i < passes; i++) {
+    if (await done()) return
+    await bench.pass()
+  }
+  throw new Error("It never got there.")
+}
+const over = (repo: Repo, ...numbers: number[]) =>
+  until(async () =>
+    (await states(repo, ...numbers)).every((state) => state !== "checking"),
+  )
+
+describe("a batch", () => {
+  it("starts at once with one alone", async () => {
+    const repo = await setUp([1])
+    await bench.pass(2)
+    expect(await batches(repo)).toMatchObject([
+      { state: "testing", members: [{ number: 1, head: "sha:topic-1" }] },
+    ])
+    expect(await states(repo, 1)).toEqual(["checking"])
+    const { sha } = (await batches(repo))[0]!
+    await bench.pass(2)
+    expect(await states(repo, 1)).toEqual(["merged"])
+    // The very commit that was tested, and nothing merged past it.
+    expect(mainOf(repo)).toBe(sha)
+    expect(bench.calls("mergePullRequest")).toEqual([])
+    expect(await entries(repo)).toEqual([])
+    expect(leftBranches()).toEqual([])
+  })
+
+  it("merges four that pass after one test", async () => {
+    const repo = await setUp([1, 2, 3, 4])
+    await over(repo, 1, 2, 3, 4)
+    expect(await states(repo, 1, 2, 3, 4)).toEqual(Array(4).fill("merged"))
+    expect(runs()).toEqual([topics(1, 2, 3, 4)])
+    // One push to the branch that sets the tests off.
+    const pushes = bench
+      .calls("createBranch")
+      .filter(({ args }) => args[0] === "kaido-batch/main")
+    expect(pushes).toHaveLength(1)
+    expect((await bench.run(repo.id, 2)).timeline).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({ detail: BATCH.landed([1, 2, 3, 4]) }),
+      ]),
+    )
+  })
+
+  it("takes those that came meanwhile next, up to the largest batch", async () => {
+    const repo = await setUp([1], { batchMax: 2 })
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    for (const number of [2, 3, 4]) await open(repo, number)
+    await bench.pass(3)
+    expect(await batches(repo)).toHaveLength(1)
+    e2e = () => [ciCheck("passed", "e2e")]
+    await over(repo, 1, 2, 3, 4)
+    expect(runs()).toEqual(
+      [topics(1), topics(2, 3), topics(4)].map((part, i) =>
+        // What landed before is in it too.
+        i === 0 ? part : expect.arrayContaining(part),
+      ),
+    )
+  })
+
+  it.each([
+    ["one", [3]],
+    ["two", [2, 3]],
+  ])("finds %s that fails among four and merges the rest", async (_, wrong) => {
+    const repo = await setUp([1, 2, 3, 4], { fixingEnabled: true })
+    for (const sha of topics(...wrong)) bad.add(sha)
+    const good = [1, 2, 3, 4].filter((n) => !wrong.includes(n))
+    await over(repo, 1, 2, 3, 4)
+    expect(await states(repo, ...good)).toEqual(good.map(() => "merged"))
+    for (const number of wrong) {
+      // Back to the fixer, with the check that failed.
+      const run = await bench.run(repo.id, number)
+      expect(run.state).not.toBe("merged")
+      expect(JSON.stringify(run.failures)).toContain("e2e")
+    }
+    await bench.pass()
+    const run = await bench.run(repo.id, wrong[0]!)
+    expect(run.taskText).toContain("e2e")
+    expect(leftBranches()).toEqual([])
+  })
+
+  it("is built again where the target branch moved", async () => {
+    const repo = await setUp([1, 2])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    const before = (await batches(repo))[0]!
+    moveMain(repo, "sha:hotfix")
+    e2e = () => [ciCheck("passed", "e2e")]
+    await bench.pass()
+    expect(await states(repo, 1, 2)).toEqual(["checking", "checking"])
+    expect(mainOf(repo)).toBe("sha:hotfix")
+    const after = (await batches(repo))[0]!
+    expect(after).toMatchObject({ id: before.id, baseSha: "sha:hotfix" })
+    await over(repo, 1, 2)
+    expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
+    expect(fakes.forge.contents.get(mainOf(repo)!)).toContain("sha:hotfix")
+  })
+
+  it("lands nothing where the target branch moves in the last moment", async () => {
+    const repo = await setUp([1])
+    await bench.pass(2)
+    const advance = fakes.forge.advanceBranch
+    fakes.forge.advanceBranch = async (...args) => {
+      moveMain(repo, "sha:hotfix")
+      fakes.forge.advanceBranch = advance
+      return advance(...args)
+    }
+    await bench.pass(2)
+    expect(mainOf(repo)).toBe("sha:hotfix")
+    expect(await states(repo, 1)).toEqual(["checking"])
+    await over(repo, 1)
+    expect(await states(repo, 1)).toEqual(["merged"])
+  })
+
+  it("goes on without one that got a new commit", async () => {
+    const repo = await setUp([1, 2])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    fakes.forge.heads.set(`${repo.fullName}:topic-2`, "sha:other")
+    e2e = () => [ciCheck("passed", "e2e")]
+    await over(repo, 1, 2)
+    expect(await states(repo, 1)).toEqual(["merged"])
+    expect((await bench.run(repo.id, 2)).state).not.toBe("merged")
+    const inside = fakes.forge.contents.get(mainOf(repo)!)
+    expect(inside).not.toContain("sha:topic-2")
+    expect(inside).not.toContain("sha:other")
+  })
+
+  it("leaves one out that clashes with another, for a later batch", async () => {
+    const repo = await setUp([1, 2, 3])
+    fakes.forge.clashing.push(["sha:topic-1", "sha:topic-2"])
+    await bench.pass(2)
+    expect(await batches(repo)).toMatchObject([
+      { members: [{ number: 1 }, { number: 3 }] },
+    ])
+    fakes.forge.clashing = []
+    await over(repo, 1, 2, 3)
+    expect(await states(repo, 1, 2, 3)).toEqual(Array(3).fill("merged"))
+    expect(await batches(repo)).toHaveLength(2)
+  })
+
+  it("blames nobody for a failure that passes on another try", async () => {
+    const repo = await setUp([1])
+    const first = new Set<string>()
+    e2e = (_, sha) => {
+      if (first.size === 0) first.add(sha)
+      return [ciCheck(first.has(sha) ? "failed" : "passed", "e2e")]
+    }
+    await over(repo, 1)
+    expect(await states(repo, 1)).toEqual(["merged"])
+    expect(tested.size).toBe(2)
+  })
+
+  it("blames nobody for what fails on the target branch too", async () => {
+    const repo = await setUp([1])
+    e2e = () => [ciCheck("failed", "e2e")]
+    await bench.pass(2)
+    for (let i = 0; i < 4; i++) await bench.pass(2)
+    expect(await states(repo, 1)).toEqual(["checking"])
+    expect(await entries(repo)).toMatchObject([
+      { redBase: "sha:main", verdict: null, batchId: null },
+    ])
+    // Its own, the same again, and the branch alone. Then no more there.
+    expect(runs()).toEqual([topics(1), topics(1), []])
+    await bench.pass(30)
+    expect(tested.size).toBe(3)
+    e2e = () => [ciCheck("passed", "e2e")]
+    moveMain(repo, "sha:repaired")
+    await over(repo, 1)
+    expect(await states(repo, 1)).toEqual(["merged"])
+  })
+
+  it.each([
+    ["never ran", () => [ciCheck("passed", "lint")]],
+    ["was skipped", () => [{ ...ciCheck("passed", "e2e"), skipped: true }]],
+  ])("does not land where a slow check %s", async (_, checks) => {
+    const repo = await setUp([1])
+    e2e = checks
+    await bench.pass(2)
+    await bench.pass(5)
+    expect(await states(repo, 1)).toEqual(["checking"])
+    await bench.pass(6)
+    const run = await bench.run(repo.id)
+    expect(run.state).toBe("stopped")
+    expect(run.outcome).toContain("e2e did not run on kaido-batch/main")
+    expect(mainOf(repo)).toBeUndefined()
+  })
+
+  it("waits for a machine as long as any other check", async () => {
+    const repo = await setUp([1])
+    e2e = () => [{ ...ciCheck("pending", "e2e"), queued: true }]
+    await bench.pass(2)
+    for (let hour = 0; hour < 13; hour++) await bench.pass(60)
+    expect(await batches(repo)).toMatchObject([
+      { state: "testing", queued: true },
+    ])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(50)
+    e2e = () => [ciCheck("passed", "e2e")]
+    await bench.pass()
+    expect(await states(repo, 1)).toEqual(["merged"])
+  })
+
+  it("tests what must be alone by itself", async () => {
+    const repo = await setUp([1])
+    await open(repo, 2, ["prisma/migrations/1/migration.sql"])
+    await open(repo, 3, ["src/1.ts"])
+    await open(repo, 4)
+    await over(repo, 1, 2, 3, 4)
+    expect(await states(repo, 1, 2, 3, 4)).toEqual(Array(4).fill("merged"))
+    const members = (await batches(repo)).map((batch) =>
+      (batch.members as { number: number }[]).map(({ number }) => number),
+    )
+    expect(members).toEqual([[1, 4], [2], [3]])
+  })
+
+  it("says that a branch rule is in the way", async () => {
+    const repo = await setUp([1])
+    fakes.forge.refuseAdvance = true
+    await over(repo, 1)
+    expect((await bench.run(repo.id)).outcome).toContain("A branch rule")
+  })
+})
+
+describe("a restart", () => {
+  it("halfway a build starts it again", async () => {
+    const repo = await setUp([1, 2])
+    const merge = fakes.forge.mergeBranch
+    let count = 0
+    fakes.forge.mergeBranch = async (...args) => {
+      if (++count === 2) throw new Error("killed")
+      return merge(...args)
+    }
+    await bench.pass(2)
+    expect(await batches(repo)).toMatchObject([{ state: "building" }])
+    await over(repo, 1, 2)
+    expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
+    expect(runs()).toContainEqual(topics(1, 2))
+    expect(await batches(repo)).toHaveLength(1)
+  })
+
+  it("after the push lands nothing twice and loses nobody", async () => {
+    const repo = await setUp([1, 2])
+    await bench.pass(2)
+    const { sha } = (await batches(repo))[0]!
+    const advance = fakes.forge.advanceBranch
+    fakes.forge.advanceBranch = async (...args) => {
+      await advance(...args)
+      throw new Error("killed")
+    }
+    await bench.pass(2)
+    expect(await batches(repo)).toMatchObject([{ state: "landing" }])
+    await bench.pass()
+    expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
+    expect(await batches(repo)).toMatchObject([{ state: "landed" }])
+    expect(bench.calls("advanceBranch")).toHaveLength(1)
+    expect(mainOf(repo)).toBe(sha)
+  })
+})
+
+describe("a person", () => {
+  const by = (repo: Repo) => ({
+    orgId: repo.orgId,
+    by: "by Kim",
+    now: bench.now(),
+  })
+
+  it("sees what is in the batch and takes one out", async () => {
+    const repo = await setUp([1, 2])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    await readPulls(test.db, bench.now())
+    const { items } = await listOpenPulls(test.db, repo.orgId, {}, bench.now())
+    expect(items.find(({ number }) => number === 1)).toMatchObject({
+      batch: { state: "testing", members: [1, 2] },
+      waitsFor: BATCH.testing([2]),
+      needsYou: false,
+      ready: false,
+    })
+    const out = await takeOut(test.db, {
+      ...by(repo),
+      repoId: repo.id,
+      number: 1,
+    })
+    expect(out.ok).toBe(true)
+    expect(await bench.run(repo.id, 1)).toMatchObject({
+      state: "stopped",
+      outcome: "Not merged. Taken out of the batch by Kim.",
+    })
+    e2e = () => [ciCheck("passed", "e2e")]
+    await over(repo, 2)
+    expect(await states(repo, 1, 2)).toEqual(["stopped", "merged"])
+    expect(fakes.forge.contents.get(mainOf(repo)!)).not.toContain("sha:topic-1")
+  })
+
+  it("stops a batch", async () => {
+    const repo = await setUp([1, 2])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    const { id } = (await batches(repo))[0]!
+    const other = await makeRepo(test.db)
+    const strange = await stopBatch(test.db, { ...by(other), batchId: id })
+    expect(strange.ok).toBe(false)
+    expect((await stopBatch(test.db, { ...by(repo), batchId: id })).ok).toBe(
+      true,
+    )
+    expect(await states(repo, 1, 2)).toEqual(["stopped", "stopped"])
+    await bench.pass()
+    expect(leftBranches()).toEqual([])
+    expect(mainOf(repo)).toBeUndefined()
+  })
+})
+
+describe("the setting", () => {
+  const save = (repo: Repo, change: object) =>
+    saveFixSetup(test.db, {
+      repoId: repo.id,
+      orgId: repo.orgId,
+      enabled: repo.fixingEnabled,
+      strategy: "pr",
+      baseBranch: "main",
+      ...change,
+    })
+  const off = { batching: false, batchProven: [] }
+
+  it("needs a trial that saw the slow checks run", async () => {
+    const repo = await setUp([], off)
+    expect(await save(repo, { batching: true })).toMatchObject({
+      ok: false,
+      field: "slowChecks",
+    })
+    // What ran on the main branch itself proves nothing.
+    fakes.forge.checks.set("sha:main", [ciCheck("passed", "e2e")])
+    e2e = () => [{ ...ciCheck("passed", "e2e"), skipped: true }]
+    const trial = { repoId: repo.id, orgId: repo.orgId }
+    await tryBatching(test.db, { ...trial, now: bench.now() })
+    await bench.pass()
+    await bench.pass(11)
+    expect(await batches(repo)).toMatchObject([{ state: "stopped" }])
+    expect((await save(repo, { batching: true })).ok).toBe(false)
+    e2e = () => [ciCheck("pending", "e2e")]
+    await tryBatching(test.db, { ...trial, now: bench.now() })
+    await bench.pass()
+    await bench.pass()
+    expect((await save(repo, { batching: true })).ok).toBe(true)
+    expect(leftBranches()).toEqual([])
+    expect(mainOf(repo)).toBeUndefined()
+    expect((await save(repo, { slowChecks: ["other"] })).ok).toBe(false)
+  })
+
+  it("off, merges as before", async () => {
+    const repo = await setUp([1], { ...off, slowChecks: [] })
+    await bench.pass(3)
+    expect(await states(repo, 1)).toEqual(["merged"])
+    expect(bench.calls("mergePullRequest")).toHaveLength(1)
+    expect(bench.calls("createBranch")).toEqual([])
+    expect(await batches(repo)).toEqual([])
+  })
+
+  it("off, still takes no skipped slow check for passed", async () => {
+    const repo = await setUp([1], off)
+    await bench.pass(3)
+    await bench.pass(61)
+    const run = await bench.run(repo.id)
+    expect(run).toMatchObject({ state: "stopped", missingChecks: ["e2e"] })
+    expect(bench.calls("mergePullRequest")).toEqual([])
+  })
+
+  it("turned off halfway, ends the batch and lets its members go on", async () => {
+    const repo = await setUp([1])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("passed", "e2e")])
+    expect((await save(repo, { batching: false })).ok).toBe(true)
+    await bench.pass()
+    await bench.pass()
+    expect(await batches(repo)).toMatchObject([{ state: "stopped" }])
+    expect(await states(repo, 1)).toEqual(["merged"])
+    expect(await entries(repo)).toEqual([])
+    expect(leftBranches()).toEqual([])
+  })
+})
+
+describe("a fix of Kaido's own", () => {
+  async function fix() {
+    const app = await makeApp(test.db)
+    const repo = await makeRepo(test.db, {
+      appId: app.id,
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      batching: true,
+      slowChecks: ["e2e"],
+      batchProven: ["e2e"],
+    })
+    fakes.forge.branches.add(`${repo.fullName}:dev`)
+    const issue = await makeIssue(test.db, {
+      appId: app.id,
+      status: "fix_running",
+    })
+    await makeReport(test.db, { issueId: issue.id })
+    const made = await queueFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+    })
+    if (!made.ok) throw new Error(made.message)
+    const read = () =>
+      test.db.fixRun.findUniqueOrThrow({ where: { id: made.fixRun.id } })
+    await bench.pass()
+    const branch = "claude/task-1"
+    fakes.forge.branches.add(`${repo.fullName}:${branch}`)
+    fakes.forge.checks.set(branch, own)
+    fakes.fixer.set((await read()).sessionId!, { state: "turn_ended", branch })
+    const issueOf = () =>
+      test.db.issue.findUniqueOrThrow({ where: { id: issue.id } })
+    return { repo, read, branch, issueOf }
+  }
+
+  it("lands in a batch, holds no place meanwhile, and is over", async () => {
+    const at = await fix()
+    e2e = () => [ciCheck("pending", "e2e")]
+    await until(async () => (await at.read()).ciState === "in a batch")
+    await bench.pass()
+    expect(await batches(at.repo)).toMatchObject([
+      { base: "dev", state: "testing" },
+    ])
+    e2e = () => [ciCheck("passed", "e2e")]
+    await until(async () => (await at.read()).state === "merged")
+    expect(bench.calls("mergePullRequest")).toEqual([])
+    expect((await at.issueOf()).status).not.toBe("fix_running")
+  })
+
+  it("goes back to its session with the check that failed", async () => {
+    const at = await fix()
+    bad.add(`sha:${at.branch}`)
+    await until(async () => (await at.read()).state === "session_running", 5)
+    await until(async () => (await at.read()).ciState === "in a batch")
+    await until(async () => (await at.read()).ciState === "failed")
+    const run = await at.read()
+    expect(["queued", "session_running"]).toContain(run.state)
+    expect(JSON.stringify(run)).toContain("e2e")
+  })
+
+  it("goes to a person once it is taken out", async () => {
+    const at = await fix()
+    e2e = () => [ciCheck("pending", "e2e")]
+    await until(async () => (await at.read()).ciState === "in a batch")
+    const { prNumber } = await at.read()
+    const out = await takeOut(test.db, {
+      orgId: at.repo.orgId,
+      repoId: at.repo.id,
+      number: prNumber!,
+      by: "by Kim",
+      now: bench.now(),
+    })
+    expect(out.ok).toBe(true)
+    expect(await at.read()).toMatchObject({
+      state: "pr_for_human",
+      outcome: "Taken out of the batch by Kim.",
+    })
+  })
+})

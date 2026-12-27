@@ -7,6 +7,7 @@ import {
   type PermissionAsk,
 } from "@/lib/core/fix/permission"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
+import { batchViews } from "@/lib/core/batches/view"
 import { llmConfig } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
@@ -164,6 +165,8 @@ export async function listOpenPulls(
         fixingEnabled: true,
         requiredChecks: true,
         mergeWorkflows: true,
+        batching: true,
+        slowChecks: true,
         connection: {
           select: {
             provider: true,
@@ -195,7 +198,12 @@ export async function listOpenPulls(
         repo: repo.fullName,
         provider: repo.connection.provider,
         fixing: repo.fixingEnabled,
-        requiredChecks: repo.requiredChecks,
+        // The slow ones are its batch's to run.
+        requiredChecks: repo.batching
+          ? repo.requiredChecks.filter(
+              (name) => !repo.slowChecks.includes(name),
+            )
+          : repo.requiredChecks,
         from: repo,
         url: linkFor(repo.connection, githubWeb, repo.fullName, pull.number),
       })),
@@ -281,6 +289,10 @@ export async function listOpenPulls(
     runs.flatMap((run) =>
       run.branch ? [[`${run.repoId}:${run.branch}`, run] as const] : [],
     ),
+  )
+  const batches = await batchViews(
+    db,
+    chosen.map((repo) => repo.id),
   )
   const appLogin = app?.slug.toLowerCase()
 
@@ -393,34 +405,40 @@ export async function listOpenPulls(
             connection: pull.from.connection,
             pullUrl: pull.url,
           })
+    const batch =
+      merged || closed
+        ? null
+        : (batches.get(`${pull.repoId}#${pull.number}`) ?? null)
     const { waitsFor, needsYou } =
       merged || closed
         ? { waitsFor: null, needsYou: false }
-        : standing(pull, {
-            fixRun: holder && {
-              number: holder.number,
-              state: holder.state,
-              merges,
-              queued: waitsForMachine(holder),
-            },
-            needsPerson,
-            hold,
-            advice:
-              opinion?.state === "looking"
-                ? "looking"
-                : opinion?.verdict === "fix"
-                  ? "fix"
-                  : null,
-            block:
-              block?.code === "permission"
-                ? BLOCK.permission.waitsFor
-                : block?.code === "switched_off"
-                  ? BLOCK.switchedOff.waitsFor
-                  : (block?.title ?? null),
-            requiredChecks: pull.requiredChecks,
-            run: pullRun,
-            now,
-          })
+        : batch
+          ? { waitsFor: batch.says, needsYou: false }
+          : standing(pull, {
+              fixRun: holder && {
+                number: holder.number,
+                state: holder.state,
+                merges,
+                queued: waitsForMachine(holder),
+              },
+              needsPerson,
+              hold,
+              advice:
+                opinion?.state === "looking"
+                  ? "looking"
+                  : opinion?.verdict === "fix"
+                    ? "fix"
+                    : null,
+              block:
+                block?.code === "permission"
+                  ? BLOCK.permission.waitsFor
+                  : block?.code === "switched_off"
+                    ? BLOCK.switchedOff.waitsFor
+                    : (block?.title ?? null),
+              requiredChecks: pull.requiredChecks,
+              run: pullRun,
+              now,
+            })
     // What a session asked is about the commit it saw.
     const ended =
       pullRun && pullRun.headSha === pull.headSha
@@ -462,6 +480,7 @@ export async function listOpenPulls(
     return {
       ask,
       block,
+      batch,
       onGithub,
       repoId: pull.repoId,
       repo: pull.repo,

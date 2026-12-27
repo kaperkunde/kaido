@@ -1,3 +1,4 @@
+import { passBatches } from "@/lib/core/batches/run"
 import { advancePull, endPullWaits } from "@/lib/core/pulls/run"
 import { PULL_BUSY, PULL_WAITING } from "@/lib/core/pulls/store"
 import type { Db } from "@/lib/db"
@@ -112,6 +113,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
   await endIdlePause(db, now)
   await watchPullRequests(db, now)
   await watchPullChecks(db, now)
+  await passBatches(db, now)
   await endPullWaits(db, now)
   await fixerStatus(db, now, STATUS_EVERY_MS)
   return waiting.length === 0 ? "idle" : `${waiting.length} repositories`
