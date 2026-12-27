@@ -203,7 +203,9 @@ export const updateAppSettings = defineAction({
     portalEnabled: z
       .boolean()
       .optional()
-      .describe("Anyone can file an issue on the public portal."),
+      .describe(
+        "Anyone can file an issue on the public portal, or through the API without a key.",
+      ),
     portalAskEmail: z
       .boolean()
       .optional()

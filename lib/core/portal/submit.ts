@@ -29,6 +29,8 @@ export type SubmitInput = {
   /** The hidden field people never see; a bot fills it. */
   honeypot: string
   ip: string
+  /** The sender's name for this one report. Sent again, it is stored once. */
+  sendKey?: string | null
   now?: Date
 }
 
@@ -38,6 +40,8 @@ export type Submitted =
   | { kind: "sent"; issue: { id: string; number: number } | null }
   | {
       kind: "check_email"
+      /** Null while the report is held until the address is confirmed. */
+      issue: { id: string; number: number } | null
       /** Keeps the check-email page to the one who sent the report. */
       pending: string
       mailed: boolean
@@ -113,12 +117,16 @@ export async function submitReport(
     ipHash,
     holdForConfirmation:
       Boolean(email) && !proven && (rules.holdEmail || listed),
+    // Apart from the keys an app's own server uses: a stranger could take one,
+    // and that report would then be refused.
+    sendKey: input.sendKey ? `portal:${input.sendKey}` : null,
     now,
   })
   if (!ingested.ok) return ingested
   const { report, issue } = ingested
 
-  if (!email || proven) {
+  // Sent again: with the link used, there is nothing left to mail.
+  if (!email || proven || report.confirmedAt) {
     return ok({ kind: "sent" as const, issue: issue ?? null })
   }
   const mail = await mailReportLink(
@@ -129,6 +137,7 @@ export async function submitReport(
   )
   return ok({
     kind: "check_email" as const,
+    issue: issue ?? null,
     pending: sign("pending", { r: report.id, e: email }, now),
     mailed: mail.ok,
   })

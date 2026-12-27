@@ -17,7 +17,12 @@ import { trustApiKey } from "@/lib/core/apps/keys"
 
 import { handleReport, LIMITS, MAX_BODY_BYTES } from "./api"
 import { openApiDocument } from "./openapi"
-import { reportRequestSchema, reportResponseSchema } from "./schema"
+import {
+  keylessRequestSchema,
+  keylessResponseSchema,
+  reportRequestSchema,
+  reportResponseSchema,
+} from "./schema"
 
 let test: TestDb
 
@@ -206,6 +211,8 @@ describe("the OpenAPI document", () => {
     for (const [name, schema] of [
       ["ReportRequest", reportRequestSchema],
       ["ReportResponse", reportResponseSchema],
+      ["KeylessReportRequest", keylessRequestSchema],
+      ["KeylessReportResponse", keylessResponseSchema],
     ] as const) {
       expect(Object.keys(schemas[name]!.properties).sort()).toEqual(
         Object.keys(schema.shape).sort(),

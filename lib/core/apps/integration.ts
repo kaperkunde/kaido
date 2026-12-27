@@ -53,6 +53,7 @@ export function integrationInstructions(appSlug?: string) {
       appSlug
         ? `Use the app "${appSlug}".`
         : "Create the app with create_app, or pick one from list_apps.",
+      `If people run the software themselves, it cannot hold a key: turn the portal on with update_app_settings, send reports to ${absolute(paths.apiAppReports("{org}", "{app}"))} as the OpenAPI document describes, and skip the key, the environment and the widget.`,
       "Create a key with create_api_key. It is shown once.",
       `Put the key in your server's environment as ${KEY_ENV}, never in the browser or the repository.`,
       "Add the server route and the form from `widget`.",

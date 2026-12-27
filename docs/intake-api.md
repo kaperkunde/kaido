@@ -1,5 +1,7 @@
 # Intake API
 
+Software that people run themselves sends reports
+[without a key](#without-a-key). Everything else uses
 `POST /api/v1/reports` with `Authorization: Bearer <app API key>`. Call it from
 your server: the key must not reach a browser. The full schema is at
 `/api/v1/openapi.json`.
@@ -77,7 +79,56 @@ anonymous, so the app has to accept that level. That opens its portal to
 anonymous reports too, if the portal is on.
 
 **Software people run themselves** cannot hold a key: whoever has the software
-has the key. Link to the app's portal page instead.
+has the key. It sends reports [without one](#without-a-key).
+
+## Without a key
+
+`POST /api/v1/apps/<org>/<app>/reports`, with the two names from the address of
+the app's portal page. It works while the app's portal is on and follows the
+portal's settings: whoever can use the form can use this.
+
+```bash
+curl -X POST "$KAIDO_URL/api/v1/apps/acme/my-app/reports" \
+  -H "content-type: application/json" \
+  -H "Idempotency-Key: 5f0c2c1e-3a53-4b0e-9d0f-0b6f5f1f7a11" \
+  -d '{"text":"Sync fails after the update. Version 2.3.1","email":"sam@example.org"}'
+```
+
+| Field   | Required           |                                                |
+| ------- | ------------------ | ---------------------------------------------- |
+| `text`  | yes                | 10 to 10,000 characters, with your app version |
+| `email` | if the app says so | Their address                                  |
+
+No other field is taken: nothing here can vouch for a person or answer an issue.
+Whether an address is needed is up to the app's settings. Offer the field, and
+ask for it when the answer is a 400 with `"field": "email"`. An app that asks for
+no address ignores one.
+
+Answer (201): `{ "outcome", "issue" }`, and `mailed` with `confirm_email`.
+
+| `outcome`       | `issue` | What to tell the person                                              |
+| --------------- | ------- | -------------------------------------------------------------------- |
+| `received`      | number  | The team has the report.                                             |
+| `confirm_email` | `null`  | Open the link we mailed you. **The team gets the report only then.** |
+| `confirm_email` | number  | The team has the report. Open the link we mailed you to get updates. |
+
+The link works for 48 hours and opens a page of Kaido, so your app has nothing to
+do for it and is not told. If `mailed` is `false`, the mail could not be sent.
+Sending the same report again with the same `Idempotency-Key` mails a new link,
+and answers `received` once a link was used.
+
+Errors are problem documents as above: 400, 403 (not accepted, or the person is blocked), 404 (no
+such app, or its portal is off), 409, 413, 415 (send `application/json`), 429 and
+5xx. `detail` can be shown to the person. On a 404, link to nothing: the portal
+page is closed too.
+
+**Limits:** 5 reports in 10 minutes per network address, tries included, and 5
+mails an hour per email address. A 429 says in `Retry-After` how long to wait at
+least.
+
+The rules for a client above hold here too, but for those about the key. Send
+from your software's server part: a browser on another site is refused.
+Show people what you send before you send it, and send only when they ask to.
 
 ## Webhooks
 

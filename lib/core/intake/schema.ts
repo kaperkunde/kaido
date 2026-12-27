@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { publicStrings } from "@/lib/strings/public"
+
 /**
  * The intake API's request and response. The route validates with these and
  * the OpenAPI document is made from them (openapi.ts).
@@ -78,6 +80,48 @@ export const reportResponseSchema = z.object({
     ),
 })
 export type ReportResponse = z.infer<typeof reportResponseSchema>
+
+/** Without a key: what the portal's form asks, as anybody can send it. */
+export const keylessRequestSchema = z.strictObject({
+  text: z
+    .string()
+    .trim()
+    .min(10, publicStrings.errors.textShort)
+    .max(MAX_TEXT_CHARS, publicStrings.errors.textLong)
+    .describe(
+      "What they wrote, as plain text, with what helps such as your app's version.",
+    ),
+  email: z
+    .string()
+    .trim()
+    .pipe(z.email(publicStrings.errors.emailBad).max(254))
+    .optional()
+    .describe(
+      "Their address. Some apps need one: the answer is then a 400 with the field email. An app that asks for none ignores it.",
+    ),
+})
+
+export const keylessResponseSchema = z.object({
+  outcome: z
+    .enum(["received", "confirm_email"])
+    .describe(
+      "received: the team has it. confirm_email: a link was mailed to the address, and they should open it within 48 hours.",
+    ),
+  issue: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "The issue number it is on. With confirm_email, null means that the team gets the report only once the link is used. A number means that they have it, and the link is for getting updates.",
+    ),
+  mailed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Only with confirm_email. False when the mail could not be sent: send the report again with the same Idempotency-Key.",
+    ),
+})
+export type KeylessResponse = z.infer<typeof keylessResponseSchema>
 
 /** RFC 9457. */
 export const problemSchema = z.object({
