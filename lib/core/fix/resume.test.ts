@@ -997,6 +997,19 @@ describe("failed checks before Kaido merges", () => {
     expect((await session(at.id)).messages).toHaveLength(1)
   })
 
+  it("go back with an emoji right where their text is cut", async () => {
+    const at = await setUp(mergeDev)
+    await pass()
+    await push(at, at.id, "one")
+    await pass()
+    checksAre("one", "failed")
+    fails("one", `${"x".repeat(199)}\u{1F600}`)
+    await pass()
+    const { messages } = await session(at.id)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain(`${"x".repeat(199)}\n`)
+  })
+
   it("go back while each has another reason, with all that failed before", async () => {
     const at = await setUp(mergeDev)
     await pass()
