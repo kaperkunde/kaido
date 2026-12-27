@@ -245,8 +245,13 @@ wizard does not take it for the user's own first app.
   and the rows say `paused`. Those count as ready again, so that a model without
   credit does not hide them from the badge; `looking` ones do not count.
 - The model gets the diff, the description and, for up to three dependencies
-  that change, where a code search finds them (`findText`). All of it is quoted,
-  and only the tool's answer counts. It never merges or closes.
+  that change, where the code uses them (`lib/core/pulls/uses.ts`). All of it is
+  quoted, and only the tool's answer counts. It never merges or closes.
+- GitHub's code search (`findText`) finds nothing in a repository it does not
+  cover, so an empty answer proves nothing: then the files of the base branch
+  are read (`searchFiles`), within limits. The model is told which it was:
+  found, not there, or could not search. With the last, a close is not accepted
+  and the summary says that it could not be checked.
 - It holds merges by `holdReason` and nothing else, so every way to merge asks
   it. One on an older commit holds until there is a new one.
 - "Fix first" does not hold: a press has to send the reason back, or `fixFirst`,

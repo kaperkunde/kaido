@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Kaido's opinion on a pull request no longer says that a library is unused
+  because GitHub's code search found nothing: that search does not cover every
+  repository. Kaido then reads the files of the base branch. Where it can't, the
+  opinion says "I couldn't check where this is used" and never recommends to
+  close. Open pull requests for which it said merge or close are looked at
+  again, about ten minutes after the update. New migration.
 - A pull request that changes a workflow can now be merged with a press on
   Merge. GitHub wants the App to have the "Workflows" permission for that: new
   Apps ask for it, and an existing one needs two steps by hand

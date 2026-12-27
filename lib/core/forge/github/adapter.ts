@@ -20,6 +20,7 @@ import {
   type GithubIssue,
 } from "./events"
 import { describeGithubFailure, readGithubBranches } from "./branches"
+import { searchGithubFiles } from "./files"
 import { readGithubHistory } from "./history"
 import { listGithubPulls } from "./pulls"
 import { readGithubStanding } from "./standing"
@@ -320,6 +321,8 @@ export function githubAdapter({
         })),
       })
     },
+
+    searchFiles: (repo, input) => searchGithubFiles(client, repo, input),
 
     async commitsSince(repo, base, head) {
       type Commit = {
