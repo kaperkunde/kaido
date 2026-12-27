@@ -132,6 +132,7 @@ export const receivedCopy = {
 export const kaidoCopy = {
   appName: "Kaido",
   link: "Report a problem with Kaido",
+  button: "Report a problem",
   title: "Report a problem with Kaido",
   lead: (app: string, organization: string) =>
     `Filed in this install, under the app ${app} in ${organization}. It is not sent to Kaido's makers.`,

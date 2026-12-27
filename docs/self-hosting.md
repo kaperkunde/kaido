@@ -262,8 +262,8 @@ the test itself: it takes the session's word that it fails.
 
 ## A problem with Kaido itself
 
-**Report a problem with Kaido**, by the version number in the menu, files an
-issue in your own install; nothing is sent to anybody else's Kaido. The first
+**Report a problem**, at the bottom right of every admin page, files an issue in
+your own install; nothing is sent to anybody else's Kaido. The first
 report adds an app named Kaido to your first organization, or uses the app you
 already have with the slug `kaido`.
 
