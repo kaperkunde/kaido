@@ -23,6 +23,8 @@ export type SubmitInput = {
   app: PublicApp
   text: string
   email: string
+  /** The address this browser is signed in with: proven, when it is `email`. */
+  signedInAs?: string | null
   /** The hidden field people never see; a bot fills it. */
   honeypot: string
   ip: string
@@ -63,8 +65,11 @@ export async function submitReport(
   if (!checked.ok) return checked
 
   const rules = formRules(app)
-  const typed = rules.askEmail ? input.email.trim() : ""
-  const email = typed ? cleanEmail(typed) : null
+  const given = cleanEmail(input.email)
+  const signedIn =
+    rules.signedInAllowed && given !== null && given === input.signedInAs
+  const typed = rules.askEmail || signedIn ? input.email.trim() : ""
+  const email = typed ? given : null
   if (typed && !email) {
     return fail("INVALID", t.emailBad, { field: "email" })
   }
@@ -78,10 +83,10 @@ export async function submitReport(
 
   const ipHash = hashIp(input.ip)
   if (!within(5, HOUR / 6, `report:ip:${ipHash}`)) return tooMany()
-  if (email && !within(5, HOUR, `mail:${email}`)) return tooMany()
 
   // From a trusted address nothing is reviewed, merged or closed before the
-  // owner has confirmed it: until then it is anybody's.
+  // owner has confirmed it: until then it is anybody's. Being signed in is not
+  // enough for that, as it lasts so long.
   const listed =
     email !== null &&
     app.acceptedTrust.includes("verified_email") &&
@@ -92,20 +97,23 @@ export async function submitReport(
         { emails: [email] },
       )
     ).length > 0
+  const proven = signedIn && !listed
+  if (email && !proven && !within(5, HOUR, `mail:${email}`)) return tooMany()
 
   const ingested = await ingestReport(db, {
     appId: app.id,
     channel: "portal",
     text: checked.text,
-    reporter: { email },
+    reporter: { email, emailConfirmed: proven },
     ipHash,
-    holdForConfirmation: Boolean(email) && (rules.holdEmail || listed),
+    holdForConfirmation:
+      Boolean(email) && !proven && (rules.holdEmail || listed),
     now,
   })
   if (!ingested.ok) return ingested
   const { report, issue } = ingested
 
-  if (!email) {
+  if (!email || proven) {
     return ok({ kind: "sent" as const, issue: issue ?? null })
   }
   const mail = await mailReportLink(

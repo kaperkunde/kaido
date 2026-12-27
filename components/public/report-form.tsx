@@ -17,6 +17,7 @@ export function ReportForm({
   reply,
   askEmail,
   emailRequired,
+  signedInAs,
   children,
 }: {
   org: string
@@ -24,6 +25,8 @@ export function ReportForm({
   reply?: string
   askEmail?: boolean
   emailRequired?: boolean
+  /** Sent as the address, which needs no confirming while that holds. */
+  signedInAs?: string
   /** Between the fields and the button: the nudge cards. */
   children?: ReactNode
 }) {
@@ -53,7 +56,15 @@ export function ReportForm({
           defaultValue={failed?.values?.text}
         />
       </Field>
-      {askEmail && (
+      {signedInAs && (
+        <>
+          <input type="hidden" name="email" value={signedInAs} />
+          <p className="text-muted-foreground break-words">
+            {t.sendingAs} <strong>{signedInAs}</strong>. {t.sendingAsWhy}
+          </p>
+        </>
+      )}
+      {askEmail && !signedInAs && (
         <Field label={t.emailLabel} htmlFor="email" error={errorFor("email")}>
           <Input
             id="email"

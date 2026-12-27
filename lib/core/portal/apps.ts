@@ -40,5 +40,7 @@ export function formRules(app: {
       app.portalRequireConfirmation ||
       !app.acceptedTrust.includes("unverified_email"),
     anonymousAllowed: anonymous,
+    /** Else an address nobody has to confirm is of no use to the app. */
+    signedInAllowed: app.acceptedTrust.includes("verified_email"),
   }
 }

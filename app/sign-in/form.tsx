@@ -27,7 +27,11 @@ export function SignInForm({ resume }: { resume: string }) {
           }
         />
       </Field>
-      <Field label="Password" htmlFor="password">
+      <Field
+        label="Password"
+        htmlFor="password"
+        hint="For admins. Everybody else gets a link by email."
+      >
         <Input
           id="password"
           name="password"
@@ -37,7 +41,7 @@ export function SignInForm({ resume }: { resume: string }) {
       </Field>
       <FormError error={state.status === "error" ? state.error : null} />
       {state.status === "ok" && (
-        <FormNote message="If that address is an admin, a link is on its way." />
+        <FormNote message="If that address has an account, a link is on its way." />
       )}
       <SubmitButton size="lg" name="intent" value="password">
         Sign in

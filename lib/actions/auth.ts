@@ -14,6 +14,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
 import { createAdmin } from "@/lib/core/auth"
+import { mailSignIn } from "@/lib/core/portal/account"
 import { needsSetup, setupTokenMatches } from "@/lib/core/setup"
 import { paths, siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
@@ -47,7 +48,9 @@ export async function signIn(
   const state = await guarded(
     async () => {
       const email = text(form, "email").trim()
-      const link = text(form, "intent") === "link"
+      // Reporters have no password, and Enter presses the first button.
+      const link =
+        text(form, "intent") === "link" || text(form, "password") === ""
       if (await limited(link ? "link" : "sign-in", email)) return tooMany()
       try {
         if (link) {
@@ -55,6 +58,7 @@ export async function signIn(
             body: { email, callbackURL: next(form) },
             headers: await headers(),
           })
+          await mailSignIn(getDb(), email)
           return ok()
         }
         await getAuth().api.signInEmail({

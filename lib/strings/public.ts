@@ -2,7 +2,19 @@
 export const publicStrings = {
   homeWelcome: "Tell us what is broken or missing.",
   homeEmpty: "Nothing to report here yet",
-  adminSignIn: "Admin sign-in",
+
+  signIn: "Sign in",
+  signOut: "Sign out",
+  adminHome: "Go to admin",
+  myIssues: "My issues",
+  myIssuesEmpty: "No issues yet",
+  myIssuesEmptyWhy: "Reports you send and confirm with this address show here.",
+  fileNew: "Report something",
+  otherAccount: "Use another account",
+  signInAs: "Continue as",
+  signInAgain: "Get a new link",
+  sendingAs: "You are signed in as",
+  sendingAsWhy: "We send updates and questions there.",
 
   portalTitle: "Tell us what went wrong",
   portalIntro: "Report a bug or ask for something. We read every report.",
@@ -91,7 +103,8 @@ export const publicStrings = {
   plusButton: "+1 this issue",
   plusDone: "Counted. Thank you.",
   sent: "Thank you, your report is in.",
-  confirmed: "Your address is confirmed. We will keep you posted.",
+  confirmed:
+    "Your address is confirmed. We will keep you posted, and you find this under “My issues”.",
 
   aboutTitle: "About Kaido",
   aboutTagline: "Feedback in, fixes out.",
@@ -146,6 +159,12 @@ export const publicStrings = {
     followHeading: "Follow this issue",
     followBody: "Confirm your address and we tell you when this changes.",
     followCta: "Confirm and follow",
+    signInSubject: "Your sign-in link",
+    signInHeading: "Sign in",
+    signInBody:
+      "Open this link to see your issues. It works once, for an hour.",
+    signInCta: "Sign in",
+    signInReason: "You asked for a sign-in link.",
     ignore: "If this was not you, ignore this mail. Nothing happens.",
     reason: "Someone entered this address on our support page.",
   },
