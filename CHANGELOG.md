@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A fix or pull request session now sends its question to Kaido while it works,
+  with a key for its run alone, and hears at once which fields are wrong. Its
+  last message stays the way where Kaido cannot be reached; docs/self-hosting.md
+  says what the network has to allow. New migration.
 - Report a problem with Kaido is now a button at the bottom right of every admin
   page, in place of the small link by the version number. On a phone it is an
   icon above the tabs, and still in words under More.

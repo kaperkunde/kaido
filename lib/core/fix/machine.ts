@@ -39,7 +39,14 @@ import {
   readSaid,
   type Abandoned,
 } from "./abandon"
-import { ASK_MARK, ASK_RULES, splitForm } from "./ask"
+import { ASK_MARK, ASK_RULES, ISSUE_ASKS, splitForm } from "./ask"
+import {
+  askedByCall,
+  mayAskAgain,
+  newAskCall,
+  withAsked,
+  withoutKey,
+} from "./ask-call"
 import { oneLine } from "./claude-sessions"
 import {
   claimForTask,
@@ -375,7 +382,11 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
     : issue.reports
   const comments = await issueComments(db, issue.id)
+  // One that only reproduces has nothing to ask.
+  const askCall =
+    run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
   const input = {
+    askCall,
     repo: repo.fullName,
     appName: issue.app.name,
     issueNumber: issue.number,
@@ -435,7 +446,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     {
       state: "starting",
       attempts: run.attempts + 1,
-      taskText: task,
+      taskText: withoutKey(task, askCall),
       trustedReportIds: trusted ? used.map((report) => report.id) : [],
       reads: extra.reads,
       sessionId: null,
@@ -761,6 +772,8 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     now,
   )
   if (!starting) return
+  // What it asked before the usage limit still stands.
+  await mayAskAgain(db, { fixRunId: run.id }, run.limitedAt !== null)
   const outside = await outsideWords(db, starting)
   const sent = await sendWaiting(db, starting, (comments) =>
     resumeMessage(starting, comments, waited, outside),
@@ -887,7 +900,12 @@ function heard(run: FixRun, { lastMessage }: FixerPoll): boolean {
   const outside = readOutside(lastMessage.text)
   if (outside !== null && outside === run.outsideNote) return false
   const asked = readAbandon(lastMessage.text)?.note
-  return asked === undefined || asked !== run.abandonNote
+  if (asked === undefined) return true
+  // A question it asked by a call was put to its words: they came without it.
+  return ![
+    run.abandonNote,
+    splitForm(run.abandonNote ?? "")?.rest ?? null,
+  ].includes(asked)
 }
 
 /**
@@ -1039,6 +1057,7 @@ async function sendBack(
   )
   // Somebody else moved it: the next pass looks again.
   if (!sent) return true
+  await mayAskAgain(db, { fixRunId: run.id }, false)
   const { ok } = await getFixer().send(
     run.sessionId!,
     ABANDON.complete(problems, ASK_RULES.join("\n")),
@@ -1060,7 +1079,22 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       ? giveUp(db, run, now, polled.message)
       : waitWith(db, run, now, polled.message)
   }
-  const { poll: reported, told } = apart(polled)
+  const { poll: heardFrom, told } = apart(polled)
+  const fresh = heard(run, heardFrom)
+  // Read after the poll: a turn that ended made its calls before that.
+  const asked = await askedByCall(db, { fixRunId: run.id })
+  const reported = withAsked(heardFrom, asked, {
+    allowed: ISSUE_ASKS,
+    isEnd: (text) =>
+      Boolean(
+        readAbandon(text) ||
+        readNote(text) ||
+        readWait(text) ||
+        readOutside(text),
+      ),
+    completing: completing(run),
+    now,
+  })
   const last = reported.lastMessage?.text
   // Its last words are an end Kaido knows.
   const finished = Boolean(
@@ -1072,14 +1106,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     (completing(run) && last?.includes(ASK_MARK)) ||
     told.length > 0,
   )
-  const fresh = heard(run, reported)
   const poll = readQuiet(
     reported,
     finished && fresh,
     [await lastSent(db, run.id), eventAt(run, LIMIT.stopped)],
     now,
   )
-  const summary = poll.summary ? oneLine(poll.summary, 500) : run.summary
+  const summary = poll.summary ? oneLine(scrub(poll.summary), 500) : run.summary
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   const limit = await confirmLimit(
@@ -1154,7 +1187,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (lost && again) return hold(db, run, now, again)
     // It only had to say its question better: that one stands.
     if (lost && completing(run)) {
-      return pause(db, run, now, askedFirst(run), poll)
+      const form = asked && `${ASK_MARK} ${JSON.stringify(asked)}`
+      const again = form ? askedAgain(run, form) : null
+      return pause(db, run, now, again ?? askedFirst(run), poll)
     }
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }

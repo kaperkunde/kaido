@@ -1,5 +1,6 @@
 import { ABANDON_MARK, CLOSE_MARK } from "@/lib/core/fix/abandon"
 import { PULL_ASK_RULES } from "@/lib/core/fix/ask"
+import { askCallRules, type AskCall } from "@/lib/core/fix/ask-call"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
   currentFailure,
@@ -73,6 +74,8 @@ export type PullTaskInput = {
   solved?: boolean
   /** Failed jobs can be run again there. */
   reruns: boolean
+  /** How the session asks a person by a call. Null: in its last message. */
+  askCall?: AskCall | null
 }
 
 const VERDICTS: Record<Exclude<PullVerdict, "step">, string> = {
@@ -200,6 +203,7 @@ export function buildPullTask(input: PullTaskInput): string {
     `${ABANDON_MARK} needs_person`,
     "<in one or two plain sentences: what is in the way, and what the person must do and where>",
     ...PULL_ASK_RULES,
+    input.askCall ? askCallRules(input.askCall) : null,
     `- If it is fine in itself, but must not be merged and deployed before a step outside the code is done, start your last message with a line \`${STEP_MARK} <which step, in one or two plain sentences>\`. An example is a database image of a new major version: checks start with an empty database, and the real data has to be moved first. Only what you find in the code decides that. Push what gets its checks green all the same, and put your note below that line. A person then decides.`,
     ...(input.judge ? JUDGE_RULES : LEAVE_RULES),
     input.judge

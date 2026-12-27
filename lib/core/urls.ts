@@ -49,6 +49,7 @@ export const paths = {
 
   apiReports: () => "/api/v1/reports",
   apiOutages: () => "/api/v1/outages",
+  apiAsk: () => "/api/v1/ask",
   openapi: () => "/api/v1/openapi.json",
   forgeWebhook: (provider: "github" | "forgejo") =>
     `/api/forge/${provider}/webhook`,

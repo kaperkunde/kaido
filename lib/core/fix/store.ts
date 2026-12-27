@@ -83,5 +83,8 @@ export async function move(
     },
   })
   if (count === 0) return null
+  if (isFinal(state)) {
+    await db.askKey.deleteMany({ where: { fixRunId: run.id } })
+  }
   return db.fixRun.findUniqueOrThrow({ where: { id: run.id } })
 }
