@@ -1,5 +1,8 @@
 # Changelog
 
+The newest changes are in [changelog/](changelog), one file each, until a release
+moves them here. Add new ones there, not in this file.
+
 ## Unreleased
 
 - On the card of an issue that waits for you, a reason that is cut short with "…"

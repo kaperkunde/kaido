@@ -14,6 +14,8 @@ Kaido: self-hosted support for small dev teams. Read ARCHITECTURE.md.
 - **Screens work at 390 px**: cards instead of tables, 44 px targets.
 - **Tests sit next to the code**, on PGlite (`test/db.ts`) with the fakes in
   `test/`.
+- **A changelog entry is a new file**, `changelog/<date>-<topic>.md`, never a
+  line in `CHANGELOG.md`, where parallel changes conflict (CONTRIBUTING.md).
 - **Shared files** (root config, `prisma/`, `lib/server`, `lib/core/contracts`,
   `components/shell`, `components/shared`, `test/`) change on their own, not
   as a side effect of a feature.
