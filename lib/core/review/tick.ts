@@ -1,6 +1,7 @@
 import { jobRunStore } from "@/lib/core/job-runs"
 import { startPullCare } from "@/lib/core/pulls/care"
 import type { Db } from "@/lib/db"
+import type { Organization } from "@/lib/generated/prisma/client"
 
 import { arrivalRetry, arrivalRunGoesOn, claimName } from "./progress"
 import { startReviewRun } from "./run"
@@ -20,6 +21,22 @@ async function reviewArrivals(
 }
 
 /**
+ * The run a person planned is taken. One of the schedule's own that came due
+ * while it waited is done with it, and does not follow a minute later.
+ */
+async function backToSchedule(db: Db, org: Organization, now: Date) {
+  const claims = jobRunStore(db)
+  const usual = dueKey({ ...org, reviewNextAt: null }, now)
+  const claim = usual && (await claims.claim(claimName(org.id), usual))
+  if (claim) await claims.finish(claim, "done by the planned run")
+  // Unless a person chose another time just now.
+  await db.organization.updateMany({
+    where: { id: org.id, reviewNextAt: org.reviewNextAt },
+    data: { reviewNextAt: null },
+  })
+}
+
+/**
  * Once a minute: start the AI issue reviewer where its schedule is due, or
  * where new issues came in and are not to wait for that. The run goes on in the
  * background, so the other areas' ticks are not held up.
@@ -27,7 +44,11 @@ async function reviewArrivals(
 export async function tick(db: Db, now: Date): Promise<string> {
   const orgs = await db.organization.findMany({
     where: {
-      OR: [{ reviewFrequency: { not: "manual" } }, { reviewOnArrival: true }],
+      OR: [
+        { reviewFrequency: { not: "manual" } },
+        { reviewOnArrival: true },
+        { reviewNextAt: { not: null } },
+      ],
     },
   })
   const claims = jobRunStore(db)
@@ -36,10 +57,10 @@ export async function tick(db: Db, now: Date): Promise<string> {
     const key = dueKey(org, now)
     // One for new issues would make the scheduled run fail, and its claim be
     // used up: it is still due at the next tick.
-    const claim =
-      key && !(await arrivalRunGoesOn(db, org.id, now))
-        ? await claims.claim(claimName(org.id), key)
-        : null
+    const due = key && !(await arrivalRunGoesOn(db, org.id, now)) ? key : null
+    const claim = due && (await claims.claim(claimName(org.id), due))
+    // Also where it was claimed before and that was cut off here.
+    if (due && org.reviewNextAt) await backToSchedule(db, org, now)
     if (!claim) {
       if (org.reviewOnArrival && (await reviewArrivals(db, org.id, now))) {
         started++

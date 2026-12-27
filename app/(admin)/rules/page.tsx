@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 
 import { NoOrganization } from "@/components/issues/parts"
 import { ArrivalSwitch } from "@/components/review/arrival-switch"
+import { NextReview } from "@/components/review/next-review"
 import { RulesEditor } from "@/components/review/rules-editor"
 import { RunButton } from "@/components/review/run-button"
 import { ScheduleForm } from "@/components/review/schedule-form"
@@ -102,6 +103,7 @@ export default async function RulesPage({
             {UI.waitingCount(schedule.queued)}
           </p>
           <ArrivalSwitch on={schedule.onArrival} />
+          <NextReview schedule={schedule} className={`${TARGET} self-start`} />
           <Disclosure
             title={UI.editSchedule}
             description={[

@@ -105,4 +105,19 @@ describe("the review tick", () => {
       await llm.close()
     }
   })
+
+  it("waits for a run planned by hand, and then goes on", () => {
+    const planned = new Date("2026-12-23T14:00:00Z")
+    const once = { ...daily, reviewNextAt: planned }
+    // The daily time comes and goes in between.
+    expect(dueKey(once, new Date("2026-12-23T01:00:00Z"))).toBeNull()
+    expect(nextDue(once, new Date("2026-12-22T12:00:00Z"))).toEqual(planned)
+    expect(dueKey(once, planned)).toBe("once:2026-12-23T14:00:00.000Z")
+    // Also when nothing ran for days, and without a schedule.
+    const manual = { ...once, reviewFrequency: "manual" as const }
+    expect(dueKey(manual, new Date("2026-12-27T00:00:00Z"))).toMatch(/^once:/)
+    expect(nextDue(once, planned)?.toISOString()).toBe(
+      "2026-12-24T01:00:00.000Z",
+    )
+  })
 })

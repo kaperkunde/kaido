@@ -40,14 +40,18 @@ import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { llmConfig } from "@/lib/core/review/llm"
 import { PROGRESS_STATES } from "@/lib/core/review/progress"
 import { reviewIssue, startReviewRun } from "@/lib/core/review/run"
-import { isTimeZone } from "@/lib/core/review/schedule"
+import { isTimeZone, scheduleView } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
 
+import { env } from "@/lib/env"
 import { Channel, FixState } from "@/lib/generated/prisma/enums"
 import { COMMENTS } from "@/lib/strings/fix"
+import { NEXT } from "@/lib/strings/review"
 import { findings } from "./fix"
 
 const RULES_MAX = 20_000
+/** How far ahead one run can be planned. */
+const NEXT_DAYS = 31
 
 // ---------------------------------------------------------------------------
 // Shared shapes
@@ -259,6 +263,13 @@ const schedule = z.object({
   onArrival: z
     .boolean()
     .describe("New issues are reviewed as they come in as well."),
+  nextAt: z
+    .string()
+    .nullable()
+    .describe("When the next planned run starts. Null: none is planned."),
+  nextByHand: z
+    .boolean()
+    .describe("nextAt was chosen with set_next_review, for one run."),
 })
 
 async function findIssue(
@@ -1212,11 +1223,7 @@ export const getReviewSchedule = defineAction({
     })
     const config = llmConfig()
     return ok({
-      frequency: row.reviewFrequency,
-      time: row.reviewTime,
-      weekday: row.reviewWeekday,
-      timezone: row.reviewTimezone,
-      onArrival: row.reviewOnArrival,
+      ...scheduleView(row, ctx.now),
       model: row.model,
       models: config.models,
       configured: config.enabled,
@@ -1302,6 +1309,44 @@ export const setReviewOnArrival = defineAction({
       data: { reviewOnArrival: input.enabled },
     })
     return ok({ done: true })
+  },
+})
+
+export const setNextReview = defineAction({
+  name: "set_next_review",
+  title: "Plan the next review",
+  description:
+    "Use this when the next scheduled run should start at another time, once, for example when new usage becomes available. The schedule waits until then and goes on afterwards; without a schedule it is one run. Starting a run by hand, and reviewing new issues as they come in, go on as before.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({
+    at: z.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        `ISO 8601 with a time zone, in the future and within ${NEXT_DAYS} days. Null goes back to the schedule.`,
+      ),
+  }),
+  output: z.object({ nextAt: z.string().nullable() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const at = input.at === null ? null : new Date(input.at)
+    if (at) {
+      if (env().KAIDO_SCHEDULER === "off") {
+        return fail("CONFLICT", NEXT.off)
+      }
+      const ahead = at.getTime() - ctx.now.getTime()
+      if (ahead <= 0) return fail("INVALID", NEXT.past, { field: "at" })
+      if (ahead > NEXT_DAYS * 24 * 60 * 60 * 1000) {
+        return fail("INVALID", NEXT.far(NEXT_DAYS), { field: "at" })
+      }
+    }
+    const row = await ctx.db.organization.update({
+      where: { id: org.orgId },
+      data: { reviewNextAt: at },
+    })
+    return ok({ nextAt: scheduleView(row, ctx.now).nextAt })
   },
 })
 
@@ -1408,6 +1453,7 @@ export const actions: AnyAction[] = [
   getReviewSchedule,
   updateReviewSchedule,
   setReviewOnArrival,
+  setNextReview,
   listReviewRuns,
   getOverview,
 ]

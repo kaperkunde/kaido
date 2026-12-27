@@ -1,7 +1,11 @@
 import type { FakeLlm } from "@kaperkunde/ai/testing"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
-import { setReviewOnArrival } from "@/lib/core/actions/review"
+import {
+  getReviewSchedule,
+  setNextReview,
+  setReviewOnArrival,
+} from "@/lib/core/actions/review"
 import { executeAction } from "@/lib/core/contracts/action"
 import { resetEnv } from "@/lib/env"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -183,5 +187,90 @@ describe("new issues as they come in", () => {
     })
     expect(await pass()).toBe("1 started")
     expect(await triggers()).toEqual(["arrival", "schedule"])
+  })
+
+  it("are taken at the time a person planned, once", async () => {
+    const { orgId, appId } = await setup({
+      reviewOnArrival: false,
+      reviewFrequency: "daily",
+      reviewTime: "02:00",
+    })
+    const issue = await arrive(appId)
+    const at = (time: string) => new Date(`2030-01-02T${time}:00Z`)
+    const ctx = {
+      db: test.db,
+      admin: await makeAdmin(test.db),
+      orgId,
+      now: at("01:00"),
+    }
+    const plan = (when: string | null) =>
+      executeAction(setNextReview, ctx, { at: when })
+    expect(await plan("2030-01-02T00:59:00Z")).toMatchObject({
+      code: "INVALID",
+    })
+    expect(await plan("2030-03-02T00:00:00Z")).toMatchObject({
+      code: "INVALID",
+    })
+    // Another zone's clock: 04:00 UTC.
+    expect(await plan("2030-01-02T05:00:00+01:00")).toMatchObject({
+      nextAt: at("04:00").toISOString(),
+    })
+    expect(await executeAction(getReviewSchedule, ctx, {})).toMatchObject({
+      nextAt: at("04:00").toISOString(),
+      nextByHand: true,
+    })
+
+    // The daily run waits for it.
+    expect(await pass(at("02:00"))).toBe("idle")
+    const progress = await reviewProgress(test.db, orgId, at("02:00"))
+    expect(progress(issue)).toEqual({
+      state: "scheduled",
+      at: at("04:00").toISOString(),
+    })
+    expect(await pass(at("04:00"))).toBe("1 started")
+    expect(await statusOf(issue.id)).toBe("open")
+
+    // It was the daily run too, which is next due tomorrow.
+    expect(await pass(at("04:01"))).toBe("idle")
+    expect(await triggers()).toEqual(["schedule"])
+    expect(
+      await executeAction(getReviewSchedule, { ...ctx, now: at("04:01") }, {}),
+    ).toMatchObject({
+      nextAt: "2030-01-03T02:00:00.000Z",
+      nextByHand: false,
+    })
+  })
+
+  it("follow the schedule again when the plan is dropped or was cut off", async () => {
+    const planned = new Date("2030-01-02T14:00:00Z")
+    const { orgId } = await setup({
+      reviewOnArrival: false,
+      reviewNextAt: planned,
+    })
+    const nextAt = async () =>
+      (await test.db.organization.findUniqueOrThrow({ where: { id: orgId } }))
+        .reviewNextAt
+    // Claimed, and the process ended before the plan was cleared.
+    await test.db.jobRun.create({
+      data: {
+        name: `review:${orgId}`,
+        runKey: `once:${planned.toISOString()}`,
+      },
+    })
+    expect(await pass(planned)).toBe("idle")
+    expect(await nextAt()).toBeNull()
+
+    const ctx = {
+      db: test.db,
+      admin: await makeAdmin(test.db),
+      orgId,
+      now: planned,
+    }
+    await executeAction(setNextReview, ctx, { at: "2030-01-03T14:00:00Z" })
+    expect(await nextAt()).not.toBeNull()
+    expect(await executeAction(setNextReview, ctx, { at: null })).toMatchObject(
+      { nextAt: null },
+    )
+    expect(await nextAt()).toBeNull()
   })
 })
