@@ -192,9 +192,5 @@ export async function acceptInvite(
     await release()
     throw error
   }
-  await db.user.update({
-    where: { email: invite.email },
-    data: { emailVerified: true },
-  })
   return ok({ email: invite.email })
 }

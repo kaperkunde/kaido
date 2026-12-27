@@ -1,5 +1,6 @@
 import { mcpUrls, validatePassword, type McpUrls } from "@kaperkunde/auth"
 import { mcpAuthPreset } from "@kaperkunde/auth/preset"
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { betterAuth, type BetterAuthPlugin } from "better-auth"
 import { prismaAdapter } from "better-auth/adapters/prisma"
 import { magicLink } from "better-auth/plugins"
@@ -61,13 +62,25 @@ export function createAuth(
     // NULL Postgres array as [], which the OAuth server takes as "none allowed".
     database: prismaAdapter(db, { provider: "mysql" }),
     emailAndPassword: { enabled: true, autoSignIn: true },
+    databaseHooks: {
+      user: {
+        create: {
+          // Whoever gets here holds the setup token or an invitation. Left
+          // unverified, their first sign-in link would delete their password.
+          before: async (user) => ({ data: { ...user, emailVerified: true } }),
+        },
+      },
+    },
     telemetry: { enabled: false },
   })
 }
 
 export type Auth = ReturnType<typeof createAuth>
 
-/** Creates the first admin. Call only after the setup token was checked. */
+/**
+ * Creates an admin. Call only after the setup token or an invitation was
+ * checked.
+ */
 export async function createAdmin(
   auth: Auth,
   input: { name: string; email: string; password: string; verify: string },
@@ -78,4 +91,52 @@ export async function createAdmin(
   if (problem) return { ok: false, message: problem, field: "password" }
   await auth.api.signUpEmail({ body, headers })
   return { ok: true }
+}
+
+/** False for an admin who can only sign in with a link by email. */
+export async function hasPassword(db: Db, userId: string): Promise<boolean> {
+  const count = await db.account.count({
+    where: { userId, providerId: "credential", password: { not: null } },
+  })
+  return count > 0
+}
+
+/**
+ * Sets the password of the admin whose session is in `headers`, and ends their
+ * other sessions. Who has a password must give it.
+ */
+export async function changePassword(
+  db: Db,
+  auth: Auth,
+  input: {
+    userId: string
+    current: string
+    password: string
+    verify: string
+    headers: Headers
+  },
+): Promise<Result> {
+  const { current, password, headers } = input
+  const problem = validatePassword(password, input.verify)
+  if (problem) return fail("INVALID", problem, { field: "password" })
+  if (await hasPassword(db, input.userId)) {
+    try {
+      await auth.api.changePassword({
+        body: { currentPassword: current, newPassword: password },
+        headers,
+      })
+    } catch (error) {
+      const code = (error as { body?: { code?: string } }).body?.code
+      if (code !== "INVALID_PASSWORD") throw error
+      return fail("INVALID", "That is not your current password.", {
+        field: "current",
+      })
+    }
+  } else {
+    await auth.api.setPassword({ body: { newPassword: password }, headers })
+  }
+  // Not `revokeOtherSessions` above: that replaces this session too, and the
+  // page drawn with the answer would still ask for the old one.
+  await auth.api.revokeOtherSessions({ headers })
+  return ok()
 }

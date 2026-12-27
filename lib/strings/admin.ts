@@ -252,6 +252,18 @@ export const adminStrings = {
   invalid: "This invitation is no longer valid. Ask for a new one.",
 }
 
+export const passwordStrings = {
+  title: "Your password",
+  lead: "Saving signs you out in every other browser. Connected agents keep their access.",
+  none: "You have no password yet and sign in with a link by email.",
+  current: "Current password",
+  password: "New password",
+  verify: "New password again",
+  change: "Change password",
+  set: "Set password",
+  saved: "Password saved.",
+}
+
 export const setupStrings = {
   welcome: "Welcome to Kaido",
   lead: "Set up takes about five minutes. You can skip any step and come back.",

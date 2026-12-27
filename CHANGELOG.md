@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The first admin's password is no longer deleted when they first sign in with a
+  link by email. Settings, Admins has "Your password", to change it or to set one
+  again where it was deleted; that signs you out in every other browser. Reports
+  filed with an admin's address no longer use up that admin's sign-in links. New
+  migration.
 - People who report something on the portal now have an account. Confirming a
   report signs them in on that browser for a year. "My issues" lists what they
   filed, and further reports need no confirming, except from a trusted
