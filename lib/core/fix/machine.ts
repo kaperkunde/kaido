@@ -1006,6 +1006,7 @@ function completing(run: FixRun): boolean {
         // It only stopped on the way: it still has the same to do.
         (event === RESUME.resumed &&
           since[index - 1] !== BLOCKED &&
+          since[index - 1] !== PERMISSION.asks &&
           since[index - 1] !== LIMIT.stopped),
     )
   )
