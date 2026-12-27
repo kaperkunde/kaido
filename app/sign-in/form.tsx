@@ -21,6 +21,7 @@ export function SignInForm({ resume }: { resume: string }) {
           name="email"
           type="email"
           autoComplete="username"
+          className="min-h-11"
           required
           defaultValue={
             state.status === "error" ? state.values?.email : undefined
@@ -37,17 +38,29 @@ export function SignInForm({ resume }: { resume: string }) {
           name="password"
           type="password"
           autoComplete="current-password"
+          className="min-h-11"
         />
       </Field>
       <FormError error={state.status === "error" ? state.error : null} />
       {state.status === "ok" && (
         <FormNote message="If that address has an account, a link is on its way." />
       )}
-      <SubmitButton size="lg" name="intent" value="password">
+      <SubmitButton
+        size="lg"
+        className="min-h-11"
+        name="intent"
+        value="password"
+      >
         Sign in
       </SubmitButton>
       <p className="text-muted-foreground text-center text-xs">or</p>
-      <SubmitButton size="lg" variant="outline" name="intent" value="link">
+      <SubmitButton
+        size="lg"
+        className="min-h-11"
+        variant="outline"
+        name="intent"
+        value="link"
+      >
         Send me a sign-in link
       </SubmitButton>
     </form>

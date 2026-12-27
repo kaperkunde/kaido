@@ -12,6 +12,11 @@ export const publicStrings = {
   fileNew: "Report something",
   otherAccount: "Use another account",
   signInAs: "Continue as",
+  signInLasts: "This signs you in on this browser for a year.",
+  signInReplaces: "You are signed in here as",
+  signInReplacesWhy: "Continuing signs you out of that account.",
+  signInSwitch: "Switch account",
+  signInStay: "Stay signed in as I am",
   signInAgain: "Get a new link",
   sendingAs: "You are signed in as",
   sendingAsWhy: "We send updates and questions there.",
@@ -63,6 +68,13 @@ export const publicStrings = {
 
   confirmTitle: "Confirm your email",
   confirmReport: "Confirm your address to finish sending your report.",
+  confirmAddress: "Address:",
+  confirmSignsIn:
+    "Confirming signs you in with this address on this browser for a year.",
+  confirmStays: "You are signed in here as",
+  confirmStaysWhy:
+    "You stay signed in with that address, unless you tick this:",
+  confirmSwitch: "Sign me in with the new address instead",
   confirmCheck: "Confirm only if you wrote this:",
   confirmFollow: (number: number) =>
     `Confirm your address to follow issue #${number}.`,
@@ -104,7 +116,7 @@ export const publicStrings = {
   plusDone: "Counted. Thank you.",
   sent: "Thank you, your report is in.",
   confirmed:
-    "Your address is confirmed. We will keep you posted, and you find this under “My issues”.",
+    "Your address is confirmed. We will keep you posted. Signed in with it, you find this under “My issues”.",
 
   aboutTitle: "About Kaido",
   aboutTagline: "Feedback in, fixes out.",
@@ -147,6 +159,8 @@ export const publicStrings = {
     tooMany: "Too many tries. Wait a few minutes and try again.",
     gone: "That is no longer available.",
     closed: "This issue is closed.",
+    otherSession:
+      "You are signed in with another address. Reload this page to switch.",
   },
 
   mail: {

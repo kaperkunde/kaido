@@ -12,7 +12,12 @@ import {
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 
-import { redeemSignIn, startSession } from "@/lib/core/portal/account"
+import {
+  maySignIn,
+  previewSignIn,
+  redeemSignIn,
+  startSession,
+} from "@/lib/core/portal/account"
 import { findApp, type PublicApp } from "@/lib/core/portal/apps"
 import { redeemLink } from "@/lib/core/portal/confirm"
 import { changeAddress, resendLink } from "@/lib/core/portal/pending"
@@ -29,6 +34,7 @@ import {
   setReporterSession,
 } from "@/lib/server/reporter"
 import { clientIp } from "@/lib/server/request"
+import { publicStrings } from "@/lib/strings/public"
 
 /** The public forms. No admin is signed in, so none is in the registry. */
 
@@ -156,6 +162,14 @@ export async function sendToOtherAddress(
   return state
 }
 
+/** Asked again here: this browser may have signed in since the page opened. */
+const agreed = async (email: string, form: FormData) =>
+  maySignIn(
+    email,
+    (await currentReporter())?.email ?? null,
+    field(form, "replaces"),
+  )
+
 export async function confirmLink(
   _previous: ActionState,
   form: FormData,
@@ -165,7 +179,7 @@ export async function confirmLink(
     const result = await redeemLink(getDb(), app, field(form, "token"))
     if (!result.ok) return result
     ;(await cookies()).delete(PENDING_COOKIE)
-    if (result.signIn) {
+    if (result.signIn && (await agreed(result.signIn, form))) {
       const session = await startSession(getDb(), { email: result.signIn })
       if (session) await setReporterSession(session.token)
     }
@@ -184,7 +198,13 @@ export async function signInByLink(
   form: FormData,
 ): Promise<ActionState> {
   const state = await guarded(async () => {
-    const result = await redeemSignIn(getDb(), field(form, "token"))
+    const token = field(form, "token")
+    const link = previewSignIn(token)
+    // Before the link is used up.
+    if (link && !(await agreed(link.email, form))) {
+      return fail("CONFLICT", publicStrings.errors.otherSession)
+    }
+    const result = await redeemSignIn(getDb(), token)
     if (!result.ok) return result
     await setReporterSession(result.token)
     return ok()

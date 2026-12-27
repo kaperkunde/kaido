@@ -6,7 +6,7 @@ import { LIVE } from "@/lib/core/apps/live"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { sendMail } from "@/lib/core/mail"
 import { gone, HOUR, read, sign } from "@/lib/core/portal/shared"
-import { onPortal } from "@/lib/core/portal/status"
+import { ON_PORTAL } from "@/lib/core/portal/status"
 import { statusPath } from "@/lib/core/portal/status-link"
 import { hashToken, newToken } from "@/lib/core/security/tokens"
 import { absolute, paths } from "@/lib/core/urls"
@@ -60,6 +60,19 @@ export async function sessionEmail(
   return session && session.expiresAt > now ? session.email : null
 }
 
+/**
+ * Whether a link may sign this browser in as `email`. Somebody else's session
+ * is replaced only where its owner was shown that and agreed (`replaces`):
+ * the link may be a stranger's, who wants their reports.
+ */
+export function maySignIn(
+  email: string,
+  current: string | null,
+  replaces: string,
+): boolean {
+  return current === null || current === email || current === replaces
+}
+
 export async function endSession(
   db: Db,
   token: string,
@@ -73,7 +86,8 @@ export async function endSession(
 
 /**
  * Mails a sign-in link to a reporter's address. Says nothing about whether
- * there is one. Callers limit how often. An admin gets a link of their own.
+ * there is one. Callers limit how often, and answer first: the time it takes
+ * would say it. An admin gets a link of their own.
  */
 export async function mailSignIn(
   db: Db,
@@ -161,6 +175,7 @@ export async function listMyIssues(db: Db, email: string): Promise<MyIssue[]> {
   }
   const issues = await db.issue.findMany({
     where: {
+      ...ON_PORTAL,
       app: { ...LIVE, portalEnabled: true },
       reports: { some: mine },
     },
@@ -171,7 +186,7 @@ export async function listMyIssues(db: Db, email: string): Promise<MyIssue[]> {
       reports: { where: mine, orderBy: { createdAt: "asc" }, take: 1 },
     },
   })
-  return issues.filter(onPortal).map((issue) => ({
+  return issues.map((issue) => ({
     id: issue.id,
     number: issue.number,
     app: issue.app.name,

@@ -120,11 +120,16 @@ webhook. Never put it on the forge or in the public API's answer.
   `currentReporter` never stands in for `currentAdmin`.
 - Confirming a report signs that browser in for a year, the first time the link
   is used only. Following an issue does not. Later a link by email does, once.
-  `/sign-in` serves admins and reporters, and says the same for every address.
+  Both pages name the address, and a link replaces the session of another
+  address only where the person agreed to that (`maySignIn`): it may be a
+  stranger's link.
+- `/sign-in` serves admins and reporters, says the same for every address, and
+  mails after it answered. Better Auth's own endpoint for a link is closed. All
+  mail a stranger can have sent to an address shares one limit (`mayMail`).
 - A signed-in reporter's report needs no confirming, except from an address on
   the list of trusted requesters: a session that old may not start a fix.
 - "My issues" lists what the address filed on the portal, or an admin passed on
-  for it, once confirmed and only where the portal may show it (`onPortal`).
+  for it, once confirmed and only where the portal may show it (`ON_PORTAL`).
 
 ## Confidential issues
 

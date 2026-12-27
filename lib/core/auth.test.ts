@@ -68,10 +68,15 @@ describe("admin sign-in", () => {
     const { mail } = useFakes()
     const auth = createAuth(test.db)
     for (const email of [account.email, "nobody@example.org"]) {
+      await auth.api.signInMagicLink({
+        body: { email },
+        headers: new Headers(),
+      })
+      // Only through Kaido's form, which limits how often.
       const response = await auth.handler(
         post("/sign-in/magic-link", { email }),
       )
-      expect(response.status).toBe(200)
+      expect(response.status).toBe(404)
     }
     expect(mail.map((message) => message.to)).toEqual([account.email])
   })

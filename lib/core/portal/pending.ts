@@ -6,6 +6,7 @@ import {
   cleanEmail,
   gone,
   HOUR,
+  mayMail,
   read,
   sign,
   tooMany,
@@ -44,10 +45,7 @@ export async function resendLink(
   const found = await pendingReport(db, app, pending, now)
   if (!found || found.report.confirmedAt) return gone()
   const { report, email } = found
-  if (
-    !within(3, HOUR, `resend:${report.id}`) ||
-    !within(5, HOUR, `mail:${email}`)
-  ) {
+  if (!within(3, HOUR, `resend:${report.id}`) || !mayMail(email)) {
     return tooMany()
   }
   const mail = await mailReportLink(
@@ -74,10 +72,7 @@ export async function changeAddress(
     return fail("INVALID", publicStrings.errors.emailBad, { field: "email" })
   }
   const { report } = found
-  if (
-    !within(3, HOUR, `change:${report.id}`) ||
-    !within(5, HOUR, `mail:${email}`)
-  ) {
+  if (!within(3, HOUR, `change:${report.id}`) || !mayMail(email)) {
     return tooMany()
   }
 

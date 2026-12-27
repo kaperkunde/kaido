@@ -7,6 +7,7 @@ import {
   gone,
   hashIp,
   HOUR,
+  mayMail,
   tooMany,
   within,
 } from "@/lib/core/portal/shared"
@@ -16,6 +17,7 @@ import {
   statusPath,
 } from "@/lib/core/portal/status-link"
 import type { Db } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import type { CloseReason, IssueStatus } from "@/lib/generated/prisma/enums"
 import { publicStrings } from "@/lib/strings/public"
 
@@ -40,6 +42,16 @@ export type PublicIssue = {
 
 /** Who asks: somebody with the issue's private link, or a signed-in admin. */
 export type StatusAccess = { key: unknown } | { admin: true }
+
+/** `onPortal` for a query: keep the two the same. */
+export const ON_PORTAL = {
+  appUndecided: false,
+  mainBranch: false,
+  outage: false,
+  confidential: false,
+  // Without the null, SQL leaves out every issue that is not closed.
+  OR: [{ closeReason: null }, { closeReason: { not: "spam" } }],
+} satisfies Prisma.IssueWhereInput
 
 /** Whether the portal may show it to those who have its link. */
 export function onPortal(issue: {
@@ -143,7 +155,7 @@ export async function requestFollow(
   if (!email) return fail("INVALID", t.emailBad, { field: "email" })
   if (
     !within(5, HOUR / 6, `follow:ip:${hashIp(input.ip)}`) ||
-    !within(5, HOUR, `mail:${email}`)
+    !mayMail(email)
   ) {
     return tooMany()
   }

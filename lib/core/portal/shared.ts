@@ -83,5 +83,11 @@ export function within(
     .every(Boolean)
 }
 
+/**
+ * One limit for every mail a stranger can have sent to an address, whichever
+ * form they use.
+ */
+export const mayMail = (email: string) => within(5, HOUR, `mail:${email}`)
+
 export const tooMany = () => fail("RATE_LIMITED", t.errors.tooMany)
 export const gone = () => fail("NOT_FOUND", t.errors.gone)

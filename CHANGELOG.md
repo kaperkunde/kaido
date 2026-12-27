@@ -7,7 +7,9 @@
   filed, and further reports need no confirming, except from a trusted
   requester's address. Every public page has "Sign in" at the top right, for
   reporters and admins, in place of the admin link in the footer; who is signed
-  in gets a link to their issues or the admin instead. Adds a cookie,
+  in gets a link to their issues, the admin or both instead. A link never
+  replaces the session of another address unasked. An address gets at most five
+  sign-in and confirmation mails an hour, all together. Adds a cookie,
   `kaido_reporter`, which your privacy notice may have to name. New migration.
 - A fix or pull request session that stops because Claude wants a person to allow
   a command now gets past it by itself: Kaido declines the command and tells the

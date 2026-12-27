@@ -12,14 +12,17 @@ import { resumeAuthorizeUrl } from "@kaperkunde/mcp/next"
 import { checkRateLimit } from "@kaperkunde/security"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
+import { after } from "next/server"
 
 import { createAdmin } from "@/lib/core/auth"
 import { mailSignIn } from "@/lib/core/portal/account"
+import { cleanEmail, mayMail } from "@/lib/core/portal/shared"
 import { needsSetup, setupTokenMatches } from "@/lib/core/setup"
 import { paths, siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { getAuth } from "@/lib/server/auth"
 import { clientIp } from "@/lib/server/request"
+import { publicStrings } from "@/lib/strings/public"
 
 /** Signing in, first setup and consent. Not admin actions, so not in the registry. */
 
@@ -39,6 +42,23 @@ const text = (form: FormData, name: string) => String(form.get(name) ?? "")
 const next = (form: FormData) =>
   resumeAuthorizeUrl(text(form, "resume")) ?? paths.overview()
 
+/** Never throws: nobody waits for it. */
+async function mailLink(email: string, callbackURL: string, from: Headers) {
+  try {
+    await getAuth().api.signInMagicLink({
+      body: { email, callbackURL },
+      headers: from,
+    })
+    await mailSignIn(getDb(), email)
+  } catch (error) {
+    // The message may hold the address.
+    console.error(
+      "[sign-in] could not mail a link",
+      error instanceof Error ? error.name : "error",
+    )
+  }
+}
+
 export async function signIn(
   _previous: ActionState,
   form: FormData,
@@ -51,16 +71,17 @@ export async function signIn(
       // Reporters have no password, and Enter presses the first button.
       const link =
         text(form, "intent") === "link" || text(form, "password") === ""
-      if (await limited(link ? "link" : "sign-in", email)) return tooMany()
+      if (link) {
+        const address = cleanEmail(email)
+        if (!address) return fail("INVALID", publicStrings.errors.emailBad)
+        if ((await limited("link")) || !mayMail(address)) return tooMany()
+        const [to, from] = [next(form), new Headers(await headers())]
+        // Once answered: the time a mail takes would tell known addresses.
+        after(() => mailLink(address, to, from))
+        return ok()
+      }
+      if (await limited("sign-in", email)) return tooMany()
       try {
-        if (link) {
-          await getAuth().api.signInMagicLink({
-            body: { email, callbackURL: next(form) },
-            headers: await headers(),
-          })
-          await mailSignIn(getDb(), email)
-          return ok()
-        }
         await getAuth().api.signInEmail({
           body: { email, password: text(form, "password") },
           headers: await headers(),

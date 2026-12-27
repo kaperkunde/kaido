@@ -248,3 +248,59 @@ it("lists nothing the portal may not show", async () => {
   })
   expect(await listMyIssues(test.db, email)).toEqual([])
 })
+
+it("lists a valid issue behind a page of newer spam", async () => {
+  const app = await portalApp()
+  const { issue } = await confirmed(app)
+  const { reporterId } = await test.db.report.findFirstOrThrow({
+    where: { issueId: issue!.id },
+  })
+  for (let i = 0; i < 100; i++) {
+    const spam = await makeIssue(test.db, {
+      appId: app.id,
+      status: "closed",
+      closeReason: "spam",
+    })
+    await test.db.report.create({
+      data: {
+        appId: app.id,
+        issueId: spam.id,
+        reporterId,
+        channel: "portal",
+        trust: "verified_email",
+        text: "Spam.",
+      },
+    })
+  }
+  const list = await listMyIssues(test.db, email)
+  expect(list.map(({ id }) => id)).toEqual([issue!.id])
+})
+
+it("signs in one of two who confirm at the same time", async () => {
+  for (const portalRequireConfirmation of [false, true]) {
+    const app = await portalApp({ portalRequireConfirmation })
+    await send(app)
+    const token = lastToken()
+    const both = await Promise.all([
+      redeemLink(test.db, app, token),
+      redeemLink(test.db, app, token),
+    ])
+    expect(both.every((one) => one.ok && one.issue)).toBe(true)
+    expect(both.filter((one) => one.ok && one.signIn)).toHaveLength(1)
+  }
+})
+
+it("limits a signed-in reporter by address, wherever they send from", async () => {
+  const app = await portalApp()
+  const from = (i: number) =>
+    submitReport(test.db, {
+      app,
+      text: words(),
+      email,
+      signedInAs: email,
+      honeypot: "",
+      ip: `198.51.100.${i}`,
+    })
+  for (let i = 0; i < 5; i++) expect((await from(i)).ok).toBe(true)
+  expect(await from(9)).toMatchObject({ code: "RATE_LIMITED" })
+})

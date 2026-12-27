@@ -11,8 +11,15 @@ import type { Db, DbTx } from "@/lib/db"
  */
 
 export type LinkPreview =
-  | { kind: "report"; number: number | null; done: boolean; text: string }
-  | { kind: "follow"; number: number }
+  | {
+      kind: "report"
+      email: string
+      number: number | null
+      /** Else using it signs in. */
+      done: boolean
+      text: string
+    }
+  | { kind: "follow"; email: string; number: number }
 
 type IssueRef = { id: string; number: number; confidential: boolean }
 
@@ -38,12 +45,15 @@ export async function previewLink(
     const issue = await db.issue.findFirst({
       where: { id: value.i, appId: app.id, confidential: false },
     })
-    return issue ? { kind: "follow", number: issue.number } : null
+    return issue
+      ? { kind: "follow", email: value.e, number: issue.number }
+      : null
   }
   const report = await findReport(db, app, value)
   return report
     ? {
         kind: "report",
+        email: value.e,
         number: report.issue?.number ?? null,
         done: Boolean(report.confirmedAt),
         // Anybody can type an address: its owner sees what they vouch for.
@@ -125,26 +135,34 @@ async function confirm(
   if (report.confirmedAt) return ok({ issue: report.issue, signIn: null })
 
   let issue: IssueRef | null = report.issue
+  // Two may use the link at once: only the one that claims it is signed in.
+  let released = false
   if (!issue) {
     // Held: only now does it reach an issue.
-    const released = await confirmReport(db, { reportId: report.id, now })
-    if (!released.ok) return released
-    issue = released.issue ?? null
+    const result = await confirmReport(db, { reportId: report.id, now })
+    if (!result.ok) return result
+    issue = result.issue ?? null
+    if (result.outcome === "already_received") {
+      return ok({ issue, signIn: null })
+    }
+    released = true
   }
 
-  await db.$transaction(async (tx) => {
-    await tx.report.update({
-      where: { id: report.id },
+  const claimed = await db.$transaction(async (tx) => {
+    const { count } = await tx.report.updateMany({
+      where: { id: report.id, ...(released ? {} : { confirmedAt: null }) },
       data: {
         trust: "verified_email",
         pendingEmail: false,
         confirmedAt: now,
       },
     })
+    if (count === 0) return false
     await verifyReporter(tx, report.reporter, value.e, now)
     if (issue) await watchByEmail(tx, issue.id, report.reporterId)
+    return true
   })
-  return ok({ issue, signIn: value.e })
+  return ok({ issue, signIn: claimed ? value.e : null })
 }
 
 async function follow(

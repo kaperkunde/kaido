@@ -7,6 +7,7 @@ import { findApp } from "@/lib/core/portal/apps"
 import { previewLink } from "@/lib/core/portal/confirm"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
+import { currentReporter } from "@/lib/server/reporter"
 import { publicStrings as t } from "@/lib/strings/public"
 
 export default async function ConfirmPage({
@@ -22,6 +23,9 @@ export default async function ConfirmPage({
   const app = await findApp(db, org, slug)
   if (!app) notFound()
   const link = await previewLink(db, app, token)
+  const signsIn = link?.kind === "report" && !link.done
+  const current = signsIn ? (await currentReporter())?.email : undefined
+  const other = current !== link?.email ? current : undefined
 
   return (
     <Card>
@@ -34,6 +38,9 @@ export default async function ConfirmPage({
                 ? t.confirmFollow(link.number)
                 : t.confirmReport}
             </p>
+            <p className="break-words">
+              {t.confirmAddress} <strong>{link.email}</strong>
+            </p>
             {link.kind === "report" && (
               <div className="border-border flex flex-col gap-1 border-y py-3 text-left">
                 <p className="text-muted-foreground text-sm">
@@ -44,7 +51,13 @@ export default async function ConfirmPage({
                 </p>
               </div>
             )}
-            <ConfirmForm org={org} app={slug} token={token} />
+            {signsIn && !other && <p>{t.confirmSignsIn}</p>}
+            <ConfirmForm
+              org={org}
+              app={slug}
+              token={token}
+              signedInAs={other}
+            />
           </>
         ) : (
           <>
