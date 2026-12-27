@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A fix or pull request session that stops because Claude wants a person to allow
+  a command now gets past it by itself: Kaido declines the command and tells the
+  session to go on without it. It never allows one. After two for the same tool
+  the run asks you, with what the session wants to run, why it was stopped, and
+  "Go on without it" or "Stop the fix"; to allow it, open the session. The
+  timeline shows each declined one. Sessions are told to keep scratch files out of
+  the repository. Over MCP: `go_on_without_permission`, and `permission` on
+  `get_fix_run`, `get_pull_run` and `fixer` in `list_pull_requests`.
 - A fix or pull request session now sends its question to Kaido while it works,
   with a key for its run alone, and hears at once which fields are wrong. Its
   last message stays the way where Kaido cannot be reached; docs/self-hosting.md

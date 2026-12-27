@@ -790,6 +790,25 @@ that fills a seam there must keep honouring its override.
   https (then no key is made), the session's network does not reach it, or a task
   has no room for the rule.
 
+## When a session stops on a permission
+
+- Claude's safety check can stop a session until a person allows one step. Kaido
+  never allows it: `Fixer` has only `decline`. `onPermission`
+  (`lib/core/fix/permission.ts`) says no and tells the session to go on without
+  the step, for fix and pull request runs alike.
+- It does so twice for one kind of request, which is one tool, counted from the
+  session's start or the last time a person dealt with it. The next one, or one
+  that still stands 5 minutes after the no, waits for a person: the run is
+  `blocked` and its card has what the session wants to run, and why.
+- "Go on without it" (`go_on_without_permission`) only lets the run go on; the
+  next pass declines what is still asked. Allowing is done in the session, where
+  the request is left standing.
+- It is kept in the timeline (`declined`, `permission`), cut short and without
+  secrets. The server may leave the command out, so nothing depends on it.
+- The run stays `blocked` rather than `paused`, as its session can go on at any
+  moment. So it holds its place, and is no question on the issue: its card
+  stands above those on the Issues screen, and the badge counts it.
+
 ## Few taps
 
 A design goal: the common actions take few taps on a phone, and happen where

@@ -20,6 +20,7 @@ import { scrub } from "@/lib/core/fix/scrub"
 import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import type { PullVerdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
+import { SCRATCH_RULE } from "@/lib/strings/fix"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 /**
@@ -198,6 +199,7 @@ export function buildPullTask(input: PullTaskInput): string {
       : null,
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",
+    SCRATCH_RULE,
     input.reruns ? outsideRules(input.repo) : null,
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,
     `${ABANDON_MARK} needs_person`,

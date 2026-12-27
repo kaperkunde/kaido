@@ -118,6 +118,12 @@ Kaido's host to the allowed domains. If it cannot be reached, nothing is lost: t
 session puts the question in its last message instead. Each session has a key of
 its own that can only ask for its run and ends with it.
 
+A session can also stop because Claude's safety check wants a person to allow a
+command. Kaido never allows one. It declines it and the session goes on without;
+if the same kind comes back a third time, the run asks you. To allow the command,
+open the session from that card and answer there. This needs a claude-sessions-mcp
+with the tool `answer_permission`; without it, the run asks you after a few minutes.
+
 ### Letting the rules choose how a fix lands
 
 Each repository has a strategy: open a pull request, merge to a branch once CI

@@ -280,6 +280,41 @@ export const CHECKS = {
     "This came back to you before. Below, oldest first, is what failed each time and what you said you did about it. If it looks like the same again, your repair did not reach the cause: look for another one, also outside the code, and do not try the same twice.",
 }
 
+/** A session that stops because Claude wants a person to allow something. */
+export const PERMISSION = {
+  /** Also what a run's `blockedOn` holds while it waits for a person. */
+  waits: "The session asks for a permission.",
+  /** In a run's timeline. */
+  declined: "Declined a permission",
+  asks: "Asked you for a permission",
+  goesOn: "Goes on without the permission",
+  /** On the card. */
+  title: "The fixer is stopped by a permission",
+  summary:
+    "Claude wants a person to allow one step. Kaido never allows one by itself: it said no, and the session stopped for the same kind again.",
+  question: "Should it go on without that step?",
+  wants: "What the session wants to run",
+  unknown: "The fixer does not say. The session shows it.",
+  why: "Why it was stopped",
+  stuck: "Kaido declined it, but the session still waits.",
+  go: "Go on without it",
+  recommended: "recommended",
+  goThen:
+    "Kaido declines the step, and the session leaves it out or does it in a safe way.",
+  stop: "Stop the fix",
+  stopThen: "The session ends, and nothing more is added or merged.",
+  allow: "To allow it, open the session and answer there:",
+  noRun: "That run does not exist.",
+  notAsked: "That run no longer asks for a permission.",
+  /** To the session, with the no. */
+  words:
+    "Kaido declined this. Nobody allows a step here, so go on without it: leave it out, or reach the same end in a way that is safe and needs no permission. Do not try the same step again in other words. If other work was in the same command, run that on its own. Keep scratch files in a temporary folder outside the repository, and leave them there. Only when you truly cannot go on without this step, end your turn the way your task gives for what only a person can do, and say which step it is and why it is needed.",
+}
+
+/** To every session. Removing a file can stop it for a permission. */
+export const SCRATCH_RULE =
+  "- Keep scratch files in a temporary folder outside the repository, never in its root folder, and do not clean them up."
+
 /** Checks that fail for a reason outside the code. */
 export const OUTSIDE = {
   title: "Waits for checks",

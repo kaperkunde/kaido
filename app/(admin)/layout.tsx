@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 
 import { AdminShell } from "@/components/shell/admin-shell"
+import { ASKS_PERMISSION } from "@/lib/core/fix/permission"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import { listOpenPulls } from "@/lib/core/pulls/list"
 import { siteUrl } from "@/lib/core/urls"
@@ -18,21 +19,23 @@ export default async function AdminLayout({
 }) {
   const admin = await requireAdmin()
   const [orgs, org] = await Promise.all([listOrgs(), currentOrg(admin)])
-  const [issues, pulls] = org
+  const [issues, stopped, pulls] = org
     ? await Promise.all([
         getDb().issue.count({ where: waitingForYou(org.id) }),
+        // Their cards are on top of the same list.
+        getDb().fixRun.count({ where: { orgId: org.id, ...ASKS_PERMISSION } }),
         listOpenPulls(getDb(), org.id, { limit: 0 }).then(
           ({ needYou }) => needYou,
         ),
       ])
-    : [0, 0]
+    : [0, 0, 0]
 
   return (
     <AdminShell
       orgs={orgs.map(({ slug, name }) => ({ slug, name }))}
       org={org ? { slug: org.slug, name: org.name } : null}
       adminName={admin.name}
-      waiting={{ issues, pulls }}
+      waiting={{ issues: issues + stopped, pulls }}
       host={new URL(siteUrl()).host}
       version={packageJson.version.split(".").slice(0, 2).join(".")}
     >
