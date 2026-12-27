@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import type { Ask } from "@/lib/core/contracts/ask"
 import type {
   AppliedDecision,
   ApplyDecisionInput,
@@ -13,6 +14,7 @@ import {
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
 import { recommendationId, verdictOf } from "@/lib/core/review/recommendation"
+import { actionOf, cardOf, giveCard } from "@/lib/core/review/card"
 import {
   deliveryChoice,
   keptDelivery,
@@ -59,6 +61,8 @@ export type ApplyOptions = {
   unanswered?: boolean
   /** Why a person has to look before the AI's verdict takes effect. */
   held?: string
+  /** What the reviewer would ask a person, should one have to look. */
+  card?: { ask: Ask | null; summary: string | null }
 }
 
 const STATUS_AFTER: Record<VerdictInput["kind"], IssueStatus> = {
@@ -453,6 +457,19 @@ async function apply(
     target = found.target
   }
 
+  // Its own question only where its own suggestion stands.
+  const given = options.card?.ask
+  const own =
+    given && recommended && actionOf(recommended) === given.recommended.action
+  const ask =
+    recommended &&
+    cardOf({
+      asks: false,
+      draft: own && !options.held ? given : {},
+      decision: recommended,
+      reasoning: decision.reasoning,
+      summary: given?.summary ?? options.card?.summary ?? issue.publicSummary,
+    })
   let verdict = await db.verdict.create({
     data: {
       issueId: issue.id,
@@ -471,6 +488,7 @@ async function apply(
       question: decision.kind === "ask" ? decision.question : null,
       reasoning: decision.reasoning,
       recommended,
+      ask: ask ?? undefined,
       state: decision.kind === "human_review" ? "awaiting_review" : "executed",
       trustedRequesterId: trusted?.requester.entryId ?? null,
       trustedName: trusted?.requester.name ?? null,
@@ -592,6 +610,7 @@ async function apply(
       break
   }
 
+  if (decision.kind === "human_review" && !ask) await giveCard(db, verdict.id)
   verdict = await db.verdict.findUniqueOrThrow({ where: { id: verdict.id } })
   return ok({ verdict })
 }

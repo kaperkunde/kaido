@@ -1,12 +1,14 @@
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import Link from "next/link"
 
+import { Markdown } from "@/components/fix/markdown"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
 import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { paths } from "@/lib/core/urls"
 import { OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { CARD } from "@/lib/strings/review"
 
 import { PullActions } from "./pull-actions"
 import { Judged, OpinionLine, PullStatePill } from "./pull-state"
@@ -74,9 +76,7 @@ function FixerRun({
       </div>
       {run.note && (
         <Disclosure title={PULLS.note}>
-          <p className="text-sm wrap-anywhere whitespace-pre-wrap">
-            {run.note}
-          </p>
+          <Markdown text={run.note} />
         </Disclosure>
       )}
       <Link href={paths.pullRun(run.runId)} className={LINK}>
@@ -101,6 +101,60 @@ const isSaid = ({ opinion, hold }: PullRow, waitsFor: string) =>
   waitsFor === hold ||
   waitsFor === opinion?.summary ||
   (opinion?.state === "looking" && waitsFor === OPINION.looking)
+
+/** What it is about and what is asked. An agent's words: plain text only. */
+function Question({ ask }: { ask: NonNullable<PullRow["ask"]> }) {
+  const { then } = ask.recommended
+  return (
+    <div className="flex min-w-0 flex-col gap-2 pt-1">
+      <Words text={ask.summary} />
+      <div>
+        <p className="font-semibold wrap-anywhere">{ask.question}</p>
+        {ask.why && ask.why !== ask.summary && (
+          <p className="text-muted-foreground text-sm wrap-anywhere">
+            {ask.why}
+          </p>
+        )}
+        {then && <p className="text-sm wrap-anywhere">{then}</p>}
+      </div>
+    </div>
+  )
+}
+
+const hasBackground = (pull: PullRow) =>
+  Boolean(
+    pull.opinion ||
+    pull.hold ||
+    pull.waitsFor ||
+    pull.judged ||
+    (pull.fixer && !pull.merged),
+  )
+
+/** What explains where it stands. */
+function Background({ pull }: { pull: PullRow }) {
+  return (
+    <>
+      {pull.hold && !saysHold(pull) && <Words text={pull.hold} />}
+      {pull.waitsFor && !isSaid(pull, pull.waitsFor) && (
+        <p className="text-sm wrap-anywhere">
+          <bdi>{pull.waitsFor}</bdi>
+        </p>
+      )}
+      {pull.judged &&
+        !(pull.hold && pull.judged.reason.endsWith(pull.hold)) && (
+          <Judged {...pull.judged} />
+        )}
+      {pull.fixer && !pull.merged && (
+        <FixerRun
+          run={pull.fixer}
+          // Why it can be closed is in the run's outcome.
+          judged={pull.judged !== null && pull.close === null}
+          hold={pull.hold}
+        />
+      )}
+    </>
+  )
+}
 
 /** One card a pull request. Its words come from the forge: plain text only. */
 export function PullCards({
@@ -138,7 +192,11 @@ export function PullCards({
             · <RelativeTime date={pull.createdAt} /> ·{" "}
             <bdi>{PULLS.into(pull.base)}</bdi>
           </p>
-          {pull.opinion && <OpinionLine {...pull.opinion} />}
+          {pull.ask ? (
+            <Question ask={pull.ask} />
+          ) : (
+            pull.opinion && <OpinionLine {...pull.opinion} />
+          )}
           {/* Nobody has to do anything about its checks any more. */}
           {!pull.closed && (
             <p className="mt-1 flex flex-wrap gap-1">
@@ -156,27 +214,16 @@ export function PullCards({
               {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
             </p>
           )}
-          {pull.hold && !saysHold(pull) && <Words text={pull.hold} />}
-          {pull.waitsFor && !isSaid(pull, pull.waitsFor) && (
-            <p className="text-sm wrap-anywhere">
-              <bdi>{pull.waitsFor}</bdi>
-            </p>
-          )}
-          {pull.judged &&
-            !(pull.hold && pull.judged.reason.endsWith(pull.hold)) && (
-              <Judged {...pull.judged} />
-            )}
           {pull.protectedChange && <Words text={pull.protectedChange} />}
-          {pull.fixer && !pull.merged && (
-            <FixerRun
-              run={pull.fixer}
-              // Why it can be closed is in the run's outcome.
-              judged={pull.judged !== null && pull.close === null}
-              hold={pull.hold}
-            />
-          )}
+          {!pull.ask && <Background pull={pull} />}
           {merge && pull.github && !pull.merged && !pull.closed && (
             <PullActions pull={pull} />
+          )}
+          {pull.ask && hasBackground(pull) && (
+            <Disclosure title={CARD.detailsHere}>
+              {pull.opinion && <OpinionLine {...pull.opinion} />}
+              <Background pull={pull} />
+            </Disclosure>
           )}
           {(pull.issueNumber !== null || pull.fixRun) && (
             <p className="flex flex-wrap gap-x-4">

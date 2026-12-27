@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { createRequest } from "@/lib/core/trust/request"
+import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -322,7 +323,7 @@ describe("reproduce, then fix", () => {
     expect(started(1).task).toContain("only if you find the cause in the code")
 
     // It found none, so it does not guess.
-    await end(id, "KAIDO-ABANDON: needs_person\nNo cause in the code.")
+    await end(id, withAsk("KAIDO-ABANDON: needs_person\nNo cause in the code."))
     expect((await read(id)).state).toBe("paused")
     expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
   })
@@ -365,7 +366,10 @@ describe("reproduce, then fix", () => {
     const at = await setUp()
     const id = await queue(at)
     await pass()
-    await end(id, "KAIDO-ABANDON: needs_person\nWhich time zone is meant?")
+    await end(
+      id,
+      withAsk("KAIDO-ABANDON: needs_person\nWhich time zone is meant?"),
+    )
     expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
       fixerNote: "Which time zone is meant?",
       fixerNoteStep: "reproduce",

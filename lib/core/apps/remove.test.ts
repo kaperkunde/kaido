@@ -17,6 +17,7 @@ import { findApp, listPortalApps } from "@/lib/core/portal/apps"
 import { appsUsing } from "@/lib/core/repos/links"
 import { issuesToReview } from "@/lib/core/review/select"
 import { kaidoHome, reportKaidoProblem } from "@/lib/core/trust/kaido"
+import { ASK } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -96,7 +97,19 @@ describe("removing an app", () => {
     const repo = await makeRepo(test.db, { appId: id })
     const { key } = await makeApiKey(test.db, id)
     const issue = await makeIssue(test.db, { appId: id })
-    await makeIssue(test.db, { appId: id, status: "waiting_review" })
+    const waits = await makeIssue(test.db, {
+      appId: id,
+      status: "waiting_review",
+    })
+    await test.db.verdict.create({
+      data: {
+        issueId: waits.id,
+        source: "ai",
+        kind: "human_review",
+        state: "awaiting_review",
+        ask: ASK,
+      },
+    })
     const send = () =>
       ingestReport(test.db, {
         appId: id,

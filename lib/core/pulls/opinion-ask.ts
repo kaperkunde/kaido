@@ -6,6 +6,7 @@ import { z } from "zod"
 
 import type { ForgeFileChange } from "@/lib/core/contracts/forge"
 import { scrub } from "@/lib/core/fix/scrub"
+import { strictTools } from "@/lib/core/review/llm"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 import { plainWords, type Advice } from "./opinion"
@@ -211,6 +212,7 @@ export async function askOpinion(
       tools: {
         [OPINION_TOOL]: tool({
           description: "Gives your opinion on the pull request.",
+          ...(strictTools() ? { strict: true } : {}),
           inputSchema: jsonSchema({
             type: "object",
             properties: {
@@ -227,6 +229,7 @@ export async function askOpinion(
               },
             },
             required: ["verdict", "summary"],
+            additionalProperties: false,
           }),
         }),
       },

@@ -94,7 +94,7 @@ export async function runDetail(db: Db, run: Row) {
     select: { number: true },
   })
   const summary = runSummary(run)
-  const { advice, ask, note } = readSaid(run.abandonNote)
+  const { advice, draft, note } = readSaid(run.abandonNote)
   const waited = readSaid(run.waitNote)
   return {
     ...summary,
@@ -110,12 +110,13 @@ export async function runDetail(db: Db, run: Row) {
     ciState: run.ciState,
     summary: run.summary,
     abandonNote: note,
-    ask,
+    // Also one that is not complete: it is a record here, not a card.
+    ask: draft.question ? draft : null,
     closeAdvice: advice,
     mergeNote: run.mergeNote,
     // It may have asked before it could wait for an issue.
     waitNote:
-      [waited.note, waited.ask?.question].filter(Boolean).join("\n") || null,
+      [waited.note, waited.draft.question].filter(Boolean).join("\n") || null,
     findings: await findingViews(db, { fixRunId: run.id }),
     parallelFixes: run.repo.parallelFixes,
     testResult: run.testResult,

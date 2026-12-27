@@ -1,18 +1,36 @@
 import type { JSONSchema7 } from "ai"
 import { z } from "zod"
 
+import type { Ask, AskAction } from "@/lib/core/contracts/ask"
 import { READS_MAX } from "@/lib/core/contracts/reads"
 import type { Triage } from "@/lib/core/contracts/seams"
 import {
   closeReasonSchema,
   deliverySchema,
   verdictInputSchema,
+  type Decision,
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
+import { askJsonSchema, readForm } from "@/lib/core/fix/ask"
 import { IssueKind, Severity } from "@/lib/generated/prisma/enums"
+
+import { actionOf } from "./card"
 
 const ISSUE_KINDS = Object.values(IssueKind) as [IssueKind, ...IssueKind[]]
 const SEVERITIES = Object.values(Severity) as [Severity, ...Severity[]]
+
+/** What the reviewer may put on a card. */
+const ASKS: AskAction[] = [
+  "fix",
+  "comment",
+  "hold",
+  "close_fixed",
+  "close_wont_fix",
+  "close_not_a_bug",
+  "close_spam",
+  "ask_reporter",
+  "duplicate",
+]
 
 /** The verdict tool: its schema for this issue, and the reading of its answer. */
 
@@ -103,6 +121,17 @@ export function verdictToolSchema(input: {
         },
         required: ["kind"],
       },
+      ask: {
+        ...askJsonSchema(
+          ASKS.filter(
+            (action) =>
+              input.repoIds.length > 0 ||
+              (action !== "fix" && action !== "comment"),
+          ),
+        ),
+        description:
+          "For human_review: what the person sees. Its recommended is the verdict you suggest.",
+      },
       issueKind: {
         type: "string",
         enum: [...ISSUE_KINDS],
@@ -150,6 +179,10 @@ const extras = z.object({
 
 export type Answer = {
   decision: VerdictInput
+  /** With human_review: what the person is asked. */
+  ask: Ask | null
+  /** What is wrong with that. The verdict itself still stands. */
+  askProblem: string | null
   title?: string
   publicSummary?: string
   syncToForge: boolean
@@ -188,6 +221,28 @@ function withoutNulls(value: unknown): unknown {
   )
 }
 
+function readCard(given: unknown, recommended: Decision) {
+  const { ask, problems } = readForm(given, ASKS)
+  if (!ask) return { ask, askProblem: `ask: ${problems.join("; ")}` }
+  const action = actionOf(recommended)
+  return ask.recommended.action === action
+    ? {
+        // Those two say nothing without the issue or the question they need.
+        ask: {
+          ...ask,
+          options: ask.options.filter(
+            (option) =>
+              option.action !== "ask_reporter" && option.action !== "duplicate",
+          ),
+        },
+        askProblem: null,
+      }
+    : {
+        ask: null,
+        askProblem: `ask.recommended.action: must be ${action}, the verdict you suggest`,
+      }
+}
+
 export function readAnswer(
   input: unknown,
 ): { ok: true; answer: Answer } | { ok: false; problem: string } {
@@ -201,10 +256,15 @@ export function readAnswer(
       problem: `${issue?.path.join(".") || "the answer"}: ${issue?.message ?? "not valid"}`,
     }
   }
+  const card =
+    verdict.data.kind === "human_review"
+      ? readCard((cleaned as { ask?: unknown }).ask, verdict.data.recommended)
+      : { ask: null, askProblem: null }
   return {
     ok: true,
     answer: {
       decision: verdict.data,
+      ...card,
       title: rest.data.title?.slice(0, 120) || undefined,
       publicSummary: rest.data.publicSummary?.slice(0, 500) || undefined,
       syncToForge: rest.data.syncToForge ?? false,
