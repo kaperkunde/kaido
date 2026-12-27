@@ -262,7 +262,7 @@ describe("the note for the person who merges", () => {
     const { repo } = await push(id, ["infra/a.tf"], NOTE)
     await pass()
     const { body } = prsOf(repo)[0]!
-    expect(body.indexOf("Needs a person:")).toBeGreaterThan(0)
+    expect(body).toMatch(/^Needs a person:/)
     expect(body.indexOf("Checked:")).toBeGreaterThan(
       body.indexOf("Needs a person:"),
     )

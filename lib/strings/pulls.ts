@@ -70,6 +70,11 @@ export const PULLS = {
       : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
   notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
   note: "What the fixer wrote",
+  /** Above the card's one line on what is next. */
+  noMove: "Nothing for you to do now",
+  /** Below the buttons. */
+  background: "Background: what the fixer did",
+  answerIn: (run: number) => `Answer in fix run #${run}`,
   /** `why` is in the fixer's words. */
   protected: (files: string[], why: string | null) =>
     `Changes protected files: ${files.join(", ")}.${why ? ` ${why}` : ""}`,

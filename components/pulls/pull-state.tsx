@@ -1,7 +1,7 @@
 import { Pill, type Tone } from "@/components/shared/pill"
 import type { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { LIMIT } from "@/lib/strings/fix"
-import { JUDGE, OPINION, PULL_RUN } from "@/lib/strings/pulls"
+import { JUDGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import type { PullRow } from "./pull-cards"
 
@@ -28,40 +28,40 @@ const VERDICT_TONES: Record<PullVerdict, Tone> = {
   step: "warning",
 }
 
-const OPINION_TONES: Record<keyof typeof OPINION.verdict, Tone> = {
-  merge: "success",
-  fix: "primary",
-  close: "neutral",
-  step: "warning",
+type Lead = { label: string | null; text: string }
+
+/**
+ * The one line on what is next, and whose move it is, where nothing is asked
+ * (./pull-cards has the question). Null for a closed one: why it was closed
+ * says it all.
+ */
+export function leadOf(pull: PullRow): Lead | null {
+  if (pull.closed) return null
+  if (pull.merged) return { label: null, text: PULL_RUN.state.merged }
+  return {
+    label: pull.needsYou ? PULL_RUN.needsYou : PULLS.noMove,
+    text: pull.waitsFor ?? PULLS.ready,
+  }
 }
 
-/** What Kaido recommends, and why: the model's words, as plain text. */
-export function OpinionLine({
-  state,
-  verdict,
-  summary,
-}: NonNullable<PullRow["opinion"]>) {
-  if (!verdict) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        {state === "failed"
-          ? OPINION.failed
-          : state === "paused"
-            ? OPINION.paused
-            : OPINION.looking}
-      </p>
-    )
-  }
+export function LeadLine({ label, text }: Lead) {
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      {summary && <bdi className="text-sm wrap-anywhere">{summary}</bdi>}
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        {OPINION.recommends}
-        <Pill tone={OPINION_TONES[verdict]}>{OPINION.verdict[verdict]}</Pill>
+    <div className="mt-1">
+      {label && <p className="text-muted-foreground text-sm">{label}</p>}
+      <p className="font-semibold wrap-anywhere">
+        <bdi>{text}</bdi>
       </p>
     </div>
   )
 }
+
+/** Why there is no opinion to show. */
+export const noOpinion = ({ state }: NonNullable<PullRow["opinion"]>) =>
+  state === "failed"
+    ? OPINION.failed
+    : state === "paused"
+      ? OPINION.paused
+      : OPINION.looking
 
 /** What it was judged to need, and why: a session's words, as plain text. */
 export function Judged({
