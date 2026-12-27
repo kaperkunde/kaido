@@ -6,6 +6,7 @@ import { ABANDON } from "@/lib/strings/fix"
 
 import { readSaid } from "./abandon"
 import { findingViews } from "./findings"
+import { machineView, waitsForMachine } from "./free-machine"
 import { outsideView } from "./outside"
 import { askedPermission } from "./permission"
 import { questionOf, questionSelect } from "./question"
@@ -77,6 +78,7 @@ export function runSummary(run: Row) {
         ? // The session's own words: shown as plain text, to the team.
           outsideView(run)
         : null,
+    waitsForMachine: waitsForMachine(run) ? machineView(run) : null,
     buildsOnIssue: run.buildsOn?.issue.number ?? null,
     createdAt: run.createdAt.toISOString(),
   }

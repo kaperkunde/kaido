@@ -63,6 +63,12 @@ import {
   wokenFor,
   type Seen,
 } from "@/lib/core/fix/outside"
+import {
+  allQueued,
+  latest,
+  MAX_QUEUE_MS,
+  pullWaitsForMachine,
+} from "@/lib/core/fix/free-machine"
 import { onPermission } from "@/lib/core/fix/permission"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { readQuiet } from "@/lib/core/fix/quiet"
@@ -97,7 +103,7 @@ import {
   type PullVerdict,
   type Repo,
 } from "@/lib/generated/prisma/client"
-import { LIMIT, OUTSIDE, PERMISSION, RESUME } from "@/lib/strings/fix"
+import { LIMIT, MACHINE, OUTSIDE, PERMISSION, RESUME } from "@/lib/strings/fix"
 import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
@@ -1472,6 +1478,10 @@ export async function checksBefore(
   return ok({ names: [...names], held: held.map(([name]) => name) })
 }
 
+/** Since when its checks take their time: not while they were queued. */
+const timedFrom = (run: PullRun) =>
+  latest(run.checkingAt ?? run.createdAt, eventAt(run, MACHINE.over))
+
 /** What the checks on a commit come to, for a pull request. */
 function judge(
   runs: ForgeCheckRun[],
@@ -1582,7 +1592,8 @@ export async function finishMerge(
   if (!result.ok) {
     const transient =
       result.code === "UNAVAILABLE" || result.code === "RATE_LIMITED"
-    if (transient && !isStuck(run) && waited <= CI_TIMEOUT_MS) {
+    const timed = now.getTime() - timedFrom(run).getTime()
+    if (transient && !isStuck(run) && timed <= CI_TIMEOUT_MS) {
       await movePull(
         db,
         merging,
@@ -1913,6 +1924,40 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     await movePull(db, run, { error: null }, now)
     return
   }
+  const missing = [...new Set([...absent(expected), ...held])]
+  const queued = pullWaitsForMachine(run)
+  if (
+    verdict === "pending" &&
+    missing.length === 0 &&
+    allQueued(checks.runs, [])
+  ) {
+    if (waited >= MAX_QUEUE_MS) {
+      const why = PULL_RUN.noMachine(run.merge)
+      if (run.merge) await needsPerson(db, run, now, why)
+      else await end(db, run, now, "stopped", why)
+      return
+    }
+    // Written at each look, so that others get their turn (`watchPullChecks`).
+    await movePull(
+      db,
+      run,
+      { error: null, awaits: { head: run.headSha, names: [], queued: true } },
+      now,
+      queued ? undefined : MACHINE.waits,
+    )
+    return
+  }
+  if (queued) {
+    const goesOn = await movePull(
+      db,
+      run,
+      { awaits: { head: run.headSha, names: missing } },
+      now,
+      MACHINE.over,
+    )
+    if (!goesOn) return
+    run = goesOn
+  }
   if (verdict === "failed") {
     // What a press asks for stays asked: the fixer gets it green again. A
     // verdict has no press behind it: then it is a person's.
@@ -1954,8 +1999,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   if (verdict === "pending") {
-    if (waited > CI_TIMEOUT_MS) {
-      const missing = [...absent(expected), ...held]
+    if (now.getTime() - timedFrom(run).getTime() > CI_TIMEOUT_MS) {
       const why = missing.length
         ? PULL_RUN.missing(oneLine(missing.join(", ")))
         : PULL_RUN.noResult
@@ -1970,7 +2014,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     // For the card: what is still to show, on this commit.
     const awaits = {
       head: run.headSha,
-      names: [...new Set([...absent(expected), ...held])],
+      names: missing,
     }
     const same = isDeepStrictEqual(run.awaits, awaits)
     if (run.error || !same) {

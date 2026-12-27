@@ -1,6 +1,6 @@
 import { Card, CardContent } from "@kaperkunde/ui/card"
 
-import { OUTSIDE, WAIT } from "@/lib/strings/fix"
+import { MACHINE, OUTSIDE, WAIT } from "@/lib/strings/fix"
 
 const clock = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -28,6 +28,20 @@ export function WaitsOutside({
           {WAIT.since} {clock.format(new Date(wait.since))}. {OUTSIDE.itself}
         </p>
         {children}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Its checks are queued for a machine. */
+export function WaitsForMachine({ wait }: { wait: { since: string } }) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2">
+        <h2>{MACHINE.title}</h2>
+        <p className="text-muted-foreground text-sm">
+          {WAIT.since} {clock.format(new Date(wait.since))}. {MACHINE.itself}
+        </p>
       </CardContent>
     </Card>
   )
