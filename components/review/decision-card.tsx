@@ -10,6 +10,7 @@ import type { z } from "zod"
 import { CancelFix } from "@/components/fix/close-or-cancel"
 import { withWords } from "@/components/fix/fixer-ask"
 import { Markdown } from "@/components/fix/markdown"
+import { Words } from "@/components/pulls/words"
 import {
   approveReviewAction,
   commentToFixerAction,
@@ -20,6 +21,7 @@ import {
 import type { listReviewQueue } from "@/lib/core/actions/review"
 import type { AskOption } from "@/lib/core/contracts/ask"
 import type { CloseReasonInput, Decision } from "@/lib/core/contracts/verdict"
+import { oneLine } from "@/lib/core/fix/cut"
 import {
   landing as landingOf,
   type DeliveryRepo,
@@ -116,6 +118,13 @@ type Detail = Extract<
 
 const BUTTON =
   "h-auto min-h-11 max-w-full px-3 py-2 text-left text-sm break-words whitespace-normal"
+
+/** As long as a card's own words may be: only what was cut has more to open. */
+const WHY_SHORT = 400
+
+/** Where the card has the start of the reasoning only, all of it. */
+const wholeWhy = (why: string, reasoning: string | null) =>
+  reasoning && why === oneLine(reasoning, why.length) ? reasoning : why
 
 /**
  * One issue that waits for a person: what it is about, what is asked, and a
@@ -489,9 +498,9 @@ export function DecisionCard({
           <div>
             <p className="font-semibold break-words">{ask.question}</p>
             {ask.why && (
-              <p className="text-muted-foreground text-sm break-words">
-                {ask.why}
-              </p>
+              <div className="text-muted-foreground">
+                <Words text={wholeWhy(ask.why, reasoning)} short={WHY_SHORT} />
+              </div>
             )}
           </div>
         </>
