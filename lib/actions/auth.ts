@@ -10,21 +10,23 @@ import {
 } from "@kaperkunde/next-kit"
 import { resumeAuthorizeUrl } from "@kaperkunde/mcp/next"
 import { checkRateLimit } from "@kaperkunde/security"
+import { revalidatePath } from "next/cache"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { after } from "next/server"
 
-import { createAdmin } from "@/lib/core/auth"
+import { changePassword, createAdmin } from "@/lib/core/auth"
 import { mailSignIn } from "@/lib/core/portal/account"
-import { cleanEmail, mayMail } from "@/lib/core/portal/shared"
+import { cleanEmail, mayMail, mayMailAdmin } from "@/lib/core/portal/shared"
 import { needsSetup, setupTokenMatches } from "@/lib/core/setup"
 import { paths, siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { getAuth } from "@/lib/server/auth"
-import { clientIp } from "@/lib/server/request"
+import { clientIp, sameOrigin } from "@/lib/server/request"
+import { currentAdmin } from "@/lib/server/session"
 import { publicStrings } from "@/lib/strings/public"
 
-/** Signing in, first setup and consent. Not admin actions, so not in the registry. */
+/** Signing in, passwords, first setup and consent. Not admin actions, so not in the registry. */
 
 const WINDOW = { max: 10, windowMs: 10 * 60 * 1000 }
 const tooMany = () =>
@@ -43,13 +45,18 @@ const next = (form: FormData) =>
   resumeAuthorizeUrl(text(form, "resume")) ?? paths.overview()
 
 /** Never throws: nobody waits for it. */
-async function mailLink(email: string, callbackURL: string, from: Headers) {
+async function mailLink(
+  email: string,
+  callbackURL: string,
+  from: Headers,
+  { reporters }: { reporters: boolean },
+) {
   try {
     await getAuth().api.signInMagicLink({
       body: { email, callbackURL },
       headers: from,
     })
-    await mailSignIn(getDb(), email)
+    if (reporters) await mailSignIn(getDb(), email)
   } catch (error) {
     // The message may hold the address.
     console.error(
@@ -74,11 +81,15 @@ export async function signIn(
       if (link) {
         const address = cleanEmail(email)
         if (!address) return fail("INVALID", publicStrings.errors.emailBad)
-        if ((await limited("link")) || !mayMail(address)) return tooMany()
+        if ((await limited("link")) || !mayMailAdmin(address)) return tooMany()
+        const reporters = mayMail(address)
         const [to, from] = [next(form), new Headers(await headers())]
         // Once answered: the time a mail takes would tell known addresses.
-        after(() => mailLink(address, to, from))
-        return ok()
+        after(() => mailLink(address, to, from, { reporters }))
+        // The same for every address, so it does not tell who is an admin.
+        return reporters
+          ? ok()
+          : fail("RATE_LIMITED", publicStrings.errors.tooManyMails)
       }
       if (await limited("sign-in", email)) return tooMany()
       try {
@@ -100,6 +111,33 @@ export async function signIn(
   )
   if (signedIn) redirect(next(form))
   return state
+}
+
+/**
+ * A signed-in admin's own password. It takes their browser's session, so it is
+ * left out of the action registry and MCP has no such tool.
+ */
+export async function changePasswordAction(
+  _previous: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  return guarded(async () => {
+    if (!(await sameOrigin())) {
+      return fail("FORBIDDEN", "That request came from another site.")
+    }
+    const admin = await currentAdmin()
+    if (!admin) return fail("UNAUTHORIZED", "Sign in again.")
+    if (await limited("password", admin.email)) return tooMany()
+    const result = await changePassword(getDb(), getAuth(), {
+      userId: admin.id,
+      current: text(form, "current"),
+      password: text(form, "password"),
+      verify: text(form, "verify"),
+      headers: await headers(),
+    })
+    if (result.ok) revalidatePath(paths.settings("admins"))
+    return result
+  })
 }
 
 export async function setUp(

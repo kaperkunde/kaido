@@ -1,16 +1,20 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
-import { createTestDb, type TestDb } from "@/test/db"
+import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { useFakes, resetOverrides } from "@/test/fakes"
 
-import { createAdmin, createAuth } from "./auth"
+import { changePassword, createAdmin, createAuth, hasPassword } from "./auth"
 
 // Proof (a): Better Auth, its Prisma adapter and the MCP preset on Postgres.
 
 describe("admin sign-in", () => {
   let test: TestDb
+  let mail: ReturnType<typeof useFakes>["mail"]
   beforeAll(async () => {
     test = await createTestDb()
+  })
+  beforeEach(() => {
+    mail = useFakes().mail
   })
   afterAll(async () => {
     resetOverrides()
@@ -65,7 +69,6 @@ describe("admin sign-in", () => {
   })
 
   it("mails a sign-in link to admins only", async () => {
-    const { mail } = useFakes()
     const auth = createAuth(test.db)
     for (const email of [account.email, "nobody@example.org"]) {
       await auth.api.signInMagicLink({
@@ -79,6 +82,91 @@ describe("admin sign-in", () => {
       expect(response.status).toBe(404)
     }
     expect(mail.map((message) => message.to)).toEqual([account.email])
+  })
+
+  const cookieOf = (response: Response) =>
+    response.headers
+      .getSetCookie()
+      .map((line) => line.split(";")[0])
+      .join("; ")
+  const byPassword = (password: string, email = account.email) =>
+    createAuth(test.db).handler(post("/sign-in/email", { email, password }))
+  async function byLink(email = account.email) {
+    const auth = createAuth(test.db)
+    await auth.api.signInMagicLink({ body: { email }, headers: new Headers() })
+    const response = await auth.handler(new Request(mail.at(-1)!.cta!.url))
+    return new Headers({ cookie: cookieOf(response) })
+  }
+  const sessionOf = (headers: Headers) =>
+    createAuth(test.db).api.getSession({ headers })
+
+  it("keeps a new admin's password after their first link", async () => {
+    expect((await sessionOf(await byLink()))?.user.email).toBe(account.email)
+    expect((await byPassword(account.password)).status).toBe(200)
+  })
+
+  it("keeps an existing admin's password once migrated", async () => {
+    const old = { ...account, email: "old@example.org" }
+    await createAdmin(createAuth(test.db), old)
+    await test.db.user.update({
+      where: { email: old.email },
+      data: { emailVerified: false },
+    })
+    const migration = (await migrationSql()).find(({ name }) =>
+      name.endsWith("_admins_verified"),
+    )
+    await test.pg.exec(migration!.sql)
+    expect(await sessionOf(await byLink(old.email))).not.toBeNull()
+    expect((await byPassword(old.password, old.email)).status).toBe(200)
+  })
+
+  it("changes a password and ends the other sessions", async () => {
+    const auth = createAuth(test.db)
+    const [here, there] = [await byLink(), await byLink()]
+    const { user } = (await sessionOf(here))!
+    const input = {
+      userId: user.id,
+      current: "not my password",
+      password: "a new long password",
+      verify: "a new long password",
+      headers: here,
+    }
+    expect(await changePassword(test.db, auth, input)).toMatchObject({
+      ok: false,
+      field: "current",
+    })
+    expect(await sessionOf(there)).not.toBeNull()
+    expect(
+      await changePassword(test.db, auth, {
+        ...input,
+        current: account.password,
+      }),
+    ).toMatchObject({ ok: true })
+    expect(await sessionOf(here)).not.toBeNull()
+    expect(await sessionOf(there)).toBeNull()
+    expect((await byPassword(account.password)).status).toBe(401)
+    expect((await byPassword(input.password)).status).toBe(200)
+  })
+
+  it("lets an admin whose password was deleted set one", async () => {
+    const auth = createAuth(test.db)
+    const [here, there] = [await byLink(), await byLink()]
+    const { user } = (await sessionOf(here))!
+    await test.db.account.deleteMany({ where: { userId: user.id } })
+    expect(await hasPassword(test.db, user.id)).toBe(false)
+    expect(
+      await changePassword(test.db, auth, {
+        userId: user.id,
+        current: "",
+        password: account.password,
+        verify: account.password,
+        headers: here,
+      }),
+    ).toMatchObject({ ok: true })
+    expect(await hasPassword(test.db, user.id)).toBe(true)
+    expect(await sessionOf(here)).not.toBeNull()
+    expect(await sessionOf(there)).toBeNull()
+    expect((await byPassword(account.password)).status).toBe(200)
   })
 
   it("serves the OAuth discovery documents and a key set", async () => {

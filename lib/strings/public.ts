@@ -157,6 +157,8 @@ export const publicStrings = {
     emailNeeded: "Add your email so we can confirm the report.",
     anonymousOff: "This app needs an email address.",
     tooMany: "Too many tries. Wait a few minutes and try again.",
+    tooManyMails:
+      "Too many mails went to that address. If it is an admin's, a link is still on its way. Otherwise try again in an hour.",
     gone: "That is no longer available.",
     closed: "This issue is closed.",
     otherSession:

@@ -36,7 +36,8 @@ Public forms (portal, sign-in, consent) are plain server actions in
 So are two admin steps: adding a trusted requester
 (`confirmTrustedRequesterAction`) and letting an API key vouch for reporters
 (`trustApiKeyAction`). They take an admin's browser, so they must not become MCP
-tools.
+tools. An admin's own password (`changePasswordAction`) is left out for the same
+reason.
 
 ## Duplicates
 
@@ -125,7 +126,10 @@ webhook. Never put it on the forge or in the public API's answer.
   stranger's link.
 - `/sign-in` serves admins and reporters, says the same for every address, and
   mails after it answered. Better Auth's own endpoint for a link is closed. All
-  mail a stranger can have sent to an address shares one limit (`mayMail`).
+  mail a stranger can have sent to an address shares one limit (`mayMail`), but
+  for an admin's sign-in links, which have their own (`mayMailAdmin`).
+- Every `User` is created with a verified address (`lib/core/auth.ts`): Better
+  Auth deletes the password of an unverified one at their first sign-in link.
 - A signed-in reporter's report needs no confirming, except from an address on
   the list of trusted requesters: a session that old may not start a fix.
 - "My issues" lists what the address filed on the portal, or an admin passed on

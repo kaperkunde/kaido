@@ -146,6 +146,28 @@ it("counts sign-in links and other mail to an address together", async () => {
   for (let i = 0; i < 3; i++) {
     expect(await askLink(EVE.toUpperCase())).toMatchObject({ status: "ok" })
   }
+  mail.length = 0
   expect(await askLink(EVE)).toMatchObject({ code: "RATE_LIMITED" })
-  expect(web.later).toHaveLength(3)
+  for (const work of web.later.splice(3)) await work()
+  expect(mail).toEqual([])
+})
+
+it("keeps an admin's links apart from reports with their address", async () => {
+  const ada = "ada@example.org"
+  await test.db.user.create({
+    data: { id: "ada", name: "Ada", email: ada, emailVerified: true },
+  })
+  for (let i = 0; i < 5; i++) {
+    await reportLink(ada)
+    await reportLink(EVE)
+  }
+  mail.length = 0
+  // Says the same to both, so it does not tell who is an admin.
+  const { values: _, ...toEve } = (await askLink(EVE)) as { values?: object }
+  for (let i = 0; i < 5; i++) {
+    expect(await askLink(ada)).toMatchObject(toEve)
+  }
+  expect(await askLink(ada)).toMatchObject({ code: "RATE_LIMITED" })
+  for (const work of web.later) await work()
+  expect(mail.map(({ to }) => to)).toEqual(Array(5).fill(ada))
 })

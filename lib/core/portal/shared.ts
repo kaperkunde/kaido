@@ -89,5 +89,12 @@ export function within(
  */
 export const mayMail = (email: string) => within(5, HOUR, `mail:${email}`)
 
+/**
+ * The limit of an admin's sign-in links, which reports filed with their address
+ * do not use up. Counted for every address, as it must not tell who is one.
+ */
+export const mayMailAdmin = (email: string) =>
+  within(5, HOUR, `admin-link:${email}`)
+
 export const tooMany = () => fail("RATE_LIMITED", t.errors.tooMany)
 export const gone = () => fail("NOT_FOUND", t.errors.gone)
