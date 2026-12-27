@@ -134,6 +134,11 @@ const issueRow = z.object({
   app: z.string(),
   appName: z.string(),
   appUndecided: z.boolean(),
+  confidential: z
+    .boolean()
+    .describe(
+      "It stays with the team: write nothing about it where others can read.",
+    ),
   provider: z.enum(["github", "forgejo"]).nullable(),
   status,
   kind: issueKind.nullable().describe("What kind of issue it is."),

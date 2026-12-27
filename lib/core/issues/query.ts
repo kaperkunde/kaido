@@ -83,6 +83,8 @@ export type IssueRow = {
   app: string
   appName: string
   appUndecided: boolean
+  /** It stays with the team: not on the forge, nor on the portal. */
+  confidential: boolean
   /** Where its repository reports come from. */
   provider: ForgeProvider | null
   status: IssueStatus
@@ -159,6 +161,7 @@ export function issueRow(
         ? appChoiceCopy.choosing
         : appChoiceCopy.undecided,
     appUndecided: row.appUndecided,
+    confidential: row.confidential,
     provider:
       row.reports.find((report) => report.repo)?.repo?.connection.provider ??
       null,

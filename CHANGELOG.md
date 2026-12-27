@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An issue can be filed as confidential, for example for a security finding:
+  tick it under New request, File a report you received or Report a problem, or
+  send `confidential` with `create_request`, `file_report` or
+  `report_kaido_problem`. It is never copied to the repository or shown on the
+  portal, and no other report joins it. Its fix is still pushed to the
+  repository, where the pull request does not say what it is about. New
+  migration.
 - Report a problem with Kaido is now a button at the bottom right of every admin
   page, in place of the small link by the version number. On a phone it is an
   icon above the tabs, and still in words under More.

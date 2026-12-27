@@ -108,6 +108,21 @@ Follow and +1 need the key too. It is made from the issue's id and
 to who reported or follows the issue: right after sending, by mail, in the app's
 webhook. Never put it on the forge or in the public API's answer.
 
+## Confidential issues
+
+- An admin or an agent files one with `confidential` (`create_request`,
+  `file_report`, `report_kaido_problem`), for a security finding. It is set then
+  and never changed (`Issue.confidential`).
+- It is not copied to the forge (`syncIssueToForge` refuses), has no status page
+  and no link to one, and cannot be replied to by number through the API.
+- It keeps an issue of its own. No report joins it, also not through one closed
+  into it, and the reviewer is not shown it beside others: who joins an issue
+  gets its news. A person may still close another into it.
+- A fix is pushed like any other, so the change itself can be read there. The
+  task says to be neutral in all that is pushed, the pull request has neither
+  title nor note, and other sessions are told only its number. What its fixer
+  files is confidential too.
+
 ## Protected files
 
 - Kaido never merges a change to one by itself. The tasks say what a session may

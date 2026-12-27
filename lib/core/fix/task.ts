@@ -13,7 +13,7 @@ import {
 } from "./abandon"
 import { findingRules } from "./findings"
 import type { OtherWork } from "./inflight"
-import { NOTE_RULES } from "./note"
+import { noteRules } from "./note"
 import { outsideRules } from "./outside"
 import {
   isEnv,
@@ -73,6 +73,8 @@ export type TaskInput = {
   waited?: { note: string; words: string } | null
   /** It is about a workflow or check that fails on a main branch. */
   mainBranch?: boolean
+  /** The issue stays with the team: what is pushed must not tell of it. */
+  confidential?: boolean
   /** A person chose this fix. A trusted request is wanted anyway. */
   wanted?: boolean
 }
@@ -180,6 +182,10 @@ function asked(question: string, pushed: string | null = null): string[] {
     "",
   ]
 }
+
+/** What is pushed can be read by whoever can read the repository. */
+const CONFIDENTIAL_RULE =
+  "- The team keeps this issue confidential, for example because it is about security, and others may read the repository. In all that you push or open there (branch names, commit messages, comments, tests, changelog, pull requests) say in neutral words what the code now does. Do not say that it was a weakness, how to abuse it, or that an issue about it exists."
 
 /** What a session may push and open. */
 function deliveryRules(input: TaskInput, instructed: boolean): string[] {
@@ -346,6 +352,7 @@ function assemble(input: TaskInput, short: boolean) {
     ...readRules(input, instructions !== "" && !reproducing, short),
     ...protectedRules(input),
     "- Do not put secrets in the code, in commits or in a workflow.",
+    input.confidential ? CONFIDENTIAL_RULE : null,
     input.trusted
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
       : null,
@@ -361,7 +368,7 @@ function assemble(input: TaskInput, short: boolean) {
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
             : []),
-          NOTE_RULES,
+          noteRules(input.confidential),
           ...(short ? [] : [findingRules(true)]),
         ]),
   ].filter((line) => line !== null)

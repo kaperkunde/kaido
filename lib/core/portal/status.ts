@@ -55,7 +55,13 @@ async function visibleIssue(
     where: { orgId_number: { orgId: app.orgId, number } },
     include: {
       duplicateOf: {
-        select: { id: true, number: true, appId: true, closeReason: true },
+        select: {
+          id: true,
+          number: true,
+          appId: true,
+          closeReason: true,
+          confidential: true,
+        },
       },
     },
   })
@@ -65,6 +71,7 @@ async function visibleIssue(
     issue.appUndecided ||
     issue.mainBranch ||
     issue.outage ||
+    issue.confidential ||
     issue.closeReason === "spam" ||
     !("admin" in access || isStatusKey(issue.id, access.key))
   ) {
@@ -94,7 +101,10 @@ export async function publicIssue(
     reviewedAt: issue.lastReviewedAt,
     closedAt: issue.closedAt,
     duplicate:
-      other && other.appId === app.id && other.closeReason !== "spam"
+      other &&
+      other.appId === app.id &&
+      other.closeReason !== "spam" &&
+      !other.confidential
         ? { number: other.number, path: statusPath(app, other) }
         : null,
   }

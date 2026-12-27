@@ -13,6 +13,8 @@ type Filed = {
   text: string
   by: { userId: string; name: string }
   throughMcp: boolean
+  /** It stays with the team: not on the forge, nor on the portal. */
+  confidential?: boolean
   now: Date
 }
 
@@ -42,6 +44,7 @@ export async function createRequest(
       name: input.by.name,
       throughMcp: input.throughMcp,
     },
+    confidential: input.confidential,
     now: input.now,
   })
   if (!result.ok) return result
@@ -70,6 +73,7 @@ export async function fileReceivedReport(
     text: input.text,
     reporter: { email, emailConfirmed: true },
     filedBy,
+    confidential: input.confidential,
     now: input.now,
   })
   if (!result.ok) return result

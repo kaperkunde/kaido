@@ -27,7 +27,8 @@ export const publishable = (text: string) =>
 /**
  * Creates the issue on the forge, once. Which repository: the one a fix was
  * chosen for, else the app's first. `url` is null when the app has none.
- * Nothing goes out while the issue's app is not chosen.
+ * Nothing goes out while the issue's app is not chosen, and a confidential one
+ * never does.
  */
 export async function syncIssueToForge(
   db: Db,
@@ -49,6 +50,7 @@ export async function syncIssueToForge(
       },
     })
     if (!issue) return fail("NOT_FOUND", forgeErrors.noIssue)
+    if (issue.confidential) return fail("CONFLICT", forgeErrors.confidential)
     if (issue.forgeUrl) return ok({ url: issue.forgeUrl })
     if (issue.appUndecided) return fail("CONFLICT", forgeErrors.chooseApp)
     const used = await db.repo.findMany({

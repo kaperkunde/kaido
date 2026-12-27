@@ -70,7 +70,14 @@ export async function otherWork(
       orderBy: { number: "desc" },
       take: 30,
       include: {
-        issue: { select: { number: true, title: true, publicSummary: true } },
+        issue: {
+          select: {
+            number: true,
+            title: true,
+            publicSummary: true,
+            confidential: true,
+          },
+        },
       },
     }),
     // A trusted run reads nothing the public wrote.
@@ -95,12 +102,14 @@ export async function otherWork(
     ...runs.filter((row) => !waitable.includes(row)),
   ]) {
     const { issue } = other
+    // What this session writes may be public.
+    const wordless = trusted || issue.confidential
     const said = [
-      !trusted && issue.title
+      !wordless && issue.title
         ? `Title: ${oneLine(scrub(issue.title), 200)}`
         : "",
       other.branch ? `Branch: ${other.branch}` : "",
-      !trusted && issue.publicSummary
+      !wordless && issue.publicSummary
         ? `Summary: ${oneLine(scrub(issue.publicSummary), 300)}`
         : "",
     ].filter(Boolean)

@@ -64,6 +64,7 @@ export const forgeErrors = {
   noConnection: "That connection does not exist.",
   noApplication: "That app does not exist.",
   noIssue: "That issue does not exist.",
+  confidential: "This issue is confidential: it stays in Kaido.",
   repoName: "Write the repository as owner/name.",
   baseUrl:
     "Give the address of the Forgejo server, such as https://codeberg.org.",

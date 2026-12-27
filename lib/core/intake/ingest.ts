@@ -185,6 +185,7 @@ async function place(
     routing,
     ownIssue,
     filedBy,
+    confidential = false,
     now,
   }: {
     app: App
@@ -198,6 +199,7 @@ async function place(
     /** Never merged into another issue, only flagged as maybe the same. */
     ownIssue?: boolean
     filedBy?: string
+    confidential?: boolean
     now: Date
   },
 ): Promise<Placed> {
@@ -247,6 +249,7 @@ async function place(
         appId: app.id,
         number: await nextIssueNumber(tx, app.orgId),
         maybeDuplicateOfId: maybe ? match.issueId : null,
+        confidential,
         ...(undecided
           ? {
               status: "waiting_review" as const,
@@ -450,7 +453,11 @@ export async function ingestReport(
         orgId_number: { orgId: app.orgId, number: input.issueNumber },
       },
     })
-    if (replyTo?.appId !== app.id) {
+    if (
+      replyTo?.appId !== app.id ||
+      // Numbers can be guessed, and who replies gets the issue's news.
+      (replyTo.confidential && input.channel === "api")
+    ) {
       return fail("NOT_FOUND", NO_ISSUE, { field: "issueId" })
     }
   } else if (forge) {
@@ -491,8 +498,10 @@ export async function ingestReport(
   const channel = channelFor(app, input, trust)
   const { author, admin } = input
   // A trusted request keeps its own issue: merged into another, it could land
-  // on one that is closed, or be lost among somebody else's words.
+  // on one that is closed, or be lost among somebody else's words. What is
+  // confidential would land where others follow.
   const ownIssue =
+    input.confidential === true ||
     (input.channel === "admin" && admin !== undefined) ||
     vouchedKeyId !== null ||
     Boolean(
@@ -641,6 +650,7 @@ export async function ingestReport(
         routing: input.appRouting,
         ownIssue,
         filedBy,
+        confidential: input.confidential,
         now,
       }),
     }
