@@ -16,7 +16,6 @@ import { PULL_ASK } from "@/lib/strings/pulls"
  */
 export function pullAsk(pull: {
   title: string
-  base: string
   /** What the session that stopped here filled in. Untrusted. */
   form: unknown
   opinion: { verdict: string | null; summary: string | null } | null
@@ -37,9 +36,11 @@ export function pullAsk(pull: {
 }): Ask {
   const read = askDraftSchema.partial().safeParse(pull.form ?? {})
   const given = read.success ? read.data : {}
+  const verdict = pull.opinion?.verdict ?? (pull.hold ? "step" : null)
   const can: Partial<Record<AskAction, boolean>> = {
     merge: !pull.red && !pull.dropped,
-    fix: pull.fixable && (pull.red || pull.toFix),
+    // The fixer merges what it put right, and a step comes before the merge.
+    fix: pull.fixable && verdict !== "step" && (pull.red || pull.toFix),
     close_pull_request: true,
   }
   const asked = given.recommended?.action
@@ -48,7 +49,6 @@ export function pullAsk(pull: {
     !pull.fixerAsks &&
     (pull.stuck ? asked === "fix" : can[asked] === true)
   const form = stands ? given : { summary: given.summary }
-  const verdict = pull.opinion?.verdict ?? (pull.hold ? "step" : null)
   const [action, words]: [AskAction, keyof typeof PULL_ASK.question] =
     pull.fixerAsks
       ? ["hold", "fixer"]
@@ -78,10 +78,8 @@ export function pullAsk(pull: {
     .filter((one) => can[one])
     .map((action) => ({ action }))
   return {
-    summary:
-      form.summary ??
-      (pull.opinion?.summary ||
-        upTo(PULL_ASK.summary(pull.title, pull.base), 400)),
+    // With nothing more to say it is the title, which the card has already.
+    summary: form.summary ?? (pull.opinion?.summary || upTo(pull.title, 400)),
     question: form.question ?? PULL_ASK.question[asks],
     ...(why ? { why } : {}),
     ...(form.done ? { done: form.done } : {}),

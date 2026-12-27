@@ -21,6 +21,7 @@ import { handleForgeWebhook } from "@/lib/core/forge/webhook"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { reviewIssue } from "@/lib/core/review/run"
+import { issuesToReview } from "@/lib/core/review/select"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { signBody } from "@/lib/core/security/hmac"
 import { findApp } from "@/lib/core/portal/apps"
@@ -1157,6 +1158,75 @@ describe("the requester replies", () => {
     await review(row.id)
     await finish(at, row.id)
     expect((await latestRun(row.id)).state).toBe("merged")
+  })
+})
+
+describe("the requester answers a run that found nothing to fix", () => {
+  /** Its run ended so, Kaido closed it, and it was opened again. */
+  async function answered(said: string | null) {
+    const at = await setUp()
+    const { forge, row } = await opened(at)
+    await review(row.id)
+    await pass()
+    await test.db.fixRun.update({
+      where: { id: (await latestRun(row.id)).id },
+      data: {
+        state: "abandoned",
+        abandonReason: "already_fixed",
+        abandonNote: "It is there.",
+      },
+    })
+    await test.db.issue.update({
+      where: { id: row.id },
+      data: { status: "closed", closeReason: "fixed", closedAt: now },
+    })
+    if (said) await comment(at, forge, SAM, said)
+    await send(at, { action: "reopened", issue: forge, sender: SAM })
+    requests = []
+    return { at, id: row.id }
+  }
+  const STILL = "It is still broken in the newest version."
+
+  it("the reviewer reads it, and its fix is recommended", async () => {
+    const { at, id } = await answered(STILL)
+    const due = await issuesToReview(test.db, at.org.id)
+    expect(due.map((issue) => issue.id)).toContain(id)
+    answer = { kind: "fix", repoId: at.repo.id }
+    await review(id)
+    expect(JSON.stringify(requests)).toContain(STILL)
+    expect(await latestVerdict(id)).toMatchObject({
+      kind: "human_review",
+      recommended: { kind: "fix", repoId: at.repo.id, delivery: "pr" },
+      ask: { recommended: { action: "fix" } },
+    })
+  })
+
+  it.each([
+    { kind: "close", reason: "fixed" },
+    { kind: "human_review", recommended: { kind: "close", reason: "fixed" } },
+    { kind: "hold" },
+  ])("closing is never recommended: %o", async (verdict) => {
+    const { at, id } = await answered(STILL)
+    answer = verdict
+    await review(id)
+    expect((await latestVerdict(id)).recommended).toEqual({ kind: "hold" })
+    // Also where no repository can be told.
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { fixingEnabled: false },
+    })
+    await reviewIssue(test.db, { issueId: id })
+    expect((await latestVerdict(id)).recommended).toEqual({ kind: "hold" })
+  })
+
+  it("without a word from them, no fix is recommended", async () => {
+    const { at, id } = await answered(null)
+    answer = { kind: "fix", repoId: at.repo.id }
+    await review(id)
+    expect((await latestVerdict(id)).recommended).toEqual({
+      kind: "close",
+      reason: "fixed",
+    })
   })
 })
 

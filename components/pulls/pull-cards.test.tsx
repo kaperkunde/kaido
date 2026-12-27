@@ -296,6 +296,20 @@ describe("the button on a pull request", () => {
       )
     })
 
+    it("is the step that is due, not a merge, whatever the session says", () => {
+      const change = asked(
+        { checks: "failed", ready: false, hold: "Move the data first." },
+        { question: "May I fix it?", recommended: { action: "fix" } },
+      )
+      expect(main(change)).toEqual([])
+      expect(buttons(change)).toEqual(["Merge anyway", "Close pull request"])
+      expect(html(change)).toContain("Can you see to what has to happen")
+    })
+
+    it("does not say the title twice", () => {
+      expect(html(asked({ title: "Pin it" })).split("Pin it")).toHaveLength(2)
+    })
+
     it("leads to the fix run that asks, once", () => {
       const change = asked({
         fixRun,

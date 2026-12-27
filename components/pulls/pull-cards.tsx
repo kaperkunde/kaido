@@ -1,4 +1,3 @@
-import { Disclosure } from "@kaperkunde/ui/disclosure"
 import Link from "next/link"
 
 import { Markdown } from "@/components/fix/markdown"
@@ -38,6 +37,24 @@ const LINK =
 
 const SHORT = 180
 
+/** Folds away as on an issue's card. Closed, only its target is tall. */
+function Fold({
+  title,
+  children,
+}: {
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <details className="not-open:-my-2 md:not-open:-my-1">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm underline md:min-h-8">
+        {title}
+      </summary>
+      <div className="flex flex-col gap-2 pb-2 text-sm">{children}</div>
+    </details>
+  )
+}
+
 /** Somebody else's words: plain text, a long one with the rest behind "More". */
 export function Words({ text }: { text: string }) {
   if (text.length <= SHORT) {
@@ -48,9 +65,9 @@ export function Words({ text }: { text: string }) {
       <p className="wrap-anywhere">
         {upTo(text, SHORT).replace(/\s+\S*$/, "")}…
       </p>
-      <Disclosure title={PULLS.more}>
+      <Fold title={PULLS.more}>
         <p className="wrap-anywhere whitespace-pre-wrap">{text}</p>
-      </Disclosure>
+      </Fold>
     </div>
   )
 }
@@ -77,9 +94,9 @@ function FixerRun({
         {outcome && <Words text={outcome} />}
       </div>
       {run.note && (
-        <Disclosure title={PULLS.note}>
+        <Fold title={PULLS.note}>
           <Markdown text={run.note} />
-        </Disclosure>
+        </Fold>
       )}
       <Link href={paths.pullRun(run.runId)} className={LINK}>
         {PULLS.details}
@@ -101,9 +118,12 @@ const saysHold = ({ opinion, hold }: PullRow) =>
 /** What it is about and what is asked. An agent's words: plain text only. */
 function Question({
   ask,
+  title,
   stuck,
 }: {
   ask: NonNullable<PullRow["ask"]>
+  /** Stands above: not said again. */
+  title: string
   /** The reason follows below. */
   stuck: boolean
 }) {
@@ -111,7 +131,7 @@ function Question({
   const why = stuck && ask.why === WAITS.you ? null : ask.why
   return (
     <div className="flex min-w-0 flex-col gap-2 pt-1">
-      <Words text={ask.summary} />
+      {ask.summary !== upTo(title, 400) && <Words text={ask.summary} />}
       <div>
         <p className="font-semibold wrap-anywhere">{ask.question}</p>
         {why && why !== ask.summary && (
@@ -172,13 +192,15 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
     <FixerRun run={fixer} outcome={saidAbove ? null : said} />
   )
   const waits = waitsFor && waitsFor !== hold && !isTold(waitsFor)
+  const explained = Boolean(ask ? opinion || judged || waits || work : work)
 
   return (
     <li className="border-border bg-card rounded-card flex min-w-0 flex-col gap-1 border p-4">
       {pull.url?.startsWith("https://") ? (
         <ExternalLink
           href={pull.url}
-          className="flex min-h-11 items-center font-semibold hover:underline md:min-h-0"
+          // As tall as a target, without the empty space of one.
+          className="-my-3 flex items-center py-3 font-semibold hover:underline md:my-0 md:py-0"
         >
           <bdi className="min-w-0 wrap-anywhere">{pull.title}</bdi>
         </ExternalLink>
@@ -196,7 +218,9 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
         <bdi>{PULLS.into(pull.base)}</bdi>
       </p>
 
-      {ask && <Question ask={ask} stuck={fixer?.stuck ?? false} />}
+      {ask && (
+        <Question ask={ask} title={pull.title} stuck={fixer?.stuck ?? false} />
+      )}
       {permission ? (
         <PermissionCard
           pull
@@ -240,8 +264,8 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
           </p>
         )}
         {ask
-          ? (opinion || judged || waits || work) && (
-              <Disclosure title={CARD.detailsHere}>
+          ? explained && (
+              <Fold title={CARD.detailsHere}>
                 {advice}
                 {waits && (
                   <p className="text-sm wrap-anywhere">
@@ -249,11 +273,14 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
                   </p>
                 )}
                 {work}
-              </Disclosure>
+              </Fold>
             )
           : work}
         {(pull.issueNumber !== null || (fixRun && !answers)) && (
-          <p className="flex flex-wrap gap-x-4">
+          // Its links are taller than their words, and must not lie over others.
+          <p
+            className={`-mb-3 flex flex-wrap gap-x-4 md:-mb-1.5 ${explained ? "" : "-mt-3 md:-mt-1.5"}`}
+          >
             {pull.issueNumber !== null && (
               <Link href={paths.issue(pull.issueNumber)} className={LINK}>
                 {PULLS.issue(pull.issueNumber)}

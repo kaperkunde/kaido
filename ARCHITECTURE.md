@@ -96,7 +96,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - Confirming a proposed person looks their account up again by its id.
 - A trusted request closes by itself only as already fixed. That it is no bug is
   for a person to decide, with closing recommended: a fix is never suggested
-  right after a fixer found nothing to fix.
+  right after a fixer found nothing to fix. Where the requester answers such a
+  run, their words count for more: the reviewer judges again, and a fix or Hold
+  is suggested, never closing. Their comment on the forge is stored for that.
 - Reporter ids starting `admin:` belong to Kaido; the API refuses them.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
@@ -754,12 +756,14 @@ that fills a seam there must keep honouring its override.
 - The button of a suggestion is always the stored decision, whatever a form
   says. For a question that recommends closing, that decision is stored with it.
   For a trusted request the last run's finding decides (`foundBy`): no fix is
-  recommended after a run that found nothing to fix or would close the issue.
+  recommended after a run that found nothing to fix or would close the issue,
+  unless the requester answered since.
 - A pull request's card is put together when it is listed
   (`lib/core/pulls/ask.ts`): the session's form (`PullRun.ask`), then the
   opinion, then Kaido's words. The main button is the answer to the question. A
   session's question whose answer cannot be done now gives way to Kaido's, and
-  for `hold` there is no main button.
+  for `hold` there is no main button. A fix is no answer while a step outside
+  the code is due, since the fixer merges what it put right.
 - Its words are untrusted plain text. Notes and reports below it are markdown
   drawn by `components/fix/markdown.tsx`: no HTML, no images, and a link shows
   its real address.

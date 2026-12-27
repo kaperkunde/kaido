@@ -23,6 +23,7 @@ import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
 import { issueTitle, readRecommended } from "@/lib/core/issues/labels"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
+import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import { Prisma, type FixRun, type Issue } from "@/lib/generated/prisma/client"
 import { CARD } from "@/lib/strings/review"
@@ -194,7 +195,11 @@ async function suggestedFor(db: Db, verdict: Waiting) {
   const reason = run && foundBy(run)
   if (!reason) return stored
   const since = eventAt(run, "Session started") ?? run.createdAt
-  if (!(await hasNews(db, verdict.issueId, since))) {
+  const news =
+    (await hasNews(db, verdict.issueId, since)) ||
+    // Not every comment on the forge is stored, but that there was one is.
+    (await trustedReports(db, verdict.issue)).some((row) => row.replied)
+  if (!news) {
     return { kind: "close" as const, reason }
   }
   // The run did not know of it. The reviewer did.
