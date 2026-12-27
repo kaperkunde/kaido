@@ -6,6 +6,7 @@ import { PermissionCard } from "@/components/fix/permission-card"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
+import { upTo } from "@/lib/core/fix/cut"
 import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
@@ -45,7 +46,7 @@ export function Words({ text }: { text: string }) {
   return (
     <div className="min-w-0 text-sm">
       <p className="wrap-anywhere">
-        {text.slice(0, SHORT).replace(/\s+\S*$/, "")}…
+        {upTo(text, SHORT).replace(/\s+\S*$/, "")}…
       </p>
       <Disclosure title={PULLS.more}>
         <p className="wrap-anywhere whitespace-pre-wrap">{text}</p>
@@ -133,7 +134,7 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
   /** What stands at the top already. The form's words are cut at 400. */
   const told = [ask?.summary, ask?.why, lead?.text]
   const isTold = (words: string) =>
-    told.includes(words) || told.includes(words.slice(0, 400))
+    told.includes(words) || told.includes(upTo(words, 400))
   const none = opinion && !opinion.verdict ? noOpinion(opinion) : null
   // Why it can be closed is in the run's outcome.
   const judgedAbove = judged !== null && pull.close === null

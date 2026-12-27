@@ -19,6 +19,39 @@ describe("untrusted markdown", () => {
     expect(shown).toMatch(/<code class="[^"]*">x<\/code>/)
   })
 
+  it("draws tables, with what a row lacks left empty", () => {
+    const shown = html(
+      "Seen:\n| Name | Is **it** |\n|:--|--:|\n| a \\| b | <b>x</b> |\n| c |\n\nEnd | of it",
+    )
+    expect(shown.match(/<th /g)).toHaveLength(2)
+    expect(shown).toContain("Is <strong>it</strong></th>")
+    expect(shown).toContain(">a | b</td>")
+    expect(shown).toContain("&lt;b&gt;x&lt;/b&gt;</td>")
+    expect(shown.match(/<td /g)).toHaveLength(4)
+    expect(shown).toMatch(/<p[^>]*>End \| of it<\/p>/)
+    // Rows times columns could be endless.
+    expect(html(`${"|a".repeat(21)}|\n${"|-".repeat(21)}|`)).not.toContain(
+      "<table",
+    )
+  })
+
+  it("draws italic, and leaves a lone or inner star", () => {
+    expect(html("So *very* slow, (*not* **now**).")).toContain(
+      "So <em>very</em> slow, (<em>not</em> <strong>now</strong>).",
+    )
+    expect(html("2*3*4 and 5 * 6 * 7")).not.toContain("<em>")
+  })
+
+  it("draws a list inside a list, back out again", () => {
+    const shown = html("1. one\n   - a\n     - deep\n   - b\n2. two").replace(
+      / (class|start)="[^"]*"/g,
+      "",
+    )
+    expect(shown).toContain(
+      "<ol><li>one<ul><li>a<ul><li>deep</li></ul></li><li>b</li></ul></li><li>two</li></ol>",
+    )
+  })
+
   it("keeps HTML as text and loads nothing", () => {
     const shown = html(
       '<img src="https://evil.example/a.png"> <script>x</script>\n![who](https://evil.example/b.png)',
@@ -42,7 +75,20 @@ describe("untrusted markdown", () => {
 
   it("takes a long line of marks in no time", () => {
     const start = performance.now()
-    for (const mark of ["[", "**", "`", "![](", "https://", "> ", "- "]) {
+    for (const mark of [
+      "[",
+      "**",
+      "`",
+      "![](",
+      "https://",
+      "> ",
+      "- ",
+      "*",
+      "*a ",
+      "|",
+      "|-\n",
+      " - a\n",
+    ]) {
       html(mark.repeat(20_000))
     }
     expect(performance.now() - start).toBeLessThan(5000)

@@ -511,6 +511,11 @@ export const listReviewQueue = defineAction({
   input: z.object({}),
   output: z.object({
     total: z.number().int(),
+    preparing: z
+      .array(z.object({ number: z.number().int(), title: z.string() }))
+      .describe(
+        "Issues that wait too, and Kaido is still writing down what it asks. Not in total or items: do not ask the person about them yet.",
+      ),
     items: z.array(
       issueRow.extend({
         appChoice: appChoice.nullable(),

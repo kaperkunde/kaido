@@ -4,9 +4,11 @@ import { Button } from "@kaperkunde/ui/button"
 import { FormError } from "@kaperkunde/ui/form-status"
 import Link from "next/link"
 import { useEffect, useRef, useState, useTransition } from "react"
+import type { z } from "zod"
 
 import { Pill } from "@/components/shared/pill"
 import { reopenIssueAction } from "@/lib/actions/review"
+import type { listReviewQueue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { QUEUE } from "@/lib/strings/review"
 
@@ -14,6 +16,8 @@ import { DecisionCard, type QueueItem, type RepoLanding } from "./decision-card"
 import { TARGET } from "./target"
 
 export type { QueueItem, RepoLanding }
+
+type Preparing = z.output<typeof listReviewQueue.output>["preparing"]
 
 type Done = { text: string; closed?: boolean }
 
@@ -23,10 +27,13 @@ type Done = { text: string; closed?: boolean }
  */
 export function TriageQueue({
   items,
+  preparing = [],
   total,
   repos,
 }: {
   items: QueueItem[]
+  /** They wait too, but there is nothing to decide yet. */
+  preparing?: Preparing
   total: number
   repos: RepoLanding
 }) {
@@ -40,11 +47,14 @@ export function TriageQueue({
     })
   }
   const waiting = new Set(items.map((item) => item.number))
+  const soon = new Set(preparing.map(({ number }) => number))
   const shown = [
     ...items,
-    ...Object.values(known).filter((item) => !waiting.has(item.number)),
+    ...Object.values(known).filter(
+      (item) => !waiting.has(item.number) && !soon.has(item.number),
+    ),
   ].sort((a, b) => a.number - b.number)
-  if (shown.length === 0) return null
+  if (shown.length === 0 && preparing.length === 0) return null
 
   return (
     <section aria-label={QUEUE.title} className="flex flex-col gap-2">
@@ -79,6 +89,22 @@ export function TriageQueue({
                 done={done[item.number]}
               />
             )}
+          </li>
+        ))}
+        {preparing.map(({ number, title }) => (
+          <li
+            key={number}
+            className="bg-card border-border rounded-card border px-4 py-2 text-sm"
+          >
+            <Link
+              href={paths.issue(number)}
+              className="flex min-h-11 min-w-0 flex-col justify-center hover:underline"
+            >
+              <span className="font-semibold break-words">
+                #{number} {title}
+              </span>
+              <span className="text-muted-foreground">{QUEUE.preparing}</span>
+            </Link>
           </li>
         ))}
       </ul>

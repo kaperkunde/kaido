@@ -14,6 +14,17 @@
   with a key for its run alone, and hears at once which fields are wrong. Its
   last message stays the way where Kaido cannot be reached; docs/self-hosting.md
   says what the network has to allow. New migration.
+- What waits for you: an emoji where a text is cut no longer keeps cards from
+  being shown, and one card that fails no longer holds up the others. After a
+  fix run that found nothing to fix, or would close the issue, closing stays
+  recommended, also after Hold and another review. An issue whose question Kaido
+  is still preparing is now listed as a row that says so (over MCP: `preparing`
+  in `list_review_queue`). Cards are shorter: Hold, Comment, Another answer and
+  Other decision are behind "More", and a line below the buttons is there only
+  where it adds something. Notes show tables, italic and nested lists.
+- On a pull request's card the main button is now always the answer to the
+  question above it. Where that is not a merge, a fix or a close, no button is
+  the main one.
 - A pull request's card now says first what is next and whose move it is: what
   you are asked, or "Nothing for you to do now" with what it waits for. Why and
   the buttons follow, and checks, the fixer's work and links moved below them as

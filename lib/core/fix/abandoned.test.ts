@@ -455,6 +455,35 @@ describe("a trusted request that is fixed already", () => {
     expect(agreed.ok).toBe(true)
     expect(await issueOf(issue.id)).toMatchObject({ closeReason: "fixed" })
   })
+
+  it("still recommends that after Hold and another review", async () => {
+    const { app, issue, id } = await trusted()
+    const ask = { ...ASK, recommended: { action: "close_wont_fix" } }
+    await say(id, withAsk("KAIDO-ABANDON: needs_person\nBetter not.", ask))
+    const decide = (
+      source: "human" | "ai",
+      decision: Parameters<typeof applyDecision>[1]["decision"],
+    ) =>
+      applyDecision(test.db, {
+        issueId: issue.id,
+        source,
+        by: source === "human" ? by : undefined,
+        decision,
+        now,
+      })
+    const held = await decide("human", { kind: "hold", reasoning: "" })
+    expect(held.ok).toBe(true)
+    const reviewed = await decide("ai", { kind: "hold", reasoning: "So." })
+    expect(reviewed.ok).toBe(true)
+    const { items } = await reviewQueue(test.db, app.orgId)
+    expect(items).toMatchObject([
+      {
+        question: false,
+        recommended: { kind: "close", reason: "wont_fix" },
+        ask: { recommended: { action: "close_wont_fix" } },
+      },
+    ])
+  })
 })
 
 describe("a question that is not complete", () => {
@@ -479,6 +508,26 @@ describe("a question that is not complete", () => {
 
     await say(id, askLine())
     expect((await read(id)).state).toBe("paused")
+    expect(await listed(at)).toMatchObject([
+      { ask: ASK, fixerNote: "Which one, A or B?", question: true },
+    ])
+  })
+
+  it("is still being completed after the session was blocked", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    await say(id, BARE)
+    const { sessionId } = await read(id)
+    fakes.fixer.set(sessionId!, { state: "blocked", blockedOn: "May I?" })
+    await pass()
+    expect((await read(id)).state).toBe("blocked")
+    fakes.fixer.set(sessionId!, { state: "working" })
+    await pass()
+    expect((await read(id)).state).toBe("session_running")
+
+    await say(id, askLine())
+    expect((await read(id)).state).toBe("paused")
+    expect(fakes.fixer.sessions.size).toBe(1)
     expect(await listed(at)).toMatchObject([
       { ask: ASK, fixerNote: "Which one, A or B?", question: true },
     ])

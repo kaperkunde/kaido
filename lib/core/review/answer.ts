@@ -12,6 +12,7 @@ import {
   type VerdictInput,
 } from "@/lib/core/contracts/verdict"
 import { askJsonSchema, readForm } from "@/lib/core/fix/ask"
+import { upTo } from "@/lib/core/fix/cut"
 import { IssueKind, Severity } from "@/lib/generated/prisma/enums"
 
 import { actionOf } from "./card"
@@ -196,7 +197,7 @@ function readable(value: unknown) {
     .flatMap((entry: unknown) => {
       const { repo, why } = (entry ?? {}) as { repo?: unknown; why?: unknown }
       if (typeof repo !== "string") return []
-      const said = typeof why === "string" ? why.trim().slice(0, 300) : ""
+      const said = typeof why === "string" ? upTo(why.trim(), 300) : ""
       return [{ repo, ...(said ? { why: said } : {}) }]
     })
     .slice(0, READS_MAX)
@@ -265,8 +266,8 @@ export function readAnswer(
     answer: {
       decision: verdict.data,
       ...card,
-      title: rest.data.title?.slice(0, 120) || undefined,
-      publicSummary: rest.data.publicSummary?.slice(0, 500) || undefined,
+      title: upTo(rest.data.title ?? "", 120) || undefined,
+      publicSummary: upTo(rest.data.publicSummary ?? "", 500) || undefined,
       syncToForge: rest.data.syncToForge ?? false,
       triage: {
         kind: rest.data.issueKind ?? null,

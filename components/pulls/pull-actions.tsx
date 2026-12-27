@@ -75,8 +75,9 @@ type Choice = { label: string; run: () => void }
 
 /**
  * What a person can do with it. What Kaido recommends is the main button, all
- * else stands beside it, and asks once where it goes against that. Without an
- * opinion the merge is the main button.
+ * else stands beside it, and asks once where it goes against that. Where the
+ * card asks something, the main button is the answer to it, or there is none.
+ * Without a question or an opinion the merge is the main button.
  */
 export function PullActions({ pull }: { pull: PullRow }) {
   const { pending, error, run } = useRun()
@@ -117,11 +118,15 @@ export function PullActions({ pull }: { pull: PullRow }) {
 
   if (waiting) {
     if (fixer.state === "merging") return null
+    // While something else is asked, going on is not the answer.
+    const variant =
+      pull.ask?.recommended.action === "hold" ? "outline" : undefined
     return (
       <div className="flex flex-col items-start gap-2">
         <div className="flex flex-wrap gap-2">
           {fixer.stuck && (
             <Button
+              variant={variant}
               className={TARGET}
               disabled={pending}
               onClick={() => merge({ label: MERGE.retry, fix: true })}
@@ -131,6 +136,7 @@ export function PullActions({ pull }: { pull: PullRow }) {
           )}
           {fixer.asks && !fixer.stuck && (
             <Button
+              variant={variant}
               className={TARGET}
               disabled={pending}
               onClick={() => merge({ label: MERGE.whenGreen, fix: true })}
@@ -210,27 +216,35 @@ export function PullActions({ pull }: { pull: PullRow }) {
       (plain && typeof plain !== "string" && plain.fix ? merges : null),
     close_pull_request: closes,
   }
-  const action = pull.ask?.recommended.action
-  const suggested =
+  const { ask } = pull
+  const action = ask?.recommended.action
+  // To "hold" no button here is the answer: the card says where to give it.
+  const answer =
     action === "merge" || action === "fix" || action === "close_pull_request"
       ? wanted[action]
       : null
-  const main =
-    suggested ??
-    (verdict === "close"
+  const main = ask
+    ? answer
+    : verdict === "close"
       ? closes
       : verdict === "step" || looks
         ? null
         : fixes
           ? asChoice(fixes)
-          : (merges ?? (pull.close !== null ? closes : null)))
+          : (merges ?? (pull.close !== null ? closes : null))
   // Without an opinion, closing is only offered where the fixer said so.
   const others = [
-    asChoice(looks || suggested ? fixes : null),
+    asChoice(fixes),
     merges,
-    pull.ask || opinion || hold || pull.close !== null ? closes : null,
+    ask || opinion || hold || pull.close !== null ? closes : null,
     again,
-  ].filter((one) => one !== null && one !== main && one.label !== main?.label)
+  ]
+    .filter((one) => one !== null)
+    .filter(
+      ({ label }, index, all) =>
+        label !== main?.label &&
+        all.findIndex((one) => one.label === label) === index,
+    )
 
   if (!main && others.length === 0 && !why) return null
   return (
@@ -251,13 +265,13 @@ export function PullActions({ pull }: { pull: PullRow }) {
         )}
         {others.map((one) => (
           <Button
-            key={one!.label}
+            key={one.label}
             variant="outline"
             className={TARGET}
             disabled={pending}
-            onClick={one!.run}
+            onClick={one.run}
           >
-            {one!.label}
+            {one.label}
           </Button>
         ))}
       </div>

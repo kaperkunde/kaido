@@ -181,15 +181,19 @@ describe("the button on a pull request", () => {
     }
 
     /** As the list puts it together (lib/core/pulls/list.ts). */
-    const asked = (change: Partial<PullRow>): Partial<PullRow> => {
+    const asked = (
+      change: Partial<PullRow>,
+      form: unknown = null,
+    ): Partial<PullRow> => {
       const row = { ...pull, ...change }
       return {
         ...change,
         ask: pullAsk({
           ...row,
-          form: null,
-          red: row.checks === "failed",
-          fixable: true,
+          form,
+          red: row.checks === "failed" || row.conflicts === true,
+          toFix: row.toFix !== null,
+          fixable: row.ownBranch && row.fixing,
           stuck: row.fixer?.stuck ?? false,
           fixerAsks: row.fixRun?.working ?? false,
         }),
@@ -248,6 +252,47 @@ describe("the button on a pull request", () => {
           ">Try again</button>",
           "Background",
         ],
+      )
+    })
+
+    const main = (change: Partial<PullRow>) =>
+      [
+        ...html(change).matchAll(
+          /<button(?![^>]*data-variant)[^>]*>([^<]*)<\/button>/g,
+        ),
+      ].map((match) => match[1])
+
+    it.each<[string, string[], Partial<PullRow>]>([
+      ["merged", ["Merge"], {}],
+      ["put right", ["Fix, then merge"], { checks: "failed" }],
+      [
+        "put right, by the opinion",
+        ["Fix, then merge"],
+        { opinion: advises("fix"), toFix: "Put it right." },
+      ],
+      ["closed", ["Close pull request"], { opinion: advises("close") }],
+      ["seen to first", [], { opinion: advises("step") }],
+      ["seen to, as a fork is red", [], { checks: "failed", ownBranch: false }],
+      ["answered", [], { fixRun }],
+      [
+        "answered, with a merge asked for",
+        [],
+        {
+          fixRun,
+          fixer: { ...fixer, state: "checking", merge: true, asks: true },
+        },
+      ],
+    ])("has the answer as the main button: %s", (_, labels, change) => {
+      expect(main(asked(change))).toEqual(labels)
+      const form = {
+        question: "All good, merge it?",
+        recommended: { action: "merge" },
+      }
+      const shown = asked(change, form)
+      expect(main(shown)).toEqual(
+        shown.ask?.question === form.question
+          ? [expect.stringMatching(/^Merge/)]
+          : labels,
       )
     })
 

@@ -990,15 +990,24 @@ function saidOf(run: FixRun, text: string | undefined) {
   return { said: oneLine(scrub(oneLine(readNote(text) ?? text, 4000)), 800) }
 }
 
+/** The timeline event of a session that waits for a person in there. */
+const BLOCKED = "Waiting for you"
+
 /** Whether its session was sent back to complete the question it asked. */
 function completing(run: FixRun): boolean {
-  const since = eventAt(run, ABANDON.completing)
+  const events = timelineOf(run).map((entry) => entry.event)
+  const sent = events.lastIndexOf(ABANDON.completing)
   return (
-    since !== null &&
-    [ABANDON.asked, "Session started", RESUME.resumed].every((event) => {
-      const at = eventAt(run, event)
-      return at === null || at <= since
-    })
+    sent !== -1 &&
+    !events.slice(sent + 1).some(
+      (event, index, since) =>
+        event === ABANDON.asked ||
+        event === "Session started" ||
+        // It only stopped on the way: it still has the same to do.
+        (event === RESUME.resumed &&
+          since[index - 1] !== BLOCKED &&
+          since[index - 1] !== LIMIT.stopped),
+    )
   )
 }
 
@@ -1173,7 +1182,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       run,
       { state: "blocked", blockedOn, summary, error: null },
       now,
-      run.state === "blocked" ? undefined : "Waiting for you",
+      run.state === "blocked" ? undefined : BLOCKED,
       blockedOn,
     )
     return
@@ -1552,7 +1561,7 @@ async function askAfterWait(db: Db, run: FixRun, now: Date, seen: Seen) {
     select: { publicSummary: true, title: true },
   })
   const summary = issue.publicSummary ?? issue.title ?? OUTSIDE.summary
-  const ask = { summary: summary.slice(0, 400), ...OUTSIDE.ask }
+  const ask = { summary: oneLine(summary, 400), ...OUTSIDE.ask }
   const noted = await move(db, run, NOT_OUTSIDE, now, OUTSIDE.tooLong)
   const paused =
     noted &&

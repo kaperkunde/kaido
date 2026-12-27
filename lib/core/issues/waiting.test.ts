@@ -48,12 +48,14 @@ describe("what waits for you", () => {
     const org = await makeOrg(test.db)
     const app = await makeApp(test.db, { orgId: org.id })
     const waiting: number[] = []
+    const soon: number[] = []
     for (const status of Object.values(IssueStatus)) {
       const issue = await makeIssue(test.db, { appId: app.id })
       await test.db.issue.update({ where: { id: issue.id }, data: { status } })
       // One as it may look for a moment: nothing says what is asked.
       await makeVerdict(issue.id, null)
       if (status !== "waiting_review") continue
+      soon.push(issue.number)
       const whole = await makeIssue(test.db, { appId: app.id, status })
       await makeVerdict(whole.id, ASK)
       waiting.push(whole.number)
@@ -68,6 +70,8 @@ describe("what waits for you", () => {
     const queue = await reviewQueue(test.db, org.id)
     expect(queue.items.map((item) => item.number)).toEqual(waiting)
     expect(queue.total).toBe(waiting.length)
+    // Not counted, and not out of sight either.
+    expect(queue.preparing.map((item) => item.number)).toEqual(soon)
     expect(await test.db.issue.count({ where: waitingForYou(org.id) })).toBe(
       waiting.length,
     )

@@ -13,6 +13,8 @@ import type {
 import { PERMISSION } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 
+import { upTo } from "./cut"
+
 /**
  * Claude Code cloud sessions through a claude-sessions-mcp server: one owner's
  * own Claude account. Kaido answers a session's permission prompts only with a
@@ -68,13 +70,16 @@ const planUsage = z.object({
     .nullish(),
 })
 
-/** One line, cut short: for what a session or the server said. */
+/**
+ * One line, cut short: for what a session or the server said. Never with half
+ * of a character (`\p{Cs}`).
+ */
 export function oneLine(value: string, max = 300): string {
   const line = value
-    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ")
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+  return line.length > max ? `${upTo(line, max - 1)}…` : line
 }
 
 const timeOf = (value: string | null | undefined): Date | null => {

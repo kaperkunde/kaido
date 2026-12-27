@@ -84,6 +84,7 @@ const row = (html: string) =>
   [
     ...html
       .split("<details")[0]!
+      .replace(/<div id="[^"]*-more" hidden="".*?<\/div>/, "")
       .matchAll(/<button data-variant="(\w+)"[^>]*>([^<]*)<\/button>/g),
   ].map(([, variant, label]) => [variant, label])
 
@@ -110,10 +111,9 @@ describe("the card of what waits", () => {
       ">Follow it</button>",
       ">Keep it</button>",
       `>${QUEUE.approve.close.wont_fix}</button>`,
+      `>${QUEUE.more}</button>`,
       `>${CARD.other}</button>`,
       `(${ABANDON.recommended}): It goes.`,
-      CARD.sends,
-      QUEUE.effect.close,
       "<details",
       "The colours are pushed.",
       "A long story.",
@@ -126,8 +126,12 @@ describe("the card of what waits", () => {
       ["main", "Follow it"],
       ["outline", "Keep it"],
       ["outline", QUEUE.approve.close.wont_fix],
-      ["outline", CARD.other],
+      ["outline", QUEUE.more],
     ])
+    // Only what a button does not say itself stands below them.
+    expect(html.split("<details")[0]!.match(/<li class="break/g)).toHaveLength(
+      1,
+    )
   })
 
   it("recommends closing what is fixed already", () => {
@@ -136,7 +140,6 @@ describe("the card of what waits", () => {
       recommended: { kind: "close", reason: "fixed" },
     })
     expect(row(html)[0]).toEqual(["main", "Close as fixed"])
-    expect(html).toContain(QUEUE.effect.close)
     expect(html).not.toContain(`>${QUEUE.approve.fix}</button>`)
   })
 
@@ -163,6 +166,23 @@ describe("the card of what waits", () => {
     const html = shown(["worker"], { ask: null })
     expect(html).toContain(CARD.preparing)
     expect(row(html).map(([variant]) => variant)).not.toContain("main")
+  })
+})
+
+describe("an issue whose question is not ready", () => {
+  it("is a row with a link, also where nothing else waits", () => {
+    const html = renderToStaticMarkup(
+      <TriageQueue
+        items={[]}
+        preparing={[{ number: 9, title: "Export <b>fails</b>" }]}
+        total={0}
+        repos={repos}
+      />,
+    )
+    expect(html).toContain('href="/issues/9"')
+    expect(html).toContain("#9 Export &lt;b&gt;fails&lt;/b&gt;")
+    expect(html).toContain(QUEUE.preparing)
+    expect(row(html)).toEqual([])
   })
 })
 
@@ -204,7 +224,9 @@ describe("a card with a suggestion", () => {
     ])
     expect(html).toContain(QUEUE.effect.pr("web"))
     // Of several, the repository is chosen first.
-    expect(shown(["web", "worker"], hold)).toContain(QUEUE.effect.chooses)
+    expect(shown(["web", "worker"], hold)).toMatch(
+      /aria-expanded="false"[^>]*>Fix</,
+    )
   })
 
   it("says so where fixing is on nowhere, and where to switch it on", () => {
@@ -227,8 +249,32 @@ describe("a card with a suggestion", () => {
     )
     expect(row(html).map(([, label]) => label)).toEqual([
       QUEUE.approve.hold,
-      QUEUE.comment,
+      QUEUE.more,
     ])
+  })
+
+  it("has Hold behind More, unless the session says what it is for", () => {
+    const fix = (then?: string) =>
+      shown(
+        ["web"],
+        suggests(
+          { kind: "fix", repoId: "web" },
+          {
+            recommended: { action: "fix" },
+            options: [{ action: "hold", ...(then ? { then } : {}) }],
+          },
+        ),
+      )
+    expect(fix()).toContain(`>${QUEUE.approve.hold}</button>`)
+    expect(row(fix()).map(([, label]) => label)).toEqual([
+      QUEUE.approve.fix,
+      QUEUE.more,
+    ])
+    expect(row(fix("Until the key is there."))).toContainEqual([
+      "outline",
+      QUEUE.approve.hold,
+    ])
+    expect(fix("Until the key is there.")).toContain("Until the key is there.")
   })
 })
 

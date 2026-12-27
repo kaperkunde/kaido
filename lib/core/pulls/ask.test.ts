@@ -13,6 +13,8 @@ const pull: Parameters<typeof pullAsk>[0] = {
   hold: null,
   close: null,
   red: false,
+  toFix: false,
+  dropped: false,
   fixable: true,
   stuck: false,
   fixerAsks: false,
@@ -31,6 +33,7 @@ describe("what is asked about a pull request", () => {
     ["on hold", { hold: "Move the data." }, "hold"],
     ["stuck", { stuck: true }, "fix"],
     ["a fixer that asks", { fixerAsks: true }, "hold"],
+    ["to put right", { opinion: opinion("fix"), toFix: true }, "fix"],
   ])("is always whole: %s", (_, change, action) => {
     const ask = pullAsk({ ...pull, ...change })
     expect(askSchema.safeParse(ask).success).toBe(true)
@@ -50,5 +53,41 @@ describe("what is asked about a pull request", () => {
     expect(pullAsk({ ...pull, form: { question: 7 } }).question).toBe(
       PULL_ASK.question.merge,
     )
+  })
+
+  const says = (action: string) => ({
+    question: "All good, merge it?",
+    why: "I pushed it.",
+    recommended: { action },
+    options: [{ action: "merge" }, { action: "fix" }],
+  })
+  it.each<[string, string, Partial<typeof pull>, string, string]>([
+    ["merge", "checks fail", { red: true }, "fix", "fix"],
+    ["merge", "a fork is red", { red: true, fixable: false }, "hold", "hold"],
+    ["merge", "it is stuck", { stuck: true }, "fix", "retry"],
+    ["merge", "a fix run asks", { fixerAsks: true }, "hold", "fixer"],
+    ["fix", "nothing is wrong", {}, "merge", "merge"],
+  ])(
+    "asks to %s no more where %s",
+    (action, _, change, recommended, question) => {
+      const ask = pullAsk({ ...pull, ...change, form: says(action) })
+      expect(ask.question).toBe(
+        PULL_ASK.question[question as keyof typeof PULL_ASK.question],
+      )
+      expect(ask.recommended.action).toBe(recommended)
+    },
+  )
+
+  it("offers only what can be done, with the question for it", () => {
+    const { question: _, ...form } = says("close_pull_request")
+    expect(pullAsk({ ...pull, form })).toMatchObject({
+      question: PULL_ASK.question.close_pull_request,
+      recommended: { action: "close_pull_request" },
+      options: [{ action: "merge" }],
+    })
+    // Without an answer to it, nobody knows which button that would be.
+    expect(
+      pullAsk({ ...pull, form: { question: "Which one?" } }).question,
+    ).toBe(PULL_ASK.question.merge)
   })
 })
