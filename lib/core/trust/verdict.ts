@@ -1,4 +1,9 @@
-import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
+import type {
+  CloseReasonInput,
+  Decision,
+  VerdictInput,
+} from "@/lib/core/contracts/verdict"
+import { foundBy } from "@/lib/core/review/card"
 import { duplicateTarget, fixRepos } from "@/lib/core/review/execute"
 import { ACTIVE_STATES, FINAL_STATES } from "@/lib/core/fix/states"
 import type { Db } from "@/lib/db"
@@ -48,13 +53,14 @@ async function worthPointingTo(
 
 /**
  * The trusted run that ended, where nothing newer was asked since: `found` is
- * the reason to close it that the fixer gave, if it found nothing to fix.
+ * the reason to close it that the fixer gave, if it found nothing to fix or
+ * asked to close it.
  */
 async function triedAlready(
   db: Db,
   issueId: string,
   requesters: Requester[],
-): Promise<{ found: "fixed" | "not_a_bug" | null } | null> {
+): Promise<{ found: CloseReasonInput | null } | null> {
   const run = await db.fixRun.findFirst({
     where: {
       issueId,
@@ -72,14 +78,7 @@ async function triedAlready(
     },
   })
   if (newer > 0) return null
-  return {
-    found:
-      run.abandonReason === "already_fixed"
-        ? "fixed"
-        : run.abandonReason === "not_a_bug"
-          ? "not_a_bug"
-          : null,
-  }
+  return { found: foundBy(run) }
 }
 
 /** Null for a request nobody trusted filed: the verdict stands as usual. */
@@ -155,13 +154,12 @@ export async function trustedVerdict(
     ...(reads ? { reads } : {}),
   }
 
-  if (replied) return toPerson(trustNotes.replied, fix)
   const tried = await triedAlready(db, issue.id, requesters)
-  if (tried) {
+  if (replied || tried) {
     // A second run would only find the same.
     return toPerson(
-      trustNotes.again,
-      tried.found ? { kind: "close", reason: tried.found } : fix,
+      replied ? trustNotes.replied : trustNotes.again,
+      tried?.found ? { kind: "close", reason: tried.found } : fix,
     )
   }
   return as({ ...fix, reasoning: decision.reasoning })

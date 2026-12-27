@@ -123,7 +123,10 @@ export default async function IssuesPage({
 
   return (
     <>
-      <ReviewRefresh reviews={rows.map((row) => row.review)} />
+      <ReviewRefresh
+        reviews={rows.map((row) => row.review)}
+        soon={queue.preparing.length > 0}
+      />
       <PageHeader
         title={UI.issues}
         description={`${UI.allApps} · ${UI.total(result.total, result.open)}`}
@@ -137,7 +140,12 @@ export default async function IssuesPage({
         }
       />
       {triaging && (
-        <TriageQueue items={queue.items} total={queue.total} repos={repos} />
+        <TriageQueue
+          items={queue.items}
+          preparing={queue.preparing}
+          total={queue.total}
+          repos={repos}
+        />
       )}
       {!triaging && result.waiting > 0 && (
         <ButtonLink
@@ -242,9 +250,9 @@ export default async function IssuesPage({
             </details>
           </form>
 
-          {triaging && queue.total > 0 && rows.length > 0 && (
-            <h2>{UI.otherIssues}</h2>
-          )}
+          {triaging &&
+            queue.total + queue.preparing.length > 0 &&
+            rows.length > 0 && <h2>{UI.otherIssues}</h2>}
           {(rows.length > 0 || result.issues.length === 0) && (
             <CardList
               rows={rows}

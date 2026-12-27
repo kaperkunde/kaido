@@ -1,3 +1,4 @@
+import { upTo } from "./cut"
 import { scrub } from "./scrub"
 
 /**
@@ -47,10 +48,6 @@ export function readNote(message: string | undefined): string | null {
     ? `${upTo(note, NOTE_MAX - CUT.length).trimEnd()}${CUT}`
     : note
 }
-
-/** The first `max` characters, not ending in half of one. */
-const upTo = (text: string, max: number) =>
-  text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
 
 /**
  * Keeps mentions and "closes #1", "GH-1" or "!1" in someone's words from doing

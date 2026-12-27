@@ -8,10 +8,10 @@ import { readOptions, readsShown } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixState } from "@/lib/generated/prisma/client"
 
-import { readRecommended, labelOfDecision } from "./labels"
+import { issueTitle, readRecommended, labelOfDecision } from "./labels"
 import { appChoiceOf } from "./app-choice"
 import { issueRow, repoNames, rowInclude } from "./query"
-import { waitingForYou } from "./waiting"
+import { beingPrepared, waitingForYou } from "./waiting"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const QUEUE_SHOWN = 20
@@ -30,7 +30,7 @@ const RUNNING: FixState[] = [
 /** Issues that wait for a person, oldest first. */
 export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
   const where = waitingForYou(orgId)
-  const [rows, total, names, readsOfApp, repos] = await Promise.all([
+  const [rows, total, names, readsOfApp, repos, preparing] = await Promise.all([
     db.issue.findMany({
       where,
       include: rowInclude,
@@ -49,6 +49,19 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
       orderBy: { fullName: "asc" },
       include: { apps: { select: { appId: true } } },
     }),
+    db.issue.findMany({
+      where: beingPrepared(orgId),
+      orderBy: { number: "asc" },
+      select: {
+        number: true,
+        title: true,
+        reports: {
+          orderBy: { createdAt: "asc" },
+          take: 1,
+          select: { text: true },
+        },
+      },
+    }),
   ])
   const choices = new Map(
     await Promise.all(
@@ -66,6 +79,10 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
   )
   return {
     total,
+    preparing: preparing.map(({ number, title, reports }) => ({
+      number,
+      title: issueTitle(title, reports[0]?.text),
+    })),
     items: rows.map((row) => {
       const asked = questions.get(row.id)
       // Only while the suggestion on screen is the one that asks.

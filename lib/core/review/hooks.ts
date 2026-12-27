@@ -1,4 +1,3 @@
-import { readSaid } from "@/lib/core/fix/abandon"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
@@ -20,7 +19,7 @@ import { ABANDON, REPRODUCE } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
 
-import { decisionOf, giveCard } from "./card"
+import { giveCard, wouldClose } from "./card"
 
 const ENDED: Partial<Record<FixState, string>> = {
   merged: "Merged",
@@ -87,13 +86,6 @@ async function trustedRequest(
   })
   if (verdict) return verdict.trustedName
   return (await trustedReports(db, issue))[0]?.name ?? null
-}
-
-/** Whether the session that asks would rather close the issue. */
-function wouldClose(note: string | null): boolean {
-  const { advice, draft } = readSaid(note)
-  const asked = draft.recommended && decisionOf(draft.recommended.action)
-  return advice !== null || asked?.kind === "close"
 }
 
 /**
