@@ -544,7 +544,8 @@ wizard does not take it for the user's own first app.
 
 ## What stood in a fixer's way
 
-- A session's only way to Kaido is its last message. Blocks at the very end of
+- Except for a question ("How a session asks"), a session's only way to Kaido is
+  its last message. Blocks at the very end of
   it (`KAIDO-ISSUE: app|kaido`, a title and a few lines) tell of a problem
   outside its task. `lib/core/fix/findings.ts` takes them off before anything
   else reads the message, and keeps each once a run in `FixerFinding`, three at
@@ -719,9 +720,9 @@ that fills a seam there must keep honouring its override.
   (`readForm`, `lib/core/fix/ask.ts`). An option is an action from a closed
   list, or `comment` with a ready answer; one outside it is dropped. It only
   offers a button: the usual permissions, merge rules and confirmations apply.
-- A fix or pull request session has no tool of Kaido's. It puts the form as JSON
-  after `KAIDO-ASK:` at the end of its last message; it stays in the stored note
-  and `readSaid` takes it apart. The lines used before still read as a form
+- A fix or pull request session sends the form by a call, or puts it as JSON
+  after `KAIDO-ASK:` at the end of its last message ("How a session asks"). Either
+  way it ends up in the stored note, and `readSaid` takes it apart. The lines used before still read as a form
   without a summary, and `KAIDO-CLOSE:` on an issue as closing recommended. The
   AI issue reviewer gives it in its verdict tool.
 - `Verdict.ask` holds the whole form; a CHECK in the database refuses one
@@ -740,6 +741,32 @@ that fills a seam there must keep honouring its override.
 - Its words are untrusted plain text. Notes and reports below it are markdown
   drawn by `components/fix/markdown.tsx`: no HTML, no images, and a link shows
   its real address.
+
+## How a session asks
+
+- `POST /api/v1/ask` (`lib/core/fix/ask-call.ts`) takes the form while the session
+  works. What is wrong comes back at once, field by field (`checkForm`), so the
+  session puts it right in the same turn.
+- It is HTTP and no MCP tool. `start_session` gives a session no MCP server of
+  its own: connectors are the owner's, and one set up in the cloud environment
+  is the same for every session, so it cannot hold a run's key.
+- The call only keeps the form (`AskKey.asked`). Once the turn has ended,
+  `withAsked` puts it into the last message as if it had been written there, so
+  all that follows is one way and gives one card. A whole form in the message is
+  newer and counts instead. A session that ended in another way Kaido knows, as
+  with a note about its change, no longer asks.
+- Every session that may ask gets a key of its own in its task. The stored task
+  has it left out, `scrub` takes it out of a session's words, and the database
+  has its hash. It works while a session of that run is at work, and is deleted
+  when the run ends. A run taken up again after that asks in its last message.
+- Ten calls each time a session is started or sent on, good or bad.
+- With a leaked key somebody could put a wrong question on that run's card, so
+  that the run waits for a person, or use up its calls. The key reads nothing and
+  reaches no other run, and what comes in is untrusted like any words of a
+  session. An answer still takes a person's press.
+- The last message stays the way where the call cannot be made: `KAIDO_URL` is not
+  https (then no key is made), the session's network does not reach it, or a task
+  has no room for the rule.
 
 ## Few taps
 

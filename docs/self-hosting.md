@@ -111,6 +111,13 @@ Claude account** through an **unofficial API** that can change without notice,
 and **one container owns the login** (do not share the volume or run two).
 Never publish its port.
 
+A session that needs you sends its question to `POST /api/v1/ask` of your Kaido,
+which checks it at once. For that, `KAIDO_URL` has to be https and reachable from
+the cloud environment the session runs in: with limited network access there, add
+Kaido's host to the allowed domains. If it cannot be reached, nothing is lost: the
+session puts the question in its last message instead. Each session has a key of
+its own that can only ask for its run and ends with it.
+
 ### Letting the rules choose how a fix lands
 
 Each repository has a strategy: open a pull request, merge to a branch once CI

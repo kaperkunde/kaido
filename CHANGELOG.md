@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A fix or pull request session now sends its question to Kaido while it works,
+  with a key for its run alone, and hears at once which fields are wrong. Its
+  last message stays the way where Kaido cannot be reached; docs/self-hosting.md
+  says what the network has to allow. New migration.
 - A pull request's card now says first what is next and whose move it is: what
   you are asked, or "Nothing for you to do now" with what it waits for. Why and
   the buttons follow, and checks, the fixer's work and links moved below them as

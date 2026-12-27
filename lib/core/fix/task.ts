@@ -4,6 +4,7 @@ import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { RETRY, WAIT } from "@/lib/strings/fix"
 
 import { inWords } from "./ask"
+import { askCallRules, type AskCall } from "./ask-call"
 import {
   ABANDON_RULES,
   CLOSE_RULE,
@@ -76,6 +77,8 @@ export type TaskInput = {
   mainBranch?: boolean
   /** A person chose this fix. A trusted request is wanted anyway. */
   wanted?: boolean
+  /** How the session asks a person by a call. Null: in its last message. */
+  askCall?: AskCall | null
 }
 
 /**
@@ -325,8 +328,8 @@ export function doesNotFit(input: TaskInput): boolean {
 
 /**
  * `short` leaves out what each repository holds, how to ask for one, how to
- * recommend closing the issue, how to set a question apart and how to tell of a
- * problem elsewhere.
+ * recommend closing the issue, how to set a question apart or ask it by a call,
+ * and how to tell of a problem elsewhere.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -359,6 +362,7 @@ function assemble(input: TaskInput, short: boolean) {
         ]
       : [
           short ? SHORT_ABANDON_RULES : ABANDON_RULES,
+          ...(input.askCall && !short ? [askCallRules(input.askCall)] : []),
           ...(short ? [] : [CLOSE_RULE, NEEDS_REPO_RULE]),
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]

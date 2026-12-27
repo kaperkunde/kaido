@@ -773,6 +773,7 @@ model PullRun {
   updatedAt         DateTime       @default(now()) @updatedAt
 
   findings FixerFinding[]
+  askKey   AskKey?
 
   @@index([orgId, createdAt])
   @@index([repoId, prNumber, createdAt])
@@ -1578,6 +1579,7 @@ model FixRun {
   activity   ActivityEntry[]
   deliveries FixerDelivery[]
   findings   FixerFinding[]
+  askKey     AskKey?
 
   @@unique([orgId, number])
   @@index([orgId, trustedPerson, createdAt])
@@ -1585,6 +1587,24 @@ model FixRun {
   @@index([issueId])
   @@index([repoId, prNumber])
   @@index([waitingForIssueId])
+}
+
+/// What the session of a run may ask a person with, and nothing else
+/// (`lib/core/fix/ask-call.ts`). It is deleted when the run ends.
+model AskKey {
+  id        String   @id @default(cuid())
+  /// SHA-256 hex of the whole key. The key itself is never stored.
+  keyHash   String   @unique
+  /// One of the two.
+  fixRunId  String?  @unique
+  fixRun    FixRun?  @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  pullRunId String?  @unique
+  pullRun   PullRun? @relation(fields: [pullRunId], references: [id], onDelete: Cascade)
+  /// Calls since the session was last started or sent on.
+  calls     Int      @default(0)
+  /// The checked form it sent (`lib/core/contracts/ask.ts`). Untrusted.
+  asked     Json?
+  createdAt DateTime @default(now())
 }
 
 enum FindingTarget {

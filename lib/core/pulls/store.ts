@@ -81,5 +81,8 @@ export async function movePull(
     },
   })
   if (count === 0) return null
+  if (isOver(state)) {
+    await db.askKey.deleteMany({ where: { pullRunId: run.id } })
+  }
   return db.pullRun.findUniqueOrThrow({ where: { id: run.id } })
 }
