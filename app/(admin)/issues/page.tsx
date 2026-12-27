@@ -5,6 +5,7 @@ import { PermissionsAsked } from "@/components/fix/permissions-asked"
 import { ExportButton } from "@/components/issues/export-button"
 import { NoOrganization, VerdictPill } from "@/components/issues/parts"
 import { landingsOf } from "@/components/review/landings"
+import { ReviewControls } from "@/components/review/review-controls"
 import {
   ReviewProgress,
   ReviewRefresh,
@@ -19,6 +20,7 @@ import { SeverityBadge } from "@/components/shared/severity-badge"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { getFixSetup } from "@/lib/core/actions/fix"
 import {
+  getReviewSchedule,
   getRules,
   listIssues,
   listReviewQueue,
@@ -56,13 +58,14 @@ export default async function IssuesPage({
   const params = await searchParams
   const filter = filterFrom(params)
   const page = Math.min(Math.max(Number(params.page) || 1, 1), 10_000)
-  const [result, rules, queue, setup] = await Promise.all([
+  const [result, rules, queue, setup, schedule] = await Promise.all([
     runQuery(listIssues, { ...filter, page }),
     runQuery(getRules, {}),
     runQuery(listReviewQueue, {}),
     runQuery(getFixSetup, {}),
+    runQuery(getReviewSchedule, {}),
   ])
-  if (!result.ok || !rules.ok || !queue.ok || !setup.ok) {
+  if (!result.ok || !rules.ok || !queue.ok || !setup.ok || !schedule.ok) {
     return (
       <>
         <PageHeader title={UI.issues} />
@@ -140,6 +143,7 @@ export default async function IssuesPage({
           </>
         }
       />
+      <ReviewControls schedule={schedule} />
       {triaging && <PermissionsAsked />}
       {triaging && (
         <TriageQueue

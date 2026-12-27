@@ -1,4 +1,8 @@
-import type { ReviewFrequency } from "@/lib/generated/prisma/client"
+import { env } from "@/lib/env"
+import type {
+  Organization,
+  ReviewFrequency,
+} from "@/lib/generated/prisma/client"
 
 /** When an organization's review is due, in its own time zone. */
 
@@ -7,6 +11,8 @@ export type Schedule = {
   reviewTime: string
   reviewWeekday: number
   reviewTimezone: string
+  /** One run at a time a person chose. The rest of the schedule waits for it. */
+  reviewNextAt?: Date | null
 }
 
 /** How long after its time a missed run is still made up. */
@@ -47,7 +53,11 @@ function local(zone: string, at: Date) {
 
 /** The key of the period that is due now, or null. One run per key. */
 export function dueKey(schedule: Schedule, now: Date): string | null {
-  const { reviewFrequency, reviewTimezone } = schedule
+  const { reviewFrequency, reviewTimezone, reviewNextAt } = schedule
+  // However late: it is wanted once, and stays until it has run.
+  if (reviewNextAt) {
+    return now >= reviewNextAt ? `once:${reviewNextAt.toISOString()}` : null
+  }
   if (reviewFrequency === "manual") return null
   const [hours = 0, minutes = 0] = schedule.reviewTime.split(":").map(Number)
   const today = local(reviewTimezone, now)
@@ -85,7 +95,8 @@ function offset(zone: string, at: Date): number {
 
 /** The first planned time after `now`, or null without a schedule. */
 export function nextDue(schedule: Schedule, now: Date): Date | null {
-  const { reviewFrequency, reviewTimezone: zone } = schedule
+  const { reviewFrequency, reviewTimezone: zone, reviewNextAt } = schedule
+  if (reviewNextAt && reviewNextAt > now) return reviewNextAt
   if (reviewFrequency === "manual") return null
   const [hours = 0, minutes = 0] = schedule.reviewTime.split(":").map(Number)
   const today = local(zone, now)
@@ -122,4 +133,21 @@ export function nextDue(schedule: Schedule, now: Date): Date | null {
     if (times[0] && times[0] > now) return times[0]
   }
   return null
+}
+
+/** An organization's schedule, as the actions return it. */
+export function scheduleView(org: Organization, now: Date) {
+  const next =
+    env().KAIDO_SCHEDULER === "off"
+      ? null
+      : (org.reviewNextAt ?? nextDue(org, now))
+  return {
+    frequency: org.reviewFrequency,
+    time: org.reviewTime,
+    weekday: org.reviewWeekday,
+    timezone: org.reviewTimezone,
+    onArrival: org.reviewOnArrival,
+    nextAt: next?.toISOString() ?? null,
+    nextByHand: next !== null && org.reviewNextAt !== null,
+  }
 }

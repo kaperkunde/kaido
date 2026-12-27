@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Issues has the AI issue reviewer in one line above the list: run it now, plan
+  the next run, and whether new issues are looked at as they come in. A planned
+  run happens once, for example when new usage becomes available; the schedule
+  waits until then and goes on afterwards. Rules can plan it too, and Overview
+  shows it. Over MCP: `set_next_review`, and `nextAt` and `nextByHand` in
+  `get_review_schedule` and `get_overview`. New migration.
 - An emoji where the output of a failed check is cut no longer keeps a fix or
   pull request run from being saved, and so from going on.
 - The first admin's password is no longer deleted when they first sign in with a
