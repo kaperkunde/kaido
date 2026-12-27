@@ -187,8 +187,10 @@ async function apply(
   const open = issue.status !== "closed"
   // Matching works per app, so it happens now that there is one.
   const first = issue.reports[0]?.text
-  // As at intake: a trusted request keeps its own issue.
-  const ownIssue = (await trustedReports(db, { ...issue, appId })).length > 0
+  // As at intake: a trusted request and a confidential issue stay on their own.
+  const ownIssue =
+    issue.confidential ||
+    (await trustedReports(db, { ...issue, appId })).length > 0
   // The same text as a report the app has needs no model.
   // What Kaido made itself keeps its own issue, whatever it resembles.
   const text = open && !issue.mainBranch && !issue.outage ? first : undefined

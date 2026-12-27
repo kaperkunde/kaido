@@ -19,7 +19,7 @@ To wire up an app from its own repository, ask your agent to call
 - **orgs:** `list_organizations`, `create_organization`, `update_organization`, `get_setup_progress`, `list_admins`, `invite_admin`, `revoke_admin_invite`, `remove_admin`, `list_admin_tokens`, `create_admin_token`, `revoke_admin_token`
 - **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `untrust_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
-- **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `list_review_runs`, `get_overview`
+- **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `list_review_runs`, `get_overview`
 - **pull requests:** `list_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`
 - **main branches:** `list_main_branches`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
@@ -41,7 +41,11 @@ on which issue. To fix one, call `set_verdict` with `fix` on that issue.
 `create_request`, `file_report` and `report_kaido_problem` take `confidential`,
 for a security finding. Such an issue stays in Kaido: it is never copied to the
 repository or shown on the portal, and no other report joins it. Its fix is
-still pushed to the repository, without saying why. `confidential` in
+still pushed to the repository, without saying why, and `reproduce_issue` is
+refused for it. `set_issue_confidential` changes it later, for up to 50 issues
+at once: its answer says for each what had left Kaido already (`left`), which
+Kaido does not delete. Taking it off lets the text get out, so ask the person
+first. `confidential` in
 `list_issues` and `get_issue` says which ones are.
 
 ## Destructive tools

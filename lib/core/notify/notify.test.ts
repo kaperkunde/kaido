@@ -182,6 +182,44 @@ describe("notifications", () => {
     expect(sent.issue.url).toBe(url)
   })
 
+  it("leaves the title of a confidential issue out of the webhook", async () => {
+    calls.length = 0
+    const { app, issue, watch } = await setup()
+    const kept = await makeIssue(test.db, {
+      appId: app.id,
+      confidential: true,
+      title: "Invoices are open to all",
+    })
+    const reporter = await watch("webhook")
+    // Theirs was closed into the confidential one, which they follow now.
+    await test.db.watcher.create({
+      data: { issueId: kept.id, reporterId: reporter.id, channel: "webhook" },
+    })
+    for (const { id } of [issue, kept]) {
+      await notifyWatchers(test.db, {
+        issueId: id,
+        kind: "fixed",
+        body: "Fixed.",
+      })
+    }
+    await sendDue(test.db, new Date(), answering(200))
+    const titles = calls.map(
+      ({ body }) =>
+        (
+          JSON.parse(body) as {
+            issue: { number: number; title: string | null }
+          }
+        ).issue,
+    )
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ number: issue.number, title: issue.title }),
+        expect.objectContaining({ number: kept.number, title: null }),
+      ]),
+    )
+    expect(JSON.stringify(calls)).not.toContain("Invoices")
+  })
+
   it("comments once on the forge for several watchers", async () => {
     const { repo, issue, watch } = await setup()
     await watch("forge")

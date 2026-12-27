@@ -116,8 +116,48 @@ export const requestCopy = {
 /** An issue that stays with the team, whichever form files it. */
 export const confidentialCopy = {
   label: "Confidential, for example a security finding",
-  hint: "It stays in Kaido: no issue in the repository, no public page. A fix still goes to the repository, without saying why. You cannot change this later.",
+  hint: "It stays in Kaido: no issue in the repository, no public page. A fix still goes to the repository, without saying why. You can change this on the issue, under More.",
   chip: "Confidential",
+  make: "Make confidential",
+  takeOff: "No longer confidential",
+  takeOffConfirm:
+    "Take confidential off? Its text can then get out: Kaido may copy the issue to the repository, its public page opens, other reports can join it, and pull requests say what it is about.",
+  /** On the timeline. */
+  made: "Made confidential",
+  off: "No longer confidential",
+  /** Why the reviewer's duplicate waits for a person. */
+  intoOpen:
+    "This issue is confidential and the other one is not, so a person decides whether they are the same.",
+  leftTitle: "Already outside Kaido",
+  leftHint:
+    "This was out before the issue was made confidential. Kaido deleted nothing: look at it yourself.",
+  told: (runs: number[]) => `Told the session of fix run ${numbers(runs)}.`,
+  notYetTold: (runs: number[]) =>
+    `The session of fix run ${numbers(runs)} hears it as soon as it can take a message.`,
+}
+
+const numbers = (values: number[]) =>
+  values.map((value) => `#${value}`).join(", ")
+
+/** What was outside when an issue was made confidential, one line each. */
+export const confidentialLeft = {
+  forgeIssue: (repo: string, number: number) =>
+    `Issue ${number} in ${repo}, with its comments. Kaido writes nothing more there.`,
+  pull: (repo: string, number: number) =>
+    `Pull request ${number} in ${repo}. Its title, text and commits may say what this is about.`,
+  branch: (repo: string, name: string) =>
+    `Branch ${name} in ${repo}. Its name and commits may say what this is about.`,
+  atWork: (run: number) =>
+    `Fix run #${run} was at work. What its session pushed until it was told may say what this is about.`,
+  page: "Its public page was open to those with the link. It is closed now.",
+  emails: (count: number) =>
+    count === 1
+      ? "1 email about it was sent. Those who follow it still get its news by email."
+      : `${count} emails about it were sent. Those who follow it still get its news by email.`,
+  webhooks: (count: number) =>
+    `${count} ${count === 1 ? "message" : "messages"} about it went to the app’s webhook.`,
+  related: (issues: number[]) =>
+    `${numbers(issues)}: closed as the same, or filed by its fixer, and not confidential.`,
 }
 
 /** Filing what somebody told the team outside Kaido. */

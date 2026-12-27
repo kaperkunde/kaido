@@ -12,6 +12,7 @@ import { getFixer } from "./fixer"
 import { limitInError } from "./limit"
 import { resumeRun } from "./queue"
 import { scrub } from "./scrub"
+import { LISTENING } from "./states"
 import { eventAt } from "./store"
 
 /**
@@ -28,9 +29,6 @@ const HEADING = 20
 const sizeOf = (body: string) => scrub(body).length + HEADING
 /** The same words twice within this long is a double click. */
 const REPEAT_MS = 60 * 1000
-
-/** A session that can take a message. */
-const LISTENING = ["session_running", "blocked"] as const
 
 export function issueComments(db: Db, issueId: string) {
   return db.activityEntry.findMany({
@@ -75,7 +73,7 @@ async function send(
     where: {
       id: run.id,
       sessionId: run.sessionId,
-      state: { in: [...LISTENING] },
+      state: { in: LISTENING },
     },
   })
   if (listening === 0) return null
@@ -103,13 +101,20 @@ async function send(
   return sent.ok
 }
 
-/** When the run's session last got a comment. */
+/** When the run's session last got a comment, or word of a confidential issue. */
 export async function lastSent(db: Db, runId: string): Promise<Date | null> {
-  const { _max } = await db.fixerDelivery.aggregate({
-    where: { fixRunId: runId },
-    _max: { sentAt: true },
-  })
-  return _max.sentAt
+  const [{ _max }, run] = await Promise.all([
+    db.fixerDelivery.aggregate({
+      where: { fixRunId: runId },
+      _max: { sentAt: true },
+    }),
+    db.fixRun.findUnique({
+      where: { id: runId },
+      select: { toldConfidentialAt: true },
+    }),
+  ])
+  const times = [_max.sentAt, run?.toldConfidentialAt ?? null]
+  return times.reduce((a, b) => (a && b ? (a > b ? a : b) : (a ?? b)))
 }
 
 /** They were not taken: the run can be tried with them again. */
@@ -315,7 +320,7 @@ export async function addFixerComment(
     const runs = await db.fixRun.findMany({
       where: {
         issueId,
-        state: { in: [...LISTENING] },
+        state: { in: LISTENING },
         sessionId: { not: null },
       },
       orderBy: { number: "asc" },

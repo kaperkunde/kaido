@@ -113,17 +113,29 @@ webhook. Never put it on the forge or in the public API's answer.
 ## Confidential issues
 
 - An admin or an agent files one with `confidential` (`create_request`,
-  `file_report`, `report_kaido_problem`), for a security finding. It is set then
-  and never changed (`Issue.confidential`).
+  `file_report`, `report_kaido_problem`), for a security finding, or a person
+  makes one so later or takes it off (`set_issue_confidential`,
+  `lib/core/issues/confidential.ts`). Each way out reads `Issue.confidential`
+  when something would leave, so a new way out has to ask it too.
+- What was outside before stays there. It is written down at that moment
+  (`Issue.confidentialLeft`) for the answer and the page; Kaido deletes nothing.
 - It is not copied to the forge (`syncIssueToForge` refuses), has no status page
-  and no link to one, and cannot be replied to by number through the API.
+  and no link to one, and cannot be replied to by number through the API. No
+  news is written on a forge issue it has, and a follow link mailed before no
+  longer works. The app's webhook gets no title.
 - It keeps an issue of its own. No report joins it, also not through one closed
   into it, and the reviewer is not shown it beside others: who joins an issue
-  gets its news. A person may still close another into it.
+  gets its news. A person may still close another into it, and only a person
+  closes it into one that is not confidential.
 - A fix is pushed like any other, so the change itself can be read there. The
   task says to be neutral in all that is pushed, the pull request has neither
   title nor note, and other sessions are told only its number. What its fixer
-  files is confidential too.
+  files is confidential too. Sessions on its pull request get the same rule.
+- It is never reproduced in a step of its own: a pushed test would show the hole
+  before there is a fix. The test comes with the fix.
+- A session that began before is told once (`toldConfidentialAt` on both kinds
+  of run): now, or when it goes on. One that was writing a failing test stops,
+  and a new one fixes it.
 
 ## Protected files
 

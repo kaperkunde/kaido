@@ -16,6 +16,7 @@ import {
   statusPath,
 } from "@/lib/core/portal/status-link"
 import type { Db } from "@/lib/db"
+import type { App, Issue } from "@/lib/generated/prisma/client"
 import type { CloseReason, IssueStatus } from "@/lib/generated/prisma/enums"
 import { publicStrings } from "@/lib/strings/public"
 
@@ -40,6 +41,21 @@ export type PublicIssue = {
 
 /** Who asks: somebody with the issue's private link, or a signed-in admin. */
 export type StatusAccess = { key: unknown } | { admin: true }
+
+/** Whether the issue has a public page, for those with its link. */
+export const hasStatusPage = (
+  app: Pick<App, "portalEnabled">,
+  issue: Pick<
+    Issue,
+    "appUndecided" | "mainBranch" | "outage" | "confidential" | "closeReason"
+  >,
+): boolean =>
+  app.portalEnabled &&
+  !issue.appUndecided &&
+  !issue.mainBranch &&
+  !issue.outage &&
+  !issue.confidential &&
+  issue.closeReason !== "spam"
 
 async function visibleIssue(
   db: Db,
@@ -68,11 +84,7 @@ async function visibleIssue(
   if (
     !issue ||
     issue.appId !== app.id ||
-    issue.appUndecided ||
-    issue.mainBranch ||
-    issue.outage ||
-    issue.confidential ||
-    issue.closeReason === "spam" ||
+    !hasStatusPage(app, issue) ||
     !("admin" in access || isStatusKey(issue.id, access.key))
   ) {
     return null

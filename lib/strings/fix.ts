@@ -468,6 +468,10 @@ export const REPRODUCE = {
   chooseRepo: "Choose a repository.",
   noRepo: "Fixing is not set up for a repository of this app.",
   reviewedBug: "Only a reviewed bug can be reproduced.",
+  confidential:
+    "This issue is confidential: a failing test on its own would show others what is wrong. The fix brings its test with it.",
+  confidentialSince: "The issue was made confidential",
+  notAlone: "The failing test comes together with the fix.",
   busy: "A fix run is under way for this issue.",
   result: {
     reproduced: "Reproduced with a failing test",

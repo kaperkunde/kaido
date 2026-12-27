@@ -17,6 +17,7 @@ import { OUTAGES } from "@/lib/strings/outages"
 import { trustActivity, trustCopy } from "@/lib/strings/trust"
 
 import { appChoiceOf } from "./app-choice"
+import { readLeft } from "./confidential"
 import {
   decisionLabel,
   labelOfDecision,
@@ -129,6 +130,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
     full.lastReviewedAt !== null &&
     row.status !== "closed" &&
     !row.appUndecided &&
+    !row.confidential &&
     !runs.some((run) => ACTIVE_STATES.includes(run.state))
 
   const count = (channel: string) =>
@@ -152,6 +154,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       forgeUrl: full.forgeUrl,
       forgeProvider: full.forgeRepo?.connection.provider ?? null,
       trustedBy: trusted[0]?.name ?? null,
+      confidentialLeft: readLeft(full.confidentialLeft),
     },
     reports: reports.map((report) => ({
       id: report.id,

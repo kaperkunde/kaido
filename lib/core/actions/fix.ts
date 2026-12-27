@@ -620,7 +620,7 @@ export const reproduceBug = defineAction({
   name: "reproduce_issue",
   title: "Reproduce a bug",
   description:
-    "Use this when a reviewed bug should get a failing test that proves it, without fixing it yet. A session pushes the test to its own branch, which a later fix starts from.",
+    "Use this when a reviewed bug should get a failing test that proves it, without fixing it yet. A session pushes the test to its own branch, which a later fix starts from. Refused for a confidential issue: its test comes with the fix.",
   kind: "write",
   openWorld: true,
   input: z.object({

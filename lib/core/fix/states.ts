@@ -12,6 +12,9 @@ export const BUSY_STATES: FixState[] = [
   "waiting_ci",
 ]
 
+/** Its session can take a message. */
+export const LISTENING: FixState[] = ["session_running", "blocked"]
+
 /** The `where` for runs that wait for no other fix and no issue. */
 export const NOT_WAITING = {
   waitingForId: null,

@@ -14,7 +14,7 @@ export type LinkPreview =
   | { kind: "report"; number: number | null; done: boolean; text: string }
   | { kind: "follow"; number: number }
 
-type IssueRef = { id: string; number: number }
+type IssueRef = { id: string; number: number; confidential: boolean }
 
 /** Reads only: mail scanners open links, so opening one confirms nothing. */
 export async function previewLink(
@@ -27,7 +27,7 @@ export async function previewLink(
   if (!value) return null
   if ("i" in value) {
     const issue = await db.issue.findFirst({
-      where: { id: value.i, appId: app.id },
+      where: { id: value.i, appId: app.id, confidential: false },
     })
     return issue ? { kind: "follow", number: issue.number } : null
   }
@@ -51,7 +51,10 @@ async function findReport(
 ) {
   const report = await db.report.findFirst({
     where: { id: r, appId: app.id },
-    include: { issue: { select: { id: true, number: true } }, reporter: true },
+    include: {
+      issue: { select: { id: true, number: true, confidential: true } },
+      reporter: true,
+    },
   })
   if (!report) return null
   // Not the reporter's `email`: an app can set that through the API.
@@ -141,8 +144,9 @@ async function follow(
   value: { i: string; e: string },
   now: Date,
 ): Promise<Result<{ issue: IssueRef | null }>> {
+  // Made confidential since the link was mailed: nobody else follows it.
   const issue = await db.issue.findFirst({
-    where: { id: value.i, appId: app.id },
+    where: { id: value.i, appId: app.id, confidential: false },
   })
   if (!issue) return gone()
   await followByEmail(db, issue, value.e, now)

@@ -42,14 +42,16 @@ export default async function CheckEmailPage({
             <p className="text-muted-foreground">
               {t.checkSaved(pending.issue?.number ?? null)}
             </p>
-            {pending.issue && app.portalEnabled && (
-              <Link
-                href={statusPath(app, pending.issue)}
-                className="inline-flex min-h-11 items-center justify-center underline"
-              >
-                {t.seeStatus}
-              </Link>
-            )}
+            {pending.issue &&
+              app.portalEnabled &&
+              !pending.issue.confidential && (
+                <Link
+                  href={statusPath(app, pending.issue)}
+                  className="inline-flex min-h-11 items-center justify-center underline"
+                >
+                  {t.seeStatus}
+                </Link>
+              )}
             <FormNote message={mail === "failed" ? t.mailFailed : null} />
             <CheckEmailForms org={org} app={slug} />
             <p className="text-muted-foreground text-xs">{t.checkSpam}</p>

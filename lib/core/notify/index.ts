@@ -29,6 +29,8 @@ export async function notifyWatchers(
   const reachable = watchers.filter(({ channel, reporter, issue }) => {
     if (reporter.trust === "anonymous" || reporter.blockedAt) return false
     if (channel === "email") return confirmedEmail(reporter) !== null
+    // A comment there can be read by others.
+    if (channel === "forge") return !issue.confidential
     if (channel === "webhook") return issue.app.webhookUrl !== null
     return true
   })

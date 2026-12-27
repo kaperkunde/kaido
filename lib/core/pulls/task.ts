@@ -2,6 +2,7 @@ import { ABANDON_MARK, CLOSE_MARK } from "@/lib/core/fix/abandon"
 import { PULL_ASK_RULES } from "@/lib/core/fix/ask"
 import { askCallRules, type AskCall } from "@/lib/core/fix/ask-call"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
+import { CONFIDENTIAL_RULE } from "@/lib/core/fix/confidential"
 import {
   currentFailure,
   earlierFailures,
@@ -9,7 +10,7 @@ import {
   type FailedCheck,
 } from "@/lib/core/fix/failures"
 import { findingRules } from "@/lib/core/fix/findings"
-import { NOTE_MARK, readNote } from "@/lib/core/fix/note"
+import { NOT_IN_COMMIT, NOTE_MARK, readNote } from "@/lib/core/fix/note"
 import { outsideRules } from "@/lib/core/fix/outside"
 import {
   isWorkflow,
@@ -72,6 +73,8 @@ export type PullTaskInput = {
   fixedPrivate: boolean | null
   /** An issue an earlier session waited for is solved. */
   solved?: boolean
+  /** It fixes a confidential issue: what is pushed must not tell of it. */
+  confidential?: boolean
   /** Failed jobs can be run again there. */
   reruns: boolean
   /** How the session asks a person by a call. Null: in its last message. */
@@ -103,6 +106,9 @@ const LEAVE_RULES = [
   `  \`${CLOSE_MARK}\` where you are not sure, or where something of it would be lost: say what. A person then decides.`,
   `- If nothing should be done, or you cannot or should not fix it, push nothing and start your last message with \`${LEFT_MARK}\` and why, in a few sentences.`,
 ]
+
+const IN_COMMIT =
+  "Put the same in the commit message, without its first line, and leave out @names, issue numbers, links and addresses there."
 
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
@@ -198,6 +204,7 @@ export function buildPullTask(input: PullTaskInput): string {
       : null,
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",
+    input.confidential ? CONFIDENTIAL_RULE : null,
     input.reruns ? outsideRules(input.repo) : null,
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,
     `${ABANDON_MARK} needs_person`,
@@ -206,9 +213,11 @@ export function buildPullTask(input: PullTaskInput): string {
     input.askCall ? askCallRules(input.askCall) : null,
     `- If it is fine in itself, but must not be merged and deployed before a step outside the code is done, start your last message with a line \`${STEP_MARK} <which step, in one or two plain sentences>\`. An example is a database image of a new major version: checks start with an empty database, and the real data has to be moved first. Only what you find in the code decides that. Push what gets its checks green all the same, and put your note below that line. A person then decides.`,
     ...(input.judge ? JUDGE_RULES : LEAVE_RULES),
-    input.judge
-      ? "- When you have pushed commits, go on below those two lines with a short note for the team, in plain text like this. Put the note in the commit message too, without its first line, and leave out @names, issue numbers, links and addresses there."
-      : "- When you have pushed commits, make your last message a short note for the person who merges, in plain text like this, with nothing before it. Put the same in the commit message, without its first line, and leave out @names, issue numbers, links and addresses there.",
+    `${
+      input.judge
+        ? "- When you have pushed commits, go on below those two lines with a short note for the team, in plain text like this."
+        : "- When you have pushed commits, make your last message a short note for the person who merges, in plain text like this, with nothing before it."
+    } ${input.confidential ? NOT_IN_COMMIT : IN_COMMIT}`,
     NOTE_MARK,
     "Checked: how you checked the problem.",
     "Cause: what you found, and how you solved it.",
