@@ -671,106 +671,108 @@ model MainBranchCheck {
 /// both. Never deleted, so its timeline is the record of who asked for what
 /// (lib/core/pulls/run.ts).
 model PullRun {
-  id                String         @id @default(cuid())
-  orgId             String
-  org               Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  repoId            String
-  repo              Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
-  prNumber          Int
+  id                 String         @id @default(cuid())
+  orgId              String
+  org                Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  repoId             String
+  repo               Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber           Int
   /// "<repo id>#<number>" while the run is not over: one at a time.
-  activeKey         String?        @unique
+  activeKey          String?        @unique
   /// Untrusted, as are the branch names.
-  title             String
-  headRef           String
-  baseRef           String
-  state             PullRunState   @default(queued)
-  trigger           PullRunTrigger
-  askedBy           String?
+  title              String
+  headRef            String
+  baseRef            String
+  state              PullRunState   @default(queued)
+  trigger            PullRunTrigger
+  askedBy            String?
   /// Merge once green: a person's press, or without `mergeBy` the verdict.
-  merge             Boolean        @default(false)
-  mergeBy           String?
+  merge              Boolean        @default(false)
+  mergeBy            String?
   /// The session judges it by the team's rule, and Kaido may act on that.
-  judging           Boolean        @default(false)
+  judging            Boolean        @default(false)
   /// What it was judged to need, and why in one sentence. Untrusted words.
-  verdict           PullVerdict?
-  reason            String?
+  verdict            PullVerdict?
+  reason             String?
   /// The press allows a fixer session first.
-  mayFix            Boolean        @default(true)
+  mayFix             Boolean        @default(true)
   /// The person was told there are no checks, and merges anyway.
-  acceptNoChecks    Boolean        @default(false)
+  acceptNoChecks     Boolean        @default(false)
   /// The count of tries starts again here.
-  fresh             Boolean        @default(false)
+  fresh              Boolean        @default(false)
   /// The fixer was given it while it conflicted: forges run no checks then.
-  conflicted        Boolean        @default(false)
+  conflicted         Boolean        @default(false)
   /// Checks that never ran, when the run gave up waiting for them.
-  missingChecks     String[]       @default([])
+  missingChecks      String[]       @default([])
   /// Those a person said to merge without, on the head they saw.
-  acceptedChecks    String[]       @default([])
+  acceptedChecks     String[]       @default([])
   /// What failed so far and what the fixer did about it, oldest first
   /// (`lib/core/pulls/failures.ts`). Untrusted: a later task quotes it.
-  failures          Json           @default("[]")
+  failures           Json           @default("[]")
   /// The fixer says that it can be closed, and why. Untrusted.
-  closeWhy          String?
+  closeWhy           String?
   /// A person pressed Merge although an earlier run said that: Kaido never
   /// closes it by itself.
-  keep              Boolean        @default(false)
+  keep               Boolean        @default(false)
   /// The fixer says which step outside the code has to come before a merge. It
   /// holds until a person merges anyway. Untrusted.
-  holdWhy           String?
+  holdWhy            String?
   /// The reason not to merge yet that a person was shown, and merges anyway.
-  acceptedHold      String?
+  acceptedHold       String?
   /// What Kaido's opinion said to put right first, where a person asked for that
   /// and then the merge. Untrusted.
-  toFix             String?
+  toFix              String?
   /// In state checking: the checks that have yet to show on one commit, as the
   /// last look found it (`lib/core/pulls/store.ts`). Null: no look so far.
-  awaits            Json?
+  awaits             Json?
   /// Protected files the fixer changed since the last press of Merge: the merge
   /// waits for another press. Why is in the session's words. Untrusted.
-  protectedFiles    String[]       @default([])
-  protectedWhy      String?
+  protectedFiles     String[]       @default([])
+  protectedWhy       String?
   /// The fix run whose branch it is: a merge that was asked for waits for it.
-  heldById          String?
+  heldById           String?
   /// The head the run began at, and the one it stands at.
-  startSha          String
-  headSha           String
+  startSha           String
+  headSha            String
   /// A session was started: it counts as a try.
-  worked            Boolean        @default(false)
+  worked             Boolean        @default(false)
   /// As in FixRun.
-  heardAt           DateTime?
-  limitedAt         DateTime?
+  heardAt            DateTime?
+  limitedAt          DateTime?
+  /// Its session was told that the pull request is a confidential issue's.
+  toldConfidentialAt DateTime?
   /// In state checking with outsideAt: the session waits for something outside
   /// the code. As in FixRun.
-  outsideNote       String?
-  outsideSince      DateTime?
-  outsideAt         DateTime?
-  outsideTries      Int            @default(0)
-  failureKey        String?
-  attempts          Int            @default(0)
-  sessionId         String?
-  sessionUrl        String?
+  outsideNote        String?
+  outsideSince       DateTime?
+  outsideAt          DateTime?
+  outsideTries       Int            @default(0)
+  failureKey         String?
+  attempts           Int            @default(0)
+  sessionId          String?
+  sessionUrl         String?
   /// In state checking: why the merge needs a person. It is still wanted.
-  blockedOn         String?
+  blockedOn          String?
   /// The issue its session filed about what stopped it: once that is solved and
   /// live, the fixer goes on by itself. Also on a run that is over.
-  waitingForIssueId String?
-  waitingForIssue   Issue?         @relation("pullWaitingForIssue", fields: [waitingForIssueId], references: [id], onDelete: SetNull)
+  waitingForIssueId  String?
+  waitingForIssue    Issue?         @relation("pullWaitingForIssue", fields: [waitingForIssueId], references: [id], onDelete: SetNull)
   /// The session's own words. Untrusted.
-  note              String?
+  note               String?
   /// What of the form for a person (`lib/core/contracts/ask.ts`) the session
   /// that stopped for one filled in. Untrusted.
-  ask               Json?
-  outcome           String?
-  error             String?
-  taskText          String?
-  timeline          Json           @default("[]")
+  ask                Json?
+  outcome            String?
+  error              String?
+  taskText           String?
+  timeline           Json           @default("[]")
   /// Every write adds one, so a stale reader writes nothing.
-  version           Int            @default(0)
-  startedAt         DateTime?
-  checkingAt        DateTime?
-  finishedAt        DateTime?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @default(now()) @updatedAt
+  version            Int            @default(0)
+  startedAt          DateTime?
+  checkingAt         DateTime?
+  finishedAt         DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @default(now()) @updatedAt
 
   findings FixerFinding[]
   askKey   AskKey?
@@ -1073,9 +1075,12 @@ model Issue {
   mainBranch         Boolean      @default(false)
   /// Kaido made it for an outage (lib/core/outages). Never public.
   outage             Boolean      @default(false)
-  /// Filed as such, for a security finding: it stays with the team. Never
-  /// public, and set only when it is filed.
+  /// Filed as such or made so later, for a security finding: it stays with the
+  /// team. Never public.
   confidential       Boolean      @default(false)
+  /// What had left Kaido when it was made confidential
+  /// (lib/core/issues/confidential.ts). Null: filed as such, or it is not.
+  confidentialLeft   Json?
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)
   maybeDuplicates    Issue[]      @relation("maybeDuplicate")
@@ -1517,6 +1522,9 @@ model FixRun {
   /// A resumed session: when it wrote what it had said until then. Only newer
   /// words are an answer.
   heardAt            DateTime?
+  /// When its session was told that the issue is confidential, in its task or
+  /// by a message. Null: it was not.
+  toldConfidentialAt DateTime?
   /// Its session stopped on the account's usage limit: queued again, and the
   /// same session goes on.
   limitedAt          DateTime?
