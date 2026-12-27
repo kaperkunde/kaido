@@ -776,7 +776,9 @@ that fills a seam there must keep honouring its override.
   `withAsked` puts it into the last message as if it had been written there, so
   all that follows is one way and gives one card. A whole form in the message is
   newer and counts instead. A session that ended in another way Kaido knows, as
-  with a note about its change, no longer asks.
+  with a note about its change, no longer asks. Nor does one that pushed more
+  work after it asked (`AskKey.askedAt` against the forge's `readLastPush`) and
+  does not say needs_person at the end: its work is taken as usual.
 - Every session that may ask gets a key of its own in its task. The stored task
   has it left out, `scrub` takes it out of a session's words, and the database
   has its hash. It works while a session of that run is at work, and is deleted

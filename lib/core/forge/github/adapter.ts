@@ -334,12 +334,22 @@ export function githubAdapter({
         per_page: "1",
       })
       const result = await call<
-        { after: string; actor: { login: string } | null }[]
+        {
+          after: string
+          timestamp: string
+          actor: { login: string } | null
+        }[]
       >("GET", repo, `/activity?${query}`)
       if (!result.ok) return result
       const [last] = result.data
       return ok({
-        push: last ? { sha: last.after, by: last.actor?.login ?? null } : null,
+        push: last
+          ? {
+              sha: last.after,
+              by: last.actor?.login ?? null,
+              at: new Date(last.timestamp),
+            }
+          : null,
       })
     },
 

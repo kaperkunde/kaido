@@ -1607,6 +1607,8 @@ model AskKey {
   calls     Int      @default(0)
   /// The checked form it sent (`lib/core/contracts/ask.ts`). Untrusted.
   asked     Json?
+  /// When it was sent. Null: before this was kept.
+  askedAt   DateTime?
   createdAt DateTime @default(now())
 }
 
