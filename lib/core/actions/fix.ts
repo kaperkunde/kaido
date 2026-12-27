@@ -140,7 +140,7 @@ export const issueWait = z
   })
   .nullable()
   .describe(
-    "An issue its own session filed about what stopped it. It asks nothing of a person and goes on by itself once that issue is closed as fixed and the change is live.",
+    "The issue it waits for: one its own session filed about what stopped it, or another one it depends on. It asks nothing of a person and goes on by itself once that issue is closed as fixed and the change is live.",
   )
 
 export const permission = z
@@ -642,7 +642,7 @@ export const startWaiting = defineAction({
   name: "start_waiting_fix_run",
   title: "Start a waiting fix run",
   description:
-    "Use this when a fix run that waits for another fix (waitingFor, in state queued) or for an issue it filed (waitingForIssue) should go on without it. It takes the next free place and does not wait for the same again.",
+    "Use this when a fix run that waits for another fix (waitingFor, in state queued) or for an issue (waitingForIssue) should go on without it. It takes the next free place and does not wait for the same again.",
   kind: "write",
   openWorld: true,
   input: z.object({ runId: id.describe("The run that waits.") }),

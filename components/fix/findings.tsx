@@ -126,7 +126,7 @@ export async function Findings({
   )
 }
 
-/** The run goes on by itself once an issue it filed is solved. */
+/** The run goes on by itself once an issue it filed or named is solved. */
 export function WaitsForIssue({
   issue,
   children,
@@ -139,7 +139,7 @@ export function WaitsForIssue({
       <CardContent className="flex flex-col gap-2">
         <h2>{FINDING.waitTitle(issue)}</h2>
         <p className="text-muted-foreground text-sm">{WAIT.itself}</p>
-        <ToIssue issue={issue} text={FINDING.filedAs(issue)} />
+        <ToIssue issue={issue} text={FINDING.waitLink(issue)} />
         {children}
       </CardContent>
     </Card>

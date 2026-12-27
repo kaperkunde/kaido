@@ -665,6 +665,13 @@ wizard does not take it for the user's own first app.
   app a merged fix must also run, so that waits for the next start of the
   process: Kaido does not know which commit it is. Closed otherwise, or after 14
   days, a person gets the question.
+- A fix session can also name an issue there is: `KAIDO-WAIT: <issue> live`, or
+  `kaido <issue>` for one of the app for problems with Kaido, which may be in
+  another organization. It waits the same way and within the same two waits
+  (`FixRun.waitedForIssues`), also where a repository has one place. It asked
+  nothing, so without a solution its session goes on and is told so. Not waited
+  for: its own issue, and one whose runs wait for it in turn (`leadsTo`). Two
+  that begin at the same moment could still form a circle: 14 days end it.
 
 ## Who judges a report
 

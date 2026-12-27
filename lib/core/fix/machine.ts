@@ -78,7 +78,7 @@ import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
 import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
-import { solvedFor, waitForIssue } from "./issue-wait"
+import { solvedFor, waitForIssue, waitForNamed } from "./issue-wait"
 import {
   endedOnLimit,
   limitInError,
@@ -1330,7 +1330,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       return waitOutside(db, run, now, outside)
     }
     const wait = run.prNumber ? null : readWait(last)
-    return wait && (await severalAtOnce(db, run))
+    // Another fix is only beside it where there are several at once.
+    return wait && (wait.until === "live" || (await severalAtOnce(db, run)))
       ? waitFor(db, run, now, wait)
       : retryOrFail(db, run, now, reason)
   }
@@ -1457,26 +1458,28 @@ async function severalAtOnce(db: Db, run: FixRun): Promise<boolean> {
 }
 
 /**
- * The session depends on another fix. It is kept, gives its place away, and
- * goes on when `endWaits` says so. A wait that is not possible, or over
- * already, sends it on in its next turn.
+ * The session depends on another fix, or on an issue. It is kept, gives its
+ * place away, and goes on when `endWaits` or `endIssueWaits` says so. A wait
+ * that is not possible, or over already, sends it on in its next turn.
  */
 async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
-  const target = await waitTarget(db, run, wait)
+  if (wait.until === "live" && (await waitForNamed(db, run, wait, now))) return
+  const other = wait.until === "live" ? null : wait
+  const target = other && (await waitTarget(db, run, other))
   const refused = timelineOf(run).filter(
     (entry) => entry.event === WAIT.refused,
   ).length
   if (!target && refused >= MAX_WAITS) {
     return retryOrFail(db, run, now, WAIT.again)
   }
-  const waits = target !== null && !waitIsOver(target, wait.until)
+  const waits = other && target && !waitIsOver(target, other.until)
   await move(
     db,
     run,
     {
       state: "queued",
       waitingForId: waits ? target.id : null,
-      waitUntil: target ? wait.until : null,
+      waitUntil: other && target ? other.until : null,
       waitNote: wait.note,
       waitingSince: now,
       ...(target ? { waitedFor: [...run.waitedFor, target.id] } : {}),
