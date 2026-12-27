@@ -2,11 +2,8 @@
 
 ## Unreleased
 
-- A card that asks whether the fixer may work on an issue shows what the issue
-  is about and the question, without the reviewer's notes in between. They are
-  under "Reasoning, notes and reports". What matters to the answer stays, such
-  as a repository the fix would read. Cards that wait for a fix of something the
-  fixer filed are cleaned up. New migration.
+- On the card of an issue that waits for you, a reason that is cut short with "…"
+  now has "More" right below it, which opens the whole text in its place.
 - A fix or a merge you asked for is no longer given up because its checks are
   still queued for a machine. The 60 minutes count only while a check runs; a
   queue may take 3 days. Meanwhile it says "Its tests wait for a free machine",
@@ -41,6 +38,11 @@
 - An admin who is signed in no longer has to type and confirm an address to
   report something on the portal: the report is sent with their own, as for a
   signed-in reporter.
+- A card that asks whether the fixer may work on an issue shows what the issue
+  is about and the question, without the reviewer's notes in between. They are
+  under "Reasoning, notes and reports". What matters to the answer stays, such
+  as a repository the fix would read. Cards that wait for a fix of something the
+  fixer filed are cleaned up. New migration.
 - An emoji where the output of a failed check is cut no longer keeps a fix or
   pull request run from being saved, and so from going on.
 - The first admin's password is no longer deleted when they first sign in with a
