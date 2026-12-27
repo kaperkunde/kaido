@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On the card of an issue that waits for you, a reason that is cut short with "…"
+  now has "More" right below it, which opens the whole text in its place.
 - Kaido's opinion on a pull request no longer says that a library is unused
   because GitHub's code search found nothing: that search does not cover every
   repository. Kaido then reads the files of the base branch. Where it can't, the
