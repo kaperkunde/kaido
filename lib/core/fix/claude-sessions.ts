@@ -5,13 +5,18 @@ import {
 } from "@modelcontextprotocol/client"
 import { z } from "zod"
 
-import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
+import type {
+  Fixer,
+  FixerPermission,
+  FixerPoll,
+} from "@/lib/core/contracts/fixer"
+import { PERMISSION } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 
 /**
  * Claude Code cloud sessions through a claude-sessions-mcp server: one owner's
- * own Claude account. Kaido never answers a session's prompts. Everything a
- * session returns is untrusted text.
+ * own Claude account. Kaido answers a session's permission prompts only with a
+ * no. Everything a session returns is untrusted text.
  */
 
 export type ClaudeSessionsOptions = {
@@ -78,9 +83,36 @@ const timeOf = (value: string | null | undefined): Date | null => {
 }
 
 const BLOCKED: Record<string, string> = {
-  needs_permission: "The session asks for a permission.",
+  needs_permission: PERMISSION.waits,
   needs_answer: "The session asks a question.",
   stalled: "The session lost contact with its environment.",
+}
+
+/**
+ * What there is of a pending permission. The server may leave a long command
+ * out, or all of it: a request can be declined without.
+ */
+function readPermission(pending: unknown): FixerPermission {
+  const read = z.record(z.string(), z.unknown()).safeParse(pending)
+  const given = read.success ? read.data : {}
+  const input = z.record(z.string(), z.unknown()).safeParse(given.input)
+  const first = (...values: unknown[]) =>
+    values.find((value) => typeof value === "string" && value.trim() !== "") as
+      string | undefined
+  const id = first(given.request_id)
+  const tool = first(given.tool_name, given.tool)
+  const wants = first(
+    given.command,
+    input.success ? input.data.command : undefined,
+    given.description,
+  )
+  const why = first(given.reason, given.decision_reason)
+  return {
+    ...(id ? { id } : {}),
+    ...(tool ? { tool } : {}),
+    ...(wants ? { wants } : {}),
+    ...(why ? { why } : {}),
+  }
 }
 
 /** The server's error for a session that runs without one of its repositories. */
@@ -277,6 +309,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         ...(branch ? { branch } : {}),
         ...(summary ? { summary: oneLine(summary, 500) } : {}),
         ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),
+        ...(reported === "needs_permission"
+          ? { permission: readPermission(status.data.pending_permission) }
+          : {}),
       })
     },
 
@@ -290,6 +325,21 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       return result.data.sent
         ? ok()
         : fail("UNAVAILABLE", "The session did not take the message.")
+    },
+
+    async decline(externalId, message, id) {
+      const result = await call(
+        "answer_permission",
+        {
+          session_id: externalId,
+          decision: "deny",
+          message,
+          // Only named where the server named it.
+          ...(id ? { request_id: id } : {}),
+        },
+        z.looseObject({}),
+      )
+      return result.ok ? ok() : result
     },
 
     async stop(externalId) {

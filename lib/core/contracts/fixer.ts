@@ -18,12 +18,24 @@ export type FixerStart = {
   environmentId?: string | null
 }
 
+/** What a session wants a person to allow, as far as the fixer says. */
+export type FixerPermission = {
+  id?: string
+  tool?: string
+  /** The command, or what else it wants to do. */
+  wants?: string
+  /** Why it was stopped. */
+  why?: string
+}
+
 /** Everything a session returns is untrusted text. */
 export type FixerPoll = {
   state: FixerSessionState
   branch?: string
   summary?: string
   blockedOn?: string
+  /** Set while it is blocked on a permission. */
+  permission?: FixerPermission
   /**
    * The newest thing the session itself wrote: its words whole, and when it
    * wrote them. Of one that works, it is not known to be its last word.
@@ -63,6 +75,11 @@ export interface Fixer {
    * not say the message did not arrive: never send it to that session again.
    */
   send(externalId: string, message: string): Promise<Result>
+  /**
+   * Says no to what a session wants a person to allow, and tells it how to go
+   * on. There is no way to allow it. `id`: which request, where it has one.
+   */
+  decline(externalId: string, message: string, id?: string): Promise<Result>
   stop(externalId: string): Promise<Result>
   archive(externalId: string): Promise<Result>
   /** Brings an archived session back, where the owner's account allows it. */
