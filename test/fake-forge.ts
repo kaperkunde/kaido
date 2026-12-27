@@ -9,6 +9,7 @@ import type {
   ForgeCheckRun,
   ForgeFileChange,
   ForgeIssue,
+  ForgePlace,
   ForgePullRequest,
   ForgeRepository,
 } from "@/lib/core/contracts/forge"
@@ -33,8 +34,10 @@ export type FakeForge = ForgeAdapter & {
   diffs: Map<string, { files: string[]; additions: number; deletions: number }>
   /** What pull requests change, by "repo#number". Null: it cannot be read. */
   patches: Map<string, ForgeFileChange[] | null>
-  /** Where the code has a text. Null: it cannot be searched. */
-  places: Map<string, { path: string; lines: string }[] | null>
+  /** Where the search finds a text. Null: it cannot be searched. */
+  places: Map<string, ForgePlace[] | null>
+  /** Where the files have a text. Null: they cannot be read. */
+  inFiles: Map<string, ForgePlace[] | null>
   /** By "repo:base...head". Null: they cannot be read. */
   commits: Map<string, ForgeCommit[] | null>
   /** Who pushed a branch's head last, as "repo:branch"; nobody known else. */
@@ -118,6 +121,7 @@ export function fakeForge(): FakeForge {
     diffs: new Map(),
     patches: new Map(),
     places: new Map(),
+    inFiles: new Map(),
     commits: new Map(),
     pushers: new Map(),
     pushedAt: new Map(),
@@ -269,6 +273,16 @@ export function fakeForge(): FakeForge {
       return places === null
         ? fail("RATE_LIMITED", "The forge is rate limiting.")
         : ok({ places: places ?? [] })
+    },
+    async searchFiles(repo, { branch, texts, skip }) {
+      record("searchFiles", repo, branch, texts)
+      const found = texts.map((text) => forge.inFiles.get(text) ?? [])
+      return texts.some((text) => forge.inFiles.get(text) === null)
+        ? fail("TOO_LARGE", "The code is too large to read.")
+        : ok({
+            found: found.map((rows) => rows.filter(({ path }) => !skip(path))),
+            complete: true,
+          })
     },
     async commitsSince(repo, base, head) {
       record("commitsSince", repo, base, head)

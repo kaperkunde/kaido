@@ -16,10 +16,10 @@ import {
   diffKey,
   opinionMessage,
   outOfUsage,
-  type Uses,
 } from "./opinion-ask"
 import { markPullsStale } from "./read"
 import { storedPulls } from "./snapshot"
+import { findUses } from "./uses"
 
 /**
  * Asks the reviewer's model about each open pull request that no fixed rule
@@ -140,11 +140,8 @@ async function lookAt(
     }
   }
 
-  const uses: Uses[] = []
-  for (const name of changedPackages(files)) {
-    const searched = await forge.findText(repo, name)
-    uses.push({ name, places: searched.ok ? searched.places : null })
-  }
+  const uses = await findUses(forge, repo, pr.base, changedPackages(files))
+  const unchecked = uses.some(({ state }) => state === "unknown")
   const said = await askOpinion(
     runModel,
     model,
@@ -158,9 +155,11 @@ async function lookAt(
       files,
       uses,
     }),
+    unchecked,
   )
   if (!said) return "failed"
-  await save(said, diff)
+  // Without the diff no rebase takes it over: the check may work by then.
+  await save(said, unchecked ? null : diff)
   return "done"
 }
 

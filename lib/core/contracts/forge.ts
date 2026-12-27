@@ -43,6 +43,9 @@ export type ForgePullRequest = {
   base: string
 }
 
+/** Where the code has a text. Untrusted. */
+export type ForgePlace = { path: string; lines: string }
+
 /** One pull request as it is now. */
 export type ForgePullRequestState = {
   state: "open" | "closed"
@@ -275,12 +278,25 @@ export interface ForgeAdapter {
   ): Promise<Result<{ files: ForgeFileChange[] }>>
   /**
    * Where the default branch has this text, with the lines around it. A few
-   * places at most. Untrusted.
+   * places at most. Untrusted. No places proves nothing: the forge's search
+   * does not cover every repository, and does not say so.
    */
   findText(
     repo: RepoName,
     text: string,
-  ): Promise<Result<{ places: { path: string; lines: string }[] }>>
+  ): Promise<Result<{ places: ForgePlace[] }>>
+  /**
+   * The same by reading the files of a branch, without those that `skip`
+   * names: a few places for each text, in the same order. `complete`: every
+   * other file with code was read, so what was not found is not there.
+   * TOO_LARGE: there is too much to read.
+   */
+  searchFiles(
+    repo: RepoName,
+    input: { branch: string; texts: string[]; skip: (path: string) => boolean },
+  ): Promise<
+    Result<{ found: ForgePlace[][]; complete: boolean }, CompareErrorCode>
+  >
   /**
    * The commits of `head` that `base` does not have. TOO_LARGE: not all of
    * them can be listed.

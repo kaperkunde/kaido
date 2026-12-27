@@ -393,6 +393,8 @@ export const OPINION = {
   paused: "The model is out of usage. Kaido looks at it once there is room.",
   failed: "Kaido could not form an opinion on it.",
   again: "Look again",
+  /** Added to the model's words. */
+  unchecked: "I couldn't check where this is used.",
   /** Without the model. */
   red: (names: string[]) =>
     `${names.length ? `These checks fail: ${named(names)}.` : "Its checks fail."} That has to be put right before the merge.`,

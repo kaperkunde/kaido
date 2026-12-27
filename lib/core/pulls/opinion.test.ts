@@ -498,6 +498,62 @@ describe("Kaido's opinion on a pull request", () => {
     expect(asked[0]!.lastUserText).toContain("Drops the old parser.")
   })
 
+  describe("on an update whose name the code search does not find", () => {
+    const update = async () => {
+      const repo = await setUp({ isBot: true, headByPerson: false })
+      patch(
+        repo,
+        '@@ -1 +1 @@\n-    "ssh2": "^1.0.0",\n+    "ssh2": "^2.0.0",',
+        "package.json",
+      )
+      return repo
+    }
+    const UNCHECKED = "I couldn't check where this is used."
+
+    it("reads the files of the base branch, and finds the import", async () => {
+      const repo = await update()
+      // What a search may still find says nothing about its use.
+      fakes.forge.places.set("ssh2", [{ path: "package.json", lines: "ssh2" }])
+      fakes.forge.inFiles.set("ssh2", [
+        { path: "src/client.ts", lines: 'import { Client } from "ssh2"' },
+      ])
+      expect((await look(repo)).opinion).toMatchObject({ summary: SUMMARY })
+      expect(bench.calls("searchFiles")[0]!.args).toEqual(["main", ["ssh2"]])
+      const sent = asked[0]!.lastUserText
+      expect(sent).toContain("Found: ")
+      expect(sent).toContain('import { Client } from "ssh2"')
+      expect(sent).not.toContain("Not there: ")
+    })
+
+    it("may close one that is really not there", async () => {
+      const repo = await update()
+      gives = { verdict: "close", summary: "Nothing uses it." }
+      expect((await look(repo)).opinion).toMatchObject({
+        verdict: "close",
+        summary: "Nothing uses it.",
+      })
+      expect(asked[0]!.lastUserText).toContain("Not there: ")
+    })
+
+    it("never closes one it could not check, and says so", async () => {
+      const repo = await update()
+      fakes.forge.inFiles.set("ssh2", null)
+      gives = { verdict: "close", summary: "Nothing uses it." }
+      expect((await look(repo)).opinion).toMatchObject({ state: "looking" })
+      expect(asked[0]!.lastUserText).toContain("Could not search: ")
+      expect(asked[1]!.lastUserText).toContain("close is not possible")
+      gives = { verdict: "merge", summary: SUMMARY }
+      expect((await look(repo, 11)).opinion).toMatchObject({
+        verdict: "merge",
+        summary: `${SUMMARY} ${UNCHECKED}`,
+      })
+      // After a rebase it is checked anew, also for the same change.
+      fakes.forge.inFiles.delete("ssh2")
+      moveTo(repo, "sha:rebased")
+      expect((await look(repo)).opinion).toMatchObject({ summary: SUMMARY })
+    })
+  })
+
   it("tells another assistant to ask before it goes against it", async () => {
     const repo = await setUp()
     await look(repo)

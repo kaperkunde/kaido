@@ -8,8 +8,10 @@ import type { ForgeFileChange } from "@/lib/core/contracts/forge"
 import { scrub } from "@/lib/core/fix/scrub"
 import { strictTools } from "@/lib/core/review/llm"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
+import { OPINION } from "@/lib/strings/pulls"
 
 import { plainWords, type Advice } from "./opinion"
+import { LOCK, MANIFEST, type Uses } from "./uses"
 
 /**
  * What the model is asked about a pull request. Everything that comes from it
@@ -28,7 +30,7 @@ Verdicts:
 - close: it has no use any more, because what it changes is not used, or because it undoes or repeats what is there.
 - step: something outside the code has to happen before it is merged and deployed, such as moving a database's data, or setting a new variable that the app does not start without. Name it in step. A step that can wait until after the merge does not count.
 
-For a dependency, read in the release notes what changes between the two versions, and compare that with how the app uses it. A breaking change in something the app does not use is no reason against a merge. You see only part of the code: where you cannot tell whether something breaks, say so in the summary, and do not claim that you checked it.
+For a dependency, read in the release notes what changes between the two versions, and compare that with how the app uses it. A breaking change in something the app does not use is no reason against a merge. You see only part of the code: where you cannot tell whether something breaks, say so in the summary, and do not claim that you checked it. Say that something is not used only where you are told that the app's files were read and do not have it. That it could not be checked is no reason for any verdict.
 
 Write summary for a busy person: one or two short, plain sentences. First what the change does for the people who use the app, then why you recommend this; with fix, what has to be put right. Write for somebody who does not know the code and reads only this, on a phone: no names of files or functions, and no jargon where a plain word does. No links, no names of people, no quotes, no secrets.`
 
@@ -42,10 +44,6 @@ const SUMMARY_MAX = 400
 const MAX_OUTPUT_TOKENS = 16_000
 const TIMEOUT_MS = 180_000
 
-const LOCK =
-  /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|[\w.-]+\.lockb?|pnpm-lock\.yaml|go\.sum)$/i
-const MANIFEST =
-  /(^|\/)(package\.json|composer\.json|pyproject\.toml|Cargo\.toml|Pipfile|go\.mod|requirements[\w.-]*\.txt)$/i
 /** A name, then its version, as manifests have them. */
 const DEPENDENCY =
   /^\s*(?:require\s+)?["']?(@?[\w.-]+(?:\/[\w.-]+)*)["']?\s*(?:[:=~<>]=?|\s)\s*["'{\[]?.*\d/
@@ -90,12 +88,6 @@ export function diffKey(files: ForgeFileChange[]): string | null {
   return createHash("sha256").update(JSON.stringify(change)).digest("hex")
 }
 
-export type Uses = {
-  name: string
-  /** Null: it could not be searched for. */
-  places: { path: string; lines: string }[] | null
-}
-
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
 
@@ -123,6 +115,16 @@ function diffText(files: ForgeFileChange[]): string {
   return out.join("\n\n")
 }
 
+/** Kaido's own words: which of the three it was. */
+const USES: Record<Uses["state"], string> = {
+  found:
+    "Found: the app's code has this dependency that changes in these places, and maybe in more:",
+  absent:
+    "Not there: the app's files were read, and none has the name of this dependency that changes, apart from manifests, lock files and documentation, which were left out. It can still be in use without its name in the code, such as a command line tool that a script runs, a plugin, a package of types, or one that is imported under another name:",
+  unknown:
+    "Could not search: nobody could check where the app uses this dependency that changes. It may well be in use, so do not say or suggest that it is not, and do not recommend close. A sentence that this could not be checked is added to your summary, so leave that out:",
+}
+
 export function opinionMessage(input: {
   title: string
   body: string
@@ -142,17 +144,14 @@ export function opinionMessage(input: {
     quote(input.body || "(none)", "description", DESCRIPTION_MAX),
     "The diff:",
     quote(diffText(input.files), "diff", DIFF_MAX + 40_000),
-    ...input.uses.flatMap(({ name, places }) => [
-      "Where the app's code has a dependency that changes, as far as a search found it:",
+    ...input.uses.flatMap((use) => [
+      USES[use.state],
       quote(
         [
-          name,
-          places === null
-            ? "[the code could not be searched]"
-            : places
-                .filter(({ path }) => !LOCK.test(path) && !MANIFEST.test(path))
-                .map(({ path, lines }) => `${path}\n${lines}`)
-                .join("\n\n") || "[found nowhere else]",
+          use.name,
+          ...(use.state === "found"
+            ? use.places.map(({ path, lines }) => `${path}\n${lines}`)
+            : []),
         ].join("\n\n"),
         "use in the code",
         USES_MAX,
@@ -171,13 +170,26 @@ const answer = z.object({
 
 export type Answer = { verdict: Advice; summary: string; step: string | null }
 
-/** What the model gave, cleaned, or what is wrong with it. */
-export function readOpinion(given: unknown): Answer | { problem: string } {
+/**
+ * What the model gave, cleaned, or what is wrong with it. `unchecked`: where a
+ * dependency is used could not be checked, which no close may rest on.
+ */
+export function readOpinion(
+  given: unknown,
+  unchecked = false,
+): Answer | { problem: string } {
   const read = answer.safeParse(given)
   if (!read.success) return { problem: "it does not have the asked for fields" }
   const { verdict } = read.data
-  const summary = plainWords(read.data.summary, SUMMARY_MAX)
-  if (!summary) return { problem: "summary is empty" }
+  const words = plainWords(read.data.summary, SUMMARY_MAX)
+  if (!words) return { problem: "summary is empty" }
+  if (unchecked && verdict === "close") {
+    return {
+      problem:
+        "close is not possible where the use of a dependency could not be checked",
+    }
+  }
+  const summary = unchecked ? `${words} ${OPINION.unchecked}` : words
   if (verdict !== "step") return { verdict, summary, step: null }
   const step = plainWords(read.data.step ?? "", SUMMARY_MAX)
   return step
@@ -190,6 +202,7 @@ export async function askOpinion(
   runModel: RunModel<null>,
   model: string,
   message: string,
+  unchecked: boolean,
 ): Promise<Answer | null> {
   let problem = ""
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -242,7 +255,7 @@ export async function askOpinion(
     })
     const call = result.toolCalls.find((row) => row.toolName === OPINION_TOOL)
     const read = call
-      ? readOpinion(call.input)
+      ? readOpinion(call.input, unchecked)
       : { problem: "it did not call the tool" }
     if (!("problem" in read)) return read
     problem = read.problem
