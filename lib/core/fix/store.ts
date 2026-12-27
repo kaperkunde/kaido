@@ -16,6 +16,10 @@ export type TimelineFacts = {
   failed?: { key: string; checks: FailedCheck[] }
   /** What the session said it did. Untrusted. */
   said?: string
+  /** A permission Kaido declined by itself: which request, of which kind. */
+  declined?: { id: string | null; kind: string }
+  /** One that a person is asked about. Untrusted. */
+  permission?: { wants: string | null; why: string | null }
 }
 
 export function timelineOf(run: Pick<FixRun, "timeline">): TimelineEntry[] {

@@ -1,3 +1,4 @@
+import { fail } from "@kaperkunde/next-kit"
 import {
   afterAll,
   afterEach,
@@ -345,6 +346,70 @@ describe("a question by a call", () => {
   })
 })
 
+describe("a fix that asked by a call and has a branch", () => {
+  const BRANCH = "claude/export"
+  /** Minutes from now that the branch was last pushed. */
+  function push(repo: string, minutes: number) {
+    fakes.forge.branches.add(`${repo}:${BRANCH}`)
+    fakes.forge.pushedAt.set(
+      `${repo}:${BRANCH}`,
+      new Date(Date.now() + minutes * 60_000),
+    )
+  }
+
+  it("is done when it pushed after that and ends in free words", async () => {
+    const { id, key, issue, repo } = await running()
+    await call(key)
+    push(repo.fullName, 1)
+    await say(id, "I solved it myself.", BRANCH)
+    expect(await read(id)).toMatchObject({ branch: BRANCH, abandonNote: null })
+    expect((await read(id)).state).not.toBe("paused")
+    expect(await cards(issue.id)).toHaveLength(0)
+  })
+
+  it.each([
+    ["pushed before it asked", -1, "I asked the team."],
+    ["still needs a person", 1, `${NEEDS}\nIt needs a choice.`],
+    ["asks again in free words", 1, `Pushed.\n${askLine()}`],
+  ])("waits when it %s", async (_, minutes, words) => {
+    const { id, key, issue, repo } = await running()
+    await call(key)
+    push(repo.fullName, minutes)
+    await say(id, words, BRANCH)
+    expect((await read(id)).state).toBe("paused")
+    expect((await cards(issue.id)).map((row) => row.ask)).toEqual([ASK])
+  })
+
+  it("waits when what it pushed has no changes", async () => {
+    const { id, key, repo } = await running()
+    await call(key)
+    push(repo.fullName, 1)
+    fakes.forge.diffs.set(`${repo.fullName}:${BRANCH}`, {
+      files: [],
+      additions: 0,
+      deletions: 0,
+    })
+    await say(id, "I asked the team.", BRANCH)
+    expect((await read(id)).state).toBe("paused")
+  })
+
+  it("is looked at again when the forge does not answer", async () => {
+    const { id, key, repo } = await running()
+    await call(key)
+    push(repo.fullName, 1)
+    const { readLastPush } = fakes.forge
+    fakes.forge.readLastPush = async () => fail("UNAVAILABLE", "No answer.")
+    await say(id, "I solved it myself.", BRANCH)
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      error: "No answer.",
+    })
+    fakes.forge.readLastPush = readLastPush
+    await pass()
+    expect(await read(id)).toMatchObject({ branch: BRANCH, abandonNote: null })
+  })
+})
+
 describe("without a call", () => {
   it("takes the form from the last message", async () => {
     const { id, issue } = await running()
@@ -377,7 +442,7 @@ describe("a session on a pull request", () => {
     options: [],
   }
 
-  it("asks with its own key and its own choices", async () => {
+  async function atWork() {
     bench.reset()
     const repo = await bench.repo()
     bench.open(repo.fullName, 1)
@@ -395,8 +460,43 @@ describe("a session on a pull request", () => {
     })
     expect(pressed).toMatchObject({ ok: true })
     await bench.pass()
-    const key = keyIn(bench.sessions()[0]!.run.task)
     const run = await bench.run(repo.id)
+    const key = keyIn(fakes.fixer.sessions.get(run.sessionId!)!.run.task)
+    return { repo, run, key }
+  }
+
+  it.each([
+    ["pushed after that", 1, "Solved it.", true],
+    ["pushed before that", -1, "I asked the team.", false],
+    ["still needs a person", 1, `${NEEDS}\nThe key has expired.`, false],
+  ])("that asked and %s", async (_, minutes, said, taken) => {
+    const { repo, key } = await atWork()
+    expect((await call(key, PULL)).status).toBe(200)
+    const { branch, sha } = await bench.push(repo.id, { said })
+    fakes.forge.pushedAt.set(
+      `${repo.fullName}:${branch}`,
+      new Date(Date.now() + minutes * 60_000),
+    )
+    await bench.pass()
+    expect(bench.calls("advanceBranch")).toHaveLength(taken ? 1 : 0)
+    const run = await bench.run(repo.id)
+    expect(run.ask).toEqual(taken ? null : PULL)
+    expect(run.headSha === sha).toBe(taken)
+  })
+
+  it("that asked and pushed nothing waits for a person", async () => {
+    const { repo, run, key } = await atWork()
+    await call(key, PULL)
+    fakes.fixer.set(run.sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text: "I asked the team." },
+    })
+    await bench.pass()
+    expect((await bench.run(repo.id)).ask).toEqual(PULL)
+  })
+
+  it("asks with its own key and its own choices", async () => {
+    const { repo, run, key } = await atWork()
     expect(key).toBeDefined()
     expect(JSON.stringify(run)).not.toContain(key)
 

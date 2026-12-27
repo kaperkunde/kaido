@@ -8,6 +8,7 @@ import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { FixerAsk } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
+import { PermissionCard } from "@/components/fix/permission-card"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
@@ -121,6 +122,7 @@ export default async function FixRunPage({
               canStop={
                 !isFinal(run.state) &&
                 run.question !== "waiting" &&
+                !run.permission &&
                 !run.waitsOutside
               }
               canRetry={run.state === "failed" || run.state === "cancelled"}
@@ -161,8 +163,18 @@ export default async function FixRunPage({
             )}
           </span>
         </p>
-        {note && !isFinal(run.state) && <p className="break-words">{note}</p>}
+        {note && !run.permission && !isFinal(run.state) && (
+          <p className="break-words">{note}</p>
+        )}
       </div>
+
+      {run.permission && (
+        <PermissionCard
+          runId={run.id}
+          asked={run.permission}
+          sessionUrl={run.sessionUrl}
+        />
+      )}
 
       {asking && (
         <WaitingDecision

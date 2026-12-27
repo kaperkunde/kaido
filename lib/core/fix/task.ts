@@ -1,7 +1,7 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
-import { RETRY, WAIT } from "@/lib/strings/fix"
+import { RETRY, SCRATCH_RULE, WAIT } from "@/lib/strings/fix"
 
 import { inWords } from "./ask"
 import { askCallRules, type AskCall } from "./ask-call"
@@ -332,7 +332,7 @@ export function doesNotFit(input: TaskInput): boolean {
 /**
  * `short` leaves out what each repository holds, how to ask for one, how to
  * recommend closing the issue, how to set a question apart or ask it by a call,
- * and how to tell of a problem elsewhere.
+ * where scratch files go, and how to tell of a problem elsewhere.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -354,6 +354,7 @@ function assemble(input: TaskInput, short: boolean) {
     ...readRules(input, instructions !== "" && !reproducing, short),
     ...protectedRules(input),
     "- Do not put secrets in the code, in commits or in a workflow.",
+    short ? null : SCRATCH_RULE,
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.trusted
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."

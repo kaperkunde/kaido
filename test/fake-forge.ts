@@ -39,6 +39,8 @@ export type FakeForge = ForgeAdapter & {
   commits: Map<string, ForgeCommit[] | null>
   /** Who pushed a branch's head last, as "repo:branch"; nobody known else. */
   pushers: Map<string, string>
+  /** When a branch was last pushed, as "repo:branch"; long ago else. */
+  pushedAt: Map<string, Date>
   pullRequests: (ForgePullRequest & {
     repo: string
     title: string
@@ -118,6 +120,7 @@ export function fakeForge(): FakeForge {
     places: new Map(),
     commits: new Map(),
     pushers: new Map(),
+    pushedAt: new Map(),
     pullRequests: [],
     checks: new Map(),
     openPulls: new Map(),
@@ -288,7 +291,17 @@ export function fakeForge(): FakeForge {
     async readLastPush(repo, branch) {
       record("readLastPush", repo, branch)
       const by = forge.pushers.get(`${repo}:${branch}`)
-      return ok({ push: by ? { sha: headOf(repo, branch), by } : null })
+      const at = forge.pushedAt.get(`${repo}:${branch}`)
+      return ok({
+        push:
+          by || at
+            ? {
+                sha: headOf(repo, branch),
+                by: by ?? null,
+                at: at ?? new Date(0),
+              }
+            : null,
+      })
     },
     async readPullStanding(repo, number) {
       record("readPullStanding", repo, number)

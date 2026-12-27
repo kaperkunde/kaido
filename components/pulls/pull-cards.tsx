@@ -2,6 +2,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import Link from "next/link"
 
 import { Markdown } from "@/components/fix/markdown"
+import { PermissionCard } from "@/components/fix/permission-card"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
@@ -146,6 +147,7 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
   const answers = pull.needsYou && fixRun?.working ? fixRun : null
   const working = fixer !== null && !isOver(fixer.state)
   const open = !pull.merged && !pull.closed
+  const permission = open ? fixer?.permission : null
 
   const advice = (
     <>
@@ -195,8 +197,19 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
       </p>
 
       {ask && <Question ask={ask} stuck={fixer?.stuck ?? false} />}
-      {lead && <LeadLine {...lead} />}
-      {said && saidAbove && !isTold(said) && <Words text={said} />}
+      {permission ? (
+        <PermissionCard
+          pull
+          runId={fixer!.runId}
+          asked={permission}
+          sessionUrl={fixer!.sessionUrl}
+        />
+      ) : (
+        lead && <LeadLine {...lead} />
+      )}
+      {said && !permission && saidAbove && !isTold(said) && (
+        <Words text={said} />
+      )}
       {hold && !saysHold(pull) && !isTold(hold) && <Words text={hold} />}
       {!ask && advice}
       {pull.protectedChange && <Words text={pull.protectedChange} />}
@@ -206,7 +219,7 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
           {PULLS.answerIn(answers.number)}
         </Link>
       )}
-      {merge && pull.github && open && (
+      {merge && pull.github && open && !permission && (
         <div className="mt-1">
           <PullActions pull={pull} />
         </div>

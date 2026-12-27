@@ -29,6 +29,7 @@ function fakeServer() {
     interrupt_session: { sent: true },
     send_message: { sent: true, interrupted: null },
     archive_session: { archived: true },
+    answer_permission: { answered: true },
     unarchive_session: { unarchived: true },
     plan_usage: {
       summary: "…",
@@ -222,6 +223,57 @@ describe("the claude-sessions fixer", () => {
       "session_status",
       "get_session",
     ])
+  })
+
+  it("reads what a session wants to be allowed, also where little is said", async () => {
+    const server = fakeServer()
+    const ask = async (pending_permission?: unknown) => {
+      server.answers.session_status = {
+        state: "needs_permission",
+        ...(pending_permission === undefined ? {} : { pending_permission }),
+      }
+      const poll = await server.fixer.poll("cse_1")
+      return poll.ok && poll.permission
+    }
+    expect(
+      await ask({
+        request_id: "req_1",
+        tool_name: "Bash",
+        input: { command: "rm -f a.mjs" },
+        reason: "It deletes a file.",
+      }),
+    ).toEqual({
+      id: "req_1",
+      tool: "Bash",
+      wants: "rm -f a.mjs",
+      why: "It deletes a file.",
+    })
+    expect(await ask({ request_id: "req_2", tool_name: "Bash" })).toEqual({
+      id: "req_2",
+      tool: "Bash",
+    })
+    for (const unread of [undefined, null, "Bash", { input: 3 }]) {
+      expect(await ask(unread)).toEqual({})
+    }
+    server.answers.session_status = { state: "needs_answer" }
+    expect(await server.fixer.poll("cse_1")).not.toHaveProperty("permission")
+  })
+
+  it("answers a permission with a no, and never with anything else", async () => {
+    const server = fakeServer()
+    expect(await server.fixer.decline("cse_1", "Go on", "req_1")).toEqual({
+      ok: true,
+    })
+    expect(await server.fixer.decline("cse_1", "Go on")).toEqual({ ok: true })
+    const args = { session_id: "cse_1", decision: "deny", message: "Go on" }
+    expect(server.calls).toEqual([
+      { name: "answer_permission", args: { ...args, request_id: "req_1" } },
+      { name: "answer_permission", args },
+    ])
+    server.errors.answer_permission = "It was answered already."
+    expect(await server.fixer.decline("cse_1", "Go on")).toMatchObject({
+      ok: false,
+    })
   })
 
   it("sends a message into a session", async () => {

@@ -20,6 +20,8 @@ export type FakeFixer = Fixer & {
       stopped: boolean
       archived: boolean
       messages: string[]
+      /** What it was told with each no. */
+      declined: { message: string; id?: string }[]
     }
   >
   /** While true, sending a message fails. */
@@ -77,6 +79,7 @@ export function fakeFixer(): FakeFixer {
         stopped: false,
         archived: false,
         messages: [],
+        declined: [],
       })
       return ok({
         externalId,
@@ -92,6 +95,12 @@ export function fakeFixer(): FakeFixer {
       if (fixer.down || fixer.refuseSend || !session) return unavailable()
       if (fixer.limit) return fail("INVALID", fixer.limit)
       session.messages.push(message)
+      return ok()
+    },
+    async decline(externalId, message, id) {
+      const session = fixer.sessions.get(externalId)
+      if (fixer.down || !session) return unavailable()
+      session.declined.push({ message, ...(id ? { id } : {}) })
       return ok()
     },
     async stop(externalId) {

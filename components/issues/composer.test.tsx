@@ -66,6 +66,9 @@ vi.mock("@/components/forge/forge-issue-link", () => ({
 vi.mock("@/components/fix/findings", () => ({ Findings: nothing }))
 vi.mock("@/components/fix/fixer-pause", () => ({ FixerPause: nothing }))
 vi.mock("@/components/fix/issue-fix-runs", () => ({ IssueFixRuns: nothing }))
+vi.mock("@/components/fix/permissions-asked", () => ({
+  PermissionsAsked: nothing,
+}))
 vi.mock("@/components/fix/reproduction", () => ({ Reproduction: nothing }))
 vi.mock("@/components/fix/waiting-fix", () => ({ WaitingFix: nothing }))
 vi.mock("@/components/issues/header-actions", () => ({

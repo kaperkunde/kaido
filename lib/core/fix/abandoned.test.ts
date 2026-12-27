@@ -5,7 +5,7 @@ import { reviewQueue } from "@/lib/core/issues/overview"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { issuesToReview } from "@/lib/core/review/select"
 import { createRequest } from "@/lib/core/trust/request"
-import { ABANDON } from "@/lib/strings/fix"
+import { ABANDON, PERMISSION } from "@/lib/strings/fix"
 import { ASK, askLine, withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -528,6 +528,30 @@ describe("a question that is not complete", () => {
     await say(id, askLine())
     expect((await read(id)).state).toBe("paused")
     expect(fakes.fixer.sessions.size).toBe(1)
+    expect(await listed(at)).toMatchObject([
+      { ask: ASK, fixerNote: "Which one, A or B?", question: true },
+    ])
+  })
+
+  it("is still being completed after a person allowed it a step", async () => {
+    const at = await setUp()
+    const id = await running(at)
+    await say(id, BARE)
+    const { sessionId } = await read(id)
+    for (const request of ["req_1", "req_2", "req_3"]) {
+      fakes.fixer.set(sessionId!, {
+        state: "blocked",
+        blockedOn: PERMISSION.waits,
+        permission: { id: request, tool: "Bash", wants: "rm -f probe.mjs" },
+      })
+      await pass()
+    }
+    expect((await read(id)).state).toBe("blocked")
+    fakes.fixer.set(sessionId!, { state: "working" })
+    await pass()
+
+    await say(id, askLine())
+    expect((await read(id)).state).toBe("paused")
     expect(await listed(at)).toMatchObject([
       { ask: ASK, fixerNote: "Which one, A or B?", question: true },
     ])

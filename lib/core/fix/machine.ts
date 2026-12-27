@@ -1,3 +1,4 @@
+import type { Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
 import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
@@ -23,6 +24,7 @@ import {
   INSTRUCTIONS,
   LIMIT,
   OUTSIDE,
+  PERMISSION,
   RESUME,
   RETRY,
   WAIT,
@@ -44,6 +46,8 @@ import {
   askedByCall,
   mayAskAgain,
   newAskCall,
+  NOT_PUSHED,
+  pushedSince,
   withAsked,
   withoutKey,
 } from "./ask-call"
@@ -97,6 +101,7 @@ import {
   startWait,
   type Seen,
 } from "./outside"
+import { onPermission } from "./permission"
 import { resumeRun } from "./queue"
 import { readQuiet } from "./quiet"
 import { keptTest, readReproduction } from "./reproduce"
@@ -1014,6 +1019,7 @@ function completing(run: FixRun): boolean {
         // It only stopped on the way: it still has the same to do.
         (event === RESUME.resumed &&
           since[index - 1] !== BLOCKED &&
+          since[index - 1] !== PERMISSION.asks &&
           since[index - 1] !== LIMIT.stopped),
     )
   )
@@ -1086,6 +1092,27 @@ async function sendBack(
   return true
 }
 
+/** Whether its session pushed more of the fix after it asked a person. */
+async function pushedMore(
+  db: Db,
+  run: FixRun,
+  poll: FixerPoll,
+  askedAt: Date | null,
+  overdue: boolean,
+): Promise<Result<{ pushed: boolean }>> {
+  const branch = run.prNumber ? run.branch : usableBranch(poll.branch, run)
+  if (!branch || (await othersBranch(db, run, branch))) return NOT_PUSHED
+  const linked = await forgeFor(db, run.repoId)
+  if (!linked.ok) return NOT_PUSHED
+  const more = await pushedSince(linked, askedAt, {
+    branch,
+    from: run.headSha ?? run.buildsOnSha ?? run.testSha ?? run.baseBranch,
+    // A failing test on its own is never delivered.
+    except: run.headSha ? [] : run.testFiles,
+  })
+  return more.ok || !overdue ? more : NOT_PUSHED
+}
+
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const fixer = getFixer()
   const overdue =
@@ -1103,7 +1130,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const fresh = heard(run, heardFrom)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { fixRunId: run.id })
-  const reported = withAsked(heardFrom, asked, {
+  const joined = await withAsked(heardFrom, asked, {
     allowed: ISSUE_ASKS,
     isEnd: (text) =>
       Boolean(
@@ -1113,8 +1140,12 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         readOutside(text),
       ),
     completing: completing(run),
+    pushed: async () =>
+      fresh ? pushedMore(db, run, heardFrom, asked!.at, overdue) : NOT_PUSHED,
     now,
   })
+  if (!joined.ok) return waitWith(db, run, now, joined.message)
+  const reported = joined.poll
   const last = reported.lastMessage?.text
   // Its last words are an end Kaido knows.
   const finished = Boolean(
@@ -1163,6 +1194,29 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     }
   }
 
+  if (poll.state === "blocked" && poll.permission) {
+    await onPermission(run, poll.permission, now, async ({ person }, entry) => {
+      const moved = await move(
+        db,
+        run,
+        {
+          ...(person
+            ? { state: "blocked", blockedOn: PERMISSION.waits }
+            : { state: "session_running", blockedOn: null }),
+          // The time it waited for a person does not count.
+          ...(!person && run.state === "blocked" ? { startedAt: now } : {}),
+          summary,
+          error: null,
+        },
+        now,
+        entry?.event,
+        entry?.detail,
+        entry?.facts,
+      )
+      return moved !== null
+    })
+    return
+  }
   if (poll.state === "blocked") {
     const blockedOn = oneLine(poll.blockedOn ?? "The session waits for you.")
     await move(
@@ -1210,7 +1264,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (lost && again) return hold(db, run, now, again)
     // It only had to say its question better: that one stands.
     if (lost && completing(run)) {
-      const form = asked && `${ASK_MARK} ${JSON.stringify(asked)}`
+      const form = asked && `${ASK_MARK} ${JSON.stringify(asked.ask)}`
       const again = form ? askedAgain(run, form) : null
       return pause(db, run, now, again ?? askedFirst(run), poll)
     }

@@ -1,4 +1,4 @@
-import { timelineOf } from "@/lib/core/fix/store"
+import { timelineOf, type TimelineFacts } from "@/lib/core/fix/store"
 import type { Db } from "@/lib/db"
 import type {
   Prisma,
@@ -55,6 +55,7 @@ export async function movePull(
   now: Date,
   event?: string,
   detail?: string,
+  facts?: TimelineFacts,
 ): Promise<PullRun | null> {
   const state = (change.state as PullRunState | undefined) ?? run.state
   const ending = isOver(state) && !isOver(run.state)
@@ -74,7 +75,12 @@ export async function movePull(
         ? {
             timeline: [
               ...timelineOf(run),
-              { at: now.toISOString(), event, ...(detail ? { detail } : {}) },
+              {
+                at: now.toISOString(),
+                event,
+                ...(detail ? { detail } : {}),
+                ...facts,
+              },
             ],
           }
         : {}),

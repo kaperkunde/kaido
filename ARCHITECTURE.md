@@ -788,7 +788,9 @@ that fills a seam there must keep honouring its override.
   `withAsked` puts it into the last message as if it had been written there, so
   all that follows is one way and gives one card. A whole form in the message is
   newer and counts instead. A session that ended in another way Kaido knows, as
-  with a note about its change, no longer asks.
+  with a note about its change, no longer asks. Nor does one that pushed more
+  work after it asked (`AskKey.askedAt` against the forge's `readLastPush`) and
+  does not say needs_person at the end: its work is taken as usual.
 - Every session that may ask gets a key of its own in its task. The stored task
   has it left out, `scrub` takes it out of a session's words, and the database
   has its hash. It works while a session of that run is at work, and is deleted
@@ -801,6 +803,25 @@ that fills a seam there must keep honouring its override.
 - The last message stays the way where the call cannot be made: `KAIDO_URL` is not
   https (then no key is made), the session's network does not reach it, or a task
   has no room for the rule.
+
+## When a session stops on a permission
+
+- Claude's safety check can stop a session until a person allows one step. Kaido
+  never allows it: `Fixer` has only `decline`. `onPermission`
+  (`lib/core/fix/permission.ts`) says no and tells the session to go on without
+  the step, for fix and pull request runs alike.
+- It does so twice for one kind of request, which is one tool, counted from the
+  session's start or the last time a person dealt with it. The next one, or one
+  that still stands 5 minutes after the no, waits for a person: the run is
+  `blocked` and its card has what the session wants to run, and why.
+- "Go on without it" (`go_on_without_permission`) only lets the run go on; the
+  next pass declines what is still asked. Allowing is done in the session, where
+  the request is left standing.
+- It is kept in the timeline (`declined`, `permission`), cut short and without
+  secrets. The server may leave the command out, so nothing depends on it.
+- The run stays `blocked` rather than `paused`, as its session can go on at any
+  moment. So it holds its place, and is no question on the issue: its card
+  stands above those on the Issues screen, and the badge counts it.
 
 ## Few taps
 

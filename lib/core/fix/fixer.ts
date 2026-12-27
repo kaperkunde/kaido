@@ -27,6 +27,7 @@ export function getFixer(): Fixer {
     start: unconfigured,
     poll: unconfigured,
     send: unconfigured,
+    decline: unconfigured,
     stop: unconfigured,
     archive: unconfigured,
     unarchive: unconfigured,

@@ -256,20 +256,24 @@ describe("the GitHub adapter", () => {
     expect(await read()).toMatchObject({ ok: false, code: "TOO_LARGE" })
   })
 
-  it("tells who pushed to a branch last", async () => {
+  it("tells who pushed to a branch last, and when", async () => {
+    const timestamp = "2026-12-20T10:00:00Z"
     route = () => ({
-      body: [{ after: "abc", actor: { login: "renovate[bot]" } }],
+      body: [{ after: "abc", timestamp, actor: { login: "renovate[bot]" } }],
     })
     const read = () => adapter().readLastPush("acme/web", "renovate/ws-8.x")
     expect(await read()).toEqual({
       ok: true,
-      push: { sha: "abc", by: "renovate[bot]" },
+      push: { sha: "abc", by: "renovate[bot]", at: new Date(timestamp) },
     })
     expect(server.requests[0]?.url).toBe(
       "/repos/acme/web/activity?ref=refs%2Fheads%2Frenovate%2Fws-8.x&direction=desc&per_page=1",
     )
-    route = () => ({ body: [{ after: "abc", actor: null }] })
-    expect(await read()).toEqual({ ok: true, push: { sha: "abc", by: null } })
+    route = () => ({ body: [{ after: "abc", timestamp, actor: null }] })
+    expect(await read()).toEqual({
+      ok: true,
+      push: { sha: "abc", by: null, at: new Date(timestamp) },
+    })
     route = () => ({ body: [] })
     expect(await read()).toEqual({ ok: true, push: null })
   })
