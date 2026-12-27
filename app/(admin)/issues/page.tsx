@@ -3,6 +3,7 @@ import { Input, Select } from "@kaperkunde/ui/input"
 
 import { ExportButton } from "@/components/issues/export-button"
 import { NoOrganization, VerdictPill } from "@/components/issues/parts"
+import { landingsOf } from "@/components/review/landings"
 import {
   ReviewProgress,
   ReviewRefresh,
@@ -82,7 +83,7 @@ export default async function IssuesPage({
   const rows = triaging
     ? result.issues.filter((issue) => issue.status !== "waiting_review")
     : result.issues
-  const repos = Object.fromEntries(setup.repos.map((r) => [r.id, r]))
+  const repos = landingsOf(setup)
 
   const more = [
     filter.verdict,

@@ -16,11 +16,10 @@ describe("what the fixer asks", () => {
     expect(shown).not.toContain("<details")
   })
 
-  it("opens a long note in place and shows the question anyway", () => {
+  it("opens a long note in place, whole and once", () => {
     const shown = html(`${"A finding.\n".repeat(100)}Which one, A or B?`)
     expect(shown).toContain(ABANDON.whole)
-    const after = shown.split("</details>")[1]!
-    expect(after).toContain("Which one, A or B?")
-    expect(after).not.toContain("A finding.")
+    expect(shown.split("Which one, A or B?")).toHaveLength(2)
+    expect(shown.split("</details>")[1]).not.toContain("Which one")
   })
 })

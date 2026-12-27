@@ -23,6 +23,16 @@ export function llmConfig(): LlmConfig {
   })
 }
 
+/**
+ * Whether a tool may be marked strict: the model then cannot leave out a field
+ * or make one up. Only Anthropic's own API is known to take it, and its client
+ * leaves the mark out for a model without it. The answer is checked either way.
+ */
+export function strictTools(): boolean {
+  const config = llmConfig()
+  return config.provider === "anthropic" && config.baseURL === ANTHROPIC_URL
+}
+
 /** A fetch that adds the operator's headers to every request. */
 function fetchWith(headers: Record<string, string>): typeof fetch {
   return (input, init) => {

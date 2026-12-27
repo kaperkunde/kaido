@@ -1,17 +1,13 @@
 import type { FixStep } from "@/lib/generated/prisma/enums"
 import { ABANDON, COMMENTS, REPRODUCE } from "@/lib/strings/fix"
 
+import { Markdown } from "./markdown"
+
 /** Longer than this opens in place. */
 const LONG = 600
 const LONG_LINES = 10
 
-/** The end of a long note, where the question is: the last line. */
-function ending(note: string): string {
-  const last = note.trimEnd().split("\n").at(-1) ?? ""
-  return last.length > LONG / 2 ? `…${last.slice(-LONG / 2)}` : last
-}
-
-/** A session's own words. Untrusted: plain text only. */
+/** A session's own words. Untrusted: only through `Markdown`. */
 export function FixerNote({
   note,
   step,
@@ -28,32 +24,26 @@ export function FixerNote({
 }) {
   if (!note) return null
   const long = note.length > LONG || note.split("\n").length > LONG_LINES
-  const whole = <p className="break-words whitespace-pre-wrap">{note}</p>
-  const inPlace = (
-    <details>
-      <summary className="flex min-h-11 cursor-pointer items-center underline md:min-h-8">
-        {ABANDON.whole}
-      </summary>
-      {whole}
-    </details>
-  )
-  if (folded) return inPlace
   return (
     <div>
-      <p className="text-muted-foreground text-sm">
-        {question
-          ? ABANDON.asks
-          : step === "reproduce"
-            ? REPRODUCE.said
-            : ABANDON.said}
-      </p>
-      {long ? (
-        <>
-          {inPlace}
-          <p className="break-words whitespace-pre-wrap">{ending(note)}</p>
-        </>
+      {!folded && (
+        <p className="text-muted-foreground text-sm">
+          {question
+            ? ABANDON.asks
+            : step === "reproduce"
+              ? REPRODUCE.said
+              : ABANDON.said}
+        </p>
+      )}
+      {long || folded ? (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center underline md:min-h-8">
+            {ABANDON.whole}
+          </summary>
+          <Markdown text={note} />
+        </details>
       ) : (
-        whole
+        <Markdown text={note} />
       )}
     </div>
   )

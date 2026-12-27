@@ -218,11 +218,11 @@ it. Its note is on the fix run.
 A session may end without a change. "Already fixed" and "not a bug" close the
 issue and tell the watchers. When you chose the fix yourself, "not a bug" comes
 back to you instead, and approving it closes the issue. "Needs a person" sends
-it to your review, for instance with a question about scope. Answer in a comment
-for the fixer, then choose fix: the next session gets the question and your
-answer. If the reviewer starts the next fix before anybody answered, it becomes a
-pull request and is not merged. The fixer never closes a trusted request, or an
-issue with a comment it had not received. An issue that got a new report after the session started is reviewed again. The
+it to your review as a card: what the issue is about, what is asked, and a button
+for each answer, the recommended one first. You can always type another answer. If the reviewer starts the next fix before anybody answered, it becomes a
+pull request and is not merged. A trusted request closes by
+itself only when it is already fixed; "not a bug" is up to you. The fixer never
+closes an issue with a comment it had not received. An issue that got a new report after the session started is reviewed again. The
 session has read what the public wrote, so check closed issues if that matters
 to you.
 

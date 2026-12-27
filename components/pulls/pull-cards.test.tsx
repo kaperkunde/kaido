@@ -12,14 +12,6 @@ vi.mock("@kaperkunde/ui/button", () => ({
   }: React.ComponentProps<"button"> & { variant?: string }) => (
     <button data-variant={variant} {...props} />
   ),
-  buttonVariants: () => "",
-}))
-// Closed, it draws nothing on the server.
-vi.mock("@kaperkunde/ui/menu", () => ({
-  Menu: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-  MenuContent: ({ children }: React.PropsWithChildren) => <>{children}</>,
-  MenuTrigger: (props: React.ComponentProps<"button">) => <button {...props} />,
-  MenuItem: (props: React.ComponentProps<"button">) => <button {...props} />,
 }))
 vi.mock("@/lib/actions/pulls", () => ({
   mergePullAction: vi.fn(),
@@ -29,6 +21,7 @@ vi.mock("@/lib/actions/pulls", () => ({
 }))
 
 const pull: PullRow = {
+  ask: null,
   repoId: "r",
   repo: "acme/web",
   number: 1,
@@ -146,11 +139,7 @@ describe("the button on a pull request", () => {
       close: why,
       opinion: advises("close", { summary: why, byRule: true }),
     }
-    expect(buttons(change)).toEqual([
-      "Close pull request",
-      "More",
-      "Fix, then merge",
-    ])
+    expect(buttons(change)).toEqual(["Close pull request", "Fix, then merge"])
     expect(buttons({ ...change, dropped: true })).toEqual([
       "Close pull request",
     ])
@@ -159,7 +148,7 @@ describe("the button on a pull request", () => {
   it("offers that beside the merge once somebody pushed", () => {
     expect(
       buttons({ close: "main has it already.", closeOlder: true }),
-    ).toEqual(["Merge", "More", "Close pull request"])
+    ).toEqual(["Merge", "Close pull request"])
   })
 
   it("says why one was closed, and asks for nothing", () => {
@@ -179,15 +168,11 @@ describe("the button on a pull request", () => {
     const held: Partial<PullRow> = { ready: false, hold, waitsFor: hold }
     const times = (text: string, part: string) => text.split(part).length - 1
 
-    it("says why, and offers to merge or to close it only in the menu", () => {
+    it("says why, and makes neither merging nor closing the main button", () => {
       const shown = html(held)
       expect(times(shown, "move the data.")).toBe(1)
       expect(shown).not.toContain("Ready to merge")
-      expect(buttons(held)).toEqual([
-        "More",
-        "Merge anyway",
-        "Close pull request",
-      ])
+      expect(buttons(held)).toEqual(["Merge anyway", "Close pull request"])
     })
 
     it("says it once where the fixer's run ended for it", () => {
@@ -203,9 +188,9 @@ describe("the button on a pull request", () => {
 
     it("offers no merge that cannot be, and no close under a fix run", () => {
       const fork = { ...held, checks: "failed" as const, ownBranch: false }
-      expect(buttons(fork)).toEqual(["More", "Close pull request"])
+      expect(buttons(fork)).toEqual(["Close pull request"])
       const run = { ...held, fixRun, waitsFor: "Waits for the fixer" }
-      expect(buttons(run)).toEqual(["More", "Merge anyway"])
+      expect(buttons(run)).toEqual(["Merge anyway"])
       expect(html(run)).toContain("Waits for the fixer")
       expect(html(run)).toContain("move the data.")
     })
@@ -216,35 +201,35 @@ describe("the button on a pull request", () => {
     const waits = { summary: null }
 
     it.each<[string, Partial<PullRow>, string[]]>([
-      ["merge", { opinion: advises("merge") }, ["Merge", "More", close]],
+      ["merge", { opinion: advises("merge") }, ["Merge", close]],
       [
         "fix",
         { opinion: advises("fix"), toFix: "Put it right." },
-        ["Fix, then merge", "More", "Merge", close],
+        ["Fix, then merge", "Merge", close],
       ],
-      ["close", { opinion: advises("close") }, [close, "More", "Merge anyway"]],
-      ["step", { opinion: advises("step") }, ["More", "Merge anyway", close]],
+      ["close", { opinion: advises("close") }, [close, "Merge anyway"]],
+      ["step", { opinion: advises("step") }, ["Merge anyway", close]],
       [
         "step, with the fixer's reason",
         { opinion: advises("step", { byRule: true }), hold: "Move the data." },
-        ["More", "Merge anyway", close],
+        ["Merge anyway", close],
       ],
       [
         "nothing for now",
         { opinion: advises(null, { state: "looking", ...waits }) },
-        ["More", "Merge", close],
+        ["Merge", close],
       ],
       [
         "nothing while its usage is out",
         { opinion: advises(null, { state: "paused", ...waits }) },
-        ["More", "Merge", close],
+        ["Merge", close],
       ],
       [
         "nothing, as it failed",
         { opinion: advises(null, { state: "failed", ...waits }) },
-        ["Merge", "More", close],
+        ["Merge", close],
       ],
-    ])("has %s as the button, and the others in the menu", (_, change, all) => {
+    ])("has %s as the button, and the others beside it", (_, change, all) => {
       expect(buttons(change).filter((name) => name !== "Look again")).toEqual(
         all,
       )

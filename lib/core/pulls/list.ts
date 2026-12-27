@@ -7,6 +7,7 @@ import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 import { JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
 
+import { pullAsk } from "./ask"
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason } from "./hold"
@@ -65,6 +66,7 @@ const runBrief = {
   waitingForIssueId: true,
   protectedFiles: true,
   protectedWhy: true,
+  ask: true,
 } as const
 
 type Brief = Pick<PullRun, keyof typeof runBrief>
@@ -361,7 +363,29 @@ export async function listOpenPulls(
             run: pullRun,
             now,
           })
+    const github = pull.provider === "github"
+    // What a session asked is about the commit it saw.
+    const ended =
+      pullRun && pullRun.headSha === pull.headSha
+        ? isOver(pullRun.state) || isStuck(pullRun)
+        : false
     return {
+      ask:
+        needsYou && github
+          ? pullAsk({
+              title: pull.title,
+              base: pull.base,
+              form: ended ? pullRun!.ask : null,
+              opinion,
+              hold,
+              close: close && !close.older ? close.why : null,
+              red: Boolean(pull.checks === "failed" || pull.conflicts || toFix),
+              fixable: pull.ownBranch && pull.fixing,
+              stuck: Boolean(pullRun?.merge && isStuck(pullRun)),
+              fixerAsks: holder !== null,
+              waitsFor,
+            })
+          : null,
       repoId: pull.repoId,
       repo: pull.repo,
       number: pull.number,
@@ -399,7 +423,7 @@ export async function listOpenPulls(
       head: pull.headSha,
       ownBranch: pull.ownBranch,
       fixing: pull.fixing,
-      github: pull.provider === "github",
+      github,
       fixer: brief(pullRun, pull.headSha, closed),
     }
   })

@@ -1,4 +1,5 @@
 import { withIssueLock } from "@/lib/core/issues/lock"
+import { giveCard } from "@/lib/core/review/card"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { trustActivity, trustNotes } from "@/lib/strings/trust"
@@ -38,7 +39,7 @@ export async function handToPerson(db: Db, run: FixRun, now: Date, lost: Lost) {
       data: { status: "waiting_review" },
     })
     if (count === 0) return
-    await db.verdict.create({
+    const verdict = await db.verdict.create({
       data: {
         issueId: run.issueId,
         source: "ai",
@@ -51,6 +52,7 @@ export async function handToPerson(db: Db, run: FixRun, now: Date, lost: Lost) {
         createdAt: now,
       },
     })
+    await giveCard(db, verdict.id)
     await db.activityEntry.create({
       data: {
         issueId: run.issueId,
