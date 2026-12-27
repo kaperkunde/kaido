@@ -1,0 +1,151 @@
+import { IDLE } from "@kaperkunde/next-kit"
+import { resetRateLimits } from "@kaperkunde/security"
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest"
+
+import {
+  mailSignIn,
+  sessionEmail,
+  startSession,
+} from "@/lib/core/portal/account"
+import { findApp } from "@/lib/core/portal/apps"
+import { submitReport } from "@/lib/core/portal/submit"
+import type { Db } from "@/lib/db"
+import { createTestDb, type TestDb } from "@/test/db"
+import { makeApp } from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+
+import { signIn } from "./auth"
+import { confirmLink, signInByLink } from "./portal"
+
+// The forms that sign in or mail a sign-in link, with a browser's cookies.
+
+const web = vi.hoisted(() => ({
+  jar: new Map<string, string>(),
+  later: [] as (() => Promise<void>)[],
+  db: null as unknown,
+}))
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({
+    get: (name: string) =>
+      web.jar.has(name) ? { value: web.jar.get(name) } : undefined,
+    set: (name: string, value: string) => web.jar.set(name, value),
+    delete: (name: string) => web.jar.delete(name),
+  }),
+}))
+vi.mock("next/navigation", () => ({ redirect: () => undefined }))
+vi.mock("next/server", () => ({
+  after: (work: () => Promise<void>) => web.later.push(work),
+}))
+vi.mock("@/lib/db", () => ({ getDb: () => web.db }))
+vi.mock("@/lib/server/auth", async () => {
+  const { createAuth } = await import("@/lib/core/auth")
+  return { getAuth: () => createAuth(web.db as Db) }
+})
+
+const ANN = "ann@example.org"
+const EVE = "eve@example.org"
+const COOKIE = "kaido_reporter"
+
+let test: TestDb
+let mail: ReturnType<typeof useFakes>["mail"]
+let org: string
+let slug: string
+
+beforeAll(async () => {
+  test = await createTestDb()
+  web.db = test.db
+  const app = await makeApp(test.db, {
+    portalEnabled: true,
+    acceptedTrust: ["verified_email", "unverified_email"],
+  })
+  slug = app.slug
+  org = (
+    await test.db.organization.findUniqueOrThrow({ where: { id: app.orgId } })
+  ).slug
+})
+afterAll(async () => {
+  resetOverrides()
+  await test.close()
+})
+beforeEach(() => {
+  resetRateLimits()
+  mail = useFakes().mail
+  web.jar.clear()
+  web.later.length = 0
+})
+
+const form = (fields: Record<string, string>) => {
+  const data = new FormData()
+  for (const [name, value] of Object.entries(fields)) data.set(name, value)
+  return data
+}
+const lastToken = () =>
+  new URL(mail.at(-1)!.cta!.url).searchParams.get("token")!
+const signedInAs = async () =>
+  web.jar.has(COOKIE) ? sessionEmail(test.db, web.jar.get(COOKIE)!) : null
+const signInAs = async (email: string) =>
+  web.jar.set(COOKIE, (await startSession(test.db, { email }))!.token)
+
+let sent = 0
+async function reportLink(email: string) {
+  await submitReport(test.db, {
+    app: (await findApp(test.db, org, slug))!,
+    text: `Something number ${++sent} is broken here.`,
+    email,
+    honeypot: "",
+    ip: `198.51.100.${sent}`,
+  })
+  return { org, app: slug, token: lastToken() }
+}
+
+it("confirms a report without replacing another session unasked", async () => {
+  await signInAs(ANN)
+  const link = await reportLink(EVE)
+  expect(await confirmLink(IDLE, form(link))).toMatchObject({ status: "ok" })
+  expect(await signedInAs()).toBe(ANN)
+
+  const agreed = { ...(await reportLink(EVE)), replaces: ANN }
+  await confirmLink(IDLE, form(agreed))
+  expect(await signedInAs()).toBe(EVE)
+})
+
+it("signs in who confirms and has no session", async () => {
+  await confirmLink(IDLE, form(await reportLink(EVE)))
+  expect(await signedInAs()).toBe(EVE)
+})
+
+it("asks before a sign-in link replaces another session", async () => {
+  await confirmLink(IDLE, form(await reportLink(EVE)))
+  await signInAs(ANN)
+  await mailSignIn(test.db, EVE)
+  const token = lastToken()
+  expect(await signInByLink(IDLE, form({ token }))).toMatchObject({
+    status: "error",
+  })
+  expect(await signedInAs()).toBe(ANN)
+  // Refused, but not used up.
+  await signInByLink(IDLE, form({ token, replaces: ANN }))
+  expect(await signedInAs()).toBe(EVE)
+})
+
+const askLink = (email: string) => signIn(IDLE, form({ email, intent: "link" }))
+
+it("answers before it looks the address up and mails", async () => {
+  await confirmLink(IDLE, form(await reportLink(EVE)))
+  mail.length = 0
+  expect(await askLink(EVE)).toEqual(await askLink("nobody@example.org"))
+  expect(mail).toEqual([])
+  for (const work of web.later) await work()
+  expect(mail.map(({ to }) => to)).toEqual([EVE])
+})
+
+it("counts sign-in links and other mail to an address together", async () => {
+  await reportLink(EVE)
+  await reportLink(EVE)
+  for (let i = 0; i < 3; i++) {
+    expect(await askLink(EVE.toUpperCase())).toMatchObject({ status: "ok" })
+  }
+  expect(await askLink(EVE)).toMatchObject({ code: "RATE_LIMITED" })
+  expect(web.later).toHaveLength(3)
+})

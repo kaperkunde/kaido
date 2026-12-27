@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 
-import { HomeLink } from "@/components/public/home-link"
+import { HomeLinks } from "@/components/public/home-link"
 import { BrandHeader } from "@/components/shared/brand-header"
 import { Branded } from "@/components/shared/branded"
 import { PoweredBy } from "@/components/shared/powered-by"
@@ -22,18 +22,15 @@ export default async function PublicLayout({
   children: React.ReactNode
 }) {
   const branding = await getBranding(getDb())
-  const who = (await currentAdmin())
-    ? "admin"
-    : (await currentReporter())
-      ? "reporter"
-      : null
+  const admin = Boolean(await currentAdmin())
+  const reporter = Boolean(await currentReporter())
   return (
     <Branded
       branding={branding}
       className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-4 px-4 pt-3"
     >
-      <div className="-mb-3 flex justify-end">
-        <HomeLink who={who} />
+      <div className="-mb-3 flex flex-wrap justify-end gap-2">
+        <HomeLinks admin={admin} reporter={reporter} />
       </div>
       <BrandHeader branding={branding} />
       <main className="flex flex-1 flex-col gap-4">{children}</main>

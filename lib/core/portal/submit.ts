@@ -9,6 +9,7 @@ import {
   hashIp,
   HOUR,
   MAX_TEXT,
+  mayMail,
   sign,
   tooMany,
   within,
@@ -98,7 +99,11 @@ export async function submitReport(
       )
     ).length > 0
   const proven = signedIn && !listed
-  if (email && !proven && !within(5, HOUR, `mail:${email}`)) return tooMany()
+  // Apart from the mails, so that nobody else can use up a signed-in one's.
+  const allowed =
+    !email ||
+    (proven ? within(5, HOUR, `report:email:${email}`) : mayMail(email))
+  if (!allowed) return tooMany()
 
   const ingested = await ingestReport(db, {
     appId: app.id,
