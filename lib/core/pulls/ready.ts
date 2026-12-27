@@ -44,6 +44,8 @@ export type Around = {
   hold: string | null
   /** Kaido's opinion is still to come, or says to fix something first. */
   advice: "looking" | "fix" | null
+  /** What a person has to do for the merge outside Kaido (./block). */
+  block: string | null
   requiredChecks: string[]
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
@@ -78,6 +80,7 @@ function merging(
   pull: StoredPull,
   run: Run,
   absent: string[],
+  block: string | null,
   now: Date,
 ): Standing {
   if (run.state === "merging") return others(WAITS.merging)
@@ -85,7 +88,7 @@ function merging(
   const fixer = asks ? WAITS.fixerThenPress : WAITS.fixerThenMerge
   if (run.state !== "checking") return others(fixer)
   if (waitsForIssue(run)) return others(WAITS.issueThenMerge)
-  if (isStuck(run)) return you(WAITS.you)
+  if (isStuck(run)) return you(block ?? WAITS.you)
   // What is stored is about another commit than the one that waits.
   if (pull.headSha !== run.headSha) return others(WAITS.thenMerge([]))
   // The next look sends it to the fixer.
@@ -170,7 +173,9 @@ export function standing(
         ),
       )
     }
-    return run.merge ? merging(pull, run, required, now) : others(WAITS.fixer)
+    return run.merge
+      ? merging(pull, run, required, around.block, now)
+      : others(WAITS.fixer)
   }
   if (droppedByRenovate(pull)) return you(CLOSE.dropped)
   if (pull.draft) return others(WAITS.draft)
@@ -194,5 +199,5 @@ export function standing(
   if (pull.rules) return you(WAITS.rules[pull.rules])
   if (pull.conflicts === null) return others(WAITS.conflictsUnknown)
   if (around.advice === "looking") return others(WAITS.looking)
-  return you(around.advice === "fix" ? WAITS.fixFirst : null)
+  return you(around.advice === "fix" ? WAITS.fixFirst : around.block)
 }

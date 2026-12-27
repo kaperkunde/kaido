@@ -14,6 +14,7 @@ import type { AskDraft } from "@/lib/core/contracts/ask"
 import { plain, readAbandon } from "@/lib/core/fix/abandon"
 import { PULL_ASKS, readAsk } from "@/lib/core/fix/ask"
 import { forgeFor } from "@/lib/core/forge"
+import { refreshGrant } from "@/lib/core/forge/grant"
 import {
   askedByCall,
   mayAskAgain,
@@ -125,6 +126,7 @@ import {
   withTry,
   type PullFailure,
 } from "./failures"
+import { isWorkflowFile, stuckOf, type Stuck, type StuckInput } from "./block"
 import { readHold } from "./hold"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
@@ -233,6 +235,8 @@ async function needsPerson(
     note?: string | null
     waitingForIssueId?: string
     ask?: AskDraft
+    /** What kind of reason: the code, where nothing says else. */
+    stuck?: StuckInput
   } = {},
 ): Promise<void> {
   const waits = await movePull(
@@ -240,6 +244,7 @@ async function needsPerson(
     run,
     {
       ...extra,
+      stuck: extra.stuck ?? { code: "code" },
       // An earlier stop asked something else.
       ask: extra.ask ?? Prisma.DbNull,
       state: "checking",
@@ -259,6 +264,33 @@ async function needsPerson(
   }
 }
 
+/** Certain at once: neither another try nor the fixer gives the App more. */
+async function needsPermission(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  why: string,
+  {
+    files,
+    push,
+    ...extra
+  }: Pick<StuckInput, "files" | "push"> & {
+    failures?: PullFailure[]
+    note?: string | null
+  },
+): Promise<void> {
+  const { connectionId } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { connectionId: true },
+  })
+  // For the card: where a person gives it. Without an answer it has no links.
+  await refreshGrant(db, connectionId, now)
+  await needsPerson(db, run, now, why, {
+    ...extra,
+    stuck: { code: "permission", files, push },
+  })
+}
+
 /** Something failed: what to keep of it, or null where a person is due. */
 async function failed(
   db: Db,
@@ -266,6 +298,7 @@ async function failed(
   now: Date,
   kind: PullFailure["kind"],
   checks: FailedCheck[],
+  stuck?: StuckInput,
 ): Promise<PullFailure[] | null> {
   const { failures, goOn, tooMany } = withFailure(run, kind, checks)
   if (goOn) return failures
@@ -275,7 +308,7 @@ async function failed(
     : kind === "forge"
       ? PULL_RUN.refusedOften(why)
       : PULL_RUN.tooOften(why)
-  await needsPerson(db, run, now, said, { failures })
+  await needsPerson(db, run, now, said, { failures, stuck })
   return null
 }
 
@@ -1352,7 +1385,21 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       linked.repo,
       run.headRef,
       pushed,
+      // Only for the merge that a person pressed for.
+      {
+        workflows:
+          run.merge && run.mergeBy !== null && hit.some(isWorkflowFile),
+      },
     )
+    if (!moved.ok && moved.code === "NO_WORKFLOWS") {
+      await needsPermission(db, held, now, PULL_RUN.notPermittedPush, {
+        failures: withTry(run, { files: since.files, said }),
+        note,
+        files: hit.filter(isWorkflowFile),
+        push: { sha: pushed, files: hit },
+      })
+      return
+    }
     if (!moved.ok) {
       if (moved.code === "UNAVAILABLE" || moved.code === "RATE_LIMITED") {
         return forgeTrouble(db, held, now, moved.message)
@@ -1471,6 +1518,23 @@ export async function finishMerge(
     await end(db, run, now, "stopped", OPINION.notFixed)
     return
   }
+  const { ciFiles } = held
+  if (ciFiles.length > 0) {
+    // Never by a verdict or a rule, also where the file only moved away.
+    if (run.mergeBy === null) {
+      const files = oneLine(ciFiles.join(", "))
+      await end(db, run, now, "stopped", JUDGE.protected(files))
+      return
+    }
+    const { mergeWorkflows } = await db.repo.findUniqueOrThrow({
+      where: { id: run.repoId },
+      select: { mergeWorkflows: true },
+    })
+    if (!mergeWorkflows) {
+      await end(db, run, now, "passed", PULL_RUN.onGithub)
+      return
+    }
+  }
   if (run.protectedFiles.length > 0) {
     await end(db, run, now, "passed", PULL_RUN.pressAgain)
     return
@@ -1479,7 +1543,16 @@ export async function finishMerge(
   if (pr.blocked) {
     // Right after a push the forge may not have caught up.
     if (run.headSha !== run.startSha && waited < 2 * CI_SETTLE_MS) return
-    await end(db, run, now, "stopped", PULL_RUN.blocked)
+    if (run.mergeBy === null) {
+      await end(db, run, now, "stopped", PULL_RUN.blocked)
+    } else if (stuckOf(run)?.code === "forge_rule") {
+      // They know. Looked at: not again for a while.
+      await movePull(db, run, { error: null }, now)
+    } else {
+      // The press stays: it merges once the review is there.
+      const stuck = { code: "forge_rule" as const }
+      await needsPerson(db, run, now, PULL_RUN.blocked, { stuck })
+    }
     return
   }
   // From here a cancel comes too late, and only one pass gets this far.
@@ -1494,8 +1567,18 @@ export async function finishMerge(
     linked.repo,
     run.prNumber,
     run.headSha,
-    { squashFirst: true },
+    // Everything else goes without that permission.
+    {
+      squashFirst: true,
+      workflows: run.mergeBy !== null && ciFiles.some(isWorkflowFile),
+    },
   )
+  if (!result.ok && result.code === "NO_WORKFLOWS") {
+    await needsPermission(db, merging, now, PULL_RUN.notPermitted, {
+      files: ciFiles.filter(isWorkflowFile),
+    })
+    return
+  }
   if (!result.ok) {
     const transient =
       result.code === "UNAVAILABLE" || result.code === "RATE_LIMITED"
@@ -1512,7 +1595,7 @@ export async function finishMerge(
       name: PULL_RUN.refusal,
       url: null,
       step: null,
-      error: result.message,
+      error: result.said ?? result.message,
     }
     // A person knows already: nothing new to say, and nothing to count.
     if (isStuck(run) && (transient || sameAsLast(run, "forge", [refusal]))) {
@@ -1525,12 +1608,15 @@ export async function finishMerge(
       return
     }
     if (run.mergeBy === null) {
-      const why = `${PULL_RUN.refusal}. ${result.message}`
+      const why = `${PULL_RUN.refusal}. ${refusal.error}`
       await end(db, merging, now, "stopped", why)
       return
     }
     // Often it came to conflict a moment ago: the next look tells.
-    const failures = await failed(db, merging, now, "forge", [refusal])
+    const failures = await failed(db, merging, now, "forge", [refusal], {
+      code: result.code === "RULE" ? "forge_rule" : "unknown",
+      said: refusal.error,
+    })
     if (!failures) return
     await movePull(
       db,
@@ -1538,7 +1624,7 @@ export async function finishMerge(
       { state: "checking", checkingAt: now, failures },
       now,
       PULL_RUN.refusal,
-      result.message,
+      refusal.error,
     )
     return
   }
@@ -1639,11 +1725,74 @@ async function takeOver(
   )
 }
 
+/**
+ * A merge that waits for a permission: is it there by now? Then the run goes on
+ * where it stopped, without another press. Null: not in this pass.
+ */
+async function permitted(
+  db: Db,
+  run: PullRun,
+  { push }: Stuck,
+  linked: Linked,
+  now: Date,
+): Promise<PullRun | null> {
+  const { connectionId } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { connectionId: true },
+  })
+  const grant = await refreshGrant(db, connectionId, now)
+  if (!grant.ok || !grant.workflows) {
+    // Looked at: not again for a while.
+    await movePull(db, run, { error: null }, now)
+    return null
+  }
+  // The last look before the push: a stop or another write wins over it.
+  const claimed = await movePull(db, run, {}, now)
+  if (!claimed) return null
+  if (push) {
+    const moved = await linked.forge.advanceBranch(
+      linked.repo,
+      run.headRef,
+      push.sha,
+      { workflows: true },
+    )
+    if (!moved.ok) {
+      const { code } = moved
+      if (code === "UNAVAILABLE" || code === "RATE_LIMITED") {
+        await forgeTrouble(db, claimed, now, moved.message)
+      } else if (code !== "NO_WORKFLOWS") {
+        await end(db, claimed, now, "stopped", PULL_RUN.refusedPush)
+      }
+      return null
+    }
+  }
+  const goesOn = await movePull(
+    db,
+    claimed,
+    {
+      blockedOn: null,
+      stuck: Prisma.DbNull,
+      error: null,
+      ...(push
+        ? {
+            headSha: push.sha,
+            checkingAt: now,
+            ...changedToo(run, push.files, run.note),
+          }
+        : // Its checks have been there for a while.
+          { checkingAt: new Date(now.getTime() - CI_SETTLE_MS) }),
+    },
+    now,
+    push ? COMMITS_ADDED : PULL_RUN.permitted,
+    push?.sha.slice(0, 7),
+  )
+  // Checks start at the push.
+  return push ? null : goesOn
+}
+
 /** After a push, or while a press waits: did it get green? */
 async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   let run = current
-  const since = run.checkingAt ?? run.createdAt
-  const waited = now.getTime() - since.getTime()
   const seen = await look(db, run)
   if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
   const { pr, linked, sha } = seen
@@ -1667,6 +1816,15 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   }
   if (run.heldById) return takeOver(db, run, run.heldById, sha, linked, now)
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const stuck = stuckOf(run)
+  // Without the repository's switch the permission would not help the merge.
+  if (stuck?.code === "permission" && (stuck.push || repo.mergeWorkflows)) {
+    const goesOn = await permitted(db, run, stuck, linked, now)
+    if (!goesOn) return
+    run = goesOn
+  }
+  const since = run.checkingAt ?? run.createdAt
+  const waited = now.getTime() - since.getTime()
   const checks = await failingOn(linked, run.headSha)
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
   const before = await checksBefore(db, linked, run)
@@ -1959,5 +2117,20 @@ export async function advancePull(
       return check(db, run, now)
     default:
       return
+  }
+}
+
+/** Those of a repository that waited for the permission it has now. */
+export async function goOnPermitted(
+  db: Db,
+  repoId: string,
+  now: Date,
+): Promise<void> {
+  const runs = await db.pullRun.findMany({
+    where: { repoId, state: "checking", blockedOn: { not: null } },
+    orderBy: { createdAt: "asc" },
+  })
+  for (const run of runs) {
+    if (stuckOf(run)?.code === "permission") await advancePull(db, run, now)
   }
 }

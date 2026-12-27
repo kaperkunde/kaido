@@ -38,6 +38,7 @@ export type FixSetupInput = {
   onlyReproduced?: boolean
   requiredChecks?: string[]
   protectedPaths?: string[]
+  mergeWorkflows?: boolean
   environmentId?: string | null
   /** 1 to 5. */
   parallelFixes?: number
@@ -80,10 +81,12 @@ export async function saveFixSetup(
     if (!linked.ok) return linked
     const access = await linked.forge.verifyAccess(linked.repo)
     if (!access.ok) return access
-    if (access.missing.length > 0) {
+    // Only the merge of a workflow change needs this one.
+    const missing = access.missing.filter((name) => name !== "workflows")
+    if (missing.length > 0) {
       return fail(
         "FORBIDDEN",
-        `The GitHub App may not open pull requests here. It lacks: ${access.missing.join(", ")}.`,
+        `The GitHub App may not open pull requests here. It lacks: ${missing.join(", ")}.`,
       )
     }
     const branches = [
@@ -112,6 +115,7 @@ export async function saveFixSetup(
       onlyReproduced,
       requiredChecks: input.requiredChecks,
       protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
+      mergeWorkflows: input.mergeWorkflows,
       fixerEnvironmentId: input.environmentId,
       fixerInstructions: input.instructions,
       parallelFixes: input.parallelFixes,

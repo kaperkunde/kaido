@@ -11,6 +11,7 @@ import { forgeErrors } from "@/lib/strings/forge"
 import { forgejoAdapter, forgejoClient } from "./forgejo/adapter"
 import { parseForgejoEvent } from "./forgejo/events"
 import { parseGithubEvent, type GithubPayload } from "./github/events"
+import { refreshGrant } from "./grant"
 import {
   handleForgeComment,
   handleForgeIssue,
@@ -151,12 +152,16 @@ async function dispatch(
   }
 }
 
-/** The App was removed from an account, or from repositories on it. */
+/**
+ * The App was removed from an account, or from repositories on it, or an owner
+ * accepted new permissions.
+ */
 async function installationChanged(
   db: Db,
   event: string,
   payload: GithubPayload,
   connections: ForgeConnection[],
+  now: Date,
 ): Promise<void> {
   const where = { connectionId: { in: connections.map((c) => c.id) } }
   const mark = (error: string | null, names?: { full_name: string }[]) =>
@@ -184,6 +189,9 @@ async function installationChanged(
       await mark(forgeErrors.uninstalled)
     } else if (payload.action === "unsuspend") {
       await mark(null)
+    } else if (payload.action === "new_permissions_accepted") {
+      // One that fails is asked again by the scheduler.
+      for (const { id } of connections) await refreshGrant(db, id, now)
     }
     return
   }
@@ -212,7 +220,13 @@ async function github(db: Db, input: WebhookInput): Promise<WebhookAnswer> {
   })
   const name = input.headers.get("x-github-event") ?? ""
   if (name === "installation" || name === "installation_repositories") {
-    await installationChanged(db, name, payload, connections)
+    await installationChanged(
+      db,
+      name,
+      payload,
+      connections,
+      input.now ?? new Date(),
+    )
     return ACCEPTED
   }
   const event = parseGithubEvent(input.headers, body)

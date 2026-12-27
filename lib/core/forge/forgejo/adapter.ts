@@ -196,6 +196,7 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
     findPullRequest: unavailable,
     openPullRequest: unavailable,
     getChecks: unavailable,
+    readGrant: unavailable,
     mergePullRequest: unavailable,
     getPullRequest: unavailable,
     advanceBranch: unavailable,

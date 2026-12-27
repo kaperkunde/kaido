@@ -13,6 +13,8 @@ export type FixSetupFormProps = {
   /** One repository; the first of the app when left out. */
   repoId?: string
   returnTo?: string
+  /** Opens the protected paths (`paths.workflowSwitch`). */
+  openPaths?: boolean
 }
 
 /** How a repository's fixes run (wizard 03e, app Fix setup). */
@@ -20,6 +22,7 @@ export async function FixSetupForm({
   appId,
   repoId,
   returnTo,
+  openPaths,
 }: FixSetupFormProps) {
   const setup = await runQuery(getFixSetup, { appId, repoId })
   if (!setup.ok) return <p role="alert">{setup.message}</p>
@@ -43,6 +46,7 @@ export async function FixSetupForm({
         {repo.supported ? (
           <FixRepoForm
             repo={repo}
+            openPaths={openPaths}
             returnTo={
               returnTo?.startsWith("/") && !returnTo.startsWith("//")
                 ? returnTo

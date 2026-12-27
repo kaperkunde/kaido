@@ -12,6 +12,8 @@ const pull: Parameters<typeof pullAsk>[0] = {
   hold: null,
   close: null,
   red: false,
+  green: true,
+  onGithub: false,
   toFix: false,
   dropped: false,
   fixable: true,

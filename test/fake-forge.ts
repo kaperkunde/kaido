@@ -12,6 +12,7 @@ import type {
   ForgePlace,
   ForgePullRequest,
   ForgeRepository,
+  RefusalCode,
 } from "@/lib/core/contracts/forge"
 import { signBody, verifyBody } from "@/lib/core/security/hmac"
 
@@ -76,7 +77,13 @@ export type FakeForge = ForgeAdapter & {
     }
   >
   refuseAdvance: boolean
+  /** Moving a branch to a workflow change takes the permission too. */
+  guardsBranches: boolean
   refuseMerge: boolean
+  /** The forge's own reason and kind for that. */
+  refusal: { code: RefusalCode; said: string | null } | null
+  /** The App may change workflow files. */
+  workflows: boolean
   refuseComment: boolean
   /** What cannot be merged into any branch: a branch or a commit. */
   clash: string | null
@@ -129,7 +136,10 @@ export function fakeForge(): FakeForge {
     checks: new Map(),
     openPulls: new Map(),
     refuseAdvance: false,
+    guardsBranches: false,
     refuseMerge: false,
+    refusal: null,
+    workflows: true,
     refuseComment: false,
     clash: null,
     users: new Map(),
@@ -148,6 +158,16 @@ export function fakeForge(): FakeForge {
     async verifyAccess(repo) {
       record("verifyAccess", repo)
       return ok({ defaultBranch: "main", missing: [] })
+    },
+    async readGrant() {
+      record("readGrant", "")
+      return ok({
+        workflows: forge.workflows,
+        appPage:
+          "https://github.com/organizations/acme/settings/apps/kaido-test/permissions",
+        installationPage:
+          "https://github.com/organizations/acme/settings/installations/99",
+      })
     },
     verifyWebhook(headers, rawBody, secret) {
       return verifyBody(secret, rawBody, headers.get("x-hub-signature-256"))
@@ -410,8 +430,11 @@ export function fakeForge(): FakeForge {
         },
       })
     },
-    async advanceBranch(repo, branch, sha) {
+    async advanceBranch(repo, branch, sha, options) {
       record("advanceBranch", repo, branch, sha)
+      if (options?.workflows && !forge.workflows && forge.guardsBranches) {
+        return fail<RefusalCode>("NO_WORKFLOWS", "The forge said no.")
+      }
       if (forge.refuseAdvance) return fail("INVALID", "Not a fast forward.")
       forge.heads.set(`${repo}:${branch}`, sha)
       return ok()
@@ -433,7 +456,13 @@ export function fakeForge(): FakeForge {
     },
     async mergePullRequest(repo, number, headSha, options) {
       record("mergePullRequest", repo, number, headSha, options)
-      if (forge.refuseMerge) return fail("CONFLICT", "The forge said no.")
+      if (options?.workflows && !forge.workflows) {
+        return fail<RefusalCode>("NO_WORKFLOWS", "The forge said no.")
+      }
+      if (forge.refuseMerge) {
+        const { code = "CONFLICT", said = null } = forge.refusal ?? {}
+        return fail<RefusalCode>(code, "The forge said no.", { said })
+      }
       const open = forge.openPulls.get(`${repo}#${number}`)
       if (open) {
         if (headOf(repo, open.head) !== headSha) {

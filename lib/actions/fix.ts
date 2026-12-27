@@ -27,6 +27,7 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
     ? lines(form.get("requiredChecks"), /[,\n]/)
     : undefined,
   protectedPaths: lines(form.get("protectedPaths"), /\n/),
+  mergeWorkflows: form.get("mergeWorkflows") === "on",
   environmentId: String(form.get("environmentId") ?? "").trim() || null,
   // A form sends line ends as two characters; the limit counts one.
   instructions: form.has("instructions")

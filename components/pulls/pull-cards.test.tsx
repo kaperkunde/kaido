@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
 import { pullAsk } from "@/lib/core/pulls/ask"
+import { BLOCK } from "@/lib/strings/pulls"
 
 import { PullCards, type PullRow } from "./pull-cards"
 
@@ -14,10 +15,14 @@ vi.mock("@kaperkunde/ui/button", () => ({
   }: React.ComponentProps<"button"> & { variant?: string }) => (
     <button data-variant={variant} {...props} />
   ),
+  buttonVariants: () => "",
 }))
 vi.mock("@/lib/actions/fix", () => ({
   goOnWithoutPermissionAction: vi.fn(),
   stopFixRunAction: vi.fn(),
+}))
+vi.mock("@/lib/actions/forge", () => ({
+  checkWorkflowPermissionAction: vi.fn(),
 }))
 vi.mock("@/lib/actions/pulls", () => ({
   stopPullRunAction: vi.fn(),
@@ -29,6 +34,8 @@ vi.mock("@/lib/actions/pulls", () => ({
 
 const pull: PullRow = {
   ask: null,
+  block: null,
+  onGithub: false,
   repoId: "r",
   repo: "acme/web",
   number: 1,
@@ -192,6 +199,7 @@ describe("the button on a pull request", () => {
           ...row,
           form,
           red: row.checks === "failed" || row.conflicts === true,
+          green: row.checks === "passed" && row.conflicts === false,
           toFix: row.toFix !== null,
           fixable: row.ownBranch && row.fixing,
           stuck: row.fixer?.stuck ?? false,
@@ -466,11 +474,89 @@ describe("the button on a pull request", () => {
 
   it("says which protected files changed, and takes the press for them", () => {
     const change = {
-      protectedChange: "Changes protected files: a.yml. It pins Node 24.",
+      protectedChange: "Changes a.yml (protected): it pins Node 24.",
       fixer: { ...fixer, merge: true, asks: true },
     }
-    expect(html(change)).toContain("a.yml. It pins Node 24.")
+    expect(html(change)).toContain("a.yml (protected): it pins Node 24.")
     expect(buttons(change)).toEqual(["Merge when green", "Cancel merge"])
+  })
+
+  describe("what only a person can do", () => {
+    const pullUrl = "https://github.com/acme/web/pull/1"
+    const app = "https://github.com/settings/apps/kaido/permissions"
+    const account = "https://github.com/settings/installations/9"
+    const block: NonNullable<PullRow["block"]> = {
+      code: "permission",
+      title: BLOCK.permission.title,
+      why: BLOCK.permission.why([".github/workflows/ci.yml"]),
+      said: null,
+      steps: [
+        { text: BLOCK.permission.set, url: app },
+        { text: BLOCK.permission.accept, url: account },
+      ],
+      then: BLOCK.permission.then,
+      pullUrl,
+    }
+    const stuck: NonNullable<PullRow["fixer"]> = {
+      ...fixer,
+      state: "checking",
+      merge: true,
+      stuck: true,
+      outcome: "Kaido needs one more permission on GitHub to merge this.",
+    }
+    const links = (change: Partial<PullRow>) =>
+      [...html(change).matchAll(/href="(https:[^"]*)"[^>]*>([^<]*)<\/a>/g)].map(
+        ([, url, label]) => [label, url],
+      )
+
+    it("gives the steps for a permission, and no other try", () => {
+      const change = { block, fixer: stuck, waitsFor: "Waits for you" }
+      expect(links(change)).toEqual([
+        ["Open the account&#x27;s page", account],
+        ["Open App settings", app],
+        ["Merge on GitHub", pullUrl],
+      ])
+      expect(buttons(change)).toEqual(["Check again", "Cancel merge"])
+      expect(html(change)).toContain("(ci.yml)")
+      expect(html(change)).not.toContain(stuck.outcome)
+      expect(html(change)).not.toContain("checks pass")
+    })
+
+    it("stands in place of a Merge button that would fail", () => {
+      expect(buttons({ block })).toEqual(["Check again"])
+    })
+
+    it("leads to GitHub where the switch is off, and to the switch", () => {
+      const change: Partial<PullRow> = {
+        onGithub: true,
+        block: {
+          ...block,
+          ...BLOCK.switchedOff,
+          code: "switched_off",
+          why: "It changes ci.yml.",
+          steps: [{ text: BLOCK.switchedOff.change, url: null }],
+          then: null,
+        },
+      }
+      expect(links(change)).toEqual([["Merge on GitHub", pullUrl]])
+      expect(buttons(change)).toEqual([])
+      expect(html(change)).toContain("/repositories?setup=r#mergeWorkflows-r")
+    })
+
+    it("shows GitHub's own reason as plain text, with another try", () => {
+      const change: Partial<PullRow> = {
+        fixer: stuck,
+        block: {
+          ...block,
+          ...BLOCK.unknown,
+          code: "unknown",
+          said: "<b>No</b>",
+          steps: [],
+        },
+      }
+      expect(html(change)).toContain("&lt;b&gt;No&lt;/b&gt;")
+      expect(buttons(change)).toEqual(["Try again", "Cancel merge"])
+    })
   })
 
   it("offers another try with the reason, the rest of it behind More", () => {
@@ -487,6 +573,9 @@ describe("the button on a pull request", () => {
     expect(shown).toContain("Needs you")
     expect(shown).toContain("Try again")
     expect(shown).toContain("Cancel merge")
-    expect(shown.indexOf("More")).toBeLessThan(shown.indexOf("The end."))
+    // Once: whole only after a press on it.
+    expect(shown).toMatch(/<button[^>]*aria-expanded="false"[^>]*>More</)
+    expect(shown.match(/No runner is online/g)).toHaveLength(1)
+    expect(shown).not.toContain("The end.")
   })
 })

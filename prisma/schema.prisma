@@ -511,6 +511,13 @@ model ForgeConnection {
   tokenBox         String?
   /// Forgejo only. Secret box, label "forge-webhook:<connection id>".
   webhookSecretBox String?
+  /// GitHub only, as last asked (lib/core/forge/grant.ts): whether the App may
+  /// change workflow files. Null: not asked yet.
+  mayWorkflows     Boolean?
+  /// Where a person changes the App's permissions, and accepts them here.
+  appPage          String?
+  installationPage String?
+  grantReadAt      DateTime?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @default(now()) @updatedAt
 
@@ -571,6 +578,8 @@ model Repo {
   /// Empty: every check counts.
   requiredChecks      String[]        @default([])
   protectedPaths      String[]        @default([])
+  /// Kaido may merge changes to `.github/**` once a person pressed Merge.
+  mergeWorkflows      Boolean         @default(true)
   fixerEnvironmentId  String?
   /// A bug that can be tested gets a failing test before its fix.
   redGreen            Boolean         @default(false)
@@ -755,6 +764,9 @@ model PullRun {
   sessionUrl         String?
   /// In state checking: why the merge needs a person. It is still wanted.
   blockedOn          String?
+  /// With blockedOn: the kind of reason, as a code, and what goes with it
+  /// (`lib/core/pulls/block.ts`). The forge's words in it are untrusted.
+  stuck              Json?
   /// The issue its session filed about what stopped it: once that is solved and
   /// live, the fixer goes on by itself. Also on a run that is over.
   waitingForIssueId  String?

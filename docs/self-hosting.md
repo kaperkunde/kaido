@@ -91,6 +91,23 @@ it does not merge issues that already exist.
   issues are polled. An App made before Kaido asked for check events shows a
   finished check after a minute or so. For seconds, open the App's settings on
   GitHub, Permissions & events, and tick **Check suite** and **Status**.
+- **GitHub, pull requests that change workflows:** GitHub lets an App merge those
+  only with the **Workflows** permission. A new App asks for it. An App made
+  before needs two steps by hand, the first by its owner, the second by an owner
+  of each account that has it installed:
+  1. On GitHub, open the App's settings, Permissions & events, Repository
+     permissions. Set **Workflows** to **Read and write** and save.
+  2. Open the account's settings, Applications (an organization: GitHub Apps),
+     the App, and accept the new permission.
+
+  A pull request that needs it shows both steps with links. Merges that wait for
+  it then go on by themselves. Without it everything else works; "Check access"
+  on a repository names it. Kaido uses it only to merge what a person pressed
+  Merge for, and to add the fixer's commits to that pull request. For each it
+  asks for a token for that one repository; every other token is without it. To
+  merge workflow changes on GitHub instead, turn off **Kaido may merge workflow
+  changes after a person presses Merge** in the repository's fix setup.
+
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.
 

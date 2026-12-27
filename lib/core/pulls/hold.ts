@@ -4,6 +4,7 @@ import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
 import type { Db } from "@/lib/db"
 import { HOLD } from "@/lib/strings/pulls"
 
+import { ciFiles } from "./block"
 import { DATABASES, databaseMoves, type DatabaseMove } from "./database"
 import { lastSaid, type Said } from "./opinion"
 
@@ -31,12 +32,15 @@ export function holdReason(
   return opinion?.verdict === "close" ? HOLD.close(opinion.summary ?? "") : null
 }
 
-/** As it is now, for whatever is about to merge it. */
+/**
+ * As it is now, for whatever is about to merge it, with the files it changes
+ * that run the checks (./block).
+ */
 export async function readHold(
   db: Db,
   { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
   { repoId, number, head }: { repoId: string; number: number; head: string },
-): Promise<Result<{ why: string | null }>> {
+): Promise<Result<{ why: string | null; ciFiles: string[] }>> {
   const changed = await forge.readPullFiles(repo, number)
   if (!changed.ok) return changed
   // A later push does not take the step off: only a person does.
@@ -49,6 +53,7 @@ export async function readHold(
     where: { repoId, prNumber: number, verdict: { not: null } },
   })
   return ok({
+    ciFiles: ciFiles(changed.files),
     why: holdReason(
       databaseMoves(changed.files),
       said?.holdWhy,

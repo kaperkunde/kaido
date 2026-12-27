@@ -46,6 +46,8 @@ const item = z.object({
     )
     .nullable()
     .default(null),
+  /** What it changes under .github, some of it. Null: not read yet. */
+  ciFiles: z.array(z.string()).nullable().default(null),
   /** Kaido closed it since. The forge only lists open ones. */
   closed: z.boolean().default(false),
 })
@@ -76,6 +78,7 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     conflicts: pull.conflicts,
     createdAt: pull.createdAt.toISOString(),
     databases: null,
+    ciFiles: null,
     closed: false,
   }
 }

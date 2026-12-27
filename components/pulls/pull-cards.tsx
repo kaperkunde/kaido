@@ -12,6 +12,7 @@ import { paths } from "@/lib/core/urls"
 import { OPINION, PULL_RUN, PULLS, WAITS } from "@/lib/strings/pulls"
 import { CARD } from "@/lib/strings/review"
 
+import { BlockCard } from "./block-card"
 import { PullActions } from "./pull-actions"
 import {
   Judged,
@@ -20,6 +21,7 @@ import {
   noOpinion,
   PullStatePill,
 } from "./pull-state"
+import { Words } from "./words"
 
 export type PullRow = Awaited<ReturnType<typeof listOpenPulls>>["items"][number]
 
@@ -34,8 +36,6 @@ const CHECK_TONES: Record<PullRow["checks"], Tone> = {
 
 const LINK =
   "text-primary inline-flex min-h-11 min-w-11 items-center font-medium hover:underline md:min-h-8"
-
-const SHORT = 180
 
 /** Folds away as on an issue's card. Closed, only its target is tall. */
 function Fold({
@@ -52,23 +52,6 @@ function Fold({
       </summary>
       <div className="flex flex-col gap-2 pb-2 text-sm">{children}</div>
     </details>
-  )
-}
-
-/** Somebody else's words: plain text, a long one with the rest behind "More". */
-export function Words({ text }: { text: string }) {
-  if (text.length <= SHORT) {
-    return <span className="min-w-0 text-sm wrap-anywhere">{text}</span>
-  }
-  return (
-    <div className="min-w-0 text-sm">
-      <p className="wrap-anywhere">
-        {upTo(text, SHORT).replace(/\s+\S*$/, "")}…
-      </p>
-      <Fold title={PULLS.more}>
-        <p className="wrap-anywhere whitespace-pre-wrap">{text}</p>
-      </Fold>
-    </div>
   )
 }
 
@@ -150,7 +133,11 @@ function Question({
  */
 function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
   const { ask, opinion, hold, waitsFor, fixer, fixRun, judged } = pull
-  const lead = ask ? null : leadOf(pull)
+  const open = !pull.merged && !pull.closed
+  const permission = open ? fixer?.permission : null
+  // What a person does about it stands in place of the line that says so.
+  const block = merge && open && !permission && !ask ? pull.block : null
+  const lead = ask || (block && pull.needsYou) ? null : leadOf(pull)
   /** What stands at the top already. The form's words are cut at 400. */
   const told = [ask?.summary, ask?.why, lead?.text]
   const isTold = (words: string) =>
@@ -159,15 +146,16 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
   // Why it can be closed is in the run's outcome.
   const judgedAbove = judged !== null && pull.close === null
   const said =
-    fixer?.outcome && !judgedAbove && !(hold && fixer.outcome.endsWith(hold))
+    fixer?.outcome &&
+    !(block && fixer.stuck) &&
+    !judgedAbove &&
+    !(hold && fixer.outcome.endsWith(hold))
       ? fixer.outcome
       : null
   // What stopped the fixer is why it needs a person; why it closed is the news.
   const saidAbove = Boolean(pull.closed || fixer?.state === "blocked")
   const answers = pull.needsYou && fixRun?.working ? fixRun : null
   const working = fixer !== null && !isOver(fixer.state)
-  const open = !pull.merged && !pull.closed
-  const permission = open ? fixer?.permission : null
 
   const advice = (
     <>
@@ -230,6 +218,14 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
         />
       ) : (
         lead && <LeadLine {...lead} />
+      )}
+      {block && (
+        <BlockCard
+          block={block}
+          repoId={pull.repoId}
+          runId={working && fixer.merge ? fixer.runId : null}
+          seen={pull}
+        />
       )}
       {said && !permission && saidAbove && !isTold(said) && (
         <Words text={said} />

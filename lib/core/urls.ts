@@ -42,6 +42,9 @@ export const paths = {
     tab?: "repositories" | "inputs" | "fix" | "rules" | "keys",
   ) => (tab ? `/apps/${slug}/${tab}` : `/apps/${slug}`),
   repositories: () => "/repositories",
+  /** Opens the repository's fix setup at that switch. */
+  workflowSwitch: (repoId: string) =>
+    `/repositories?setup=${encodeURIComponent(repoId)}#mergeWorkflows-${encodeURIComponent(repoId)}`,
   rules: () => "/rules",
   reporters: () => "/reporters",
   agents: () => "/agents",

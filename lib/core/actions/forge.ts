@@ -5,6 +5,7 @@ import { z } from "zod"
 
 import { LIVE } from "@/lib/core/apps/live"
 import { endPaused } from "@/lib/core/fix/settle"
+import { goOnPermitted } from "@/lib/core/pulls/run"
 import { PULL_BUSY } from "@/lib/core/pulls/store"
 
 import {
@@ -14,6 +15,7 @@ import {
   type AnyAction,
 } from "@/lib/core/contracts/action"
 import { adapterFor, forgeFor } from "@/lib/core/forge/adapters"
+import { refreshGrant } from "@/lib/core/forge/grant"
 import { forgejoClient } from "@/lib/core/forge/forgejo/adapter"
 import { listInstallations } from "@/lib/core/forge/github/app"
 import { forgeRequest } from "@/lib/core/forge/http"
@@ -32,7 +34,7 @@ import { appsUsing, appUses, usedBy } from "@/lib/core/repos/links"
 import { newSigningSecret } from "@/lib/core/security/hmac"
 import { secretBox } from "@/lib/core/security/secrets"
 import { absolute, paths } from "@/lib/core/urls"
-import { forgeErrors } from "@/lib/strings/forge"
+import { forgeErrors, withoutPermissions } from "@/lib/strings/forge"
 
 /** Linking forges and repositories, and what goes between them and Kaido. */
 
@@ -686,6 +688,12 @@ export const checkRepositoryAccess = defineAction({
   output: z.object({
     defaultBranch: z.string(),
     missing: z.array(z.string()),
+    note: z
+      .string()
+      .nullable()
+      .describe(
+        "What does not work without a permission that only one thing needs.",
+      ),
   }),
   async run(ctx, { repositoryId }) {
     const found = await findRepository(ctx, repositoryId)
@@ -697,7 +705,31 @@ export const checkRepositoryAccess = defineAction({
     return ok({
       defaultBranch: access.defaultBranch,
       missing: access.missing,
+      note: withoutPermissions(access.missing),
     })
+  },
+})
+
+export const checkWorkflowPermission = defineAction({
+  name: "check_workflow_permission",
+  title: "Check for the Workflows permission",
+  description:
+    "Use this when a person says that they gave the GitHub App the Workflows permission (block in list_pull_requests, workflowPermission in get_fix_setup). It asks GitHub anew. Merges that waited for it go on: a person asked for them before.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({ repositoryId: repositoryRef }),
+  output: z.object({ allowed: z.boolean() }),
+  async run(ctx, { repositoryId }) {
+    const found = await findRepository(ctx, repositoryId)
+    if (!found.ok) return found
+    if (found.repo.connection.provider !== "github") {
+      return fail("INVALID", forgeErrors.onlyGithub)
+    }
+    const grant = await refreshGrant(ctx.db, found.repo.connectionId, ctx.now)
+    if (!grant.ok) return grant
+    if (grant.workflows) await goOnPermitted(ctx.db, repositoryId, ctx.now)
+    return ok({ allowed: grant.workflows })
   },
 })
 
@@ -822,6 +854,7 @@ export const actions: AnyAction[] = [
   unlinkRepository,
   removeRepository,
   checkRepositoryAccess,
+  checkWorkflowPermission,
   setForgeSync,
   syncForgeNow,
   pushIssueToForge,

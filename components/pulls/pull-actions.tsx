@@ -26,20 +26,25 @@ type Plan = {
   fixFirst?: boolean
 }
 
+const fixLabel = (pull: PullRow) =>
+  pull.onGithub ? MERGE.fixOnly : MERGE.fixAndMerge
+
 /**
  * What the button says, which is what it does. A string is why there is none;
  * null where the card says so already.
  */
 function plan(pull: PullRow): Plan | string | null {
-  if (pull.draft || pull.fixRun?.merges) return null
+  if (pull.draft || pull.fixRun?.merges || pull.block) return null
   const working = pull.fixer && !isOver(pull.fixer.state)
+  // The fixer may put it right. Its merge is a person's, on GitHub.
+  if (pull.onGithub && (working || pull.fixRun?.working)) return null
   if (working || pull.fixRun?.working) {
     return { label: MERGE.whenGreen, fix: true }
   }
   if (pull.checks === "failed" || pull.conflicts) {
     if (!pull.ownBranch) return MERGE.fork
     if (!pull.fixing) return MERGE.fixingOff(pull.repo)
-    return { label: MERGE.fixAndMerge, fix: true }
+    return { label: fixLabel(pull), fix: true }
   }
   const bare = pull.checks === "none"
   const missing = pull.fixer?.missing ?? []
@@ -68,7 +73,7 @@ function plan(pull: PullRow): Plan | string | null {
 function fixPlan(pull: PullRow): Plan | string {
   if (!pull.ownBranch) return MERGE.fork
   if (!pull.fixing) return MERGE.fixingOff(pull.repo)
-  return { label: MERGE.fixAndMerge, fix: true, fixFirst: true }
+  return { label: fixLabel(pull), fix: true, fixFirst: true }
 }
 
 type Choice = { label: string; run: () => void }
@@ -117,7 +122,8 @@ export function PullActions({ pull }: { pull: PullRow }) {
   }
 
   if (waiting) {
-    if (fixer.state === "merging") return null
+    // ./block-card has its buttons.
+    if (fixer.state === "merging" || pull.block) return null
     // While something else is asked, going on is not the answer.
     const variant =
       pull.ask?.recommended.action === "hold" ? "outline" : undefined

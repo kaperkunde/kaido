@@ -55,6 +55,7 @@ export const routingReasons = {
 }
 
 export const forgeErrors = {
+  onlyGithub: "Only GitHub has this permission.",
   notPublic:
     "Kaido needs a public https address (KAIDO_URL) before GitHub can reach it.",
   noApp: "Create the GitHub App first.",
@@ -84,6 +85,12 @@ export const forgeErrors = {
   noAccess: "The GitHub App no longer has access to this repository.",
   state: "Unknown state.",
 }
+
+/** What does not work without a permission that only one thing needs. */
+export const withoutPermissions = (missing: string[]): string | null =>
+  missing.includes("workflows")
+    ? `Without “Workflows” Kaido cannot merge pull requests that change workflow files.${missing.length === 1 ? " Syncing and fixing work." : ""}`
+    : null
 
 export const forgeCopy = {
   connectTitle: "Connect a repository",
@@ -146,7 +153,10 @@ export const forgeCopy = {
   connections: "Accounts",
   checkAccess: "Check access",
   accessOk: "Access is fine.",
-  accessMissing: (missing: string[]) => `Missing: ${missing.join(", ")}`,
+  accessMissing: (missing: string[]) =>
+    [`Missing: ${missing.join(", ")}.`, withoutPermissions(missing)]
+      .filter(Boolean)
+      .join(" "),
   unlink: "Remove from app",
   remove: "Remove repository",
   removeConfirm: (name: string) =>
