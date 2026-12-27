@@ -41,6 +41,23 @@ export type PublicIssue = {
 /** Who asks: somebody with the issue's private link, or a signed-in admin. */
 export type StatusAccess = { key: unknown } | { admin: true }
 
+/** Whether the portal may show it to those who have its link. */
+export function onPortal(issue: {
+  appUndecided: boolean
+  mainBranch: boolean
+  outage: boolean
+  confidential: boolean
+  closeReason: CloseReason | null
+}): boolean {
+  return !(
+    issue.appUndecided ||
+    issue.mainBranch ||
+    issue.outage ||
+    issue.confidential ||
+    issue.closeReason === "spam"
+  )
+}
+
 async function visibleIssue(
   db: Db,
   app: PublicApp,
@@ -68,11 +85,7 @@ async function visibleIssue(
   if (
     !issue ||
     issue.appId !== app.id ||
-    issue.appUndecided ||
-    issue.mainBranch ||
-    issue.outage ||
-    issue.confidential ||
-    issue.closeReason === "spam" ||
+    !onPortal(issue) ||
     !("admin" in access || isStatusKey(issue.id, access.key))
   ) {
     return null

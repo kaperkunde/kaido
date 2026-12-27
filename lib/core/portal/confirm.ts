@@ -16,6 +16,15 @@ export type LinkPreview =
 
 type IssueRef = { id: string; number: number }
 
+type Redeemed = {
+  issue: IssueRef | null
+  /**
+   * The address to sign in, the first time a report's link is used only: later
+   * the link may be in other hands.
+   */
+  signIn: string | null
+}
+
 /** Reads only: mail scanners open links, so opening one confirms nothing. */
 export async function previewLink(
   db: Db,
@@ -94,7 +103,7 @@ export async function redeemLink(
   app: PublicApp,
   token: string,
   now: Date = new Date(),
-): Promise<Result<{ issue: IssueRef | null }>> {
+): Promise<Result<Redeemed>> {
   const value = read("confirm", token, now)
   if (!value) return gone()
   return "i" in value
@@ -107,10 +116,10 @@ async function confirm(
   app: PublicApp,
   value: { r: string; e: string },
   now: Date,
-): Promise<Result<{ issue: IssueRef | null }>> {
+): Promise<Result<Redeemed>> {
   const report = await findReport(db, app, value)
   if (!report) return gone()
-  if (report.confirmedAt) return ok({ issue: report.issue })
+  if (report.confirmedAt) return ok({ issue: report.issue, signIn: null })
 
   let issue: IssueRef | null = report.issue
   if (!issue) {
@@ -132,7 +141,7 @@ async function confirm(
     await verifyReporter(tx, report.reporter, value.e, now)
     if (issue) await watchByEmail(tx, issue.id, report.reporterId)
   })
-  return ok({ issue })
+  return ok({ issue, signIn: value.e })
 }
 
 async function follow(
@@ -140,13 +149,13 @@ async function follow(
   app: PublicApp,
   value: { i: string; e: string },
   now: Date,
-): Promise<Result<{ issue: IssueRef | null }>> {
+): Promise<Result<Redeemed>> {
   const issue = await db.issue.findFirst({
     where: { id: value.i, appId: app.id },
   })
   if (!issue) return gone()
   await followByEmail(db, issue, value.e, now)
-  return ok({ issue })
+  return ok({ issue, signIn: null })
 }
 
 /**

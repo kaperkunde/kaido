@@ -25,6 +25,7 @@ export const RESERVED_ORG_SLUGS: readonly string[] = [
   "kaido",
   "legal",
   "mcp",
+  "my-issues",
   "oauth",
   "overview",
   "pull-requests",

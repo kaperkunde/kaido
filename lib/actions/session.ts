@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 
 import { paths } from "@/lib/core/urls"
 import { getAuth } from "@/lib/server/auth"
+import { endReporterSession } from "@/lib/server/reporter"
 import {
   canAccessOrg,
   listOrgs,
@@ -31,5 +32,7 @@ export async function switchOrganization(formData: FormData): Promise<void> {
 
 export async function signOut(): Promise<void> {
   await getAuth().api.signOut({ headers: await headers() })
+  // One "Sign out" leaves nobody signed in on this browser.
+  await endReporterSession()
   redirect(paths.signIn())
 }

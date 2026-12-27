@@ -1,6 +1,7 @@
 import { FormError } from "@kaperkunde/ui/form-status"
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import type { Metadata } from "next"
+import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { BrandHeader } from "@/components/shared/brand-header"
@@ -10,6 +11,7 @@ import { getBranding } from "@/lib/core/branding/read"
 import { needsSetup } from "@/lib/core/setup"
 import { paths, siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
+import { currentReporter } from "@/lib/server/reporter"
 import { currentAdmin } from "@/lib/server/session"
 
 import { SignInForm } from "./form"
@@ -35,6 +37,8 @@ export default async function SignInPage({
   // Signed in already, and not sent here by a connecting app.
   if ((await currentAdmin()) && !query.has("sig")) redirect(paths.overview())
 
+  // Not sent on: a reporter may be an admin too, who comes here for that.
+  const reporter = await currentReporter()
   const branding = await getBranding(db)
   return (
     <Branded
@@ -59,9 +63,21 @@ export default async function SignInPage({
                   : null
             }
           />
+          {reporter && (
+            <p className="text-center break-words">
+              You are signed in as {reporter.email}.{" "}
+              <Link
+                href={paths.myIssues()}
+                className="inline-flex min-h-11 items-center underline"
+              >
+                Go to my issues
+              </Link>
+            </p>
+          )}
           <SignInForm resume={query.toString()} />
           <p className="text-muted-foreground text-center text-xs">
-            Admins only. Reporters use the public portal, no account needed.
+            Reported something? Use the address you confirmed then. You need no
+            account to send a report.
           </p>
         </CardContent>
       </Card>

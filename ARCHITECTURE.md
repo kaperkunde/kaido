@@ -112,6 +112,20 @@ Follow and +1 need the key too. It is made from the issue's id and
 to who reported or follows the issue: right after sending, by mail, in the app's
 webhook. Never put it on the forge or in the public API's answer.
 
+## Reporters who are signed in
+
+- A reporter's account is an address they confirmed, for every app at once
+  (`lib/core/portal/account.ts`). It is never a `User`, as each of those is an
+  admin: it has a cookie and a table of its own (`ReporterSession`), and
+  `currentReporter` never stands in for `currentAdmin`.
+- Confirming a report signs that browser in for a year, the first time the link
+  is used only. Following an issue does not. Later a link by email does, once.
+  `/sign-in` serves admins and reporters, and says the same for every address.
+- A signed-in reporter's report needs no confirming, except from an address on
+  the list of trusted requesters: a session that old may not start a fix.
+- "My issues" lists what the address filed on the portal, or an admin passed on
+  for it, once confirmed and only where the portal may show it (`onPortal`).
+
 ## Confidential issues
 
 - An admin or an agent files one with `confidential` (`create_request`,
@@ -839,7 +853,7 @@ what is easy to undo. An approval must apply to what the person saw.
 ## Reserved
 
 An app's slug may not be `new` (`/apps/new`), and an organization's slug may
-not be a top-level route (`about`, `legal`, `api`, `sign-in`, `invite`, ...).
+not be a top-level route (`about`, `legal`, `api`, `sign-in`, `my-issues`, ...).
 
 ## Copy
 

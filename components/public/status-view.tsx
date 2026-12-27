@@ -10,7 +10,9 @@ const day = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 })
 
-function headline(issue: PublicIssue): string {
+export function headline(
+  issue: Pick<PublicIssue, "status" | "closeReason">,
+): string {
   return issue.status === "closed"
     ? t.closed[issue.closeReason ?? "other"]
     : t.status[issue.status]
