@@ -27,6 +27,7 @@ import { tick } from "@/lib/core/fix/tick"
 import { buildPullTask } from "@/lib/core/pulls/task"
 import { reviewIssue } from "@/lib/core/review/run"
 import { READS } from "@/lib/strings/reads"
+import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -457,7 +458,9 @@ describe("a session that needs another repository", () => {
     fakes.fixer.set(run.sessionId!, {
       state: "turn_ended",
       lastMessage: {
-        text: `KAIDO-ABANDON: needs_person\nThe rules are elsewhere.\n${ASK_REPO_MARK} ${name}\nMay I read it?`,
+        text: withAsk(
+          `KAIDO-ABANDON: needs_person\nThe rules are elsewhere.\n${ASK_REPO_MARK} ${name}\nMay I read it?`,
+        ),
       },
     })
     await pass()

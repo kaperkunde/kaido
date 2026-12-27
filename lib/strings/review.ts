@@ -78,9 +78,7 @@ export const UI = {
   summary: (apps: number, repos: number) =>
     `${apps} ${apps === 1 ? "app" : "apps"} · ${repos} ${repos === 1 ? "repository" : "repositories"}`,
   sendTest: "Send test report",
-  waitingTitle: "Waiting for your review",
   nothingWaits: "Nothing waits for you.",
-  approve: "Approve",
   choose: "Choose another",
   chooseTitle: "Choose another verdict",
   setVerdict: "Set verdict",
@@ -88,7 +86,6 @@ export const UI = {
   applying: "Applying…",
   applied: "Verdict applied.",
   applyHint: `Runs as if the ${REVIEWER} had decided it`,
-  suggests: "Suggests",
   askLabel: "ask the reporter",
   question: "Question for the reporter",
   otherNumber: "Issue number",
@@ -289,12 +286,57 @@ export const TRIAGE = {
 }
 
 /** Working through what waits for a person, without leaving the list. */
+/** Kaido's own words on a card, where nobody else wrote them. */
+export const CARD = {
+  question: {
+    fix: "May the fixer work on this?",
+    hold: "What should happen with this?",
+    close_fixed: "Is this fixed, so that it can be closed?",
+    close_wont_fix: "May this be closed without a change?",
+    close_not_a_bug: "Does this work as it should, so that it can be closed?",
+    close_spam: "Is this spam?",
+    ask_reporter: "May this question go to the reporter?",
+    duplicate: "Is this the same as the other issue?",
+    comment: "What should the fixer do?",
+    merge: "May this be merged?",
+    close_pull_request: "May this be closed without a merge?",
+  },
+  /** The fixer asked something, and it could not be put in a form. */
+  unclear: {
+    question:
+      "The fixer stopped with a question that is in its note. What should it do?",
+    answer: {
+      answer: "Do what you would recommend",
+      then: "The fixer goes on with the choice it would make itself.",
+    },
+  },
+  preparing: "Kaido is writing down what it needs from you. One moment.",
+  /** The button of an action, where a screen has nothing better. */
+  action: {
+    comment: "Answer",
+    fix: "Fix",
+    hold: "Hold",
+    close_fixed: "Close as fixed",
+    close_wont_fix: "Close as won’t change",
+    close_not_a_bug: "Close as not a bug",
+    close_spam: "Close as spam",
+    ask_reporter: "Ask reporter",
+    duplicate: "Close as a duplicate",
+    merge: "Merge",
+    close_pull_request: "Close the pull request",
+  },
+  details: "Reasoning, notes and reports",
+  detailsHere: "Reasoning and notes",
+  reasoning: "Why Kaido asks",
+  other: "Another answer",
+  send: "Send answer",
+  sends: "Sends this answer to the fixer, which goes on with it.",
+  image: (alt: string) => `[image${alt ? `: ${alt}` : ""}]`,
+}
+
 export const QUEUE = {
   title: "Waiting for you",
   open: (count: number) => `Decide ${count} waiting`,
-  noSuggestion: "No suggestion. Choose a verdict.",
-  why: "Reasoning and reports",
-  less: "Show less",
   loading: "Loading…",
   report: (from: string) => `Report from ${from}`,
   approve: {
@@ -304,10 +346,10 @@ export const QUEUE = {
     hold: "Hold",
     duplicate: (n: number) => `Merge into #${n}`,
     close: {
-      fixed: "Close: fixed",
-      wont_fix: "Close: won’t do",
-      not_a_bug: "Close: not a bug",
-      spam: "Close: spam",
+      fixed: "Close as fixed",
+      wont_fix: "Close as won’t change",
+      not_a_bug: "Close as not a bug",
+      spam: "Close as spam",
       duplicate: "Close",
     },
   },
@@ -316,6 +358,7 @@ export const QUEUE = {
       `Fixes ${repo} and merges into ${branch} once checks pass, without a pull request to approve.`,
     pr: (repo: string) => `Fixes ${repo} and opens a pull request.`,
     branch: (repo: string) => `Fixes ${repo} and only pushes a branch.`,
+    chooses: "Choose the repository first. Nothing starts yet.",
     ask: "Sends this question to the reporter:",
     hold: "Leaves it open for the next review.",
     duplicate: (n: number) => `Closes it and points to #${n}.`,
@@ -324,22 +367,16 @@ export const QUEUE = {
   },
   confirmMerge: (branch: string) => `Confirm: merge into ${branch}`,
   cancel: "Cancel",
-  sendBack: "Send back",
   comment: "Comment",
   otherDecision: "Other decision",
-  decide: "Choose a verdict",
   unavailable: "Fixing is off for the suggested repository.",
   fixingOff: (app: string) => `Fixing is off for every repository of ${app}.`,
   fixSetup: "Fix setup",
-  wrong: "What was wrong? (optional)",
-  answer: "Answer and fix",
   saveOnly: "Save only",
   sendReview: "Send back for a new review",
-  words: "Comment",
   commentHint:
     "The AI issue reviewer and the fixer read it. Reporters never see it.",
   save: "Save comment",
-  goesWithFix: "Fix sends this to the fixer.",
   repo: "Repository",
   chooseRepo: "Choose a repository",
   askedIn: (repo: string) => `Asked while fixing ${repo}.`,

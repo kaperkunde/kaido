@@ -1,8 +1,7 @@
 "use client"
 
-import { Button, buttonVariants } from "@kaperkunde/ui/button"
+import { Button } from "@kaperkunde/ui/button"
 import { FormError } from "@kaperkunde/ui/form-status"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@kaperkunde/ui/menu"
 
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
@@ -75,9 +74,9 @@ function fixPlan(pull: PullRow): Plan | string {
 type Choice = { label: string; run: () => void }
 
 /**
- * What a person can do with it. What Kaido recommends is the button, all else
- * is in the menu, and asks once where it goes against that. Without an opinion
- * the merge is the button.
+ * What a person can do with it. What Kaido recommends is the main button, all
+ * else stands beside it, and asks once where it goes against that. Without an
+ * opinion the merge is the main button.
  */
 export function PullActions({ pull }: { pull: PullRow }) {
   const { pending, error, run } = useRun()
@@ -203,19 +202,33 @@ export function PullActions({ pull }: { pull: PullRow }) {
       : null
 
   const looks = opinion?.state === "looking" || opinion?.state === "paused"
+  // The card asks for one of these: that one is the button.
+  const wanted = {
+    merge: merges,
+    fix:
+      asChoice(fixes) ??
+      (plain && typeof plain !== "string" && plain.fix ? merges : null),
+    close_pull_request: closes,
+  }
+  const action = pull.ask?.recommended.action
+  const suggested =
+    action === "merge" || action === "fix" || action === "close_pull_request"
+      ? wanted[action]
+      : null
   const main =
-    verdict === "close"
+    suggested ??
+    (verdict === "close"
       ? closes
       : verdict === "step" || looks
         ? null
         : fixes
           ? asChoice(fixes)
-          : (merges ?? (pull.close !== null ? closes : null))
+          : (merges ?? (pull.close !== null ? closes : null)))
   // Without an opinion, closing is only offered where the fixer said so.
   const others = [
-    asChoice(looks ? fixes : null),
+    asChoice(looks || suggested ? fixes : null),
     merges,
-    opinion || hold || pull.close !== null ? closes : null,
+    pull.ask || opinion || hold || pull.close !== null ? closes : null,
     again,
   ].filter((one) => one !== null && one !== main && one.label !== main?.label)
 
@@ -232,35 +245,21 @@ export function PullActions({ pull }: { pull: PullRow }) {
       )}
       <div className="flex flex-wrap items-start gap-2 self-stretch">
         {main && (
-          <Button
-            className={`${TARGET} grow md:grow-0`}
-            disabled={pending}
-            onClick={main.run}
-          >
+          <Button className={TARGET} disabled={pending} onClick={main.run}>
             {pending ? PULLS.working : main.label}
           </Button>
         )}
-        {others.length > 0 && (
-          <Menu>
-            <MenuTrigger
-              className={`${buttonVariants({ variant: "outline" })} ${TARGET}`}
-              disabled={pending}
-            >
-              {pending && !main ? PULLS.working : PULLS.more}
-            </MenuTrigger>
-            <MenuContent align="end">
-              {others.map((one) => (
-                <MenuItem
-                  key={one!.label}
-                  className="min-h-11 md:min-h-8"
-                  onClick={one!.run}
-                >
-                  {one!.label}
-                </MenuItem>
-              ))}
-            </MenuContent>
-          </Menu>
-        )}
+        {others.map((one) => (
+          <Button
+            key={one!.label}
+            variant="outline"
+            className={TARGET}
+            disabled={pending}
+            onClick={one!.run}
+          >
+            {one!.label}
+          </Button>
+        ))}
       </div>
       <FormError error={error} />
     </div>

@@ -287,6 +287,8 @@ async function reviewOne(
   )
 
   let answer: Answer | null = null
+  /** A verdict whose card was not complete: better than none. */
+  let bare: Answer | null = null
   let problem = "it did not call the tool"
   for (let attempt = 0; attempt < 2 && !answer; attempt++) {
     const given = await ask(runModel, {
@@ -317,8 +319,14 @@ async function reviewOne(
       problem = wrong
       continue
     }
+    if (read.answer.askProblem) {
+      bare = read.answer
+      problem = read.answer.askProblem
+      continue
+    }
     answer = read.answer
   }
+  answer ??= bare
 
   // What leaves the team never names a private repository unseen.
   const effect =
@@ -370,6 +378,9 @@ async function reviewOne(
       expectedUpdatedAt: issue.updatedAt,
       replaceAwaiting: run.trigger === "single",
       unanswered: !answer,
+      card: answer
+        ? { ask: answer.ask, summary: answer.publicSummary ?? null }
+        : undefined,
       held: naming.length > 0 ? READS.named(naming) : undefined,
     },
   )

@@ -19,6 +19,7 @@ import { applyDecision } from "@/lib/core/review/execute"
 import { createRequest } from "@/lib/core/trust/request"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { ABANDON, CHECKS, COMMENTS, RESUME } from "@/lib/strings/fix"
+import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -142,7 +143,7 @@ async function push(at: At, id: string, sha: string, files = ["src/a.ts"]) {
 
 async function asked(at: At) {
   await pass()
-  await say(at.id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
+  await say(at.id, withAsk(`KAIDO-ABANDON: needs_person\n${QUESTION}`))
 }
 
 describe("a fixer that needs a person", () => {
@@ -272,7 +273,7 @@ describe("a fixer that needs a person", () => {
     await asked(at)
     await answer(at, COMMENTS.goOnWords)
     await pass()
-    await say(at.id, "KAIDO-ABANDON: needs_person\nNow the token.")
+    await say(at.id, withAsk("KAIDO-ABANDON: needs_person\nNow the token."))
     expect((await read(at.id)).state).toBe("paused")
     expect(await statusOf(at)).toBe("waiting_review")
     expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
@@ -306,7 +307,11 @@ describe("a fixer that needs a person", () => {
     const at = await setUp()
     await pass()
     fakes.forge.branches.add(`${at.repo.fullName}:claude/part`)
-    await say(at.id, `KAIDO-ABANDON: needs_person\n${QUESTION}`, "claude/part")
+    await say(
+      at.id,
+      withAsk(`KAIDO-ABANDON: needs_person\n${QUESTION}`),
+      "claude/part",
+    )
     expect(await read(at.id)).toMatchObject({
       state: "paused",
       branch: "claude/part",
@@ -516,7 +521,9 @@ describe("a fixer that would close the issue", () => {
   const advise = async (at: At, reason = "wont_fix") =>
     say(
       at.id,
-      `KAIDO-ABANDON: needs_person\nKAIDO-CLOSE: ${reason} ${WHY}\nI read the code.\nBuild it anyway, or close?`,
+      withAsk(
+        `KAIDO-ABANDON: needs_person\nKAIDO-CLOSE: ${reason} ${WHY}\nI read the code.\nBuild it anyway, or close?`,
+      ),
     )
 
   it("says so wherever its question shows, and closes nothing itself", async () => {
@@ -813,7 +820,7 @@ describe("a comment on a fix with an open pull request", () => {
     await opened(at)
     await comment(at, "Also publish it")
     await pass()
-    await say(at.id, `KAIDO-ABANDON: needs_person\n${QUESTION}`)
+    await say(at.id, withAsk(`KAIDO-ABANDON: needs_person\n${QUESTION}`))
     expect((await read(at.id)).state).toBe("paused")
     expect(await statusOf(at)).toBe("waiting_review")
     await answer(at, "Allowed.")
@@ -1024,7 +1031,10 @@ describe("failed checks before Kaido merges", () => {
   it("may be somebody's to solve, and are merged after the answer", async () => {
     const at = await failedOnce()
     await pass()
-    await say(at.id, "KAIDO-ABANDON: needs_person\nSet the token in CI.")
+    await say(
+      at.id,
+      withAsk("KAIDO-ABANDON: needs_person\nSet the token in CI."),
+    )
     expect(await read(at.id)).toMatchObject({
       state: "paused",
       strategy: "merge_dev",
@@ -1307,7 +1317,7 @@ describe("commits of somebody else on a branch that Kaido merges", () => {
     commits(at, "one", "two", { ...byClaude, message: "Fix the export" })
     await say(
       at.id,
-      "KAIDO-ABANDON: needs_person\nSet the token in CI.",
+      withAsk("KAIDO-ABANDON: needs_person\nSet the token in CI."),
       "claude/work",
     )
     expect((await read(at.id)).state).toBe("paused")

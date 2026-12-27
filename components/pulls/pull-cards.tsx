@@ -1,6 +1,7 @@
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import Link from "next/link"
 
+import { Markdown } from "@/components/fix/markdown"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
@@ -8,6 +9,7 @@ import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
 import { OPINION, PULL_RUN, PULLS, WAITS } from "@/lib/strings/pulls"
+import { CARD } from "@/lib/strings/review"
 
 import { PullActions } from "./pull-actions"
 import {
@@ -74,9 +76,7 @@ function FixerRun({
       </div>
       {run.note && (
         <Disclosure title={PULLS.note}>
-          <p className="text-sm wrap-anywhere whitespace-pre-wrap">
-            {run.note}
-          </p>
+          <Markdown text={run.note} />
         </Disclosure>
       )}
       <Link href={paths.pullRun(run.runId)} className={LINK}>
@@ -96,21 +96,43 @@ const saysHold = ({ opinion, hold }: PullRow) =>
       (opinion.verdict === "close" && hold.endsWith(opinion.summary))),
   )
 
-/** The card says it already, in its lead or in the reason for that. */
-const isSaid = ({ opinion, hold, checks, conflicts }: PullRow, waits: string) =>
-  waits === hold ||
-  waits === opinion?.summary ||
-  (opinion?.verdict === "close" && waits === WAITS.close) ||
-  (opinion?.verdict === "fix" &&
-    (waits === WAITS.fixFirst || checks === "failed" || conflicts === true))
+/** What it is about and what is asked. An agent's words: plain text only. */
+function Question({
+  ask,
+  stuck,
+}: {
+  ask: NonNullable<PullRow["ask"]>
+  /** The reason follows below. */
+  stuck: boolean
+}) {
+  const { then } = ask.recommended
+  const why = stuck && ask.why === WAITS.you ? null : ask.why
+  return (
+    <div className="flex min-w-0 flex-col gap-2 pt-1">
+      <Words text={ask.summary} />
+      <div>
+        <p className="font-semibold wrap-anywhere">{ask.question}</p>
+        {why && why !== ask.summary && (
+          <p className="text-muted-foreground text-sm wrap-anywhere">{why}</p>
+        )}
+        {then && <p className="text-sm wrap-anywhere">{then}</p>}
+      </div>
+    </div>
+  )
+}
 
 /**
- * One card: what is next and why, the buttons, and only then the background,
- * so that nobody has to work out from the states what to do.
+ * One card: what is asked or what is next, and why, then the buttons, and only
+ * then the background, so that nobody has to work out from the states what to
+ * do. What explains a question folds away.
  */
 function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
-  const { opinion, hold, waitsFor, fixer, fixRun, judged } = pull
-  const lead = leadOf(pull)
+  const { ask, opinion, hold, waitsFor, fixer, fixRun, judged } = pull
+  const lead = ask ? null : leadOf(pull)
+  /** What stands at the top already. The form's words are cut at 400. */
+  const told = [ask?.summary, ask?.why, lead?.text]
+  const isTold = (words: string) =>
+    told.includes(words) || told.includes(words.slice(0, 400))
   const none = opinion && !opinion.verdict ? noOpinion(opinion) : null
   // Why it can be closed is in the run's outcome.
   const judgedAbove = judged !== null && pull.close === null
@@ -120,9 +142,34 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
       : null
   // What stopped the fixer is why it needs a person; why it closed is the news.
   const saidAbove = Boolean(pull.closed || fixer?.state === "blocked")
-  const asks = pull.needsYou && fixRun?.working ? fixRun : null
+  const answers = pull.needsYou && fixRun?.working ? fixRun : null
   const working = fixer !== null && !isOver(fixer.state)
   const open = !pull.merged && !pull.closed
+
+  const advice = (
+    <>
+      {opinion?.summary && !isTold(opinion.summary) && (
+        <Words text={opinion.summary} />
+      )}
+      {none && !isTold(none) && (
+        <p className="text-muted-foreground text-sm">{none}</p>
+      )}
+      {/* Once the fixer is at it, somebody has decided already. */}
+      {opinion?.verdict && !working && (
+        <p className="text-muted-foreground text-sm">
+          {OPINION.recommends}: {OPINION.verdict[opinion.verdict]}
+        </p>
+      )}
+      {judged && !(hold && judged.reason.endsWith(hold)) && (
+        <Judged {...judged} />
+      )}
+    </>
+  )
+  const work = fixer && !pull.merged && (
+    <FixerRun run={fixer} outcome={saidAbove ? null : said} />
+  )
+  const waits = waitsFor && waitsFor !== hold && !isTold(waitsFor)
+
   return (
     <li className="border-border bg-card rounded-card flex min-w-0 flex-col gap-1 border p-4">
       {pull.url?.startsWith("https://") ? (
@@ -146,32 +193,16 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
         <bdi>{PULLS.into(pull.base)}</bdi>
       </p>
 
+      {ask && <Question ask={ask} stuck={fixer?.stuck ?? false} />}
       {lead && <LeadLine {...lead} />}
-      {fixer && said && saidAbove && <Words text={said} />}
-      {hold && !saysHold(pull) && <Words text={hold} />}
-      {opinion?.summary && <Words text={opinion.summary} />}
-      {none && none !== lead?.text && (
-        <p className="text-muted-foreground text-sm">{none}</p>
-      )}
-      {lead?.advised && waitsFor && !isSaid(pull, waitsFor) && (
-        <p className="text-sm wrap-anywhere">
-          <bdi>{waitsFor}</bdi>
-        </p>
-      )}
-      {/* Once the fixer is at it, somebody has decided already. */}
-      {opinion?.verdict && !lead?.advised && !working && (
-        <p className="text-muted-foreground text-sm">
-          {OPINION.recommends}: {OPINION.verdict[opinion.verdict]}
-        </p>
-      )}
-      {judged && !(hold && judged.reason.endsWith(hold)) && (
-        <Judged {...judged} />
-      )}
+      {said && saidAbove && !isTold(said) && <Words text={said} />}
+      {hold && !saysHold(pull) && !isTold(hold) && <Words text={hold} />}
+      {!ask && advice}
       {pull.protectedChange && <Words text={pull.protectedChange} />}
 
-      {asks && (
-        <Link href={paths.fixRun(asks.id)} className={LINK}>
-          {PULLS.answerIn(asks.number)}
+      {answers && (
+        <Link href={paths.fixRun(answers.id)} className={LINK}>
+          {PULLS.answerIn(answers.number)}
         </Link>
       )}
       {merge && pull.github && open && (
@@ -194,17 +225,27 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
             {pull.conflicts && <Pill tone="danger">{PULLS.conflicts}</Pill>}
           </p>
         )}
-        {fixer && !pull.merged && (
-          <FixerRun run={fixer} outcome={saidAbove ? null : said} />
-        )}
-        {(pull.issueNumber !== null || (fixRun && !asks)) && (
+        {ask
+          ? (opinion || judged || waits || work) && (
+              <Disclosure title={CARD.detailsHere}>
+                {advice}
+                {waits && (
+                  <p className="text-sm wrap-anywhere">
+                    <bdi>{waitsFor}</bdi>
+                  </p>
+                )}
+                {work}
+              </Disclosure>
+            )
+          : work}
+        {(pull.issueNumber !== null || (fixRun && !answers)) && (
           <p className="flex flex-wrap gap-x-4">
             {pull.issueNumber !== null && (
               <Link href={paths.issue(pull.issueNumber)} className={LINK}>
                 {PULLS.issue(pull.issueNumber)}
               </Link>
             )}
-            {fixRun && !asks && (
+            {fixRun && !answers && (
               <Link href={paths.fixRun(fixRun.id)} className={LINK}>
                 {PULLS.fixRun(fixRun.number)}
               </Link>

@@ -29,6 +29,7 @@ vi.mock("@/lib/actions/review", () => ({
 }))
 vi.mock("@/components/pulls/linked-pulls", () => ({ LinkedPulls: nothing }))
 vi.mock("@/lib/core/actions/review", () => ({ getIssue: {} }))
+vi.mock("@/lib/core/actions/fix", () => ({ getFixSetup: {} }))
 vi.mock("@/lib/server/action", () => ({
   runQuery: async () => ({
     ok: true,
@@ -44,6 +45,7 @@ vi.mock("@/lib/server/action", () => ({
     },
     awaiting: { reasoning: "Because.", at, recommended: null, byRules: true },
     fixRepos: [],
+    repos: [],
     watchers: { total: 0, webhook: 0, email: 0, forge: 0, none: 0 },
     appChoice: null,
     reports: [],
@@ -52,16 +54,13 @@ vi.mock("@/lib/server/action", () => ({
 }))
 // Everything around the box that needs a server.
 const { nothing } = vi.hoisted(() => ({ nothing: () => null }))
-vi.mock("@/components/review/review-actions", () => ({
-  ReviewActions: () => <div data-decision="" />,
+vi.mock("@/components/review/decision-card", () => ({
+  DecisionCard: () => <div data-decision="" />,
 }))
 vi.mock("@/components/review/run-button", () => ({ RunButton: nothing }))
 vi.mock("@/components/review/triage-form", () => ({ TriageForm: nothing }))
 vi.mock("@/components/forge/forge-issue-link", () => ({
   ForgeIssueLink: nothing,
-}))
-vi.mock("@/components/fix/close-or-cancel", () => ({
-  CloseOrCancel: nothing,
 }))
 vi.mock("@/components/fix/findings", () => ({ Findings: nothing }))
 vi.mock("@/components/fix/fixer-pause", () => ({ FixerPause: nothing }))

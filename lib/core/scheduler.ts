@@ -7,11 +7,13 @@ import { tick as notify } from "@/lib/core/notify/tick"
 import { tick as outages } from "@/lib/core/outages/raise"
 import { tick as opinions } from "@/lib/core/pulls/opinion-tick"
 import { tick as pulls } from "@/lib/core/pulls/read"
+import { tick as cards } from "@/lib/core/review/card"
 import { tick as review } from "@/lib/core/review/tick"
 import type { Db } from "@/lib/db"
 
 const AREAS = {
   review,
+  cards,
   fix,
   forge,
   notify,

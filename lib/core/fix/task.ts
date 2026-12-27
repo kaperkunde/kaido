@@ -3,6 +3,7 @@ import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { RETRY, WAIT } from "@/lib/strings/fix"
 
+import { inWords } from "./ask"
 import {
   ABANDON_RULES,
   CLOSE_RULE,
@@ -160,7 +161,7 @@ function earlier(input: TaskInput): string[] {
   if (input.waited) {
     said.push(
       WAIT.earlier,
-      quote(input.waited.note, "earlier session", SUMMARY_MAX),
+      quote(inWords(input.waited.note), "earlier session", SUMMARY_MAX),
       input.waited.words,
     )
   }
@@ -271,7 +272,8 @@ export function buildTask(input: TaskInput): string {
 function fitted(input: TaskInput): ReturnType<typeof assemble> {
   if (input.others) {
     const bare = { ...input, others: null }
-    const question = input.question && keepEnd(input.question, NOTE_MAX)
+    const question =
+      input.question && keepEnd(inWords(input.question), NOTE_MAX)
     const whole = assemble({ ...input, question }, false)
     const without = withQuestion(bare)
     return whole.cut ||
@@ -290,7 +292,7 @@ function fitted(input: TaskInput): ReturnType<typeof assemble> {
 
 /** A long question is cut, from its start, until it pushes nothing out. */
 function withQuestion(input: TaskInput, short = false) {
-  const { question } = input
+  const question = input.question && inWords(input.question)
   if (!question) return assemble(input, short)
   const without = assemble({ ...input, question: null }, short).leftOut
   for (const max of [NOTE_MAX, 2500, 1500]) {

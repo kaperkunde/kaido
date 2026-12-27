@@ -186,8 +186,6 @@ export const PULL_RUN = {
     `The fixer tried several times, and it still fails: ${why}`,
   refusedOften: (why: string) => `It was refused several times: ${why}`,
   needsYou: "Needs you",
-  /** The reason stands below it. */
-  putRight: "Put this right, then press “Try again”",
   /** After 3 days of waiting for checks. */
   outsideMerge: "Put that right and press “Try again”.",
   outsideAlone: "Put that right, then run the checks again.",
@@ -365,15 +363,24 @@ export const HOLD = {
 }
 
 /** What Kaido recommends for a pull request. */
+/** Kaido's own words on what a person is asked about a pull request. */
+export const PULL_ASK = {
+  summary: (title: string, base: string) => `It would change ${base}: ${title}`,
+  question: {
+    merge: "May this be merged?",
+    fix: "May the fixer put it right, and then merge it?",
+    close_pull_request: "May this be closed without a merge?",
+    hold: "Can you see to what has to happen before the merge?",
+    retry:
+      "Can you put right what is in the way, and then have it tried again?",
+    fixer: "The fixer has a question about this one. Can you answer it?",
+  },
+  hold: "It stays open until then.",
+  retry: "Kaido tries again, and merges it once its checks pass.",
+}
+
 export const OPINION = {
   recommends: "Kaido recommends",
-  /** The same as something to do, above the buttons. */
-  lead: {
-    merge: "Merge it",
-    fix: "Fix it first, then merge",
-    close: "Close it",
-    step: "Do a step outside the code first, then merge",
-  },
   verdict: {
     merge: "Merge",
     fix: "Fix first, then merge",

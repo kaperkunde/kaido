@@ -1,5 +1,4 @@
 import { Pill, type Tone } from "@/components/shared/pill"
-import { isOver } from "@/lib/core/pulls/store"
 import type { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { LIMIT } from "@/lib/strings/fix"
 import { JUDGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
@@ -29,33 +28,19 @@ const VERDICT_TONES: Record<PullVerdict, Tone> = {
   step: "warning",
 }
 
-type Lead = { label: string | null; text: string; advised: boolean }
+type Lead = { label: string | null; text: string }
 
 /**
- * The one line on what is next, and whose move it is. What Kaido recommends
- * leads only where that is what a person can do now. Null for a closed one:
- * why it was closed says it all.
+ * The one line on what is next, and whose move it is, where nothing is asked
+ * (./pull-cards has the question). Null for a closed one: why it was closed
+ * says it all.
  */
 export function leadOf(pull: PullRow): Lead | null {
-  const { opinion, hold, fixer, waitsFor } = pull
   if (pull.closed) return null
-  if (pull.merged) {
-    return { label: null, text: PULL_RUN.state.merged, advised: false }
-  }
-  const other = { text: waitsFor ?? PULLS.ready, advised: false }
-  if (!pull.needsYou) return { label: PULLS.noMove, ...other }
-  const label = PULL_RUN.needsYou
-  if (fixer?.stuck) return { label, ...other, text: PULL_RUN.putRight }
-  const working = pull.fixRun?.working || (fixer && !isOver(fixer.state))
-  const verdict = opinion?.verdict ?? (hold ? "step" : null)
-  // Something else than Kaido's opinion is still in the way of the merge.
-  if (!verdict || working || (verdict === "merge" && !pull.ready)) {
-    return { label, ...other }
-  }
+  if (pull.merged) return { label: null, text: PULL_RUN.state.merged }
   return {
-    label: OPINION.recommends,
-    text: OPINION.lead[verdict],
-    advised: true,
+    label: pull.needsYou ? PULL_RUN.needsYou : PULLS.noMove,
+    text: pull.waitsFor ?? PULLS.ready,
   }
 }
 

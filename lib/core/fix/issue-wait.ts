@@ -98,7 +98,7 @@ export async function endIssueWaits(
       now.getTime() - (run.waitingSince ?? now).getTime() >= MAX_ISSUE_WAIT_MS
     if (found?.standing === "waiting" && !long) continue
     const why = found?.standing === "waiting" ? FINDING.tooLong : FINDING.closed
-    const { ask, note } = readSaid(run.waitNote)
+    const { draft, note } = readSaid(run.waitNote)
     const asks = await move(
       db,
       run,
@@ -113,7 +113,7 @@ export async function endIssueWaits(
       },
       now,
       ABANDON.asked,
-      oneLine(`${why} ${ask?.question ?? note ?? ""}`, 300),
+      oneLine(`${why} ${draft.question ?? note ?? ""}`, 300),
     )
     if (asks) await settle(db, asks)
   }

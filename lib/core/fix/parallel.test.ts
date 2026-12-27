@@ -13,6 +13,7 @@ import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { CHECKS, WAIT } from "@/lib/strings/fix"
+import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -666,7 +667,11 @@ describe("building on an open pull request", () => {
     const { at, a, b } = await built()
     const branch = `${at.repo.fullName}:claude/b`
     fakes.forge.branches.add(branch)
-    await say(b.id, "KAIDO-ABANDON: needs_person\nWhich one?", "claude/b")
+    await say(
+      b.id,
+      withAsk("KAIDO-ABANDON: needs_person\nWhich one?"),
+      "claude/b",
+    )
     expect(await read(b.id)).toMatchObject({
       state: "paused",
       branch: "claude/b",

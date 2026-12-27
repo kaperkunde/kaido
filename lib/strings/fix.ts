@@ -220,6 +220,21 @@ export const ABANDON = {
   whole: "Read the whole note",
   by: "Fixer",
   timeline: "Abandoned",
+  /** In the issue's activity, with where or why in the session's words. */
+  closed: {
+    fixed: (where: string) => `Closed as fixed: ${where}`,
+    not_a_bug: (why: string) => `Closed as not a bug: ${why}`,
+  },
+  /** Its question misses something: it is sent back, once. */
+  completing: "Asked to complete its question",
+  /** To the session. */
+  complete: (problems: string[], rules: string) =>
+    [
+      "Your question cannot be shown to a person yet. What is wrong with the form in your last message:",
+      ...problems.map((problem) => `- ${problem}`),
+      "Do no other work now. Send your last message again, whole, with this put right. This is how it goes:",
+      rules,
+    ].join("\n"),
   outcome: (reason: string) => `Abandoned: ${reason}`,
   unanswered:
     "Nobody answered what the fixer asked, so this is a pull request for a person.",
@@ -231,7 +246,7 @@ export const ABANDON = {
     approved:
       "The fixer found that this is not a bug. You chose to fix it, so Kaido does not close it.",
     trusted:
-      "The fixer ended without a change. This is a trusted request, so Kaido does not close it.",
+      "The fixer found that this works as it should. This is a trusted request, so Kaido does not close it.",
     comment:
       "The fixer ended without a change, and a comment for the fixer had not reached it. Kaido does not close the issue.",
   },
@@ -279,20 +294,36 @@ export const OUTSIDE = {
   tooLong: "Waited 3 days for checks",
   passes: "It passes again. No change was needed.",
   /** To the team, in place of a question from the session. */
-  question: (note: string, url: string | null, failed: boolean, then: string) =>
+  question: (
+    note: string,
+    url: string | null,
+    failed: boolean,
+    then?: string,
+  ) =>
     [
       `This has waited 3 days for checks, and ${failed ? "they still fail for the same reason" : "they are still not done"}.`,
       `It waits for: ${note}`,
       ...(url ? [`See ${url}`] : []),
-      `Look there for what is missing: a machine, a key that expired, a permission, or a limit of your plan. ${then}`,
+      `Look there for what is missing: a machine, a key that expired, a permission, or a limit of your plan.${then ? ` ${then}` : ""}`,
     ].join("\n"),
-  /** The question itself, as `readAsk` takes it apart. */
-  answer: [
-    "",
-    "KAIDO-ASK: The checks have not passed in 3 days. Can you put right what is missing?",
-    "Recommended: Retry | Choose this once you have put it right. The fixer runs the failed jobs again.",
-    "Option: Wait | The fixer gives it 3 more days, without a change.",
-  ].join("\n"),
+  /** The question itself, in the form a session fills in. */
+  ask: {
+    question:
+      "The checks have not passed in 3 days. Can you put right what is missing?",
+    recommended: {
+      action: "comment",
+      answer: "Retry",
+      then: "Choose this once you have put it right. The fixer runs the failed jobs again.",
+    },
+    options: [
+      {
+        action: "comment",
+        answer: "Wait",
+        then: "The fixer gives it 3 more days, without a change.",
+      },
+    ],
+  },
+  summary: "The fixer worked on this issue.",
   /** To the session. */
   rules:
     "These rules hold from now on, also where your task forbids to run a job again:",
@@ -467,21 +498,15 @@ export const COMMENTS = {
   other: "Write something else",
   reviewAgain: "Review again",
   notes: "What to build or change (optional)",
-  answer: "Your answer, and anything to build or change (optional)",
-  otherAnswer: "Another answer, or more to build or change (optional)",
   notesHint:
     "The fixer puts this before the report and the suggestion. Saved as a comment.",
   notesNeedFix: "Notes go with a fix.",
-  notesNotApproved: "Approve takes no notes. Send to fix does.",
-  sendToFix: "Send to fix",
-  fixRepository: "Repository to fix",
   saved: "Your notes are saved as a comment.",
   sent: (runs: number[]) =>
     `Sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
   waits: "Waits for the fixer’s next turn",
   failed: (runs: number[]) =>
     `Could not be sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
-  goOn: "I did it, go on",
   goOnWords: "I did what you asked. Go on.",
   waitsAfterFailure: "It waits for the next fix run",
   tooMuch: (max: number) =>

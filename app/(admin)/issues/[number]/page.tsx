@@ -21,6 +21,7 @@ import {
 import { RunButton } from "@/components/review/run-button"
 import { underWay } from "@/components/review/under-way"
 import { VerdictPicker } from "@/components/review/verdict-picker"
+import { landingsOf } from "@/components/review/landings"
 import { WaitingDecision } from "@/components/review/waiting-decision"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { PageHeader } from "@/components/shared/page-header"
@@ -28,6 +29,7 @@ import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { TrustChip } from "@/components/shared/trust-chip"
+import { getFixSetup } from "@/lib/core/actions/fix"
 import { getIssue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
@@ -45,7 +47,10 @@ export default async function IssuePage({
   params: Promise<{ number: string }>
 }) {
   const number = Number((await params).number)
-  const detail = await runQuery(getIssue, { number })
+  const [detail, setup] = await Promise.all([
+    runQuery(getIssue, { number }),
+    runQuery(getFixSetup, {}),
+  ])
   if (!detail.ok) notFound()
   const { issue, awaiting, fixRepos, watchers, appChoice } = detail
   const provider = issue.provider ?? issue.forgeProvider ?? undefined
@@ -252,7 +257,7 @@ export default async function IssuePage({
         <MoveToApp number={number} apps={appChoice.apps} />
       )}
 
-      <WaitingDecision detail={detail} />
+      <WaitingDecision detail={detail} repos={landingsOf(setup)} />
 
       <Findings
         title={FINDING.filedBy}

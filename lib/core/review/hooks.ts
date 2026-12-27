@@ -1,4 +1,5 @@
-import { readCloseAdvice } from "@/lib/core/fix/abandon"
+import { readSaid } from "@/lib/core/fix/abandon"
+import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
@@ -7,6 +8,7 @@ import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { readsAfter, readsOf, suggestReads } from "@/lib/core/repos/reads"
 import { trustedReports } from "@/lib/core/trust/evaluate"
+import type { Decision } from "@/lib/core/contracts/verdict"
 import type { Db } from "@/lib/db"
 import type {
   FixRun,
@@ -17,6 +19,8 @@ import type {
 import { ABANDON, REPRODUCE } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
+
+import { decisionOf, giveCard } from "./card"
 
 const ENDED: Partial<Record<FixState, string>> = {
   merged: "Merged",
@@ -85,9 +89,21 @@ async function trustedRequest(
   return (await trustedReports(db, issue))[0]?.name ?? null
 }
 
+/** Whether the session that asks would rather close the issue. */
+function wouldClose(note: string | null): boolean {
+  const { advice, draft } = readSaid(note)
+  const asked = draft.recommended && decisionOf(draft.recommended.action)
+  return advice !== null || asked?.kind === "close"
+}
+
 /**
  * The fixer ended without a change. Its reason, from a closed list, closes the
  * issue or hands it to a person. Its own words reach the team only.
+ *
+ * What is fixed already is closed for everyone: a trusted request too, as there
+ * is nothing left to decide. That one works as it should is not for the fixer
+ * to say to somebody trusted. Never is a fix suggested where the fixer just
+ * found nothing to fix.
  */
 async function abandoned(
   db: Db,
@@ -106,10 +122,10 @@ async function abandoned(
   // Why a person has to look, or null when Kaido may close the issue.
   const why =
     reason === "needs_person"
-      ? readCloseAdvice(run.abandonNote).advice
+      ? wouldClose(run.abandonNote)
         ? ABANDON.review.advises
         : ABANDON.review.needs_person
-      : trusted
+      : trusted && reason !== "already_fixed"
         ? ABANDON.review.trusted
         : (await unreadComment(db, run))
           ? ABANDON.review.comment
@@ -135,6 +151,15 @@ async function abandoned(
       where: { id: issue.id },
       data: { status: "closed", closeReason, closedAt: new Date() },
     })
+    // For the team: the watchers hear it in Kaido's words.
+    const [where = ""] = (run.abandonNote ?? "").split("\n")
+    await db.activityEntry.create({
+      data: {
+        issueId: issue.id,
+        type: "status",
+        body: ABANDON.closed[closeReason](oneLine(where, 300)),
+      },
+    })
     await notifyWatchers(db, {
       issueId: issue.id,
       kind: closeReason === "fixed" ? "fixed" : "closed",
@@ -148,23 +173,32 @@ async function abandoned(
     data: { status: "waiting_review" },
   })
   const next = await readsAfter(db, issue.orgId, run.repo, run)
-  await db.verdict.create({
-    data: {
-      issueId: issue.id,
-      source: "ai",
-      kind: "human_review",
-      reads: next.reads,
-      // What is suggested for a trusted request cannot merge on its own.
-      recommended: trusted
-        ? {
+  // There may be something to fix after all, so nothing is suggested.
+  const news = reason !== "needs_person" && (await unreadReport(db, run))
+  const recommended: Decision | undefined =
+    reason !== "needs_person"
+      ? news
+        ? { kind: "hold" }
+        : {
+            kind: "close",
+            reason: reason === "already_fixed" ? "fixed" : "not_a_bug",
+          }
+      : trusted
+        ? // What is suggested for a trusted request cannot merge on its own.
+          {
             kind: "fix",
             repoId: run.repoId,
             delivery: "pr",
             ...suggestReads(next.reads),
           }
-        : why === ABANDON.review.approved && !(await unreadReport(db, run))
-          ? { kind: "close", reason: "not_a_bug" }
-          : undefined,
+        : undefined
+  const verdict = await db.verdict.create({
+    data: {
+      issueId: issue.id,
+      source: "ai",
+      kind: "human_review",
+      reads: next.reads,
+      recommended,
       reasoning: next.notSeen ? `${why} ${READS.askedNotSeen}` : why!,
       fixerNote: run.abandonNote,
       fixerNoteStep: run.step,
@@ -172,6 +206,7 @@ async function abandoned(
       state: "awaiting_review",
     },
   })
+  await giveCard(db, verdict.id)
 }
 
 /** No failing test, and only reproduced bugs are fixed here: a person. */
@@ -189,7 +224,7 @@ async function notReproduced(
     where: { id: issue.id },
     data: { status: "waiting_review" },
   })
-  await db.verdict.create({
+  const verdict = await db.verdict.create({
     data: {
       issueId: issue.id,
       source: "ai",
@@ -212,6 +247,7 @@ async function notReproduced(
       state: "awaiting_review",
     },
   })
+  await giveCard(db, verdict.id)
 }
 
 /** A fix run ended (merged, a PR for a person, failed, cancelled) or paused. */

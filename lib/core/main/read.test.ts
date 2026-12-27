@@ -398,7 +398,8 @@ describe("main branches", () => {
       const waiting = () =>
         test.db.verdict.findFirstOrThrow({ where: { issueId: issue.id } })
       expect(await waiting()).toMatchObject({
-        recommended: null,
+        recommended: { kind: "hold" },
+        ask: { recommended: { action: "hold" } },
         reasoning: expect.stringContaining("Fixing is off"),
       })
       expect(await shown()).toMatchObject([{ fix: "off" }])

@@ -7,6 +7,7 @@ import type { FixerUsage } from "@/lib/core/contracts/fixer"
 import { startPullCare } from "@/lib/core/pulls/care"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { LIMIT, RESUME } from "@/lib/strings/fix"
+import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -235,7 +236,7 @@ describe("a session that reaches the limit in the middle", () => {
       state: "turn_ended",
       limitedUntil: RESET.toISOString(),
       lastMessage: {
-        text: "KAIDO-ABANDON: needs_person\nWhich one?",
+        text: withAsk("KAIDO-ABANDON: needs_person\nWhich one?"),
         at: now.toISOString(),
       },
     })
@@ -665,7 +666,7 @@ describe("what people write during the pause", () => {
   it("answers a question, which goes on after the pause", async () => {
     const fix = await setUp()
     await pass()
-    await say(fix.id, "KAIDO-ABANDON: needs_person\nWhich one?")
+    await say(fix.id, withAsk("KAIDO-ABANDON: needs_person\nWhich one?"))
     await pass()
     await press(fix, true)
     expect(
