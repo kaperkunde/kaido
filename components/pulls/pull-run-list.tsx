@@ -4,8 +4,8 @@ import type { PullRunState } from "@/lib/generated/prisma/enums"
 import { RUNS } from "@/lib/strings/fix"
 import { PULLS } from "@/lib/strings/pulls"
 
-import { Words } from "./pull-cards"
 import { PullStatePill } from "./pull-state"
+import { Words } from "./words"
 
 type Row = {
   id: string

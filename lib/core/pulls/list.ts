@@ -10,9 +10,10 @@ import { llmConfig } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
-import { JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
+import { BLOCK, JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
 
 import { pullAsk } from "./ask"
+import { blockOf, githubPullUrl } from "./block"
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason } from "./hold"
@@ -56,6 +57,7 @@ const runBrief = {
   verdict: true,
   reason: true,
   blockedOn: true,
+  stuck: true,
   sessionUrl: true,
   updatedAt: true,
   startSha: true,
@@ -125,12 +127,11 @@ function linkFor(
 ): string | null {
   // Built here rather than taken from the forge's answer, so it can only
   // point at the connection's own host.
-  const name = parseRepoName(repo)
-  if (!name) return null
   if (connection.provider === "github") {
-    return `${githubWeb}/${name}/pull/${number}`
+    return githubPullUrl(githubWeb, repo, number)
   }
-  return connection.baseUrl
+  const name = parseRepoName(repo)
+  return name && connection.baseUrl
     ? `${connection.baseUrl.replace(/\/+$/, "")}/${name}/pulls/${number}`
     : null
 }
@@ -161,7 +162,16 @@ export async function listOpenPulls(
         fullName: true,
         fixingEnabled: true,
         requiredChecks: true,
-        connection: { select: { provider: true, baseUrl: true } },
+        mergeWorkflows: true,
+        connection: {
+          select: {
+            provider: true,
+            baseUrl: true,
+            mayWorkflows: true,
+            appPage: true,
+            installationPage: true,
+          },
+        },
         pullRequestSnapshot: true,
       },
     }),
@@ -174,6 +184,7 @@ export async function listOpenPulls(
     provider: ForgeProvider
     fixing: boolean
     requiredChecks: string[]
+    from: (typeof repos)[number]
   })[] = chosen.flatMap((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items)
       .filter((pull) => number === undefined || pull.number === number)
@@ -184,6 +195,7 @@ export async function listOpenPulls(
         provider: repo.connection.provider,
         fixing: repo.fixingEnabled,
         requiredChecks: repo.requiredChecks,
+        from: repo,
         url: linkFor(repo.connection, githubWeb, repo.fullName, pull.number),
       })),
   )
@@ -366,6 +378,19 @@ export async function listOpenPulls(
       !isOver(pullRun.state) &&
       pullRun.acceptedHold === reason
     const hold = accepted ? null : reason
+    const github = pull.provider === "github"
+    const red = pull.checks === "failed" || pull.conflicts === true
+    const block =
+      !github || merged || closed || pull.draft || holder
+        ? null
+        : blockOf({
+            run: pullRun,
+            // The code comes first.
+            files: red ? [] : (pull.ciFiles ?? []),
+            repo: pull.from,
+            connection: pull.from.connection,
+            pullUrl: pull.url,
+          })
     const { waitsFor, needsYou } =
       merged || closed
         ? { waitsFor: null, needsYou: false }
@@ -383,35 +408,58 @@ export async function listOpenPulls(
                 : opinion?.verdict === "fix"
                   ? "fix"
                   : null,
+            block:
+              block?.code === "permission"
+                ? BLOCK.permission.waitsFor
+                : block?.code === "switched_off"
+                  ? BLOCK.switchedOff.waitsFor
+                  : (block?.title ?? null),
             requiredChecks: pull.requiredChecks,
             run: pullRun,
             now,
           })
-    const github = pull.provider === "github"
     // What a session asked is about the commit it saw.
     const ended =
       pullRun && pullRun.headSha === pull.headSha
         ? isOver(pullRun.state) || isStuck(pullRun)
         : false
     const permission = (pullRun && permissions.get(pullRun.id)) ?? null
+    const onGithub =
+      github && !pull.from.mergeWorkflows && (pull.ciFiles ?? []).length > 0
+    const stuck = Boolean(pullRun?.merge && isStuck(pullRun))
+    const asked =
+      needsYou && github && !permission
+        ? pullAsk({
+            title: pull.title,
+            form: ended ? pullRun!.ask : null,
+            opinion,
+            hold,
+            close: close && !close.older ? close.why : null,
+            red,
+            green: pull.checks === "passed" && pull.conflicts === false,
+            onGithub,
+            toFix: toFix !== undefined,
+            dropped: droppedByRenovate(pull),
+            fixable: pull.ownBranch && pull.fixing,
+            stuck,
+            fixerAsks: holder !== null,
+            waitsFor,
+          })
+        : null
+    // The block is what is asked where the merge would be.
+    const ask =
+      !asked || !block
+        ? asked
+        : stuck || asked.recommended.action === "merge"
+          ? null
+          : {
+              ...asked,
+              options: asked.options.filter(({ action }) => action !== "merge"),
+            }
     return {
-      ask:
-        needsYou && github && !permission
-          ? pullAsk({
-              title: pull.title,
-              form: ended ? pullRun!.ask : null,
-              opinion,
-              hold,
-              close: close && !close.older ? close.why : null,
-              red: pull.checks === "failed" || pull.conflicts === true,
-              toFix: toFix !== undefined,
-              dropped: droppedByRenovate(pull),
-              fixable: pull.ownBranch && pull.fixing,
-              stuck: Boolean(pullRun?.merge && isStuck(pullRun)),
-              fixerAsks: holder !== null,
-              waitsFor,
-            })
-          : null,
+      ask,
+      block,
+      onGithub,
       repoId: pull.repoId,
       repo: pull.repo,
       number: pull.number,

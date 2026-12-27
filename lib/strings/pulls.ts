@@ -5,6 +5,40 @@ import { OUTSIDE } from "./fix"
 const many = (count: number, one: string, more: string) =>
   `${count} ${count === 1 ? one : more}`
 
+const baseName = (file: string) => file.split("/").at(-1) ?? file
+
+/** Each file once, by its own name where that tells them apart. */
+function fileNames(files: string[]): string {
+  const unique = [...new Set(files)]
+  return unique
+    .map((file) =>
+      unique.filter((other) => baseName(other) === baseName(file)).length > 1
+        ? file
+        : baseName(file),
+    )
+    .join(", ")
+}
+
+/** The reason alone: no marks of Markdown, and no names it starts with. */
+function withoutNames(why: string, files: string[]): string {
+  // The longest first: a path ends in its file's name.
+  const names = files
+    .flatMap((file) => [file, baseName(file)])
+    .sort((a, b) => b.length - a.length)
+  let rest = why.replaceAll("`", "").trim()
+  for (;;) {
+    const name = names.find(
+      (one) =>
+        rest.startsWith(one) &&
+        !/^(?:[\w/-]|\.\w)/.test(rest.slice(one.length)),
+    )
+    if (!name) return rest
+    rest = rest
+      .slice(name.length)
+      .replace(/^\s*(?:[:,;–—-]\s*)?(?:and\s+(?=[\w.]*[./]))?/, "")
+  }
+}
+
 export const PULLS = {
   title: "Pull requests",
   openCount: (count: number) => `${count} open`,
@@ -75,10 +109,13 @@ export const PULLS = {
   /** Below the buttons. */
   background: "Background: what the fixer did",
   answerIn: (run: number) => `Answer in fix run #${run}`,
-  /** `why` is in the fixer's words. */
-  protected: (files: string[], why: string | null) =>
-    `Changes protected files: ${files.join(", ")}.${why ? ` ${why}` : ""}`,
+  /** `why` is in the fixer's words, and often starts with the file's name. */
+  protected: (files: string[], why: string | null) => {
+    const reason = why && withoutNames(why, files)
+    return `Changes ${fileNames(files)} (protected)${reason ? `: ${reason}` : "."}`
+  },
   more: "More",
+  less: "Less",
   working: "One moment…",
   details: "Details",
   runs: "Pull request runs",
@@ -199,6 +236,13 @@ export const PULL_RUN = {
   mergedInto: (branch: string) => `Merged into ${branch}.`,
   atRequest: (name: string) => `At the request of ${name}`,
   blocked: "GitHub blocks this merge: a required review or check is missing.",
+  /** The App lacks the permission for workflow files. */
+  notPermitted: "Kaido needs one more permission on GitHub to merge this.",
+  notPermittedPush:
+    "Kaido needs one more permission on GitHub to add the fixer's commits.",
+  permitted: "The permission is there",
+  onGithub:
+    "Checks passed. This repository's workflow changes are merged on GitHub.",
   refusal: "The forge refused the merge",
   session: "The fixer's session",
   noChecksMerge:
@@ -379,6 +423,56 @@ export const PULL_ASK = {
   },
   hold: "It stays open until then.",
   retry: "Kaido tries again, and merges it once its checks pass.",
+  /** They have passed. */
+  retryGreen: "Kaido tries again, and then merges it.",
+  /** Kaido does not merge this one. */
+  fixOnly: "May the fixer put it right?",
+}
+
+const files = (names: string[]) =>
+  names.length ? ` (${fileNames(names)})` : ""
+
+/** A merge that only a person can get on, and what they do about it. */
+export const BLOCK = {
+  permission: {
+    title: "Kaido needs one more permission on GitHub",
+    why: (names: string[]) =>
+      `This changes ${names.length > 1 ? "workflow files" : "a workflow file"}${files(names)}, and GitHub lets an App do that only with the “Workflows” permission.`,
+    set: "In the App's settings, set Workflows to “Read and write” and save.",
+    accept: "Accept the new permission for the account.",
+    then: "Kaido then merges it by itself.",
+    thenAdds:
+      "Kaido then adds the fixer's commits by itself and goes on from there.",
+    thenGreen: "Kaido then merges it by itself, once its checks have passed.",
+    thenPress: "Then you can merge it here.",
+    waitsFor: "Waits for you: Kaido needs one more permission on GitHub",
+    openApp: "Open App settings",
+    openAccount: "Open the account's page",
+    again: "Check again",
+    stillMissing: "GitHub does not show the permission yet.",
+  },
+  switchedOff: {
+    title: "This one is merged on GitHub",
+    why: (names: string[]) =>
+      `It changes files that run the checks${files(names)}. This repository is set so that Kaido does not merge those.`,
+    change:
+      "Kaido can merge them after your press, if you turn that on in the repository's fix setup.",
+    link: "Open the fix setup",
+    waitsFor: "Waits for you: it is merged on GitHub",
+  },
+  forge_rule: {
+    title: "GitHub's rules do not allow this merge yet",
+    why: "A required review or a branch rule is in the way. See on GitHub what is missing.",
+    then: "Kaido merges it by itself once GitHub allows it.",
+  },
+  unknown: {
+    title: "GitHub refused this merge",
+    why: "Merge it on GitHub, or put right what GitHub names and try again.",
+    then: null,
+  },
+  said: "GitHub says",
+  open: "Merge on GitHub",
+  see: "Open on GitHub",
 }
 
 export const OPINION = {
@@ -430,6 +524,11 @@ export const MERGE = {
   button: "Merge",
   merging: "Merging…",
   fixAndMerge: "Fix, then merge",
+  /** Kaido does not merge this one. */
+  fixOnly: "Have it fixed",
+  /** To another assistant too. */
+  onGithub:
+    "It changes files that run the checks, and this repository is set so that Kaido does not merge those. Merge it on GitHub, or change that in the repository's fix setup (mergeWorkflows).",
   whenGreen: "Merge when green",
   noChecks: "Merge without checks",
   mergeWithout: "Merge without them",
@@ -453,6 +552,9 @@ export const MERGE = {
     "Its branch is one that others merge into, so the fixer does not work on it. It can be merged once it is green.",
   confirmFix:
     "Checks fail or there are conflicts. Confirm that the fixer gets it green and then merges (fix).",
+  /** Kaido does not merge this one. */
+  confirmFixOnly:
+    "Checks fail or there are conflicts. Confirm that the fixer gets it green (fix). A person merges it on GitHub after that: it changes files that run the checks.",
   confirmWorking:
     "The fixer is working on it. Confirm that it merges once green (fix).",
   confirmMissing: (names: string) =>

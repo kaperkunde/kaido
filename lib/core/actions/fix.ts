@@ -42,6 +42,7 @@ import {
   FixStrategy,
   IssueStatus,
 } from "@/lib/generated/prisma/enums"
+import { permissionSteps } from "@/lib/core/pulls/block"
 import { KAIDO_PROBLEMS } from "@/lib/strings/findings"
 
 const id = z.string().min(1).max(64)
@@ -346,6 +347,21 @@ export const getFixSetup = defineAction({
         onlyReproduced: z.boolean(),
         requiredChecks: z.array(z.string()),
         protectedPaths: z.array(z.string()),
+        mergeWorkflows: z
+          .boolean()
+          .describe(
+            "Kaido merges changes to .github after a person asked for it. False: they are merged on GitHub.",
+          ),
+        workflowPermission: z
+          .object({
+            missing: z.boolean().describe("As far as Kaido knows."),
+            steps: z.array(
+              z.object({ text: z.string(), url: z.string().nullable() }),
+            ),
+          })
+          .describe(
+            "Whether the GitHub App lacks the permission that merging workflow files needs, and what a person does about it.",
+          ),
         environmentId: z.string().nullable(),
         instructions: z.string(),
         parallelFixes: z.number().int(),
@@ -375,7 +391,7 @@ export const getFixSetup = defineAction({
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
-        connection: { select: { provider: true } },
+        connection: true,
         apps: {
           where: { app: LIVE },
           select: { app: { select: { name: true } } },
@@ -400,6 +416,11 @@ export const getFixSetup = defineAction({
           onlyReproduced: repo.onlyReproduced,
           requiredChecks: repo.requiredChecks,
           protectedPaths: protectedPathsOf(repo),
+          mergeWorkflows: repo.mergeWorkflows,
+          workflowPermission: {
+            missing: supported && repo.connection.mayWorkflows === false,
+            steps: supported ? permissionSteps(repo.connection) : [],
+          },
           environmentId: repo.fixerEnvironmentId,
           instructions: repo.fixerInstructions,
           parallelFixes: repo.parallelFixes,
@@ -459,6 +480,12 @@ export const updateFixSetup = defineAction({
       .optional()
       .describe(
         "Globs of files a fix may not change without a person. Empty clears them. Left out: unchanged.",
+      ),
+    mergeWorkflows: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether Kaido may merge changes to .github after a person asked for the merge. Never without one. Off: they are merged on GitHub. Left out: unchanged.",
       ),
     environmentId: z
       .string()

@@ -1,9 +1,13 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { publicFetch } from "@kaperkunde/security/net"
 
+import { oneLine } from "@/lib/core/fix/claude-sessions"
+import { scrub } from "@/lib/core/fix/scrub"
+
 /**
  * One request to a forge's REST API. Failures are returned with a fixed
- * message: never the response body, a header or the token.
+ * message: never the response body, a header or the token. Who needs the
+ * forge's own reason asks for it (`onRefused`).
  */
 
 export type ForgeFetch = (
@@ -70,12 +74,27 @@ function failure(name: string, response: Response) {
   return fail("UNAVAILABLE", `${name} answered with status ${status}.`)
 }
 
+/**
+ * The forge's own sentence on why it refused. Untrusted, short and one line,
+ * without anything that looks like a secret.
+ */
+function reasonIn(text: string): string | null {
+  try {
+    const { message } = Object(JSON.parse(text)) as { message?: unknown }
+    return typeof message === "string" ? oneLine(scrub(message)) || null : null
+  } catch {
+    return null
+  }
+}
+
 export async function forgeRequest<T>(
   client: ForgeClient,
   method: string,
   path: string,
   body?: unknown,
   accept = "application/json",
+  /** Gets the forge's own reason, where it matters to a person. */
+  onRefused?: (said: string | null) => void,
 ): Promise<Result<ForgeResponse<T>>> {
   const auth = await client.authorization()
   if (!auth.ok) return auth
@@ -101,7 +120,10 @@ export async function forgeRequest<T>(
   } catch {
     return fail("UNAVAILABLE", `${client.name} could not be reached.`)
   }
-  if (!response.ok) return failure(client.name, response)
+  if (!response.ok) {
+    onRefused?.(reasonIn(text))
+    return failure(client.name, response)
+  }
   try {
     const data = (text ? JSON.parse(text) : null) as T
     return ok({ data, headers: response.headers })

@@ -44,15 +44,20 @@ describe("the GitHub adapter", () => {
     server.requests.length = 0
   })
 
-  const adapter = () => {
+  const adapter = (grants = false) => {
     const client: ForgeClient = {
       name: "GitHub",
       base: server.base,
       userGiven: false,
       authorization: async () => ok({ value: `Bearer ${TOKEN}` }),
     }
+    const wide = async () => ok({ value: "Bearer ghs_wide" })
     return githubAdapter({
       client,
+      withWorkflows: async () =>
+        ok({ client: grants ? { ...client, authorization: wide } : null }),
+      readGrant: async () =>
+        ok({ workflows: grants, appPage: null, installationPage: null }),
       missing: async () => ok({ missing: ["checks"] }),
     })
   }
@@ -409,6 +414,68 @@ describe("the GitHub adapter", () => {
         merge_method: method,
       })
     }
+  })
+
+  describe("a change of workflow files", () => {
+    const refuse = (status: number, message: string) => () => ({
+      status,
+      body: { message },
+    })
+    const merge = (grants: boolean, workflows = true) =>
+      adapter(grants).mergePullRequest("acme/web", 7, "abc", {
+        squashFirst: false,
+        workflows,
+      })
+    const signedWith = () =>
+      server.requests.map(({ headers }) => headers.authorization)
+    beforeEach(() => {
+      server.requests.length = 0
+    })
+
+    it("uses the wider sign-in for that merge only", async () => {
+      route = () => ({ body: { sha: "m1" } })
+      expect(await merge(true)).toEqual({ ok: true, sha: "m1" })
+      await merge(true, false)
+      expect(signedWith()).toEqual(["Bearer ghs_wide", `Bearer ${TOKEN}`])
+    })
+
+    it("tells a missing permission from another refusal", async () => {
+      route = refuse(403, "Resource not accessible by integration")
+      expect(await merge(false)).toMatchObject({ code: "NO_WORKFLOWS" })
+      expect(await merge(true)).toMatchObject({ code: "FORBIDDEN" })
+      expect(await merge(false, false)).toMatchObject({ code: "FORBIDDEN" })
+      const rule = "At least 1 approving review is required."
+      route = refuse(405, rule)
+      expect(await merge(false)).toMatchObject({ code: "RULE", said: rule })
+      route = refuse(405, "Base branch was modified. Try the merge again.")
+      expect(await merge(false)).not.toMatchObject({ code: "RULE" })
+    })
+
+    it("keeps secrets out of the forge's words", async () => {
+      const token = `ghs_${"a".repeat(36)}`
+      route = refuse(405, `No.\nUse ${token} ${"long ".repeat(200)}`)
+      const refused = await merge(true)
+      const said = refused.ok ? null : refused.said
+      expect(said).toMatch(/^No\. Use /)
+      expect(said).not.toContain(token)
+      expect(said!.length).toBeLessThan(600)
+    })
+
+    it("moves a branch with it only where GitHub wants it", async () => {
+      const move = (grants: boolean) =>
+        adapter(grants).advanceBranch("acme/web", "topic", "def", {
+          workflows: true,
+        })
+      route = () => ({ body: {} })
+      expect(await move(true)).toEqual({ ok: true })
+      expect(signedWith()).toEqual([`Bearer ${TOKEN}`])
+      route = ({ headers }) =>
+        headers.authorization === "Bearer ghs_wide"
+          ? { body: {} }
+          : { status: 403, body: { message: "Resource not accessible" } }
+      expect(await move(true)).toEqual({ ok: true })
+      expect(await move(false)).toMatchObject({ code: "NO_WORKFLOWS" })
+    })
   })
 
   it("closes a pull request, and leaves its branch", async () => {

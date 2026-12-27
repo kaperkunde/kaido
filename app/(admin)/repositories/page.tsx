@@ -29,7 +29,13 @@ export const metadata: Metadata = { title: "Repositories · Kaido" }
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
-export default async function RepositoriesPage() {
+export default async function RepositoriesPage({
+  searchParams,
+}: {
+  /** `setup`: the repository whose fix setup is open. */
+  searchParams: Promise<{ setup?: string | string[] }>
+}) {
+  const { setup } = await searchParams
   const org = await currentOrg(await requireAdmin())
   if (!org) {
     return (
@@ -118,8 +124,14 @@ export default async function RepositoriesPage() {
                 </Disclosure>
 
                 {repo.fixingAvailable && (
-                  <Disclosure title={forgeCopy.fixSetup}>
-                    <FixSetupForm repoId={repo.id} />
+                  <Disclosure
+                    title={forgeCopy.fixSetup}
+                    defaultOpen={setup === repo.id}
+                  >
+                    <FixSetupForm
+                      repoId={repo.id}
+                      openPaths={setup === repo.id}
+                    />
                   </Disclosure>
                 )}
                 <RepositoryActions

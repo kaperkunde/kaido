@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- A pull request that changes a workflow can now be merged with a press on
+  Merge. GitHub wants the App to have the "Workflows" permission for that: new
+  Apps ask for it, and an existing one needs two steps by hand
+  (docs/self-hosting.md, Forges). Until then the card says so with links in
+  place of a Merge button that fails, and a merge that waits goes on by itself
+  once the permission is accepted. "Check access" names it when missing. To
+  merge such changes on GitHub only, turn that off in a repository's fix setup.
+  Other refusals show GitHub's own reason, and a merge that lacks a required
+  review now waits for it. "More" on a card opens the text in its place, and
+  protected files are named once. Over MCP: `block` on `list_pull_requests`,
+  `get_pull_run` and `merge_pull_request`, `mergeWorkflows` in the fix setup and
+  `check_workflow_permission`. New migration.
 - Issues has the AI issue reviewer in one line above the list: run it now, plan
   the next run, and whether new issues are looked at as they come in. A planned
   run happens once, for example when new usage becomes available; the schedule

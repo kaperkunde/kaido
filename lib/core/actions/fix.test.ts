@@ -1,3 +1,4 @@
+import { ok } from "@kaperkunde/next-kit"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
@@ -94,6 +95,29 @@ describe("fix setup", () => {
     expect(
       await test.db.repo.findUniqueOrThrow({ where: { id: repo.id } }),
     ).toMatchObject({ fixingEnabled: true, protectedPaths: ["infra/**"] })
+  })
+
+  it("keeps who merges workflow changes, and fixes without that permission", async () => {
+    const { repo } = await setUp()
+    fakes.forge.verifyAccess = async () =>
+      ok({ defaultBranch: "main", missing: ["workflows"] })
+    await test.db.forgeConnection.update({
+      where: { id: repo.connectionId },
+      data: { mayWorkflows: false },
+    })
+    const read = async () => {
+      const found = await executeAction(getFixSetup, ctx, { repoId: repo.id })
+      return found.ok && found.repos[0]
+    }
+    expect(await read()).toMatchObject({
+      mergeWorkflows: true,
+      workflowPermission: { missing: true, steps: [{}, {}] },
+    })
+    expect(await on(repo.id, { mergeWorkflows: false })).toMatchObject({
+      ok: true,
+    })
+    await on(repo.id)
+    expect(await read()).toMatchObject({ enabled: true, mergeWorkflows: false })
   })
 
   it("changes nothing that is left out, and clears what is given empty", async () => {

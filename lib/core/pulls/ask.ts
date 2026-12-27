@@ -23,6 +23,10 @@ export function pullAsk(pull: {
   close: string | null
   /** Its checks fail or it has conflicts. */
   red: boolean
+  /** Its checks have passed, and nothing conflicts. */
+  green: boolean
+  /** Kaido fixes it but leaves the merge to GitHub. */
+  onGithub: boolean
   /** The opinion found something in the code to put right first. */
   toFix: boolean
   /** The bot that opened it gave it up: it is only closed. */
@@ -67,7 +71,9 @@ export function pullAsk(pull: {
   const recommended = form.recommended ?? {
     action,
     ...(action === "hold" ? { then: PULL_ASK.hold } : {}),
-    ...(words === "retry" ? { then: PULL_ASK.retry } : {}),
+    ...(words === "retry"
+      ? { then: pull.green ? PULL_ASK.retryGreen : PULL_ASK.retry }
+      : {}),
   }
   // A session that only recommends gets the question that goes with it.
   const asks =
@@ -80,7 +86,11 @@ export function pullAsk(pull: {
   return {
     // With nothing more to say it is the title, which the card has already.
     summary: form.summary ?? (pull.opinion?.summary || upTo(pull.title, 400)),
-    question: form.question ?? PULL_ASK.question[asks],
+    question:
+      form.question ??
+      (asks === "fix" && pull.onGithub
+        ? PULL_ASK.fixOnly
+        : PULL_ASK.question[asks]),
     ...(why ? { why } : {}),
     ...(form.done ? { done: form.done } : {}),
     recommended,

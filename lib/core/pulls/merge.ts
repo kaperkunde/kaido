@@ -13,6 +13,7 @@ import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
 import { HOLD, MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
+import { blockOfRun, stuckOf, type MergeBlock } from "./block"
 import { sharedHead } from "./care"
 import { fixClaim, mergesItself } from "./claims"
 import { startOver } from "./failures"
@@ -20,7 +21,7 @@ import { readHold } from "./hold"
 import { look } from "./look"
 import { saysToFix } from "./opinion"
 import { markPullsStale } from "./read"
-import { checksBefore, finishMerge } from "./run"
+import { advancePull, checksBefore, finishMerge } from "./run"
 import { activeKey, isOver, isStuck, movePull } from "./store"
 
 /**
@@ -58,7 +59,9 @@ export type MergeInput = {
   now: Date
 }
 
-export type Merge = { runId: string; state: PullRunState; already: boolean }
+type Asked = { runId: string; state: PullRunState; already: boolean }
+/** `block`: what a person has to do before it goes on. */
+export type Merge = Asked & { block: MergeBlock | null }
 
 const answer = (run: PullRun, already = false) =>
   ok({ runId: run.id, state: run.state, already })
@@ -66,8 +69,20 @@ const answer = (run: PullRun, already = false) =>
 export async function requestMerge(
   db: Db,
   input: MergeInput,
-  again = false,
 ): Promise<Result<Merge>> {
+  const asked = await request(db, input)
+  if (!asked.ok) return asked
+  const run = await db.pullRun.findUniqueOrThrow({
+    where: { id: asked.runId },
+  })
+  return ok({ ...asked, block: await blockOfRun(db, run) })
+}
+
+async function request(
+  db: Db,
+  input: MergeInput,
+  again = false,
+): Promise<Result<Asked>> {
   const repo = await db.repo.findFirst({
     where: { id: input.repoId, orgId: input.orgId },
     include: { connection: { select: { provider: true } } },
@@ -116,7 +131,23 @@ export async function requestMerge(
     return fail("CONFLICT", input.mcp ? HOLD.confirm(held.why) : held.why)
   }
 
+  const onGithub = held.ciFiles.length > 0 && !repo.mergeWorkflows
   const stuck = existing?.merge && isStuck(existing)
+  if (
+    existing &&
+    stuckOf(existing)?.code === "permission" &&
+    existing.headSha === sha &&
+    existing.baseRef === pr.base
+  ) {
+    // Nothing for the fixer: is the permission there by now?
+    await advancePull(db, existing, input.now)
+    const after = await db.pullRun.findUniqueOrThrow({
+      where: { id: existing.id },
+    })
+    return after.state === "stopped"
+      ? fail("CONFLICT", after.outcome ?? MERGE.again)
+      : answer(after, true)
+  }
   // They saw the head with the protected files the fixer changed: that is the
   // press these wait for.
   const seenNow =
@@ -126,6 +157,7 @@ export async function requestMerge(
     const told = await movePull(db, existing, { acceptedHold }, input.now)
     return told ? answer(told, true) : fail("CONFLICT", MERGE.again)
   }
+  if (existing && onGithub && !stuck) return fail("CONFLICT", MERGE.onGithub)
   // One that waits for a person has no session: a new press takes its place
   // where they pushed what was missing themselves.
   const older =
@@ -231,6 +263,8 @@ export async function requestMerge(
     repo.requiredChecks.some(
       (name) => !checks.runs.some((check) => check.name === name),
     )
+  // The fixer may put it right: the merge is a person's on GitHub.
+  if (onGithub && !red) return fail("CONFLICT", MERGE.onGithub)
   const fixable = pr.ownBranch && repo.fixingEnabled
   if (red && fixable) {
     const listed = await linked.forge.listOpenPullRequests(linked.repo)
@@ -242,7 +276,9 @@ export async function requestMerge(
     if (!repo.fixingEnabled) {
       return fail("CONFLICT", MERGE.fixingOff(repo.fullName))
     }
-    if (!input.fix) return confirm(MERGE.confirmFix)
+    if (!input.fix) {
+      return confirm(onGithub ? MERGE.confirmFixOnly : MERGE.confirmFix)
+    }
   }
   const refused = red ? null : untold()
   if (refused) return refused
@@ -319,7 +355,7 @@ export async function requestMerge(
   if (count === 0) {
     if (run.merge) return answer(run, true)
     // The rule queued one a moment ago: the press goes onto that one.
-    return again ? fail("CONFLICT", MERGE.again) : requestMerge(db, input, true)
+    return again ? fail("CONFLICT", MERGE.again) : request(db, input, true)
   }
   if (red) {
     await wakeRepo(db, repo.id, "pull request to merge")

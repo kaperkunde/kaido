@@ -13,6 +13,9 @@ import { useActionState, useEffect, useState } from "react"
 import { updateFixSetupAction } from "@/lib/actions/fix"
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
 import { INSTRUCTIONS, SETUP, STRATEGY } from "@/lib/strings/fix"
+import { BLOCK } from "@/lib/strings/pulls"
+
+import { ExternalLink } from "./safe-link"
 
 export type FixRepo = {
   id: string
@@ -25,6 +28,11 @@ export type FixRepo = {
   onlyReproduced: boolean
   requiredChecks: string[]
   protectedPaths: string[]
+  mergeWorkflows: boolean
+  workflowPermission: {
+    missing: boolean
+    steps: { text: string; url: string | null }[]
+  }
   environmentId: string | null
   instructions: string
   parallelFixes: number
@@ -36,9 +44,12 @@ const AT_ONCE = [1, 2, 3, 4, 5]
 export function FixRepoForm({
   repo,
   returnTo,
+  openPaths = false,
 }: {
   repo: FixRepo
   returnTo?: string
+  /** Somebody comes for a setting beside the protected paths. */
+  openPaths?: boolean
 }) {
   const [state, action] = useActionState(updateFixSetupAction, IDLE)
   const router = useRouter()
@@ -55,6 +66,7 @@ export function FixRepoForm({
     onlyReproduced: repo.onlyReproduced,
     requiredChecks: repo.requiredChecks.join(", "),
     protectedPaths: repo.protectedPaths.join("\n"),
+    mergeWorkflows: repo.mergeWorkflows,
     environmentId: repo.environmentId ?? "",
     instructions: repo.instructions,
     parallelFixes: repo.parallelFixes,
@@ -95,13 +107,14 @@ export function FixRepoForm({
   )
 
   const box = (
-    name: "redGreen" | "onlyReproduced",
+    name: "redGreen" | "onlyReproduced" | "mergeWorkflows",
     label: string,
     hint: string,
     indent = "",
   ) => (
     <label className={`flex min-h-11 gap-3 px-3 ${indent}`}>
       <input
+        id={id(name)}
         type="checkbox"
         name={name}
         className="accent-primary mt-1 size-4 shrink-0"
@@ -252,7 +265,7 @@ export function FixRepoForm({
       <Disclosure
         title={SETUP.paths}
         description={SETUP.pathsNow(count(form.protectedPaths, "\n"))}
-        defaultOpen={Boolean(errorOf("protectedPaths"))}
+        defaultOpen={openPaths || Boolean(errorOf("protectedPaths"))}
       >
         <Field
           label={SETUP.paths}
@@ -269,6 +282,26 @@ export function FixRepoForm({
             onChange={(event) => set("protectedPaths", event.target.value)}
           />
         </Field>
+        {box("mergeWorkflows", SETUP.mergeWorkflows, SETUP.mergeWorkflowsHint)}
+        {form.mergeWorkflows && repo.workflowPermission.missing && (
+          <div className="ml-7 flex flex-col gap-1 px-3 text-sm">
+            <p>{SETUP.noWorkflows}</p>
+            <ol className="flex list-decimal flex-col gap-1 pl-5">
+              {repo.workflowPermission.steps.map((step, index) => (
+                <li key={step.text}>
+                  {step.text}
+                  <span className="block">
+                    <ExternalLink href={step.url}>
+                      {index === 0
+                        ? BLOCK.permission.openApp
+                        : BLOCK.permission.openAccount}
+                    </ExternalLink>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
       </Disclosure>
 
       <Disclosure

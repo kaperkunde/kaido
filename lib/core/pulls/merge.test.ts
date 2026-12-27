@@ -210,7 +210,10 @@ describe("merging a green one", () => {
       blocked: true,
     })
     await pressed(repo)
-    expect((await bench.run(repo.id)).outcome).toContain("required review")
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      blockedOn: expect.stringContaining("required review"),
+    })
     expect(merges()).toEqual([])
   })
 
@@ -385,7 +388,7 @@ describe("fixing first", () => {
       })
       expect(await card(repo)).toMatchObject({
         ready: true,
-        protectedChange: `Changes protected files: ${ci}. ci.yml needs Node 24.`,
+        protectedChange: "Changes ci.yml (protected): needs Node 24.",
       })
       await pressed(repo, { head: sha })
       expect(merges()).toMatchObject([{ args: [1, sha, expect.anything()] }])

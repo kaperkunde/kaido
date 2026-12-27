@@ -3,6 +3,7 @@
 import {
   addRepository,
   checkRepositoryAccess,
+  checkWorkflowPermission,
   connectForge,
   disconnectForge,
   linkRepository,
@@ -29,6 +30,7 @@ export const removeRepositoryAction = callAction(removeRepository)
 export const linkRepositoryAction = callAction(linkRepository)
 export const unlinkRepositoryAction = callAction(unlinkRepository)
 export const checkRepositoryAccessAction = callAction(checkRepositoryAccess)
+export const checkWorkflowPermissionAction = callAction(checkWorkflowPermission)
 export const setForgeSyncAction = callAction(setForgeSync)
 export const syncForgeNowAction = callAction(syncForgeNow)
 export const pushIssueToForgeAction = callAction(pushIssueToForge)

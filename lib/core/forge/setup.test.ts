@@ -37,14 +37,20 @@ const answers: [RegExp, unknown][] = [
       pem: privateKey,
     },
   ],
-  [/\/app\/installations\/99$/, { id: 99, account: { login: "acme" } }],
+  [
+    /\/app\/installations\/99$/,
+    {
+      id: 99,
+      account: { login: "acme" },
+      permissions: { issues: "write", contents: "read", metadata: "read" },
+    },
+  ],
   [/\/app\/installations\?/, [{ id: 99, account: { login: "acme" } }]],
   [
     /\/app\/installations\/99\/access_tokens$/,
     {
       token: "ghs_x",
       expires_at: new Date(Date.now() + 3600_000).toISOString(),
-      permissions: { issues: "write", contents: "read", metadata: "read" },
     },
   ],
   [/api\.github\.com\/repos\/acme\/web$/, { default_branch: "trunk" }],
@@ -115,7 +121,11 @@ describe("connecting a forge", () => {
       hook_attributes: {
         url: "https://kaido.example/api/forge/github/webhook",
       },
-      default_permissions: { contents: "write", checks: "read" },
+      default_permissions: {
+        contents: "write",
+        checks: "read",
+        workflows: "write",
+      },
     })
 
     const state = stateOf(start.url as string)
@@ -174,7 +184,15 @@ describe("connecting a forge", () => {
     expect(await run("add_repository", input)).toMatchObject({
       ok: true,
       sync: "webhook",
-      missing: ["pull_requests", "contents", "checks", "statuses"],
+      missing: ["pull_requests", "contents", "checks", "statuses", "workflows"],
+    })
+    const { id: repositoryId } = await test.db.repo.findFirstOrThrow()
+    expect(
+      await run("check_repository_access", { repositoryId }),
+    ).toMatchObject({
+      ok: true,
+      missing: expect.arrayContaining(["workflows"]),
+      note: expect.stringContaining("cannot merge pull requests that change"),
     })
     // The App signs as itself to mint a token, then the token is used.
     const jwt = calls[0]!.authorization!.replace("Bearer ", "")

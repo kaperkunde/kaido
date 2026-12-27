@@ -178,6 +178,10 @@ webhook. Never put it on the forge or in the public API's answer.
   with secrets before anybody looked.
 - Other protected files change only where the team or the trusted request asks
   for that change, and never in a pull request run. Those under `.env` never.
+- A pull request that changes `.github/**` merges only by a person's press, and
+  not at all where `Repo.mergeWorkflows` is off: then on GitHub. The press uses
+  `workflowToken` (`lib/core/forge/github/app.ts`), made for that one call; the
+  token for all else (`installationToken`) is minted without `workflows`.
 - `protectedFiles` and `protectedWhy` on both kinds of run are for the card. The
   reason is the session's (`Protected:` in its note), so untrusted.
 
@@ -375,6 +379,16 @@ wizard does not take it for the user's own first app.
   (`KAIDO-ABANDON: needs_person`), it waits in `checking` with the reason in
   `blockedOn` (`isStuck`). It is looked at every ten minutes and still merges
   once green; a press gives it new tries.
+- `PullRun.stuck` says why as a code (`lib/core/pulls/block.ts`): `code` for
+  checks, conflicts and sessions, which a press tries again; `permission`,
+  `forge_rule` and `unknown` for what only a person can do. `blockOf` makes the
+  card of those, with steps and links, the same for the list, the run and the
+  answer to a press. `permission` comes after one try and never starts a fixer.
+  It is also shown before the press, from `ciFiles` in the snapshot and
+  `ForgeConnection.mayWorkflows` (`lib/core/forge/grant.ts`), which the
+  scheduler, GitHub's `new_permissions_accepted` and "Check again" refresh. Once
+  it is there, the run goes on without another press. GitHub's own words
+  (`said`) are cut, scrubbed and untrusted.
 - A merge that GitHub keeps refusing is tried once an hour, without a new entry.
   Where the session says to leave it alone (`KAIDO-LEFT:`), the merge ends.
 - What Renovate says about its own commits (`saidByBot`) is not expected on
