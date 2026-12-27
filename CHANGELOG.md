@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report a problem with Kaido is now a button at the bottom right of every admin
+  page, in place of the small link by the version number. On a phone it is an
+  icon above the tabs, and still in words under More.
 - A fix no longer stays open, and then fails after six hours, when its session
   has finished but is still reported as working: 10 minutes after the session's
   closing message, Kaido goes on with it. The same holds for pull requests the
