@@ -12,6 +12,7 @@ import { paths } from "@/lib/core/urls"
 import { OPINION, PULL_RUN, PULLS, WAITS } from "@/lib/strings/pulls"
 import { CARD } from "@/lib/strings/review"
 
+import { BatchActions } from "./batch-actions"
 import { BlockCard } from "./block-card"
 import { PullActions } from "./pull-actions"
 import {
@@ -241,7 +242,15 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
       )}
       {merge && pull.github && open && !permission && (
         <div className="mt-1">
-          <PullActions pull={pull} />
+          {pull.batch ? (
+            <BatchActions
+              repoId={pull.repoId}
+              number={pull.number}
+              batch={pull.batch}
+            />
+          ) : (
+            <PullActions pull={pull} />
+          )}
         </div>
       )}
 

@@ -73,6 +73,8 @@ export const CI = {
   pending: "pending",
   /** Pending, and all that is left is queued (`free-machine.ts`). */
   queued: "waiting for a machine",
+  /** All but the slow checks passed: in line for a batch (lib/core/batches). */
+  batch: "in a batch",
   passed: "passed",
   failed: "failed",
   timedOut: "timed out",

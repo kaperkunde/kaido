@@ -1,0 +1,217 @@
+import { ok, type Result } from "@kaperkunde/next-kit"
+import picomatch from "picomatch"
+import { z } from "zod"
+
+import type {
+  ForgeAdapter,
+  ForgeCheckRun,
+  RepoName,
+} from "@/lib/core/contracts/forge"
+import type { Db } from "@/lib/db"
+import type {
+  FixRun,
+  MergeEntry,
+  PullRun,
+  Repo,
+} from "@/lib/generated/prisma/client"
+import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
+
+/**
+ * The line for a batch (./run). A run that would merge now, but for the slow
+ * checks, joins it instead, and does so again at each look: `okAt` says that
+ * all that stands before a merge held a moment ago. What a batch found out is
+ * left on the entry for the run to act on.
+ */
+
+export type Batching = Pick<Repo, "batching" | "slowChecks">
+
+/** A matrix job that is skipped has its name without the part in brackets. */
+const isSlow = (name: string, slow: string[]) =>
+  slow.some((one) => one === name || one.startsWith(`${name} (`))
+
+/**
+ * The checks of a pull request itself. With batching the slow ones are its
+ * batch's to pass, so here they never stand in the way. Without it, one that
+ * was `skipped` has not run.
+ */
+export function ownChecks(
+  { batching, slowChecks }: Batching,
+  runs: ForgeCheckRun[],
+): { runs: ForgeCheckRun[]; skipped: string[] } {
+  if (slowChecks.length === 0) return { runs, skipped: [] }
+  if (batching) {
+    return {
+      runs: [
+        ...runs.filter(({ name }) => !slowChecks.includes(name)),
+        ...slowChecks.map((name) => ({
+          name,
+          state: "passed" as const,
+          url: null,
+        })),
+      ],
+      skipped: [],
+    }
+  }
+  const rest = runs.filter(
+    (run) => !run.skipped || !isSlow(run.name, slowChecks),
+  )
+  const skipped = runs
+    .filter((run) => !rest.includes(run))
+    .map(({ name }) => name)
+    .filter((name) => !rest.some((run) => run.name === name))
+  return { runs: rest, skipped: [...new Set(skipped)] }
+}
+
+const verdict = z.union([
+  z.object({
+    failed: z.array(
+      z.object({
+        name: z.string(),
+        state: z.literal("failed"),
+        url: z.string().nullable(),
+        suiteId: z.string().nullish(),
+      }),
+    ),
+  }),
+  z.object({ stop: z.string() }),
+])
+/** `failed`: as if these failed on it. `stop`: a person decides, and why. */
+export type BatchVerdict = z.output<typeof verdict>
+
+/** What its batch found out about this commit. */
+export function verdictOn(
+  entry: Pick<MergeEntry, "headSha" | "verdict"> | null,
+  head: string | null,
+): { failed: ForgeCheckRun[]; stop: string | null } {
+  const read =
+    entry?.headSha === head ? verdict.safeParse(entry?.verdict) : null
+  return {
+    failed: read?.success && "failed" in read.data ? read.data.failed : [],
+    stop: read?.success && "stop" in read.data ? read.data.stop : null,
+  }
+}
+
+export const entryOf = (db: Db, repoId: string, prNumber: number) =>
+  db.mergeEntry.findUnique({
+    where: { repoId_prNumber: { repoId, prNumber } },
+  })
+
+/** Database migrations: their order matters, so each is tested by itself. */
+const MIGRATIONS = [
+  "**/migrations/**",
+  "**/migration/**",
+  "**/migrate/**",
+  "**/alembic/**",
+  "**/*.sql",
+  "**/schema.prisma",
+  "**/db/schema.rb",
+]
+/** One with more files than this is not compared with others. */
+const FILES_MAX = 1000
+
+/** Takes a place in the line, or says that it is still ready. */
+export async function joinLine(
+  db: Db,
+  { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
+  input: {
+    repo: Pick<Repo, "id" | "protectedPaths">
+    prNumber: number
+    base: string
+    headSha: string
+    workflows: boolean
+  } & ({ pullRunId: string } | { fixRunId: string }),
+  now: Date,
+): Promise<Result<{ joined: boolean }>> {
+  const { repo: stored, prNumber, base, headSha, workflows } = input
+  const owner = {
+    pullRunId: "pullRunId" in input ? input.pullRunId : null,
+    fixRunId: "fixRunId" in input ? input.fixRunId : null,
+  }
+  const there = await entryOf(db, stored.id, prNumber)
+  if (
+    there?.headSha === headSha &&
+    there.base === base &&
+    there.pullRunId === owner.pullRunId &&
+    there.fixRunId === owner.fixRunId
+  ) {
+    await db.mergeEntry.updateMany({
+      where: { id: there.id },
+      data: { okAt: now },
+    })
+    return ok({ joined: false })
+  }
+  const changed = await forge.readPullFiles(repo, prNumber)
+  if (!changed.ok) return changed
+  const files = [
+    ...new Set(
+      changed.files.flatMap(({ path, from }) => (from ? [from, path] : [path])),
+    ),
+  ]
+  const isAlone = picomatch(
+    [...stored.protectedPaths, PROTECTED_WORKFLOWS, ...MIGRATIONS],
+    { dot: true },
+  )
+  const data = {
+    ...owner,
+    base,
+    headSha,
+    workflows,
+    files: files.slice(0, FILES_MAX),
+    alone: files.length > FILES_MAX || files.some((file) => isAlone(file)),
+    batchId: null,
+    position: 0,
+    readyAt: now,
+    okAt: now,
+    redBase: null,
+    redAt: null,
+  }
+  if (there) await db.mergeEntry.deleteMany({ where: { id: there.id } })
+  await db.mergeEntry.createMany({
+    skipDuplicates: true,
+    data: { ...data, repoId: stored.id, prNumber },
+  })
+  return ok({ joined: true })
+}
+
+/**
+ * Whether its run still wants what the entry stands for. One with a verdict
+ * stays until its run is over or has another commit: else a merge that waits
+ * for a person would be tested again and again.
+ */
+export function inLine(
+  entry: MergeEntry & { pullRun: PullRun | null; fixRun: FixRun | null },
+): boolean {
+  const { pullRun: pull, fixRun: fix } = entry
+  const judged = entry.verdict !== null
+  if (pull) {
+    return (
+      pull.activeKey !== null &&
+      pull.merge &&
+      pull.headSha === entry.headSha &&
+      pull.baseRef === entry.base &&
+      (judged ||
+        (pull.state === "checking" &&
+          pull.blockedOn === null &&
+          pull.heldById === null &&
+          pull.outsideAt === null &&
+          pull.protectedFiles.length === 0))
+    )
+  }
+  return (
+    fix !== null &&
+    fix.strategy === "merge_dev" &&
+    fix.targetBranch === entry.base &&
+    fix.headSha === entry.headSha &&
+    (fix.state === "waiting_ci" ||
+      (judged &&
+        [
+          "queued",
+          "starting",
+          "session_running",
+          "blocked",
+          "paused",
+          "branch_pushed",
+          "waiting_outside",
+        ].includes(fix.state)))
+  )
+}

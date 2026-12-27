@@ -95,7 +95,14 @@ import {
 } from "@/lib/core/fix/findings"
 import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
 import { readsForPull } from "@/lib/core/repos/reads"
+import {
+  entryOf,
+  joinLine,
+  ownChecks,
+  verdictOn,
+} from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
+import { BATCH } from "@/lib/strings/batches"
 import {
   Prisma,
   type PullRun,
@@ -364,16 +371,29 @@ async function forgeAnswered(db: Db, run: PullRun, now: Date) {
   }
 }
 
-/** The names and links of the checks that failed on a commit. */
-async function failingOn(linked: Linked, sha: string) {
-  const checks = await linked.forge.getChecks(linked.repo, sha)
-  return checks.ok
-    ? {
-        ok: true as const,
-        runs: checks.runs,
-        failing: checks.runs.filter((check) => check.state === "failed"),
-      }
-    : checks
+/** Its checks, and those that failed: on its commit, or on its batch's. */
+async function failingOn(db: Db, linked: Linked, run: PullRun) {
+  const checks = await linked.forge.getChecks(linked.repo, run.headSha)
+  if (!checks.ok) return checks
+  const repo = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { batching: true, slowChecks: true },
+  })
+  const { runs, skipped } = ownChecks(repo, checks.runs)
+  const entry = await entryOf(db, run.repoId, run.prNumber)
+  const batch = verdictOn(entry, run.headSha)
+  return {
+    ok: true as const,
+    runs,
+    skipped,
+    failing: [
+      ...runs.filter((check) => check.state === "failed"),
+      ...batch.failed,
+    ],
+    batch,
+    /** Until then it was ready, and only waited for a batch. */
+    readyAt: entry?.headSha === run.headSha ? entry.okAt : null,
+  }
 }
 
 const protectedFor = (repo: Repo) => [
@@ -434,7 +454,7 @@ async function closeJudged(
 ): Promise<void> {
   const said = { note, reason, verdict: "close" as const }
   const { linked } = seen
-  const checks = await failingOn(linked, run.headSha)
+  const checks = await failingOn(db, linked, run)
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
   const may = await whyPerson(db, run, linked)
   if (!may.ok) return forgeTrouble(db, run, now, may.message)
@@ -754,7 +774,7 @@ async function start(
     }
     return
   }
-  const checks = await failingOn(linked, run.headSha)
+  const checks = await failingOn(db, linked, run)
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
   const fine = checks.failing.length === 0 && pr.mergeable !== false
   // After a person's press there is nothing left to judge.
@@ -1565,6 +1585,39 @@ export async function finishMerge(
     }
     return
   }
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  if (repo.batching) {
+    // Its batch merges it, once the slow checks passed there.
+    const first = eventAt(run, BATCH.joined) === null
+    const waits = await movePull(
+      db,
+      run,
+      {
+        state: "checking",
+        blockedOn: null,
+        error: null,
+        awaits: { head: run.headSha, names: [] },
+      },
+      now,
+      first ? BATCH.joined : undefined,
+    )
+    if (!waits) return
+    const joined = await joinLine(
+      db,
+      linked,
+      {
+        repo,
+        prNumber: run.prNumber,
+        base: run.baseRef,
+        headSha: run.headSha,
+        workflows: run.mergeBy !== null && ciFiles.some(isWorkflowFile),
+        pullRunId: run.id,
+      },
+      now,
+    )
+    if (!joined.ok) await forgeTrouble(db, waits, now, joined.message)
+    return
+  }
   // From here a cancel comes too late, and only one pass gets this far.
   const merging = await movePull(
     db,
@@ -1643,6 +1696,18 @@ export async function finishMerge(
     detail:
       run.mergeBy === null ? JUDGE.byRule : PULL_RUN.atRequest(run.mergeBy),
   })
+  await settleMerged(db, run, now)
+}
+
+/** Its batch was merged (lib/core/batches). */
+export async function landedPull(
+  db: Db,
+  run: PullRun,
+  detail: string,
+  now: Date,
+) {
+  const into = PULL_RUN.mergedInto(run.baseRef)
+  await end(db, run, now, "merged", into, { detail })
   await settleMerged(db, run, now)
 }
 
@@ -1836,8 +1901,12 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   }
   const since = run.checkingAt ?? run.createdAt
   const waited = now.getTime() - since.getTime()
-  const checks = await failingOn(linked, run.headSha)
+  const checks = await failingOn(db, linked, run)
   if (!checks.ok) return forgeTrouble(db, run, now, checks.message)
+  if (checks.batch.stop) {
+    await end(db, run, now, "stopped", checks.batch.stop)
+    return
+  }
   const before = await checksBefore(db, linked, run)
   if (!before.ok) return forgeTrouble(db, run, now, before.message)
   // What a person accepted holds for the head they saw, not the fixer's.
@@ -1860,7 +1929,12 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     usual = usualChecks(history)
   }
   const expected = [
-    ...new Set([...repo.requiredChecks, ...before.names, ...(usual ?? [])]),
+    ...new Set([
+      ...repo.requiredChecks,
+      ...before.names,
+      ...(usual ?? []),
+      ...checks.skipped,
+    ]),
   ].filter((name) => !accepted.includes(name))
   const absent = (names: string[]) =>
     names.filter((name) => !checks.runs.some((row) => row.name === name))
@@ -1868,6 +1942,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   let verdict = judge(checks.runs, expected, waited)
   // The forge needs a moment after a push to work out the conflicts.
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
+  else if (checks.batch.failed.length > 0) verdict = "failed"
   else if (pr.mergeable !== true && verdict !== "failed") verdict = "pending"
   // On its own commit the bot says again what it waits for, and a new title
   // comes a moment after the push.
@@ -1999,7 +2074,8 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   if (verdict === "pending") {
-    if (now.getTime() - timedFrom(run).getTime() > CI_TIMEOUT_MS) {
+    const timed = latest(timedFrom(run), checks.readyAt)
+    if (now.getTime() - timed.getTime() > CI_TIMEOUT_MS) {
       const why = missing.length
         ? PULL_RUN.missing(oneLine(missing.join(", ")))
         : PULL_RUN.noResult

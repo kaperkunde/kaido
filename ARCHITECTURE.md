@@ -503,6 +503,38 @@ wizard does not take it for the user's own first app.
   delivered again, with every look on the way. Not when its branch moved, a
   step comes first, or a later run or a pull request run is at it.
 
+## Merges that are tested together
+
+- With `Repo.batching`, the checks named in `slowChecks` run on a batch and not
+  on each pull request (`lib/core/batches`). Off by default.
+- A run that would merge now joins the line instead (`joinLine`, a
+  `MergeEntry`): a pull request run in `check`, a fix run in `watchChecks`. It
+  does so again at each look, so `okAt` says that every rule before a merge
+  held a moment ago. A fix run in line (`ciState` "in a batch") holds no place.
+- `batches/run.ts` works the line once a minute, one batch for each base branch
+  at a time, and never waits for a batch to fill. It merges the members into
+  the newest base branch on `kaido-build/<base>`, which sets nothing off, and
+  then puts the result on `kaido-batch/<base>` in one push.
+- Green: each member's run looks once more, and the base branch moves forward,
+  never by force, to the very commit that was tested. GitHub then shows the pull
+  requests as merged, with merge commits also where the repository squashes. A
+  branch rule that forbids that push stops the batch with that reason.
+- The base branch or a member changed: built and tested again.
+- Red: halves, one after another. One alone is tested a second time, and the
+  base branch by itself where its commit does not say how it stands. What fails
+  there too is nobody's: they wait until it moves, or 6 hours. Else the failed
+  checks are left on the entry (`verdict`), and the run acts on them as if they
+  had failed on its own commit.
+- Alone in a batch: protected and workflow files, and database migrations. Never
+  in one batch: two that change the same file.
+- A slow check that was skipped or did not start is not passed (`judgeBatch`),
+  also with batching off while `slowChecks` names it (`ownChecks`): the workflow
+  may still skip it. Turning it on takes a trial (`try_batching`) that saw them
+  run on such a branch, on an empty commit of its own. Kaido shows the lines for
+  the workflow and does not change it.
+- Its wait for checks follows the rules above: 60 minutes that count while one
+  runs, and 3 days in the queue.
+
 ## Checks that fail for a reason outside the code
 
 - No free machine, a network fault, a service that was down: such a failure

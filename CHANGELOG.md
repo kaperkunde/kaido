@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Pull requests that are ready can be tested together: Kaido merges them into
+  one temporary branch, runs the slow checks there once, and lands all of it as
+  tested. When that fails, it tests each half until the one that fails is found;
+  that one goes back to the fixer and the rest still merges. Off by default. To
+  turn it on, name the slow checks in the repository's fix setup, add the lines
+  shown there to the workflow, and run the trial. The pull request list shows
+  who is in a batch and lets you take one out or stop it. Over MCP: `batching`,
+  `batchMax` and `slowChecks` in the fix setup, `batch` in
+  `list_pull_requests`, and `try_batching`, `take_out_of_batch` and
+  `stop_batch`. New migration.
 - A fix or a merge you asked for is no longer given up because its checks are
   still queued for a machine. The 60 minutes count only while a check runs; a
   queue may take 3 days. Meanwhile it says "Its tests wait for a free machine",
