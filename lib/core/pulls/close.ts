@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import { confidentialPull } from "@/lib/core/fix/confidential"
 import { plainBlock } from "@/lib/core/fix/note"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
@@ -191,7 +192,10 @@ export async function closeByItself(
     ? await linked.forge.commentOnIssue(
         linked.repo,
         run.prNumber,
-        CLOSE.comment(plainBlock(run.closeWhy ?? "")),
+        // For a confidential issue the reason is in Kaido alone.
+        (await confidentialPull(db, run))
+          ? CLOSE.commentAlone
+          : CLOSE.comment(plainBlock(run.closeWhy ?? "")),
       )
     : linked
   if (posted.ok) return

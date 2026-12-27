@@ -13,6 +13,7 @@ import {
   REPRODUCER_ABANDON_RULES,
   SHORT_ABANDON_RULES,
 } from "./abandon"
+import { CONFIDENTIAL_RULE } from "./confidential"
 import { findingRules } from "./findings"
 import type { OtherWork } from "./inflight"
 import { noteRules } from "./note"
@@ -186,10 +187,6 @@ function asked(question: string, pushed: string | null = null): string[] {
     "",
   ]
 }
-
-/** What is pushed can be read by whoever can read the repository. */
-const CONFIDENTIAL_RULE =
-  "- The team keeps this issue confidential, for example because it is about security, and others may read the repository. In all that you push or open there (branch names, commit messages, comments, tests, changelog, pull requests) say in neutral words what the code now does. Do not say that it was a weakness, how to abuse it, or that an issue about it exists."
 
 /** What a session may push and open. */
 function deliveryRules(input: TaskInput, instructed: boolean): string[] {

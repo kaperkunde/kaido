@@ -50,7 +50,7 @@ import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
-import { trustActivity } from "@/lib/strings/trust"
+import { confidentialCopy, trustActivity } from "@/lib/strings/trust"
 
 export type ApplyOptions = {
   /** The issue's `updatedAt` when the reviewer read it. */
@@ -370,6 +370,13 @@ async function apply(
       decision = heldBack(decision, FINDING.approval, null)
     }
     if (options.held) decision = heldBack(decision, options.held, trusted)
+    if (issue.confidential && decision.kind === "duplicate") {
+      // A report that only looks like it could bury a finding.
+      const into = await duplicateTarget(db, issue, decision.duplicateOf)
+      if (into.ok && !into.target.confidential) {
+        decision = heldBack(decision, confidentialCopy.intoOpen, trusted)
+      }
+    }
   } else {
     const latest = await db.verdict.findFirst({
       where: { issueId: issue.id, state: { not: "replaced" } },

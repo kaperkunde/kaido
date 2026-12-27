@@ -273,6 +273,9 @@ stays as it is, and a later fix starts from the branch. The branch with only
 a failing test is never merged and gets no pull request. Kaido does not run
 the test itself: it takes the session's word that it fails.
 
+A confidential issue is never reproduced on its own, as the pushed test would
+show others what is wrong. Its fix brings the test with it.
+
 ## A problem with Kaido itself
 
 **Report a problem**, at the bottom right of every admin page, files an issue in
@@ -293,7 +296,7 @@ have it.
 | The embeddings service    | Report text                                                                                                     |
 | The fixer and the forge   | A task holding report text, quoted as untrusted data, with addresses and secrets scrubbed; titles and summaries |
 | Your SMTP server          | Addresses and notices                                                                                           |
-| Your app's webhook        | Issue number, title, status, your reporter id, the notice                                                       |
+| Your app's webhook        | Issue number, title (not of a confidential issue), status, your reporter id, the notice                         |
 
 ## Limits
 
@@ -306,3 +309,8 @@ Back up Postgres (`docker compose exec postgres pg_dump -U kaido kaido`) **and**
 `KAIDO_SECRET_KEY`; with the fixer, its login volume too (or sign in again).
 To upgrade: back up, `git pull`, `docker compose up -d --build`. Migrations
 apply on start.
+
+Before you go back to a version from before confidential issues, turn off
+pushing issues to the repository for every app. That version does not know which
+issues are confidential, and would publish them there. Turn off the portal too:
+it would show their pages to those with the link.

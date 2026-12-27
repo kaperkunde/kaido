@@ -182,6 +182,7 @@ async function queueReproduction(
   if (issue.status === "closed") {
     return fail("CONFLICT", "The issue is closed.")
   }
+  if (issue.confidential) return fail("CONFLICT", REPRODUCE.confidential)
   const repos = issue.appUndecided ? [] : await fixRepos(db, issue.appId)
   const repoId = input.repoId ?? (repos.length === 1 ? repos[0]!.id : null)
   if (!repoId) {

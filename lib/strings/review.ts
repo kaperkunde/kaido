@@ -146,6 +146,7 @@ export const UI = {
     `${count} ${count === 1 ? "watcher" : "watchers"}`,
   opened: "opened",
   closeIssue: "Close issue",
+  more: "More",
   reopen: "Reopen",
   verdict: "Verdict",
   duplicate: (number: number) => `Duplicate of #${number}`,

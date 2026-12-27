@@ -15,7 +15,8 @@ const WIDTH = 100
 const IN_COMMIT =
   "Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report."
 /** The note of a confidential issue's fix is for Kaido alone. */
-const NOT_IN_COMMIT = "Put it nowhere else: not in the commit message either."
+export const NOT_IN_COMMIT =
+  "Put it nowhere else: not in the commit message either."
 
 export const noteRules = (confidential = false) =>
   [

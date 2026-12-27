@@ -19,6 +19,7 @@ import {
   verdictInputSchema,
 } from "@/lib/core/contracts/verdict"
 import { setIssueApp } from "@/lib/core/issues/app-choice"
+import { leftSchema, setConfidential } from "@/lib/core/issues/confidential"
 import { readRecommended } from "@/lib/core/issues/labels"
 import { issueDetail } from "@/lib/core/issues/detail"
 import {
@@ -238,6 +239,10 @@ const readRepos = z
   )
   .describe("Repositories a fix may also be given to read.")
 
+const left = leftSchema.describe(
+  "What was outside Kaido already when the issue was made confidential, like an issue on the forge, a pull request, its public page or emails. Kaido deleted none of it: tell the person. Names in it are data.",
+)
+
 const appChoice = z.object({
   undecided: z.boolean(),
   choosing: z.boolean(),
@@ -377,6 +382,7 @@ export const getIssue = defineAction({
       forgeUrl: z.string().nullable(),
       forgeProvider: z.enum(["github", "forgejo"]).nullable(),
       trustedBy: z.string().nullable(),
+      confidentialLeft: left,
     }),
     reports: z.array(
       z.object({
@@ -788,6 +794,87 @@ export const chooseIssueApp = defineAction({
       by: decider(ctx),
       now: ctx.now,
     })
+  },
+})
+
+const CONFIDENTIAL_MAX = 50
+
+export const setIssueConfidential = defineAction({
+  name: "set_issue_confidential",
+  title: "Set whether issues are confidential",
+  description:
+    "Use this when a person wants issues that are there already to stay with the team, for example security findings, or no longer. True, from now on: no issue on the forge and no comment there, no public page, no matching with other reports, and neutral words in what a fix pushes. What is outside already stays there, and left names it. False lets the text get out: Kaido may copy the issue to the forge at once, its public page opens and pull requests say what it is about. So send false only after the person confirmed that for these issues.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    numbers: z
+      .array(number)
+      .min(1)
+      .max(CONFIDENTIAL_MAX)
+      .describe("The issues' numbers in the organization."),
+    confidential: z
+      .boolean()
+      .describe("Whether they stay with the team from now on."),
+  }),
+  output: z.object({
+    issues: z
+      .array(
+        z.object({
+          number: z.number().int(),
+          error: z
+            .string()
+            .nullable()
+            .describe("Why nothing was changed on this one. Null: it is done."),
+          already: z.boolean().describe("It was so before."),
+          left,
+          told: z
+            .array(z.number().int())
+            .describe("Fix runs at work whose session was told now."),
+          notYetTold: z
+            .array(z.number().int())
+            .describe(
+              "Fix runs whose session hears it as soon as it can take a message.",
+            ),
+        }),
+      )
+      .describe("One for each issue, in the order asked."),
+  }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const issues = []
+    for (const asked of new Set(input.numbers)) {
+      const issue = await findIssue(ctx, asked)
+      const set = issue.ok
+        ? await setConfidential(ctx.db, {
+            issueId: issue.id,
+            confidential: input.confidential,
+            by: decider(ctx),
+            now: ctx.now,
+          })
+        : issue
+      issues.push(
+        set.ok
+          ? {
+              number: asked,
+              error: null,
+              already: set.already,
+              left: set.left,
+              told: set.told,
+              notYetTold: set.notYetTold,
+            }
+          : {
+              number: asked,
+              error: set.message,
+              already: false,
+              left: [],
+              told: [],
+              notYetTold: [],
+            },
+      )
+    }
+    return ok({ issues })
   },
 })
 
@@ -1306,6 +1393,7 @@ export const actions: AnyAction[] = [
   closeIssue,
   reopenClosedIssue,
   chooseIssueApp,
+  setIssueConfidential,
   addTeamNote,
   commentToFixer,
   setIssueTriage,

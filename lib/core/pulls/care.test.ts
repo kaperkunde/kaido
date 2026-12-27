@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { NOT_IN_COMMIT } from "@/lib/core/fix/note"
 import { timelineOf } from "@/lib/core/fix/store"
+import { setConfidential } from "@/lib/core/issues/confidential"
 import { tick as reviewTick } from "@/lib/core/review/tick"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeFixRun, makeIssue, makeOrg } from "@/test/factories"
@@ -137,6 +139,65 @@ describe("the scheduled review", () => {
     expect(await test.db.pullRun.findMany()).toMatchObject([
       { trigger: "schedule", merge: false, state: "queued" },
     ])
+  })
+})
+
+describe("a session on the pull request of a confidential issue", () => {
+  const RULE = "The team keeps this issue confidential"
+  const IN_COMMIT = "Put the same in the commit message"
+
+  async function fixes(repo: Awaited<ReturnType<typeof bench.repo>>) {
+    const { appId } = await test.db.appRepo.findFirstOrThrow({
+      where: { repoId: repo.id },
+    })
+    const issue = await makeIssue(test.db, { appId })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "pr_for_human",
+      prNumber: 1,
+    })
+    return (confidential: boolean) =>
+      setConfidential(test.db, {
+        issueId: issue.id,
+        confidential,
+        by: { userId: "user_x", name: "Kim" },
+        now: bench.now(),
+      })
+  }
+
+  it("is told to push neutral words", async () => {
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1)
+    await (
+      await fixes(repo)
+    )(true)
+    await care(repo.orgId, "schedule")
+    await bench.pass()
+    await bench.pass()
+    const [session] = bench.sessions()
+    expect(session!.run.task).toContain(RULE)
+    expect(session!.run.task).toContain(NOT_IN_COMMIT)
+    expect(session!.run.task).not.toContain(IN_COMMIT)
+    expect(session!.messages).toEqual([])
+  })
+
+  it("is told once when it was at work already", async () => {
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1)
+    const set = await fixes(repo)
+    await care(repo.orgId, "schedule")
+    await bench.pass()
+    const [session] = bench.sessions()
+    expect(session!.run.task).toContain(IN_COMMIT)
+    expect(session!.run.task).not.toContain(RULE)
+    fakes.fixer.refuseSend = true
+    await set(true)
+    fakes.fixer.refuseSend = false
+    expect(session!.messages).toEqual([])
+    await bench.pass()
+    await bench.pass()
+    expect(session!.messages).toEqual([expect.stringContaining(RULE)])
   })
 })
 

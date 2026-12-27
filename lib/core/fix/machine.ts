@@ -63,6 +63,11 @@ import {
   unsentComments,
 } from "./comments"
 import {
+  CONFIDENTIAL_WORDS,
+  endReproducing,
+  tellConfidential,
+} from "./confidential"
+import {
   currentFailure,
   earlierFailures,
   readFailures,
@@ -454,6 +459,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       attempts: run.attempts + 1,
       taskText: withoutKey(task, askCall),
       trustedReportIds: trusted ? used.map((report) => report.id) : [],
+      toldConfidentialAt: issue.confidential ? now : null,
       reads: extra.reads,
       sessionId: null,
       sessionUrl: null,
@@ -652,6 +658,7 @@ function resumeMessage(
   comments: string[],
   waited: WaitEnded | null,
   outside: Outside,
+  confidential: boolean,
 ): string {
   const back = untold(run)
   const before = back && earlierFailures(back.before)
@@ -671,6 +678,7 @@ function resumeMessage(
         ? []
         : [RESUME.noWords]),
     ...comments,
+    ...(confidential ? [CONFIDENTIAL_WORDS] : []),
     RESUME.goOn,
     ...outside.rules,
     ...(run.prNumber ? [RESUME.samePull] : []),
@@ -781,8 +789,9 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   // What it asked before the usage limit still stands.
   await mayAskAgain(db, { fixRunId: run.id }, run.limitedAt !== null)
   const outside = await outsideWords(db, starting)
+  const untoldYet = issue.confidential && !run.toldConfidentialAt
   const sent = await sendWaiting(db, starting, (comments) =>
-    resumeMessage(starting, comments, waited, outside),
+    resumeMessage(starting, comments, waited, outside, untoldYet),
   )
   const limit = sent.ok ? null : limitInError(sent.message, now)
   if (limit) {
@@ -800,6 +809,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
       limitedAt: null,
       waitingSince: null,
       heardAt: timeOf(poll.lastMessage?.at) ?? now,
+      ...(untoldYet ? { toldConfidentialAt: now } : {}),
     },
     now,
     RESUME.resumed,
@@ -1176,9 +1186,12 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   } else if (!recorded && (tells || poll.state === "blocked")) {
     await sessionWorks(db, run.startedAt, now)
   }
-  // Before anything is judged: a comment that came in while it started.
+  // Before anything is judged: what came in while it started.
   if (poll.state === "blocked" || poll.state === "working") {
-    if (!overdue) await deliverWaiting(db, run)
+    if (!overdue) {
+      await deliverWaiting(db, run)
+      await tellConfidential(db, run)
+    }
   }
 
   if (poll.state === "blocked" && poll.permission) {
@@ -2520,8 +2533,16 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   await merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
 }
 
+const isConfidential = async (db: Db, run: FixRun) =>
+  (await db.issue.count({
+    where: { id: run.issueId, confidential: true },
+  })) > 0
+
 /** Moves one run one step. */
 export async function advance(db: Db, run: FixRun, now: Date): Promise<void> {
+  if (run.step === "reproduce" && (await isConfidential(db, run))) {
+    return endReproducing(db, run, now)
+  }
   switch (run.state) {
     case "queued":
       return run.sessionId ? resume(db, run, now) : start(db, run, now)

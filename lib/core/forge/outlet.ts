@@ -126,6 +126,7 @@ export async function commentForWatcher(
     },
   })
   if (!issue) return fail("NOT_FOUND", forgeErrors.noIssue)
+  if (issue.confidential) return fail("CONFLICT", forgeErrors.confidential)
   const own = issue.reports.find((r) => r.forgeRef?.startsWith("issue:"))
   const repoId = own?.repoId ?? issue.forgeRepoId
   const number = own?.forgeRef

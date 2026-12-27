@@ -11,7 +11,9 @@ import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { AddWatcher } from "@/components/issues/add-watcher"
 import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
+import { ConfidentialLeft } from "@/components/issues/confidential-left"
 import { CloseOrReopen } from "@/components/issues/header-actions"
+import { MoreMenu } from "@/components/issues/more-menu"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { AppChoice, MoveToApp } from "@/components/review/app-choice"
 import { Rating } from "@/components/review/rating"
@@ -103,7 +105,14 @@ export default async function IssuePage({
         <h2>{UI.watchersTitle}</h2>
         <p className="mt-1">
           {UI.watchersLine(
-            watchers,
+            // Nothing is written on the forge for a confidential one.
+            issue.confidential
+              ? {
+                  ...watchers,
+                  forge: 0,
+                  none: watchers.none + watchers.forge,
+                }
+              : watchers,
             provider ? forgeNames[provider] : undefined,
           )}
         </p>
@@ -196,6 +205,7 @@ export default async function IssuePage({
               <RunButton number={number} variant="outline" />
             )}
             <CloseOrReopen number={number} closed={closed} />
+            <MoreMenu number={number} confidential={issue.confidential} />
           </>
         }
       />
@@ -241,6 +251,8 @@ export default async function IssuePage({
           />
         )}
       </div>
+
+      {issue.confidential && <ConfidentialLeft left={issue.confidentialLeft} />}
 
       {appChoice?.undecided && !closed && (
         <section

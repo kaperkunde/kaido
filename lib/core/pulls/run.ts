@@ -25,6 +25,11 @@ import {
 } from "@/lib/core/fix/ask-call"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
+  CONFIDENTIAL_WORDS,
+  confidentialPull,
+  tellPullConfidential,
+} from "@/lib/core/fix/confidential"
+import {
   currentFailure,
   failureKey,
   type FailedCheck,
@@ -477,13 +482,19 @@ async function hold(db: Db, run: PullRun, now: Date, limit: MetLimit) {
 }
 
 /** To a session that stopped on the usage limit, or waited for checks. */
-async function goOnWords(db: Db, run: PullRun, wrong: FailedCheck[]) {
+async function goOnWords(
+  db: Db,
+  run: PullRun,
+  wrong: FailedCheck[],
+  confidential: boolean,
+) {
   const why = run.outsideSince && wokenFor(run)
   const repo = await onGithub(db, run.repoId)
   return [
     ...(why
       ? [OUTSIDE.words[why], currentFailure({ checks: wrong })]
       : [LIMIT.words]),
+    ...(confidential ? [CONFIDENTIAL_WORDS] : []),
     RESUME.goOn,
     ...(repo ? [`${OUTSIDE.rules}\n${outsideRules(repo)}`] : []),
   ].join("\n\n")
@@ -532,10 +543,12 @@ async function goOn(
     now,
   )
   if (!starting) return
+  const untold =
+    !alone && !run.toldConfidentialAt && (await confidentialPull(db, run))
   if (!alone) {
     await mayAskAgain(db, { pullRunId: run.id }, run.limitedAt !== null)
     const sent = there.ok
-      ? await fixer.send(sessionId, await goOnWords(db, run, wrong))
+      ? await fixer.send(sessionId, await goOnWords(db, run, wrong, untold))
       : there
     if (!sent.ok) {
       const limit = limitInError(sent.message, now)
@@ -554,6 +567,7 @@ async function goOn(
       state: "running",
       startedAt: now,
       heardAt: alone ? null : last && !Number.isNaN(+last) ? last : now,
+      ...(untold ? { toldConfidentialAt: now } : {}),
     },
     now,
     RESUME.resumed,
@@ -797,6 +811,7 @@ async function start(
     ? failuresOf(run)
     : withFailure(run, "code", wrong, true).failures
   const askCall = await newAskCall(db, { pullRunId: run.id })
+  const confidential = await confidentialPull(db, run)
   const task = buildPullTask({
     askCall,
     repo: repo.fullName,
@@ -829,6 +844,7 @@ async function start(
     reads: extra.reads,
     fixedPrivate: extra.fixedPrivate,
     reruns: (await onGithub(db, run.repoId)) !== null,
+    confidential,
     solved: eventAt(run, FINDING.over) !== null,
   })
   // Stored before the call: a crash during it still counts as a try.
@@ -841,6 +857,7 @@ async function start(
       conflicted: run.conflicted || conflicts,
       failures,
       taskText: withoutKey(task, askCall),
+      toldConfidentialAt: confidential ? now : null,
       sessionId: null,
       sessionUrl: null,
       blockedOn: null,
@@ -1084,7 +1101,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const poll = readQuiet(
     reported,
     finished && fresh,
-    [eventAt(run, LIMIT.stopped)],
+    [eventAt(run, LIMIT.stopped), run.toldConfidentialAt],
     now,
   )
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
@@ -1104,6 +1121,9 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await noteLimit(db, recorded, run.startedAt, now)
   } else if (!recorded && (tells || poll.state === "blocked")) {
     await sessionWorks(db, run.startedAt, now)
+  }
+  if (!overdue && (poll.state === "blocked" || poll.state === "working")) {
+    await tellPullConfidential(db, run)
   }
   if (poll.state === "blocked" && poll.permission) {
     await onPermission(run, poll.permission, now, async ({ person }, entry) => {

@@ -71,7 +71,8 @@ async function webhook(
       event,
       issue: {
         number: row.issue.number,
-        title: row.issue.title,
+        // Somebody may follow it who only reported another one.
+        title: row.issue.confidential ? null : row.issue.title,
         status: row.issue.status,
         url: statusUrl(row),
       },
@@ -165,6 +166,14 @@ async function forgeComment(
   /** Comments made in this pass: several watchers share one. */
   posted: Set<string>,
 ): Promise<Sent> {
+  // Read again: it may have been made confidential since the row was queued.
+  const { confidential } = await db.issue.findUniqueOrThrow({
+    where: { id: row.issueId },
+    select: { confidential: true },
+  })
+  if (confidential) {
+    return { ok: false, error: "the issue is confidential", final: true }
+  }
   const target = await forgeTarget(db, row)
   if (!target) return { ok: false, error: "no forge issue", final: true }
   const key = `${target.repoId}#${target.number}:${row.kind}:${bodyOf(row)}`

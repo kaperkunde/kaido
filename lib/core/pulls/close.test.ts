@@ -2,8 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { timelineOf } from "@/lib/core/fix/store"
 import { tick as readPulls } from "@/lib/core/pulls/read"
+import { CLOSE } from "@/lib/strings/pulls"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin } from "@/test/factories"
+import { makeAdmin, makeFixRun, makeIssue } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { mcpCall } from "@/test/mcp"
 import { ciCheck, pullBench } from "@/test/pulls"
@@ -39,6 +40,20 @@ async function shown(repo: Repo) {
   await test.db.pullRequestSnapshot.updateMany({ data: { triedAt: null } })
   await readPulls(test.db, bench.now())
   return (await listOpenPulls(test.db, repo.orgId, {}, bench.now())).items[0]
+}
+
+/** The pull request turns out to be that of a confidential issue's fix. */
+async function hidden(repo: Repo) {
+  const { appId } = await test.db.appRepo.findFirstOrThrow({
+    where: { repoId: repo.id },
+  })
+  const issue = await makeIssue(test.db, { appId, confidential: true })
+  await makeFixRun(test.db, {
+    issueId: issue.id,
+    repoId: repo.id,
+    state: "pr_for_human",
+    prNumber: 1,
+  })
 }
 
 /** Merge was pressed, and the session says that it can be closed. */
@@ -230,6 +245,17 @@ describe("a pull request the fixer is sure to close", () => {
     expect(structuredContent).toMatchObject({
       runs: [{ state: "closed", outcome: `Closed: ${WHY}` }],
     })
+  })
+
+  it("does not say why where it fixes a confidential issue", async () => {
+    const { repo, open } = await recommended({
+      said: SURE,
+      before: async (at) => void (await hidden(at)),
+    })
+    expect(open.state).toBe("closed")
+    expect(fakes.forge.comments).toMatchObject([{ body: CLOSE.commentAlone }])
+    // The team still reads it in Kaido.
+    expect((await bench.run(repo.id)).outcome).toBe(`Closed: ${WHY}`)
   })
 
   it("is posted as plain text that calls nobody", async () => {

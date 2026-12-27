@@ -84,6 +84,40 @@ describe("a person's verdict", () => {
       .recommendation!
   }
 
+  it("is asked for before a confidential issue goes into an open one", async () => {
+    const app = await makeApp(test.db)
+    const make = (confidential: boolean) =>
+      makeIssue(test.db, { appId: app.id, confidential })
+    const open = await make(false)
+    const close = async (id: string, duplicateOf: number) => {
+      const applied = await applyDecision(test.db, {
+        issueId: id,
+        source: "ai",
+        decision: { kind: "duplicate", duplicateOf, reasoning: "The same." },
+      })
+      if (!applied.ok) throw new Error(applied.message)
+      return state(id)
+    }
+
+    const kept = await make(true)
+    expect(await close(kept.id, open.number)).toMatchObject({
+      status: "waiting_review",
+      duplicateOfId: null,
+    })
+    await approveReview(test.db, { issueId: kept.id, by })
+    expect(await state(kept.id)).toMatchObject({
+      status: "closed",
+      duplicateOfId: open.id,
+    })
+
+    // Into another that stays with the team it goes by itself.
+    const other = await make(true)
+    expect(await close((await make(true)).id, other.number)).toMatchObject({
+      status: "closed",
+      duplicateOfId: other.id,
+    })
+  })
+
   it("does nothing when a second person acted on what had changed", async () => {
     const { issue } = await waiting()
     const seen = await idOf(issue.id)

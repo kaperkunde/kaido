@@ -42,6 +42,7 @@ vi.mock("@/lib/server/action", () => ({
       createdAt: at,
       reports: 0,
       watchers: 0,
+      confidentialLeft: [],
     },
     awaiting: { reasoning: "Because.", at, recommended: null, byRules: true },
     fixRepos: [],
@@ -73,6 +74,7 @@ vi.mock("@/components/fix/waiting-fix", () => ({ WaitingFix: nothing }))
 vi.mock("@/components/issues/header-actions", () => ({
   CloseOrReopen: nothing,
 }))
+vi.mock("@/components/issues/more-menu", () => ({ MoreMenu: nothing }))
 vi.mock("@/components/issues/detail-sections", () => ({
   DetailSections: ({ activity }: { activity: React.ReactNode }) => (
     <div data-tabs="">{activity}</div>

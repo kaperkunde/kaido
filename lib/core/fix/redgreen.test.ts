@@ -1,6 +1,7 @@
 import { fail } from "@kaperkunde/next-kit"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { setConfidential } from "@/lib/core/issues/confidential"
 import { issueDetail } from "@/lib/core/issues/detail"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { createRequest } from "@/lib/core/trust/request"
@@ -190,6 +191,84 @@ describe("who gets a reproduce step", () => {
       where: { issueId: at.issue.id },
     })
     expect(run.step).toBe("fix")
+  })
+})
+
+describe("a confidential issue", () => {
+  const hide = (at: At) =>
+    setConfidential(test.db, {
+      issueId: at.issue.id,
+      confidential: true,
+      by,
+      now,
+    })
+
+  it("is fixed at once: its test comes with the fix", async () => {
+    const at = await setUp({ redGreen: true }, { confidential: true })
+    const id = await queue(at)
+    await pass()
+    expect(await read(id)).toMatchObject({ step: "fix" })
+    expect(started(0).task).not.toContain("KAIDO-REPRODUCED")
+    expect(started(0).task).toContain("only together with the fix")
+  })
+
+  it("is not reproduced on its own", async () => {
+    const at = await setUp({ redGreen: true }, { confidential: true })
+    expect(
+      await reproduceIssue(test.db, { issueId: at.issue.id }),
+    ).toMatchObject({ ok: false, code: "CONFLICT" })
+    expect(
+      await queueFixRun(test.db, {
+        issueId: at.issue.id,
+        repoId: at.repo.id,
+        reproduceOnly: true,
+      }),
+    ).toMatchObject({ ok: false, code: "CONFLICT" })
+    expect((await issueDetail(test.db, at.issue.id)).canReproduce).toBe(false)
+    expect(await test.db.fixRun.count()).toBe(0)
+  })
+
+  it("stops the session on the test and fixes it with a new one", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    const first = (await read(id)).sessionId!
+    expect((await hide(at)).ok).toBe(true)
+    expect(fakes.fixer.sessions.get(first)).toMatchObject({
+      stopped: true,
+      archived: true,
+      messages: [],
+    })
+    await pass()
+    expect(await read(id)).toMatchObject({
+      step: "fix",
+      state: "session_running",
+      attempts: 1,
+    })
+    expect(started(1).baseBranch).toBe("main")
+    expect(started(1).task).toContain("keeps this issue confidential")
+  })
+
+  it("turns a run that waits for its test into a fix", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    expect((await read(id)).step).toBe("reproduce")
+    await hide(at)
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({ step: "fix" })
+    expect(fakes.fixer.sessions.size).toBe(1)
+    expect(started(0).task).not.toContain("KAIDO-REPRODUCED")
+  })
+
+  it("ends a run that was only to reproduce it", async () => {
+    const at = await setUp({}, { status: "open" })
+    const id = await reproduce(at)
+    await pass()
+    await hide(at)
+    expect(await read(id)).toMatchObject({ state: "cancelled" })
+    expect(started(0)).toBeDefined()
+    expect([...fakes.fixer.sessions.values()][0]!.stopped).toBe(true)
   })
 })
 

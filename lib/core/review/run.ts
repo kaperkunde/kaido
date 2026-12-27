@@ -105,7 +105,11 @@ async function candidates(
   ]
   if (ids.length === 0) return []
   const rows = await db.issue.findMany({
-    where: { id: { in: ids } },
+    where: {
+      id: { in: ids },
+      // Flagged as maybe the same before it was made confidential.
+      ...(issue.confidential ? {} : { confidential: false }),
+    },
     include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
   })
   return ids.flatMap((id) => {

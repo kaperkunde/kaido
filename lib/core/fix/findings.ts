@@ -19,6 +19,7 @@ import { FINDING } from "@/lib/strings/findings"
 
 import { plain } from "./abandon"
 import { oneLine } from "./claude-sessions"
+import { confidentialPull } from "./confidential"
 
 /**
  * A session tells of a problem outside its task that stood in its way: a fault
@@ -219,11 +220,9 @@ async function onFinding(db: Db, { fix, pull }: Run): Promise<boolean> {
 
 /** Whether the run works on what the team keeps to itself. */
 async function onConfidential(db: Db, { fix, pull }: Run): Promise<boolean> {
-  const issue = { confidential: true }
-  const where = fix
-    ? { id: fix.id, issue }
-    : { repoId: pull.repoId, prNumber: pull.prNumber, issue }
-  return (await db.fixRun.count({ where })) > 0
+  if (pull) return confidentialPull(db, pull)
+  const where = { id: fix.issueId, confidential: true }
+  return (await db.issue.count({ where })) > 0
 }
 
 /** When this Kaido began to run: what was merged later is not in it. */

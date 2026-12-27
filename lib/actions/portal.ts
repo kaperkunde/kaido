@@ -170,7 +170,7 @@ export async function confirmLink(
       if (session) await setReporterSession(session.token)
     }
     target =
-      result.issue && app.portalEnabled
+      result.issue && app.portalEnabled && !result.issue.confidential
         ? `${statusPath(app, result.issue)}&confirmed=1`
         : `${paths.portal(app.org.slug, app.slug)}?confirmed=1`
     return ok()

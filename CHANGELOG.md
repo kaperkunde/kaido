@@ -56,7 +56,19 @@
   `report_kaido_problem`. It is never copied to the repository or shown on the
   portal, and no other report joins it. Its fix is still pushed to the
   repository, where the pull request does not say what it is about. New
-  migration.
+  migration. Before going back to an older version, turn off pushing issues to
+  the repository: that version does not know confidential issues and would
+  publish them.
+- An issue that is there already can be made confidential, or no longer be, on
+  its page under More or with `set_issue_confidential`, for up to 50 at once.
+  All of the above then holds from that moment, a fix session at work is told,
+  and the page and the answer say what had left Kaido before; nothing is deleted.
+  `get_issue` has it as `confidentialLeft`. New migration.
+- Confidential issues are kept closer: no failing test is pushed ahead of their
+  fix and `reproduce_issue` is refused, sessions on their pull requests write
+  neutral words too, the AI issue reviewer no longer closes one into an issue
+  that is not confidential without a person, no news goes to their forge issue,
+  and the app's webhook gets `title` as null for them.
 - An app can say that a report comes from an account your team trusts, with
   `reporterTrusted` in the intake API. It is then handled like a trusted
   requester's issue. Off until you allow it for an API key, in the browser, on

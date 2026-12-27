@@ -10,6 +10,7 @@ import {
   closeIssue,
   reopenClosedIssue,
   chooseIssueApp,
+  setIssueConfidential,
   addTeamNote,
   commentToFixer,
   setIssueTriage,
@@ -38,6 +39,7 @@ export const setVerdictAction = callAction(setVerdict)
 export const closeIssueAction = callAction(closeIssue)
 export const reopenIssueAction = callAction(reopenClosedIssue)
 export const setIssueAppAction = callAction(chooseIssueApp)
+export const setIssueConfidentialAction = callAction(setIssueConfidential)
 export const addNoteAction = callAction(addTeamNote)
 export const setIssueTriageAction = callAction(setIssueTriage)
 export const commentToFixerAction = callAction(commentToFixer)

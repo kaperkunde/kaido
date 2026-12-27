@@ -19,7 +19,7 @@ import type {
   Repo,
   VerdictSource,
 } from "@/lib/generated/prisma/client"
-import { ABANDON, RESUME } from "@/lib/strings/fix"
+import { ABANDON, REPRODUCE, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { trustActivity } from "@/lib/strings/trust"
 
@@ -130,7 +130,8 @@ async function firstStep(
       }
     }
   }
-  return { ...plain, step: "reproduce" as const }
+  // A pushed test shows the hole to others before there is a fix.
+  return issue.confidential ? plain : { ...plain, step: "reproduce" as const }
 }
 
 /**
@@ -157,6 +158,9 @@ export async function queueFixRun(
     return fail("INVALID", `Fixing is off for ${repo.fullName}.`)
   }
   const reproduceOnly = input.reproduceOnly ?? false
+  if (reproduceOnly && issue.confidential) {
+    return fail("CONFLICT", REPRODUCE.confidential)
+  }
   // A fix does not wait on a run that only reproduces: it queues behind it.
   // A request to reproduce gets back any run under way.
   const existing = await db.fixRun.findFirst({
