@@ -32,6 +32,7 @@ import {
   currentReporter,
   endReporterSession,
   setReporterSession,
+  signedInEmail,
 } from "@/lib/server/reporter"
 import { clientIp } from "@/lib/server/request"
 import { publicStrings } from "@/lib/strings/public"
@@ -83,7 +84,7 @@ export async function sendReport(
       app,
       text: field(form, "text"),
       email: field(form, "email"),
-      signedInAs: (await currentReporter())?.email,
+      signedInAs: await signedInEmail(),
       honeypot: field(form, "website"),
       ip: await clientIp(),
     })
