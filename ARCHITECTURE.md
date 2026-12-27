@@ -51,6 +51,10 @@ reason.
 - One report sent twice is another matter: an app's `Idempotency-Key`
   (`Report.sendKeyHash`) makes the second try answer as the first. It is checked
   again under the app's intake lock.
+- Software people run themselves has no key. Its reports
+  (`lib/core/portal/api.ts`) go through `submitReport` like the portal's form:
+  the same switch, rules and limits, and nothing the sender says is vouched for.
+  Its `Idempotency-Key`s are kept apart from those of keyed apps.
 - Other reports are compared by their vectors (`intake/match.ts`).
   `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
   publishes its client.
@@ -863,6 +867,9 @@ that fills a seam there must keep honouring its override.
   and no count does. One card that fails never stops the others.
 - Cut text with `upTo` or `oneLine` (`lib/core/fix/cut.ts`, `claude-sessions.ts`):
   Postgres refuses JSON with half an emoji in it.
+- Below the question is only what helps to answer it (`whyOf`,
+  `lib/core/review/card.ts`). For a fix the reviewer suggests, that is a note of
+  Kaido's from a short list; its reasoning is in the details.
 - The button of a suggestion is always the stored decision, whatever a form
   says. For a question that recommends closing, that decision is stored with it.
   For a trusted request the last run's finding decides (`foundBy`): no fix is

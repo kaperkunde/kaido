@@ -296,6 +296,7 @@ describe("the reviewer", () => {
       ask: {
         summary: base.publicSummary,
         question: CARD.question.close_wont_fix,
+        why: base.reasoning,
         recommended: { action: "close_wont_fix" },
       },
     })
@@ -357,6 +358,14 @@ describe("the reviewer", () => {
       recommended: { kind: "fix", repoId: repo!.id },
     })
     expect(await test.db.fixRun.count({ where: { issueId: issue.id } })).toBe(0)
+    // The question and the context. The reviewer's notes are in the details.
+    expect(after.verdicts[0]!.reasoning).toBe(base.reasoning)
+    expect(after.verdicts[0]!.ask).toEqual({
+      summary: base.publicSummary,
+      question: CARD.question.fix,
+      recommended: { action: "fix" },
+      options: [{ action: "close_wont_fix" }, { action: "hold" }],
+    })
   })
 
   it("does not offer fix without a repository that has fixing on", async () => {

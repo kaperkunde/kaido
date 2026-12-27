@@ -11,6 +11,8 @@ import {
 
 import { reviewQueue } from "@/lib/core/issues/overview"
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
+import { READS } from "@/lib/strings/reads"
 import { CARD } from "@/lib/strings/review"
 import { ASK, withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -158,6 +160,37 @@ describe("a card that is not complete", () => {
         },
       },
     ])
+  })
+
+  it("keeps the reviewer's notes off a suggested fix, but not Kaido's", async () => {
+    for (const [reasoning, why] of [
+      [`${FINDING.approval} The report comes from the fixer.`, undefined],
+      [`${READS.approval} The report is clear.`, READS.approval],
+    ] as const) {
+      const at = await waiting(null)
+      const run = await test.db.reviewRun.create({
+        data: { orgId: at.issue.orgId, trigger: "arrival" },
+      })
+      await test.db.verdict.create({
+        data: {
+          issueId: at.issue.id,
+          reviewRunId: run.id,
+          source: "ai",
+          kind: "human_review",
+          state: "awaiting_review",
+          recommended: { kind: "fix", repoId: at.repo.id },
+          reasoning,
+        },
+      })
+      answers = [ASK]
+      await withModel(() => completeCards(test.db, now))
+      const [item] = await at.listed()
+      expect(item!.ask).toMatchObject({
+        summary: ASK.summary,
+        question: CARD.question.fix,
+      })
+      expect(item!.ask!.why).toBe(why)
+    }
   })
 
   it("is in Kaido's words once the model failed three times", async () => {

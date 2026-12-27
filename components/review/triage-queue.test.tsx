@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
 import type { Ask } from "@/lib/core/contracts/ask"
+import { oneLine } from "@/lib/core/fix/cut"
 import { ABANDON } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { CARD, QUEUE } from "@/lib/strings/review"
@@ -132,6 +133,23 @@ describe("the card of what waits", () => {
     expect(html.split("<details")[0]!.match(/<li class="break/g)).toHaveLength(
       1,
     )
+  })
+
+  it("opens the whole reasoning where the card has only its start", () => {
+    const reasoning = `${"The page is wrong. ".repeat(30)}The end.`
+    const card = (why: string) =>
+      shown(["web"], {
+        ...suggests({ kind: "hold" }, { why, recommended: { action: "hold" } }),
+        verdict: { reasoning, label: null },
+      } as unknown as Partial<QueueItem>).split("<details")[0]!
+    const more = />More<\/button>/g
+    const cut = card(oneLine(reasoning, 400))
+    expect(cut).toMatch(/aria-expanded="false"[^>]*>More<\/button><\/div>/)
+    expect(cut.match(more)).toHaveLength(2)
+    // Its own words are whole already: only the buttons have a More.
+    const own = card("Only a person can say.")
+    expect(own).toContain("Only a person can say.")
+    expect(own.match(more)).toHaveLength(1)
   })
 
   it("recommends closing what is fixed already", () => {

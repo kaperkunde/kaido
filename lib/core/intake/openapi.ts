@@ -3,6 +3,8 @@ import { z } from "zod"
 import { paths, siteUrl } from "@/lib/core/urls"
 
 import {
+  keylessRequestSchema,
+  keylessResponseSchema,
   MAX_SEND_KEY_CHARS,
   problemSchema,
   reportRequestSchema,
@@ -27,6 +29,29 @@ const problem = (description: string, headers?: object) => ({
   content: content("Problem", "application/problem+json"),
 })
 
+const sendKeyHeader = {
+  name: SEND_KEY_HEADER,
+  in: "header",
+  description:
+    "Your own name for this one report, the same each time you send it again: it is stored once and answered as the first time.",
+  schema: { type: "string", minLength: 1, maxLength: MAX_SEND_KEY_CHARS },
+}
+
+const tooMany = problem("Too many requests.", {
+  "Retry-After": {
+    description: "Seconds to wait.",
+    schema: { type: "integer" },
+  },
+})
+
+const slug = (name: string, description: string) => ({
+  name,
+  in: "path",
+  required: true,
+  description,
+  schema: { type: "string" },
+})
+
 export function openApiDocument() {
   return {
     openapi: "3.1.0",
@@ -34,7 +59,7 @@ export function openApiDocument() {
       title: "Kaido intake API",
       version: "1",
       description:
-        "Send your app's feedback and bug reports to Kaido. Call it from your server: the key is a secret.",
+        "Send your app's feedback and bug reports to Kaido. Call it from your server: the key is a secret. Software that people run themselves uses the address without a key.",
     },
     servers: [{ url: siteUrl() }],
     security: [{ apiKey: [] }],
@@ -45,19 +70,7 @@ export function openApiDocument() {
           summary: "Send a report, or a reply on an issue",
           description:
             "Limits per minute: 60 per key, 20 per reporter, 120 per address.",
-          parameters: [
-            {
-              name: SEND_KEY_HEADER,
-              in: "header",
-              description:
-                "Your own name for this one report, the same each time you send it again: it is stored once and answered as the first time.",
-              schema: {
-                type: "string",
-                minLength: 1,
-                maxLength: MAX_SEND_KEY_CHARS,
-              },
-            },
-          ],
+          parameters: [sendKeyHeader],
           requestBody: {
             required: true,
             content: content("ReportRequest"),
@@ -77,12 +90,46 @@ export function openApiDocument() {
               "The Idempotency-Key was used for another report of the app.",
             ),
             "413": problem("The request is too large."),
-            "429": problem("Too many requests.", {
-              "Retry-After": {
-                description: "Seconds to wait.",
-                schema: { type: "integer" },
-              },
-            }),
+            "429": tooMany,
+            "500": problem("Something failed. Send the report again."),
+          },
+        },
+      },
+      [paths.apiAppReports("{org}", "{app}")]: {
+        post: {
+          operationId: "createReportWithoutKey",
+          summary: "Send a report without a key",
+          description:
+            "For software that people run themselves. Works while the app's portal is on, by the portal's rules. Limits: 5 reports in 10 minutes per network address, 5 mails an hour per email address.",
+          security: [],
+          parameters: [
+            slug("org", "The organization, as in the portal's address."),
+            slug("app", "The app, as in the portal's address."),
+            sendKeyHeader,
+          ],
+          requestBody: {
+            required: true,
+            content: content("KeylessReportRequest"),
+          },
+          responses: {
+            "201": {
+              description:
+                "Stored. With the outcome confirm_email, tell them to open the link in their mail.",
+              content: content("KeylessReportResponse"),
+            },
+            "400": problem(
+              "The request is not valid, or the app needs an email address.",
+            ),
+            "403": problem(
+              "The app does not accept such a report, or the reporter is blocked.",
+            ),
+            "404": problem("No such app, or its portal is off."),
+            "409": problem(
+              "The Idempotency-Key was used for another report of the app.",
+            ),
+            "413": problem("The request is too large."),
+            "415": problem("The content type is not application/json."),
+            "429": tooMany,
             "500": problem("Something failed. Send the report again."),
           },
         },
@@ -99,6 +146,8 @@ export function openApiDocument() {
       schemas: {
         ReportRequest: json(reportRequestSchema, "input"),
         ReportResponse: json(reportResponseSchema, "output"),
+        KeylessReportRequest: json(keylessRequestSchema, "input"),
+        KeylessReportResponse: json(keylessResponseSchema, "output"),
         Problem: json(problemSchema, "output"),
       },
     },

@@ -13,7 +13,9 @@ import type {
 import { PERMISSION } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 
-import { upTo } from "./cut"
+import { oneLine } from "./cut"
+
+export { oneLine }
 
 /**
  * Claude Code cloud sessions through a claude-sessions-mcp server: one owner's
@@ -69,18 +71,6 @@ const planUsage = z.object({
     .object({ enabled: z.boolean(), used_percent: z.number().nullish() })
     .nullish(),
 })
-
-/**
- * One line, cut short: for what a session or the server said. Never with half
- * of a character (`\p{Cs}`).
- */
-export function oneLine(value: string, max = 300): string {
-  const line = value
-    .replace(/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-  return line.length > max ? `${upTo(line, max - 1)}…` : line
-}
 
 const timeOf = (value: string | null | undefined): Date | null => {
   const time = new Date(value ?? NaN)

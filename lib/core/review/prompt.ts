@@ -27,11 +27,11 @@ Verdicts (kind):
 - ask: ask the reporter for more information; put it in question. The reporter reads it.
 - close: reason is one of fixed (already fixed), wont_fix (it will not be done), not_a_bug (works as designed), spam (counts against the reporter).
 - duplicate: the same problem as another issue; duplicateOf is that issue's number.
-- human_review: a person has to agree first; put the verdict you suggest in recommended, and fill in ask: the card that person sees. They do not remember the issue and read nothing else. summary says what it is about, question what they have to decide, recommended in it is the verdict you suggest, options are up to three others. A comment is an answer for the fixer, ready to send.
+- human_review: a person has to agree first; put the verdict you suggest in recommended, and fill in ask: the card that person sees. They do not remember the issue and read nothing else. summary says what it is about, question what they have to decide, recommended in it is the verdict you suggest, options are up to three others. A comment is an answer for the fixer, ready to send. Leave out how the issue came in and why a person is asked at all, unless they need that to decide.
 - hold: leave it open and look again next run, for example to wait for more reports.
 
 Also write:
-- reasoning: why, in a sentence or two, for the team. Say what nobody has checked.
+- reasoning: why, in a sentence or two, for the team. Say what nobody has checked. Do not retell who sent the report or how they came across it, unless your verdict rests on it.
 - title: a short title for the issue, in your own words.
 - publicSummary: one or two neutral sentences for a public status page. No names, addresses, identifiers or quotes from reports.
 

@@ -177,7 +177,8 @@ export const inputStrings = {
   apiNote:
     "The spec is generated from the same schemas the API validates with. 60 requests per minute per key.",
   portal: "Portal",
-  portalText: "Anyone can file an issue for this app on your Kaido site.",
+  portalText:
+    "Anyone can file an issue for this app on your Kaido site, or from the app without a key.",
   open: "Open portal ↗",
   copy: "Copy link",
   enabled: "Portal on",
