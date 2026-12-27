@@ -13,10 +13,13 @@ import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import type { AskDraft } from "@/lib/core/contracts/ask"
 import { plain, readAbandon } from "@/lib/core/fix/abandon"
 import { PULL_ASKS, readAsk } from "@/lib/core/fix/ask"
+import { forgeFor } from "@/lib/core/forge"
 import {
   askedByCall,
   mayAskAgain,
   newAskCall,
+  NOT_PUSHED,
+  pushedSince,
   withAsked,
   withoutKey,
 } from "@/lib/core/fix/ask-call"
@@ -997,6 +1000,22 @@ async function watchOutside(
   return null
 }
 
+/** Whether its session pushed more commits after it asked a person. */
+async function pushedMore(
+  db: Db,
+  run: PullRun,
+  poll: FixerPoll,
+  askedAt: Date | null,
+  overdue: boolean,
+): Promise<Result<{ pushed: boolean }>> {
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const branch = usableBranch(poll.branch, run, repo)
+  const linked = await forgeFor(db, run.repoId)
+  if (!branch || !linked.ok) return NOT_PUSHED
+  const more = await pushedSince(linked, askedAt, { branch, from: run.headSha })
+  return more.ok || !overdue ? more : NOT_PUSHED
+}
+
 async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   let run = current
   const fixer = getFixer()
@@ -1017,7 +1036,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const fresh = heard(run, heardFrom)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { pullRunId: run.id })
-  const reported = withAsked(heardFrom, asked, {
+  const joined = await withAsked(heardFrom, asked, {
     allowed: PULL_ASKS,
     isEnd: (text) =>
       Boolean(
@@ -1029,8 +1048,15 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
         readNote(text) ||
         readOutside(text),
       ),
+    pushed: async () =>
+      fresh ? pushedMore(db, run, heardFrom, asked!.at, overdue) : NOT_PUSHED,
     now,
   })
+  if (!joined.ok) {
+    await movePull(db, run, { error: joined.message }, now)
+    return
+  }
+  const reported = joined.poll
   const message = reported.lastMessage?.text
   // A person's press or cancel meanwhile counts over the verdict.
   const acts = run.judging && !run.merge

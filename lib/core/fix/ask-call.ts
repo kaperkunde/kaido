@@ -1,3 +1,4 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import {
   bearerToken,
   clientIpFromHeaders,
@@ -6,6 +7,7 @@ import {
 
 import type { Ask, AskAction } from "@/lib/core/contracts/ask"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
+import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
 import {
   hashIp,
   limited,
@@ -72,13 +74,60 @@ export const withoutKey = (task: string, call: AskCall | null) =>
 export async function mayAskAgain(db: Db, of: Of, keep: boolean) {
   await db.askKey.updateMany({
     where: of,
-    data: { calls: 0, ...(keep ? {} : { asked: Prisma.DbNull }) },
+    data: {
+      calls: 0,
+      ...(keep ? {} : { asked: Prisma.DbNull, askedAt: null }),
+    },
   })
 }
 
-export async function askedByCall(db: Db, of: Of): Promise<Ask | null> {
-  const row = await db.askKey.findFirst({ where: of, select: { asked: true } })
-  return readStored(row?.asked)
+/** The question it sent, and when. */
+export type Asked = { ask: Ask; at: Date | null }
+
+export async function askedByCall(db: Db, of: Of): Promise<Asked | null> {
+  const row = await db.askKey.findFirst({
+    where: of,
+    select: { asked: true, askedAt: true },
+  })
+  const ask = readStored(row?.asked)
+  return ask && { ask, at: row?.askedAt ?? null }
+}
+
+export const NOT_PUSHED = ok({ pushed: false })
+
+/**
+ * Whether the session pushed more work after it asked: then it went on by
+ * itself. Only a forge that may answer later is a failure. Where it cannot
+ * say, nothing was pushed as far as is known, so the question stays.
+ */
+export async function pushedSince(
+  { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
+  at: Date | null,
+  {
+    branch,
+    from,
+    except = [],
+  }: {
+    branch: string
+    /** What was there before its work. */
+    from: string
+    /** Files that alone are no work. */
+    except?: string[]
+  },
+): Promise<Result<{ pushed: boolean }>> {
+  const unknown = (failed: { code: string; message: string }) =>
+    failed.code === "UNAVAILABLE" || failed.code === "RATE_LIMITED"
+      ? fail("UNAVAILABLE", failed.message)
+      : NOT_PUSHED
+  if (!at) return NOT_PUSHED
+  const last = await forge.readLastPush(repo, branch)
+  if (!last.ok) return unknown(last)
+  if (!last.push || !(last.push.at > at)) return NOT_PUSHED
+  const diff = await forge.compare(repo, from, branch)
+  if (!diff.ok) {
+    return diff.code === "TOO_LARGE" ? ok({ pushed: true }) : unknown(diff)
+  }
+  return ok({ pushed: diff.files.some((file) => !except.includes(file)) })
 }
 
 /** For a task, right after the form and how to end with it. */
@@ -164,7 +213,7 @@ export async function handleAsk(db: Db, request: Request): Promise<Response> {
   // The run may have ended or stopped meanwhile.
   const { count } = await db.askKey.updateMany({
     where: atWork,
-    data: { asked: ask },
+    data: { asked: ask, askedAt: new Date() },
   })
   if (count === 0) return idle()
   return Response.json({
@@ -178,48 +227,60 @@ const NEEDS_PERSON = /^KAIDO-ABANDON: needs_person[ \t]*$/
 /**
  * What the session said, with the form it sent by a call in its last message,
  * as if it had written it there. A whole form in the message is newer and
- * counts instead. Where it ended in another way that Kaido knows, it no longer
- * asks. `completing`: it was only to send the form again.
+ * counts instead. Where it ended in another way that Kaido knows, or `pushed`
+ * more work after it asked, it no longer asks. `completing`: it was only to
+ * send the form again. Fails only where `pushed` does.
  */
-export function withAsked<Poll extends FixerPoll>(
+export async function withAsked<Poll extends FixerPoll>(
   poll: Poll,
-  asked: Ask | null,
+  asked: Asked | null,
   {
     allowed,
     isEnd,
     completing = false,
+    pushed,
     now,
   }: {
     allowed: AskAction[]
     isEnd: (text: string) => boolean
     completing?: boolean
+    pushed: () => Promise<Result<{ pushed: boolean }>>
     now: Date
   },
-): Poll {
-  if (!asked) return poll
+): Promise<Result<{ poll: Poll }>> {
+  const asIs = ok({ poll })
+  if (!asked) return asIs
   const text = poll.lastMessage?.text.trim() ?? ""
   const [first = "", ...rest] = text.split(/\r\n?|\n/)
   const asks = NEEDS_PERSON.test(first)
   if (!asks) {
     // The newest words of one at work need not be its last.
-    if (poll.state === "working" && !completing) return poll
-    if (isEnd(text)) return poll
+    if (poll.state === "working" && !completing) return asIs
+    if (isEnd(text)) return asIs
     // Stopped by the usage limit, it goes on later.
-    if (saysLimit(text) || recordedLimit(poll, now)) return poll
+    if (saysLimit(text) || recordedLimit(poll, now)) return asIs
   }
   const body = asks ? rest.join("\n").trim() : text
   const own = readSaid(body, allowed).ask
-  if (asks && own) return poll
+  if (asks && own) return asIs
+  const ended = poll.state === "turn_ended" || poll.state === "gone"
+  if (!asks && !own && !completing && ended) {
+    const more = await pushed()
+    if (!more.ok) return more
+    if (more.pushed) return asIs
+  }
   const said = [
     ...(asks || !completing ? [`${ABANDON_MARK} needs_person`] : []),
     splitForm(body)?.rest ?? body,
-    `${ASK_MARK} ${JSON.stringify(own ?? asked)}`,
+    `${ASK_MARK} ${JSON.stringify(own ?? asked.ask)}`,
   ]
-  return {
-    ...poll,
-    lastMessage: {
-      ...poll.lastMessage,
-      text: said.filter(Boolean).join("\n"),
+  return ok({
+    poll: {
+      ...poll,
+      lastMessage: {
+        ...poll.lastMessage,
+        text: said.filter(Boolean).join("\n"),
+      },
     },
-  }
+  })
 }
