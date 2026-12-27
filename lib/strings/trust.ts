@@ -113,6 +113,13 @@ export const requestCopy = {
   noApps: "Add an app first.",
 }
 
+/** An issue that stays with the team, whichever form files it. */
+export const confidentialCopy = {
+  label: "Confidential, for example a security finding",
+  hint: "It stays in Kaido: no issue in the repository, no public page. A fix still goes to the repository, without saying why. You cannot change this later.",
+  chip: "Confidential",
+}
+
 /** Filing what somebody told the team outside Kaido. */
 export const receivedCopy = {
   link: "File a report you received",

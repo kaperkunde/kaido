@@ -103,6 +103,23 @@ describe("the reviewer", () => {
     })
   }
 
+  it("neither shows nor takes a confidential issue for another's", async () => {
+    const { app, issue } = await setup()
+    const kept = await makeIssue(test.db, {
+      appId: app.id,
+      confidential: true,
+      title: "Invoices are open to all",
+    })
+    answers = [
+      { ...base, kind: "duplicate", duplicateOf: kept.number },
+      { ...base, kind: "hold" },
+    ]
+    const after = await one(issue.id)
+    expect(after.duplicateOfId).toBeNull()
+    expect(requests).toHaveLength(2)
+    expect(JSON.stringify(requests)).not.toContain("Invoices are open")
+  })
+
   it("reads the team's comments beside its notes", async () => {
     const { issue } = await setup()
     await test.db.activityEntry.createMany({

@@ -45,7 +45,7 @@ const bodyOf = (row: Row) =>
   String((row.payload as { body?: unknown }).body ?? "")
 
 const statusUrl = (row: Row) =>
-  row.issue.app.portalEnabled
+  row.issue.app.portalEnabled && !row.issue.confidential
     ? absolute(
         statusPath({ slug: row.issue.app.slug, org: row.issue.org }, row.issue),
       )

@@ -9,7 +9,8 @@ export type Match = { issueId: string; similarity: number }
 
 /**
  * The app's nearest open or recently closed issue, among vectors of the same
- * model. A match that is itself a duplicate answers with the original.
+ * model. A match that is itself a duplicate answers with the original. Never a
+ * confidential one: whoever joins an issue gets its news.
  */
 export async function nearestIssue(
   db: DbTx,
@@ -39,6 +40,7 @@ export async function nearestIssue(
       AND NOT i."appUndecided"
       AND NOT i."mainBranch"
       AND NOT i."outage"
+      AND NOT COALESCE(original."confidential", i."confidential")
       AND i."embedding" IS NOT NULL
       AND i."embeddingModel" = ${`${provider.name}:${provider.model}`}
       AND i."embeddingDims" = ${provider.dimensions}::integer

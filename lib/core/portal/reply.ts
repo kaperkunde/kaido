@@ -65,7 +65,9 @@ export async function submitReply(
     ip: string
     now?: Date
   },
-): Promise<Result<{ issue: { id: string; number: number } }>> {
+): Promise<
+  Result<{ issue: { id: string; number: number; confidential: boolean } }>
+> {
   const { app, now = new Date() } = input
   const found = await replyContext(db, app, input.token, now)
   if (!found) return gone()

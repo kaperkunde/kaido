@@ -1073,6 +1073,9 @@ model Issue {
   mainBranch         Boolean      @default(false)
   /// Kaido made it for an outage (lib/core/outages). Never public.
   outage             Boolean      @default(false)
+  /// Filed as such, for a security finding: it stays with the team. Never
+  /// public, and set only when it is filed.
+  confidential       Boolean      @default(false)
   maybeDuplicateOfId String?
   maybeDuplicateOf   Issue?       @relation("maybeDuplicate", fields: [maybeDuplicateOfId], references: [id], onDelete: SetNull)
   maybeDuplicates    Issue[]      @relation("maybeDuplicate")

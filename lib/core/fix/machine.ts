@@ -400,6 +400,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),
     mainBranch: issue.mainBranch,
+    confidential: issue.confidential,
     wanted: verdict?.source === "human",
     comments: comments.map((comment) => comment.body),
     step: run.step,
@@ -1839,14 +1840,17 @@ async function words(db: Db, run: FixRun) {
   })
   // The reviewer wrote the title after reading every report.
   const title =
-    issue.title && !run.trustedPerson
+    issue.title && !run.trustedPerson && !issue.confidential
       ? inert(oneLine(scrub(issue.title), 150))
       : ""
   return {
     title: title
       ? `Fix: ${title} (Kaido issue ${issue.number})`
       : `Fix Kaido issue ${issue.number}`,
-    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : "public reports"}: review it as such.`,
+    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : issue.confidential ? "a report" : "public reports"}: review it as such.${issue.confidential ? " What the agent wrote about it is in Kaido." : ""}`,
+    // It says what was wrong: the team reads it on the run.
+    note:
+      run.mergeNote && !issue.confidential ? noteSection(run.mergeNote) : null,
   }
 }
 
@@ -1907,15 +1911,13 @@ async function pullRequestInto(
     }
     return { ok: true, pr: existing }
   }
-  const { title, body } = await words(db, run)
+  const { title, body, note } = await words(db, run)
   const opened = await forge.openPullRequest(repo, {
     head: branch,
     base,
     title,
     // What a person has to do comes first.
-    body: [extra?.note, body, run.mergeNote && noteSection(run.mergeNote)]
-      .filter(Boolean)
-      .join("\n\n"),
+    body: [extra?.note, body, note].filter(Boolean).join("\n\n"),
     labels: extra?.labels,
   })
   return opened.ok

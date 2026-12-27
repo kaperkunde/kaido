@@ -38,6 +38,12 @@ apps use it, the AI issue reviewer picks the app of each new issue;
 `list_main_branches` says which workflow fails on a main branch, since when and
 on which issue. To fix one, call `set_verdict` with `fix` on that issue.
 
+`create_request`, `file_report` and `report_kaido_problem` take `confidential`,
+for a security finding. Such an issue stays in Kaido: it is never copied to the
+repository or shown on the portal, and no other report joins it. Its fix is
+still pushed to the repository, without saying why. `confidential` in
+`list_issues` and `get_issue` says which ones are.
+
 ## Destructive tools
 
 A tool's `destructiveHint` is set only when its effect cannot be got back: data

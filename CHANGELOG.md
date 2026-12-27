@@ -32,6 +32,13 @@
   answer, with why it cannot go on by itself right below. What it did and
   checked so far moved below your answer, labelled as background. Over MCP:
   `why` in `ask`. A question asked before this has no `why`.
+- An issue can be filed as confidential, for example for a security finding:
+  tick it under New request, File a report you received or Report a problem, or
+  send `confidential` with `create_request`, `file_report` or
+  `report_kaido_problem`. It is never copied to the repository or shown on the
+  portal, and no other report joins it. Its fix is still pushed to the
+  repository, where the pull request does not say what it is about. New
+  migration.
 - An app can say that a report comes from an account your team trusts, with
   `reporterTrusted` in the intake API. It is then handled like a trusted
   requester's issue. Off until you allow it for an API key, in the browser, on

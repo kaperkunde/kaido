@@ -788,7 +788,7 @@ export const pushIssueToForge = defineAction({
   name: "push_issue_to_forge",
   title: "Create the repository issue",
   description:
-    "Use this when a Kaido issue should also exist on its app's repository.",
+    "Use this when a Kaido issue should also exist on its app's repository. Refused for a confidential issue.",
   kind: "write",
   idempotent: true,
   openWorld: true,

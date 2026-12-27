@@ -105,9 +105,11 @@ export async function sendReply(
       ip: await clientIp(),
     })
     if (!result.ok) return result
-    target = app.portalEnabled
-      ? `${statusPath(app, result.issue)}&sent=1`
-      : `${paths.portal(app.org.slug, app.slug)}?sent=1`
+    // A confidential issue has no page.
+    target =
+      app.portalEnabled && !result.issue.confidential
+        ? `${statusPath(app, result.issue)}&sent=1`
+        : `${paths.portal(app.org.slug, app.slug)}?sent=1`
     return ok()
   })
   if (target) redirect(target)

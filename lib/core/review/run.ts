@@ -18,7 +18,11 @@ import { onlyTrustedReports, trustedReports } from "@/lib/core/trust/evaluate"
 import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import type { Db } from "@/lib/db"
-import type { ReviewRun, ReviewTrigger } from "@/lib/generated/prisma/client"
+import type {
+  Issue,
+  ReviewRun,
+  ReviewTrigger,
+} from "@/lib/generated/prisma/client"
 import { removalStrings } from "@/lib/strings/admin"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
@@ -53,7 +57,12 @@ const OFF = "No language model is configured (KAIDO_LLM_*)."
 
 async function candidates(
   db: Db,
-  issue: { id: string; appId: string; maybeDuplicateOfId: string | null },
+  issue: {
+    id: string
+    appId: string
+    maybeDuplicateOfId: string | null
+    confidential: boolean
+  },
   now: Date,
 ): Promise<PromptCandidate[]> {
   const since = new Date(now.getTime() - RECENT_MS)
@@ -63,6 +72,7 @@ async function candidates(
     WHERE o."appId" = s."appId" AND o."id" <> s."id"
       AND o."duplicateOfId" IS NULL
       AND NOT o."appUndecided"
+      AND (NOT o."confidential" OR s."confidential")
       AND o."embedding" IS NOT NULL AND s."embedding" IS NOT NULL
       AND o."embeddingModel" = s."embeddingModel"
       AND (o."status" <> 'closed' OR o."closedAt" > ${since})
@@ -77,6 +87,7 @@ async function candidates(
           where: {
             appId: issue.appId,
             appUndecided: false,
+            ...(issue.confidential ? {} : { confidential: false }),
             id: { not: issue.id },
             duplicateOfId: null,
             status: { not: "closed" },
@@ -151,7 +162,7 @@ async function ask(
 /** What the schema cannot say: the repository and the other issue exist. */
 async function unusable(
   db: Db,
-  issue: { id: string; orgId: string; appId: string },
+  issue: Pick<Issue, "id" | "orgId" | "appId" | "confidential">,
   decision: VerdictInput,
   repoIds: string[],
 ): Promise<string | null> {
@@ -163,6 +174,10 @@ async function unusable(
   if (effect.kind === "duplicate") {
     const target = await duplicateTarget(db, issue, effect.duplicateOf)
     if (!target.ok) return target.message
+    // Its reporters would follow that one from then on: a person's choice.
+    if (target.target.confidential && !issue.confidential) {
+      return "duplicateOf is not one of the issues offered"
+    }
   }
   return null
 }
@@ -253,7 +268,8 @@ async function reviewOne(
     issue.app.pushIssuesToForge &&
     !issue.forgeUrl &&
     !issue.mainBranch &&
-    !issue.outage
+    !issue.outage &&
+    !issue.confidential
   const requesters = await trustedReports(db, issue)
   const messages = reviewMessages(
     rulesMessage(issue.org.rules, issue.app.rules),

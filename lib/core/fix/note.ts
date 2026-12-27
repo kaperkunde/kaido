@@ -11,16 +11,22 @@ const NOTE_MAX = 2000
 const CUT = "\n[cut short]"
 const WIDTH = 100
 
-export const NOTE_RULES = [
-  "- When you have pushed a change, make your last message a short note for whoever merges it, in plain text like this, with nothing before it. Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report.",
-  NOTE_MARK,
-  "What: what changes for users, in plain words.",
-  "Checked: how you checked it.",
-  "Cause: what you found and did.",
-  "Different: what you did otherwise than the report, and why.",
-  "Could break: what may change for users of this code.",
-  "Not checked: what you could not.",
-].join("\n")
+const IN_COMMIT =
+  "Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report."
+/** The note of a confidential issue's fix is for Kaido alone. */
+const NOT_IN_COMMIT = "Put it nowhere else: not in the commit message either."
+
+export const noteRules = (confidential = false) =>
+  [
+    `- When you have pushed a change, make your last message a short note for whoever merges it, in plain text like this, with nothing before it. ${confidential ? NOT_IN_COMMIT : IN_COMMIT}`,
+    NOTE_MARK,
+    "What: what changes for users, in plain words.",
+    "Checked: how you checked it.",
+    "Cause: what you found and did.",
+    "Different: what you did otherwise than the report, and why.",
+    "Could break: what may change for users of this code.",
+    "Not checked: what you could not.",
+  ].join("\n")
 
 /** The note in the session's last message, without secrets; null for none. */
 export function readNote(message: string | undefined): string | null {
