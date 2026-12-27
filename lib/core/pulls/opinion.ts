@@ -53,7 +53,8 @@ export const plainWords = (text: string, max: number) =>
     max,
   )
 
-const CAUSE = /^Cause:\s*(.+)$/m
+/** What it changes for people; notes from before that line have the cause. */
+const WHAT = [/^What:\s*(.+)$/m, /^Cause:\s*(.+)$/m]
 
 /** What a fix run of Kaido's says of its own pull request. */
 export function ownWords(
@@ -65,11 +66,12 @@ export function ownWords(
   },
   head: string,
 ): string | null {
-  if (run.headSha !== head || !run.mergeNote) return null
-  const cause = CAUSE.exec(run.mergeNote)?.[1]
+  const note = run.mergeNote
+  if (run.headSha !== head || !note) return null
+  const what = WHAT.map((line) => line.exec(note)?.[1]).find(Boolean)
   return plainWords(
     [
-      cause ?? OPINION.ownFix,
+      what ?? OPINION.ownFix,
       // Why it did not merge by itself.
       run.state === "pr_for_human" ? run.outcome : null,
     ]

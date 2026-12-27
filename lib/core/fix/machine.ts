@@ -1852,7 +1852,8 @@ async function pullRequestInto(
     head: branch,
     base,
     title,
-    body: [body, extra?.note, run.mergeNote && noteSection(run.mergeNote)]
+    // What a person has to do comes first.
+    body: [extra?.note, body, run.mergeNote && noteSection(run.mergeNote)]
       .filter(Boolean)
       .join("\n\n"),
     labels: extra?.labels,

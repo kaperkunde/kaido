@@ -30,7 +30,7 @@ Verdicts:
 
 For a dependency, read in the release notes what changes between the two versions, and compare that with how the app uses it. A breaking change in something the app does not use is no reason against a merge. You see only part of the code: where you cannot tell whether something breaks, say so in the summary, and do not claim that you checked it.
 
-Write summary for a busy person: one or two short, plain sentences. First what the change does for the app, then why you recommend this. No links, no names of people, no quotes, no secrets.`
+Write summary for a busy person: one or two short, plain sentences. First what the change does for the people who use the app, then why you recommend this; with fix, what has to be put right. Write for somebody who does not know the code and reads only this, on a phone: no names of files or functions, and no jargon where a plain word does. No links, no names of people, no quotes, no secrets.`
 
 const DESCRIPTION_MAX = 16_000
 const FILE_MAX = 6000

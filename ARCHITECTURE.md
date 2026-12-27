@@ -171,6 +171,11 @@ wizard does not take it for the user's own first app.
   the list alone: fixed rules first, on what is stored, then the `PullOpinion`
   of this head commit and base. A step or a close by the model counts over
   failing checks. Drafts, and what a fix run still works on, get none.
+- A card (`components/pulls/pull-cards.tsx`) starts with what a person is asked
+  ("What a person is asked"), else with one line on what is next and that nobody
+  has to act (`leadOf`). Then come why, the buttons, and the background.
+- For a fix run's own pull request the summary is the `What:` line of its note,
+  or `Cause:` in an older one.
 - `opinion-tick.ts` (its own scheduler area, in the background) asks the
   reviewer's model where the list says `looking`: ten a minute at most, one at
   a time. A bot's rebase with the same added and removed lines (`diffKey`) takes

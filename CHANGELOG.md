@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A pull request's card now says first what is next and whose move it is: what
+  you are asked, or "Nothing for you to do now" with what it waits for. Why and
+  the buttons follow, and checks, the fixer's work and links moved below them as
+  background. Where a fix run waits for your answer, the card links to it. The
+  fixer's note, on the card and in the pull request, starts with what changes
+  for people who use the app, and a pull request for a person starts with why.
 - Report a problem with Kaido is now a button at the bottom right of every admin
   page, in place of the small link by the version number. On a phone it is an
   icon above the tabs, and still in words under More.

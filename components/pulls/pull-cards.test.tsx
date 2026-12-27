@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
+import { pullAsk } from "@/lib/core/pulls/ask"
+
 import { PullCards, type PullRow } from "./pull-cards"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }))
@@ -161,6 +163,101 @@ describe("the button on a pull request", () => {
     expect(html(change)).toContain("Closed: main has it.")
     expect(buttons(change)).toEqual([])
     expect(html(change)).not.toMatch(/>Closed</)
+  })
+
+  describe("what is next", () => {
+    const order = (change: Partial<PullRow>, parts: string[]) => {
+      const shown = html(change)
+      const at = parts.map((part) => shown.indexOf(part))
+      expect(at).not.toContain(-1)
+      expect(at).toEqual(at.toSorted((a, b) => a - b))
+    }
+
+    /** As the list puts it together (lib/core/pulls/list.ts). */
+    const asked = (change: Partial<PullRow>): Partial<PullRow> => {
+      const row = { ...pull, ...change }
+      return {
+        ...change,
+        ask: pullAsk({
+          ...row,
+          form: null,
+          red: row.checks === "failed",
+          fixable: true,
+          stuck: row.fixer?.stuck ?? false,
+          fixerAsks: row.fixRun?.working ?? false,
+        }),
+      }
+    }
+
+    it("comes first, then why, the button, and the background last", () => {
+      order(
+        asked({
+          opinion: advises("merge"),
+          issueNumber: 7,
+          fixer: { ...fixer, state: "passed", outcome: "Checks are green." },
+        }),
+        [
+          "It updates the date picker.",
+          "May this be merged?",
+          ">Merge</button>",
+          "Checks passed",
+          "Kaido recommends",
+          "Background",
+          "Checks are green.",
+          "Issue #7",
+        ],
+      )
+    })
+
+    it("is nothing while others are at it, whatever is recommended", () => {
+      const change: Partial<PullRow> = {
+        opinion: advises("merge"),
+        checks: "running",
+        ready: false,
+        needsYou: false,
+        waitsFor: "Waits for build",
+      }
+      order(change, ["Nothing for you to do now", "Waits for build", "Merge"])
+    })
+
+    it("is to put right what stopped the fixer, with the reason", () => {
+      order(
+        asked({
+          ready: false,
+          waitsFor: "Waits for you",
+          checks: "failed",
+          opinion: advises("fix", { summary: "These checks fail: e2e." }),
+          fixer: {
+            ...fixer,
+            merge: true,
+            stuck: true,
+            state: "blocked",
+            outcome: "The key expired.",
+          },
+        }),
+        [
+          "Can you put right",
+          "The key expired.",
+          ">Try again</button>",
+          "Background",
+        ],
+      )
+    })
+
+    it("leads to the fix run that asks, once", () => {
+      const change = asked({
+        fixRun,
+        ready: false,
+        waitsFor: "Waits for you: fix run #28 needs an answer",
+      })
+      order(change, [
+        "Can you answer it?",
+        "Waits for you",
+        "Answer in fix run #28",
+        "</button>",
+      ])
+      expect(html(change)).not.toContain(">Fix run #28<")
+    })
   })
 
   describe("one that must not be merged yet", () => {
