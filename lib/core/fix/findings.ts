@@ -217,6 +217,15 @@ async function onFinding(db: Db, { fix, pull }: Run): Promise<boolean> {
   return runs > 0
 }
 
+/** Whether the run works on what the team keeps to itself. */
+async function onConfidential(db: Db, { fix, pull }: Run): Promise<boolean> {
+  const issue = { confidential: true }
+  const where = fix
+    ? { id: fix.id, issue }
+    : { repoId: pull.repoId, prNumber: pull.prNumber, issue }
+  return (await db.fixRun.count({ where })) > 0
+}
+
 /** When this Kaido began to run: what was merged later is not in it. */
 const STARTED = new Date(Date.now() - process.uptime() * 1000)
 
@@ -300,7 +309,10 @@ async function file(
   now: Date,
   by?: string,
 ): Promise<Result<{ issue: Issue }>> {
-  const same = await sameProblem(db, finding, app)
+  // Its words may tell of the issue it was met on.
+  const confidential = await onConfidential(db, run)
+  const found = await sameProblem(db, finding, app)
+  const same = confidential && !found?.confidential ? null : found
   // A repository's name stays inside its own organization.
   const name =
     run.pull && app.orgId !== finding.orgId
@@ -312,6 +324,7 @@ async function file(
     text: `${finding.title}\n\n${finding.body}`,
     reporter: { externalId: FIXER_REPORTER },
     issueNumber: same?.number,
+    confidential,
     filedBy: FINDING.created(name, by),
     // A pass that stopped half-way files it once all the same.
     sendKey: `finding:${finding.id}`,

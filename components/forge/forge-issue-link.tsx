@@ -18,6 +18,7 @@ export async function ForgeIssueLink({ issueId }: ForgeIssueLinkProps) {
       number: true,
       forgeUrl: true,
       appUndecided: true,
+      confidential: true,
       forgeRepo: { select: { connection: { select: { provider: true } } } },
       app: {
         select: {
@@ -51,7 +52,7 @@ export async function ForgeIssueLink({ issueId }: ForgeIssueLinkProps) {
       </a>
     )
   }
-  return target && !issue.appUndecided ? (
+  return target && !issue.appUndecided && !issue.confidential ? (
     <CreateIssueButton number={issue.number} host={forgeNames[target]} />
   ) : null
 }

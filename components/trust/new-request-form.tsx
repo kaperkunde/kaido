@@ -2,7 +2,7 @@
 
 import { IDLE, type ActionState } from "@kaperkunde/next-kit"
 import { FormError } from "@kaperkunde/ui/form-status"
-import { Input, Select, Textarea } from "@kaperkunde/ui/input"
+import { Checkbox, Input, Select, Textarea } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
 import { SubmitButton } from "@kaperkunde/ui/submit-button"
 import { useRouter } from "next/navigation"
@@ -16,6 +16,7 @@ import {
 import { MAX_TEXT_CHARS } from "@/lib/core/intake/schema"
 import { paths } from "@/lib/core/urls"
 import {
+  confidentialCopy,
   kaidoCopy,
   receivedCopy,
   requestCopy as words,
@@ -153,6 +154,23 @@ function RequestForm({
       <p id="request-hint" className="text-muted-foreground text-sm">
         {hint}
       </p>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
+        <Checkbox
+          name="confidential"
+          defaultChecked={typed?.confidential === "on"}
+          aria-describedby="request-confidential-hint"
+          className="mt-0.5 size-5"
+        />
+        <span className="flex flex-col">
+          <span className="font-semibold">{confidentialCopy.label}</span>
+          <span
+            id="request-confidential-hint"
+            className="text-muted-foreground text-sm"
+          >
+            {confidentialCopy.hint}
+          </span>
+        </span>
+      </label>
       <FormError error={state.status === "error" ? state.error : null} />
       <SubmitButton size="lg" className="min-h-11" pendingText={words.sending}>
         {send}

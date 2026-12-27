@@ -25,14 +25,17 @@ export const removeTrustedRequesterAction = callAction(removeTrustedRequester)
 export const createRequestAction = formAction(createNewRequest, (form) => ({
   app: form.get("app"),
   text: form.get("text"),
+  confidential: form.get("confidential") === "on",
 }))
 export const fileReportAction = formAction(fileReport, (form) => ({
   app: form.get("app"),
   email: form.get("email"),
   text: form.get("text"),
+  confidential: form.get("confidential") === "on",
 }))
 export const reportKaidoAction = formAction(reportKaido, (form) => ({
   text: form.get("text"),
+  confidential: form.get("confidential") === "on",
 }))
 
 /** report_kaido_problem, and switch to the organization the issue is in. */

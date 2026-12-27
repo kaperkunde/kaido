@@ -73,6 +73,7 @@ async function pushNew(db: Db, now: Date): Promise<number> {
       mainBranch: false,
       // It names a service of the team, maybe a private one.
       outage: false,
+      confidential: false,
       status: { notIn: ["new", "closed"] },
       forgeNumber: null,
       forgeUrl: null,

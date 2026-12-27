@@ -37,6 +37,7 @@ export async function exactIssue(
       AND r."kind" = 'report'
       AND i."appId" = ${appId}
       AND NOT i."appUndecided"
+      AND NOT COALESCE(original."confidential", i."confidential")
       AND (i."status" <> 'closed' OR i."closedAt" > ${cutoff.toISOString()}::timestamp
         OR original."id" IS NOT NULL)
     ORDER BY (COALESCE(original."status", i."status") = 'closed'), i."number",

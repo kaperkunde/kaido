@@ -37,7 +37,7 @@ import { FINDING } from "@/lib/strings/findings"
 import { COMMENTS } from "@/lib/strings/fix"
 import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { UI } from "@/lib/strings/review"
-import { trustCopy } from "@/lib/strings/trust"
+import { confidentialCopy, trustCopy } from "@/lib/strings/trust"
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
@@ -217,6 +217,9 @@ export default async function IssuePage({
           <Pill tone="primary">
             {UI.verdict}: {issue.verdict.label}
           </Pill>
+        )}
+        {issue.confidential && (
+          <Pill tone="danger">{confidentialCopy.chip}</Pill>
         )}
         {issue.trustedBy && (
           <Pill tone="success">
