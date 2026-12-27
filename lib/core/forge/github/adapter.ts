@@ -127,6 +127,34 @@ export function githubAdapter({
     return forgeList<T>(client, to.path, pick)
   }
 
+  /**
+   * GitHub takes a workflow file that another branch has already, as the
+   * session's has: the permission is only used where it does not.
+   */
+  async function withPermission<T extends object>(
+    repo: RepoName,
+    options: { workflows: boolean } | undefined,
+    send: (more: {
+      as?: ForgeClient
+      onRefused: (said: string | null) => void
+    }) => Promise<Result<T>>,
+  ): Promise<Result<T, RefusalCode>> {
+    let said: string | null = null
+    const onRefused = (reason: string | null) => {
+      said = reason
+    }
+    const result = await send({ onRefused })
+    if (result.ok) return result
+    const refused =
+      result.code === "FORBIDDEN" ||
+      (result.code === "INVALID" && /workflow/i.test(said ?? ""))
+    if (!options?.workflows || !refused) return result
+    const wide = await withWorkflows(repo)
+    if (!wide.ok) return wide
+    if (!wide.client) return fail<RefusalCode>("NO_WORKFLOWS", result.message)
+    return send({ as: wide.client, onRefused })
+  }
+
   const addLabels = async (
     repo: RepoName,
     number: number,
@@ -460,6 +488,7 @@ export function githubAdapter({
                 ? ("passed" as const)
                 : ("failed" as const),
           ...(NOT_STARTED.has(run.status) ? { queued: true } : {}),
+          ...(run.conclusion === "skipped" ? { skipped: true } : {}),
         })),
         ...statuses.rows.map((status) => ({
           name: status.context,
@@ -511,38 +540,70 @@ export function githubAdapter({
     },
 
     async advanceBranch(repo, branch, sha, options) {
-      let said: string | null = null
-      const move = (as?: ForgeClient) =>
+      const moved = await withPermission(repo, options, (more) =>
         call(
           "PATCH",
           repo,
           `/git/refs/heads/${refPath(branch)}`,
           { sha, force: false },
-          { as, onRefused: (reason) => (said = reason) },
-        )
-      // GitHub takes a workflow file that another branch has already, as the
-      // session's has: the permission is only used where it does not.
-      const result = await move()
-      if (result.ok) return ok()
-      const refused =
-        result.code === "FORBIDDEN" ||
-        (result.code === "INVALID" && /workflow/i.test(said ?? ""))
-      if (!options?.workflows || !refused) return result
-      const wide = await withWorkflows(repo)
-      if (!wide.ok) return wide
-      if (!wide.client) {
-        return fail<RefusalCode>("NO_WORKFLOWS", result.message)
-      }
-      const again = await move(wide.client)
-      return again.ok ? ok() : again
+          more,
+        ),
+      )
+      return moved.ok ? ok() : moved
     },
 
-    async mergeBranch(repo, { into, from }) {
-      const result = await call<{ sha: string } | null>(
-        "POST",
+    async createBranch(repo, name, sha, options) {
+      let at = sha
+      if (options) {
+        const from = await call<{ tree: { sha: string } }>(
+          "GET",
+          repo,
+          `/git/commits/${refPath(sha)}`,
+        )
+        if (!from.ok) return from
+        const made = await call<{ sha: string }>("POST", repo, "/git/commits", {
+          message: options.empty,
+          tree: from.data.tree.sha,
+          parents: [sha],
+        })
+        if (!made.ok) return made
+        at = made.data.sha
+      }
+      const result = await call("POST", repo, "/git/refs", {
+        ref: `refs/heads/${name}`,
+        sha: at,
+      })
+      return result.ok ? ok({ sha: at }) : result
+    },
+
+    async deleteBranch(repo, name) {
+      const result = await call(
+        "DELETE",
         repo,
-        "/merges",
-        { base: into, head: from },
+        `/git/refs/heads/${refPath(name)}`,
+      )
+      if (result.ok) return ok()
+      if (result.code !== "NOT_FOUND" && result.code !== "INVALID") {
+        return result
+      }
+      // GitHub answers "invalid" for a branch that is not there.
+      const there = await call("GET", repo, `/git/ref/heads/${refPath(name)}`)
+      return !there.ok && there.code === "NOT_FOUND" ? ok() : result
+    },
+
+    async mergeBranch(repo, { into, from, message }, options) {
+      const result = await withPermission(repo, options, (more) =>
+        call<{ sha: string } | null>(
+          "POST",
+          repo,
+          "/merges",
+          {
+            base: into,
+            head: from,
+            ...(message ? { commit_message: message } : {}),
+          },
+          more,
+        ),
       )
       // Without a body: it had everything already.
       return result.ok ? ok({ sha: result.data?.sha ?? null }) : result

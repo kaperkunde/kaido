@@ -107,6 +107,8 @@ export type ForgeCheckRun = {
   state: "pending" | "passed" | "failed"
   /** Pending, and not started: it waits for a machine to run it. */
   queued?: boolean
+  /** Passed only in that nothing ran. */
+  skipped?: boolean
   url: string | null
   /**
    * What `describeFailure` takes, for this one check: its suite's id, or its
@@ -413,13 +415,27 @@ export interface ForgeAdapter {
     options?: { workflows: boolean },
   ): Promise<Result<object, RefusalCode>>
   /**
+   * A new branch at a commit. With `empty`, at a new commit without changes on
+   * top of that one, with this message. CONFLICT or INVALID: it exists.
+   */
+  createBranch(
+    repo: RepoName,
+    name: string,
+    sha: string,
+    options?: { empty: string },
+  ): Promise<Result<{ sha: string }>>
+  /** Also ok where there is no such branch. */
+  deleteBranch(repo: RepoName, name: string): Promise<Result>
+  /**
    * Merges a branch or a commit into a branch by a merge commit. CONFLICT: they clash.
-   * `sha` is null when there was nothing to bring in.
+   * `sha` is null when there was nothing to bring in. `workflows`: as in
+   * `advanceBranch`.
    */
   mergeBranch(
     repo: RepoName,
-    input: { into: string; from: string },
-  ): Promise<Result<{ sha: string | null }>>
+    input: { into: string; from: string; message?: string },
+    options?: { workflows: boolean },
+  ): Promise<Result<{ sha: string | null }, RefusalCode>>
   /**
    * `byTeam`: whoever opened it may write to the repository. `reopened`: it was
    * closed before, and somebody opened it again.

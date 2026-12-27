@@ -101,6 +101,15 @@ export type FakeForge = ForgeAdapter & {
   history: ForgeCheckHistory | null
   /** Why a run failed, by suite. */
   failures: Map<string, { step: string | null; output: string | null }>
+  /**
+   * What a merge or an advance brought into a commit: every commit in it. Only
+   * for branches made by `createBranch`, whose commits all differ.
+   */
+  contents: Map<string, string[]>
+  /** The checks of a commit made there, by what is in it. */
+  checksOn?: (contents: string[], sha: string) => ForgeCheckRun[] | undefined
+  /** Pairs of commits that clash in one branch. */
+  clashing: [string, string][]
   sign(body: string, secret: string): string
 }
 
@@ -147,6 +156,8 @@ export function fakeForge(): FakeForge {
     branchRuns: new Map(),
     history: { own: null, merged: [] },
     failures: new Map(),
+    contents: new Map(),
+    clashing: [],
     sign: (body, secret) => signBody(secret, body),
 
     async listRepositories() {
@@ -307,6 +318,10 @@ export function fakeForge(): FakeForge {
     async commitsSince(repo, base, head) {
       record("commitsSince", repo, base, head)
       const commits = forge.commits.get(`${repo}:${base}...${head}`)
+      const at = headOf(repo, base)
+      if (at === head || forge.contents.get(at)?.includes(head)) {
+        return ok({ commits: [] })
+      }
       return commits === null
         ? fail("NOT_FOUND", "The forge cannot find that.")
         : ok({
@@ -394,8 +409,12 @@ export function fakeForge(): FakeForge {
     },
     async getChecks(repo, ref) {
       record("getChecks", repo, ref)
+      const inside = forge.contents.get(ref)
       const runs =
-        forge.checks.get(ref) ?? forge.checks.get(branchOf(ref)) ?? []
+        (inside && forge.checksOn?.(inside, ref)) ??
+        forge.checks.get(ref) ??
+        forge.checks.get(branchOf(ref)) ??
+        []
       const state = runs.some((run) => run.state === "failed")
         ? "failed"
         : runs.some((run) => run.state === "pending")
@@ -436,6 +455,26 @@ export function fakeForge(): FakeForge {
         return fail<RefusalCode>("NO_WORKFLOWS", "The forge said no.")
       }
       if (forge.refuseAdvance) return fail("INVALID", "Not a fast forward.")
+      const inside = forge.contents.get(sha)
+      if (inside) {
+        if (!inside.includes(headOf(repo, branch))) {
+          return fail("INVALID", "Not a fast forward.")
+        }
+        // The forge sees by itself that these are merged.
+        for (const [key, pull] of forge.openPulls) {
+          if (key.startsWith(`${repo}#`) && pull.base === branch) {
+            if (!inside.includes(headOf(repo, pull.head))) continue
+            pull.merged = true
+            pull.state = "closed"
+          }
+        }
+        for (const pull of forge.pullRequests) {
+          if (pull.repo !== repo || pull.base !== branch) continue
+          if (!inside.includes(headOf(repo, pull.head))) continue
+          pull.merged = true
+          pull.state = "closed"
+        }
+      }
       forge.heads.set(`${repo}:${branch}`, sha)
       return ok()
     },
@@ -443,9 +482,43 @@ export function fakeForge(): FakeForge {
       record("mergeBranch", repo, input)
       if (forge.clash === input.from)
         return fail("CONFLICT", "The branches clash.")
+      const inside = forge.contents.get(headOf(repo, input.into))
+      if (inside) {
+        const other = forge.clashing.find((pair) => pair.includes(input.from))
+        if (other?.some((sha) => sha !== input.from && inside.includes(sha))) {
+          return fail("CONFLICT", "The branches clash.")
+        }
+        const made = `made:${++id}`
+        forge.contents.set(made, [
+          ...inside,
+          input.from,
+          ...(forge.contents.get(input.from) ?? []),
+          made,
+        ])
+        forge.heads.set(`${repo}:${input.into}`, made)
+        return ok({ sha: made })
+      }
       const sha = `merged:${input.into}`
       forge.heads.set(`${repo}:${input.into}`, sha)
       return ok({ sha })
+    },
+    async createBranch(repo, name, sha, options) {
+      record("createBranch", repo, name, sha)
+      if (forge.branches.has(`${repo}:${name}`)) {
+        return fail("INVALID", "It exists.")
+      }
+      const inside = forge.contents.get(sha) ?? [sha]
+      const at = options ? `made:${++id}` : sha
+      forge.contents.set(at, options ? [...inside, at] : inside)
+      forge.branches.add(`${repo}:${name}`)
+      forge.heads.set(`${repo}:${name}`, at)
+      return ok({ sha: at })
+    },
+    async deleteBranch(repo, name) {
+      record("deleteBranch", repo, name)
+      forge.branches.delete(`${repo}:${name}`)
+      forge.heads.delete(`${repo}:${name}`)
+      return ok()
     },
     async closePullRequest(repo, number) {
       record("closePullRequest", repo, number)
