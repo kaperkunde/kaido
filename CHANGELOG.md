@@ -71,6 +71,13 @@
   neutral words too, the AI issue reviewer no longer closes one into an issue
   that is not confidential without a person, no news goes to their forge issue,
   and the app's webhook gets `title` as null for them.
+- More of a confidential issue stays inside: its pull request no longer repeats
+  why a person is needed, or says that it is one. That a fix is worked on is told
+  to admins alone, also through the app's webhook, and the mail that it is fixed
+  has no issue number for others. All pull requests now say "from reports" where
+  they said "from public reports".
+- A declined or asked permission shows the command also where the sessions server
+  sends it as text, and says so where it is too long to show.
 - An app can say that a report comes from an account your team trusts, with
   `reporterTrusted` in the intake API. It is then handled like a trusted
   requester's issue. Off until you allow it for an API key, in the browser, on

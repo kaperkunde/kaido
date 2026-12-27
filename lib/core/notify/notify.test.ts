@@ -13,6 +13,7 @@ import { verifyWithTimestamp } from "@/lib/core/security/hmac"
 import { statusKey } from "@/lib/core/portal/status-link"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
+  makeAdmin,
   makeApp,
   makeIssue,
   makeReport,
@@ -98,6 +99,51 @@ describe("notifications", () => {
     expect(fakes.mail.map((mail) => mail.to)).toEqual(["yes@example.org"])
     const token = new URL(fakes.mail[0]!.cta!.url).searchParams.get("reply")!
     expect(readReplyToken(token)?.issueId).toBe(issue.id)
+  })
+
+  it("tells of a confidential issue's fix only admins until it is merged", async () => {
+    calls.length = 0
+    const { issue, watch } = await setup()
+    const emailVerifiedAt = new Date()
+    await makeAdmin(test.db, { email: "kim@example.org" })
+    await watch("email", { email: "Kim@example.org", emailVerifiedAt })
+    await watch("email", { email: "k_m@example.org", emailVerifiedAt })
+    // Its app says it is an admin's address: nobody confirmed that.
+    await watch("webhook", { email: "kim@example.org" })
+    const tell = (kind: "fix_started" | "fixed") =>
+      notifyWatchers(test.db, { issueId: issue.id, kind, body: "News" })
+    const send = () => sendDue(test.db, new Date(), answering(200))
+    const mails = () =>
+      fakes.mail.splice(0).map(({ to, subject, heading, cta }) => ({
+        to: to.toLowerCase(),
+        numbered: `${subject} ${heading}`.includes(`#${issue.number}`),
+        linked: cta !== undefined,
+      }))
+    const kim = { to: "kim@example.org", numbered: true, linked: false }
+
+    // On its way when the issue is made confidential.
+    expect(await tell("fix_started")).toMatchObject({ queued: 3 })
+    await test.db.issue.update({
+      where: { id: issue.id },
+      data: { confidential: true },
+    })
+    expect(await send()).toEqual({ sent: 1, failed: 2 })
+    expect(mails()).toEqual([kim])
+
+    expect(await tell("fix_started")).toMatchObject({ queued: 1 })
+    await send()
+    expect(mails()).toEqual([kim])
+    expect(calls).toEqual([])
+
+    expect(await tell("fixed")).toMatchObject({ queued: 3 })
+    await send()
+    expect(mails()).toEqual(
+      expect.arrayContaining([
+        kim,
+        { to: "k_m@example.org", numbered: false, linked: false },
+      ]),
+    )
+    expect(calls).toHaveLength(1)
   })
 
   it("signs the webhook, retries after a failure and gives up", async () => {

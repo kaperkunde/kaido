@@ -252,6 +252,16 @@ describe("the claude-sessions fixer", () => {
       id: "req_2",
       tool: "Bash",
     })
+    const description = "Clean up"
+    for (const [given, wants] of [
+      [{ input: "rm -f a.mjs" }, "rm -f a.mjs"],
+      [{ input: '{"command":"rm -f a.mjs"}' }, "rm -f a.mjs"],
+      [{ input: '{"file_path":"a.mjs"}' }, '{"file_path":"a.mjs"}'],
+      [{ input_withheld: "Too long to show." }, "Too long to show. Clean up"],
+      [{ input: " " }, "Clean up"],
+    ] as const) {
+      expect(await ask({ ...given, description })).toEqual({ wants })
+    }
     for (const unread of [undefined, null, "Bash", { input: 3 }]) {
       expect(await ask(unread)).toEqual({})
     }

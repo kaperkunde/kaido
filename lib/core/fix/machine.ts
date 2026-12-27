@@ -1898,7 +1898,8 @@ async function words(db: Db, run: FixRun) {
     title: title
       ? `Fix: ${title} (Kaido issue ${issue.number})`
       : `Fix Kaido issue ${issue.number}`,
-    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : issue.confidential ? "a report" : "public reports"}: review it as such.${issue.confidential ? " What the agent wrote about it is in Kaido." : ""}`,
+    // The same for a confidential issue: other words would mark it.
+    body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : "reports"}: review it as such.`,
     // It says what was wrong: the team reads it on the run.
     note:
       run.mergeNote && !issue.confidential ? noteSection(run.mergeNote) : null,
@@ -1993,6 +1994,10 @@ async function forHuman(
   const links = failing
     .map((check) => `- ${oneLine(check.name, 100)}: ${check.url ?? "no link"}`)
     .join("\n")
+  // The reason can hold what an agent wrote: the team reads it on the run.
+  const why = (await isConfidential(db, run))
+    ? "Needs a person."
+    : `Needs a person: ${inert(reason)}`
   const opened = await pullRequestInto(
     db,
     run,
@@ -2000,9 +2005,7 @@ async function forHuman(
     run.branch!,
     tookOver(run) ?? run.baseBranch,
     {
-      note: [`Needs a person: ${inert(reason)}`, links]
-        .filter(Boolean)
-        .join("\n"),
+      note: [why, links].filter(Boolean).join("\n"),
       labels: [NEEDS_HUMAN_LABEL],
     },
   )

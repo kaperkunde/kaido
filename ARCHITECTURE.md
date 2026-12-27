@@ -143,15 +143,18 @@ webhook. Never put it on the forge or in the public API's answer.
 - It is not copied to the forge (`syncIssueToForge` refuses), has no status page
   and no link to one, and cannot be replied to by number through the API. No
   news is written on a forge issue it has, and a follow link mailed before no
-  longer works. The app's webhook gets no title.
+  longer works. The app's webhook gets no title. Its number is in the pull
+  request's title, so that a fix is worked on is told to admins alone, and once
+  it is merged the others get a mail without the number (`keptBack`).
 - It keeps an issue of its own. No report joins it, also not through one closed
   into it, and the reviewer is not shown it beside others: who joins an issue
   gets its news. A person may still close another into it, and only a person
   closes it into one that is not confidential.
 - A fix is pushed like any other, so the change itself can be read there. The
   task says to be neutral in all that is pushed, the pull request has neither
-  title nor note, and other sessions are told only its number. What its fixer
-  files is confidential too. Sessions on its pull request get the same rule.
+  title nor note nor why a person is needed, and other sessions are told only
+  its number. What its fixer files is confidential too. Sessions on its pull
+  request get the same rule.
 - It is never reproduced in a step of its own: a pushed test would show the hole
   before there is a fix. The test comes with the fix.
 - A session that began before is told once (`toldConfidentialAt` on both kinds
