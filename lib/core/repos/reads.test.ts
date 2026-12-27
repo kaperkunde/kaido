@@ -210,6 +210,8 @@ describe("the AI issue reviewer picks what a fix reads", () => {
     const verdict = await latest(at)
     expect(verdict.kind).toBe("human_review")
     expect(verdict.reasoning).toContain(READS.approval)
+    // On the card too, but without what the reviewer wrote after it.
+    expect(verdict.ask).toMatchObject({ why: READS.approval })
   })
 
   it("but not when both are private", async () => {

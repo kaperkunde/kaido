@@ -475,6 +475,7 @@ async function apply(
       draft: own && !options.held ? given : {},
       decision: recommended,
       reasoning: decision.reasoning,
+      reviewed: Boolean(input.reviewRunId),
       summary: given?.summary ?? options.card?.summary ?? issue.publicSummary,
     })
   let verdict = await db.verdict.create({

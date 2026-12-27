@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A card that asks whether the fixer may work on an issue shows what the issue
+  is about and the question, without the reviewer's notes in between. They are
+  under "Reasoning, notes and reports". What matters to the answer stays, such
+  as a repository the fix would read. Cards that wait for a fix of something the
+  fixer filed are cleaned up. New migration.
 - Kaido's opinion on a pull request no longer says that a library is unused
   because GitHub's code search found nothing: that search does not cover every
   repository. Kaido then reads the files of the base branch. Where it can't, the
