@@ -915,6 +915,19 @@ model Reporter {
   @@unique([appId, externalId])
 }
 
+/// A browser of somebody who confirmed an address on the portal, in every app
+/// (`lib/core/portal/account.ts`). It opens nothing of the admin's.
+model ReporterSession {
+  id        String   @id @default(cuid())
+  /// SHA-256 hex of the cookie. The cookie itself is never stored.
+  tokenHash String   @unique
+  email     String
+  /// Of the mailed sign-in link it came from, which so works once.
+  linkId    String?  @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
 enum Channel {
   api
   forge

@@ -10,19 +10,7 @@ import { publicStrings as t } from "@/lib/strings/public"
 export default async function SupportHomePage() {
   const apps = await listPortalApps(getDb())
   if (apps.length === 0) {
-    return (
-      <EmptyState
-        title={t.homeEmpty}
-        action={
-          <Link
-            href={paths.signIn()}
-            className="inline-flex min-h-11 items-center underline"
-          >
-            {t.adminSignIn}
-          </Link>
-        }
-      />
-    )
+    return <EmptyState title={t.homeEmpty} />
   }
   const severalOrgs = new Set(apps.map((app) => app.orgId)).size > 1
   return (

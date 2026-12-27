@@ -10,7 +10,7 @@ import {
 import { LISTENING, UNFINISHED_STATES } from "@/lib/core/fix/states"
 import { withLock } from "@/lib/core/forge/lock"
 import { lockApp } from "@/lib/core/intake/ingest"
-import { hasStatusPage } from "@/lib/core/portal/status"
+import { onPortal } from "@/lib/core/portal/status"
 import type { Db } from "@/lib/db"
 import { Prisma } from "@/lib/generated/prisma/client"
 import { confidentialCopy, confidentialLeft } from "@/lib/strings/trust"
@@ -92,7 +92,7 @@ async function whatLeft(db: Db, issueId: string): Promise<Left> {
     }
     if (run.testBranch) add(confidentialLeft.branch(fullName, run.testBranch))
   }
-  if (hasStatusPage(issue.app, issue)) add(confidentialLeft.page)
+  if (issue.app.portalEnabled && onPortal(issue)) add(confidentialLeft.page)
 
   const sent = await db.notification.groupBy({
     by: ["channel"],

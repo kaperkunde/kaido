@@ -399,7 +399,6 @@ export async function listOpenPulls(
         needsYou && github && !permission
           ? pullAsk({
               title: pull.title,
-              base: pull.base,
               form: ended ? pullRun!.ask : null,
               opinion,
               hold,

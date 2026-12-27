@@ -10,6 +10,7 @@ import { findApp, formRules } from "@/lib/core/portal/apps"
 import { legalLinks } from "@/lib/core/portal/legal"
 import { replyContext } from "@/lib/core/portal/reply"
 import { getDb } from "@/lib/db"
+import { currentReporter } from "@/lib/server/reporter"
 import { publicStrings as t } from "@/lib/strings/public"
 
 export default async function PortalPage({
@@ -36,6 +37,7 @@ export default async function PortalPage({
   }
 
   const rules = formRules(app)
+  const reporter = rules.signedInAllowed ? await currentReporter() : null
   const links = legalLinks(await getBranding(db))
   return (
     <>
@@ -59,11 +61,13 @@ export default async function PortalPage({
                 app={slug}
                 askEmail={rules.askEmail}
                 emailRequired={rules.emailRequired}
+                signedInAs={reporter?.email}
               >
-                {rules.askEmail && (
+                {!reporter && rules.askEmail && (
                   <Nudge title={t.confirmNudgeTitle} text={t.confirmNudge} />
                 )}
-                {rules.anonymousAllowed &&
+                {!reporter &&
+                  rules.anonymousAllowed &&
                   (rules.askEmail ? (
                     <Nudge title={t.noEmailTitle} text={t.noEmailNudge} />
                   ) : (
@@ -71,7 +75,7 @@ export default async function PortalPage({
                   ))}
               </ReportForm>
               <TermsSentence terms={links.terms} privacy={links.privacy} />
-              {rules.anonymousAllowed && (
+              {!reporter && rules.anonymousAllowed && (
                 <p className="text-muted-foreground text-center text-xs">
                   {t.noAccount}
                 </p>

@@ -6,6 +6,7 @@ import type {
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { notifyWatchers } from "@/lib/core/notify"
 import { appsUsing } from "@/lib/core/repos/links"
+import { foundBy } from "@/lib/core/review/card"
 import { textHash, TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import type { Db } from "@/lib/db"
 import type {
@@ -430,9 +431,19 @@ async function linkReport(
   })
 }
 
+/** Whether the last run for a trusted request found nothing to fix. */
+async function foundNothing(db: Db, issueId: string): Promise<boolean> {
+  const run = await db.fixRun.findFirst({
+    where: { issueId, reproduceOnly: false },
+    orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+  })
+  return Boolean(run?.trustedPerson && foundBy(run))
+}
+
 /**
  * A comment by the reporter on an issue Kaido asked about is their reply; so is
- * one that comes while its app is being chosen.
+ * one that comes while its app is being chosen, or after a run found nothing to
+ * fix in a trusted request: the reviewer has to read what they say to that.
  */
 export async function handleForgeComment(
   db: Db,
@@ -450,7 +461,12 @@ export async function handleForgeComment(
     if (await isOwnLogin(db, comment.author)) return "ignored"
 
     const { issue } = await findLinked(db, repo.id, number)
-    if (!issue || (issue.status !== "waiting_reporter" && !issue.appRouting)) {
+    if (
+      !issue ||
+      (issue.status !== "waiting_reporter" &&
+        !issue.appRouting &&
+        !(await foundNothing(db, issue.id)))
+    ) {
       return "ignored"
     }
     const theirs = await db.report.findFirst({

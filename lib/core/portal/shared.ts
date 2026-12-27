@@ -15,7 +15,7 @@ export const CONFIRM_HOURS = 48
 export const REPLY_DAYS = 30
 export const MAX_TEXT = 10_000
 
-export type LinkPurpose = "confirm" | "pending" | "reply"
+export type LinkPurpose = "confirm" | "pending" | "reply" | "sign-in"
 
 const SHAPES = {
   confirm: z.union([
@@ -24,6 +24,7 @@ const SHAPES = {
   ]),
   pending: z.object({ r: z.string(), e: z.string() }),
   reply: z.object({ i: z.string(), w: z.string() }),
+  "sign-in": z.object({ e: z.string(), n: z.string() }),
 }
 
 export function sign<P extends LinkPurpose>(

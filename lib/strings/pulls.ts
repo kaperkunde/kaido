@@ -368,7 +368,6 @@ export const HOLD = {
 /** What Kaido recommends for a pull request. */
 /** Kaido's own words on what a person is asked about a pull request. */
 export const PULL_ASK = {
-  summary: (title: string, base: string) => `It would change ${base}: ${title}`,
   question: {
     merge: "May this be merged?",
     fix: "May the fixer put it right, and then merge it?",

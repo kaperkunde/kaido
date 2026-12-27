@@ -12,6 +12,7 @@ import {
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 
+import { redeemSignIn, startSession } from "@/lib/core/portal/account"
 import { findApp, type PublicApp } from "@/lib/core/portal/apps"
 import { redeemLink } from "@/lib/core/portal/confirm"
 import { changeAddress, resendLink } from "@/lib/core/portal/pending"
@@ -22,9 +23,14 @@ import { statusPath } from "@/lib/core/portal/status-link"
 import { submitReport } from "@/lib/core/portal/submit"
 import { paths, siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
+import {
+  currentReporter,
+  endReporterSession,
+  setReporterSession,
+} from "@/lib/server/reporter"
 import { clientIp } from "@/lib/server/request"
 
-/** The public forms. Nobody is signed in, so none is in the registry. */
+/** The public forms. No admin is signed in, so none is in the registry. */
 
 const PENDING_COOKIE = "kaido_pending"
 
@@ -71,6 +77,7 @@ export async function sendReport(
       app,
       text: field(form, "text"),
       email: field(form, "email"),
+      signedInAs: (await currentReporter())?.email,
       honeypot: field(form, "website"),
       ip: await clientIp(),
     })
@@ -158,6 +165,10 @@ export async function confirmLink(
     const result = await redeemLink(getDb(), app, field(form, "token"))
     if (!result.ok) return result
     ;(await cookies()).delete(PENDING_COOKIE)
+    if (result.signIn) {
+      const session = await startSession(getDb(), { email: result.signIn })
+      if (session) await setReporterSession(session.token)
+    }
     target =
       result.issue && app.portalEnabled && !result.issue.confidential
         ? `${statusPath(app, result.issue)}&confirmed=1`
@@ -166,6 +177,25 @@ export async function confirmLink(
   })
   if (target) redirect(target)
   return state
+}
+
+export async function signInByLink(
+  _previous: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const state = await guarded(async () => {
+    const result = await redeemSignIn(getDb(), field(form, "token"))
+    if (!result.ok) return result
+    await setReporterSession(result.token)
+    return ok()
+  })
+  if (state.status === "ok") redirect(paths.myIssues())
+  return state
+}
+
+export async function signOutReporter(): Promise<void> {
+  await endReporterSession()
+  redirect(paths.home())
 }
 
 const issueNumber = (form: FormData) => Number(field(form, "number"))

@@ -96,7 +96,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - Confirming a proposed person looks their account up again by its id.
 - A trusted request closes by itself only as already fixed. That it is no bug is
   for a person to decide, with closing recommended: a fix is never suggested
-  right after a fixer found nothing to fix.
+  right after a fixer found nothing to fix. Where the requester answers such a
+  run, their words count for more: the reviewer judges again, and a fix or Hold
+  is suggested, never closing. Their comment on the forge is stored for that.
 - Reporter ids starting `admin:` belong to Kaido; the API refuses them.
 - With no required checks named, the short wait for checks to appear starts
   again when the head commit changes (every merge run, trusted or not).
@@ -109,6 +111,20 @@ Follow and +1 need the key too. It is made from the issue's id and
 `KAIDO_AUTH_SECRET`, one for each issue, without an end. Give `statusPath` only
 to who reported or follows the issue: right after sending, by mail, in the app's
 webhook. Never put it on the forge or in the public API's answer.
+
+## Reporters who are signed in
+
+- A reporter's account is an address they confirmed, for every app at once
+  (`lib/core/portal/account.ts`). It is never a `User`, as each of those is an
+  admin: it has a cookie and a table of its own (`ReporterSession`), and
+  `currentReporter` never stands in for `currentAdmin`.
+- Confirming a report signs that browser in for a year, the first time the link
+  is used only. Following an issue does not. Later a link by email does, once.
+  `/sign-in` serves admins and reporters, and says the same for every address.
+- A signed-in reporter's report needs no confirming, except from an address on
+  the list of trusted requesters: a session that old may not start a fix.
+- "My issues" lists what the address filed on the portal, or an admin passed on
+  for it, once confirmed and only where the portal may show it (`onPortal`).
 
 ## Confidential issues
 
@@ -766,12 +782,14 @@ that fills a seam there must keep honouring its override.
 - The button of a suggestion is always the stored decision, whatever a form
   says. For a question that recommends closing, that decision is stored with it.
   For a trusted request the last run's finding decides (`foundBy`): no fix is
-  recommended after a run that found nothing to fix or would close the issue.
+  recommended after a run that found nothing to fix or would close the issue,
+  unless the requester answered since.
 - A pull request's card is put together when it is listed
   (`lib/core/pulls/ask.ts`): the session's form (`PullRun.ask`), then the
   opinion, then Kaido's words. The main button is the answer to the question. A
   session's question whose answer cannot be done now gives way to Kaido's, and
-  for `hold` there is no main button.
+  for `hold` there is no main button. A fix is no answer while a step outside
+  the code is due, since the fixer merges what it put right.
 - Its words are untrusted plain text. Notes and reports below it are markdown
   drawn by `components/fix/markdown.tsx`: no HTML, no images, and a link shows
   its real address.
@@ -847,7 +865,7 @@ what is easy to undo. An approval must apply to what the person saw.
 ## Reserved
 
 An app's slug may not be `new` (`/apps/new`), and an organization's slug may
-not be a top-level route (`about`, `legal`, `api`, `sign-in`, `invite`, ...).
+not be a top-level route (`about`, `legal`, `api`, `sign-in`, `my-issues`, ...).
 
 ## Copy
 

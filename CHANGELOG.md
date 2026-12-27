@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- People who report something on the portal now have an account. Confirming a
+  report signs them in on that browser for a year. "My issues" lists what they
+  filed, and further reports need no confirming, except from a trusted
+  requester's address. Every public page has "Sign in" at the top right, for
+  reporters and admins, in place of the admin link in the footer; who is signed
+  in gets a link to their issues or the admin instead. Adds a cookie,
+  `kaido_reporter`, which your privacy notice may have to name. New migration.
 - A fix or pull request session that stops because Claude wants a person to allow
   a command now gets past it by itself: Kaido declines the command and tells the
   session to go on without it. It never allows one. After two for the same tool

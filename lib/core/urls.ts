@@ -5,6 +5,10 @@ export const paths = {
   home: () => "/",
   about: () => "/about",
   signIn: () => "/sign-in",
+  /** For reporters. An admin's link is Better Auth's. */
+  signInLink: (token: string) =>
+    `/sign-in/link?token=${encodeURIComponent(token)}`,
+  myIssues: () => "/my-issues",
   setup: () => "/setup",
   invite: (token: string) => `/invite?token=${encodeURIComponent(token)}`,
   legal: (doc: "terms" | "privacy") => `/legal/${doc}`,
