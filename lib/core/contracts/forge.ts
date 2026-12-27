@@ -291,13 +291,16 @@ export interface ForgeAdapter {
     head: string,
   ): Promise<Result<{ commits: ForgeCommit[] }, CompareErrorCode>>
   /**
-   * The newest push to a branch: the commit it ended at, and the account that
-   * made it, which a commit does not say. Null: the forge knows of none.
+   * The newest push to a branch: the commit it ended at, when it was made and
+   * by which account, which a commit does not say. Null: the forge knows of
+   * none.
    */
   readLastPush(
     repo: RepoName,
     branch: string,
-  ): Promise<Result<{ push: { sha: string; by: string | null } | null }>>
+  ): Promise<
+    Result<{ push: { sha: string; by: string | null; at: Date } | null }>
+  >
   /** Every open one, newest first. `truncated` when the list was cut off. */
   listOpenPullRequests(repo: RepoName): Promise<
     Result<{
