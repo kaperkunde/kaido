@@ -416,6 +416,8 @@ model Organization {
   pullCare        Boolean         @default(true)
   /// Whether it may merge or close one by that rule, without a person.
   pullJudge       Boolean         @default(false)
+  /// Scheduled pull request runs allowed in a rolling 24-hour window.
+  pullRunsPerDay  Int             @default(10)
   /// The last issue and fix run numbers handed out.
   issueCounter    Int             @default(0)
   fixRunCounter   Int             @default(0)

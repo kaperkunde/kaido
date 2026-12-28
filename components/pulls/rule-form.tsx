@@ -4,7 +4,7 @@ import { Button } from "@kaperkunde/ui/button"
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { FormStatus } from "@kaperkunde/ui/form-status"
-import { Textarea } from "@kaperkunde/ui/input"
+import { Input, Textarea } from "@kaperkunde/ui/input"
 import { Switch } from "@kaperkunde/ui/switch"
 import { useId, useState } from "react"
 
@@ -103,6 +103,68 @@ function JudgeSwitch({ on, care }: { on: boolean; care: boolean }) {
   )
 }
 
+function ScheduledCapField({
+  limit,
+  used,
+  next,
+}: {
+  limit: number
+  used: number
+  next: string | null
+}) {
+  const id = useId()
+  const [value, setValue] = useState(String(limit))
+  const [saved, setSaved] = useState(false)
+  const { pending, error, run } = useRun()
+  const number = Number(value)
+  const valid =
+    value.trim() !== "" &&
+    Number.isInteger(number) &&
+    number >= 1 &&
+    number <= 1000
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="font-medium">
+        {PULL_RULE.scheduledLimit}
+      </label>
+      <p className="text-muted-foreground text-xs">{PULL_RULE.scheduledHint}</p>
+      <p className="text-muted-foreground text-sm">
+        {PULL_RULE.scheduledUsed(used, limit)}
+        {next && <> {PULL_RULE.scheduledNext(next)}</>}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          id={id}
+          type="number"
+          min={1}
+          max={1000}
+          step={1}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value)
+            setSaved(false)
+          }}
+          className={`${TARGET} w-32`}
+        />
+        <Button
+          className={TARGET}
+          disabled={pending || !valid || number === limit}
+          onClick={() =>
+            run(
+              () => updatePullRuleAction({ scheduledRunsPerDay: number }),
+              () => setSaved(true),
+            )
+          }
+        >
+          {PULL_RULE.save}
+        </Button>
+      </div>
+      <FormStatus error={error} message={saved ? PULL_RULE.saved : null} />
+    </div>
+  )
+}
+
 export function PullRuleForm({
   enabled,
   mayMergeAndClose,
@@ -111,6 +173,9 @@ export function PullRuleForm({
   defaultRule,
   repositories,
   apps,
+  scheduledRunsPerDay,
+  scheduledRunsUsed,
+  nextScheduledSlotAt,
 }: {
   enabled: boolean
   mayMergeAndClose: boolean
@@ -119,6 +184,9 @@ export function PullRuleForm({
   defaultRule: string
   repositories: string[]
   apps: AppRule[]
+  scheduledRunsPerDay: number
+  scheduledRunsUsed: number
+  nextScheduledSlotAt: string | null
 }) {
   const id = useId()
   const [text, setText] = useState(rule)
@@ -151,6 +219,12 @@ export function PullRuleForm({
           />
         </label>
         <JudgeSwitch on={mayMergeAndClose} care={enabled} />
+        <ScheduledCapField
+          key={scheduledRunsPerDay}
+          limit={scheduledRunsPerDay}
+          used={scheduledRunsUsed}
+          next={nextScheduledSlotAt}
+        />
         <p className="text-muted-foreground text-sm wrap-anywhere">
           {PULL_RULE.repos(repositories)}
         </p>

@@ -150,6 +150,23 @@ async function withDiffs(
   return out
 }
 
+/** While the forge looks for them again, they count as still there. */
+function withSince(
+  pulls: StoredPull[],
+  before: StoredPull[],
+  now: Date,
+): StoredPull[] {
+  return pulls.map((pull) => {
+    const same = before.find(
+      ({ number, headSha }) =>
+        number === pull.number && headSha === pull.headSha,
+    )
+    const since =
+      same?.conflictsSince ?? (pull.conflicts ? now.toISOString() : null)
+    return { ...pull, conflictsSince: pull.conflicts === false ? null : since }
+  })
+}
+
 async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
   const save = (data: {
     items?: object[]
@@ -173,8 +190,10 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       include: { connection: true, pullRequestSnapshot: true },
     })
     const before = repo.pullRequestSnapshot
-    let items = listed.pullRequests.map((pull) =>
-      toStored(ownListed(repo, pull)),
+    let items = withSince(
+      listed.pullRequests.map((pull) => toStored(ownListed(repo, pull))),
+      storedPulls(before?.items),
+      now,
     )
     let overtaken: string[] = []
     if (found.ok) {

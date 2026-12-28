@@ -10,13 +10,7 @@ import type {
 import { env } from "@/lib/env"
 import { JUDGE, MERGE, PULL_RUN, PULLS, TRIAGE } from "@/lib/strings/pulls"
 
-import {
-  needsWork,
-  RULE_RUNS_PER_DAY,
-  ruleRuns,
-  sharedHead,
-  tries,
-} from "./care"
+import { needsWork, ruleCapView, sharedHead, tries } from "./care"
 import { isJudged, leftFor, staysWith } from "./judge"
 import { listOpenPulls } from "./list"
 import { storedPulls, type StoredPull } from "./snapshot"
@@ -374,10 +368,10 @@ export async function triagePulls(
   input: { repoId?: string; kind?: Kind; offset: number; limit: number },
   now: Date,
 ) {
-  const [org, { all, list }, { started, freeAt }, pause] = await Promise.all([
-    db.organization.findUniqueOrThrow({ where: { id: orgId } }),
+  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } })
+  const [{ all, list }, cap, pause] = await Promise.all([
     sortedPulls(db, orgId, input.repoId, now),
-    ruleRuns(db, orgId, now),
+    ruleCapView(db, orgId, now, org.pullRunsPerDay),
     pauseView(db, now),
   ])
   const nextAt =
@@ -405,7 +399,7 @@ export async function triagePulls(
             ? await notAutomatic(db, {
                 ...rest,
                 org,
-                capped: freeAt !== null,
+                capped: cap.capReached,
                 planned: nextAt !== null,
               })
             : null,
@@ -415,9 +409,9 @@ export async function triagePulls(
   const automation: Automation = {
     enabled: org.pullCare,
     mayMergeAndClose: org.pullJudge,
-    started,
-    limit: RULE_RUNS_PER_DAY,
-    freeAt: freeAt?.toISOString() ?? null,
+    started: cap.scheduledRunsUsed,
+    limit: cap.scheduledRunsPerDay,
+    freeAt: cap.nextScheduledSlotAt,
     nextAt: nextAt?.toISOString() ?? null,
     pause,
   }

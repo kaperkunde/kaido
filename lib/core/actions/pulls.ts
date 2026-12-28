@@ -15,7 +15,11 @@ import { outsideView } from "@/lib/core/fix/outside"
 import { issueWaitedFor, runInclude } from "@/lib/core/fix/read"
 import { askedPermission } from "@/lib/core/fix/permission"
 import { timelineOf } from "@/lib/core/fix/store"
-import { ruleCapReached, startPullCare } from "@/lib/core/pulls/care"
+import {
+  MAX_PULL_RUNS_PER_DAY,
+  ruleCapView,
+  startPullCare,
+} from "@/lib/core/pulls/care"
 import { blockOfRun, blockSchema } from "@/lib/core/pulls/block"
 import { closePull } from "@/lib/core/pulls/close"
 import { askSchema } from "@/lib/core/contracts/ask"
@@ -329,7 +333,11 @@ export const listPullRequests = defineAction({
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    const { items, ...rest } = await listOpenPulls(ctx.db, org.orgId, input)
+    const {
+      items,
+      toSolve: _,
+      ...rest
+    } = await listOpenPulls(ctx.db, org.orgId, input)
     const fit = fitting(
       ctx,
       "list_pull_requests",
@@ -592,6 +600,24 @@ const ruleView = z.object({
     .describe(
       "What each app adds for its repositories. It wins over the rule where the two conflict.",
     ),
+  scheduledRunsPerDay: z
+    .number()
+    .int()
+    .describe(
+      "Maximum automatic pull-fixer runs per rolling 24 hours for this organization.",
+    ),
+  scheduledRunsUsed: z
+    .number()
+    .int()
+    .describe(
+      "Automatic runs started in the last 24 hours; manual runs do not count.",
+    ),
+  nextScheduledSlotAt: z
+    .string()
+    .nullable()
+    .describe(
+      "UTC time another automatic run fits within the cap; null if a slot is already free.",
+    ),
   capReached: z
     .boolean()
     .describe(
@@ -616,6 +642,7 @@ export const getPullRule = defineAction({
         pullRule: true,
         pullCare: true,
         pullJudge: true,
+        pullRunsPerDay: true,
         apps: {
           where: {
             ...LIVE,
@@ -655,7 +682,7 @@ export const getPullRule = defineAction({
         name,
         rule: pullRule,
       })),
-      capReached: await ruleCapReached(ctx.db, org.orgId, ctx.now),
+      ...(await ruleCapView(ctx.db, org.orgId, ctx.now, row.pullRunsPerDay)),
     })
   },
 })
@@ -681,13 +708,22 @@ export const updatePullRule = defineAction({
       .describe(
         "Whether each open pull request is judged by the rule, and then merged or closed without a person where the rule says so. Forks, protected files, missing reviews and failing checks always stay with a person. Left out: unchanged.",
       ),
+    scheduledRunsPerDay: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_PULL_RUNS_PER_DAY)
+      .optional()
+      .describe(
+        "Maximum automatic pull-fixer runs in a rolling 24-hour window (1–1000; default 10). Manual runs do not count. Higher values can consume more fixer capacity. Left out: unchanged.",
+      ),
     app: z
       .string()
       .min(1)
       .max(100)
       .optional()
       .describe(
-        "An app's slug: rule is then what this app adds to the organization's, and empty adds nothing. Not together with enabled or mayMergeAndClose.",
+        "An app's slug: rule is then what this app adds to the organization's, and empty adds nothing. Not together with enabled, mayMergeAndClose or scheduledRunsPerDay.",
       ),
     rule: z
       .string()
@@ -705,7 +741,8 @@ export const updatePullRule = defineAction({
       if (
         input.rule === undefined ||
         input.enabled !== undefined ||
-        input.mayMergeAndClose !== undefined
+        input.mayMergeAndClose !== undefined ||
+        input.scheduledRunsPerDay !== undefined
       ) {
         return fail("INVALID", PULLS.appRuleOnly)
       }
@@ -722,6 +759,7 @@ export const updatePullRule = defineAction({
       data: {
         pullCare: input.enabled,
         pullJudge: input.mayMergeAndClose,
+        pullRunsPerDay: input.scheduledRunsPerDay,
         pullRule: input.rule === undefined ? undefined : storedRule(input.rule),
       },
     })
@@ -937,7 +975,7 @@ export const mergePull = defineAction({
   name: "merge_pull_request",
   title: "Merge a pull request",
   description:
-    "Use this when a person wants an open pull request merged. A green one merges once Kaido has waited for all checks to show, a few minutes (list_pull_runs says how it went). With fix, one with failing checks or conflicts is first got green by the fixer, as often as it takes, and then merged without asking again, unless its change to protected files such as workflows is another one by then: a person then has to look and ask once more (protectedChange in list_pull_requests). It comes back to the person when the same failure returns twice or only a person can put it right (stuck in list_pull_requests): call this again with fix to try again. Where block says what a person has to do on GitHub, such as giving the App a permission, tell them the steps instead. One that needs a step outside the code first, or that Kaido recommends to close (hold), or to put right first (toFix), is refused until the person says to merge it anyway. Say which pull request, repository and target branch before you call it.",
+    "Use this when a person wants an open pull request merged. A green one merges once Kaido has waited for all checks to show, a few minutes (list_pull_runs says how it went). Where only conflicts with the base branch are in the way, the fixer solves them first. With fix, one with failing checks or conflicts is first got green by the fixer, as often as it takes, and then merged without asking again, unless its change to protected files such as workflows is another one by then: a person then has to look and ask once more (protectedChange in list_pull_requests). It comes back to the person when the same failure returns twice or only a person can put it right (stuck in list_pull_requests): call this again with fix to try again. Where block says what a person has to do on GitHub, such as giving the App a permission, tell them the steps instead. One that needs a step outside the code first, or that Kaido recommends to close (hold), or to put right first (toFix), is refused until the person says to merge it anyway. Say which pull request, repository and target branch before you call it.",
   kind: "write",
   // Not destructive: a merge can be reverted in Git.
   idempotent: true,

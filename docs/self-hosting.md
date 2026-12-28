@@ -228,8 +228,9 @@ A pull request's text and release notes can be written by anybody, and the model
 reads them. Kaido checks the limits above itself, but a text that sways the model
 could still get a green pull request merged or closed. Use branch protection, and
 name protected paths, where that would hurt. Each judgement is a session on your
-Claude account: at most 10 in 24 hours for each organization, besides those you
-start with **Run the fixer**.
+Claude account: at most 10 in 24 hours for each organization, unless you set
+another limit in the Fixer settings, besides those you start with **Run the
+fixer**.
 
 ### Severity
 

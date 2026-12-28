@@ -5,13 +5,18 @@ import { ownListed } from "@/lib/core/batches/line"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
-import type { PullRunTrigger, Repo } from "@/lib/generated/prisma/client"
-import { PULLS } from "@/lib/strings/pulls"
+import type {
+  PullRun,
+  PullRunTrigger,
+  Repo,
+} from "@/lib/generated/prisma/client"
+import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { fixClaim } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { isJudged, leftFor, ownFixRun } from "./judge"
-import { activeKey } from "./store"
+import type { StoredPull } from "./snapshot"
+import { activeKey, isOver } from "./store"
 
 /**
  * Which open pull requests the fixer takes up. Code decides from facts it can
@@ -26,35 +31,54 @@ export const MAX_TRIES = 2
  * fixer": a push that looks like a person's starts the two tries again.
  */
 export const MAX_RULE_RUNS = 6
-/** Runs the rule starts for one organization in 24 hours. */
-export const RULE_RUNS_PER_DAY = 10
-
+/** Maximum configurable rolling cap; the organization defaults to ten. */
+export const MAX_PULL_RUNS_PER_DAY = 1000
 const DAY_MS = 24 * 60 * 60_000
 
-/**
- * How many runs the rule started in the last 24 hours and, where that is as
- * many as it may, when the next one can start.
- */
-export async function ruleRuns(
+const scheduledWindow = (orgId: string, now: Date) => ({
+  orgId,
+  trigger: "schedule" as const,
+  createdAt: { gt: new Date(now.getTime() - DAY_MS) },
+})
+
+export async function ruleCapReached(
   db: Db,
   orgId: string,
   now: Date,
-): Promise<{ started: number; freeAt: Date | null }> {
-  const since = new Date(now.getTime() - DAY_MS)
-  const runs = await db.pullRun.findMany({
-    where: { orgId, trigger: "schedule", createdAt: { gt: since } },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
-  })
-  const last = runs[RULE_RUNS_PER_DAY - 1]
-  return {
-    started: runs.length,
-    freeAt: last ? new Date(last.createdAt.getTime() + DAY_MS) : null,
-  }
+  limit: number,
+) {
+  return (
+    (await db.pullRun.count({ where: scheduledWindow(orgId, now) })) >= limit
+  )
 }
 
-export const ruleCapReached = async (db: Db, orgId: string, now: Date) =>
-  (await ruleRuns(db, orgId, now)).freeAt !== null
+/** When another slot opens, including if a lowered limit is already exceeded. */
+export async function ruleCapView(
+  db: Db,
+  orgId: string,
+  now: Date,
+  limit: number,
+) {
+  const where = scheduledWindow(orgId, now)
+  const used = await db.pullRun.count({ where })
+  const capReached = used >= limit
+  const last = capReached
+    ? await db.pullRun.findFirst({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: limit - 1,
+        select: { createdAt: true },
+      })
+    : null
+  return {
+    scheduledRunsPerDay: limit,
+    scheduledRunsUsed: used,
+    capReached,
+    nextScheduledSlotAt: last
+      ? new Date(last.createdAt.getTime() + DAY_MS).toISOString()
+      : null,
+  }
+}
 
 export type CareOutcome = {
   started: number
@@ -103,6 +127,54 @@ export function needsWork(
   )
 }
 
+/** Conflicts are all that is wrong with it. The fixer solves those unasked. */
+export const onlyConflicts = (pull: Parameters<typeof needsWork>[0]) =>
+  needsWork(pull) && pull.conflicts === true && pull.checks !== "failed"
+
+/**
+ * Renovate and Dependabot rebase their own, and stop doing so once somebody
+ * else pushed. Theirs are left to them for a day.
+ */
+const BOT_MS = DAY_MS
+const UPDATE_BOT = /^(renovate(-bot)?|dependabot)(\[bot\])?$/i
+
+export const waitsForItsBot = (
+  pull: Pick<StoredPull, "isBot" | "author" | "conflictsSince">,
+  now: Date,
+): boolean =>
+  pull.isBot &&
+  UPDATE_BOT.test(pull.author) &&
+  +now - +new Date(pull.conflictsSince ?? now) < BOT_MS
+
+/** A run that ended so says nothing about the conflicts. */
+const NOT_TRIED: (string | null)[] = [
+  PULL_RUN.fine,
+  PULL_RUN.fixingOff,
+  PULL_RUN.careOff,
+]
+
+/**
+ * The run on this very commit came back without having solved its conflicts, or
+ * a person stopped it: what comes next is for a person to say.
+ */
+export const leftConflicts = (
+  run:
+    | Pick<
+        PullRun,
+        "state" | "conflicted" | "startSha" | "headSha" | "verdict" | "outcome"
+      >
+    | undefined,
+  head: string,
+): boolean =>
+  run !== undefined &&
+  isOver(run.state) &&
+  run.headSha === head &&
+  (run.verdict === "close" ||
+    (run.conflicted &&
+      (run.state === "cancelled"
+        ? !NOT_TRIED.includes(run.outcome)
+        : run.state !== "passed" && run.startSha === run.headSha)))
+
 /** Nothing to fix, but it can be judged. One on hold is looked at later. */
 const canBeJudged = (pull: Found) =>
   pull.ownBranch &&
@@ -110,6 +182,25 @@ const canBeJudged = (pull: Found) =>
   !droppedByRenovate(pull) &&
   Boolean(pull.headSha) &&
   (pull.checks === "passed" || pull.checks === "running")
+
+/** What is known of the runs on a pull request, to count its tries. */
+export const TRIED = {
+  state: true,
+  trigger: true,
+  attempts: true,
+  worked: true,
+  fresh: true,
+  startSha: true,
+  headSha: true,
+  closeWhy: true,
+  holdWhy: true,
+  waitingForIssueId: true,
+  createdAt: true,
+} as const
+
+type Tried = Pick<PullRun, keyof typeof TRIED>
+
+type Tries = { fresh: boolean; allowed: boolean }
 
 /**
  * Whether the count of tries starts again, and whether another try is allowed.
@@ -119,23 +210,26 @@ const canBeJudged = (pull: Found) =>
 export async function tries(
   db: Db,
   repoId: string,
-  pull: Pick<Found, "number" | "headSha" | "headByPerson">,
+  pull: Parameters<typeof triesOf>[1] & Pick<Found, "number">,
   asked: boolean,
   anyPush = false,
-): Promise<{ fresh: boolean; allowed: boolean }> {
-  const worked = await db.pullRun.findMany({
-    where: { repoId, prNumber: pull.number, worked: true },
+): Promise<Tries> {
+  const runs = await db.pullRun.findMany({
+    where: { repoId, prNumber: pull.number },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: {
-      fresh: true,
-      startSha: true,
-      headSha: true,
-      closeWhy: true,
-      holdWhy: true,
-      waitingForIssueId: true,
-    },
-    take: 20,
+    select: TRIED,
   })
+  return triesOf(runs, pull, asked, anyPush)
+}
+
+/** The same, from all runs on it, newest first. */
+export function triesOf(
+  runs: Tried[],
+  pull: Pick<Found, "headSha" | "headByPerson" | "conflicts">,
+  asked: boolean,
+  anyPush = false,
+): Tries {
+  const worked = runs.filter((run) => run.worked)
   const [last] = worked
   if (!asked) {
     // It said that this one can be closed, or needs a step outside the code:
@@ -146,28 +240,26 @@ export async function tries(
     ) {
       return { fresh: false, allowed: false }
     }
-    const pressed = await db.pullRun.findFirst({
-      where: { repoId, prNumber: pull.number, trigger: "button" },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    })
-    const byRule = await db.pullRun.count({
-      where: {
-        repoId,
-        prNumber: pull.number,
-        trigger: "schedule",
-        attempts: { gt: 0 },
-        ...(pressed ? { createdAt: { gt: pressed.createdAt } } : {}),
-      },
-    })
-    if (byRule >= MAX_RULE_RUNS) return { fresh: false, allowed: false }
+    const pressed = runs.find((run) => run.trigger === "button")
+    const byRule = runs.filter(
+      (run) =>
+        run.trigger === "schedule" &&
+        run.attempts > 0 &&
+        (!pressed || run.createdAt > pressed.createdAt),
+    )
+    if (byRule.length >= MAX_RULE_RUNS) return { fresh: false, allowed: false }
   }
   const pushed =
     last !== undefined &&
     (pull.headByPerson || anyPush) &&
     pull.headSha !== last.startSha &&
     pull.headSha !== last.headSha
-  if (asked || !last || pushed) return { fresh: true, allowed: true }
+  // It got green then, and the base branch moved on: no try has failed.
+  const solved =
+    pull.conflicts === true &&
+    last?.state === "passed" &&
+    last.headSha === pull.headSha
+  if (asked || !last || pushed || solved) return { fresh: true, allowed: true }
   const since = worked.findIndex((run) => run.fresh)
   const count = since === -1 ? worked.length : since + 1
   return { fresh: false, allowed: count < MAX_TRIES }
@@ -182,6 +274,9 @@ async function careForRepo(
     now: Date
     /** Kaido may merge and close by the rule. */
     judge: boolean
+    /** Only those of these numbers with nothing but conflicts. */
+    conflicts?: number[]
+    scheduledRunsPerDay: number
   },
   outcome: CareOutcome,
 ) {
@@ -200,22 +295,45 @@ async function careForRepo(
     .sort((a, b) => Number(needsWork(b)) - Number(needsWork(a)))
   for (const pull of found) {
     const red = needsWork(pull)
+    const clash = onlyConflicts(pull)
+    if (input.conflicts && !(clash && input.conflicts.includes(pull.number))) {
+      continue
+    }
     if (!red && !(input.judge && canBeJudged(pull))) continue
     if (sharedHead(pull.head, repo, listed)) continue
-    const judging =
+    let judging =
       input.judge && !leftFor(pull) && !(await ownFixRun(db, repo.id, pull))
     if (!red && !judging) continue
     const key = activeKey(repo.id, pull.number)
     if (await db.pullRun.findUnique({ where: { activeKey: key } })) continue
     if (await fixClaim(db, repo.id, pull)) continue
     const byRule = input.trigger === "schedule"
-    if (byRule && judging && (await isJudged(db, repo.id, pull, red))) continue
+    if (byRule && judging && (await isJudged(db, repo.id, pull, red))) {
+      // Who merges it is settled. Its conflicts are solved for them.
+      if (!clash) continue
+      judging = false
+    }
+    if (byRule && clash) {
+      const last = await db.pullRun.findFirst({
+        where: { repoId: repo.id, prNumber: pull.number },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      })
+      if (leftConflicts(last ?? undefined, pull.headSha)) continue
+    }
     const again = await tries(db, repo.id, pull, !byRule, !red)
     if (!again.allowed) {
       outcome.atLimit++
       continue
     }
-    if (byRule && (await ruleCapReached(db, repo.orgId, input.now))) {
+    if (
+      byRule &&
+      (await ruleCapReached(
+        db,
+        repo.orgId,
+        input.now,
+        input.scheduledRunsPerDay,
+      ))
+    ) {
       outcome.capped = true
       break
     }
@@ -234,6 +352,7 @@ async function careForRepo(
         askedBy: input.askedBy,
         fresh: again.fresh,
         judging,
+        conflicted: pull.conflicts === true,
         startSha: pull.headSha,
         headSha: pull.headSha,
         createdAt: input.now,
@@ -253,6 +372,41 @@ async function careForRepo(
   if (queued) await wakeRepo(db, repo.id, "pull requests queued")
 }
 
+const nothingYet = (): CareOutcome => ({
+  started: 0,
+  atLimit: 0,
+  capped: false,
+  unreadable: [],
+})
+
+/**
+ * Between two looks: the ones the list says the fixer solves the conflicts of
+ * (./conflicts). They count towards the day's runs as any other.
+ */
+export async function careForConflicts(
+  db: Db,
+  repoId: string,
+  numbers: number[],
+  now: Date,
+): Promise<void> {
+  const repo = await db.repo.findUniqueOrThrow({
+    where: { id: repoId },
+    include: { org: { select: { pullJudge: true, pullRunsPerDay: true } } },
+  })
+  await careForRepo(
+    db,
+    repo,
+    {
+      trigger: "schedule",
+      now,
+      judge: repo.org.pullJudge,
+      scheduledRunsPerDay: repo.org.pullRunsPerDay,
+      conflicts: numbers,
+    },
+    nothingYet(),
+  )
+}
+
 /**
  * One look at every repository with fixing on: on the review's schedule, or
  * because a person asked.
@@ -268,7 +422,7 @@ export async function startPullCare(
 ): Promise<Result<CareOutcome>> {
   const org = await db.organization.findUniqueOrThrow({
     where: { id: input.orgId },
-    select: { pullCare: true, pullJudge: true },
+    select: { pullCare: true, pullJudge: true, pullRunsPerDay: true },
   })
   if (!org.pullCare) return fail("CONFLICT", PULLS.careOff)
   const repos = await db.repo.findMany({
@@ -279,15 +433,19 @@ export async function startPullCare(
     },
     orderBy: { fullName: "asc" },
   })
-  const outcome: CareOutcome = {
-    started: 0,
-    atLimit: 0,
-    capped: false,
-    unreadable: [],
-  }
+  const outcome = nothingYet()
   for (const repo of repos) {
     try {
-      await careForRepo(db, repo, { ...input, judge: org.pullJudge }, outcome)
+      await careForRepo(
+        db,
+        repo,
+        {
+          ...input,
+          judge: org.pullJudge,
+          scheduledRunsPerDay: org.pullRunsPerDay,
+        },
+        outcome,
+      )
     } catch (error) {
       // Only the class of error: a message may carry a title.
       console.error(

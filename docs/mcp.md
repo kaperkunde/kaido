@@ -83,6 +83,16 @@ for (`asks`) and all on offer (`readRepos`). `approve_review` takes `reads` to
 replace the suggested ones, `set_verdict` takes them in the decision.
 `set_read_repository` says what an app's fixes may read and what it holds.
 
+## Scheduled pull-fixer capacity
+
+`get_pull_rule` reports `scheduledRunsPerDay`, `scheduledRunsUsed`,
+`capReached`, and `nextScheduledSlotAt` (when full).
+`update_pull_rule` accepts the optional organization-scoped
+`scheduledRunsPerDay` integer, 1–1000 (default 10). It affects only automatic
+runs started in the last 24 hours, not manual runs or per-PR retry limits.
+A lowered limit can remain full until enough older runs leave the rolling
+window. Higher limits may use more fixer capacity.
+
 ## Many pull requests at once
 
 1. `triage_pull_requests` sorts the open ones by repository and target branch.

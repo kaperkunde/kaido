@@ -1,4 +1,5 @@
 import { githubHost } from "@/lib/core/forge/github/app"
+import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
   waitsForMachine,
   waitsForPermission,
@@ -16,16 +17,31 @@ import { llmConfig } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
-import { BLOCK, IN_MAIN, JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
+import {
+  BLOCK,
+  IN_MAIN,
+  JUDGE,
+  OPINION,
+  PULL_RUN,
+  PULLS,
+} from "@/lib/strings/pulls"
 
 import { pullAsk } from "./ask"
 import { blockOf, githubPullUrl } from "./block"
+import {
+  leftConflicts,
+  onlyConflicts,
+  sharedHead,
+  TRIED,
+  triesOf,
+  waitsForItsBot,
+} from "./care"
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason } from "./hold"
 import { judgedAs, leftFor } from "./judge"
 import { lastSaid, modelPaused, ownWords, recommend } from "./opinion"
-import { closeWhy, notStarted, standing } from "./ready"
+import { closeWhy, notStarted, standing, type Standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 import { isOver, isStuck, waitsForIssue, waitsForTurn } from "./store"
 
@@ -55,31 +71,27 @@ type Found = StoredPull & {
 }
 
 const runBrief = {
+  ...TRIED,
   id: true,
   repoId: true,
   prNumber: true,
-  state: true,
   merge: true,
   outcome: true,
   note: true,
+  conflicted: true,
   verdict: true,
   reason: true,
   blockedOn: true,
   stuck: true,
   sessionUrl: true,
   updatedAt: true,
-  startSha: true,
-  headSha: true,
   missingChecks: true,
   acceptNoChecks: true,
-  closeWhy: true,
-  holdWhy: true,
   acceptedHold: true,
   checkingAt: true,
   awaits: true,
   outsideAt: true,
   outsideNote: true,
-  waitingForIssueId: true,
   protectedFiles: true,
   protectedWhy: true,
   ask: true,
@@ -173,6 +185,8 @@ export async function listOpenPulls(
       select: {
         id: true,
         fullName: true,
+        baseBranch: true,
+        targetBranch: true,
         fixingEnabled: true,
         requiredChecks: true,
         mergeWorkflows: true,
@@ -261,6 +275,8 @@ export async function listOpenPulls(
   ).map((run) => [`${run.repoId}#${run.prNumber}`, run] as const)
   // The newest run of the fixer on each, and the last step one asked for.
   const pullRuns = new Map(allPullRuns)
+  /** All of them on each, newest first. */
+  const runsOn = Map.groupBy(allPullRuns.toReversed(), ([key]) => key)
   const steps = new Map(
     allPullRuns.flatMap(([key, run]) =>
       run.holdWhy ? [[key, run.holdWhy] as const] : [],
@@ -309,6 +325,7 @@ export async function listOpenPulls(
 
   const judges = Boolean(org?.pullCare && org.pullJudge)
 
+  const toSolve: { repoId: string; number: number }[] = []
   const all = found.map((pull) => {
     const byApp =
       pull.provider === "github" &&
@@ -428,43 +445,77 @@ export async function listOpenPulls(
             connection: pull.from.connection,
             pullUrl: pull.url,
           })
+    const unsolved = leftConflicts(pullRun, pull.headSha)
+    const care = Boolean(org?.pullCare) && pull.fixing && github
+    const solves =
+      care &&
+      onlyConflicts(pull) &&
+      !unsolved &&
+      !sharedHead(pull.head, pull.from, {
+        defaultBranch: pull.from.pullRequestSnapshot?.mainBranch ?? null,
+        pullRequests: found.filter(
+          (other) => other.repoId === pull.repoId && !other.closed,
+        ),
+      }) &&
+      triesOf(
+        (runsOn.get(`${pull.repoId}#${pull.number}`) ?? []).map(
+          ([, run]) => run,
+        ),
+        pull,
+        false,
+      ).allowed
     const batch =
       merged || closed
         ? null
         : (batches.get(`${pull.repoId}#${pull.number}`) ?? null)
-    const { waitsFor, needsYou } =
-      merged || closed
-        ? { waitsFor: null, needsYou: false }
-        : batch
-          ? { waitsFor: batch.says, needsYou: false }
-          : standing(pull, {
-              fixRun: holder && {
-                number: holder.number,
-                state: holder.state,
-                merges,
-                queued: waitsForMachine(holder),
-                permission: waitsForPermission(holder),
-              },
-              needsPerson,
-              turn,
-              hold,
-              advice:
-                opinion?.state === "looking"
-                  ? "looking"
-                  : opinion?.verdict === "fix"
-                    ? "fix"
-                    : null,
-              block:
-                block?.code === "permission"
-                  ? BLOCK.permission.waitsFor
-                  : block?.code === "switched_off"
-                    ? BLOCK.switchedOff.waitsFor
-                    : (block?.title ?? null),
-              requiredChecks: pull.requiredChecks,
-              care: Boolean(org?.pullCare) && pull.fixing && github,
-              run: pullRun,
-              now,
-            })
+    const {
+      waitsFor,
+      needsYou,
+      solves: alone,
+    }: Standing = merged || closed
+      ? { waitsFor: null, needsYou: false }
+      : batch
+        ? { waitsFor: batch.says, needsYou: false }
+        : standing(pull, {
+            fixRun: holder && {
+              number: holder.number,
+              state: holder.state,
+              merges,
+              queued: waitsForMachine(holder),
+              permission: waitsForPermission(holder),
+            },
+            needsPerson,
+            turn,
+            hold,
+            advice:
+              opinion?.state === "looking"
+                ? "looking"
+                : opinion?.verdict === "fix"
+                  ? "fix"
+                  : null,
+            block:
+              block?.code === "permission"
+                ? BLOCK.permission.waitsFor
+                : block?.code === "switched_off"
+                  ? BLOCK.switchedOff.waitsFor
+                  : (block?.title ?? null),
+            requiredChecks: pull.requiredChecks,
+            care,
+            solves,
+            unsolved:
+              pullRun && unsolved
+                ? oneLine(
+                    (pullRun.outcome === PULL_RUN.leftAlone
+                      ? pullRun.note
+                      : pullRun.outcome) ?? "",
+                  )
+                : null,
+            run: pullRun,
+            now,
+          })
+    if (alone && !waitsForItsBot(pull, now)) {
+      toSolve.push({ repoId: pull.repoId, number: pull.number })
+    }
     // What a session asked is about the commit it saw.
     const ended =
       pullRun && pullRun.headSha === pull.headSha
@@ -526,7 +577,8 @@ export async function listOpenPulls(
       waitsFor,
       needsYou,
       hold,
-      opinion,
+      // Its rule only says what happens anyway.
+      opinion: alone && opinion?.byRule ? null : opinion,
       toFix: toFix ? OPINION.fixFirst(toFix.summary ?? "") : null,
       protectedChange:
         touched && !merged && !closed
@@ -585,6 +637,8 @@ export async function listOpenPulls(
       people: count("people"),
       bots: count("bots"),
     },
+    /** Whose conflicts the fixer is to solve now, unasked (./conflicts). */
+    toSolve,
     repositories: repos.map((repo) => ({
       id: repo.id,
       fullName: repo.fullName,

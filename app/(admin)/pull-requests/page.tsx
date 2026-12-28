@@ -138,7 +138,13 @@ export default async function PullRequestsPage({
       />
       <KeepFresh />
       {rule.ok && rule.enabled && rule.capReached && (
-        <p className="text-sm">{PULLS.capReached}</p>
+        <p className="text-sm">
+          {PULLS.capReached(
+            rule.scheduledRunsUsed,
+            rule.scheduledRunsPerDay,
+            rule.nextScheduledSlotAt,
+          )}
+        </p>
       )}
       <Disclosure
         title={PULLS.filters}
