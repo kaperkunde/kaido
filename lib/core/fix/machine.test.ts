@@ -257,12 +257,14 @@ describe("the note for the person who merges", () => {
       "SHORT",
       false,
     ],
+    ["a private one it was not told of, in short", false, true, "SHORT", false],
+    ["a public one in short", false, false, "SHORT", true],
     ["one that may be private", false, null, "FULL", false],
     ["a private one, where it may be public itself", null, true, "FULL", false],
     ["a public one", false, false, "FULL", true],
     ["a private one, in a private one", true, true, "FULL", true],
     ["none", false, true, "nothing else", true],
-  ])("names %s", async (_, own, other, name, shown) => {
+  ])("names %s", async (what, own, other, name, shown) => {
     const at = await setUp({ private: own })
     const docs = await makeRepo(test.db, {
       orgId: at.repo.orgId,
@@ -270,7 +272,7 @@ describe("the note for the person who merges", () => {
     })
     const id = await queue(at)
     await pass()
-    if (name === "SHORT") {
+    if (name === "SHORT" && what.includes("asked")) {
       await test.db.fixerFinding.create({
         data: {
           orgId: at.repo.orgId,
@@ -296,6 +298,23 @@ describe("the note for the person who merges", () => {
     expect(body.includes(said)).toBe(shown)
     expect(body.includes(RUNS.noteKept((await read(id)).number))).toBe(!shown)
     expect((await read(id)).mergeNote).toContain(said)
+  })
+
+  it("names one that only another app reads", async () => {
+    const at = await setUp({ private: false })
+    const other = await makeApp(test.db, { orgId: at.repo.orgId })
+    await test.db.appReadRepo.create({
+      data: { appId: other.id, fullName: "acme/quiet-engine", private: true },
+    })
+    const id = await queue(at)
+    await pass()
+    const { repo } = await push(
+      id,
+      undefined,
+      "KAIDO-NOTE\nWhat: quiet-engine.",
+    )
+    await pass()
+    expect(prsOf(repo)[0]!.body).not.toContain("quiet-engine")
   })
 
   it("leaves no section when there is no note", async () => {

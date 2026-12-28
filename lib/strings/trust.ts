@@ -39,6 +39,8 @@ export const trustActivity = {
   byEmail: "a trusted email address",
   verdict: (name: string, said: string) =>
     `trusted request from ${name} (the reviewer said ${said})`,
+  /** What it said where its answer could not be read. */
+  noAnswer: "nothing that Kaido could use",
   runDetail: (name: string, said: string) =>
     `Trusted request from ${name}. The reviewer said ${said}.`,
   lapsed: "No longer a trusted request",

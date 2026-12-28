@@ -8,7 +8,7 @@ import { duplicateTarget, fixRepos } from "@/lib/core/review/execute"
 import { ACTIVE_STATES, FINAL_STATES } from "@/lib/core/fix/states"
 import type { Db } from "@/lib/db"
 import type { Issue } from "@/lib/generated/prisma/client"
-import { trustNotes } from "@/lib/strings/trust"
+import { trustActivity, trustNotes } from "@/lib/strings/trust"
 
 import { trustedReports, type Requester } from "./evaluate"
 
@@ -81,15 +81,22 @@ async function triedAlready(
   return { found: foundBy(run) }
 }
 
-/** Null for a request nobody trusted filed: the verdict stands as usual. */
+/**
+ * Null for a request nobody trusted filed: the verdict stands as usual.
+ * `unanswered`: the reviewer gave none, so nothing starts by itself.
+ */
 export async function trustedVerdict(
   db: Db,
   issue: Issue,
   decision: VerdictInput,
+  unanswered = false,
 ): Promise<Trusted | null> {
   const requesters = await trustedReports(db, issue)
   const [first] = requesters
   if (!first) return null
+  if (unanswered) {
+    return { decision, requester: first, reviewerSaid: trustActivity.noAnswer }
+  }
   const reviewerSaid = said(decision)
   const as = (next: VerdictInput) => ({
     decision: next,

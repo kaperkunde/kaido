@@ -30,6 +30,7 @@ import { removalStrings } from "@/lib/strings/admin"
 import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
+import { UNANSWERED } from "@/lib/strings/review"
 
 import { aliveRuns, endDeadRuns, whileAlive } from "./alive"
 import {
@@ -405,9 +406,9 @@ async function reviewOne(
       decision: answer
         ? offeredOnly(answer.decision, repos, readNames)
         : {
-            kind: "hold",
-            reasoning:
-              "The reviewer's answer could not be used. It looks again next run.",
+            kind: "human_review",
+            recommended: { kind: "hold" },
+            reasoning: UNANSWERED,
           },
     },
     {

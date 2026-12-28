@@ -115,6 +115,28 @@ export async function readOptions(
   }
 }
 
+/**
+ * Every repository an organization has in Kaido, each once: linked, also from
+ * another forge, or on the list of any of its apps.
+ */
+export async function knownRepos(
+  db: Db,
+  orgId: string,
+): Promise<{ fullName: string; private: boolean | null }[]> {
+  const select = { fullName: true, private: true }
+  const [linked, listed] = await Promise.all([
+    db.repo.findMany({ where: { orgId }, select }),
+    db.appReadRepo.findMany({ where: { app: { orgId } }, select }),
+  ])
+  const known = new Map<string, (typeof linked)[number]>()
+  for (const row of [...linked, ...listed]) {
+    const key = row.fullName.toLowerCase()
+    const before = known.get(key)
+    known.set(key, { ...row, private: before?.private ?? row.private })
+  }
+  return [...known.values()]
+}
+
 type Seen = { fullName: string; private: boolean }
 
 /**
@@ -199,15 +221,16 @@ function says(text: string, name: string): boolean {
 
 /**
  * Which of these texts name a repository that is not public and that `shown`,
- * what the AI issue reviewer read, names in full. `plain` are short names that
- * anybody may hear, such as the app's own name.
+ * what the AI issue reviewer read, names in full. Null: whoever wrote them can
+ * know of any. `plain` are short names that anybody may hear, such as the app's
+ * own name.
  */
 export async function namingPrivate<K extends string>(
   db: Db,
   orgId: string,
   texts: Record<K, string | null | undefined>,
   repos: { fullName: string; private: boolean | null }[],
-  shown: string,
+  shown: string | null,
   plain: string[],
 ): Promise<K[]> {
   const short = (name: string) => name.slice(name.indexOf("/") + 1)
@@ -222,7 +245,7 @@ export async function namingPrivate<K extends string>(
       found: repos.filter(
         (repo) =>
           repo.private !== false &&
-          says(shown, repo.fullName) &&
+          (shown === null || says(shown, repo.fullName)) &&
           names(text, repo.fullName),
       ),
     }))

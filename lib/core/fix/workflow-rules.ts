@@ -29,7 +29,18 @@ export const DELIVERS =
 export const GIVES_SECRETS = /\bsecrets\b|github\.token/i
 /** Tools that change another system. */
 const REACHES_OUT =
-  /\b(?:kubectl|kubernetes|k8s|kustomize|helm|helmfile|argocd|skaffold|eksctl|nomad|ssh|scp|sftp|rsync|terraform|terragrunt|tofu|pulumi|ansible|cdk|serverless|aws|gcloud|gsutil|az|doctl|fly|flyctl|heroku|vercel|netlify|wrangler|firebase|twine|git\s+push)\b/i
+  /\b(?:kubectl|kubernetes|k8s|kustomize|helm|helmfile|argocd|skaffold|eksctl|nomad|ssh|scp|sftp|rsync|terraform|terragrunt|tofu|pulumi|ansible|cdk|serverless|aws|gcloud|gsutil|az|doctl|fly|flyctl|heroku|vercel|netlify|wrangler|firebase|twine|psql|git\s+push|gh\s+workflow\s+run)\b/i
+/** The same, for one command: what it has in it, in this order. */
+const COMMANDS = [
+  [/\bdocker[\s-]/, /\bcompose\s/, /\s(?:up|start|restart|run|exec|down)\b/],
+  // A request that names a hook, or that sends something.
+  [
+    /\b(?:curl|wget)\s/,
+    /[Hh][Oo][Oo][Kk]|\s-[a-zA-Z]*[XdFT]|\s--(?:request|data|form|json|upload-file|post|method|body)\b/,
+  ],
+]
+/** Where one command ends. A single "&" is most often a part of an address. */
+const NEXT_COMMAND = /\n|\||&&|;\s/
 
 const isFields = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -127,9 +138,35 @@ function isConcurrency(value: unknown): boolean {
   )
 }
 
-/** With the ends of lines as spaces, so that a word there is one of its own. */
-const reachesOut = (value: unknown) =>
-  REACHES_OUT.test(JSON.stringify(value).replace(/\\[nrt]/g, " "))
+/** Every name and value in it, as it is written. */
+const textsIn = (value: unknown): string[] =>
+  typeof value === "string"
+    ? [value]
+    : Object.entries(Object(value)).flatMap(([key, one]) => [
+        key,
+        ...textsIn(one),
+      ])
+
+/** Line by line, with those that go on in the next one put together. */
+function reachesOut(value: unknown): boolean {
+  const text = textsIn(value)
+    .join("\n")
+    .replace(/\\\r?\n/g, " ")
+  return (
+    REACHES_OUT.test(text) ||
+    text.split(NEXT_COMMAND).some((command) =>
+      COMMANDS.some((parts) => {
+        // Each is looked for once, however long the command is.
+        let rest = command
+        return parts.every((part) => {
+          const at = rest.search(part)
+          rest = rest.slice(at)
+          return at >= 0
+        })
+      }),
+    )
+  )
+}
 
 /** A right with which a job can publish or deploy. */
 const MAY_DELIVER =
@@ -160,6 +197,31 @@ const cancelsIn = (workflow: Fields) =>
 const isMinutes = (value: unknown) =>
   value === undefined ||
   (typeof value === "string" && /^[1-9]\d{0,3}$/.test(value))
+
+/** GitHub's own limit, for a job and for a step. */
+const MINUTES = "360"
+const minutesOf = (of: unknown) =>
+  Number(fieldsOf(of)["timeout-minutes"] ?? MINUTES)
+
+/** Whether a job or a step of it gets less time, or may get less. */
+function hasLessTime(before: Fields, after: Fields): boolean {
+  const steps = listOf(after.steps)
+  return [
+    [before, after],
+    ...listOf(before.steps).map((step, i) => [step, steps[i]]),
+  ].some(([was, is]) => !(minutesOf(is) >= minutesOf(was)))
+}
+
+/** The workflow as if it had this job alone. */
+function withOnly(workflow: Fields, id: string): Fields {
+  const job = fieldsOf(fieldsOf(workflow.jobs)[id])
+  return {
+    ...workflow,
+    // A job's own replace the workflow's.
+    permissions: job.permissions ?? workflow.permissions ?? "",
+    jobs: { [id]: job },
+  }
+}
 
 const HOSTED =
   /^(ubuntu|windows|macos)-(?:latest|\d{2}|\d{2}\.\d{2}|\d{4})(?:-arm)?$/
@@ -337,9 +399,19 @@ function fileWhy(path: string, before: Fields, after: Fields, all: All): Why {
   const why = fieldsWhy(path, before, after, all)
   if (why) return why
   // Cut off half-way, what it delivers may be left broken.
-  return [before, after].some((one) => delivers(path, one)) &&
+  if (
+    [before, after].some((one) => delivers(path, one)) &&
     !isDeepStrictEqual(cancelsIn(before), cancelsIn(after))
-    ? WORKFLOW_JUDGE.cancels
+  ) {
+    return WORKFLOW_JUDGE.cancels
+  }
+  const [was, is] = [fieldsOf(before.jobs), fieldsOf(after.jobs)]
+  return Object.keys(is).some(
+    (id) =>
+      hasLessTime(fieldsOf(was[id]), fieldsOf(is[id])) &&
+      [before, after].some((one) => delivers(path, withOnly(one, id))),
+  )
+    ? WORKFLOW_JUDGE.lessTime
     : null
 }
 

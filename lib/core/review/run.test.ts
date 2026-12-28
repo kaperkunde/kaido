@@ -12,6 +12,7 @@ import {
 
 import { createTestDb, type TestDb } from "@/test/db"
 import {
+  makeAdmin,
   makeApp,
   makeFixRun,
   makeIssue,
@@ -28,10 +29,13 @@ import {
   useLlmEnv as pointAt,
 } from "@/test/fakes"
 
+import { waitingForYou } from "@/lib/core/issues/waiting"
 import { resetEnv } from "@/lib/env"
 import { FINDING } from "@/lib/strings/findings"
-import { CARD } from "@/lib/strings/review"
+import { CARD, UNANSWERED } from "@/lib/strings/review"
 
+import { completeCards } from "./card"
+import { applyDecision } from "./execute"
 import { REVIEWER_BRIEF } from "./prompt"
 import { reviewIssue, startReviewRun } from "./run"
 
@@ -519,15 +523,51 @@ describe("the reviewer", () => {
     expect(after.closeReason).toBe("not_a_bug")
   })
 
-  it("holds when the answer stays unusable", async () => {
-    const { issue } = await setup()
+  it("goes to a person when the answer stays unusable", async () => {
+    const { org, issue } = await setup()
     answers = [{ kind: "explode" }]
     const after = await one(issue.id)
     expect(requests).toHaveLength(2)
-    expect(after.status).toBe("open")
-    expect(after.verdicts[0]?.kind).toBe("hold")
-    expect(after.verdicts[0]?.reasoning).toContain("could not be used")
+    expect(after.status).toBe("waiting_review")
+    expect(after.verdicts).toMatchObject([
+      {
+        kind: "human_review",
+        state: "awaiting_review",
+        recommended: { kind: "hold" },
+        reasoning: UNANSWERED,
+        trustedName: null,
+      },
+    ])
     expect(after.title).toBeNull()
+    expect(after.notifications).toEqual([])
+
+    // Listed too, although the model fills in no card either.
+    for (let i = 0; i < 3; i++) await completeCards(test.db, new Date())
+    expect(await test.db.issue.count({ where: waitingForYou(org.id) })).toBe(1)
+  })
+
+  it("leaves a trusted request to a person too, and never merges it unasked", async () => {
+    const { repo, issue } = await setup()
+    const admin = await makeAdmin(test.db)
+    await test.db.report.updateMany({
+      where: { issueId: issue.id },
+      data: { channel: "admin", adminId: admin.id },
+    })
+    await test.db.repo.update({
+      where: { id: repo!.id },
+      data: { fixingEnabled: true, strategy: "merge_dev", targetBranch: "dev" },
+    })
+    answers = [undefined]
+    const after = await one(issue.id)
+    expect(after.status).toBe("waiting_review")
+    expect(after.verdicts[0]?.trustedName).toBeTruthy()
+    const chosen = await applyDecision(test.db, {
+      issueId: issue.id,
+      source: "human",
+      decision: { kind: "fix", repoId: repo!.id, reasoning: "" },
+      by: { userId: admin.id, name: "Sam" },
+    })
+    expect(chosen).toMatchObject({ ok: true, verdict: { delivery: "pr" } })
   })
 
   it("leaves closed and waiting issues alone", async () => {

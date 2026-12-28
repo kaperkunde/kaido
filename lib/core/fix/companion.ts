@@ -2,9 +2,9 @@ import { LIVE } from "@/lib/core/apps/live"
 import { shortRepo } from "@/lib/core/issues/labels"
 import {
   ASK_REPO_MARK,
+  knownRepos,
   lookUp,
   namingPrivate,
-  readOptions,
   readsOf,
   sameRepo,
 } from "@/lib/core/repos/reads"
@@ -112,29 +112,27 @@ export async function approvedAhead(
 
 /**
  * Whether what a session wrote names a repository that may be private, where
- * the one it goes to may be public: one of the organization's by its full name,
- * or one the session was told of or asked a change of by its short name too.
+ * the one it goes to may be public, by its full or its short name: any of the
+ * organization's, as code names those a session was never told of, and any the
+ * session was given or asked a change of.
  */
 export async function namesPrivate(
   db: Db,
-  run: Pick<
-    FixRun,
-    "id" | "orgId" | "issueId" | "repoId" | "reads" | "taskText"
-  >,
+  run: Pick<FixRun, "id" | "orgId" | "issueId" | "repoId" | "reads">,
   text: string,
 ): Promise<boolean> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   if (repo.private === true) return false
   const { app } = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
-    select: { app: { select: { id: true, name: true, slug: true } } },
+    select: { app: { select: { name: true, slug: true } } },
   })
   const asked = await db.fixerFinding.findMany({
     where: { fixRunId: run.id, repository: { not: null } },
     select: { repository: true },
   })
   const known = [
-    ...(await readOptions(db, run.orgId))(app.id),
+    ...(await knownRepos(db, run.orgId)),
     ...readsOf(run.reads).map((read) => ({
       fullName: read.repo,
       private: read.private,
@@ -148,13 +146,7 @@ export async function namesPrivate(
         (one) => !known.some((row) => sameRepo(row.fullName, one.fullName)),
       ),
   ].filter((one) => !sameRepo(one.fullName, repo.fullName))
-  const shown = [
-    text,
-    run.taskText,
-    ...readsOf(run.reads).map((read) => read.repo),
-    ...asked.map(({ repository }) => repository),
-  ].join("\n")
-  const named = await namingPrivate(db, run.orgId, { text }, others, shown, [
+  const named = await namingPrivate(db, run.orgId, { text }, others, null, [
     app.name,
     app.slug,
     shortRepo(repo.fullName),

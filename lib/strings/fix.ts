@@ -358,6 +358,8 @@ export const WORKFLOW_JUDGE = {
   needs: "it changes which jobs wait for each other, so one can be skipped.",
   cancels:
     "it changes when a run that can publish, deploy or use secrets is cut off.",
+  lessTime:
+    "it gives a job that can publish, deploy or use secrets less time, so it can be cut off.",
   other: "it changes something that Kaido does not know as routine.",
   unreadable: "it has a workflow that Kaido cannot read for sure.",
   wholeFile: "it adds, removes or renames a whole workflow.",
