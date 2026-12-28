@@ -259,6 +259,7 @@ export async function listOpenPulls(
       headSha: true,
       mergeNote: true,
       outcome: true,
+      sessionUrl: true,
       issue: { select: { number: true } },
     },
   })
@@ -598,7 +599,13 @@ export async function listOpenPulls(
       dropped: droppedByRenovate(pull),
       issueNumber: run?.issue.number ?? null,
       fixRun: run
-        ? { id: run.id, number: run.number, working: holder !== null, merges }
+        ? {
+            id: run.id,
+            number: run.number,
+            working: holder !== null,
+            merges,
+            sessionUrl: run.sessionUrl,
+          }
         : null,
       createdAt: pull.createdAt,
       head: pull.headSha,

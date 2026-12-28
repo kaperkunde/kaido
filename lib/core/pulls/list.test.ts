@@ -141,6 +141,7 @@ describe("the list of open pull requests", () => {
       prNumber: 8,
       branch: "kaido/fix-1",
       state: "pr_for_human",
+      sessionUrl: "https://fixer.example/s",
     })
     await stored(repo.id, [
       pull(8, { ...kaido, head: "kaido/fix-1" }),
@@ -158,7 +159,11 @@ describe("the list of open pull requests", () => {
       openedBy: "kaido",
       needsPerson: true,
       issueNumber: issue.number,
-      fixRun: { id: run.id, number: run.number },
+      fixRun: {
+        id: run.id,
+        number: run.number,
+        sessionUrl: "https://fixer.example/s",
+      },
     }
     expect(items).toMatchObject([
       {

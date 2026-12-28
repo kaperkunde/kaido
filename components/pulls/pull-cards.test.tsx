@@ -89,7 +89,13 @@ const fixer: NonNullable<PullRow["fixer"]> = {
   sessionUrl: null,
   at: "2026-12-01T00:00:00.000Z",
 }
-const fixRun = { id: "f", number: 28, working: true, merges: false }
+const fixRun = {
+  id: "f",
+  number: 28,
+  working: true,
+  merges: false,
+  sessionUrl: null,
+}
 
 const advises = (
   verdict: NonNullable<PullRow["opinion"]>["verdict"],
@@ -534,6 +540,26 @@ describe("the button on a pull request", () => {
     expect(shown).toContain("rm -f &lt;b&gt;x&lt;/b&gt;")
     expect(shown).toContain("It deletes a file.")
     expect(shown).toContain('href="https://fixer.example/s"')
+  })
+
+  it("links to the session of the fix run, and to the fixer's own", () => {
+    const wrote = "https://fixer.example/wrote"
+    const greens = "https://fixer.example/greens"
+    const shown = html({
+      issueNumber: 7,
+      fixRun: { ...fixRun, working: false, sessionUrl: wrote },
+      fixer: { ...fixer, state: "stopped", sessionUrl: greens },
+    })
+    expect(shown).toContain(`href="${wrote}"`)
+    expect(shown).toContain(`href="${greens}"`)
+    // Also where the run's own link stands above, as what to answer.
+    expect(html({ fixRun: { ...fixRun, sessionUrl: wrote } })).toContain(
+      `href="${wrote}"`,
+    )
+    expect(html({ fixRun, fixer })).not.toContain("Open Claude session")
+    expect(
+      html({ fixRun: { ...fixRun, sessionUrl: "javascript:alert(1)" } }),
+    ).not.toContain("Open Claude session")
   })
 
   it("takes a merge that waits back", () => {
