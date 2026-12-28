@@ -1,3 +1,4 @@
+import { cancelCalls } from "@/lib/core/pcp/open"
 import type { Db } from "@/lib/db"
 import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
@@ -72,6 +73,7 @@ export async function move(
             waitingForId: null,
             waitingForIssueId: null,
             waitingForPull: null,
+            waitingForTools: false,
             waitingSince: null,
             buildsOnId: null,
             buildsOnSha: null,
@@ -96,7 +98,15 @@ export async function move(
   })
   if (count === 0) return null
   if (isFinal(state)) {
-    await db.askKey.deleteMany({ where: { fixRunId: run.id } })
+    const ofRun = { fixRunId: run.id }
+    await db.askKey.deleteMany({ where: ofRun })
+    await db.toolKey.deleteMany({ where: ofRun })
+    await cancelCalls(db, ofRun, now)
+    // What its tools answered was for its session alone.
+    await db.toolCall.updateMany({
+      where: { ...ofRun, result: { not: null } },
+      data: { result: null },
+    })
   }
   return db.fixRun.findUniqueOrThrow({ where: { id: run.id } })
 }

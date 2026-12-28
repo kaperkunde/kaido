@@ -84,6 +84,9 @@ export function runSummary(run: Row) {
             number: run.waitingForPull,
             since: (run.waitingSince ?? run.updatedAt).toISOString(),
           },
+    waitingForTools: run.waitingForTools
+      ? { since: (run.waitingSince ?? run.updatedAt).toISOString() }
+      : null,
     waitsOutside:
       run.state === "waiting_outside"
         ? // The session's own words: shown as plain text, to the team.

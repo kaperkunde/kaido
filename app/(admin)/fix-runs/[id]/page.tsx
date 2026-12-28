@@ -17,6 +17,7 @@ import { landingsOf } from "@/components/review/landings"
 import { WaitingDecision } from "@/components/review/waiting-decision"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
+import { ToolsAsked } from "@/components/pcp/tools-asked"
 import { FixStateBadge } from "@/components/shared/status-badge"
 import { getFixRun, getFixSetup } from "@/lib/core/actions/fix"
 import { getIssue } from "@/lib/core/actions/review"
@@ -131,7 +132,8 @@ export default async function FixRunPage({
                 run.state === "queued" &&
                 (run.waitingFor ??
                   run.waitingForIssue ??
-                  run.waitingForPull) !== null
+                  run.waitingForPull ??
+                  run.waitingForTools) !== null
               }
             />
           </>
@@ -140,7 +142,8 @@ export default async function FixRunPage({
       {(run.state === "queued" || run.state === "starting") &&
         !run.waitingFor &&
         !run.waitingForIssue &&
-        !run.waitingForPull && <FixerPause />}
+        !run.waitingForPull &&
+        !run.waitingForTools && <FixerPause />}
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
           <FixStateBadge
@@ -151,6 +154,7 @@ export default async function FixRunPage({
             waitingFor={run.waitingFor}
             waitingForIssue={run.waitingForIssue}
             waitingForPull={run.waitingForPull}
+            waitingForTools={run.waitingForTools}
             waitsForMachine={run.waitsForMachine}
             waitsForTurn={run.waitsForTurn}
             waitsForPermission={run.waitsForPermission}
@@ -183,6 +187,8 @@ export default async function FixRunPage({
           sessionUrl={run.sessionUrl}
         />
       )}
+
+      <ToolsAsked fixRunId={run.id} />
 
       {asking && (
         <WaitingDecision

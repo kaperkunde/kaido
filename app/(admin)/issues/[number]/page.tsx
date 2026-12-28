@@ -6,6 +6,7 @@ import { CommentDelivery } from "@/components/fix/fixer-words"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { PermissionsAsked } from "@/components/fix/permissions-asked"
+import { ToolsAsked } from "@/components/pcp/tools-asked"
 import { Reproduction } from "@/components/fix/reproduction"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { AddWatcher } from "@/components/issues/add-watcher"
@@ -274,6 +275,7 @@ export default async function IssuePage({
       )}
 
       <PermissionsAsked issueId={issue.id} />
+      <ToolsAsked issueId={issue.id} />
       <WaitingDecision detail={detail} repos={landingsOf(setup)} />
 
       <Findings

@@ -72,6 +72,7 @@ vi.mock("@/components/fix/issue-fix-runs", () => ({ IssueFixRuns: nothing }))
 vi.mock("@/components/fix/permissions-asked", () => ({
   PermissionsAsked: nothing,
 }))
+vi.mock("@/components/pcp/tools-asked", () => ({ ToolsAsked: nothing }))
 vi.mock("@/components/fix/reproduction", () => ({ Reproduction: nothing }))
 vi.mock("@/components/fix/waiting-fix", () => ({ WaitingFix: nothing }))
 vi.mock("@/components/issues/header-actions", () => ({

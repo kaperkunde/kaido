@@ -396,6 +396,7 @@ export async function closeMainIssue(
         { waitingForId: { not: null } },
         { waitingForIssueId: { not: null } },
         { waitingForPull: { not: null } },
+        { waitingForTools: true },
         { state: "waiting_outside", prNumber: null },
       ],
     },

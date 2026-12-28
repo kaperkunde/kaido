@@ -84,6 +84,7 @@ export async function resumeRun(
       state: "queued",
       waitingForIssueId: null,
       waitingForPull: null,
+      waitingForTools: false,
       abandonReason: null,
       outcome: null,
       error: null,

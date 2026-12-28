@@ -2,6 +2,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
+import { cancelCalls } from "@/lib/core/pcp/open"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { OUTSIDE, REPRODUCE, WAIT } from "@/lib/strings/fix"
@@ -101,7 +102,10 @@ export async function endPassed(db: Db, run: FixRun, now: Date) {
   if (ended) await settle(db, ended)
 }
 
-/** A run that waits for another fix, an issue or a pull request takes the next free place. */
+/**
+ * A run that waits for another fix, an issue, a pull request or a tool takes
+ * the next free place.
+ */
 export async function startWaitingRun(
   db: Db,
   runId: string,
@@ -113,7 +117,12 @@ export async function startWaitingRun(
   // One that is ready has nothing to start: its pull request has to wait.
   if (
     run.state !== "queued" ||
-    !(run.waitingForId || run.waitingForIssueId || run.waitingForPull)
+    !(
+      run.waitingForId ||
+      run.waitingForIssueId ||
+      run.waitingForPull ||
+      run.waitingForTools
+    )
   ) {
     return fail("CONFLICT", WAIT.notWaiting)
   }
@@ -125,6 +134,8 @@ export async function startWaitingRun(
     WAIT.startedBy(by),
   )
   if (!started) return fail("CONFLICT", "The run changed. Try again.")
+  // It goes on without an answer, so none is asked for any more.
+  if (run.waitingForTools) await cancelCalls(db, { fixRunId: runId }, now)
   await wakeRepo(db, run.repoId, "started by a person")
   return ok({ runId })
 }

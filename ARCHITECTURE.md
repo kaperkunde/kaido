@@ -902,6 +902,8 @@ wizard does not take it for the user's own first app.
   issue and the run show too. Kaido reads it every 3 minutes and merges nothing
   for it. Merged, the session checks its issue against the code; closed, or open
   after 3 days, it is told so and goes on. At most two, and once for each.
+- Or a person's answer about tools it asked for: see
+  [Tools of a connected PCP](#tools-of-a-connected-pcp).
 
 ## Who judges a report
 
@@ -1156,6 +1158,48 @@ that fills a seam there must keep honouring its override.
 - The run stays `blocked` rather than `paused`, as its session can go on at any
   moment. So it holds its place, and is no question on the issue: its card
   stands above those on the Issues screen, and the badge counts it.
+
+## Tools of a connected PCP
+
+- An organization can connect a PCP (`lib/core/pcp`, `PcpConnection`), a server
+  that holds a person's tools and secrets behind one `/mcp`. Kaido is an OAuth
+  client of it like any other: it registers itself (no client secret), an admin
+  signs in there and picks what the token reaches. Without one nothing changes.
+- The tokens are sealed and stay in Kaido. A refresh token works once, and a
+  second use ends the sign-in, so a renewal holds the row (`pcpToken`). Kaido
+  sends nothing to another origin than the address the admin gave, whatever the
+  answers name (`pcpFetch`), and follows no redirect.
+- A fix session gets a key of its own for `POST /api/v1/tools`
+  (`lib/core/fix/tool-call.ts`), handled like the one for `/api/v1/ask`, only if
+  its app has `fixerTools` on. It can search, read what a tool takes, ask for a
+  call and read what came of one. Only tools of the servers in PCP have a name
+  here (`TOOL_NAME`): PCP's own, such as its memories, do not. Pull request runs
+  and runs that only reproduce get no key.
+- **Two gates, one after the other.** Kaido's: the tool is on the app's list
+  (`App.allowedTools`), or a person said yes to this very call. Then PCP's own
+  level for Kaido's token. Where PCP asks its owner too, the card links to PCP's
+  page and Kaido looks every minute for the answer (`at_pcp`). Kaido passes no
+  approval on: PCP has no way to take one from a client, and should have none,
+  as whoever holds the token could then approve for itself. An owner who wants to
+  be asked only once sets the tool to allowed for Kaido's token in PCP.
+- **What gives a fixer more is no registry action**, so no agent can do it:
+  connecting, switching an app on, allowing a tool or a call
+  (`lib/actions/pcp.ts`, as for trusted requesters). What takes away is one, for
+  both doors. No text of a report or a session changes any of it.
+- The card shows the whole call, with what would not show written out
+  (`shownArgs`), and those bytes are what is sent. Before it runs, Kaido asks PCP
+  again what the tool does: one that went from reading to changing does not run.
+- A call is a `ToolCall`. The session ends its turn with `KAIDO-WAIT: tools`, and
+  the run is `queued` with `waitingForTools`: it holds no place, and goes on once
+  all are answered (`lib/core/fix/tool-wait.ts`), or without them after 3 days.
+  The repository's pass makes the allowed calls. One that was running when Kaido
+  stopped counts as failed and is never made again: it may have arrived.
+- Each call, answer and outcome is on the issue's timeline, scrubbed and without
+  what the tool said. That goes to the session alone, quoted as untrusted, and is
+  deleted when the run ends.
+- Disconnecting deletes the tokens first, then revokes them in PCP. When PCP
+  refuses them, the connection counts as lost. Either way calls that wait are
+  cancelled.
 
 ## Few taps
 

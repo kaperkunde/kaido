@@ -9,6 +9,7 @@ import { actions as main } from "./main"
 import { actions as model } from "./model"
 import { actions as orgs } from "./orgs"
 import { actions as outages } from "./outages"
+import { actions as pcp } from "./pcp"
 import { actions as pulls } from "./pulls"
 import { actions as reads } from "./reads"
 import { actions as review } from "./review"
@@ -29,4 +30,5 @@ export const registry: readonly AnyAction[] = [
   ...reads,
   ...outages,
   ...model,
+  ...pcp,
 ]

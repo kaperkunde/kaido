@@ -261,6 +261,12 @@ const summary = z.object({
     .describe(
       "The pull request in this repository that it waits for, as that one already makes the change or has to come first. The run asks nothing of a person and goes on by itself once that is merged or closed. Whether the pull request needs a person is in list_pull_requests.",
     ),
+  waitingForTools: z
+    .object({ since: z.string() })
+    .nullable()
+    .describe(
+      "It waits for a person's answer about a tool of the connected PCP that its session asked to use (list_tool_calls). It goes on by itself with the answer.",
+    ),
   waitsOutside: outsideWait,
   waitsForMachine: machineWait,
   waitsForTurn: z
@@ -872,7 +878,7 @@ export const startWaiting = defineAction({
   name: "start_waiting_fix_run",
   title: "Start a waiting fix run",
   description:
-    "Use this when a fix run that waits for another fix (waitingFor, in state queued), for an issue (waitingForIssue) or for a pull request (waitingForPull) should go on without it. It takes the next free place and does not wait for the same again.",
+    "Use this when a fix run that waits for another fix (waitingFor, in state queued), for an issue (waitingForIssue), for a pull request (waitingForPull) or for an answer about a tool (waitingForTools) should go on without it. It takes the next free place and does not wait for the same again.",
   kind: "write",
   openWorld: true,
   input: z.object({ runId: id.describe("The run that waits.") }),

@@ -43,6 +43,7 @@ export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
                   waitingFor={run.waitingFor}
                   waitingForIssue={run.waitingForIssue}
                   waitingForPull={run.waitingForPull}
+                  waitingForTools={run.waitingForTools}
                   waitsForMachine={run.waitsForMachine}
                   waitsForTurn={run.waitsForTurn}
                   waitsForPermission={run.waitsForPermission}

@@ -32,6 +32,7 @@ import {
 } from "./protected"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
+import { toolRules, type ToolAccess } from "./tool-call"
 import { ISSUE_WAIT_RULES, PULL_WAIT_RULES, waitRules } from "./wait"
 
 export { scrub }
@@ -86,6 +87,8 @@ export type TaskInput = Instructions & {
   wanted?: boolean
   /** How the session asks a person by a call. Null: in its last message. */
   askCall?: AskCall | null
+  /** How it uses the connected PCP's tools. Null: it may not. */
+  toolCall?: ToolAccess | null
 }
 
 /**
@@ -379,6 +382,7 @@ function assemble(input: TaskInput, short: boolean) {
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
             : []),
           ...(short ? [] : [ISSUE_WAIT_RULES, PULL_WAIT_RULES]),
+          ...(input.toolCall && !short ? [toolRules(input.toolCall)] : []),
           noteRules(input.confidential),
           ...(short ? [] : [findingRules(true)]),
         ]),

@@ -159,6 +159,26 @@ if the same kind comes back a third time, the run asks you. To allow the command
 open the session from that card and answer there. This needs a claude-sessions-mcp
 with the tool `answer_permission`; without it, the run asks you after a few minutes.
 
+### Tools from your PCP
+
+A fix sometimes needs something the repositories do not have, such as an entry in
+an error tracker. If you run a [PCP](https://github.com/kaperkunde/pcp), connect it
+under Settings > PCP: you sign in there and choose which servers Kaido may reach.
+Then switch it on for an app, on its Fix setup page. All of it is optional.
+
+- A fixer starts with no tool allowed. Each call it asks for waits on the issue,
+  with the tool, the arguments and the reason. Allow it once, always for this app,
+  or say no; the fixer goes on with your answer.
+- Your PCP decides too. If it asks about the tool as well, the card links to it.
+  To be asked only in Kaido, set the tool to allowed for Kaido's token there.
+- The fixer never gets the token. But what a tool answers goes to its session,
+  which works on what others report and may push to a public repository. Allow
+  only what may be read there.
+- To end it, disconnect under Settings > PCP, or delete the token in PCP.
+
+`KAIDO_URL` has to be https, and the sessions have to reach it, as for their
+questions (above).
+
 ### Letting the rules choose how a fix lands
 
 Each repository has a strategy: open a pull request, merge to a branch once CI
@@ -344,6 +364,7 @@ have it.
 | The embeddings service    | Report text                                                                                                     |
 | The fixer and the forge   | A task holding report text, quoted as untrusted data, with addresses and secrets scrubbed; titles and summaries |
 | Your SMTP server          | Addresses and notices                                                                                           |
+| Your PCP, if connected    | The tool calls a fixer asked for and you allowed, and its searches for tools                                    |
 | Your app's webhook        | Issue number, title (not of a confidential issue), status, your reporter id, the notice                         |
 
 ## Limits
