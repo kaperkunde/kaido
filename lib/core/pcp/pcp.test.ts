@@ -11,6 +11,7 @@ import {
 import { actions } from "@/lib/core/actions/pcp"
 import { registry } from "@/lib/core/actions/registry"
 import { startWaitingRun, stopFixRun } from "@/lib/core/fix/control"
+import { sendKeys } from "@/lib/core/fix/findings"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { scrub } from "@/lib/core/fix/scrub"
 import { timelineOf } from "@/lib/core/fix/store"
@@ -138,6 +139,30 @@ async function fix(
   const { id } = queued.fixRun
   const { task } = (await session(id)).run
   return { id, issue, task, key: keyIn(task) }
+}
+
+/** A fix of what the fixer of another run filed. */
+async function filedIn(at: Awaited<ReturnType<typeof setUp>>, runId: string) {
+  const finding = await test.db.fixerFinding.create({
+    data: {
+      orgId: at.repo.orgId,
+      fixRunId: runId,
+      target: "app",
+      title: "x",
+      body: "x",
+      key: "x",
+    },
+  })
+  const next = await fix(at, {
+    channel: "fixer",
+    trust: "anonymous",
+    sendKeyHash: hashToken(sendKeys.filed(finding.id)),
+  })
+  await test.db.fixerFinding.update({
+    where: { id: finding.id },
+    data: { issueId: next.issue.id },
+  })
+  return next
 }
 
 let caller = 0
@@ -487,37 +512,18 @@ describe("what is always allowed", () => {
     const from = await test.db.fixRun.findFirstOrThrow({
       where: { issueId: issue.id },
     })
-    const next = await fix(at, { channel: "fixer", trust: "anonymous" })
-    const finding = {
-      orgId: at.repo.orgId,
-      issueId: next.issue.id,
-      target: "app" as const,
-      title: "x",
-      body: "x",
-      key: "x",
-    }
-    await test.db.fixerFinding.create({
-      data: { ...finding, fixRunId: from.id },
-    })
+    const next = await filedIn(at, from.id)
     expect((await send(next.key, FIND)).said.state).toBe("waiting")
   })
 
   it("holds for what a fixer filed on the way of a known report", async () => {
     const at = await always()
     const first = await fix(at)
-    const next = await fix(at, { channel: "fixer", trust: "anonymous" })
-    await test.db.fixerFinding.create({
-      data: {
-        orgId: at.repo.orgId,
-        issueId: next.issue.id,
-        fixRunId: first.id,
-        target: "app",
-        title: "x",
-        body: "x",
-        key: "x",
-      },
-    })
+    const next = await filedIn(at, first.id)
     expect((await send(next.key, FIND)).said.state).toBe("done")
+    // Not once the run it was filed in is no longer on record.
+    await test.db.fixerFinding.deleteMany()
+    expect((await send(next.key, FIND)).said.state).toBe("waiting")
   })
 
   it("is asked for again after connecting again", async () => {

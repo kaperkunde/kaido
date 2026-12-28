@@ -243,6 +243,14 @@ describe("merging a green one", () => {
     await pressed(repo)
     fakes.forge.refuseMerge = false
     open.mergeable = false
+    // Both sides changed the file that the session then changes.
+    for (const side of ["main", "main...topic-1"]) {
+      fakes.forge.diffs.set(`${repo.fullName}:${side}`, {
+        files: ["src/sync.ts"],
+        additions: 1,
+        deletions: 1,
+      })
+    }
     await bench.pass(3)
     await bench.pass()
     expect(bench.sessions()).toHaveLength(1)

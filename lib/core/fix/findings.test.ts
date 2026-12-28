@@ -8,7 +8,11 @@ import {
   startWaiting,
 } from "@/lib/core/actions/fix"
 import { getPullRun } from "@/lib/core/actions/pulls"
-import { getIssue, setFixFindings } from "@/lib/core/actions/review"
+import {
+  getIssue,
+  refileFixerIssue,
+  setFixFindings,
+} from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { waitingForYou } from "@/lib/core/issues/waiting"
@@ -510,6 +514,104 @@ describe("a run", () => {
         const again = await filedOn(at, await reported(at, STRANGER))
         expect(again.issueId).toBe(one.issueId)
         expect(await starts(at, one.issueId!)).toBe(false)
+      })
+
+      describe("and it waits in line", () => {
+        /** Started without a person, but not yet at work. */
+        async function inLine() {
+          const at = await open()
+          const one = await filedOn(at, await reported(at, KEYED))
+          const { run } = await decide(at, one.issueId!)
+          expect(run).toMatchObject({ state: "queued", attempts: 0 })
+          return { at, issueId: one.issueId!, runId: run!.id }
+        }
+        const after = async (issueId: string, runId: string) => {
+          await pass()
+          const { state, sessionId } = await read(runId)
+          const issue = await test.db.issue.findUniqueOrThrow({
+            where: { id: issueId },
+            include: { verdicts: { where: { state: "awaiting_review" } } },
+          })
+          return { state, sessionId, issue }
+        }
+
+        it("starts where nothing changed", async () => {
+          const { issueId, runId } = await inLine()
+          expect(await after(issueId, runId)).toMatchObject({
+            state: "session_running",
+          })
+        })
+
+        it.each([
+          ["somebody else reported it too", FINDING.origin],
+          ["the organization turned it off", FINDING.approval],
+        ])("goes to a person where %s", async (_, why) => {
+          const { at, issueId, runId } = await inLine()
+          if (why === FINDING.origin) {
+            await makeReport(test.db, { ...STRANGER, issueId })
+          } else {
+            await test.db.organization.update({
+              where: { id: at.orgId },
+              data: { fixFindings: false },
+            })
+          }
+          expect(await after(issueId, runId)).toMatchObject({
+            state: "cancelled",
+            sessionId: null,
+            issue: {
+              status: "waiting_review",
+              verdicts: [{ source: "ai", reasoning: why }],
+            },
+          })
+          // Then it is the person's fix.
+          const { run } = await decide(at, issueId, "person")
+          await pass()
+          expect((await read(run!.id)).state).toBe("session_running")
+        })
+      })
+
+      describe("and it was filed again for another app", () => {
+        async function moved(at: At, number: number) {
+          const app = await makeApp(test.db, { orgId: at.orgId })
+          await test.db.appRepo.create({
+            data: { appId: app.id, repoId: at.repo.id },
+          })
+          const sent = await executeAction(refileFixerIssue, ctx(at.orgId), {
+            number,
+            app: app.slug,
+            text: "No tool\n\nIt stops.",
+            checked: true,
+          })
+          if (!sent.ok) throw new Error(sent.message)
+          return test.db.issue.findFirstOrThrow({
+            where: { orgId: at.orgId, number: sent.number },
+          })
+        }
+
+        it("starts where all runs are on record", async () => {
+          const at = await open()
+          const one = await filedOn(at, await reported(at, KEYED))
+          await filedOn(at, await reported(at, KEYED))
+          const first = await moved(at, one.issue!.number)
+          const second = await moved(at, first.number)
+          expect(await starts(at, second.id)).toBe(true)
+        })
+
+        it.each([
+          ["once", 1],
+          ["twice", 2],
+        ])("waits where one of them is gone, sent on %s", async (_, times) => {
+          const at = await open()
+          const one = await filedOn(at, await reported(at, STRANGER), "person")
+          const again = await filedOn(at, await reported(at, KEYED))
+          expect(again.issueId).toBe(one.issueId)
+          let issue = one.issue!
+          for (let i = 0; i < times; i++) {
+            issue = { ...issue, ...(await moved(at, issue.number)) }
+          }
+          await test.db.fixRun.delete({ where: { id: one.fixRunId! } })
+          expect(await starts(at, issue.id)).toBe(false)
+        })
       })
 
       it("one whose run is not on record any more", async () => {

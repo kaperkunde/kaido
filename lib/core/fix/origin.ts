@@ -1,6 +1,28 @@
+import { hashToken } from "@/lib/core/security/tokens"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
+
+import { fromFixer, sendKeys } from "./findings"
+
+/**
+ * Why a person approves a fix that the AI issue reviewer wants, or null: the
+ * fixer filed the issue, or a part of it, and gives itself no work, unless the
+ * organization lets it and it all began with somebody trusted.
+ */
+export async function findingNeedsPerson(
+  db: Db,
+  issueId: string,
+): Promise<string | null> {
+  if (!(await fromFixer(db, issueId))) return null
+  const { org } = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    select: { org: { select: { fixFindings: true } } },
+  })
+  if (!org.fixFindings) return FINDING.approval
+  return (await fromTrusted(db, issueId)) ? null : FINDING.origin
+}
 
 /**
  * Whether all that led to an issue a fixer filed goes back to people whose
@@ -32,11 +54,9 @@ async function knownBehind(db: Db, issueId: string): Promise<string[] | null> {
     (report) =>
       report.trust === "anonymous" || (report.keyless && !report.confirmedAt),
   )
-  return issue.reports.length === 0 ||
-    unknown ||
-    issue.findings.length < filed.length
+  return issue.reports.length === 0 || unknown
     ? null
-    : foundIn(db, issue.findings)
+    : foundIn(db, issueId, filed, issue.findings)
 }
 
 /** Follows an issue back to the first ones. False once `step` says null. */
@@ -90,9 +110,7 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
         !report.reporter.blockedAt &&
         !report.app.alwaysReviewFixes),
   )
-  // Each has its finding, or more than one once it was sent to another app.
-  if (!allMayStart || issue.findings.length < filed.length) return null
-  return foundIn(db, issue.findings)
+  return allMayStart ? foundIn(db, issueId, filed, issue.findings) : null
 }
 
 const findings = {
@@ -108,11 +126,18 @@ const findings = {
   },
 } satisfies Prisma.Issue$findingsArgs
 
-/** The issues of the runs that filed these, or null where that is not known. */
+/**
+ * The issues of the runs that filed these reports of an issue, by its findings,
+ * or null where that is not known.
+ */
 async function foundIn(
   db: Db,
+  issueId: string,
+  filed: { sendKeyHash: string | null }[],
   rows: Prisma.FixerFindingGetPayload<typeof findings>[],
 ): Promise<string[] | null> {
+  const ids = rows.map((row) => row.id)
+  if (!(await allOnRecord(db, issueId, filed, ids))) return null
   const before: string[] = []
   for (const { fixRun, pullRun } of rows) {
     if (fixRun) {
@@ -129,4 +154,56 @@ async function foundIn(
     before.push(...fixes.map((fix) => fix.issueId))
   }
   return before
+}
+
+/**
+ * Whether each report a fixer filed here still has its finding. A finding goes
+ * with its run, and all of an issue's move along when it is filed again for
+ * another app (`refile.ts`), which leaves one report for them all. So there
+ * each report of the issue it came from has to have its own too.
+ */
+async function allOnRecord(
+  db: Db,
+  issueId: string,
+  filed: { sendKeyHash: string | null }[],
+  findings: string[],
+): Promise<boolean> {
+  const first = findings.map((id) => hashToken(sendKeys.filed(id)))
+  const seen = new Set<string>()
+  const next = [{ id: issueId, filed }]
+  for (let at = next.pop(); at; at = next.pop()) {
+    if (seen.has(at.id)) continue
+    seen.add(at.id)
+    const others = at.filed.filter(
+      ({ sendKeyHash }) => !sendKeyHash || !first.includes(sendKeyHash),
+    )
+    if (others.length === 0) continue
+    const from = await db.issue.findMany({
+      where: {
+        id: { not: at.id },
+        OR: [
+          { duplicateOfId: at.id },
+          // It stays open where others follow it.
+          { reports: { some: { sendKeyHash: { in: first } } } },
+        ],
+      },
+      select: {
+        id: true,
+        reports: {
+          where: { channel: "fixer" },
+          select: { sendKeyHash: true },
+        },
+      },
+    })
+    for (const { sendKeyHash } of others) {
+      const source = from.find(({ id }) =>
+        findings.some(
+          (finding) => hashToken(sendKeys.refiled(id, finding)) === sendKeyHash,
+        ),
+      )
+      if (!source) return false
+      next.push({ id: source.id, filed: source.reports })
+    }
+  }
+  return true
 }

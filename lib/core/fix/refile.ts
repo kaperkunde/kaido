@@ -10,7 +10,7 @@ import type { Db } from "@/lib/db"
 import { FINDING, REFILE } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 
-import { clean, FIXER_REPORTER, sameProblem } from "./findings"
+import { clean, FIXER_REPORTER, sameProblem, sendKeys } from "./findings"
 
 /**
  * What a fixer filed is about another app than the one it went to. The issue
@@ -79,7 +79,7 @@ export async function refileIssue(
       confidential,
       filedBy: line,
       // A try that stopped half-way files it once all the same.
-      sendKey: `refile:${issueId}:${finding.id}`,
+      sendKey: sendKeys.refiled(issueId, finding.id),
       now,
     })
     if (!filed.ok) return filed

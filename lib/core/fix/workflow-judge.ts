@@ -21,7 +21,8 @@ import { WORKFLOW_JUDGE } from "@/lib/strings/fix"
 import { oneLine } from "./claude-sessions"
 import { scrub } from "./scrub"
 import { byRule } from "./workflow-rules"
-import { RUNNERS, scriptsIn, type Change } from "./workflow-scripts"
+import type { Change } from "./workflow-follow"
+import { RUNNERS, scriptsIn } from "./workflow-scripts"
 
 /**
  * Whether a change of the fixer to workflows is routine, so that it merges like
@@ -121,6 +122,14 @@ const unread = (failed: {
 /** Names that an agent gave. */
 const named = (files: string[]) => oneLine(files.join(", "), WHY_MAX)
 
+/** Why a person looks at files that a workflow runs, or could. */
+const scriptsWhy = ({ risky, open }: { risky: string[]; open: string[] }) => {
+  const known = risky.filter((path) => !open.includes(path))
+  return known.length > 0
+    ? WORKFLOW_JUDGE.scripts(named(known))
+    : WORKFLOW_JUDGE.mayRun(named(open))
+}
+
 /**
  * Judges what a change does to workflows, and to what they run. The same change
  * is asked about once. Never fails for the model: without an answer a person
@@ -149,8 +158,7 @@ export async function judgeWorkflowChange(
   const scripts = await scriptsIn(change, read.files, all)
   if (!scripts.ok) return unread(scripts)
   if (scripts.risky.length > 0) {
-    const why = WORKFLOW_JUDGE.scripts(named(scripts.risky))
-    return ok({ judged: person(why) })
+    return ok({ judged: person(scriptsWhy(scripts)) })
   }
   const text = [
     ...(scripts.run.length > 0
@@ -186,10 +194,7 @@ export async function riskyScripts(
   }
   const files = scripts.risky
   return ok({
-    found:
-      files.length > 0
-        ? { files, why: WORKFLOW_JUDGE.scripts(named(files)) }
-        : null,
+    found: files.length > 0 ? { files, why: scriptsWhy(scripts) } : null,
   })
 }
 

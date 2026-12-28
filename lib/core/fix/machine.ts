@@ -17,7 +17,12 @@ import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
-import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
+import {
+  handToPerson,
+  lostWords,
+  stillTrusted,
+  type Lost,
+} from "@/lib/core/trust/recheck"
 import {
   entryOf,
   joinLine,
@@ -126,6 +131,7 @@ import {
   startWait,
   type Seen,
 } from "./outside"
+import { findingNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
 import { readQuiet } from "./quiet"
@@ -402,7 +408,23 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     : null
   if (checked && "lost" in checked) {
     await cancel(db, run, now, trustNotes[checked.lost])
-    return handToPerson(db, run, now, checked.lost)
+    return handToPerson(db, run, now, lostWords(checked.lost))
+  }
+  const verdict = run.verdictId
+    ? await db.verdict.findUnique({ where: { id: run.verdictId } })
+    : null
+  // It may have waited long: others can have added a report by now. What is
+  // looked at here has every report that was read above.
+  const finding =
+    run.trustedPerson === null && verdict?.source === "ai"
+      ? await findingNeedsPerson(db, run.issueId)
+      : null
+  if (finding) {
+    await cancel(db, run, now, finding)
+    return handToPerson(db, run, now, {
+      note: finding,
+      activity: FINDING.toPerson,
+    })
   }
   const trusted = checked?.reports
   const ready = await startingPoint(db, run, now, trusted)
@@ -423,9 +445,6 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const ended = run.waitNote ? await waitEnded(db, run, now) : null
   if (run.waitNote && !ended) return
 
-  const verdict = run.verdictId
-    ? await db.verdict.findUnique({ where: { id: run.verdictId } })
-    : null
   // Trusted: only what trusted people wrote. Not the other reports, nor what
   // the reviewer wrote after reading them.
   // The texts are the ones the check just read.

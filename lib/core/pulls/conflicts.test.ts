@@ -34,6 +34,9 @@ type Repo = Awaited<ReturnType<typeof bench.repo>>
 type Pull = NonNullable<Parameters<typeof bench.open>[2]>
 
 const GREEN = [ciCheck("passed")]
+const BOTH = { files: ["src/sync.ts"], additions: 1, deletions: 1 }
+/** So long nobody has pushed: longer than the fixer waits for. */
+const QUIET = 61
 
 async function setUp(pull: Pull = {}, data = {}) {
   const repo = await bench.repo(data)
@@ -42,12 +45,17 @@ async function setUp(pull: Pull = {}, data = {}) {
     mergeable: false,
     ...pull,
   })
+  // Both sides changed the file that the sessions here solve.
+  for (const side of ["main", `main...${open.head}`]) {
+    fakes.forge.diffs.set(`${repo.fullName}:${side}`, BOTH)
+  }
+  await readPulls(test.db, bench.now())
   return { repo, open }
 }
 type Open = Awaited<ReturnType<typeof setUp>>["open"]
 
 /** The list is read again, and the scheduler comes round. */
-async function seen(minutes = 6) {
+async function seen(minutes = QUIET) {
   await bench.pass(minutes)
   await readPulls(test.db, bench.now())
   await bench.pass()
@@ -219,9 +227,64 @@ describe("conflicts of one that nobody approved yet", () => {
     await seen()
     await seen()
     expect(await runs()).toBe(1)
-    await test.db.organization.updateMany({ data: { pullRunsPerDay: 2 } })
+    await test.db.organization.updateMany({ data: { pullRunsPerDay: 3 } })
     await seen()
     expect(await runs()).toBe(2)
+  })
+
+  it("leave half of the day's runs for failing checks", async () => {
+    const { repo } = await setUp()
+    bench.open(repo.fullName, 2, { checks: GREEN, mergeable: false })
+    await test.db.organization.updateMany({ data: { pullRunsPerDay: 2 } })
+    await seen()
+    await seen()
+    expect(await runs()).toBe(1)
+
+    bench.open(repo.fullName, 3)
+    await startPullCare(test.db, {
+      orgId: repo.orgId,
+      trigger: "schedule",
+      now: bench.now(),
+    })
+    expect(await runs()).toBe(2)
+    expect((await bench.run(repo.id, 3)).conflicted).toBe(false)
+  })
+
+  it("wait until nobody has pushed to it for an hour", async () => {
+    const { repo } = await setUp()
+    await seen(50)
+    expect(await runs()).toBe(0)
+    expect((await card(repo)).needsYou).toBe(false)
+    // One more push, and the hour starts again.
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:more")
+    fakes.forge.checks.set("sha:more", GREEN)
+    await seen(6)
+    await seen(50)
+    expect(await runs()).toBe(0)
+    await seen(15)
+    expect(await runs()).toBe(1)
+  })
+
+  it("wait also where the last push is not in the list yet", async () => {
+    const { repo } = await setUp()
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:more")
+    await bench.pass(QUIET)
+    expect(await runs()).toBe(0)
+  })
+
+  it("do not wait where the last push was the fixer's", async () => {
+    const { repo, open } = await setUp()
+    await seen()
+    await solves(repo, open)
+    open.mergeable = false
+    await seen(6)
+    expect(await runs()).toBe(2)
+  })
+
+  it("do not wait in one that a bot opened", async () => {
+    await setUp({ author: "other[bot]", isBot: true })
+    await seen(6)
+    expect(await runs()).toBe(1)
   })
 
   it("are left to Renovate for a day", async () => {
@@ -289,6 +352,112 @@ describe("conflicts of one whose merge is settled", () => {
     })
   })
 
+  it.each([
+    ["the base branch is read", true],
+    ["it cannot be read", false],
+  ])(
+    "are no failure once solved, however often it moves on: %s",
+    async (_, known) => {
+      const { repo, open } = await setUp()
+      await press(repo, { fix: true })
+      for (let time = 1; time <= 8; time++) {
+        if (known) {
+          fakes.forge.branches.add(`${repo.fullName}:main`)
+          fakes.forge.heads.set(`${repo.fullName}:main`, `sha:base-${time}`)
+        }
+        open.mergeable = false
+        await bench.pass(3)
+        await bench.pass()
+        expect(bench.sessions()).toHaveLength(time)
+        await bench.push(repo.id)
+        await bench.pass()
+        // Seen without them, and its checks still have to settle.
+        open.mergeable = true
+        await bench.pass()
+      }
+      await bench.pass(3)
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    },
+  )
+
+  it("come to a person where two sessions did not solve them", async () => {
+    const { repo } = await setUp()
+    await press(repo, { fix: true })
+    for (let time = 1; time <= 3; time++) {
+      await bench.pass()
+      if (bench.sessions().length < time) break
+      await bench.push(repo.id)
+      await bench.pass()
+      await bench.pass(3)
+    }
+    expect(bench.sessions()).toHaveLength(2)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      blockedOn: expect.stringContaining("Conflicts with main"),
+    })
+  })
+
+  describe("and a session that changed more than those", () => {
+    const more = { files: ["src/sync.ts", "src/other.ts"] }
+
+    it("takes one more press, and says what for", async () => {
+      const { repo, open } = await setUp()
+      await press(repo)
+      await bench.pass()
+      const { sha } = await bench.push(repo.id, more)
+      await bench.pass()
+      open.mergeable = true
+      await bench.pass(3)
+      const { state, outcome } = await bench.run(repo.id)
+      expect(merges()).toEqual([])
+      expect(state).toBe("passed")
+      expect(outcome).toContain("src/other.ts")
+      expect(outcome).not.toContain("src/sync.ts")
+      await bench.pass(6)
+      await readPulls(test.db, bench.now())
+      const { protectedChange } = await card(repo)
+      expect(protectedChange).toContain("other.ts")
+      expect(protectedChange).not.toContain("(protected)")
+
+      expect(await press(repo, { head: sha })).toMatchObject({ ok: true })
+      await bench.pass(3)
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
+
+    it("merges where a person said to fix it", async () => {
+      const { repo, open } = await setUp()
+      await press(repo, { fix: true })
+      await bench.pass()
+      await solves(repo, open, more)
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
+
+    it("may follow a file that the base branch renamed", async () => {
+      const { repo, open } = await setUp()
+      fakes.forge.diffs.set(`${repo.fullName}:main`, {
+        ...BOTH,
+        files: ["src/sync.ts", "src/moved.ts"],
+        changes: [{ path: "src/moved.ts", from: "src/sync.ts", patch: "" }],
+      })
+      await press(repo)
+      await bench.pass()
+      await solves(repo, open, { files: ["src/sync.ts", "src/moved.ts"] })
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
+  })
+
+  it.each([
+    ["by the rule, once that is off", null, 0],
+    ["by a person, also then", "Kim", 1],
+  ])("start a session for a merge %s", async (_, mergeBy, sessions) => {
+    const { repo } = await setUp()
+    await test.db.organization.updateMany({ data: { pullCare: false } })
+    await press(repo)
+    await test.db.pullRun.updateMany({ data: { mergeBy } })
+    await bench.pass()
+    expect(bench.sessions()).toHaveLength(sessions)
+  })
+
   describe("and that a version before dropped", () => {
     async function dropped() {
       const at = await setUp()
@@ -335,6 +504,7 @@ describe("conflicts of one whose merge is settled", () => {
       const { repo, open } = await dropped()
       fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:theirs")
       fakes.forge.checks.set("sha:theirs", GREEN)
+      await seen()
       await seen()
       await solves(repo, open)
       expect(merges()).toEqual([])
