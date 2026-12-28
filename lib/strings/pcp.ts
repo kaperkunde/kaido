@@ -13,9 +13,9 @@ export const PCP = {
   again: "Connect again",
   connected: "Connected",
   notConnected: "Not connected",
-  lost: "Disconnected in PCP",
+  lost: "Connection lost",
   lostHint:
-    "PCP no longer accepts Kaido's token. Fixers cannot use its tools until you connect again.",
+    "PCP no longer accepts Kaido's token, or Kaido can no longer read it. Fixers cannot use its tools until you connect again.",
   by: "Connected by",
   disconnect: "Disconnect",
   next: "Now choose the apps whose fixers may ask for tools, on each app's Fix setup page.",
@@ -36,7 +36,7 @@ export const PCP = {
   appConnect: "Connect a PCP first, under Settings.",
   allowed: "Allowed without asking",
   allowedHint:
-    "With any arguments, for every fix of this app. What your PCP itself asks or blocks still holds.",
+    "With any arguments, for every fix of this app. A tool asks again once it does or takes something else, and always where an anonymous report is behind the fix. One that can delete or overwrite cannot be listed. What your PCP itself asks or blocks still holds.",
   noneAllowed: "None. Every call asks.",
   add: "Allow a tool",
   addHint: "As PCP names it: server/tool",
@@ -58,7 +58,19 @@ export const PCP = {
   why: "Why, in the fixer's words",
   once: "Allow once",
   always: "Always allow for this app",
-  alwaysThen: "Then this tool runs with any arguments, without asking.",
+  alwaysThen:
+    "Then this tool runs with any arguments and without asking, for every fix of this app, until it does or takes something else. Where an anonymous report is behind a fix, it still asks.",
+  /** Why there is no "always". */
+  eachTime: {
+    destructive: "A tool that can delete or overwrite asks each time.",
+    anonymous:
+      "A report from somebody unknown is behind this fix, so each call asks.",
+    unknown: "PCP does not say all that this tool takes, so it asks each time.",
+  },
+  publicRepo:
+    "A repository of this app is public. The fixer reads the answer, and part of it could end up there for anybody to read.",
+  maybePublicRepo:
+    "A repository of this app may be public. The fixer reads the answer, and part of it could end up there for anybody to read.",
   no: "No",
   noThen: "The fixer goes on without it.",
 
@@ -111,6 +123,9 @@ export const pcpErrors = {
   toolName: "Name the tool as server/tool.",
   noApp: "That app does not exist.",
   off: "Fixers of this app may not use tools.",
+  over: "No session of this run is at work.",
+  standIn:
+    'The arguments hold something that PCP would fill in or has left out, like {"$result": …} or a secret\'s name in brackets. A person could not see what is sent. Write the value itself, or go on without the call.',
   answered: "That call no longer waits for an answer.",
   changed: "The tool changed after it was asked for, so nothing ran.",
   cutOff: "Kaido stopped during the call. It may have been made all the same.",

@@ -169,6 +169,10 @@ Then switch it on for an app, on its Fix setup page. All of it is optional.
 - A fixer starts with no tool allowed. Each call it asks for waits on the issue,
   with the tool, the arguments and the reason. Allow it once, always for this app,
   or say no; the fixer goes on with your answer.
+- "Always" covers any arguments and every fix of the app, until the tool does or
+  takes something else or you connect again. Tools that can delete or overwrite
+  ask each time, and so does every call where an anonymous report is behind the
+  fix.
 - Your PCP decides too. If it asks about the tool as well, the card links to it.
   To be asked only in Kaido, set the tool to allowed for Kaido's token there.
 - The fixer never gets the token. But what a tool answers goes to its session,

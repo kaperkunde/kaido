@@ -17,6 +17,10 @@ export type ToolCallCardProps = {
     args: string
     why: string
     pcpUrl: string | null
+    /** Why it cannot be allowed for good. */
+    eachTime: keyof typeof PCP.eachTime | null
+    /** Whether the app's repositories are. Null: not known. */
+    private: boolean | null
   }
   /** Which run and issue it is, where the page does not say. */
   about?: React.ReactNode
@@ -57,6 +61,11 @@ export function ToolCallCard({ call, about }: ToolCallCardProps) {
         <p className="text-muted-foreground text-sm">{PCP.why}</p>
         <p className="text-sm wrap-anywhere">{call.why}</p>
       </div>
+      {call.private !== true && (
+        <p className="text-sm">
+          {call.private === false ? PCP.publicRepo : PCP.maybePublicRepo}
+        </p>
+      )}
       {call.pcpUrl ? (
         <div className="text-sm">
           <p className="text-muted-foreground">{PCP.cardPcpHint}</p>
@@ -94,18 +103,24 @@ export function ToolCallCard({ call, about }: ToolCallCardProps) {
             </Button>
           </div>
           <p className="text-muted-foreground text-xs">{PCP.noThen}</p>
-          <div className="flex flex-col items-start gap-1">
-            <Button
-              variant="outline"
-              size="lg"
-              className="min-h-11"
-              disabled={pending}
-              onClick={() => answer(true)}
-            >
-              {PCP.always}
-            </Button>
-            <p className="text-muted-foreground text-xs">{PCP.alwaysThen}</p>
-          </div>
+          {call.eachTime ? (
+            <p className="text-muted-foreground text-xs">
+              {PCP.eachTime[call.eachTime]}
+            </p>
+          ) : (
+            <div className="flex flex-col items-start gap-1">
+              <Button
+                variant="outline"
+                size="lg"
+                className="min-h-11"
+                disabled={pending}
+                onClick={() => answer(true)}
+              >
+                {PCP.always}
+              </Button>
+              <p className="text-muted-foreground text-xs">{PCP.alwaysThen}</p>
+            </div>
+          )}
         </>
       )}
       <FormError error={error} />

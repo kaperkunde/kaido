@@ -25,7 +25,7 @@ import { fakePcp } from "@/test/fake-pcp"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { pullBench } from "@/test/pulls"
 
-import { restrictTools, turnToolsOn } from "./apps"
+import { appTools, restrictTools, turnToolsOn } from "./apps"
 import {
   allowTool,
   approveCall,
@@ -120,12 +120,15 @@ const session = async (id: string) =>
   fakes.fixer.sessions.get((await read(id)).sessionId!)!
 const keyIn = (task: string) => /kd_tools_[\w-]+/.exec(task)?.[0]
 
-async function fix({ repo, app }: Awaited<ReturnType<typeof setUp>>) {
+async function fix(
+  { repo, app }: Awaited<ReturnType<typeof setUp>>,
+  report: Partial<Parameters<typeof makeReport>[1]> = {},
+) {
   const issue = await makeIssue(test.db, {
     appId: app.id,
     status: "fix_running",
   })
-  await makeReport(test.db, { issueId: issue.id })
+  await makeReport(test.db, { ...report, issueId: issue.id })
   const queued = await queueFixRun(test.db, {
     issueId: issue.id,
     repoId: repo.id,
@@ -168,6 +171,24 @@ async function say(id: string, text: string, branch?: string) {
   })
   await bench.pass()
 }
+
+/** Does something once, just before PCP answers a request like this. */
+function during(like: string, act: () => Promise<unknown>) {
+  let done = false
+  overrides.pcp = (async (input: string | URL | Request, init) => {
+    const request = new Request(input, init)
+    const asked = `${new URL(request.url).pathname} ${await request.clone().text()}`
+    if (!done && asked.includes(like)) {
+      done = true
+      await act()
+    }
+    return pcp.fetch(request)
+  }) as typeof fetch
+}
+
+/** As after a change of KAIDO_SECRET_KEY. */
+const spoilTokens = () =>
+  test.db.pcpConnection.updateMany({ data: { tokensBox: "v1:a:b:c" } })
 
 const timeline = async (issueId: string) =>
   (
@@ -310,6 +331,289 @@ describe("connecting", () => {
     })
     expect((await pcpView(test.db, repo.orgId)).state).toBe("none")
   })
+})
+
+describe("a sign-in that something else overtakes", () => {
+  const start = (orgId: string, address: string) =>
+    startPcp(test.db, { orgId, address, userId: admin.id }, bench.now())
+
+  it("keeps no token once another address was given", async () => {
+    const { repo } = await setUp(false)
+    const back = await signIn(repo.orgId)
+    during("/oauth/token", () =>
+      test.db.pcpConnection.updateMany({
+        data: { address: "https://other.example", stateHash: "another" },
+      }),
+    )
+    expect(await finishPcp(test.db, back, bench.now())).toMatchObject({
+      ok: false,
+      message: pcpErrors.signIn,
+    })
+    expect(await test.db.pcpConnection.findFirstOrThrow()).toMatchObject({
+      address: "https://other.example",
+      tokensBox: null,
+      stateHash: "another",
+    })
+    // Nor does it stay behind in the PCP it is for.
+    expect(pcp.connected()).toBe(false)
+  })
+
+  it("does not begin over a connection made meanwhile", async () => {
+    const { repo } = await setUp(false)
+    const back = await signIn(repo.orgId)
+    during("/oauth/register", () => finishPcp(test.db, back, bench.now()))
+    expect(await start(repo.orgId, "pcp.example")).toMatchObject({
+      ok: false,
+      message: pcpErrors.connected,
+    })
+    expect(await test.db.pcpConnection.findFirstOrThrow()).toMatchObject({
+      stateHash: null,
+      tokensBox: expect.any(String),
+    })
+  })
+})
+
+describe("a token that Kaido cannot read", () => {
+  it("can be disconnected", async () => {
+    const { repo } = await setUp()
+    await spoilTokens()
+    expect(await disconnectPcp(test.db, repo.orgId, bench.now())).toEqual({
+      ok: true,
+      ended: false,
+    })
+    expect((await pcpView(test.db, repo.orgId)).state).toBe("none")
+  })
+
+  it("can be replaced by connecting again", async () => {
+    const { repo } = await setUp()
+    await spoilTokens()
+    await connect(repo.orgId)
+    expect(await pcpToken(test.db, repo.orgId, bench.now())).toMatchObject({
+      ok: true,
+    })
+  })
+
+  it("counts as lost once it is needed, and ends no tick", async () => {
+    pcp.tools.get("docs/find")!.asks = true
+    const run = await waiting()
+    await run.approve()
+    await bench.pass()
+    await stopFixRun(test.db, run.id, "Sam", bench.now())
+    await spoilTokens()
+    await bench.pass()
+    expect((await pcpView(test.db, run.orgId)).state).toBe("lost")
+  })
+})
+
+describe("what is always allowed", () => {
+  const always = async () => {
+    const at = await setUp()
+    expect(await allowTool(test.db, { ...at.of, tool: "docs/find" })).toEqual({
+      ok: true,
+      allowedTools: ["docs/find"],
+    })
+    return at
+  }
+  const allowed = async (of: { orgId: string; slug: string }) => {
+    const tools = await appTools(test.db, of)
+    return tools.ok && tools.allowedTools
+  }
+
+  it.each([
+    ["does more", { tier: "destructive" as const }],
+    ["takes something else", { schema: { type: "object", required: ["all"] } }],
+    ["no longer says what it takes", { schema: null }],
+  ])("is asked for again when the tool %s", async (_what, change) => {
+    const at = await always()
+    const { key } = await fix(at)
+    Object.assign(pcp.tools.get("docs/find")!, change)
+    expect((await send(key, FIND)).said.state).toBe("waiting")
+    expect(pcp.ran).toEqual([])
+    expect(await allowed(at.of)).toEqual([])
+  })
+
+  it("holds when only the order in the schema changed", async () => {
+    const tool = pcp.tools.get("docs/find")!
+    tool.schema = { type: "object", required: ["query"] }
+    const { key } = await fix(await always())
+    tool.schema = { required: ["query"], type: "object" }
+    expect((await send(key, FIND)).said.state).toBe("done")
+  })
+
+  it("is for the tool as the card showed it", async () => {
+    const run = await waiting()
+    pcp.tools.get("docs/find")!.schema = { type: "object", required: ["all"] }
+    expect(await run.approve(true)).toMatchObject({ ok: true })
+    await bench.pass()
+    expect(pcp.ran).toEqual([])
+    expect(await test.db.toolCall.findFirstOrThrow()).toMatchObject({
+      result: pcpErrors.changed,
+    })
+    expect((await send(run.key, FIND)).said.state).toBe("waiting")
+  })
+
+  it("is never a tool that can delete", async () => {
+    pcp.tools.get("docs/find")!.tier = "destructive"
+    const run = await waiting()
+    expect(
+      await allowTool(test.db, { ...run.of, tool: "docs/find" }),
+    ).toMatchObject({ ok: false, message: PCP.eachTime.destructive })
+    expect(await callsAsked(test.db, run.orgId)).toMatchObject([
+      { eachTime: "destructive" },
+    ])
+    expect(await run.approve(true)).toMatchObject({
+      ok: false,
+      message: PCP.eachTime.destructive,
+    })
+    expect(await allowed(run.of)).toEqual([])
+    expect(await run.approve()).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    ["anonymous", { trust: "anonymous" as const }],
+    ["without a key", { keyless: true, channel: "portal" as const }],
+  ])("still asks where a report is %s", async (_what, report) => {
+    const at = await always()
+    const { key, issue } = await fix(at, report)
+    const { said } = await send(key, FIND)
+    expect(said.state).toBe("waiting")
+    expect(await callsAsked(test.db, at.repo.orgId)).toMatchObject([
+      { eachTime: "anonymous" },
+    ])
+    // And others of the app do not.
+    expect(await allowed(at.of)).toEqual(["docs/find"])
+    expect((await send((await fix(at)).key, FIND)).said.state).toBe("done")
+    // What it goes back to counts as well.
+    const from = await test.db.fixRun.findFirstOrThrow({
+      where: { issueId: issue.id },
+    })
+    const next = await fix(at, { channel: "fixer", trust: "anonymous" })
+    const finding = {
+      orgId: at.repo.orgId,
+      issueId: next.issue.id,
+      target: "app" as const,
+      title: "x",
+      body: "x",
+      key: "x",
+    }
+    await test.db.fixerFinding.create({
+      data: { ...finding, fixRunId: from.id },
+    })
+    expect((await send(next.key, FIND)).said.state).toBe("waiting")
+  })
+
+  it("holds for what a fixer filed on the way of a known report", async () => {
+    const at = await always()
+    const first = await fix(at)
+    const next = await fix(at, { channel: "fixer", trust: "anonymous" })
+    await test.db.fixerFinding.create({
+      data: {
+        orgId: at.repo.orgId,
+        issueId: next.issue.id,
+        fixRunId: first.id,
+        target: "app",
+        title: "x",
+        body: "x",
+        key: "x",
+      },
+    })
+    expect((await send(next.key, FIND)).said.state).toBe("done")
+  })
+
+  it("is asked for again after connecting again", async () => {
+    const at = await always()
+    await disconnectPcp(test.db, at.repo.orgId, bench.now())
+    await connect(at.repo.orgId)
+    expect(await allowed(at.of)).toEqual([])
+  })
+})
+
+describe("a run that is stopped while PCP looks a tool up", () => {
+  it.each([true, false])("gets no call (allowed: %s)", async (allowed) => {
+    const at = await setUp()
+    if (allowed) await allowTool(test.db, { ...at.of, tool: "docs/find" })
+    const { id, key } = await fix(at)
+    during('"ref"', () => stopFixRun(test.db, id, "Sam", bench.now()))
+    expect((await send(key, FIND)).status).toBe(409)
+    expect(pcp.ran).toEqual([])
+    expect(await test.db.toolCall.count()).toBe(0)
+  })
+
+  it("gets none that a person allowed before", async () => {
+    const run = await waiting()
+    await run.approve()
+    during('"ref"', () => stopFixRun(test.db, run.id, "Sam", bench.now()))
+    await bench.pass()
+    expect(pcp.ran).toEqual([])
+    expect(await test.db.toolCall.findFirstOrThrow()).toMatchObject({
+      state: "cancelled",
+    })
+  })
+
+  it("takes no yes once it is over", async () => {
+    const run = await waiting()
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { state: "cancelled" },
+    })
+    expect(await run.approve(true)).toMatchObject({
+      ok: false,
+      code: "CONFLICT",
+    })
+    expect(await appTools(test.db, run.of)).toMatchObject({ allowedTools: [] })
+  })
+})
+
+describe("arguments", () => {
+  it.each([
+    { query: { $result: "r1" } },
+    { list: [{ deep: { $result: "r1" } }] },
+    { query: { $secret: "mail" } },
+    { query: "about [kept result r1]" },
+    { list: ["[secret: mail]"] },
+    { "[secret: mail]": 1 },
+  ])("are refused where PCP would fill something in: %j", async (args) => {
+    const at = await setUp()
+    await allowTool(test.db, { ...at.of, tool: "docs/find" })
+    const { key } = await fix(at)
+    const { status } = await send(key, { ...FIND, arguments: args })
+    expect(status).toBe(400)
+    expect(pcp.ran).toEqual([])
+    expect(await test.db.toolCall.count()).toBe(0)
+  })
+
+  it("may be about results, secrets and brackets", async () => {
+    const at = await setUp()
+    await allowTool(test.db, { ...at.of, tool: "docs/find" })
+    const { key } = await fix(at)
+    const args = { query: "the secret [a-z] $result", $results: ["kept"] }
+    expect((await send(key, { ...FIND, arguments: args })).said.state).toBe(
+      "done",
+    )
+  })
+})
+
+it.each([[true], [false], [null]])(
+  "says whether a repository of the app is private: %s",
+  async (hidden) => {
+    const run = await waiting()
+    await test.db.repo.updateMany({ data: { private: hidden } })
+    expect(await callsAsked(test.db, run.orgId)).toMatchObject([
+      { private: hidden, eachTime: null },
+    ])
+  },
+)
+
+it("takes out PCP's tokens, and not words that begin like one", () => {
+  for (const token of [
+    "pcp_at_3f0c2a9e-6f6b-4a57-9d1f-0c8a5b7d2e11",
+    "pcp_Zk3vQ9_xT-bLm2RwYh8NdUe5",
+  ]) {
+    expect(scrub(`with ${token}.`)).toBe("with [redacted].")
+  }
+  const words =
+    "pcp_http_requests_total pcp_request_duration_seconds_p99 pcp_connections"
+  expect(scrub(words)).toBe(words)
 })
 
 describe("a fixer", () => {

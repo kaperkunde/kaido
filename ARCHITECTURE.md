@@ -1195,19 +1195,28 @@ that fills a seam there must keep honouring its override.
   here (`TOOL_NAME`): PCP's own, such as its memories, do not. Pull request runs
   and runs that only reproduce get no key.
 - **Two gates, one after the other.** Kaido's: the tool is on the app's list
-  (`App.allowedTools`), or a person said yes to this very call. Then PCP's own
+  (`AllowedTool`), or a person said yes to this very call. Then PCP's own
   level for Kaido's token. Where PCP asks its owner too, the card links to PCP's
   page and Kaido looks every minute for the answer (`at_pcp`). Kaido passes no
   approval on: PCP has no way to take one from a client, and should have none,
   as whoever holds the token could then approve for itself. An owner who wants to
   be asked only once sets the tool to allowed for Kaido's token in PCP.
+- The list keeps what a tool did and took (tier and input schema) when a person
+  said yes. Once either differs, the entry goes and the tool asks again.
+  Destructive tools are never on it. Where a report from nobody known is behind
+  the fix, each call asks all the same (`fromAnonymous` in `fix/origin.ts`, which
+  follows what fixers filed). Connecting anew empties the list.
 - **What gives a fixer more is no registry action**, so no agent can do it:
   connecting, switching an app on, allowing a tool or a call
   (`lib/actions/pcp.ts`, as for trusted requesters). What takes away is one, for
   both doors. No text of a report or a session changes any of it.
 - The card shows the whole call, with what would not show written out
-  (`shownArgs`), and those bytes are what is sent. Before it runs, Kaido asks PCP
-  again what the tool does: one that went from reading to changing does not run.
+  (`shownArgs`), and those bytes are what is sent. So arguments that PCP would
+  fill in itself (`{"$result": …}`, its words in brackets) are refused
+  (`hasStandIn`). It also says when a repository of the app is not known to be
+  private. Before the call runs, Kaido asks PCP again what the tool does: one
+  whose tier or schema changed does not run. After that answer it looks at the
+  run once more, with its row held: a run that is over gets no call and no yes.
 - A call is a `ToolCall`. The session ends its turn with `KAIDO-WAIT: tools`, and
   the run is `queued` with `waitingForTools`: it holds no place, and goes on once
   all are answered (`lib/core/fix/tool-wait.ts`), or without them after 3 days.
@@ -1217,8 +1226,8 @@ that fills a seam there must keep honouring its override.
   what the tool said. That goes to the session alone, quoted as untrusted, and is
   deleted when the run ends.
 - Disconnecting deletes the tokens first, then revokes them in PCP. When PCP
-  refuses them, the connection counts as lost. Either way calls that wait are
-  cancelled.
+  refuses them, or Kaido cannot read them any more, the connection counts as
+  lost. Either way calls that wait are cancelled.
 
 ## Few taps
 

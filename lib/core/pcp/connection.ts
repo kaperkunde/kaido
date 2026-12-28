@@ -134,7 +134,7 @@ export async function startPcp(
   if (!address) return fail("INVALID", pcpErrors.address, { field: "address" })
   if (!readAddress(siteUrl())) return fail("INVALID", pcpErrors.kaidoAddress)
   const before = await db.pcpConnection.findUnique({ where: { orgId } })
-  if (before?.tokensBox) return fail("CONFLICT", pcpErrors.connected)
+  if (before && opened(before)) return fail("CONFLICT", pcpErrors.connected)
   const found = await discover(address)
   if (!found.ok) return found
   const { metadata } = found
@@ -165,10 +165,6 @@ export async function startPcp(
   } catch {
     return fail("UNAVAILABLE", pcpErrors.silent)
   }
-  // What was allowed was allowed for the tools of the one before.
-  if (before && before.address !== address) {
-    await db.app.updateMany({ where: { orgId }, data: { allowedTools: [] } })
-  }
   const fresh = {
     address,
     metadata: metadata as unknown as Prisma.InputJsonObject,
@@ -177,16 +173,25 @@ export async function startPcp(
     startedById: userId,
     stateExpiresAt: new Date(+now + STATE_MS),
   }
-  const { id } = await db.pcpConnection.upsert({
-    where: { orgId },
-    create: { orgId, ...fresh },
-    update: fresh,
-  })
-  await db.pcpConnection.update({
-    where: { id },
-    data: { verifierBox: box(id).seal(asked.codeVerifier) },
-  })
-  return ok({ url: asked.authorizationUrl.toString() })
+  const begun = await db.$transaction(async (tx) => {
+    // Again: another sign-in may have ended meanwhile.
+    const row = await held(tx, orgId)
+    if (row && opened(row)) return false
+    if (row?.tokensBox) await lose(tx, row, now)
+    const { id } = await tx.pcpConnection.upsert({
+      where: { orgId },
+      create: { orgId, ...fresh },
+      update: fresh,
+    })
+    await tx.pcpConnection.update({
+      where: { id },
+      data: { verifierBox: box(id).seal(asked.codeVerifier) },
+    })
+    return true
+  }, LOCK)
+  return begun
+    ? ok({ url: asked.authorizationUrl.toString() })
+    : fail("CONFLICT", pcpErrors.connected)
 }
 
 const NO_SIGN_IN = {
@@ -235,22 +240,33 @@ export async function finishPcp(
   } catch {
     return fail("INVALID", pcpErrors.signIn)
   }
-  if (!given.refresh_token) return fail("INVALID", pcpErrors.unreadable)
-  await db.pcpConnection.update({
-    where: { id: row.id },
-    data: {
-      ...sealed(
-        row.id,
-        given.access_token,
-        given.refresh_token,
-        given.expires_in,
-        now,
-      ),
-      connectedBy: input.admin.name,
-      connectedAt: now,
-      lostAt: null,
-    },
-  })
+  const { access_token: access, refresh_token: refresh } = given
+  if (!refresh) return fail("INVALID", pcpErrors.unreadable)
+  const kept = await db.$transaction(async (tx) => {
+    // Only where nobody began anew meanwhile, perhaps with another address.
+    const { count } = await tx.pcpConnection.updateMany({
+      where: {
+        id: row.id,
+        address: row.address,
+        clientId: row.clientId,
+        stateHash: null,
+      },
+      data: {
+        ...sealed(row.id, access, refresh, given.expires_in, now),
+        connectedBy: input.admin.name,
+        connectedAt: now,
+        lostAt: null,
+      },
+    })
+    if (count === 0) return false
+    // What was allowed was allowed for the connection before.
+    await tx.allowedTool.deleteMany({ where: { app: { orgId: row.orgId } } })
+    return true
+  }, LOCK)
+  if (!kept) {
+    await revoke(row, refresh)
+    return fail("INVALID", pcpErrors.signIn)
+  }
   return ok({ declined: false })
 }
 
@@ -268,10 +284,15 @@ function sealed(
   }
 }
 
-const opened = (row: PcpConnection): Tokens | null =>
-  row.tokensBox
-    ? tokensSchema.parse(JSON.parse(box(row.id).open(row.tokensBox)))
-    : null
+/** Null also where they cannot be read, as after a change of the secret key. */
+function opened(row: PcpConnection): Tokens | null {
+  if (!row.tokensBox) return null
+  try {
+    return tokensSchema.parse(JSON.parse(box(row.id).open(row.tokensBox)))
+  } catch {
+    return null
+  }
+}
 
 type Tx = Prisma.TransactionClient
 
@@ -294,7 +315,10 @@ export async function pcpToken(
   return db.$transaction(async (tx) => {
     const row = await held(tx, orgId)
     const tokens = row && opened(row)
-    if (!row || !tokens) return fail("CONFLICT", pcpErrors.notConnected)
+    if (!row || !tokens) {
+      if (row?.tokensBox) await lose(tx, row, now)
+      return fail("CONFLICT", pcpErrors.notConnected)
+    }
     const { address } = row
     const good = +row.expiresAt! - +now > RENEW_MS && tokens.access !== refused
     if (good) return ok({ address, token: tokens.access })
@@ -377,23 +401,28 @@ export async function disconnectPcp(
   }, LOCK)
   if (!had) return fail("NOT_FOUND", pcpErrors.notConnected)
   const { row, tokens } = had
-  if (!tokens) return ok({ ended: true })
+  if (!tokens) return ok({ ended: !row.tokensBox })
+  return ok({ ended: await revoke(row, tokens.refresh) })
+}
+
+/** Ends a token in PCP. Whether it said that it did. */
+async function revoke(row: PcpConnection, refresh: string): Promise<boolean> {
   const { revocation_endpoint: endpoint } = row.metadata as Prisma.JsonObject
-  if (typeof endpoint !== "string") return ok({ ended: false })
+  if (typeof endpoint !== "string") return false
   try {
     const answer = await pcpFetch(row.address)(endpoint, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       // Ends the whole token there, with its sign-ins.
       body: new URLSearchParams({
-        token: tokens.refresh,
+        token: refresh,
         token_type_hint: "refresh_token",
         client_id: row.clientId,
       }).toString(),
     })
-    return ok({ ended: answer.ok })
+    return answer.ok
   } catch {
-    return ok({ ended: false })
+    return false
   }
 }
 
