@@ -153,7 +153,7 @@ describe("fixes at once", () => {
     await pass()
     expect(await stateOf(a.id, b.id)).toEqual(["pr_open", "session_running"])
     expect((await session(b.id)).run.task).not.toMatch(
-      /KAIDO-WAIT|Other work in this repository/,
+      /KAIDO-WAIT: <Kaido issue number> merged|Other work in this repository/,
     )
   })
 
@@ -408,7 +408,9 @@ describe("a fix that waits for another", () => {
       baseBranch: "main",
     })
     expect((await session(b.id)).run.task).toContain(`Kaido issue ${a.number}`)
-    expect((await session(b.id)).run.task).not.toContain("KAIDO-WAIT")
+    expect((await session(b.id)).run.task).not.toContain(
+      "KAIDO-WAIT: <Kaido issue number> merged",
+    )
     const wanted = { issueNumber: a.number, until: "merged" as const, note: "" }
     expect(await waitTarget(test.db, await read(b.id), wanted)).toBeNull()
   })

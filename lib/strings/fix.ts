@@ -60,6 +60,13 @@ export const SETUP = {
   targetRulesHint: "Empty: the rules cannot ask for a merge.",
   checks: "Required checks",
   checksHint: "Comma separated. Empty: every check.",
+  checkMinutes: "Minutes a check may take",
+  checkMinutesHint:
+    "Each check has this long from its own start. Waiting for a free machine does not count.",
+  suggest: "Suggest from past checks",
+  suggested: (name: string, minutes: number) =>
+    `The slowest, ${name}, took ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Save to use this limit.`,
+  noTimes: "No finished checks were found to go by.",
   redGreen: "Red/green: reproduce bugs with a failing test first",
   redGreenHint:
     "A first session writes a test that shows the harm. The fix starts from it. A bug it cannot reproduce is fixed only if the fixer finds the cause in the code; otherwise it goes to a person.",
@@ -277,6 +284,10 @@ export const CHECKS = {
   noMachine:
     "No machine picked its tests up in 3 days. Look at what runs them. It still merges by itself once they pass.",
   refused: "The merge was refused.",
+  keepsMoving: (branch: string) =>
+    `Its checks passed, but ${branch} moved each time before it could be merged.`,
+  notUpdated: (branch: string) =>
+    `Its checks ran on older code, and the forge refused to bring in the newest ${branch}.`,
   issueClosed: "The issue was closed, so Kaido does not merge.",
   /** To the session, above the checks. */
   words:
@@ -316,12 +327,19 @@ export const PERMISSION = {
   notAsked: "That run no longer asks for a permission.",
   /** To the session, with the no. */
   words:
-    "Kaido declined this. Nobody allows a step here, so go on without it: leave it out, or reach the same end in a way that is safe and needs no permission. Do not try the same step again in other words. If other work was in the same command, run that on its own. Keep scratch files in a temporary folder outside the repository, and leave them there. Only when you truly cannot go on without this step, end your turn the way your task gives for what only a person can do, and say which step it is and why it is needed.",
+    "Kaido declined this. Nobody allows a step here, so go on without it: leave it out, or reach the same end in a way that is safe and needs no permission. Do not try the same step again in other words. If it only read or searched a file, do that with your Read or Grep tool instead of a command. If other work was in the same command, run that on its own. Keep scratch files in a temporary folder outside the repository, and leave them there. Only when you truly cannot go on without this step, end your turn the way your task gives for what only a person can do, and say which step it is and why it is needed.",
 }
 
 /** To every session. Removing a file can stop it for a permission. */
 export const SCRATCH_RULE =
   "- Keep scratch files in a temporary folder outside the repository, never in its root folder, and do not clean them up."
+
+/**
+ * To every session. Claude saves long output in a folder of its own, where a
+ * command can stop it for a permission and its file tools do not.
+ */
+export const SAVED_OUTPUT_RULE =
+  "- When long output was saved to a file for you, read and search that file with your Read and Grep tools, never with a shell command: a command there can stop you for a permission."
 
 /** Checks that are queued: no machine is free to run them. */
 export const MACHINE = {
@@ -333,6 +351,8 @@ export const MACHINE = {
   over: "Its tests no longer wait for a machine",
   /** One that was left to a person because its checks took too long. */
   again: "Its checks are in after all",
+  /** Its checks were on older code. The detail names the branch. */
+  updated: "Tested again with the newest code",
 }
 
 /** Checks that fail for a reason outside the code. */
@@ -543,6 +563,14 @@ export const REPRODUCE = {
     "A failing test was written, but it could not be used: the fix run says why. Approve to let the fixer look for the cause without it.",
   said: "The reproducer wrote",
   by: "Reproducer",
+}
+
+/** Reports without a key that nobody has agreed to. */
+export const KEYLESS = {
+  leftOut: (run: number, count: number) =>
+    count === 1
+      ? `Fix run #${run} started without the text of one report: it came without a key after the fix was decided, and its address is not confirmed. If the fixer should know what it says, write that as a comment.`
+      : `Fix run #${run} started without the text of ${count} reports: they came without a key after the fix was decided, and their addresses are not confirmed. If the fixer should know what they say, write that as a comment.`,
 }
 
 /** Comments the team writes for the fixer. */

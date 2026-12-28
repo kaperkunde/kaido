@@ -31,8 +31,19 @@ export type SubmitInput = {
   ip: string
   /** The sender's name for this one report. Sent again, it is stored once. */
   sendKey?: string | null
+  /** Sent through the API without a key, not with the form. */
+  keyless?: boolean
   now?: Date
 }
+
+/**
+ * Reports of people whose address is not proven, in 10 minutes. However many
+ * networks they come from, each costs storage and the AI's work. The form and
+ * the API without a key each have these for themselves, so that neither uses up
+ * the other's.
+ */
+export const APP_LIMIT = 30
+export const INSTALL_LIMIT = 100
 
 export type Submitted =
   /** Dropped as a bot's: shown as sent. */
@@ -103,11 +114,35 @@ export async function submitReport(
       )
     ).length > 0
   const proven = signedIn && !listed
+  const way = input.keyless ? "keyless" : "form"
+  // Not for a proven address, so that a flood does not shut those people out.
+  if (
+    !proven &&
+    !(
+      within(APP_LIMIT, HOUR / 6, `report:${way}:app:${app.id}:*`) &&
+      within(INSTALL_LIMIT, HOUR / 6, `report:${way}:all:*`)
+    )
+  ) {
+    return tooMany()
+  }
   // Apart from the mails, so that nobody else can use up a signed-in one's.
   const allowed =
     !email ||
     (proven ? within(5, HOUR, `report:email:${email}`) : mayMail(email))
   if (!allowed) return tooMany()
+
+  // Without a key, the answer must not tell who is blocked: like a listed
+  // address's, the report is held, and its link then says so to the owner.
+  const blocked =
+    input.keyless === true &&
+    email !== null &&
+    (await db.reporter.count({
+      where: {
+        appId: app.id,
+        externalId: `email:${email}`,
+        blockedAt: { not: null },
+      },
+    })) > 0
 
   const ingested = await ingestReport(db, {
     appId: app.id,
@@ -116,7 +151,8 @@ export async function submitReport(
     reporter: { email, emailConfirmed: proven },
     ipHash,
     holdForConfirmation:
-      Boolean(email) && !proven && (rules.holdEmail || listed),
+      Boolean(email) && !proven && (rules.holdEmail || listed || blocked),
+    keyless: input.keyless,
     // Apart from the keys an app's own server uses: a stranger could take one,
     // and that report would then be refused.
     sendKey: input.sendKey ? `portal:${input.sendKey}` : null,

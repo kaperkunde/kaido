@@ -2,6 +2,8 @@ import { llmConfigProblem, modelFor } from "@kaperkunde/ai"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { forgeFor } from "@/lib/core/forge"
+import { ModelError, safeWords } from "@/lib/core/model/failure"
+import { modelStop } from "@/lib/core/model/state"
 import { llmConfig, reviewRunner } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullOpinion } from "@/lib/generated/prisma/client"
@@ -15,7 +17,6 @@ import {
   changedPackages,
   diffKey,
   opinionMessage,
-  outOfUsage,
 } from "./opinion-ask"
 import { markPullsStale } from "./read"
 import { storedPulls } from "./snapshot"
@@ -33,6 +34,11 @@ const AGAIN_MS = 10 * MINUTE
 /** How long nobody is asked once the usage is out. */
 const PAUSE_MS = 15 * MINUTE
 const MAX_TRIES = 3
+/**
+ * What is left of them once the model works again: fewer than count as a stop
+ * (model/state.ts), so that one it can never answer comes to an end.
+ */
+const TRIES_AFTER_STOP = 2
 const FAILURES_IN_A_ROW = 3
 const PER_PASS = 10
 
@@ -114,15 +120,16 @@ async function lookAt(
   // A fixed rule decides it, once the list has read the diff too.
   if (databaseMoves(files).length > 0) return "changed"
 
-  const diff = diffKey(files)
+  const change = diffKey(files)
   const snapshot = await db.pullRequestSnapshot.findUnique({
     where: { repoId: pull.repoId },
   })
   const stored = storedPulls(snapshot?.items).find(
     (item) => item.number === pull.number && item.headSha === pull.head,
   )
-  if (!row.verdict && diff && stored && !stored.headByPerson) {
-    // A bot rebased it: what was said of the same change still holds.
+  /** A bot rebased it: what was said of the same change still holds. */
+  const takeOver = async (diff: string | null): Promise<boolean> => {
+    if (row.verdict || !diff || !stored || stored.headByPerson) return false
     const same = await db.pullOpinion.findFirst({
       where: {
         repoId: pull.repoId,
@@ -131,17 +138,20 @@ async function lookAt(
         diff,
         verdict: { not: null },
         pending: false,
+        tries: 0,
       },
       orderBy: { madeAt: "desc" },
     })
-    if (same) {
-      await save(same, diff)
-      return "done"
-    }
+    if (same) await save(same, diff)
+    return same !== null
   }
+  if (await takeOver(change)) return "done"
 
   const uses = await findUses(forge, repo, pr.base, changedPackages(files))
   const unchecked = uses.some(({ state }) => state === "unknown")
+  // Under a key of its own: it holds only while the check still fails.
+  const diff = unchecked && change ? `unchecked:${change}` : change
+  if (unchecked && (await takeOver(diff))) return "done"
   const said = await askOpinion(
     runModel,
     model,
@@ -158,9 +168,36 @@ async function lookAt(
     unchecked,
   )
   if (!said) return "failed"
-  // Without the diff no rebase takes it over: the check may work by then.
-  await save(said, unchecked ? null : diff)
+  await save(said, diff)
   return "done"
+}
+
+/**
+ * No new one could be made, so what was said before, also of older commits,
+ * ends without a mark of its age. Only a step stays, as it holds a merge that
+ * could do harm.
+ */
+const dropOld = (db: Db, { repoId, prNumber }: PullOpinion) =>
+  db.pullOpinion.updateMany({
+    where: { repoId, prNumber, verdict: { not: "step" } },
+    data: { verdict: null, summary: null, diff: null, madeAt: null },
+  })
+
+/** Given up while the model was stopped: to be made once it works. */
+const GIVEN_UP_IN_STOP = { pending: false, limited: true }
+
+/** The model works again: what was given up in its stop has its turn. */
+async function takeUpAgain(db: Db): Promise<void> {
+  if (await modelStop(db)) return
+  await db.pullOpinion.updateMany({
+    where: GIVEN_UP_IN_STOP,
+    data: {
+      pending: true,
+      limited: false,
+      retryAt: null,
+      tries: MAX_TRIES - TRIES_AFTER_STOP,
+    },
+  })
 }
 
 /** One pass over every organization. Returns how many it looked at. */
@@ -169,7 +206,8 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
   const config = llmConfig()
   if (!config.enabled || llmConfigProblem(config)) return 0
   if (await modelPaused(db, clock())) return 0
-  const runModel = reviewRunner(config)
+  await takeUpAgain(db)
+  const runModel = reviewRunner(db, config)
   const orgs = await db.organization.findMany({
     where: { repos: { some: { pullRequestSnapshot: { isNot: null } } } },
     select: { id: true, model: true },
@@ -191,11 +229,12 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
       if (!row) continue
       looked++
       let came: Awaited<ReturnType<typeof lookAt>>
+      let modelFailed = false
       try {
         came = await lookAt(db, pull, row, model, clock())
         if (came === "done") failures = 0
       } catch (error) {
-        if (outOfUsage(error)) {
+        if (error instanceof ModelError && error.noRoom) {
           await db.pullOpinion.update({
             where: { id: row.id },
             data: {
@@ -205,12 +244,11 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
           })
           return looked
         }
-        // Only the class of error: a message may carry a diff or a key.
         console.error(
-          "[pulls] the model could not be asked",
-          error instanceof Error ? error.name : "error",
+          `[pulls] the model could not be asked: ${safeWords(error)}`,
         )
         came = "failed"
+        modelFailed = error instanceof ModelError
         failures++
       }
       if (came === "changed") {
@@ -222,10 +260,18 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
       }
       if (came === "failed") {
         const tries = row.tries + 1
+        const over = tries >= MAX_TRIES
         await db.pullOpinion.update({
           where: { id: row.id },
-          data: { tries, pending: tries < MAX_TRIES },
+          data: {
+            tries,
+            pending: !over,
+            ...(over && modelFailed && (await modelStop(db))
+              ? { ...GIVEN_UP_IN_STOP, retryAt: null }
+              : {}),
+          },
         })
+        if (over) await dropOld(db, row)
       }
       if (failures >= FAILURES_IN_A_ROW) return looked
     }
@@ -252,7 +298,10 @@ export async function tick(db: Db): Promise<string> {
   return "started"
 }
 
-/** A person asks for a new one. What it said before holds until then. */
+/**
+ * A person asks for a new one. What it said before holds until then, or until
+ * none could be made.
+ */
 export async function askAgain(
   db: Db,
   input: { orgId: string; repoId: string; number: number; now: Date },

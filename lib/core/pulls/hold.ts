@@ -13,7 +13,8 @@ import { lastSaid, type Said } from "./opinion"
  * the code comes first, or it has no use any more. Kaido sees one kind of step
  * in the diff, the fixer (`PullRun.holdWhy`) and Kaido's opinion can name any;
  * both are untrusted. It holds until a person who was shown this very reason
- * merges anyway. An opinion on an older commit holds until there is a new one.
+ * merges anyway. An opinion on an older commit holds until there is a new one;
+ * where none could be made, only a step does.
  */
 export function holdReason(
   moves: DatabaseMove[],

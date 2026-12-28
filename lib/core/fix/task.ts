@@ -1,7 +1,7 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
-import { RETRY, SCRATCH_RULE, WAIT } from "@/lib/strings/fix"
+import { RETRY, SAVED_OUTPUT_RULE, SCRATCH_RULE, WAIT } from "@/lib/strings/fix"
 
 import { inWords } from "./ask"
 import { askCallRules, type AskCall } from "./ask-call"
@@ -26,7 +26,7 @@ import {
 } from "./protected"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
-import { waitRules } from "./wait"
+import { ISSUE_WAIT_RULES, waitRules } from "./wait"
 
 export { scrub }
 
@@ -332,7 +332,8 @@ export function doesNotFit(input: TaskInput): boolean {
 /**
  * `short` leaves out what each repository holds, how to ask for one, how to
  * recommend closing the issue, how to set a question apart or ask it by a call,
- * where scratch files go, and how to tell of a problem elsewhere.
+ * where scratch files go, how to read saved output, how to wait for an issue,
+ * and how to tell of a problem elsewhere.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -354,7 +355,7 @@ function assemble(input: TaskInput, short: boolean) {
     ...readRules(input, instructions !== "" && !reproducing, short),
     ...protectedRules(input),
     "- Do not put secrets in the code, in commits or in a workflow.",
-    short ? null : SCRATCH_RULE,
+    ...(short ? [] : [SCRATCH_RULE, SAVED_OUTPUT_RULE]),
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.trusted
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
@@ -372,6 +373,7 @@ function assemble(input: TaskInput, short: boolean) {
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
             : []),
+          ...(short ? [] : [ISSUE_WAIT_RULES]),
           noteRules(input.confidential),
           ...(short ? [] : [findingRules(true)]),
         ]),

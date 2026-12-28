@@ -18,6 +18,8 @@ import { after } from "next/server"
 import { changePassword, createAdmin } from "@/lib/core/auth"
 import { mailSignIn } from "@/lib/core/portal/account"
 import { cleanEmail, mayMail, mayMailAdmin } from "@/lib/core/portal/shared"
+import { lastingKey } from "@/lib/core/security/counters"
+import { networkOf } from "@/lib/core/security/network"
 import { needsSetup, setupTokenMatches } from "@/lib/core/setup"
 import { paths, siteUrl } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
@@ -33,8 +35,8 @@ const tooMany = () =>
   fail("RATE_LIMITED", "Too many attempts. Wait a few minutes and try again.")
 
 async function limited(what: string, email?: string): Promise<boolean> {
-  const keys = [`${what}:ip:${await clientIp()}`]
-  if (email) keys.push(`${what}:email:${email.toLowerCase()}`)
+  const keys = [`${what}:ip:${networkOf(await clientIp())}`]
+  if (email) keys.push(lastingKey(`${what}:email`, email.toLowerCase()))
   return keys.map((key) => checkRateLimit(key, WINDOW).allowed).includes(false)
 }
 

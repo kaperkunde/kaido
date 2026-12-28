@@ -26,6 +26,9 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   requiredChecks: form.has("requiredChecks")
     ? lines(form.get("requiredChecks"), /[,\n]/)
     : undefined,
+  checkMinutes: form.has("checkMinutes")
+    ? Number(form.get("checkMinutes"))
+    : undefined,
   protectedPaths: lines(form.get("protectedPaths"), /\n/),
   mergeWorkflows: form.get("mergeWorkflows") === "on",
   environmentId: String(form.get("environmentId") ?? "").trim() || null,
@@ -36,8 +39,15 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   parallelFixes: form.has("parallelFixes")
     ? Number(form.get("parallelFixes"))
     : undefined,
+  batching: form.has("batchMax") ? form.get("batching") === "on" : undefined,
+  batchMax: form.has("batchMax") ? Number(form.get("batchMax")) : undefined,
+  slowChecks: form.has("slowChecks")
+    ? lines(form.get("slowChecks"), /[,\n]/)
+    : undefined,
 }))
 
+export const suggestCheckLimitAction = callAction(fix.suggestLimit)
+export const tryBatchingAction = callAction(fix.startBatchTrial)
 export const getFixSetupAction = callAction(fix.getFixSetup)
 export const listFixRunsAction = callAction(fix.listFixRuns)
 export const getFixRunAction = callAction(fix.getFixRun)

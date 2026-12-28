@@ -16,6 +16,20 @@ export const ciCheck = (
   name = "test",
 ): ForgeCheckRun => ({ name, state, url: `https://ci.example/${name}` })
 
+/** Checks on one machine, which does them one after another from `from`. */
+export const oneMachine = (
+  names: string[],
+  { from, now, minutes }: { from: Date; now: Date; minutes: number },
+): ForgeCheckRun[] =>
+  names.map((name, i) => {
+    const startedAt = new Date(+from + i * minutes * MINUTE)
+    const finishedAt = new Date(+startedAt + minutes * MINUTE)
+    if (now < startedAt) return { ...ciCheck("pending", name), queued: true }
+    return now < finishedAt
+      ? { ...ciCheck("pending", name), startedAt }
+      : { ...ciCheck("passed", name), startedAt, finishedAt }
+  })
+
 export function pullBench(
   test: () => TestDb,
   fakes: () => ReturnType<typeof useFakes>,

@@ -15,6 +15,7 @@ type File = {
 describe("looking for a text in the files on GitHub", () => {
   let server: Awaited<ReturnType<typeof fakeServer>>
   let files: File[] = []
+  let submodules: string[] = []
   let truncated = false
   let refused: FakeReply | null = null
 
@@ -27,6 +28,7 @@ describe("looking for a text in the files on GitHub", () => {
           truncated,
           tree: [
             { path: "src", type: "tree", sha: "d1" },
+            ...submodules.map((path) => ({ path, type: "commit", sha: "e1" })),
             ...files.map(({ path, text, size }, i) => ({
               path,
               type: "blob",
@@ -68,6 +70,7 @@ describe("looking for a text in the files on GitHub", () => {
   beforeEach(() => {
     server.requests.length = 0
     files = []
+    submodules = []
     truncated = false
     refused = null
   })
@@ -128,6 +131,15 @@ describe("looking for a text in the files on GitHub", () => {
       { path: "logo.png", text: null, size: 90_000_000 },
     ]
     expect(await search("ssh2")).toMatchObject({ complete: true })
+  })
+
+  it("is not complete where a submodule was left out", async () => {
+    files = [{ path: "a.ts", text: 'import "ws"' }]
+    submodules = ["vendor/lib"]
+    expect(await search("ws", "ssh2")).toMatchObject({
+      found: [[{ path: "a.ts" }], []],
+      complete: false,
+    })
   })
 
   it("does not start on more than it can read", async () => {

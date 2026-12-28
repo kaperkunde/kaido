@@ -53,7 +53,17 @@ reason.
   again under the app's intake lock.
 - Software people run themselves has no key. Its reports
   (`lib/core/portal/api.ts`) go through `submitReport` like the portal's form:
-  the same switch, rules and limits, and nothing the sender says is vouched for.
+  the same rules and limits, and nothing the sender says is vouched for. It has
+  a switch of its own (`App.portalKeyless`) besides the portal's. Until such a
+  report's address is confirmed, a fix waits for a person (`Report.keyless`,
+  `review/execute.ts`), and the answer is the same for every address, listed or
+  blocked. One that joins after the fix was decided stays out of the session's
+  task until then, or until a person decides on a fix again
+  (`fix/keyless.ts`); the issue says so. The form and these reports have the
+  same limits, each counted apart.
+- Limits a flood must not reset have a key ending in `:*`
+  (`lib/core/portal/shared.ts`): the store never drops those, so there may only
+  be a few thousand.
   Its `Idempotency-Key`s are kept apart from those of keyed apps.
 - Other reports are compared by their vectors (`intake/match.ts`).
   `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
@@ -129,7 +139,10 @@ webhook. Never put it on the forge or in the public API's answer.
   address only where the person agreed to that (`maySignIn`): it may be a
   stranger's link.
 - `/sign-in` serves admins and reporters, says the same for every address, and
-  mails after it answered. Better Auth's own endpoint for a link is closed. All
+  mails after it answered. Better Auth's own endpoints for a link, a password
+  and changing one are closed: only Kaido's forms have the limits. Those count
+  an IPv6 network (/64) as one, and tries for an address in counters that other
+  traffic cannot push out (`lastingKey`, a fixed number of them). All
   mail a stranger can have sent to an address shares one limit (`mayMail`), but
   for an admin's sign-in links, which have their own (`mayMailAdmin`).
 - Every `User` is created with a verified address (`lib/core/auth.ts`): Better
@@ -182,6 +195,8 @@ webhook. Never put it on the forge or in the public API's answer.
   with secrets before anybody looked.
 - Other protected files change only where the team or the trusted request asks
   for that change, and never in a pull request run. Those under `.env` never.
+- A fix run that Kaido would merge (`merge_dev`) never merges with a change to
+  `.github/**`, also where `Repo.protectedPaths` leaves that out.
 - A pull request that changes `.github/**` merges only by a person's press, and
   not at all where `Repo.mergeWorkflows` is off: then on GitHub. The press uses
   `workflowToken` (`lib/core/forge/github/app.ts`), made for that one call; the
@@ -244,8 +259,11 @@ wizard does not take it for the user's own first app.
 - `opinion-tick.ts` (its own scheduler area, in the background) asks the
   reviewer's model where the list says `looking`: ten a minute at most, one at
   a time. A bot's rebase with the same added and removed lines (`diffKey`) takes
-  the old one over. Three tries ten minutes apart, then it is `failed`.
-- Usage that is out (`outOfUsage`) is no try: nobody is asked for 15 minutes,
+  the old one over. Three tries ten minutes apart, then it is `failed`, and what
+  was said before is dropped (`dropOld`). Only an old step goes on holding.
+  Those given up while the model counted as stopped get two more tries once it
+  works, within the same ten a minute.
+- Usage that is out (`ModelError.noRoom`) is no try: nobody is asked for 15 minutes,
   and the rows say `paused`. Those count as ready again, so that a model without
   credit does not hide them from the badge; `looking` ones do not count.
 - The model gets the diff, the description and, for up to three dependencies
@@ -255,9 +273,12 @@ wizard does not take it for the user's own first app.
   cover, so an empty answer proves nothing: then the files of the base branch
   are read (`searchFiles`), within limits. The model is told which it was:
   found, not there, or could not search. With the last, a close is not accepted
-  and the summary says that it could not be checked.
+  and the summary starts with that it could not be checked. A rebase then checks
+  again, and asks the model only where that gives something. Submodules are not
+  read, so with one nothing is "not there".
 - It holds merges by `holdReason` and nothing else, so every way to merge asks
-  it. One on an older commit holds until there is a new one.
+  it. One on an older commit holds until there is a new one,
+  or none could be made.
 - "Fix first" does not hold: a press has to send the reason back, or `fixFirst`,
   which gives it to the fixer (`PullRun.toFix`). That run merges only once the
   fixer pushed something.
@@ -360,7 +381,9 @@ wizard does not take it for the user's own first app.
   update it opened (`lib/core/pulls/rebase.ts`). The bot made the push, every
   commit beyond the base is signed as its own or was added by the fixer in this
   run, and title, branch and base are the same, with no file more than on the
-  commit the person saw. The run goes on at the new head and waits for the
+  commit the person saw. In `.github/**` the changes themselves have to be the
+  same, by their patches: else, or where the forge does not show one, the merge
+  ends and takes a new press. The run goes on at the new head and waits for the
   checks that ran before (`startSha` stays). The title is compared until the
   merge, as a bot writes it after the push. Where the fixer's commits are gone,
   what they were tried for no longer counts.
@@ -418,7 +441,8 @@ wizard does not take it for the user's own first app.
 - One run at a time has a branch. A press while a fix run has it (`fixClaim`)
   waits (`heldById`), and takes over the commits that run checked, where
   `onlyOurs` finds each one signed by a session of Kaido's or by its App: the
-  branch is open to the team. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
+  branch is open to the team. Where they change `.github/**`, it ends green for
+  one more press. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
   press.
 - With `Organization.pullJudge` (off by default) a session also judges those that
   need no fix, by the rule and what the repository's apps add (`App.pullRule`).
@@ -468,6 +492,26 @@ wizard does not take it for the user's own first app.
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.
 
+## When the model cannot be asked
+
+- Every call to the install's model goes through `reviewRunner`
+  (`lib/core/review/llm.ts`). It throws a `ModelError` alone
+  (`lib/core/model/failure.ts`): budget, key, rate, outage or refused. Its
+  message is safe to log and its `sentence` is for people.
+- There is one model, so one row (`ModelState`, `lib/core/model/state.ts`). It
+  counts as stopped at once without budget or with a wrong key, else after three
+  failures in a row for one reason. Then Issues shows a line and each admin gets
+  one mail: none for the same reason within a day, and while it lasts at most
+  one a day, also where the reason changes. Any call that works clears it.
+- While stopped, one small call an hour looks again (`model/look.ts`, its own
+  scheduler area). Without budget nothing else is sent, but for what a person
+  presses. Cards then come in Kaido's own words, and an issue's app is asked of
+  a person, as for any failure.
+- A run that the model ended is `ReviewRun.cutOff`: the reviewer's tick goes on
+  with it once the model works, at the latest 15 minutes later.
+- `ModelUsage` counts calls and tokens by month and purpose, for the install. A
+  refused call used nothing.
+
 ## Out of usage
 
 - Every session runs on one Claude account, so there is one pause for all of
@@ -493,19 +537,68 @@ wizard does not take it for the user's own first app.
 
 ## Checks that wait for a machine
 
-- Checks may take 60 minutes (`CI_TIMEOUT_MS`), counted while one of them runs.
-  While all that is left is queued (`ForgeCheckRun.queued`, only from GitHub's
-  check runs), Kaido goes on waiting, for 3 days in all
-  (`lib/core/fix/free-machine.ts`). When that ends, the 60 minutes start anew.
+- Each check may run for `Repo.checkMinutes` (60 by default), from its own start
+  (`checkTime` in `lib/core/fix/free-machine.ts`). Where the forge gives none, or
+  a required one does not show, that starts anew with each check that starts or
+  finishes. A fix has 3 days for all of it, so that pushes cannot stretch it.
+  `suggest_check_limit` proposes a limit from past checks; it reads the forge, so
+  no page does it unasked.
+- While all that is left is queued (`ForgeCheckRun.queued`, only from GitHub's
+  check runs), no time counts, and Kaido goes on waiting, for 3 days in all.
   A required or expected check that does not show is not a queued one.
 - A fix run says so in `ciState`, a pull request run in `awaits`. The fix run
   stays `waiting_ci` but holds no place, is looked at every 3 minutes, and goes
-  on with a comment. After 3 days a person gets it; a merge that was asked for
+  on with a comment. Only as many as the repository has places wait like this:
+  each one more holds a place, so that the queue does not grow without end
+  (`lib/core/fix/places.ts`). After 3 days a person gets it; a merge that was asked for
   stays asked.
 - A run a person got only for that time (`ciState` "timed out") goes on by
   itself once the checks of the same commit are in (`lateChecks`): it is
   delivered again, with every look on the way. Not when its branch moved, a
   step comes first, or a later run or a pull request run is at it.
+- It starts only into a free place. Its checks can be days old, so without
+  batches one goes on at a time for each target branch (one whose session has
+  waited an hour for a person lets the next go), and it merges only at a
+  commit that has all of that branch: else Kaido merges the branch in and waits
+  for the checks again, three times at most. Its pull request into another base
+  branch is closed then, as it would bring the target branch along.
+
+## Merges that are tested together
+
+- With `Repo.batching`, the checks named in `slowChecks` run on a batch and not
+  on each pull request (`lib/core/batches`). Off by default.
+- A run that would merge now joins the line instead (`joinLine`, a
+  `MergeEntry`): a pull request run in `check`, a fix run in `watchChecks`. It
+  does so again at each look, so `okAt` says that every rule before a merge
+  held a moment ago. A fix run in line (`ciState` "in a batch") holds no place.
+- `batches/run.ts` works the line once a minute, one batch for each base branch
+  at a time, and never waits for a batch to fill. It merges the members into
+  the newest base branch on `kaido-build/<base>`, which sets nothing off, and
+  then puts the result on `kaido-batch/<base>` in one push.
+- Green: each member's run looks once more, and the base branch moves forward,
+  never by force, to the very commit that was tested. GitHub then shows the pull
+  requests as merged, with merge commits also where the repository squashes. A
+  branch rule that forbids that push stops the batch with that reason.
+- The base branch or a member changed: built and tested again. Once the base
+  branch moved three times, a test is finished before the batch is built anew,
+  and after three more in vain a person decides.
+- Red: halves, one after another. One alone is tested a second time, and the
+  base branch by itself where its commit does not say how it stands. What fails
+  there too is nobody's: they wait until it moves, or 6 hours. Else the failed
+  checks are left on the entry (`verdict`), and the run acts on them as if they
+  had failed on its own commit.
+- Alone in a batch: protected and workflow files, and database migrations. Never
+  in one batch: two that change the same file.
+- The required checks have to show on the batch's commit too, also in the
+  trial. One that was skipped there counts only where it did not run on a
+  member's own commit either (`leftOut`).
+- A slow check that was skipped or did not start is not passed (`judgeBatch`),
+  also with batching off while `slowChecks` names it (`ownChecks`): the workflow
+  may still skip it. Turning it on takes a trial (`try_batching`) that saw them
+  run on such a branch, on an empty commit of its own. Kaido shows the lines for
+  the workflow and does not change it.
+- Its wait for checks follows the rules above: the limit for each that runs,
+  and 3 days in the queue.
 
 ## Checks that fail for a reason outside the code
 
@@ -667,6 +760,13 @@ wizard does not take it for the user's own first app.
   app a merged fix must also run, so that waits for the next start of the
   process: Kaido does not know which commit it is. Closed otherwise, or after 14
   days, a person gets the question.
+- A fix session can also name an issue there is: `KAIDO-WAIT: <issue> live`, or
+  `kaido <issue>` for one of the app for problems with Kaido, which may be in
+  another organization. It waits the same way and within the same two waits
+  (`FixRun.waitedForIssues`), also where a repository has one place. It asked
+  nothing, so without a solution its session goes on and is told so. Not waited
+  for: its own issue, and one whose runs wait for it in turn (`leadsTo`). Two
+  that begin at the same moment could still form a circle: 14 days end it.
 
 ## Who judges a report
 
@@ -678,6 +778,8 @@ wizard does not take it for the user's own first app.
   review: rules, approvals and strategies hold, and nothing goes to the fixer
   unread. After a run with an error the next such run waits 15 minutes. A
   scheduled run that is due meanwhile starts after it.
+  A person can start a run or review one issue meanwhile. A run leaves out an
+  issue that a person is having reviewed (`issuesForRun`).
 - `Organization.reviewNextAt` is one scheduled run at a time a person chose.
   The schedule waits for it: only that time is due until the tick has taken it
   and cleared it. A period of the schedule that is due then counts as done.
@@ -893,6 +995,9 @@ that fills a seam there must keep honouring its override.
   session's start or the last time a person dealt with it. The next one, or one
   that still stands 5 minutes after the no, waits for a person: the run is
   `blocked` and its card has what the session wants to run, and why.
+- Tasks keep sessions clear of what is known to stop them: removing scratch files
+  (`SCRATCH_RULE`), and a shell command on the long output that Claude saved
+  outside the repository, which its file tools read freely (`SAVED_OUTPUT_RULE`).
 - "Go on without it" (`go_on_without_permission`) only lets the run go on; the
   next pass declines what is still asked. Allowing is done in the session, where
   the request is left standing.

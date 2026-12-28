@@ -1,10 +1,20 @@
 # Changelog
 
+The newest changes are in [changelog/](changelog), one file each, until a release
+moves them here. Add new ones there, not in this file.
+
 ## Unreleased
 
-- The fixer's task now says which issue its reports are about, and lists the
-  other work in the repository after them. A session could take the reports for
-  those of another issue, and then asked a person what its own issue says.
+- Pull requests that are ready can be tested together: Kaido merges them into
+  one temporary branch, runs the slow checks there once, and lands all of it as
+  tested. When that fails, it tests each half until the one that fails is found;
+  that one goes back to the fixer and the rest still merges. Off by default. To
+  turn it on, name the slow checks in the repository's fix setup, add the lines
+  shown there to the workflow, and run the trial. The pull request list shows
+  who is in a batch and lets you take one out or stop it. Over MCP: `batching`,
+  `batchMax` and `slowChecks` in the fix setup, `batch` in
+  `list_pull_requests`, and `try_batching`, `take_out_of_batch` and
+  `stop_batch`. New migration.
 - Software that people run themselves can send reports straight to Kaido without
   an API key: `POST /api/v1/apps/<org>/<app>/reports`, for every app whose portal
   is on, by the portal's settings and limits. The answer says whether the person

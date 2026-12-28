@@ -146,6 +146,13 @@ describe("the card of what waits", () => {
     const cut = card(oneLine(reasoning, 400))
     expect(cut).toMatch(/aria-expanded="false"[^>]*>More<\/button><\/div>/)
     expect(cut.match(more)).toHaveLength(2)
+    // Not a second time in the details.
+    expect(
+      shown(["web"], {
+        ...suggests({ kind: "hold" }, { why: oneLine(reasoning, 400) }),
+        verdict: { reasoning, label: null },
+      } as unknown as Partial<QueueItem>),
+    ).not.toContain(CARD.reasoning)
     // Its own words are whole already: only the buttons have a More.
     const own = card("Only a person can say.")
     expect(own).toContain("Only a person can say.")
@@ -178,6 +185,8 @@ describe("the card of what waits", () => {
     )
     expect(row(html)).toEqual(row(shown(["worker"], { ask })))
     expect(html).toContain("Follow the system?")
+    // The page has it.
+    expect(html).not.toContain(rest.title)
   })
 
   it("asks nothing while the card is not complete", () => {
@@ -234,13 +243,27 @@ describe("a card with a suggestion", () => {
     { recommended: { action: "hold" }, options: [{ action: "fix" }] },
   )
 
-  it("has Fix beside it, and says what that does", () => {
+  it("has Fix beside it, and says only what that does not say", () => {
     const html = shown(["web"], hold)
     expect(row(html).slice(0, 2)).toEqual([
       ["main", QUEUE.approve.hold],
       ["outline", QUEUE.approve.fix],
     ])
-    expect(html).toContain(QUEUE.effect.pr("web"))
+    expect(html).not.toContain(QUEUE.effect.pr)
+    const fix = suggests(
+      { kind: "fix", repoId: "web" },
+      { recommended: { action: "fix" } },
+    )
+    expect(shown(["web"], fix)).not.toContain(`(${ABANDON.recommended})`)
+    expect(shown(["web", "worker"], fix)).toContain(QUEUE.effect.where("web"))
+    const merges = renderToStaticMarkup(
+      <TriageQueue
+        items={[item(["web"], fix)]}
+        total={1}
+        repos={{ web: { ...repos.web, strategy: "merge_dev" } }}
+      />,
+    )
+    expect(merges).toContain(QUEUE.effect.merge("dev"))
     // Of several, the repository is chosen first.
     expect(shown(["web", "worker"], hold)).toMatch(
       /aria-expanded="false"[^>]*>Fix</,

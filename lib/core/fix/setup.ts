@@ -1,8 +1,10 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import { isProven } from "@/lib/core/batches/view"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
+import { BATCH } from "@/lib/strings/batches"
 
 /** Which repositories may be fixed, and how. Set here, never by report text. */
 
@@ -23,6 +25,7 @@ export const protectedPathsOf = (repo: {
 
 /** Every session runs on one Claude account. */
 export const PARALLEL_MAX = 5
+export const BATCH_MAX = 10
 
 /** What is left out stays as it is. */
 export type FixSetupInput = {
@@ -37,12 +40,18 @@ export type FixSetupInput = {
   /** Off without redGreen. */
   onlyReproduced?: boolean
   requiredChecks?: string[]
+  /** 10 to 1440. */
+  checkMinutes?: number
   protectedPaths?: string[]
   mergeWorkflows?: boolean
   environmentId?: string | null
   /** 1 to 5. */
   parallelFixes?: number
   instructions?: string
+  batching?: boolean
+  /** 1 to 10. */
+  batchMax?: number
+  slowChecks?: string[]
 }
 
 export async function saveFixSetup(
@@ -67,6 +76,30 @@ export async function saveFixSetup(
         ? repo.targetBranch
         : input.targetBranch
       : null
+
+  const batching = input.batching ?? repo.batching
+  const slowChecks = [...new Set(input.slowChecks ?? repo.slowChecks)]
+  if (batching) {
+    if (repo.connection.provider !== "github") {
+      return fail("INVALID", BATCH.github)
+    }
+    const field = "slowChecks"
+    if (slowChecks.length === 0) {
+      return fail("INVALID", BATCH.needNames, { field })
+    }
+    const { batchProven } = repo
+    if (!isProven({ slowChecks, batchProven })) {
+      return repo.batching
+        ? fail("CONFLICT", BATCH.offFirst, { field })
+        : fail(
+            "CONFLICT",
+            BATCH.unproven(
+              slowChecks.filter((name) => !batchProven.includes(name)),
+            ),
+            { field },
+          )
+    }
+  }
 
   if (input.enabled) {
     if (repo.connection.provider !== "github") {
@@ -114,11 +147,15 @@ export async function saveFixSetup(
       redGreen,
       onlyReproduced,
       requiredChecks: input.requiredChecks,
+      checkMinutes: input.checkMinutes,
       protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
       mergeWorkflows: input.mergeWorkflows,
       fixerEnvironmentId: input.environmentId,
       fixerInstructions: input.instructions,
       parallelFixes: input.parallelFixes,
+      batching,
+      batchMax: input.batchMax,
+      slowChecks,
     },
   })
   return ok({ repoId: repo.id })

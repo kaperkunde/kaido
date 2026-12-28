@@ -12,9 +12,12 @@ import { useActionState, useEffect, useState } from "react"
 
 import { updateFixSetupAction } from "@/lib/actions/fix"
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
+import { BATCH_SETUP } from "@/lib/strings/batches"
 import { INSTRUCTIONS, SETUP, STRATEGY } from "@/lib/strings/fix"
 import { BLOCK } from "@/lib/strings/pulls"
 
+import { BatchTrial } from "./batch-trial"
+import { CheckLimit } from "./check-limit"
 import { ExternalLink } from "./safe-link"
 
 export type FixRepo = {
@@ -27,6 +30,7 @@ export type FixRepo = {
   redGreen: boolean
   onlyReproduced: boolean
   requiredChecks: string[]
+  checkMinutes: number
   protectedPaths: string[]
   mergeWorkflows: boolean
   workflowPermission: {
@@ -36,10 +40,21 @@ export type FixRepo = {
   environmentId: string | null
   instructions: string
   parallelFixes: number
+  batching: boolean
+  batchMax: number
+  slowChecks: string[]
+  batchReady: boolean
+  batchTrial: {
+    state: "running" | "passed" | "failed"
+    said: string | null
+  } | null
+  batchWorkflow: string
 }
 
 /** As many as `PARALLEL_MAX` (lib/core/fix/setup.ts). */
 const AT_ONCE = [1, 2, 3, 4, 5]
+/** As many as `BATCH_MAX` (lib/core/fix/setup.ts). */
+const BATCH_SIZES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 export function FixRepoForm({
   repo,
@@ -65,11 +80,15 @@ export function FixRepoForm({
     redGreen: repo.redGreen,
     onlyReproduced: repo.onlyReproduced,
     requiredChecks: repo.requiredChecks.join(", "),
+    checkMinutes: String(repo.checkMinutes),
     protectedPaths: repo.protectedPaths.join("\n"),
     mergeWorkflows: repo.mergeWorkflows,
     environmentId: repo.environmentId ?? "",
     instructions: repo.instructions,
     parallelFixes: repo.parallelFixes,
+    batching: repo.batching,
+    batchMax: repo.batchMax,
+    slowChecks: repo.slowChecks.join(", "),
   }
   const [changed, setChanged] = useState<Partial<typeof stored>>({})
   const form = { ...stored, ...changed }
@@ -91,7 +110,12 @@ export function FixRepoForm({
   const merging = form.strategy === "merge_dev"
   const target = form.targetBranch ?? (merging ? "dev" : "")
   const text = (
-    name: "baseBranch" | "targetBranch" | "requiredChecks" | "environmentId",
+    name:
+      | "baseBranch"
+      | "targetBranch"
+      | "requiredChecks"
+      | "environmentId"
+      | "slowChecks",
     label: string,
     hint?: string,
   ) => (
@@ -107,7 +131,7 @@ export function FixRepoForm({
   )
 
   const box = (
-    name: "redGreen" | "onlyReproduced" | "mergeWorkflows",
+    name: "redGreen" | "onlyReproduced" | "mergeWorkflows" | "batching",
     label: string,
     hint: string,
     indent = "",
@@ -230,9 +254,12 @@ export function FixRepoForm({
           merging || choosing ? target : null,
           count(form.requiredChecks, ","),
         )}
-        defaultOpen={["baseBranch", "targetBranch", "requiredChecks"].some(
-          errorOf,
-        )}
+        defaultOpen={[
+          "baseBranch",
+          "targetBranch",
+          "requiredChecks",
+          "checkMinutes",
+        ].some(errorOf)}
       >
         {text("baseBranch", SETUP.base, SETUP.baseHint)}
         {(merging || choosing) && (
@@ -245,6 +272,12 @@ export function FixRepoForm({
             {text("requiredChecks", SETUP.checks, SETUP.checksHint)}
           </>
         )}
+        <CheckLimit
+          repoId={repo.id}
+          value={form.checkMinutes}
+          onChange={(value) => set("checkMinutes", value)}
+          error={errorOf("checkMinutes")}
+        />
       </Disclosure>
 
       <Disclosure
@@ -302,6 +335,44 @@ export function FixRepoForm({
             </ol>
           </div>
         )}
+      </Disclosure>
+
+      <Disclosure
+        title={BATCH_SETUP.title}
+        description={BATCH_SETUP.now(form.batching, form.batchMax)}
+        defaultOpen={["batching", "batchMax", "slowChecks"].some(errorOf)}
+      >
+        {text("slowChecks", BATCH_SETUP.slow, BATCH_SETUP.slowHint)}
+        <p className="text-muted-foreground text-sm">{BATCH_SETUP.steps}</p>
+        <pre className="bg-muted overflow-x-auto rounded-lg p-3 text-xs">
+          {repo.batchWorkflow}
+        </pre>
+        <BatchTrial
+          repoId={repo.id}
+          trial={repo.batchTrial}
+          ready={repo.batchReady}
+          named={repo.slowChecks.length > 0}
+        />
+        {box("batching", BATCH_SETUP.on, BATCH_SETUP.onHint)}
+        <Field
+          label={BATCH_SETUP.max}
+          htmlFor={id("batchMax")}
+          error={errorOf("batchMax")}
+        >
+          <Select
+            id={id("batchMax")}
+            name="batchMax"
+            className="min-h-11"
+            value={form.batchMax}
+            onChange={(event) => set("batchMax", Number(event.target.value))}
+          >
+            {BATCH_SIZES.map((count) => (
+              <option key={count} value={count}>
+                {count}
+              </option>
+            ))}
+          </Select>
+        </Field>
       </Disclosure>
 
       <Disclosure

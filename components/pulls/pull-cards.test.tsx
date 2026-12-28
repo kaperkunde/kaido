@@ -26,6 +26,8 @@ vi.mock("@/lib/actions/forge", () => ({
 }))
 vi.mock("@/lib/actions/pulls", () => ({
   stopPullRunAction: vi.fn(),
+  takeOutOfBatchAction: vi.fn(),
+  stopBatchAction: vi.fn(),
   mergePullAction: vi.fn(),
   cancelPullMergeAction: vi.fn(),
   closePullAction: vi.fn(),
@@ -35,6 +37,7 @@ vi.mock("@/lib/actions/pulls", () => ({
 const pull: PullRow = {
   ask: null,
   block: null,
+  batch: null,
   onGithub: false,
   repoId: "r",
   repo: "acme/web",
@@ -118,6 +121,27 @@ describe("the button on a pull request", () => {
     ["Merge without checks", { checks: "none", conflicts: null }],
   ])("says %s", (label, change) => {
     expect(buttons(change)).toEqual([label])
+  })
+
+  it("takes one out of its batch, or stops that", () => {
+    const batch = {
+      id: "b",
+      state: "testing" as const,
+      members: [1, 2],
+      says: "Being tested together with #2. Then it merges",
+    }
+    const change = {
+      batch,
+      ready: false,
+      needsYou: false,
+      waitsFor: batch.says,
+      fixer: { ...fixer, state: "checking" as const, merge: true },
+    }
+    expect(buttons(change)).toEqual(["Take out of the batch", "Stop the batch"])
+    expect(html(change)).toContain("Being tested together with #2")
+    expect(
+      buttons({ ...change, batch: { ...batch, id: null, state: "waiting" } }),
+    ).toEqual(["Take out of the batch"])
   })
 
   it("names the checks that never ran beside it", () => {
@@ -312,6 +336,29 @@ describe("the button on a pull request", () => {
       expect(main(change)).toEqual([])
       expect(buttons(change)).toEqual(["Merge anyway", "Close pull request"])
       expect(html(change)).toContain("Can you see to what has to happen")
+    })
+
+    it("gives the reason to close once, also where the fixer judged so", () => {
+      const why = "Nothing uses it."
+      const hold = `Kaido recommends to close this. ${why}`
+      const shown = html(
+        asked({
+          opinion: advises("close", { summary: why }),
+          hold,
+          waitsFor: hold,
+          ready: false,
+          judged: { verdict: "close", reason: why },
+        }),
+      )
+      expect(shown.split(why)).toHaveLength(2)
+    })
+
+    it("says beside the question that there is no opinion", () => {
+      const shown = html(
+        asked({ opinion: advises(null, { state: "failed", summary: null }) }),
+      )
+      expect(shown.split("<details")[0]).toContain("could not form an opinion")
+      expect(shown).not.toContain("<details")
     })
 
     it("does not say the title twice", () => {

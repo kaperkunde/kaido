@@ -1,3 +1,4 @@
+import { outOfBudgetUntil } from "@/lib/core/model/state"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 import type { IssueStatus } from "@/lib/generated/prisma/client"
@@ -55,6 +56,19 @@ export async function isBeingReviewed(
     where: { ...unfinishedRuns(issue.orgId, now), pending: { has: issue.id } },
   })
   return runs > 0
+}
+
+/** The issues a run has in hand, a review of one issue too. */
+export async function issuesInHand(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<Set<string>> {
+  const runs = await db.reviewRun.findMany({
+    where: unfinishedRuns(orgId, now),
+    select: { pending: true },
+  })
+  return new Set(runs.flatMap((run) => run.pending))
 }
 
 /** A run for issues that came in is under way: the scheduled one waits. */
@@ -119,6 +133,16 @@ async function upcoming(
     : { state: "scheduled", at: next.toISOString() }
 }
 
+/** Without budget nothing is reviewed before Kaido looks at the model again. */
+function notBefore(planned: ReviewProgress, look: Date | null): ReviewProgress {
+  const early =
+    planned.state === "soon" ||
+    (planned.at !== null && look !== null && new Date(planned.at) < look)
+  return look && early
+    ? { state: "scheduled", at: look.toISOString() }
+    : planned
+}
+
 /**
  * Reads once what holds for an organization, and answers for each of its
  * issues. Null: not new, its app is not chosen yet or archived, or it is a
@@ -142,11 +166,14 @@ export async function reviewProgress(
     select: { trigger: true, pending: true },
   })
   const inHand = new Set(runs.flatMap((run) => run.pending))
-  const other = await upcoming(
-    db,
-    orgId,
-    now,
-    runs.some((run) => run.trigger !== "single"),
+  const other = notBefore(
+    await upcoming(
+      db,
+      orgId,
+      now,
+      runs.some((run) => run.trigger !== "single"),
+    ),
+    await outOfBudgetUntil(db),
   )
   return (issue) => {
     if (

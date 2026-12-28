@@ -37,7 +37,7 @@ const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
 
 /** What one run may tell of, over all its sessions. */
 export const FINDINGS_MAX = 3
-/** A run waits for issues it filed at most this often, and once for each. */
+/** A run waits for issues at most this often, and once for each. */
 export const MAX_ISSUE_WAITS = 2
 /** Then a person gets what the run stopped with. */
 export const MAX_ISSUE_WAIT_MS = 14 * 24 * 60 * 60_000
@@ -157,6 +157,7 @@ const liveApp = (db: Db, where: Prisma.AppWhereInput) =>
     include: appInclude,
   })
 
+/** The app that issues about Kaido itself belong to. */
 export async function kaidoProblemsApp(db: Db): Promise<string | null> {
   const row = await db.installSettings.findUnique({
     where: { id: SETTINGS_ID },
@@ -259,6 +260,34 @@ export async function standingOf(
     standing:
       merged && issue.closedAt && runs <= issue.closedAt ? "waiting" : "live",
   }
+}
+
+/**
+ * Whether issue `from` waits for issue `to`, by way of the runs for it. Only
+ * waits for issues count: nobody waits for a run that waits (`wait.ts`).
+ */
+export async function leadsTo(
+  db: Db,
+  from: string,
+  to: string,
+): Promise<boolean> {
+  const seen = new Set<string>()
+  let next = [from]
+  while (next.length > 0) {
+    if (next.includes(to)) return true
+    for (const id of next) seen.add(id)
+    const runs = await db.fixRun.findMany({
+      where: { issueId: { in: next }, waitingForIssueId: { not: null } },
+      select: { waitingForIssueId: true },
+    })
+    const found = await Promise.all(
+      runs.map((run) => standingOf(db, run.waitingForIssueId!)),
+    )
+    next = found.flatMap((row) =>
+      row && !seen.has(row.issue.id) ? [row.issue.id] : [],
+    )
+  }
+  return false
 }
 
 /** The issue the same problem is under already, while that is not solved. */
@@ -483,7 +512,7 @@ export async function issueToWaitFor(
   now: Date,
 ): Promise<Issue | null> {
   // Every run on a pull request counts: a new one goes on where one stopped.
-  const waits = await db.fixerFinding.findMany({
+  const filed = await db.fixerFinding.findMany({
     where: {
       waitedAt: { not: null },
       ...(run.fix
@@ -494,15 +523,20 @@ export async function issueToWaitFor(
     },
     select: { issueId: true },
   })
-  if (waits.length >= MAX_ISSUE_WAITS) return null
+  const before = [
+    ...filed.map((row) => row.issueId),
+    ...(run.fix?.waitedForIssues ?? []),
+  ]
+  if (before.length >= MAX_ISSUE_WAITS) return null
   for (const { finding, wait } of kept) {
     if (!wait || !finding.issueId) continue
     const found = await standingOf(db, finding.issueId)
     if (
       found?.standing !== "waiting" ||
-      waits.some((row) => row.issueId === finding.issueId) ||
-      // Waiting for what it is itself about would never end.
-      found.issue.id === run.fix?.issueId
+      before.includes(finding.issueId) ||
+      before.includes(found.issue.id) ||
+      // Its own issue, or one that waits for it: that would never end.
+      (run.fix && (await leadsTo(db, found.issue.id, run.fix.issueId)))
     ) {
       continue
     }

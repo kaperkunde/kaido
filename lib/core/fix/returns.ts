@@ -1,5 +1,5 @@
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { CHECKS, OUTSIDE, RESUME } from "@/lib/strings/fix"
+import { CHECKS, MACHINE, OUTSIDE, RESUME } from "@/lib/strings/fix"
 
 import {
   failureKey,
@@ -8,7 +8,7 @@ import {
   type FailedCheck,
   type Failure,
 } from "./failures"
-import { timelineOf, type TimelineEntry } from "./store"
+import { eventAt, timelineOf, type TimelineEntry } from "./store"
 
 /**
  * What came back to a run's session before Kaido could merge: failed checks and
@@ -106,11 +106,14 @@ export function untold(
 }
 
 /**
- * The branch the session was told to merge into its own, to solve a conflict.
- * The work then holds what is on it, and only goes there.
+ * The branch the session was told to merge into its own, to solve a conflict,
+ * or that Kaido brought in to test a late run on the newest code. The work then holds what is on it, and only goes there.
  */
 export function tookOver(
   run: Pick<FixRun, "timeline" | "targetBranch">,
 ): string | null {
-  return returnsOf(run).some(({ clash }) => clash) ? run.targetBranch : null
+  return returnsOf(run).some(({ clash }) => clash) ||
+    eventAt(run, MACHINE.updated)
+    ? run.targetBranch
+    : null
 }

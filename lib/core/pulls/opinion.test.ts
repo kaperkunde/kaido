@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest"
 
+import { lookAtModel } from "@/lib/core/model/look"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeFixRun, makeIssue } from "@/test/factories"
 import {
@@ -30,7 +31,6 @@ import {
   changedPackages,
   diffKey,
   opinionMessage,
-  outOfUsage,
   readOpinion,
 } from "./opinion-ask"
 import { askAgain, lookOverPulls } from "./opinion-tick"
@@ -73,6 +73,7 @@ beforeEach(async () => {
       : { text: "Merge it!" }
   })
   await test.db.organization.deleteMany()
+  await test.db.modelState.deleteMany()
   await test.pg.exec("DELETE FROM queue.jobs")
 })
 afterEach(() => vi.restoreAllMocks())
@@ -444,6 +445,101 @@ describe("Kaido's opinion on a pull request", () => {
       expect((await look(repo)).opinion).toMatchObject({ verdict: "merge" })
     })
 
+    /** The hourly look, however long ago the model stopped. */
+    const lookLater = () =>
+      lookAtModel(test.db, new Date(Date.now() + 61 * 60_000))
+
+    it.each([503, 401])(
+      "makes them again once it works, after three times %i",
+      async (status) => {
+        vi.spyOn(console, "error").mockImplementation(() => {})
+        const repo = await setUp()
+        for (let n = 2; n <= 12; n++) bench.open(repo.fullName, n, green)
+        const broken = brokenModel(status)
+        await look(repo)
+        // Three a pass, each of the twelve three times.
+        for (let i = 0; i < 14; i++) await look(repo, 11)
+        const states = async () =>
+          (await listOpenPulls(test.db, repo.orgId, {}, bench.now())).items.map(
+            (item) => item.opinion?.state,
+          )
+        expect(new Set(await states())).toEqual(new Set(["failed"]))
+        const seen = broken.seen()
+        await look(repo, 60)
+        expect(broken.seen()).toBe(seen)
+
+        broken.undo()
+        expect(await lookLater()).toBe("works again")
+        asked = []
+        await look(repo)
+        expect(asked).toHaveLength(10)
+        await look(repo)
+        expect(asked).toHaveLength(12)
+        expect(new Set(await states())).toEqual(new Set(["made"]))
+      },
+    )
+
+    it("gives up on one that fails while the model works for others", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const repo = await setUp()
+      let broken = brokenModel(500)
+      for (const minutes of [1, 11, 11]) await look(repo, minutes)
+      broken.undo()
+      await lookLater()
+      broken = brokenModel(500)
+      for (let i = 0; i < 4; i++) await look(repo, 11)
+      expect(broken.seen()).toBe(2)
+      expect((await row(repo)).opinion).toMatchObject({ state: "failed" })
+      broken.undo()
+      await look(repo, 11)
+      expect((await row(repo)).opinion).toMatchObject({ state: "failed" })
+    })
+
+    /** Asked for again, also on a new commit, and the model never answers. */
+    const failAgain = async (repo: Repo, push: boolean) => {
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      await look(repo)
+      if (push) moveTo(repo, "sha:next")
+      else {
+        await askAgain(test.db, {
+          orgId: repo.orgId,
+          repoId: repo.id,
+          number: 1,
+          now: bench.now(),
+        })
+      }
+      brokenModel(500)
+      await look(repo)
+      await look(repo, 11)
+      return look(repo, 11)
+    }
+
+    it.each([
+      ["the same commit", false],
+      ["a new commit", true],
+    ])("does not bring back an old close, on %s", async (_, push) => {
+      const repo = await setUp()
+      gives = { verdict: "close", summary: "Nothing uses it." }
+      expect(await failAgain(repo, push)).toMatchObject({
+        opinion: { state: "failed", verdict: null, summary: null },
+        hold: null,
+        ready: true,
+      })
+    })
+
+    it.each([
+      ["the same commit", false],
+      ["a new commit", true],
+    ])("still holds for an old step, on %s", async (_, push) => {
+      const repo = await setUp()
+      gives = { verdict: "step", summary: SUMMARY, step: STEP }
+      expect(await failAgain(repo, push)).toMatchObject({
+        opinion: { state: "failed", verdict: null },
+        hold: HELD,
+        ready: false,
+      })
+    })
+
     it("asks once more where the answer is of no use", async () => {
       const repo = await setUp()
       gives = { verdict: "step", summary: SUMMARY }
@@ -545,12 +641,21 @@ describe("Kaido's opinion on a pull request", () => {
       gives = { verdict: "merge", summary: SUMMARY }
       expect((await look(repo, 11)).opinion).toMatchObject({
         verdict: "merge",
-        summary: `${SUMMARY} ${UNCHECKED}`,
+        summary: `${UNCHECKED} ${SUMMARY}`,
       })
-      // After a rebase it is checked anew, also for the same change.
-      fakes.forge.inFiles.delete("ssh2")
+      // After a rebase it is checked anew. The model is asked again only once
+      // that gives something.
+      expect(asked).toHaveLength(3)
       moveTo(repo, "sha:rebased")
+      expect((await look(repo)).opinion).toMatchObject({
+        state: "made",
+        summary: `${UNCHECKED} ${SUMMARY}`,
+      })
+      expect(asked).toHaveLength(3)
+      fakes.forge.inFiles.delete("ssh2")
+      moveTo(repo, "sha:again")
       expect((await look(repo)).opinion).toMatchObject({ summary: SUMMARY })
+      expect(asked).toHaveLength(4)
     })
   })
 
@@ -661,20 +766,5 @@ describe("what goes to the model and comes back", () => {
     expect(
       readOpinion({ verdict: "merge", summary: "https://x.example" }),
     ).toHaveProperty("problem")
-  })
-
-  it("tells usage that is out from a question that failed", () => {
-    const error = (statusCode: number, message = "") => ({
-      name: "AI_APICallError",
-      statusCode,
-      message,
-    })
-    expect(outOfUsage(error(429))).toBe(true)
-    expect(outOfUsage({ name: "AI_RetryError", lastError: error(402) })).toBe(
-      true,
-    )
-    expect(outOfUsage(error(400, "Your credit balance is too low"))).toBe(true)
-    expect(outOfUsage(error(400, "Bad request"))).toBe(false)
-    expect(outOfUsage(new Error("429"))).toBe(false)
   })
 })

@@ -1,5 +1,6 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { scrub } from "@/lib/core/fix/scrub"
+import { outOfBudgetUntil } from "@/lib/core/model/state"
 import type { Db } from "@/lib/db"
 import type { PullOpinion, PullVerdict } from "@/lib/generated/prisma/client"
 import { CLOSE, OPINION } from "@/lib/strings/pulls"
@@ -20,7 +21,14 @@ export type Said = Pick<PullOpinion, "verdict" | "summary" | "step">
 
 type Row = Pick<
   PullOpinion,
-  "headSha" | "baseRef" | "verdict" | "summary" | "step" | "madeAt" | "pending"
+  | "headSha"
+  | "baseRef"
+  | "verdict"
+  | "summary"
+  | "step"
+  | "madeAt"
+  | "pending"
+  | "tries"
 >
 
 export type Opinion = {
@@ -108,7 +116,8 @@ export function recommend(
     (row) => row.headSha === pull.headSha && row.baseRef === pull.base,
   )
   const said: Opinion | null =
-    row?.verdict && row.verdict !== "person" && !row.pending
+    // With tries left over, no new one could be made: it is an old step (./hold).
+    row?.verdict && row.verdict !== "person" && !row.pending && row.tries === 0
       ? {
           state: "made",
           verdict: row.verdict,
@@ -148,5 +157,5 @@ export async function modelPaused(db: Db, now: Date): Promise<boolean> {
     where: { limited: true, retryAt: { gt: now } },
     select: { id: true },
   })
-  return row !== null
+  return row !== null || (await outOfBudgetUntil(db)) !== null
 }

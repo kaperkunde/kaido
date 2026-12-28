@@ -1,5 +1,5 @@
 import { IDLE } from "@kaperkunde/next-kit"
-import { resetRateLimits } from "@kaperkunde/security"
+import { checkRateLimit, resetRateLimits } from "@kaperkunde/security"
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest"
 
 import { createAdmin, createAuth } from "@/lib/core/auth"
@@ -175,6 +175,50 @@ it("keeps an admin's links apart from reports with their address", async () => {
   expect(await askLink(ada)).toMatchObject({ code: "RATE_LIMITED" })
   for (const work of web.later) await work()
   expect(mail.map(({ to }) => to)).toEqual(Array(5).fill(ada))
+})
+
+/** More counters than the limits' store holds. */
+const fillStore = () => {
+  for (let i = 0; i < 10_000; i++) {
+    checkRateLimit(`other:${i}`, { max: 5, windowMs: 60 * 60 * 1000 })
+  }
+}
+const tryPassword = async (ip: string, email: string) => {
+  web.headers = new Headers({ "x-forwarded-for": ip })
+  const state = await signIn(IDLE, form({ email, password: "not the one" }))
+  return (state as { code?: string }).code
+}
+
+it("counts password tries by network", async () => {
+  for (let i = 1; i <= 10; i++) {
+    expect(await tryPassword(`2001:db8:1:2::${i}`, `p${i}@example.org`)).toBe(
+      "UNAUTHORIZED",
+    )
+  }
+  expect(await tryPassword("2001:db8:1:2:9::1", "p11@example.org")).toBe(
+    "RATE_LIMITED",
+  )
+  expect(await tryPassword("2001:db8:1:3::1", "p12@example.org")).toBe(
+    "UNAUTHORIZED",
+  )
+})
+
+it("keeps what it counted for an address, whatever else is counted", async () => {
+  for (let i = 1; i <= 10; i++) {
+    expect(await tryPassword(`198.51.100.${i}`, EVE)).toBe("UNAUTHORIZED")
+  }
+  web.headers = new Headers()
+  for (let i = 0; i < 5; i++) await askLink(ANN)
+  fillStore()
+  expect(await tryPassword("198.51.100.99", EVE.toUpperCase())).toBe(
+    "RATE_LIMITED",
+  )
+  web.headers = new Headers()
+  // The message of an admin's links: other mail has another.
+  expect(await askLink(ANN)).toMatchObject({
+    code: "RATE_LIMITED",
+    error: expect.stringContaining("Too many attempts"),
+  })
 })
 
 it("takes an admin's own address on the portal as confirmed", async () => {

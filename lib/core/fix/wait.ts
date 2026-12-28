@@ -18,6 +18,7 @@ import { move } from "./store"
 
 export const WAIT_MARK = "KAIDO-WAIT:"
 const FIRST_LINE = /^KAIDO-WAIT: #?(\d{1,9}) (merged|pull_request)[ \t]*$/
+const ISSUE_LINE = /^KAIDO-WAIT: (kaido )?#?(\d{1,9}) live[ \t]*$/
 
 /** A run waits at most this often, and once for each issue. */
 export const MAX_WAITS = 2
@@ -26,7 +27,17 @@ export const MAX_WAIT_MS = 3 * 24 * 60 * 60_000
 /** Between two looks at a pull request that a person has to merge. */
 const LOOK_EVERY_MS = 10 * 60_000
 
-export type Wait = { issueNumber: number; until: WaitUntil; note: string }
+/** For another fix in the repository. */
+export type FixWait = { issueNumber: number; until: WaitUntil; note: string }
+/** For any issue, until it is solved and live (`issue-wait.ts`). */
+export type IssueWait = {
+  issueNumber: number
+  until: "live"
+  /** It is one of the app for problems with Kaido. */
+  kaido: boolean
+  note: string
+}
+export type Wait = FixWait | IssueWait
 
 /** What a task says about waiting, for the issues that can be waited for. */
 export function waitRules(issues: number[], trusted: boolean): string {
@@ -45,16 +56,34 @@ export function waitRules(issues: number[], trusted: boolean): string {
   ].join("\n")
 }
 
+/** What a task says about waiting for an issue, whoever fixes it and where. */
+export const ISSUE_WAIT_RULES = [
+  "- Your change may be of no use before another Kaido issue is fixed and live, also one of another app or repository. If you know its number, wait for it and ask nobody. A report that says so is not enough: check that yours depends on it. Do that before you change anything. Then push nothing and make your last message exactly this, with nothing before it and no code block:",
+  `  ${WAIT_MARK} <Kaido issue number> live`,
+  "  <why, and what you found so far>",
+  "  For an issue about Kaido itself, which gave you this task, write kaido before the number. This session goes on by itself when the wait is over.",
+].join("\n")
+
 /** What the session's last message waits for, or null. */
 export function readWait(message: string | undefined): Wait | null {
   if (!message) return null
   const [first = "", ...rest] = message.trim().split(/\r\n?|\n|\u2028|\u2029/)
+  const note = keepEnd(plain(rest), NOTE_MAX) || WAIT.noReason
+  const issue = ISSUE_LINE.exec(first)
+  if (issue) {
+    return {
+      issueNumber: Number(issue[2]),
+      until: "live",
+      kaido: issue[1] !== undefined,
+      note,
+    }
+  }
   const found = FIRST_LINE.exec(first)
   if (!found) return null
   return {
     issueNumber: Number(found[1]),
     until: found[2] as WaitUntil,
-    note: keepEnd(plain(rest), NOTE_MAX) || WAIT.noReason,
+    note,
   }
 }
 
@@ -118,7 +147,7 @@ export async function waitableFor<Row extends FixRun>(
 export async function waitTarget(
   db: Db,
   run: FixRun,
-  wait: Wait,
+  wait: FixWait,
 ): Promise<FixRun | null> {
   if (run.waitedFor.length >= MAX_WAITS) return null
   // What is merged on trust never stands on somebody else's unmerged code. And

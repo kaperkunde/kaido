@@ -43,12 +43,11 @@ describe("admin sign-in", () => {
     const auth = createAuth(test.db)
     expect(await createAdmin(auth, account)).toEqual({ ok: true })
 
-    const response = await auth.handler(
-      post("/sign-in/email", {
-        email: account.email,
-        password: account.password,
-      }),
-    )
+    const { email, password } = account
+    const response = await auth.api.signInEmail({
+      body: { email, password },
+      asResponse: true,
+    })
     expect(response.status).toBe(200)
     const cookie = response.headers
       .getSetCookie()
@@ -66,6 +65,21 @@ describe("admin sign-in", () => {
       post("/sign-up/email", { ...account, email: "eve@example.org" }),
     )
     expect(response.status).toBe(404)
+  })
+
+  it("takes passwords through Kaido's forms only", async () => {
+    const auth = createAuth(test.db)
+    const { email, password } = account
+    const [signIn, change] = [
+      await auth.handler(post("/sign-in/email", { email, password })),
+      await auth.handler(
+        post("/change-password", {
+          currentPassword: password,
+          newPassword: "another long password",
+        }),
+      ),
+    ]
+    expect([signIn.status, change.status]).toEqual([404, 404])
   })
 
   it("mails a sign-in link to admins only", async () => {
@@ -90,7 +104,10 @@ describe("admin sign-in", () => {
       .map((line) => line.split(";")[0])
       .join("; ")
   const byPassword = (password: string, email = account.email) =>
-    createAuth(test.db).handler(post("/sign-in/email", { email, password }))
+    createAuth(test.db).api.signInEmail({
+      body: { email, password },
+      asResponse: true,
+    })
   async function byLink(email = account.email) {
     const auth = createAuth(test.db)
     await auth.api.signInMagicLink({ body: { email }, headers: new Headers() })

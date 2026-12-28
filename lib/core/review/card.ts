@@ -1,4 +1,4 @@
-import { modelFor, type RunModel } from "@kaperkunde/ai"
+import { modelFor } from "@kaperkunde/ai"
 import { jsonSchema, tool } from "ai"
 
 import {
@@ -22,6 +22,7 @@ import { scrub } from "@/lib/core/fix/scrub"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
 import { issueTitle, readRecommended } from "@/lib/core/issues/labels"
+import { safeWords } from "@/lib/core/model/failure"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
@@ -30,7 +31,7 @@ import { READS } from "@/lib/strings/reads"
 import { CARD } from "@/lib/strings/review"
 import { trustNotes } from "@/lib/strings/trust"
 
-import { llmConfig, reviewRunner, strictTools } from "./llm"
+import { llmConfig, reviewRunner, strictTools, type ReviewModel } from "./llm"
 
 /**
  * What a person is asked about an issue that waits for them, as one checked
@@ -334,7 +335,7 @@ function message(verdict: Waiting, facts: Facts): string {
   ].join("\n\n")
 }
 
-type Model = { runModel: RunModel<null>; model: string }
+type Model = { runModel: ReviewModel; model: string }
 
 /** Null: no usable answer in two goes. Throws what the model's side throws. */
 async function askModel(
@@ -347,7 +348,7 @@ async function askModel(
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await runModel({
       context: null,
-      purpose: "review",
+      purpose: "card",
       model,
       instructions: BRIEF,
       messages: [
@@ -398,11 +399,8 @@ const incomplete = {
   appUndecided: false,
 } satisfies Prisma.IssueWhereInput
 
-/** Only the class of error: a message may carry report text or a key. */
 const failed = (what: string, error: unknown) =>
-  console.error(
-    `[cards] ${what} failed: ${error instanceof Error ? error.name : "error"}`,
-  )
+  console.error(`[cards] ${what} failed: ${safeWords(error)}`)
 
 /** Whether it has its whole card now. `mayAsk`: whether a model may be asked. */
 async function complete(
@@ -418,7 +416,7 @@ async function complete(
   const facts = await factsOf(db, verdict)
   const given = await askModel(
     {
-      runModel: reviewRunner(config),
+      runModel: reviewRunner(db, config),
       model: modelFor(verdict.issue.org.model, config),
     },
     verdict,

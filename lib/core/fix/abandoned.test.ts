@@ -367,6 +367,21 @@ describe("a fixer that abandons", () => {
     ).toEqual([at.issue.id])
   })
 
+  it("does not close over a report that was left out of the task", async () => {
+    const at = await setUp()
+    await makeReport(test.db, {
+      issueId: at.issue.id,
+      channel: "portal",
+      keyless: true,
+      text: "It happens with every file, here is how",
+      createdAt: now,
+    })
+    const id = await running(at)
+    expect((await read(id)).taskText).not.toContain("every file")
+    await say(id, abandon("not_a_bug"))
+    expect((await issueOf(at.issue.id)).status).toBe("open")
+  })
+
   it("does not close what was a trusted request before its trust went", async () => {
     const app = await makeApp(test.db)
     const repo = await makeRepo(test.db, { appId: app.id })

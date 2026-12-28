@@ -11,3 +11,17 @@ pnpm dev               # the log prints the setup token for /setup
 
 Before a pull request, run the gate in CLAUDE.md. ARCHITECTURE.md says where
 things go.
+
+## Changelog
+
+A change that users notice adds one file, `changelog/<YYYY-MM-DD>-<topic>.md`,
+with one list item (`- What changes for them.`). Leave `CHANGELOG.md` alone:
+entries added there at the same place make every other open pull request
+conflict.
+
+At a release, move them to the top of that version's list in `CHANGELOG.md`,
+newest first, and delete the files:
+
+```bash
+ls -r changelog/*.md | xargs cat
+```

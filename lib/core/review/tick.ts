@@ -1,12 +1,12 @@
 import { jobRunStore } from "@/lib/core/job-runs"
+import { modelStop, outOfBudgetUntil } from "@/lib/core/model/state"
 import { startPullCare } from "@/lib/core/pulls/care"
 import type { Db } from "@/lib/db"
 import type { Organization } from "@/lib/generated/prisma/client"
 
 import { arrivalRetry, arrivalRunGoesOn, claimName } from "./progress"
-import { startReviewRun } from "./run"
+import { issuesForRun, startReviewRun } from "./run"
 import { dueKey } from "./schedule"
-import { issuesToReview } from "./select"
 
 /** Reviews what came in since the last look. False: nothing to do now. */
 async function reviewArrivals(
@@ -14,10 +14,34 @@ async function reviewArrivals(
   orgId: string,
   now: Date,
 ): Promise<boolean> {
-  if ((await issuesToReview(db, orgId, true)).length === 0) return false
+  if ((await issuesForRun(db, orgId, true)).length === 0) return false
+  if (await outOfBudgetUntil(db)) return false
   if (await arrivalRetry(db, orgId, now)) return false
   // Refused while another run goes on: a later tick takes what is left.
   return (await startReviewRun(db, { orgId, trigger: "arrival" })).ok
+}
+
+/**
+ * Goes on with a run the model cut short, once the model works again: its
+ * schedule may be a day away.
+ */
+async function goOnReviewing(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<boolean> {
+  const last = await db.reviewRun.findFirst({
+    where: {
+      orgId,
+      trigger: { in: ["schedule", "manual"] },
+      finishedAt: { not: null },
+    },
+    orderBy: { startedAt: "desc" },
+    select: { cutOff: true },
+  })
+  if (!last?.cutOff || (await modelStop(db))) return false
+  if (await arrivalRetry(db, orgId, now)) return false
+  return (await startReviewRun(db, { orgId, trigger: "schedule" })).ok
 }
 
 /**
@@ -48,6 +72,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
         { reviewFrequency: { not: "manual" } },
         { reviewOnArrival: true },
         { reviewNextAt: { not: null } },
+        { reviewRuns: { some: { cutOff: true } } },
       ],
     },
   })
@@ -62,7 +87,10 @@ export async function tick(db: Db, now: Date): Promise<string> {
     // Also where it was claimed before and that was cut off here.
     if (due && org.reviewNextAt) await backToSchedule(db, org, now)
     if (!claim) {
-      if (org.reviewOnArrival && (await reviewArrivals(db, org.id, now))) {
+      if (
+        (await goOnReviewing(db, org.id, now)) ||
+        (org.reviewOnArrival && (await reviewArrivals(db, org.id, now)))
+      ) {
         started++
       }
       continue

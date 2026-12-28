@@ -25,6 +25,9 @@ export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
   { verdict: "hold", meaning: "Leave open, look again next run" },
 ]
 
+export const KEYLESS_APPROVAL =
+  "A report here came without a key and from no confirmed address, so a fix needs your approval."
+
 export const NOTICES = {
   merged: (number: number) => `We added your report to issue #${number}.`,
   closed: {
@@ -359,6 +362,9 @@ export const CARD = {
   },
   details: "Reasoning, notes and reports",
   detailsHere: "Reasoning and notes",
+  /** Where the reasoning stands above. */
+  notes: "Notes and reports",
+  notesHere: "Notes and new review",
   reasoning: "Why Kaido asks",
   other: "Another answer",
   send: "Send answer",
@@ -385,10 +391,12 @@ export const QUEUE = {
     },
   },
   effect: {
-    merge: (repo: string, branch: string) =>
-      `Fixes ${repo} and merges into ${branch} once checks pass, without a pull request to approve.`,
-    pr: (repo: string) => `Fixes ${repo} and opens a pull request.`,
-    branch: (repo: string) => `Fixes ${repo} and only pushes a branch.`,
+    merge: (branch: string) =>
+      `Merges into ${branch} once checks pass, without a pull request to approve.`,
+    pr: "Opens a pull request.",
+    branch: "Only pushes a branch, without a pull request.",
+    /** Where there are several. */
+    where: (repo: string) => `In ${repo}.`,
     ask: "Sends this question to the reporter:",
     spam: "Closes it and counts against the reporter.",
   },

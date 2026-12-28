@@ -48,6 +48,7 @@ import { Channel, FixState } from "@/lib/generated/prisma/enums"
 import { COMMENTS } from "@/lib/strings/fix"
 import { NEXT } from "@/lib/strings/review"
 import { findings } from "./fix"
+import { stoppedShape, stoppedView } from "./model"
 
 const RULES_MAX = 20_000
 /** How far ahead one run can be planned. */
@@ -1214,6 +1215,7 @@ export const getReviewSchedule = defineAction({
     models: z.array(z.string()),
     configured: z.boolean(),
     queued: z.number().int(),
+    stopped: stoppedShape,
   }),
   async run(ctx) {
     const org = await requireOrg(ctx)
@@ -1228,6 +1230,7 @@ export const getReviewSchedule = defineAction({
       models: config.models,
       configured: config.enabled,
       queued: (await issuesToReview(ctx.db, org.orgId)).length,
+      stopped: await stoppedView(ctx.db),
     })
   },
 })

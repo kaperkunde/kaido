@@ -22,7 +22,7 @@ import { isOver, isStuck } from "./store"
  */
 
 /** What the repository's switch covers. */
-const isCi = (path: string) => path.startsWith(".github/")
+export const isCi = (path: string) => path.startsWith(".github/")
 /** What GitHub wants the "Workflows" permission for. */
 export const isWorkflowFile = (path: string) =>
   path.startsWith(".github/workflows/")

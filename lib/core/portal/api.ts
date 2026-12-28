@@ -15,6 +15,7 @@ import {
 } from "@/lib/core/intake/schema"
 import { findApp } from "@/lib/core/portal/apps"
 import { submitReport } from "@/lib/core/portal/submit"
+import { networkOf } from "@/lib/core/security/network"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 
@@ -34,7 +35,7 @@ export async function handleKeylessReport(
   const ip = clientIpFromHeaders(request.headers, {
     hops: env().KAIDO_TRUSTED_PROXY_HOPS,
   })
-  const byIp = limited(`intake:ip:${hashIp(ip)}`, LIMITS.ip)
+  const byIp = limited(`intake:ip:${hashIp(networkOf(ip))}`, LIMITS.ip)
   if (byIp) return byIp
 
   // Browsers ask before they send this type to another site, and are refused:
@@ -44,7 +45,7 @@ export async function handleKeylessReport(
     return problemResponse(415, "INVALID", "Send application/json.")
   }
   const app = await findApp(db, org, slug)
-  if (!app?.portalEnabled) {
+  if (!app?.portalEnabled || !app.portalKeyless) {
     return problemResponse(
       404,
       "NOT_FOUND",
@@ -63,6 +64,7 @@ export async function handleKeylessReport(
     honeypot: "",
     ip,
     sendKey,
+    keyless: true,
   })
   if (!result.ok) {
     return problemResponse(
@@ -77,12 +79,14 @@ export async function handleKeylessReport(
       },
     )
   }
+  // With an address to confirm, no number: some are held where others are not,
+  // and that would tell who is a trusted requester, or blocked.
   // No link to the status page: see "Status pages" in ARCHITECTURE.md.
   const body: KeylessResponse =
     result.kind === "check_email"
       ? {
           outcome: "confirm_email",
-          issue: result.issue?.number ?? null,
+          issue: null,
           mailed: result.mailed,
         }
       : {

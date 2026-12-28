@@ -17,6 +17,7 @@ import { requestMerge } from "@/lib/core/pulls/merge"
 import { applyDecision } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
+import { WAIT } from "@/lib/strings/fix"
 import { ASK, withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -515,6 +516,177 @@ describe("a run", () => {
       await close(run.issue.id, "wont_fix")
       await pass()
       expect((await read(run.id)).state).toBe("cancelled")
+    })
+  })
+
+  describe("waits for an issue it names", () => {
+    const names = (id: string, issue: number | string) =>
+      say(id, `KAIDO-WAIT: ${issue} live\nIt needs the new export.`)
+    const theIssue = (at: At, data = {}) =>
+      makeIssue(test.db, { appId: at.app.id, status: "open", ...data })
+    const task = async (id: string) =>
+      fakes.fixer.sessions.get((await read(id)).sessionId!)!
+    const heard = async (id: string) => {
+      const session = await task(id)
+      return [...session.messages, session.run.task].join("\n")
+    }
+
+    it("asks nobody, holds no place, and goes on once it is live", async () => {
+      // With one place, and an issue no fixer works on.
+      const at = await setUp({ parallelFixes: 1 })
+      const issue = await theIssue(at)
+      const run = await fix(at)
+      expect((await task(run.id)).run.task).toContain(
+        "KAIDO-WAIT: <Kaido issue number> live",
+      )
+      await names(run.id, issue.number)
+      expect(await read(run.id)).toMatchObject({
+        state: "queued",
+        waitingForIssueId: issue.id,
+        waitedForIssues: [issue.id],
+      })
+      expect(
+        await executeAction(getFixRun, ctx(at.orgId), { runId: run.id }),
+      ).toMatchObject({
+        run: {
+          waitNote: "It needs the new export.",
+          waitingForIssue: { number: issue.number, organization: null },
+        },
+      })
+      expect(
+        await test.db.issue.count({ where: waitingForYou(at.orgId) }),
+      ).toBe(0)
+      const other = await fix(at)
+      expect((await read(other.id)).state).toBe("session_running")
+      await test.db.fixRun.delete({ where: { id: other.id } })
+      await close(issue.id)
+      await pass()
+      await pass()
+      expect(await read(run.id)).toMatchObject({
+        state: "session_running",
+        waitingForIssueId: null,
+      })
+      expect(await events(run.id)).toEqual(
+        expect.arrayContaining([FINDING.waitsNamed, FINDING.over]),
+      )
+      expect(await heard(run.id)).toContain("What stopped you is solved")
+      // Once for each: named again, it is told to go on without.
+      await names(run.id, issue.number)
+      await pass()
+      expect(await read(run.id)).toMatchObject({
+        state: "session_running",
+        waitingForIssueId: null,
+      })
+      expect((await task(run.id)).messages.at(-1)).toContain(WAIT.alone)
+    })
+
+    it("goes on at once where it is live already", async () => {
+      const at = await setUp()
+      const issue = await theIssue(at)
+      await close(issue.id)
+      const run = await fix(at)
+      await names(run.id, issue.number)
+      await pass()
+      await pass()
+      expect((await read(run.id)).state).toBe("session_running")
+      expect(await heard(run.id)).toContain("What stopped you is solved")
+    })
+
+    it.each([
+      ["closed without a change", FINDING.closed],
+      ["not solved for too long", FINDING.tooLong],
+    ])("goes on without it where it is %s", async (_, why) => {
+      const at = await setUp()
+      const issue = await theIssue(at)
+      const run = await fix(at)
+      await names(run.id, issue.number)
+      if (why === FINDING.closed) await close(issue.id, "wont_fix")
+      await pass(why === FINDING.tooLong ? 15 * 24 * 60 : 1)
+      await pass()
+      expect((await read(run.id)).state).toBe("session_running")
+      expect(await heard(run.id)).toContain(WAIT.alone)
+      expect(JSON.stringify((await read(run.id)).timeline)).toContain(why)
+    })
+
+    it("finds one about Kaido in another organization, if it is no secret", async () => {
+      const app = await kaido()
+      const at = await setUp()
+      expect(app.orgId).not.toBe(at.orgId)
+      const data = { appId: app.id, status: "open" as const }
+      const open = await makeIssue(test.db, { ...data, number: 501 })
+      await makeIssue(test.db, { ...data, number: 502, confidential: true })
+      const run = await fix(at)
+      // Without the word it is a number of its own organization.
+      await names(run.id, 501)
+      expect((await read(run.id)).waitingForIssueId).toBeNull()
+      const next = await fix(at)
+      await pass()
+      await names(next.id, "kaido 502")
+      expect((await read(next.id)).waitingForIssueId).toBeNull()
+      const last = await fix(at)
+      await pass()
+      await names(last.id, "kaido 501")
+      expect((await read(last.id)).waitingForIssueId).toBe(open.id)
+    })
+
+    it("never waits for its own issue, or in a circle", async () => {
+      const at = await setUp({ parallelFixes: 3 })
+      const a = await fix(at)
+      const b = await fix(at)
+      await names(a.id, a.issue.number)
+      expect((await read(a.id)).waitingForIssueId).toBeNull()
+      await pass()
+      await names(a.id, b.issue.number)
+      expect((await read(a.id)).waitingForIssueId).toBe(b.issue.id)
+      await names(b.id, a.issue.number)
+      expect((await read(b.id)).waitingForIssueId).toBeNull()
+    })
+
+    it("does not wait for one on record that waits for it", async () => {
+      const at = await setUp({ parallelFixes: 3 })
+      const a = await fix(at)
+      const b = await fix(at)
+      await pass()
+      await names(b.id, a.issue.number)
+      expect((await read(b.id)).waitingForIssueId).toBe(a.issue.id)
+      // An earlier run met the same problem, and it is under that issue.
+      await test.db.fixerFinding.create({
+        data: {
+          orgId: at.orgId,
+          fixRunId: b.id,
+          target: "app",
+          title: "No tool",
+          body: "Tried: it.",
+          key: "no tool",
+          issueId: b.issue.id,
+        },
+      })
+      await say(a.id, `${ASKS}\n${told("No tool", { wait: true })}`)
+      expect((await findings(a.id))[0]).toMatchObject({
+        issueId: b.issue.id,
+        waitedAt: null,
+      })
+      expect(await read(a.id)).toMatchObject({
+        state: "paused",
+        waitingForIssueId: null,
+      })
+    })
+
+    it("waits for two issues at most, filed ones too", async () => {
+      const at = await setUp()
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${told("No tool", { wait: true })}`)
+      await close((await read(run.id)).waitingForIssueId!)
+      await pass()
+      await pass()
+      const second = await theIssue(at)
+      await names(run.id, second.number)
+      expect((await read(run.id)).waitingForIssueId).toBe(second.id)
+      await close(second.id)
+      await pass()
+      await pass()
+      await names(run.id, (await theIssue(at)).number)
+      expect((await read(run.id)).waitingForIssueId).toBeNull()
     })
   })
 

@@ -316,15 +316,24 @@ describe("the fixer's task", () => {
       },
     )
 
-    it("says it too when reports are cut or left out", () => {
+    it("says it too when a report is cut", () => {
+      const reports = [`It starts here ${"x ".repeat(2500)}`]
+      const task = buildTask({ ...input, reports, others })
+      expect(own(task)).toMatch(
+        /^<(untrusted-\w+) source="report 1">\nIt starts here [x ]+\n\[trimmed\]\n<\/\1>$/,
+      )
+      expect(task).toContain("Kaido issue 240")
+    })
+
+    it("says it too when reports are left out", () => {
       const reports = Array.from(
         { length: 9 },
         (_, i) => `number ${i} ${"x ".repeat(2500)}`,
       )
-      const task = buildTask({ ...input, reports, others })
-      expect(own(task)).toContain("number 0 ")
-      expect(own(task)).toContain("\n[trimmed]\n</untrusted-")
-      expect(own(task)).toMatch(/\n\(\d more reports left out for length\.\)$/)
+      const task = buildTask({ ...input, reports })
+      const given = task.split(heading)[1]!.split("\nRules:\n")[0]!
+      expect(given).toContain("number 0 ")
+      expect(given).toMatch(/\n\(\d more reports left out for length\.\)\n$/)
       expect(task).toContain("Not checked:")
       expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
     })

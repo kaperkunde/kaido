@@ -290,6 +290,7 @@ describe("the GitHub adapter", () => {
           {
             filename: "b.ts",
             previous_filename: ".github/a.yml",
+            patch: "@@ -1 +1 @@\n-a\n+b",
             additions: 2,
             deletions: 1,
           },
@@ -301,6 +302,13 @@ describe("the GitHub adapter", () => {
       files: [".github/a.yml", "b.ts"],
       additions: 2,
       deletions: 1,
+      changes: [
+        {
+          path: "b.ts",
+          from: ".github/a.yml",
+          patch: "@@ -1 +1 @@\n-a\n+b",
+        },
+      ],
     })
     expect(server.requests[0]?.url).toBe(
       "/repos/acme/web/compare/main...kaido/x",
@@ -394,6 +402,98 @@ describe("the GitHub adapter", () => {
     })
     route = () => ({ status: 409, body: { message: "Merge conflict" } })
     expect(await merge()).toMatchObject({ ok: false, code: "CONFLICT" })
+  })
+
+  it("merges with a message, and says when there was nothing to merge", async () => {
+    route = () => ({ status: 204 })
+    expect(
+      await adapter().mergeBranch("acme/web", {
+        into: "kaido-build/main",
+        from: "abc",
+        message: "Merge #7",
+      }),
+    ).toEqual({ ok: true, sha: null })
+    expect(server.requests[0]?.body).toEqual({
+      base: "kaido-build/main",
+      head: "abc",
+      commit_message: "Merge #7",
+    })
+  })
+
+  it("makes a branch at a commit, or at an empty one on top of it", async () => {
+    route = (request) => ({
+      status: request.method === "GET" ? 200 : 201,
+      body: request.method === "GET" ? { tree: { sha: "t1" } } : { sha: "e1" },
+    })
+    expect(
+      await adapter().createBranch("acme/web", "kaido-build/main", "abc"),
+    ).toEqual({ ok: true, sha: "abc" })
+    expect(server.requests).toMatchObject([
+      {
+        method: "POST",
+        url: "/repos/acme/web/git/refs",
+        body: { ref: "refs/heads/kaido-build/main", sha: "abc" },
+      },
+    ])
+    server.requests.length = 0
+    expect(
+      await adapter().createBranch("acme/web", "kaido-batch/main", "abc", {
+        empty: "Try it",
+      }),
+    ).toEqual({ ok: true, sha: "e1" })
+    expect(server.requests).toMatchObject([
+      { method: "GET", url: "/repos/acme/web/git/commits/abc" },
+      {
+        method: "POST",
+        url: "/repos/acme/web/git/commits",
+        body: { message: "Try it", tree: "t1", parents: ["abc"] },
+      },
+      {
+        method: "POST",
+        url: "/repos/acme/web/git/refs",
+        body: { ref: "refs/heads/kaido-batch/main", sha: "e1" },
+      },
+    ])
+  })
+
+  it("removes a branch, also one that is not there", async () => {
+    const remove = () => adapter().deleteBranch("acme/web", "kaido-batch/main")
+    route = () => ({ status: 204 })
+    expect(await remove()).toEqual({ ok: true })
+    expect(server.requests).toMatchObject([
+      {
+        method: "DELETE",
+        url: "/repos/acme/web/git/refs/heads/kaido-batch/main",
+      },
+    ])
+    const invalid = { status: 422, body: { message: "Reference not there" } }
+    route = ({ method }) => (method === "GET" ? { status: 404 } : invalid)
+    expect(await remove()).toEqual({ ok: true })
+    route = ({ method }) =>
+      method === "GET" ? { body: { object: { sha: "abc" } } } : invalid
+    expect(await remove()).toMatchObject({ ok: false, code: "INVALID" })
+  })
+
+  it("tells a check that was skipped from one that passed", async () => {
+    route = (request) => ({
+      body: request.url.includes("/check-runs")
+        ? {
+            check_runs: ["success", "skipped"].map((conclusion) => ({
+              name: conclusion,
+              status: "completed",
+              conclusion,
+              html_url: null,
+            })),
+          }
+        : { statuses: [] },
+    })
+    const read = await adapter().getChecks("acme/web", "abc")
+    expect(
+      read.ok && read.runs.map(({ state, skipped }) => [state, skipped]),
+    ).toEqual([
+      ["passed", undefined],
+      ["passed", true],
+    ])
   })
 
   it("merges by the first method the repository allows, squash first", async () => {
@@ -585,6 +685,46 @@ describe("the GitHub adapter", () => {
       expect(read.ok && read.runs).toMatchObject([{ state: "pending" }])
       expect(read.ok && read.runs[0]?.queued).toBe(queued)
     }
+  })
+
+  it("says when a check started and finished, but not of one in the queue", async () => {
+    const [from, to] = ["2026-12-28T10:00:00Z", "2026-12-28T10:20:00Z"]
+    const run = (status: string, completed_at: string | null) => ({
+      name: status,
+      status,
+      conclusion: completed_at && "success",
+      html_url: null,
+      started_at: from,
+      completed_at,
+    })
+    const legacy = (state: string) => ({
+      context: state,
+      state,
+      target_url: null,
+      created_at: from,
+    })
+    route = (request) => ({
+      body: request.url.includes("/check-runs")
+        ? {
+            check_runs: [
+              run("queued", null),
+              run("in_progress", null),
+              run("completed", to),
+            ],
+          }
+        : { statuses: [legacy("pending"), legacy("success")] },
+    })
+    const read = await adapter().getChecks("acme/web", "abc")
+    const times = read.ok
+      ? read.runs.map((one) => [one.startedAt, one.finishedAt])
+      : []
+    expect(times).toEqual([
+      [undefined, undefined],
+      [new Date(from), undefined],
+      [new Date(from), new Date(to)],
+      [new Date(from), undefined],
+      [undefined, new Date(from)],
+    ])
   })
 
   it("maps failures and never repeats the token or the answer", async () => {

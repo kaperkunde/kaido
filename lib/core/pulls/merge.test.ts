@@ -23,7 +23,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { mcpCall, mcpRequest } from "@/test/mcp"
-import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
+import { ciCheck, MINUTE, pullBench, oneMachine } from "@/test/pulls"
 
 import { startPullCare } from "./care"
 import { failuresOf } from "./failures"
@@ -631,6 +631,18 @@ describe("checks that wait for a machine", () => {
     expect((await bench.run(repo.id)).state).toBe("merged")
     const events = timelineOf(await bench.run(repo.id)).map((e) => e.event)
     expect(events.filter((e) => /wait for a/.test(e))).toHaveLength(2)
+  })
+
+  it("keep a merge while one machine does them one by one", async () => {
+    const names = ["one", "two", "three", "four", "five"]
+    const { repo } = await setUp({ checks: [queued()] })
+    await press(repo)
+    const from = bench.now()
+    for (let i = 0; i < 28; i++) {
+      set(...oneMachine(names, { from, now: bench.now(), minutes: 25 }))
+      await bench.pass(5)
+    }
+    expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
   it("still end a merge whose check runs too long or never shows", async () => {
@@ -1504,6 +1516,30 @@ describe("a press while a fix run has the branch", () => {
     await bench.pass(3)
     expect((await bench.run(repo.id)).state).toBe("merged")
     expect(merges()).toMatchObject([{ args: [1, "sha:new", {}] }])
+  })
+
+  it("takes a new press where the fix run changed a workflow since", async () => {
+    const { repo, set } = await held()
+    const file = ".github/workflows/ci.yml"
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    fakes.forge.checks.set("sha:new", [ciCheck("passed")])
+    for (const from of [head, "main"]) {
+      fakes.forge.diffs.set(`${repo.fullName}:${from}...new`, {
+        files: ["src/index.ts", file],
+        additions: 1,
+        deletions: 1,
+      })
+    }
+    pushedSince(repo, [bySession("session_7")])
+    await set({ state: "pr_open", headSha: "sha:new" })
+    await bench.pass()
+    await bench.pass(3)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "passed",
+      protectedFiles: [file],
+      outcome: expect.stringContaining("press Merge"),
+    })
+    expect(merges()).toEqual([])
   })
 
   it.each<[string, ForgeCommit[] | null, string]>([

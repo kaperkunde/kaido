@@ -275,6 +275,8 @@ export const PULL_RUN = {
   /** One line: what Kaido goes on with. */
   rebasedTo: (bot: string, sha: string, dropped: boolean) =>
     `${bot} moved it to ${sha}.${dropped ? " The fixer's commits are gone, so it starts again where checks fail." : ""}`,
+  otherWorkflow:
+    "Its bot pushed another change to files in .github than the one you saw. Look at it, then press Merge.",
   otherUpdate: "Its title changed after a rebase: it is another update now.",
   pusherUnknown: "GitHub does not say yet who pushed to it.",
   unknownAuthors:
@@ -493,7 +495,7 @@ export const OPINION = {
   paused: "The model is out of usage. Kaido looks at it once there is room.",
   failed: "Kaido could not form an opinion on it.",
   again: "Look again",
-  /** Added to the model's words. */
+  /** Before the model's words. */
   unchecked: "I couldn't check where this is used.",
   /** Without the model. */
   red: (names: string[]) =>

@@ -352,6 +352,8 @@ async function alreadyReceived(
 /**
  * The report an app sends again because it never saw the answer. The same key
  * with other words or another reporter is a mistake, and must not lose them.
+ * Who sends one without a key or an address is known by their network alone,
+ * which can change between two tries.
  */
 async function sentBefore(
   db: DbTx,
@@ -360,7 +362,14 @@ async function sentBefore(
     sendKeyHash,
     text,
     externalId,
-  }: { appId: string; sendKeyHash: string; text: string; externalId: string },
+    nameless,
+  }: {
+    appId: string
+    sendKeyHash: string
+    text: string
+    externalId: string
+    nameless: boolean
+  },
 ): Promise<Result<IngestResult> | null> {
   const found = await db.report.findFirst({
     where: { appId, sendKeyHash },
@@ -368,7 +377,10 @@ async function sentBefore(
   })
   if (!found) return null
   const { issue, reporter, ...report } = found
-  return report.text === text && reporter.externalId === externalId
+  const sameSender =
+    reporter.externalId === externalId ||
+    (nameless && report.keyless && report.trust === "anonymous")
+  return report.text === text && sameSender
     ? ok({ report, issue, outcome: "already_received" as const })
     : fail("CONFLICT", KEY_REUSED)
 }
@@ -439,6 +451,7 @@ export async function ingestReport(
         sendKeyHash: hashToken(input.sendKey),
         text,
         externalId,
+        nameless: input.keyless === true && !emailOf(input),
       }
     : null
   if (again) {
@@ -493,7 +506,10 @@ export async function ingestReport(
   const known = await db.reporter.findUnique({
     where: { appId_externalId: { appId: app.id, externalId } },
   })
-  if (known?.blockedAt) return fail("FORBIDDEN", BLOCKED)
+  // Held without a key, it is refused when it is confirmed (confirmReport).
+  if (known?.blockedAt && !(held && input.keyless)) {
+    return fail("FORBIDDEN", BLOCKED)
+  }
 
   const channel = channelFor(app, input, trust)
   const { author, admin } = input
@@ -543,6 +559,7 @@ export async function ingestReport(
     metadata: cleanMetadata(input.metadata),
     ipHash: input.ipHash ?? null,
     sendKeyHash: again?.sendKeyHash ?? null,
+    keyless: input.keyless ?? false,
     createdAt: now,
     ...(vouchedKeyId ? { vouchedKeyId, vouchedHash: textHash(text) } : {}),
     ...(input.channel === "forge" && author

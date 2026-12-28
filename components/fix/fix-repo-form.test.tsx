@@ -5,7 +5,14 @@ import { expect, it, vi } from "vitest"
 import { FixRepoForm, type FixRepo } from "./fix-repo-form"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }))
-vi.mock("@/lib/actions/fix", () => ({ updateFixSetupAction: vi.fn() }))
+vi.mock("@/lib/actions/fix", () => ({
+  updateFixSetupAction: vi.fn(),
+  suggestCheckLimitAction: vi.fn(),
+  tryBatchingAction: vi.fn(),
+}))
+vi.mock("@kaperkunde/ui/button", () => ({
+  Button: (props: React.ComponentProps<"button">) => <button {...props} />,
+}))
 // The package imports "next/link" without its extension, which Node refuses.
 vi.mock("@kaperkunde/ui/submit-button", () => ({
   SubmitButton: () => <button type="submit" />,
@@ -21,12 +28,19 @@ const repo: FixRepo = {
   redGreen: false,
   onlyReproduced: false,
   requiredChecks: [],
+  checkMinutes: 60,
   protectedPaths: [],
   mergeWorkflows: true,
   workflowPermission: { missing: false, steps: [] },
   environmentId: null,
   instructions: "",
   parallelFixes: 1,
+  batching: false,
+  batchMax: 4,
+  slowChecks: [],
+  batchReady: false,
+  batchTrial: null,
+  batchWorkflow: "",
 }
 
 it("is not put back as the page loaded it after a save", () => {

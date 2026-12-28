@@ -12,7 +12,7 @@ import {
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
-import { INSTRUCTIONS } from "@/lib/strings/fix"
+import { INSTRUCTIONS, KEYLESS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
@@ -20,7 +20,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { retryFixRun, stopFixRun } from "./control"
 import { pullRequestMerged } from "./hooks"
-import { CI_TIMEOUT_MS, judgeChecks, NO_CHECKS_MS } from "./machine"
+import { judgeChecks, NO_CHECKS_MS } from "./machine"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -28,6 +28,9 @@ import { tick } from "./tick"
 vi.mock("@/lib/core/review/hooks", () => ({ fixRunSettled: vi.fn() }))
 
 const MINUTE = 60_000
+
+/** As `Repo.checkMinutes` is by default. */
+const CI_TIMEOUT_MS = 60 * 60_000
 
 let test: TestDb
 let fakes: ReturnType<typeof useFakes>
@@ -538,6 +541,28 @@ describe("protected paths", () => {
   )
 })
 
+describe("a change to a workflow", () => {
+  it("is never merged by Kaido, also where the setting leaves it out", async () => {
+    const at = await setUp({
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      protectedPaths: [],
+    })
+    const id = await queue(at)
+    await pass()
+    expect((await read(id)).taskText).toContain("`.github/**`")
+    const { repo } = await push(id, [".github/workflows/ci.yml"])
+    await pass()
+    await pass()
+    await pass(5)
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      protectedFiles: [".github/workflows/ci.yml"],
+    })
+    expect(prsOf(repo).some((pull) => pull.merged)).toBe(false)
+  })
+})
+
 describe("a fix for a failing main branch", () => {
   it.each([
     [["infra/**"], "human"],
@@ -800,5 +825,83 @@ describe("the queue", () => {
     const retried = await retryFixRun(test.db, first)
     expect(retried).toMatchObject({ ok: true })
     expect(retried.ok && retried.runId).not.toBe(first)
+  })
+})
+
+describe("a report without a key on an issue whose fix is decided", () => {
+  const TEXT = "It also fails on Tuesdays"
+
+  /** A fix that waits for its turn, decided a minute ago. */
+  async function decided(source: "ai" | "human") {
+    const at = await setUp()
+    const issue = await makeIssue(test.db, {
+      appId: at.app.id,
+      status: "fix_running",
+    })
+    await makeReport(test.db, { issueId: issue.id, text: "Sync fails" })
+    const { id: verdictId } = await test.db.verdict.create({
+      data: {
+        issueId: issue.id,
+        source,
+        kind: "fix",
+        repoId: at.repo.id,
+        createdAt: now,
+      },
+    })
+    const queued = await queueFixRun(test.db, {
+      issueId: issue.id,
+      repoId: at.repo.id,
+      verdictId,
+    })
+    if (!queued.ok) throw new Error(queued.message)
+    const joins = (minutes: number, data: { confirmedAt?: Date } = {}) =>
+      makeReport(test.db, {
+        issueId: issue.id,
+        channel: "portal",
+        keyless: true,
+        text: TEXT,
+        createdAt: new Date(now.getTime() + minutes * MINUTE),
+        ...data,
+      })
+    return { id: queued.fixRun.id, issueId: issue.id, joins }
+  }
+  const noted = (issueId: string) =>
+    test.db.activityEntry.findMany({ where: { issueId, type: "fix_run" } })
+
+  it.each(["ai", "human"] as const)(
+    "stays out of the task, and the issue says so (%s)",
+    async (source) => {
+      const { id, issueId, joins } = await decided(source)
+      await joins(0.5)
+      // The first session does not start: said once all the same.
+      vi.spyOn(fakes.fixer, "start").mockResolvedValueOnce(
+        fail("UNAVAILABLE", "Not now"),
+      )
+      await pass()
+      await pass()
+      const run = await read(id)
+      expect(run.state).toBe("session_running")
+      expect(run.taskText).toContain("Sync fails")
+      expect(run.taskText).not.toContain(TEXT)
+      expect(await noted(issueId)).toMatchObject([
+        { fixRunId: id, body: KEYLESS.leftOut(run.number, 1) },
+      ])
+    },
+  )
+
+  it("goes in once its address is confirmed", async () => {
+    const { id, issueId, joins } = await decided("ai")
+    await joins(0.5, { confirmedAt: new Date(now.getTime() + MINUTE / 2) })
+    await pass()
+    expect((await read(id)).taskText).toContain(TEXT)
+    expect(await noted(issueId)).toEqual([])
+  })
+
+  it("goes in where a person decided after it came", async () => {
+    const { id, issueId, joins } = await decided("human")
+    await joins(-1)
+    await pass()
+    expect((await read(id)).taskText).toContain(TEXT)
+    expect(await noted(issueId)).toEqual([])
   })
 })

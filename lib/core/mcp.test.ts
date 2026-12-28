@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeOrg } from "@/test/factories"
-import { mcpCall } from "@/test/mcp"
+import { mcpCall, mcpRequest } from "@/test/mcp"
 
 import { createAdmin, createAuth, ADMIN_SCOPE, type Auth } from "./auth"
 import { createMcpDoor } from "./mcp-auth"
@@ -37,6 +37,28 @@ describe("the MCP endpoint", () => {
     expect(result.structuredContent).toMatchObject({
       organizations: [{ slug: "acme", apps: 0 }],
     })
+  })
+
+  // Agents look for the words of the task, not for Kaido or a tool's name.
+  it("says that issues are filed here, and with which tool", async () => {
+    const caller = { db: test.db, admin: await makeAdmin(test.db) }
+    const { tools } = (await mcpRequest(caller, "tools/list")) as {
+      tools: { name: string; title: string; description: string }[]
+    }
+    const tool = tools.find(({ name }) => name === "create_request")
+    for (const words of ["file an issue", "bug", "feature request"]) {
+      expect(tool?.title.toLowerCase()).toContain(words)
+      expect(tool?.description).toContain(words)
+    }
+    expect(tool?.description).toContain("GitHub")
+
+    const { instructions } = await mcpRequest(caller, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1" },
+    })
+    expect(instructions).toContain("issue tracker")
+    expect(instructions).toContain("create_request")
   })
 
   it("refuses an unknown organization", async () => {
@@ -98,10 +120,10 @@ describe("the MCP endpoint", () => {
         }),
       )
     ).json()) as { client_id: string }
-    const signedIn = await send(
-      "/sign-in/email",
-      json({ email: "ada@example.org", password: "correct horse battery" }),
-    )
+    const signedIn = await auth.api.signInEmail({
+      body: { email: "ada@example.org", password: "correct horse battery" },
+      asResponse: true,
+    })
     const cookie = signedIn.headers
       .getSetCookie()
       .map((line) => line.split(";")[0])

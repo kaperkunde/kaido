@@ -200,6 +200,8 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
     mergePullRequest: unavailable,
     getPullRequest: unavailable,
     advanceBranch: unavailable,
+    createBranch: unavailable,
+    deleteBranch: unavailable,
     mergeBranch: unavailable,
     addLabels: unavailable,
     findUser: unavailable,

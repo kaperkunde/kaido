@@ -6,6 +6,7 @@ import { actions as fix } from "./fix"
 import { actions as forge } from "./forge"
 import { actions as intake } from "./intake"
 import { actions as main } from "./main"
+import { actions as model } from "./model"
 import { actions as orgs } from "./orgs"
 import { actions as outages } from "./outages"
 import { actions as pulls } from "./pulls"
@@ -27,4 +28,5 @@ export const registry: readonly AnyAction[] = [
   ...main,
   ...reads,
   ...outages,
+  ...model,
 ]
