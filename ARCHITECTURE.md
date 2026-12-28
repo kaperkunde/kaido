@@ -690,6 +690,11 @@ wizard does not take it for the user's own first app.
   asked, with or without words. Any other decision, and closing by whatever way,
   ends the run and archives the session (`endPaused`; the tick finds what no
   decision did).
+- A comment that answers while fixing is off for the repository is kept on the
+  paused run (`answerHeld`), which counts as answered. The issue stays in Triage
+  and says so, as a person may still decide otherwise, which ends the run and
+  the answer. The tick sends the same run on once fixing is on (`resumeHeld`),
+  landing no riskier than the repository's rules then allow.
 - Whether a question still waits is derived from its issue and the runs after it
   (`questionOf`, `lib/core/fix/question.ts`), never read from the run alone. A
   run from before sessions were kept is `abandoned`, with its session archived.

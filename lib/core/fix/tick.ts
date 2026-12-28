@@ -3,6 +3,7 @@ import { advancePull, endPullWaits } from "@/lib/core/pulls/run"
 import { PULL_BUSY, PULL_WAITING } from "@/lib/core/pulls/store"
 import type { Db } from "@/lib/db"
 
+import { resumeHeld } from "./comments"
 import { fixerStatus } from "./connection"
 import { forgeFor } from "@/lib/core/forge"
 import { runJobs } from "@/lib/core/runner"
@@ -109,6 +110,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
     { issue: { status: { notIn: ["waiting_review", "fix_running"] } } },
     now,
   )
+  await resumeHeld(db, now)
   await runJobs(db, now)
   await endIdlePause(db, now)
   await watchPullRequests(db, now)

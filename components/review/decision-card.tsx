@@ -27,7 +27,7 @@ import {
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
 import { paths } from "@/lib/core/urls"
-import { ABANDON } from "@/lib/strings/fix"
+import { ABANDON, COMMENTS, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { CARD, QUEUE } from "@/lib/strings/review"
 
@@ -175,6 +175,9 @@ export function DecisionCard({
   /** The answer goes to the session that asked. */
   const resumes = askedHere && item.askedBy?.resumes === true
   const fixable = !appChoice && fixRepos.length > 0
+  /** Nothing can be fixed now: the answer is kept until it can. */
+  const answersLater =
+    item.question && !fixable && item.askedBy?.resumes === true
   // Fixing was switched off since: approving would only be refused.
   const unavailable =
     recommended?.kind === "fix" &&
@@ -285,13 +288,16 @@ export function DecisionCard({
       finish?.(resumes ? QUEUE.done.answer : QUEUE.done.fix)
     })
 
-  /** A comment the AI issue reviewer and the fixer read. It answers nothing. */
+  /**
+   * A comment the AI issue reviewer and the fixer read. It answers nothing,
+   * unless there is no other way to answer now.
+   */
   const save = () =>
     act(async () => {
       const state = await commentToFixerAction({
         number,
         text,
-        saveOnly: item.question,
+        saveOnly: item.question && !answersLater,
       })
       if (state.status === "error") return setError(state.error)
       setText("")
@@ -515,6 +521,11 @@ export function DecisionCard({
         <p className="text-muted-foreground text-sm">{CARD.preparing}</p>
       )}
 
+      {item.askedBy?.answeredFor && (
+        <p className="text-sm font-medium break-words">
+          {ABANDON.question.answered}. {RESUME.held(item.askedBy.answeredFor)}
+        </p>
+      )}
       {!appChoice && fixRepos.length === 0 && (
         <FixingOff app={item.app} name={item.appName} />
       )}
@@ -682,7 +693,9 @@ export function DecisionCard({
               }
             }}
           />
-          <p className="text-muted-foreground text-xs">{QUEUE.commentHint}</p>
+          <p className="text-muted-foreground text-xs">
+            {answersLater ? COMMENTS.answersLater : QUEUE.commentHint}
+          </p>
           <div className="flex flex-wrap gap-2">
             {item.question && fixable && (
               <Button
@@ -702,7 +715,11 @@ export function DecisionCard({
               disabled={pending || !text.trim()}
               onClick={save}
             >
-              {item.question ? QUEUE.saveOnly : QUEUE.save}
+              {answersLater
+                ? CARD.send
+                : item.question
+                  ? QUEUE.saveOnly
+                  : QUEUE.save}
             </Button>
           </div>
         </form>

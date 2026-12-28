@@ -231,7 +231,7 @@ const summary = z.object({
     .enum(["waiting", "answered", "ended"])
     .nullable()
     .describe(
-      "What has become of a needs_person question. waiting: it still needs an answer. ended: decided or closed without one.",
+      "What has become of a needs_person question. waiting: it still needs an answer. answered, in state paused: the answer is kept until fixing is on for the repository. ended: decided or closed without one.",
     ),
   outOfUsage: z
     .boolean()

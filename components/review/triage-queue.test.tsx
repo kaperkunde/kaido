@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import type { Ask } from "@/lib/core/contracts/ask"
 import { oneLine } from "@/lib/core/fix/cut"
-import { ABANDON } from "@/lib/strings/fix"
+import { ABANDON, RESUME } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { CARD, QUEUE } from "@/lib/strings/review"
 import { ASK } from "@/test/ask"
@@ -225,6 +225,17 @@ describe("a fixer's question on a card", () => {
     expect(html).toContain(QUEUE.askedGone)
     expect(html).toContain(QUEUE.chooseRepo)
     expect(html).toMatch(/disabled=""[^>]*>Yes, go on</)
+  })
+
+  it("says that it was answered where fixing is off", () => {
+    const askedBy = item([]).askedBy!
+    const held = RESUME.held("acme/worker")
+    expect(
+      shown([], { askedBy: { ...askedBy, answeredFor: null } }),
+    ).not.toContain(held)
+    expect(
+      shown([], { askedBy: { ...askedBy, answeredFor: "acme/worker" } }),
+    ).toContain(held)
   })
 
   it("can always be cancelled, also where fixing is off", () => {

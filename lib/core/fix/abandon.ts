@@ -12,6 +12,7 @@ import {
   splitForm,
   type Said,
 } from "./ask"
+import { answerHeld } from "./question"
 import { scrub } from "./scrub"
 import { eventAt } from "./store"
 
@@ -221,6 +222,12 @@ export async function openQuestion(db: Db, issueId: string) {
   const found = await stopped(db, issueId)
   if (!found?.abandonNote) return null
   const waiting = await waitingRun(db, issueId)
+  const held = answerHeld(found)
+    ? await db.repo.findUnique({
+        where: { id: found.repoId },
+        select: { fullName: true },
+      })
+    : null
   return {
     note: found.abandonNote,
     run: {
@@ -228,6 +235,7 @@ export async function openQuestion(db: Db, issueId: string) {
       repoId: found.repoId,
       strategy: found.strategy,
       resumes: waiting?.id === found.id,
+      answeredFor: held?.fullName ?? null,
     },
   }
 }

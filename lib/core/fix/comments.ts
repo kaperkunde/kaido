@@ -8,12 +8,14 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import { ABANDON, COMMENTS, RESUME } from "@/lib/strings/fix"
 
 import { waitingRun } from "./abandon"
+import { landing } from "./delivery"
 import { getFixer } from "./fixer"
 import { limitInError } from "./limit"
+import { answerHeld } from "./question"
 import { resumeRun } from "./queue"
 import { scrub } from "./scrub"
 import { CI, LISTENING } from "./states"
-import { eventAt } from "./store"
+import { eventAt, move } from "./store"
 
 /**
  * What an admin writes for the fixer. A running session gets it at once; one
@@ -217,18 +219,91 @@ async function resumeWith(
       await resumeRun(db, run, RESUME.commented(by.name), now)
       continue
     }
-    // Moved on, or fixing was switched off there: a person chooses where.
-    if (issue.status !== "waiting_review" || !fixable.includes(run.repoId)) {
+    // Moved on: a person chooses.
+    if (issue.status !== "waiting_review") continue
+    if (!fixable.includes(run.repoId)) {
+      await holdAnswer(db, run, by, now)
       continue
     }
-    if (!(await resumeRun(db, run, RESUME.answered(by.name), now))) continue
-    await db.issue.update({
-      where: { id: issueId },
-      data: { status: "fix_running" },
-    })
-    await db.verdict.updateMany({
-      where: { issueId, state: "awaiting_review" },
-      data: { state: "replaced" },
+    if (await resumeRun(db, run, RESUME.answered(by.name), now)) {
+      await questionSettled(db, issueId)
+    }
+  }
+}
+
+/** The run that asked goes on, so the issue asks nothing any more. */
+async function questionSettled(db: Db, issueId: string) {
+  await db.issue.update({
+    where: { id: issueId },
+    data: { status: "fix_running" },
+  })
+  await db.verdict.updateMany({
+    where: { issueId, state: "awaiting_review" },
+    data: { state: "replaced" },
+  })
+}
+
+/**
+ * Fixing is off where it asked: the run keeps that it was answered, and waits.
+ * Only a paused run, as any other decision ends that one, and its answer.
+ */
+async function holdAnswer(db: Db, run: FixRun, by: Decider, now: Date) {
+  if (run.state !== "paused" || answerHeld(run)) return
+  const { fullName } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { fullName: true },
+  })
+  await move(
+    db,
+    run,
+    {},
+    now,
+    RESUME.answered(by.name),
+    RESUME.held(fullName),
+    { held: true },
+  )
+}
+
+/**
+ * Runs whose question was answered while fixing was off go on once it is on
+ * again. Looked for by the tick, as a repository can come back in more ways
+ * than one.
+ */
+export async function resumeHeld(db: Db, now: Date): Promise<void> {
+  const held = await db.fixRun.findMany({
+    where: {
+      state: "paused",
+      timeline: { array_contains: [{ held: true }] },
+      issue: { status: "waiting_review" },
+      repo: { fixingEnabled: true },
+    },
+    orderBy: { number: "asc" },
+    select: { issueId: true },
+  })
+  for (const { issueId } of held) {
+    await withIssueLock(issueId, async () => {
+      const issue = await db.issue.findUniqueOrThrow({ where: { id: issueId } })
+      const run = await waitingRun(db, issueId)
+      if (issue.status !== "waiting_review" || !run || !answerHeld(run)) return
+      const repos = await fixRepos(db, issue.appId)
+      if (!repos.some((repo) => repo.id === run.repoId)) return
+      const repo = await db.repo.findUniqueOrThrow({
+        where: { id: run.repoId },
+      })
+      // It may have come back with other rules: never more than they allow.
+      let lands = run.strategy
+      if (!run.prNumber && lands !== "branch_only") {
+        lands = landing(repo, lands)
+        // It would merge into a branch the repository no longer names.
+        if (lands === "merge_dev" && repo.targetBranch !== run.targetBranch) {
+          lands = "pr"
+        }
+      }
+      const resumed = await resumeRun(db, run, RESUME.fixingOn, now, {
+        strategy: lands,
+        deliveryByRules: run.deliveryByRules && lands === run.strategy,
+      })
+      if (resumed) await questionSettled(db, issueId)
     })
   }
 }

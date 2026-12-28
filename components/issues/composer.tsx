@@ -40,6 +40,8 @@ export const MODES = {
   },
 }
 
+const ANSWERS = { now: COMMENTS.answers, later: COMMENTS.answersLater }
+
 export type Mode = keyof typeof MODES
 export const DEFAULT_MODE: Mode = "comment"
 
@@ -50,14 +52,17 @@ export const DEFAULT_MODE: Mode = "comment"
 export function Composer({
   number,
   waiting = false,
-  answers = false,
+  answers,
   reviewable = false,
 }: {
   number: number
   /** A decision waits for this person. */
   waiting?: boolean
-  /** The fixer waits for this person: a comment is the answer. */
-  answers?: boolean
+  /**
+   * The fixer waits for this person: a comment is the answer. Later: once
+   * fixing is on again where it asked.
+   */
+  answers?: "now" | "later"
   /** The AI issue reviewer can be asked to look again. */
   reviewable?: boolean
 }) {
@@ -104,7 +109,7 @@ export function Composer({
           {hint}
           {waiting &&
             mode === "comment" &&
-            ` ${answers ? COMMENTS.answers : COMMENTS.waiting}`}
+            ` ${answers ? ANSWERS[answers] : COMMENTS.waiting}`}
         </p>
         <FormError error={error} />
         <div className="flex flex-wrap items-center justify-between gap-2">

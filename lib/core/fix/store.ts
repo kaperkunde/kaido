@@ -20,6 +20,8 @@ export type TimelineFacts = {
   declined?: { id: string | null; kind: string }
   /** One that a person is asked about. Untrusted. */
   permission?: { wants: string | null; why: string | null }
+  /** An answer that waits until fixing is on again (`answerHeld`). */
+  held?: true
 }
 
 export function timelineOf(run: Pick<FixRun, "timeline">): TimelineEntry[] {
