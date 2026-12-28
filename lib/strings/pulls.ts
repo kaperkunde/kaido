@@ -123,6 +123,9 @@ export const PULLS = {
     const reason = why && withoutNames(why, files)
     return `Changes ${fileNames(files)} (protected)${reason ? `: ${reason}` : "."}`
   },
+  /** The same where not all of them are protected. */
+  changes: (files: string[], why: string) =>
+    `Changes ${fileNames(files)}: ${withoutNames(why, files)}`,
   more: "More",
   less: "Less",
   working: "One moment…",
@@ -234,6 +237,10 @@ export const PULL_RUN = {
   green: "Checks passed. A person merges.",
   pressAgain:
     "Checks passed. Its change to protected files is not the one you saw: look at them, then press Merge.",
+  /** Marks why a merge waits for one more press (`protectedWhy`). */
+  beyondConflicts: "the fixer also changed what was not in conflict",
+  pressForBeyond: (files: string) =>
+    `Checks passed. The fixer also changed files that were not in conflict or are protected. Look at them, then press Merge: ${files}`,
   /** The newest base branch was brought in. */
   otherNow: (base: string) =>
     `not as before since the newest ${base} is in it.`,
@@ -383,10 +390,10 @@ export const PULL_RULE = {
   on: "Fixer works on open pull requests",
   label: "Rule",
   hint: "Kaido picks ones with failing checks or conflicts, or all where it may merge and close: not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
-  when: "Runs with the scheduled review, or from Pull requests. Conflicts with the base branch do not wait for that. It adds commits and never merges unless you turn that on. It closes one only where nothing useful is left in it, or by the rule once that is on.",
+  when: "Runs with the scheduled review, or from Pull requests. Conflicts with the base branch do not wait for that, only until nobody has pushed for an hour. It adds commits and never merges unless you turn that on. It closes one only where nothing useful is left in it, or by the rule once that is on.",
   scheduledLimit: "Daily scheduled pull-fixer runs",
   scheduledHint:
-    "1–1,000 runs per rolling 24 hours (default: 10). Higher numbers may consume more fixer capacity. Manual Run the fixer or Merge requests do not count.",
+    "1–1,000 runs per rolling 24 hours (default: 10). Higher numbers may consume more fixer capacity. At most half of them go to conflicts. Manual Run the fixer or Merge requests do not count.",
   scheduledUsed: (used: number, limit: number) =>
     `${used} / ${limit} started in the last 24 hours.`,
   scheduledNext: (next: string) => `Next slot: ${new Date(next).toUTCString()}`,

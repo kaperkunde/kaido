@@ -248,6 +248,8 @@ async function request(
       input.now,
       PULL_RUN.asked,
       by,
+      // Only with `fix` does a press get this far.
+      { fix: true },
     )
     if (!attached) return fail("CONFLICT", MERGE.again)
     if (stuck) await wakeRepo(db, repo.id, "pull request to merge")
@@ -382,7 +384,14 @@ async function request(
       checkingAt: red ? null : since,
       createdAt: at,
       updatedAt: at,
-      timeline: [{ at: at.toISOString(), event: PULL_RUN.asked, detail: by }],
+      timeline: [
+        {
+          at: at.toISOString(),
+          event: PULL_RUN.asked,
+          detail: by,
+          ...(input.fix ? { fix: true } : {}),
+        },
+      ],
     },
   })
   const run = await db.pullRun.findUnique({ where: { activeKey: key } })

@@ -153,12 +153,14 @@ import { closeByItself, leftToPerson, showClosed } from "./close"
 import {
   failuresOf,
   inWords,
+  onlyClash,
   sameAsLast,
   startOver,
   untried,
   usualChecks,
   whatFails,
   withFailure,
+  withSolved,
   withTry,
   type PullFailure,
 } from "./failures"
@@ -173,7 +175,7 @@ import { readHold } from "./hold"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
-import { changedOtherwise, readRebase, sameTitle } from "./rebase"
+import { changedOtherwise, onBothSides, readRebase, sameTitle } from "./rebase"
 import { appRules, effectiveRule } from "./rule"
 import { archive } from "./stop"
 import {
@@ -604,6 +606,31 @@ async function scriptsChanged(
     : ok({ found: null })
 }
 
+/**
+ * What a session that had only conflicts to solve changed beside them, where a
+ * person pressed Merge and was not told that the fixer changes more.
+ */
+async function beyondConflicts(
+  { forge, repo }: Linked,
+  run: PullRun,
+  before: Parameters<typeof changedOtherwise>[0],
+  after: Parameters<typeof changedOtherwise>[1],
+  /** What came to the branch with the session, the base's included. */
+  came: string[],
+): Promise<Result<{ files: string[] }, CompareErrorCode>> {
+  const none = ok({ files: [] })
+  const press = timelineOf(run).findLast((e) => e.event === PULL_RUN.asked)
+  const task = untried(run)
+  if (!run.merge || run.mergeBy === null || press?.fix) return none
+  if (!task || !onlyClash(task, run)) return none
+  const own = changedOtherwise(before, after, (file) => came.includes(file))
+  if (own.length === 0) return none
+  const base = await forge.compare(repo, run.headSha, run.baseRef)
+  if (!base.ok && base.code !== "TOO_LARGE") return base
+  const both = onBothSides(before, base.ok ? base : { files: [] })
+  return ok({ files: own.filter((file) => !both.has(file)) })
+}
+
 /** What the next press of Merge has to know, beside what it had to before. */
 const changedToo = (
   run: PullRun,
@@ -919,7 +946,8 @@ async function start(
       await end(db, run, now, "cancelled", PULL_RUN.fixingOff)
       return
     }
-    if (!run.merge && !repo.org.pullCare) {
+    // A merge by the rule goes with it. One that a person pressed for stays.
+    if (run.mergeBy === null && !repo.org.pullCare) {
       await end(db, run, now, "cancelled", PULL_RUN.careOff)
       return
     }
@@ -1591,8 +1619,17 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     wanted ? (since.changes ?? []).filter(({ path }) => own.has(path)) : [],
   )
   if (!scripts.ok) return forgeTrouble(db, run, now, scripts.message)
-  const asks = scripts.found && WORKFLOW_JUDGE.asks(scripts.found.why)
-  const toSee = [...hit, ...(scripts.found?.files ?? [])]
+  const more = await beyondConflicts(linked, run, before, after, since.files)
+  if (!more.ok) return forgeTrouble(db, run, now, more.message)
+  const beyond = more.files.filter((file) => !hit.includes(file))
+  const asks =
+    [
+      scripts.found && WORKFLOW_JUDGE.asks(scripts.found.why),
+      beyond.length > 0 && `${PULL_RUN.beyondConflicts}.`,
+    ]
+      .filter(Boolean)
+      .join(" ") || null
+  const toSee = [...hit, ...(scripts.found?.files ?? []), ...beyond]
   let held = run
   if (!added) {
     // The last look before the push: a stop or another write wins over it.
@@ -1785,7 +1822,10 @@ export async function finishMerge(
               now,
             )
           : run
-      if (noted) await end(db, noted, now, "passed", PULL_RUN.pressAgain)
+      const said = run.protectedWhy?.includes(PULL_RUN.beyondConflicts)
+        ? PULL_RUN.pressForBeyond(oneLine(run.protectedFiles.join(", ")))
+        : PULL_RUN.pressAgain
+      if (noted) await end(db, noted, now, "passed", said)
       return
     }
     // Routine: the press they gave covers it.
@@ -2536,6 +2576,13 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
   else if (checks.batch.failed.length > 0) verdict = "failed"
   else if (pr.mergeable !== true && verdict !== "failed") verdict = "pending"
+  if (pr.mergeable === true) {
+    // Later ones are new: the base branch moved on.
+    const failures = withSolved(run, verdict === "passed")
+    const noted = failures ? await movePull(db, run, { failures }, now) : run
+    if (!noted) return
+    run = noted
+  }
   // On its own commit the bot says again what it waits for, and a new title
   // comes a moment after the push.
   const rebased = eventAt(run, PULL_RUN.rebasedByBot)

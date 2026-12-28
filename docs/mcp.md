@@ -90,6 +90,7 @@ replace the suggested ones, `set_verdict` takes them in the decision.
 `update_pull_rule` accepts the optional organization-scoped
 `scheduledRunsPerDay` integer, 1–1000 (default 10). It affects only automatic
 runs started in the last 24 hours, not manual runs or per-PR retry limits.
+At most half of them go to conflicts.
 A lowered limit can remain full until enough older runs leave the rolling
 window. Higher limits may use more fixer capacity.
 

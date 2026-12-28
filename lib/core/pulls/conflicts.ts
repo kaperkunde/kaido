@@ -1,6 +1,6 @@
 import type { Db } from "@/lib/db"
 
-import { careForConflicts, ruleCapReached } from "./care"
+import { careForConflicts, conflictCapReached, ruleCapReached } from "./care"
 import { listOpenPulls } from "./list"
 import { storedPulls } from "./snapshot"
 
@@ -8,7 +8,8 @@ import { storedPulls } from "./snapshot"
  * Conflicts with the base branch are no question for a person. The fixer solves
  * them within minutes, and does not wait for the scheduled look (./care), so
  * that all a person is asked is whether to merge. A merge that was asked for
- * goes back to the fixer by itself (./run).
+ * goes back to the fixer by itself (./run). One that a person opened is left
+ * alone until nobody has pushed to it for a while.
  */
 
 export async function solveConflicts(db: Db, now: Date): Promise<void> {
@@ -32,11 +33,13 @@ export async function solveConflicts(db: Db, now: Date): Promise<void> {
   )
   for (const { id: repoId, orgId, org } of due) {
     try {
-      if (await ruleCapReached(db, orgId, now, org.pullRunsPerDay)) continue
+      const limit = org.pullRunsPerDay
+      if (await ruleCapReached(db, orgId, now, limit)) continue
+      if (await conflictCapReached(db, orgId, now, limit)) continue
       const filter = { repoId, limit: 0 }
       const { toSolve } = await listOpenPulls(db, orgId, filter, now)
-      const numbers = toSolve.map((pull) => pull.number)
-      if (numbers.length > 0) await careForConflicts(db, repoId, numbers, now)
+      const heads = new Map(toSolve.map((pull) => [pull.number, pull.head]))
+      if (heads.size > 0) await careForConflicts(db, repoId, heads, now)
     } catch (error) {
       // Only the class of error: a message may carry a title.
       console.error(

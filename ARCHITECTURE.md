@@ -392,14 +392,20 @@ wizard does not take it for the user's own first app.
   review (`lib/core/pulls/conflicts.ts`), and the card says that nobody has to
   act. `solves` in the list decides, with the same limits and exceptions as any
   other look of the rule. Conflicts solved before do not count as a failed try
-  when the base branch moves on. Renovate and Dependabot have a day to rebase
+  when the base branch moves on. One that a person opened waits until its head
+  has stayed the same for an hour (`headSince`), unless the fixer pushed it: else
+  a push of whoever is still at work there would be refused. Conflicts take at
+  most half of the day's runs. Renovate and Dependabot have a day to rebase
   their own (`conflictsSince` in the snapshot). A person is asked once a session
   came back without having solved them, or they stopped it (`leftConflicts`), and
   then the question says why: the two sides contradict, or a protected file
   would change.
 - A merge that was asked for, or that a verdict decided, goes back to the fixer
   for conflicts alone (`goesBack`), whatever flag came with the press. So
-  "Merge" is enough for a conflicting one without failing checks. One that a
+  "Merge" is enough for a conflicting one without failing checks. Where a press
+  did not say `fix` and that session also changed files that only one side or
+  neither had changed, they go to `protectedFiles`, for one more press. A merge
+  by a verdict starts no session once the rule is off. One that a
   version before dropped for them, or that fixing off ended, is taken up again
   for 7 days (`take-up.ts`), at the head that was pressed only.
 - A protected file that the pull request changes just as before, by its patch,
@@ -461,7 +467,8 @@ wizard does not take it for the user's own first app.
 - A press stays wanted. `PullRun.failures` (`lib/core/pulls/failures.ts`) keeps
   what failed and what each session did; the next task quotes it. The run goes
   back to the fixer for failed checks, new conflicts, a refused merge or a lost
-  session. When two tries in a row fail for the same reason, after six failures,
+  session. Conflicts that were gone after a session (`solved`) are no failure when
+  new ones come. When two tries in a row fail for the same reason, after six failures,
   or when the session says that only a person can put it right
   (`KAIDO-ABANDON: needs_person`), it waits in `checking` with the reason in
   `blockedOn` (`isStuck`). It is looked at every ten minutes and still merges

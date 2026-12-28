@@ -150,7 +150,10 @@ async function withDiffs(
   return out
 }
 
-/** While the forge looks for them again, they count as still there. */
+/**
+ * Since when each has its head and its conflicts. While the forge looks for
+ * those again, they count as still there.
+ */
 function withSince(
   pulls: StoredPull[],
   before: StoredPull[],
@@ -163,7 +166,11 @@ function withSince(
     )
     const since =
       same?.conflictsSince ?? (pull.conflicts ? now.toISOString() : null)
-    return { ...pull, conflictsSince: pull.conflicts === false ? null : since }
+    return {
+      ...pull,
+      conflictsSince: pull.conflicts === false ? null : since,
+      headSince: same?.headSince ?? now.toISOString(),
+    }
   })
 }
 

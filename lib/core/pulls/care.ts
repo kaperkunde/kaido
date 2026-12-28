@@ -52,6 +52,20 @@ export async function ruleCapReached(
   )
 }
 
+/**
+ * Conflicts get at most half of the day's runs: they come all day long, and
+ * would leave none for the failing checks that the scheduled look finds.
+ */
+export async function conflictCapReached(
+  db: Db,
+  orgId: string,
+  now: Date,
+  limit: number,
+) {
+  const where = { ...scheduledWindow(orgId, now), conflicted: true }
+  return (await db.pullRun.count({ where })) >= Math.ceil(limit / 2)
+}
+
 /** When another slot opens, including if a lowered limit is already exceeded. */
 export async function ruleCapView(
   db: Db,
@@ -146,11 +160,30 @@ export const waitsForItsBot = (
   UPDATE_BOT.test(pull.author) &&
   +now - +new Date(pull.conflictsSince ?? now) < BOT_MS
 
+/** How long nobody has pushed before the fixer adds commits unasked. */
+const QUIET_MS = 60 * 60_000
+
+/**
+ * A person, or a session of theirs, may still be at work on it: a commit of the
+ * fixer's would have their next push refused. `runs`: all of the fixer's on it.
+ */
+export const mayBeAtWork = (
+  pull: Pick<StoredPull, "headSha" | "headSince">,
+  runs: Pick<PullRun, "startSha" | "headSha">[],
+  now: Date,
+): boolean =>
+  +now - +new Date(pull.headSince ?? now) < QUIET_MS &&
+  // Not where the last push was the fixer's.
+  !runs.some(
+    (run) => run.headSha === pull.headSha && run.startSha !== run.headSha,
+  )
+
 /** A run that ended so says nothing about the conflicts. */
 const NOT_TRIED: (string | null)[] = [
   PULL_RUN.fine,
   PULL_RUN.fixingOff,
   PULL_RUN.careOff,
+  PULL_RUN.notMerged(PULL_RUN.careOff),
 ]
 
 /**
@@ -274,8 +307,8 @@ async function careForRepo(
     now: Date
     /** Kaido may merge and close by the rule. */
     judge: boolean
-    /** Only those of these numbers with nothing but conflicts. */
-    conflicts?: number[]
+    /** Only these, by number and head, with nothing but conflicts. */
+    conflicts?: Map<number, string>
     scheduledRunsPerDay: number
   },
   outcome: CareOutcome,
@@ -296,7 +329,11 @@ async function careForRepo(
   for (const pull of found) {
     const red = needsWork(pull)
     const clash = onlyConflicts(pull)
-    if (input.conflicts && !(clash && input.conflicts.includes(pull.number))) {
+    if (
+      input.conflicts &&
+      // Another head was pushed since the list was read.
+      !(clash && input.conflicts.get(pull.number) === pull.headSha)
+    ) {
       continue
     }
     if (!red && !(input.judge && canBeJudged(pull))) continue
@@ -336,6 +373,18 @@ async function careForRepo(
     ) {
       outcome.capped = true
       break
+    }
+    if (
+      byRule &&
+      clash &&
+      (await conflictCapReached(
+        db,
+        repo.orgId,
+        input.now,
+        input.scheduledRunsPerDay,
+      ))
+    ) {
+      continue
     }
     const { count } = await db.pullRun.createMany({
       // Somebody else may have queued it a moment ago.
@@ -386,7 +435,7 @@ const nothingYet = (): CareOutcome => ({
 export async function careForConflicts(
   db: Db,
   repoId: string,
-  numbers: number[],
+  conflicts: Map<number, string>,
   now: Date,
 ): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
@@ -401,7 +450,7 @@ export async function careForConflicts(
       now,
       judge: repo.org.pullJudge,
       scheduledRunsPerDay: repo.org.pullRunsPerDay,
-      conflicts: numbers,
+      conflicts,
     },
     nothingYet(),
   )
