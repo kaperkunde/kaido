@@ -188,7 +188,8 @@ export function readOpinion(
         "close is not possible where the use of a dependency could not be checked",
     }
   }
-  const summary = unchecked ? `${words} ${OPINION.unchecked}` : words
+  // First, as a card shows only the start of a long summary.
+  const summary = unchecked ? `${OPINION.unchecked} ${words}` : words
   if (verdict !== "step") return { verdict, summary, step: null }
   const step = plainWords(read.data.step ?? "", SUMMARY_MAX)
   return step

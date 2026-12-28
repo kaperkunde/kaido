@@ -443,6 +443,51 @@ describe("Kaido's opinion on a pull request", () => {
       expect((await look(repo)).opinion).toMatchObject({ verdict: "merge" })
     })
 
+    /** Asked for again, also on a new commit, and the model never answers. */
+    const failAgain = async (repo: Repo, push: boolean) => {
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      await look(repo)
+      if (push) moveTo(repo, "sha:next")
+      else {
+        await askAgain(test.db, {
+          orgId: repo.orgId,
+          repoId: repo.id,
+          number: 1,
+          now: bench.now(),
+        })
+      }
+      brokenModel(500)
+      await look(repo)
+      await look(repo, 11)
+      return look(repo, 11)
+    }
+
+    it.each([
+      ["the same commit", false],
+      ["a new commit", true],
+    ])("does not bring back an old close, on %s", async (_, push) => {
+      const repo = await setUp()
+      gives = { verdict: "close", summary: "Nothing uses it." }
+      expect(await failAgain(repo, push)).toMatchObject({
+        opinion: { state: "failed", verdict: null, summary: null },
+        hold: null,
+        ready: true,
+      })
+    })
+
+    it.each([
+      ["the same commit", false],
+      ["a new commit", true],
+    ])("still holds for an old step, on %s", async (_, push) => {
+      const repo = await setUp()
+      gives = { verdict: "step", summary: SUMMARY, step: STEP }
+      expect(await failAgain(repo, push)).toMatchObject({
+        opinion: { state: "failed", verdict: null },
+        hold: HELD,
+        ready: false,
+      })
+    })
+
     it("asks once more where the answer is of no use", async () => {
       const repo = await setUp()
       gives = { verdict: "step", summary: SUMMARY }
@@ -544,12 +589,21 @@ describe("Kaido's opinion on a pull request", () => {
       gives = { verdict: "merge", summary: SUMMARY }
       expect((await look(repo, 11)).opinion).toMatchObject({
         verdict: "merge",
-        summary: `${SUMMARY} ${UNCHECKED}`,
+        summary: `${UNCHECKED} ${SUMMARY}`,
       })
-      // After a rebase it is checked anew, also for the same change.
-      fakes.forge.inFiles.delete("ssh2")
+      // After a rebase it is checked anew. The model is asked again only once
+      // that gives something.
+      expect(asked).toHaveLength(3)
       moveTo(repo, "sha:rebased")
+      expect((await look(repo)).opinion).toMatchObject({
+        state: "made",
+        summary: `${UNCHECKED} ${SUMMARY}`,
+      })
+      expect(asked).toHaveLength(3)
+      fakes.forge.inFiles.delete("ssh2")
+      moveTo(repo, "sha:again")
       expect((await look(repo)).opinion).toMatchObject({ summary: SUMMARY })
+      expect(asked).toHaveLength(4)
     })
   })
 

@@ -338,6 +338,29 @@ describe("the button on a pull request", () => {
       expect(html(change)).toContain("Can you see to what has to happen")
     })
 
+    it("gives the reason to close once, also where the fixer judged so", () => {
+      const why = "Nothing uses it."
+      const hold = `Kaido recommends to close this. ${why}`
+      const shown = html(
+        asked({
+          opinion: advises("close", { summary: why }),
+          hold,
+          waitsFor: hold,
+          ready: false,
+          judged: { verdict: "close", reason: why },
+        }),
+      )
+      expect(shown.split(why)).toHaveLength(2)
+    })
+
+    it("says beside the question that there is no opinion", () => {
+      const shown = html(
+        asked({ opinion: advises(null, { state: "failed", summary: null }) }),
+      )
+      expect(shown.split("<details")[0]).toContain("could not form an opinion")
+      expect(shown).not.toContain("<details")
+    })
+
     it("does not say the title twice", () => {
       expect(html(asked({ title: "Pin it" })).split("Pin it")).toHaveLength(2)
     })

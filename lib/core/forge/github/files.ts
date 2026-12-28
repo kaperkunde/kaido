@@ -116,7 +116,8 @@ export async function searchGithubFiles(
   const [owner, repository] = name.split("/")
   const words = input.texts.map(wordOf)
   const found: ForgePlace[][] = words.map(() => [])
-  let complete = true
+  // A submodule's files are in another repository: nobody looked there.
+  let complete = tree.data.tree.every(({ type }) => type !== "commit")
   for (const batch of inBatches(files)) {
     if (found.every((places) => places.length >= PLACES_MAX)) break
     const response = await forgeRequest<Answer>(
