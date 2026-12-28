@@ -1,4 +1,4 @@
-import type { LlmConfig, RunModel } from "@kaperkunde/ai"
+import type { LlmConfig } from "@kaperkunde/ai"
 import { modelFor } from "@kaperkunde/ai"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { jsonSchema, tool, type ModelMessage } from "ai"
@@ -17,6 +17,8 @@ import { fromLines } from "@/lib/core/trust/describe"
 import { onlyTrustedReports, trustedReports } from "@/lib/core/trust/evaluate"
 import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
+import { ModelError, safeWords } from "@/lib/core/model/failure"
+import { atOnce } from "@/lib/core/model/state"
 import type { Db } from "@/lib/db"
 import type {
   Issue,
@@ -34,7 +36,7 @@ import {
   type Answer,
 } from "./answer"
 import { applyDecision, duplicateTarget, fixRepos } from "./execute"
-import { llmConfig, reviewRunner } from "./llm"
+import { llmConfig, reviewRunner, type ReviewModel } from "./llm"
 import {
   issueMessage,
   reviewerBrief,
@@ -130,7 +132,7 @@ async function candidates(
 }
 
 async function ask(
-  runModel: RunModel<null>,
+  runModel: ReviewModel,
   input: {
     model: string
     messages: ModelMessage[]
@@ -210,7 +212,7 @@ function offeredOnly(
   return { ...strip(decision), reasoning: decision.reasoning } as VerdictInput
 }
 
-type Model = { runModel: RunModel<null>; model: string }
+type Model = { runModel: ReviewModel; model: string }
 
 export type Reviewed =
   /** `kind` is the verdict as stored, "close:<reason>" for a close. */
@@ -438,6 +440,7 @@ async function carryOut(
   let reviewed = 0
   let error: string | null = null
   let failures = 0
+  let cutOff = false
   for (const [i, { id, number }] of issues.entries()) {
     try {
       if (i > 0) {
@@ -459,11 +462,15 @@ async function carryOut(
         })
       }
     } catch (thrown) {
-      // Only the class of error: a message may carry report text or a key.
-      const name = thrown instanceof Error ? thrown.name : "error"
-      console.error(`[review] #${number} failed: ${name}`)
-      error = `#${number}: the model could not be asked (${name}).`
-      if (++failures >= FAILURES_IN_A_ROW) break
+      const words = safeWords(thrown)
+      console.error(`[review] #${number} failed: ${words}`)
+      const model = thrown instanceof ModelError ? thrown : null
+      error = `#${number}: ${model?.sentence ?? `the review failed (${words}).`}`
+      // The next issue would only fail the same way.
+      if (++failures >= FAILURES_IN_A_ROW || (model && atOnce(model.reason))) {
+        cutOff = model !== null
+        break
+      }
     }
   }
   return db.reviewRun.update({
@@ -472,6 +479,7 @@ async function carryOut(
       issuesReviewed: reviewed,
       counts,
       error,
+      cutOff,
       finishedAt: new Date(),
     },
   })
@@ -486,11 +494,14 @@ export async function reviewsIdle(): Promise<void> {
 }
 
 function modelOf(
+  db: Db,
   config: LlmConfig,
   chosen: string | null,
-): { runModel: RunModel<null>; model: string } {
+  /** They may just have raised the budget: do not wait for the next look. */
+  byPerson: boolean,
+): Model {
   return {
-    runModel: reviewRunner(config),
+    runModel: reviewRunner(db, config, { evenWithoutBudget: byPerson }),
     model: modelFor(chosen, config),
   }
 }
@@ -525,7 +536,7 @@ export async function startReviewRun(
     })
     if (unfinished > 0) return busy()
     const issues = await issuesToReview(db, org.id, input.trigger === "arrival")
-    const model = modelOf(config, org.model)
+    const model = modelOf(db, config, org.model, input.trigger === "manual")
     const run = await db.reviewRun.create({
       data: {
         orgId: org.id,
@@ -577,7 +588,7 @@ export async function reviewIssue(
         : "A fix is running for this issue.",
     )
   }
-  const model = modelOf(config, issue.org.model)
+  const model = modelOf(db, config, issue.org.model, true)
   // Under the lock, so that a second press finds the first one's run.
   const run = await withIssueLock(issue.id, async () =>
     (await isBeingReviewed(db, issue, new Date()))
@@ -596,11 +607,13 @@ export async function reviewIssue(
   try {
     result = await reviewOne(db, issue.id, run, model, input.now ?? new Date())
   } catch (thrown) {
-    console.error(
-      `[review] #${issue.number} failed`,
-      thrown instanceof Error ? thrown.name : "error",
+    console.error(`[review] #${issue.number} failed: ${safeWords(thrown)}`)
+    result = fail(
+      "UNAVAILABLE",
+      thrown instanceof ModelError
+        ? thrown.sentence
+        : "The review failed. Try again.",
     )
-    result = fail("UNAVAILABLE", "The model could not be asked. Try again.")
   }
   const reviewed = result.ok && "kind" in result
   await db.reviewRun.update({

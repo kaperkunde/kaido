@@ -51,7 +51,13 @@ export const paths = {
   welcome: () => "/welcome",
   settings: (
     page:
-      "organization" | "branding" | "fixer" | "admins" | "trusted" | "outages",
+      | "organization"
+      | "branding"
+      | "model"
+      | "fixer"
+      | "admins"
+      | "trusted"
+      | "outages",
   ) => `/settings/${page}`,
 
   apiReports: () => "/api/v1/reports",

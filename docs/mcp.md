@@ -27,6 +27,7 @@ To wire up an app from its own repository, ask your agent to call
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
 - **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
+- **AI model:** `get_model_usage`
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 
 Repositories belong to the organization: `add_repository` adds one, and

@@ -293,6 +293,47 @@ model AdminInvite {
   @@index([invitedById])
 }
 
+/// Why the model could not be asked (lib/core/model/failure.ts).
+enum ModelTrouble {
+  budget
+  key
+  rate
+  outage
+  refused
+}
+
+/// How the install's model (KAIDO_LLM_*) does, one row, id "install".
+model ModelState {
+  id         String        @id @default("install")
+  /// Why the last call failed, and how many in a row did for that. A call that
+  /// works clears all but what admins were told.
+  reason     ModelTrouble?
+  /// The HTTP status of that failure, where there was an answer.
+  status     Int?
+  failures   Int           @default(0)
+  /// The model that failed: the one to look at again.
+  model      String?
+  /// Set once it counts as stopped, which admins see and are told.
+  stopped    ModelTrouble?
+  since      DateTime?
+  /// When one small call finds out whether it works again.
+  nextLookAt DateTime?
+  toldReason ModelTrouble?
+  toldAt     DateTime?
+}
+
+/// What the model was used for: one row a month (UTC, "YYYY-MM") and purpose.
+model ModelUsage {
+  month        String
+  /// lib/core/model/usage.ts
+  purpose      String
+  calls        Int    @default(0)
+  inputTokens  BigInt @default(0)
+  outputTokens BigInt @default(0)
+
+  @@id([month, purpose])
+}
+
 /// The fixer's Claude sign-in as last seen, one row, id "install". The sign-in
 /// itself lives in the fixer's service; no token or code is stored here.
 model FixerConnection {
@@ -1498,6 +1539,9 @@ model ReviewRun {
   /// Meaningless once finishedAt is set.
   pending        String[]      @default([])
   error          String?
+  /// It ended before its last issue because the model could not be asked. A run
+  /// follows once the model works again.
+  cutOff         Boolean       @default(false)
   startedAt      DateTime      @default(now())
   finishedAt     DateTime?
 

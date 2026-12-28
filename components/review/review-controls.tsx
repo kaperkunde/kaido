@@ -11,6 +11,7 @@ import {
 } from "@/lib/actions/review"
 import { NEXT, REVIEWER, UI } from "@/lib/strings/review"
 
+import { ModelStopped } from "./model-stopped"
 import { NextReview } from "./next-review"
 import { TARGET } from "./target"
 import { useRun } from "./use-run"
@@ -31,6 +32,7 @@ export function ReviewControls({
     onArrival: boolean
     configured: boolean
     queued: number
+    stopped: { message: string; since: string } | null
   }
 }) {
   const { pending, error, run } = useRun()
@@ -83,6 +85,7 @@ export function ReviewControls({
       {!schedule.configured && (
         <p className="text-warning w-full text-sm">{UI.noModel}</p>
       )}
+      <ModelStopped stopped={schedule.stopped} />
       <FormStatus error={error} message={message} className="w-full" />
     </section>
   )
