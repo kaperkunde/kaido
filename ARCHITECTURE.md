@@ -201,13 +201,19 @@ webhook. Never put it on the forge or in the public API's answer.
 - With `Repo.judgeWorkflows` (off by default, and only with `mergeWorkflows`) a
   routine workflow change of the fixer is no reason for a person
   (`lib/core/fix/workflow-judge.ts`): in a `merge_dev` run that a person wanted,
-  and after a press of Merge, which then covers it. Fixed rules on the changed
-  lines come first and only ever send it to a person: permissions, secrets,
-  triggers, deploys, weaker checks, new actions, whole files, anything else
-  under `.github`. Then the reviewer's model says routine or not, once for each
-  change (`WorkflowJudgement`). No answer is not routine. Why it asks is in
-  `outcome` and `protectedWhy`, and a press of Merge is the approval. What others
-  open, and a merge by the team's rule, stay a person's.
+  and after a press of Merge, which then covers it. Fixed rules
+  (`workflow-rules.ts`) compare the whole files, parsed, before and after, and
+  name the few kinds that may be routine: names, comments, concurrency, time
+  limits, jobs that wait for fewer others, GitHub's own machines, and the
+  version or cache of a tool that is set up. All else is a person's,
+  unasked. Then the reviewer's model can still say no, once for each change
+  (`WorkflowJudgement`). No answer is not routine. Why it asks is in `outcome`
+  and `protectedWhy`, and a press of Merge is the approval. What others open,
+  and a merge by the team's rule, stay a person's.
+- With that switch on, what the fixer changes in a file that a workflow runs
+  (`workflow-scripts.ts`) is a person's too where the file or its step
+  publishes, deploys or has secrets, whoever wanted the work. Found are files a
+  step names, also through the root `package.json`; what those run is not.
 - Any other pull request that changes `.github/**` merges only by a person's
   press, and none does where `Repo.mergeWorkflows` is off: then on GitHub. The
   press, or a routine change, uses `workflowToken`

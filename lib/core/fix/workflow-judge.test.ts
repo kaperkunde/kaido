@@ -23,7 +23,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { requestMerge } from "@/lib/core/pulls/merge"
 
 import { queueFixRun } from "./queue"
-import { byRule, WORKFLOW_TOOL } from "./workflow-judge"
+import { WORKFLOW_TOOL } from "./workflow-judge"
 
 vi.mock("@/lib/core/review/hooks", () => ({ fixRunSettled: vi.fn() }))
 
@@ -33,61 +33,25 @@ const CANCELS =
 const GRANTS =
   "@@ -3,2 +3,4 @@ on:\n \n+permissions:\n+  contents: write\n jobs:"
 
-const change = (patch: string | null, path = CI): ForgeFileChange => ({
-  path,
-  patch,
-})
-const line = (added: string, removed?: string) =>
-  change(
-    `@@ -1,3 +1,3 @@\n a\n${removed === undefined ? "" : `-${removed}\n`}+${added}\n b`,
-  )
+const WORKFLOW = `on:
+  pull_request:
+jobs:
+  test:
+    steps:
+      - uses: actions/checkout@v4.1.0
+      - run: bash scripts/x.sh
+`
+/** The whole file after each of them. */
+const AFTER: Record<string, string> = {
+  [CANCELS]: `concurrency:
+  group: ci-\${{ github.ref }}
+  cancel-in-progress: true
+${WORKFLOW}`,
+  [GRANTS]: `permissions: { contents: write }\n${WORKFLOW}`,
+}
 
-describe("the fixed rules", () => {
-  it.each([
-    ["concurrency", change(CANCELS)],
-    ["a runner", line("runs-on: ubuntu-24.04", "runs-on: ubuntu-latest")],
-    ["a cache", line("- uses: actions/cache@v5")],
-    [
-      "a version",
-      line("  uses: pnpm/action-setup@v5", "- uses: pnpm/action-setup@v4"),
-    ],
-    ["a job order", line("needs: [lint]", "needs: [test]")],
-    ["a tool", line("node-version: 24", "node-version: 22")],
-  ])("leave %s to the model", (_, file) => {
-    expect(byRule([file])).toBeNull()
-  })
-
-  it.each<[string, ForgeFileChange]>([
-    ["permissions", change(GRANTS)],
-    ["permissions", line("      id-token: write")],
-    ["permissions", line("permissions: read-all")],
-    ["secrets", line("KEY: ${{ secrets.KEY }}")],
-    ["secrets", line("env: x", "KEY: ${{ secrets.KEY }}")],
-    ["secrets", line("GH: ${{ github.token }}")],
-    ["triggers", line("on: [push, pull_request_target]")],
-    ["triggers", line("  workflow_run:")],
-    ["triggers", line("  schedule:")],
-    ["deploy", line("- run: npm publish")],
-    ["deploy", line("needs: [deploy]")],
-    ["deploy", line("environment: production")],
-    ["weaker", line("continue-on-error: true")],
-    ["weaker", line("- run: pnpm test || true")],
-    ["newAction", line("- uses: someone/thing@v1")],
-    ["newAction", line("- { uses: 'someone/thing@v1' }")],
-    ["newAction", line("- uses: other/setup@v4", "- uses: pnpm/setup@v4")],
-    ["unreadable", line('"permi\\x73sions": {}')],
-    ["wholeFile", change("@@ -0,0 +1 @@\n+jobs:")],
-    ["wholeFile", change("@@ -1 +0,0 @@\n-jobs:")],
-    ["wholeFile", { ...change(CANCELS), from: ".github/workflows/a.yml" }],
-    ["wholeFile", { ...change(null), from: "docs/ci.yml" }],
-    ["otherFiles", change("@@ -1 +1 @@\n+a", ".github/CODEOWNERS")],
-    ["otherFiles", change("@@ -1 +1 @@\n+a", ".github/workflows/a/run.sh")],
-    ["unread", change(null)],
-  ])("give %s to a person (%#)", (why, file) => {
-    const said = WORKFLOW_JUDGE[why as "deploy"]
-    expect(byRule([change(CANCELS), file])).toBe(said)
-  })
-})
+const change = (patch: string, path = CI): ForgeFileChange => ({ path, patch })
+const SCRIPT = change("@@ -1 +1 @@\n-a\n+b", "scripts/x.sh")
 
 describe("a workflow change of the fixer", () => {
   let test: TestDb
@@ -96,6 +60,7 @@ describe("a workflow change of the fixer", () => {
   let restore: () => void
   let gives: { verdict: string; why: string } | null
   let asked: number
+  let prompt: string
 
   const bench = pullBench(
     () => test,
@@ -118,8 +83,10 @@ describe("a workflow change of the fixer", () => {
     bench.reset()
     asked = 0
     gives = { verdict: "routine", why: "It cancels outdated runs." }
-    llm.setScript(() => {
+    prompt = ""
+    llm.setScript((request) => {
       asked++
+      prompt = JSON.stringify(request)
       return gives
         ? { calls: [{ name: WORKFLOW_TOOL, args: gives }] }
         : { text: "Routine!" }
@@ -129,6 +96,17 @@ describe("a workflow change of the fixer", () => {
     await test.pg.exec("DELETE FROM queue.jobs")
   })
 
+  /** The forge has the files as they are with these changes. */
+  function hasFiles(repo: string, changes: ForgeFileChange[], script = "b") {
+    const { texts } = fakes.forge
+    const workflow = changes.find(({ path }) => path === CI)?.patch ?? ""
+    texts.set(`${repo}:${CI}`, {
+      before: WORKFLOW,
+      after: AFTER[workflow] ?? WORKFLOW,
+    })
+    texts.set(`${repo}:scripts/x.sh`, { before: "a", after: script })
+  }
+
   const merges = () => bench.calls("mergePullRequest")
 
   /** A fix that a person chose, which Kaido merges into dev, was pushed. */
@@ -136,6 +114,7 @@ describe("a workflow change of the fixer", () => {
     changes: ForgeFileChange[],
     settings: Partial<Prisma.RepoUncheckedCreateInput> = {},
     source: "human" | "ai" = "human",
+    script?: string,
   ) {
     const app = await makeApp(test.db)
     const repo = await makeRepo(test.db, {
@@ -165,6 +144,7 @@ describe("a workflow change of the fixer", () => {
       data: { verdictId: verdict.id },
     })
     await bench.pass()
+    hasFiles(repo.fullName, changes, script)
     const read = () => test.db.fixRun.findUniqueOrThrow({ where: { id } })
     const branch = "claude/task-one"
     fakes.forge.branches.add(`${repo.fullName}:${branch}`)
@@ -204,6 +184,68 @@ describe("a workflow change of the fixer", () => {
       { args: [run.prNumber, expect.anything(), { workflows: true }] },
     ])
     expect(asked).toBe(1)
+  })
+
+  it("shows the model which versions and scripts it is about", async () => {
+    const patch = `${CANCELS}\n       - uses: actions/checkout@v4.1.0 # root@host`
+    AFTER[patch] = AFTER[CANCELS]!
+    const run = await pushed([change(patch), SCRIPT])
+    expect(run.state).toBe("merged")
+    expect(prompt).toContain("actions/checkout@v4.1.0 # root@host")
+    expect(prompt).toContain("run by a workflow: scripts/x.sh")
+  })
+
+  it("asks a person where the change is too long to read whole", async () => {
+    const patch = `${CANCELS}\n+# ${"a".repeat(20_000)}`
+    AFTER[patch] = AFTER[CANCELS]!
+    expect(await pushed([change(patch)])).toMatchObject({
+      state: "pr_for_human",
+      outcome: expect.stringContaining(WORKFLOW_JUDGE.tooLarge),
+    })
+    expect(asked).toBe(0)
+  })
+
+  it("waits where the forge does not give the files for now", async () => {
+    fakes.forge.refuseTexts = true
+    const run = await pushed([change(CANCELS)])
+    expect(run).toMatchObject({
+      state: "branch_pushed",
+      error: "The forge did not answer.",
+    })
+    fakes.forge.refuseTexts = false
+    await bench.pass(5)
+    expect(
+      (await test.db.fixRun.findUniqueOrThrow({ where: { id: run.id } })).state,
+    ).toBe("waiting_ci")
+  })
+
+  describe("with a script that a workflow runs", () => {
+    const asks = WORKFLOW_JUDGE.scripts("scripts/x.sh")
+
+    it.each<["human" | "ai", ForgeFileChange[]]>([
+      ["human", [SCRIPT]],
+      ["ai", [SCRIPT]],
+      ["human", [change(CANCELS), SCRIPT]],
+    ])("is a person's where that publishes (%#)", async (source, changes) => {
+      const run = await pushed(changes, {}, source, "npm publish")
+      expect(run).toMatchObject({
+        state: "pr_for_human",
+        outcome: expect.stringContaining(asks),
+        protectedWhy: expect.stringContaining(asks),
+      })
+      expect(run.protectedFiles).toHaveLength(1)
+      expect(asked).toBe(0)
+      expect(merges()).toEqual([])
+    })
+
+    it.each<[Partial<Prisma.RepoUncheckedCreateInput>, string]>([
+      [{}, "echo b"],
+      [{ judgeWorkflows: false }, "npm publish"],
+    ])("merges like any other where not (%#)", async (settings, script) => {
+      const run = await pushed([SCRIPT], settings, "ai", script)
+      expect(run).toMatchObject({ state: "merged", protectedFiles: [] })
+      expect(asked).toBe(0)
+    })
   })
 
   it("asks a person, and says why, where the model finds it is not", async () => {
@@ -260,7 +302,11 @@ describe("a workflow change of the fixer", () => {
   })
 
   describe("on a pull request that somebody pressed Merge for", () => {
-    async function fixed(patch: string, judgeWorkflows = true) {
+    async function fixed(
+      patch: string,
+      judgeWorkflows = true,
+      more?: ForgeFileChange[],
+    ) {
       const repo = await bench.repo({ judgeWorkflows })
       bench.open(repo.fullName, 1)
       const asks = await requestMerge(test.db, {
@@ -277,8 +323,14 @@ describe("a workflow change of the fixer", () => {
       })
       expect(asks).toMatchObject({ ok: true })
       await bench.pass()
-      fakes.forge.patches.set(`${repo.fullName}#1`, [change(patch)])
-      await bench.push(repo.id, { files: [CI] })
+      const changes = more ?? [change(patch)]
+      fakes.forge.patches.set(`${repo.fullName}#1`, changes)
+      hasFiles(repo.fullName, changes, "npm publish")
+      const files = changes.map(({ path }) => path)
+      const { branch } = await bench.push(repo.id, { files })
+      const pushed = `${repo.fullName}:topic-1...${branch}`
+      const diff = fakes.forge.diffs.get(pushed)!
+      fakes.forge.diffs.set(pushed, { ...diff, changes })
       await bench.pass()
       await bench.pass(5)
       return bench.run(repo.id)
@@ -289,6 +341,19 @@ describe("a workflow change of the fixer", () => {
       expect(merges()).toMatchObject([
         { args: [1, expect.anything(), { workflows: true }] },
       ])
+    })
+
+    it("takes one more press for a script that publishes", async () => {
+      expect(await fixed("", true, [SCRIPT])).toMatchObject({
+        state: "passed",
+        protectedFiles: ["scripts/x.sh"],
+        protectedWhy: expect.stringContaining(
+          WORKFLOW_JUDGE.scripts("scripts/x.sh"),
+        ),
+      })
+      expect(merges()).toEqual([])
+      const other = await fixed("", false, [SCRIPT])
+      expect(other.state).toBe("merged")
     })
 
     it.each([

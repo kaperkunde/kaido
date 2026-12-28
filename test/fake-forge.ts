@@ -43,6 +43,13 @@ export type FakeForge = ForgeAdapter & {
   >
   /** What pull requests change, by "repo#number". Null: it cannot be read. */
   patches: Map<string, ForgeFileChange[] | null>
+  /**
+   * Files before and after any change, by "repo:path". Null: not there, or as
+   * a whole entry, not readable.
+   */
+  texts: Map<string, { before: string | null; after: string | null } | null>
+  /** While true, they cannot be read for now. */
+  refuseTexts: boolean
   /** Where the search finds a text. Null: it cannot be searched. */
   places: Map<string, ForgePlace[] | null>
   /** Where the files have a text. Null: they cannot be read. */
@@ -144,6 +151,8 @@ export function fakeForge(): FakeForge {
     branches: new Set(),
     diffs: new Map(),
     patches: new Map(),
+    texts: new Map(),
+    refuseTexts: false,
     places: new Map(),
     inFiles: new Map(),
     commits: new Map(),
@@ -307,6 +316,28 @@ export function fakeForge(): FakeForge {
       return files === null
         ? fail("UNAVAILABLE", "The forge did not answer.")
         : ok({ files: files ?? [] })
+    },
+    async readFiles(repo, input) {
+      record("readFiles", repo, input)
+      if (forge.refuseTexts) {
+        return fail("UNAVAILABLE", "The forge did not answer.")
+      }
+      const files = [...forge.texts].flatMap(([key, text]) => {
+        const path = key.slice(repo.length + 1)
+        const asked = [path, path.slice(0, path.lastIndexOf("/"))]
+        return key.startsWith(`${repo}:`) &&
+          input.paths.some((one) => asked.includes(one))
+          ? [
+              {
+                path,
+                before: text?.before ?? null,
+                after: text?.after ?? null,
+                complete: text !== null,
+              },
+            ]
+          : []
+      })
+      return ok({ files })
     },
     async findText(repo, text) {
       record("findText", repo, text)

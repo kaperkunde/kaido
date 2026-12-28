@@ -392,7 +392,7 @@ export const getFixSetup = defineAction({
         judgeWorkflows: z
           .boolean()
           .describe(
-            "A routine workflow change of the fixer merges like any other fix, without a person. Anything that touches security still waits for one.",
+            "A routine workflow change of the fixer merges like any other fix, without a person. Any other waits for one, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
           ),
         workflowPermission: z
           .object({
@@ -586,7 +586,7 @@ export const updateFixSetup = defineAction({
       .boolean()
       .optional()
       .describe(
-        "With mergeWorkflows: whether Kaido's AI judges the fixer's own workflow changes, in work a person wanted, and merges the routine ones (concurrency, caching, versions) without asking. Permissions, secrets, triggers, deploys, new actions and weaker checks always wait for a person. Only turn it on when a person asked for that. Left out: unchanged.",
+        "With mergeWorkflows: whether Kaido's AI judges the fixer's own workflow changes, in work a person wanted, and merges the routine ones without asking: only concurrency, caching, time limits, names, job order, GitHub's own machines or the version of a tool. All else in a workflow waits for a person, and so does a change to a script that a workflow runs to publish, deploy or use secrets. Only turn it on when a person asked for that. Left out: unchanged.",
       ),
     environmentId: z
       .string()

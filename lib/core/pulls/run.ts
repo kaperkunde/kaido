@@ -103,7 +103,11 @@ import {
   toldLine,
 } from "@/lib/core/fix/findings"
 import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
-import { judgeWorkflowChange, type Judged } from "@/lib/core/fix/workflow-judge"
+import {
+  judgeWorkflowChange,
+  riskyScripts,
+  type Judged,
+} from "@/lib/core/fix/workflow-judge"
 import { readsForPull } from "@/lib/core/repos/reads"
 import {
   entryOf,
@@ -533,11 +537,14 @@ async function closeJudged(
 /**
  * The files that run the checks which a fix run changed between two commits of
  * the pull request, without those that only a merge of the base brought in.
+ * `changes`: all that it changed itself.
  */
 async function ciChanged(
   { forge, repo }: Linked,
   { base, from, to }: { base: string; from: string; to: string },
-): Promise<Result<{ files: string[] }, CompareErrorCode>> {
+): Promise<
+  Result<{ files: string[]; changes: ForgeFileChange[] }, CompareErrorCode>
+> {
   const [since, after, before] = await Promise.all([
     forge.compare(repo, from, to),
     forge.compare(repo, base, to),
@@ -549,15 +556,37 @@ async function ciChanged(
   const own = new Set([...after.files, ...before.files])
   return ok({
     files: since.files.filter((file) => own.has(file) && isCi(file)),
+    changes: (since.changes ?? []).filter(({ path }) => own.has(path)),
   })
 }
 
+/**
+ * What the fixer changed that a workflow runs to publish, deploy or use
+ * secrets, where Kaido judges its workflow changes: nobody saw it either.
+ */
+async function scriptsChanged(
+  repo: Repo,
+  linked: Linked,
+  range: { base: string; head: string },
+  changes: ForgeFileChange[],
+): Promise<Result<{ found: { files: string[]; why: string } | null }>> {
+  return repo.judgeWorkflows && repo.mergeWorkflows
+    ? riskyScripts({ ...linked, ...range }, changes)
+    : ok({ found: null })
+}
+
 /** What the next press of Merge has to know, beside what it had to before. */
-const changedToo = (run: PullRun, files: string[], note: string | null) => ({
+const changedToo = (
+  run: PullRun,
+  files: string[],
+  note: string | null,
+  asks: string | null = null,
+) => ({
   protectedFiles: [...new Set([...run.protectedFiles, ...files])],
   protectedWhy:
-    [run.protectedWhy, readProtectedWhy(note)].filter(Boolean).join(" ") ||
-    null,
+    [run.protectedWhy, readProtectedWhy(note), asks]
+      .filter(Boolean)
+      .join(" ") || null,
 })
 
 /** A branch a session may have pushed: never one of the pull request's. */
@@ -1513,6 +1542,15 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await end(db, run, now, "stopped", why, { note })
     return
   }
+  const scripts = await scriptsChanged(
+    repo,
+    linked,
+    { base: run.baseRef, head: pushed },
+    wanted ? (since.changes ?? []).filter(({ path }) => own.has(path)) : [],
+  )
+  if (!scripts.ok) return forgeTrouble(db, run, now, scripts.message)
+  const asks = scripts.found && WORKFLOW_JUDGE.asks(scripts.found.why)
+  const toSee = [...hit, ...(scripts.found?.files ?? [])]
   let held = run
   if (!added) {
     // The last look before the push: a stop or another write wins over it.
@@ -1534,7 +1572,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
         failures: withTry(run, { files: since.files, said }),
         note,
         files: hit.filter(isWorkflowFile),
-        push: { sha: pushed, files: hit },
+        push: { sha: pushed, files: toSee },
       })
       return
     }
@@ -1557,7 +1595,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       ...judged,
       failures: withTry(run, { files: since.files, said }),
       note,
-      ...(hit.length > 0 ? changedToo(run, hit, note) : {}),
+      ...(toSee.length > 0 ? changedToo(run, toSee, note, asks) : {}),
       blockedOn: null,
       error: null,
       ...NOT_OUTSIDE,
@@ -1687,7 +1725,9 @@ export async function finishMerge(
     }
   }
   if (run.protectedFiles.length > 0) {
-    const judged = await judgeFixers(db, run, held.files)
+    const answer = await judgeFixers(db, run, linked, held.files)
+    if (answer && !answer.ok) return forgeTrouble(db, run, now, answer.message)
+    const judged = answer && answer.judged
     if (!judged?.routine) {
       const why = judged && WORKFLOW_JUDGE.asks(judged.why)
       const noted =
@@ -1858,14 +1898,17 @@ export async function finishMerge(
 async function judgeFixers(
   db: Db,
   run: PullRun,
+  linked: Linked,
   files: ForgeFileChange[],
-): Promise<Judged | null> {
+): Promise<Result<{ judged: Judged }> | null> {
   if (run.mergeBy === null || !run.protectedFiles.every(isCi)) return null
   const { judgeWorkflows } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
     select: { judgeWorkflows: true },
   })
-  return judgeWorkflows ? judgeWorkflowChange(db, run.repoId, files) : null
+  if (!judgeWorkflows) return null
+  const change = { ...linked, base: run.baseRef, head: run.headSha }
+  return judgeWorkflowChange(db, run.repoId, change, files)
 }
 
 /** Its batch was merged (lib/core/batches). */
@@ -1942,6 +1985,7 @@ async function takeOver(
     return
   }
   let changes: string[] = []
+  let asks: string | null = null
   if (sha !== run.headSha) {
     // The fix run takes whatever is on its branch for its own.
     const pushed = await onlyOurs(db, linked, {
@@ -1973,7 +2017,12 @@ async function takeOver(
       await end(db, run, now, "stopped", PULL_RUN.tooLargeAdded)
       return
     }
-    changes = ci.files
+    const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+    const range = { base: run.baseRef, head: sha }
+    const scripts = await scriptsChanged(repo, linked, range, ci.changes)
+    if (!scripts.ok) return forgeTrouble(db, run, now, scripts.message)
+    changes = [...ci.files, ...(scripts.found?.files ?? [])]
+    asks = scripts.found && WORKFLOW_JUDGE.asks(scripts.found.why)
   }
   await movePull(
     db,
@@ -1984,7 +2033,7 @@ async function takeOver(
       checkingAt: now,
       // Nobody saw these: they take another press.
       ...(changes.length > 0
-        ? changedToo(run, changes, fix?.mergeNote ?? null)
+        ? changedToo(run, changes, fix?.mergeNote ?? null, asks)
         : {}),
     },
     now,
