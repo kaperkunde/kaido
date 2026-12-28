@@ -26,8 +26,9 @@ import { confidentialPull } from "./confidential"
  * or limit of Kaido, a right or a tool it lacks, a separate bug. It does so at
  * the end of its last message. Its words are information and nothing more: they
  * come in as a report nobody trusts, the reviewer looks first, and a person
- * approves a fix (`review/execute.ts`). Where an issue could carry something
- * private out, or a chain could form, it stays on the run for a person.
+ * approves a fix (`review/execute.ts`), but for what `origin.ts` allows.
+ * Where an issue could carry something private out, or a chain could form, it
+ * stays on the run for a person.
  */
 
 export const FINDING_MARK = "KAIDO-ISSUE:"

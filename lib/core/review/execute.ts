@@ -22,6 +22,7 @@ import {
 } from "@/lib/core/fix/delivery"
 import { fromFixer } from "@/lib/core/fix/findings"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
+import { fromTrusted } from "@/lib/core/fix/origin"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { endPaused } from "@/lib/core/fix/settle"
 import {
@@ -384,11 +385,13 @@ export async function apply(
       decision = { kind: "human_review", recommended, reasoning }
     } else if (
       decision.kind === "fix" &&
-      !issue.org.fixFindings &&
-      (await fromFixer(db, issue.id))
+      (await fromFixer(db, issue.id)) &&
+      !(issue.org.fixFindings && (await fromTrusted(db, issue.id)))
     ) {
-      // The fixer gives itself no work, unless the organization lets it.
-      decision = heldBack(decision, FINDING.approval, null)
+      // The fixer gives itself no work, unless the organization lets it and
+      // it all began with somebody trusted.
+      const why = issue.org.fixFindings ? FINDING.origin : FINDING.approval
+      decision = heldBack(decision, why, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)
     }
