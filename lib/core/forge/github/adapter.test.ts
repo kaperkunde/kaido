@@ -290,6 +290,7 @@ describe("the GitHub adapter", () => {
           {
             filename: "b.ts",
             previous_filename: ".github/a.yml",
+            patch: "@@ -1 +1 @@\n-a\n+b",
             additions: 2,
             deletions: 1,
           },
@@ -301,6 +302,13 @@ describe("the GitHub adapter", () => {
       files: [".github/a.yml", "b.ts"],
       additions: 2,
       deletions: 1,
+      changes: [
+        {
+          path: "b.ts",
+          from: ".github/a.yml",
+          patch: "@@ -1 +1 @@\n-a\n+b",
+        },
+      ],
     })
     expect(server.requests[0]?.url).toBe(
       "/repos/acme/web/compare/main...kaido/x",
