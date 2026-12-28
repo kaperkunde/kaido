@@ -39,7 +39,6 @@ import {
 import { getFixer } from "@/lib/core/fix/fixer"
 import {
   CI_SETTLE_MS,
-  CI_TIMEOUT_MS,
   judgeChecks,
   MAX_ATTEMPTS,
   NO_SESSION,
@@ -66,6 +65,7 @@ import {
 } from "@/lib/core/fix/outside"
 import {
   allQueued,
+  checkTime,
   latest,
   MAX_QUEUE_MS,
   pullWaitsForMachine,
@@ -1555,7 +1555,16 @@ function judge(
 export async function finishMerge(
   db: Db,
   run: PullRun,
-  { pr, linked }: { pr: ForgePullRequestState; linked: Linked },
+  {
+    pr,
+    linked,
+    movedAt = null,
+  }: {
+    pr: ForgePullRequestState
+    linked: Linked
+    /** When its last check finished. */
+    movedAt?: Date | null
+  },
   now: Date,
 ): Promise<void> {
   const waited = now.getTime() - (run.checkingAt ?? run.createdAt).getTime()
@@ -1675,8 +1684,9 @@ export async function finishMerge(
   if (!result.ok) {
     const transient =
       result.code === "UNAVAILABLE" || result.code === "RATE_LIMITED"
-    const timed = now.getTime() - timedFrom(run).getTime()
-    if (transient && !isStuck(run) && timed <= CI_TIMEOUT_MS) {
+    const timed = now.getTime() - latest(timedFrom(run), movedAt).getTime()
+    const limitMs = repo.checkMinutes * MINUTE
+    if (transient && !isStuck(run) && timed <= limitMs) {
       await movePull(
         db,
         merging,
@@ -2053,6 +2063,13 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   }
   const missing = [...new Set([...absent(expected), ...held])]
   const queued = pullWaitsForMachine(run)
+  const limitMs = repo.checkMinutes * MINUTE
+  const time = checkTime(checks.runs, {
+    // Queued at the last look: the time starts when that is over.
+    since: queued ? now : latest(timedFrom(run), checks.readyAt),
+    now,
+    limitMs,
+  })
   if (
     verdict === "pending" &&
     missing.length === 0 &&
@@ -2126,8 +2143,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   if (verdict === "pending") {
-    const timed = latest(timedFrom(run), checks.readyAt)
-    if (now.getTime() - timed.getTime() > CI_TIMEOUT_MS) {
+    if (time.late.length > 0 || now.getTime() - +time.movedAt > limitMs) {
       const why = missing.length
         ? PULL_RUN.missing(oneLine(missing.join(", ")))
         : PULL_RUN.noResult
@@ -2187,7 +2203,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
       return
     }
   }
-  await finishMerge(db, run, { pr, linked }, now)
+  await finishMerge(db, run, { pr, linked, movedAt: time.movedAt }, now)
 }
 
 /**

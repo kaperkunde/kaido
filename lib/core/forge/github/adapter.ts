@@ -460,6 +460,8 @@ export function githubAdapter({
         status: string
         conclusion: string | null
         html_url: string | null
+        started_at?: string | null
+        completed_at?: string | null
       }
       const checks = await list<Run>(
         repo,
@@ -471,6 +473,7 @@ export function githubAdapter({
         context: string
         state: string
         target_url: string | null
+        created_at?: string | null
       }
       const statuses = await list<Status>(
         repo,
@@ -495,6 +498,13 @@ export function githubAdapter({
                 : ("failed" as const),
           ...(NOT_STARTED.has(run.status) ? { queued: true } : {}),
           ...(run.conclusion === "skipped" ? { skipped: true } : {}),
+          // One in the queue can have a start too: when it was made.
+          ...(run.started_at && !NOT_STARTED.has(run.status)
+            ? { startedAt: new Date(run.started_at) }
+            : {}),
+          ...(run.completed_at
+            ? { finishedAt: new Date(run.completed_at) }
+            : {}),
         })),
         ...statuses.rows.map((status) => ({
           name: status.context,
@@ -506,6 +516,13 @@ export function githubAdapter({
               : status.state === "pending"
                 ? ("pending" as const)
                 : ("failed" as const),
+          // Each one is a new status, so this is when it came to be so.
+          ...(status.created_at
+            ? {
+                [status.state === "pending" ? "startedAt" : "finishedAt"]:
+                  new Date(status.created_at),
+              }
+            : {}),
         })),
       ]
       const state = runs.some((run) => run.state === "failed")

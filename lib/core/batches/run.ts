@@ -354,7 +354,7 @@ const differs = (batch: MergeBatch, entries: MergeEntry[]) => {
 }
 
 const failingOf = ({ failing }: MergeBatch) =>
-  Array.isArray(failing) ? (failing as ForgeCheckRun[]) : []
+  Array.isArray(failing) ? (failing as unknown as ForgeCheckRun[]) : []
 
 async function test(
   place: Place,
@@ -421,6 +421,7 @@ async function test(
     {
       slow: batch.checks,
       required: repo.requiredChecks,
+      limitMs: repo.checkMinutes * 60_000,
     },
     {
       now,
@@ -504,7 +505,12 @@ async function blame(
     "failed",
     BATCH.blamed(entries[0]!.prNumber),
     timedOut
-      ? { stop: BATCH.timedOut(failing.map(({ name }) => name)) }
+      ? {
+          stop: BATCH.timedOut(
+            failing.map(({ name }) => name),
+            place.repo.checkMinutes,
+          ),
+        }
       : {
           failed: failing.map(({ name, url, suiteId }) => ({
             name,

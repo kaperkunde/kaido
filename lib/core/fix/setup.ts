@@ -40,6 +40,8 @@ export type FixSetupInput = {
   /** Off without redGreen. */
   onlyReproduced?: boolean
   requiredChecks?: string[]
+  /** 10 to 1440. */
+  checkMinutes?: number
   protectedPaths?: string[]
   mergeWorkflows?: boolean
   environmentId?: string | null
@@ -145,6 +147,7 @@ export async function saveFixSetup(
       redGreen,
       onlyReproduced,
       requiredChecks: input.requiredChecks,
+      checkMinutes: input.checkMinutes,
       protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
       mergeWorkflows: input.mergeWorkflows,
       fixerEnvironmentId: input.environmentId,

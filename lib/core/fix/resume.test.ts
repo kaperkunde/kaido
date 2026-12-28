@@ -33,12 +33,15 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import { stopFixRun } from "./control"
 import { FAILURES_MAX } from "./failures"
 import { pullRequestMerged } from "./hooks"
-import { CI_TIMEOUT_MS, NEEDS_HUMAN_LABEL, RESUME_MAX_MS } from "./machine"
+import { NEEDS_HUMAN_LABEL, RESUME_MAX_MS } from "./machine"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
 
 /** A session that waits, for an answer or with its pull request, goes on. */
+
+/** As `Repo.checkMinutes` is by default. */
+const CI_TIMEOUT_MS = 60 * 60_000
 
 let test: TestDb
 let fakes: ReturnType<typeof useFakes>

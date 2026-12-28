@@ -35,8 +35,8 @@ export const BATCH = {
     `${named(names)} did not run on ${branch}, so it is not known whether this works. Look at the workflow and the names in the fix setup.`,
   noMachine:
     "No machine picked the tests of its batch up in 3 days. Look at what runs them.",
-  timedOut: (names: string[]) =>
-    `${named(names)} did not finish in 60 minutes in its batch.`,
+  timedOut: (names: string[], minutes: number) =>
+    `${named(names)} did not finish in ${minutes} minutes in its batch.`,
   refused: (base: string) =>
     `It passed, but GitHub did not let Kaido move ${base} to the tested commit. A branch rule can be in the way: batches need to push to ${base}.`,
   keepsMoving: (base: string) =>

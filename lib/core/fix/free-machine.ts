@@ -32,6 +32,35 @@ export function allQueued(runs: ForgeCheckRun[], required: string[]): boolean {
   )
 }
 
+/**
+ * The time checks take. Each may run for the repository's limit
+ * (`Repo.checkMinutes`), from its own start. Where the forge gives no start, and
+ * while one that is required does not show, the limit starts again with each
+ * check that starts or finishes. Never from before `since`.
+ */
+export function checkTime(
+  runs: ForgeCheckRun[],
+  { since, now, limitMs }: { since: Date; now: Date; limitMs: number },
+): {
+  /** Of those that run, the ones that had their time. */
+  late: ForgeCheckRun[]
+  /** When one last started or finished. */
+  movedAt: Date
+} {
+  // The forge's clock can be ahead.
+  const at = (date?: Date) => (date && date > now ? now : (date ?? null))
+  const movedAt = latest(
+    since,
+    ...runs.flatMap((run) => [at(run.startedAt), at(run.finishedAt)]),
+  )
+  const late = runs.filter(({ state, queued, startedAt }) => {
+    if (state !== "pending" || queued) return false
+    const from = startedAt ? latest(since, at(startedAt)) : movedAt
+    return now.getTime() - from.getTime() > limitMs
+  })
+  return { late, movedAt }
+}
+
 /** At the last look, all that was left to wait for was a free machine. */
 export const waitsForMachine = (run: Pick<FixRun, "state" | "ciState">) =>
   run.state === "waiting_ci" && run.ciState === CI.queued

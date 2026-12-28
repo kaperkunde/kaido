@@ -7,6 +7,7 @@ import { FixRepoForm, type FixRepo } from "./fix-repo-form"
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }))
 vi.mock("@/lib/actions/fix", () => ({
   updateFixSetupAction: vi.fn(),
+  suggestCheckLimitAction: vi.fn(),
   tryBatchingAction: vi.fn(),
 }))
 vi.mock("@kaperkunde/ui/button", () => ({
@@ -27,6 +28,7 @@ const repo: FixRepo = {
   redGreen: false,
   onlyReproduced: false,
   requiredChecks: [],
+  checkMinutes: 60,
   protectedPaths: [],
   mergeWorkflows: true,
   workflowPermission: { missing: false, steps: [] },

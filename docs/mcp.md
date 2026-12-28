@@ -90,6 +90,13 @@ asks for them again. To turn batching off for good, take the lines out of the
 workflow and empty `slowChecks` too: a slow check that is skipped never counts
 as passed.
 
+## How long checks may take
+
+`checkMinutes` (`update_fix_setup`, 60 at first) is how long one check may run
+before a person gets the change. Each has its own time, from its start; waiting
+for a free machine does not count. `suggest_check_limit` proposes a limit: twice
+what the slowest of the last checks took, 60 at least.
+
 ## How a fix lands
 
 A repository's `strategy` is what happens to its fixes. With

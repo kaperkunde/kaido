@@ -687,6 +687,46 @@ describe("the GitHub adapter", () => {
     }
   })
 
+  it("says when a check started and finished, but not of one in the queue", async () => {
+    const [from, to] = ["2026-12-28T10:00:00Z", "2026-12-28T10:20:00Z"]
+    const run = (status: string, completed_at: string | null) => ({
+      name: status,
+      status,
+      conclusion: completed_at && "success",
+      html_url: null,
+      started_at: from,
+      completed_at,
+    })
+    const legacy = (state: string) => ({
+      context: state,
+      state,
+      target_url: null,
+      created_at: from,
+    })
+    route = (request) => ({
+      body: request.url.includes("/check-runs")
+        ? {
+            check_runs: [
+              run("queued", null),
+              run("in_progress", null),
+              run("completed", to),
+            ],
+          }
+        : { statuses: [legacy("pending"), legacy("success")] },
+    })
+    const read = await adapter().getChecks("acme/web", "abc")
+    const times = read.ok
+      ? read.runs.map((one) => [one.startedAt, one.finishedAt])
+      : []
+    expect(times).toEqual([
+      [undefined, undefined],
+      [new Date(from), undefined],
+      [new Date(from), new Date(to)],
+      [new Date(from), undefined],
+      [undefined, new Date(from)],
+    ])
+  })
+
   it("maps failures and never repeats the token or the answer", async () => {
     const cases: [FakeReply, string][] = [
       [{ status: 401 }, "UNAUTHORIZED"],
