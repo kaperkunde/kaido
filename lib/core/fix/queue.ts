@@ -83,6 +83,7 @@ export async function resumeRun(
         : {}),
       state: "queued",
       waitingForIssueId: null,
+      waitingForPull: null,
       abandonReason: null,
       outcome: null,
       error: null,

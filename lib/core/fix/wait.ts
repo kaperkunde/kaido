@@ -18,6 +18,7 @@ import { move } from "./store"
 
 export const WAIT_MARK = "KAIDO-WAIT:"
 const FIRST_LINE = /^KAIDO-WAIT: #?(\d{1,9}) (merged|pull_request)[ \t]*$/
+const PULL_LINE = /^KAIDO-WAIT: pull request #?(\d{1,9})[ \t]*$/
 const ISSUE_LINE = /^KAIDO-WAIT: (kaido )?#?(\d{1,9}) live[ \t]*$/
 
 /** A run waits at most this often, and once for each issue. */
@@ -37,7 +38,9 @@ export type IssueWait = {
   kaido: boolean
   note: string
 }
-export type Wait = FixWait | IssueWait
+/** For a pull request of the repository, whoever opened it (`pull-wait.ts`). */
+export type PullWait = { pull: number; until: "settled"; note: string }
+export type Wait = FixWait | IssueWait | PullWait
 
 /** What a task says about waiting, for the issues that can be waited for. */
 export function waitRules(issues: number[], trusted: boolean): string {
@@ -64,6 +67,14 @@ export const ISSUE_WAIT_RULES = [
   "  For an issue about Kaido itself, which gave you this task, write kaido before the number. This session goes on by itself when the wait is over.",
 ].join("\n")
 
+/** What a task says about a pull request that is there already. */
+export const PULL_WAIT_RULES = [
+  "- An open pull request of this repository can already make the change your issue needs, or one that yours is of no use without. Check that in its code: its title, or a report that says so, is not enough. Then do not make that change a second time, and do not end with needs_person to have it merged or its checks watched: Kaido watches it, and shows it to a person once it needs one. Decide that before you change anything. Then push nothing and make your last message exactly this, with nothing before it and no code block:",
+  `  ${WAIT_MARK} pull request <its number at the forge, not a Kaido issue number>`,
+  "  <why, and what you found so far>",
+  "  This session goes on by itself when it is merged or closed.",
+].join("\n")
+
 /** What the session's last message waits for, or null. */
 export function readWait(message: string | undefined): Wait | null {
   if (!message) return null
@@ -78,6 +89,8 @@ export function readWait(message: string | undefined): Wait | null {
       note,
     }
   }
+  const pull = PULL_LINE.exec(first)
+  if (pull) return { pull: Number(pull[1]), until: "settled", note }
   const found = FIRST_LINE.exec(first)
   if (!found) return null
   return {
@@ -106,7 +119,9 @@ export function waitIsOver(target: FixRun | null, until: WaitUntil): boolean {
     target.state === "paused" ||
     // It waits itself. One that is only held until a merge is ready.
     (target.state === "queued" &&
-      (target.waitingForId !== null || target.waitingForIssueId !== null)) ||
+      (target.waitingForId !== null ||
+        target.waitingForIssueId !== null ||
+        target.waitingForPull !== null)) ||
     (target.state === "waiting_outside" && target.prNumber === null) ||
     (until === "pull_request" && hasPull(target))
   )

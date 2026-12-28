@@ -7,6 +7,7 @@ import { endIssueWaits } from "./issue-wait"
 import { holdsNoPlace } from "./free-machine"
 import { advance } from "./machine"
 import { LOOK_EVERY_MS } from "./outside"
+import { endPullWaits } from "./pull-wait"
 import { busyRuns, freePlaces } from "./places"
 import { wakeRepo } from "./queue"
 import { BUSY_STATES, CI, isFinal, NOT_WAITING } from "./states"
@@ -18,7 +19,7 @@ import { endWaits } from "./wait"
  * side by side, then fills the free places one by one (`Repo.parallelFixes`):
  * runs that are half done first, then fix runs, then pull request runs.
  * Several repositories run side by side too. A run that waits for another fix,
- * for an issue, for something outside the code, for a machine to run its checks
+ * for an issue, for a pull request, for something outside the code, for a machine to run its checks
  * or for its turn in a batch holds no place, but only so many may wait for a
  * machine (`places.ts`). While the fixer is paused (`usage.ts`) none starts and
  * none goes on.
@@ -45,6 +46,7 @@ export async function fixPass(
 ): Promise<string> {
   await endWaits(db, repoId, now)
   await endIssueWaits(db, repoId, now)
+  await endPullWaits(db, repoId, now)
   await watchOutside(db, repoId, now)
   const { fixes, pulls } = await busyRuns(db, repoId)
   const busy: Job[] = [
@@ -208,6 +210,7 @@ async function fixStep(
     holdsNoPlace(after) ||
     after.waitingForId !== null ||
     after.waitingForIssueId !== null ||
+    after.waitingForPull !== null ||
     // Its wait was over at once, or it starts anew: it is next in line.
     (after.state === "queued" && run.state !== "queued" && !after.limitedAt)
   return {
