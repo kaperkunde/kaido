@@ -642,7 +642,9 @@ wizard does not take it for the user's own first app.
 - Overlap is repaired afterwards, not predicted. A task lists the other work
   (`lib/core/fix/inflight.ts`): at most 3,000 characters, the first to go when
   the task is full. Public words in it are quoted, and a trusted run gets
-  numbers, states and branches only.
+  numbers, states and branches only. It stands after the issue's own reports,
+  whose heading names the issue: right before them, they were read as reports
+  about the last issue in the list.
 - A session that depends on another fix ends with `KAIDO-WAIT: <issue> merged`
   or `pull_request` (`lib/core/fix/wait.ts`). Only the number and the word have
   an effect, and a pushed change counts over them. It is not offered to a test

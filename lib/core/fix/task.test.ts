@@ -285,6 +285,76 @@ describe("the fixer's task", () => {
     expect(doesNotFit({ ...old, comments: ["c".repeat(4700)] })).toBe(false)
   })
 
+  describe("whose reports they are", () => {
+    const heading = "\nReports about Kaido issue 7, the issue you work on:\n"
+    const end = "\nEnd of the reports about Kaido issue 7.\n"
+    const others = {
+      text: "Other work in this repository\nKaido issue 240 waits for another fix.",
+      waitFor: [240],
+    }
+    /** What stands between the heading and the end of the issue's reports. */
+    const own = (task: string) => {
+      expect(task.split(heading)).toHaveLength(2)
+      expect(task.split(end)).toHaveLength(2)
+      return task.split(heading)[1]!.split(end)[0]!
+    }
+
+    it.each([true, false])(
+      "says it, and keeps the other work apart (trusted: %s)",
+      (trusted) => {
+        const task = buildTask({ ...input, trusted, others })
+        const reports = own(task)
+        expect(reports).toMatch(
+          /^<(untrusted-\w+) source="report 1">\nFirst report\n<\/\1>\n<(untrusted-\w+) source="report 2">\nSecond report\n<\/\2>$/,
+        )
+        expect(outside(task)).not.toContain("First report")
+        const after = task.split(end)[1]!
+        expect(after).toContain(
+          `\n${others.text}\nEnd of the other work in this repository.\n\nRules:\n`,
+        )
+        expect(task.split("Kaido issue 240")).toHaveLength(2)
+      },
+    )
+
+    it("says it too when a report is cut", () => {
+      const reports = [`It starts here ${"x ".repeat(2500)}`]
+      const task = buildTask({ ...input, reports, others })
+      expect(own(task)).toMatch(
+        /^<(untrusted-\w+) source="report 1">\nIt starts here [x ]+\n\[trimmed\]\n<\/\1>$/,
+      )
+      expect(task).toContain("Kaido issue 240")
+    })
+
+    it("says it too when reports are left out", () => {
+      const reports = Array.from(
+        { length: 9 },
+        (_, i) => `number ${i} ${"x ".repeat(2500)}`,
+      )
+      const task = buildTask({ ...input, reports })
+      const given = task.split(heading)[1]!.split("\nRules:\n")[0]!
+      expect(given).toContain("number 0 ")
+      expect(given).toMatch(/\n\(\d more reports left out for length\.\)\n$/)
+      expect(task).toContain("Not checked:")
+      expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    })
+
+    it("drops the other work before a report loses anything", () => {
+      const full = {
+        ...input,
+        trusted: true,
+        reports: [`${"r".repeat(7990)} the end`],
+        others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
+      }
+      const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
+      const comments = ["c".repeat(room - 1500)]
+      expect(doesNotFit({ ...full, comments })).toBe(false)
+      const task = buildTask({ ...full, comments })
+      expect(task.split(heading)[1]).toMatch(/^<untrusted-[^\n]+\nr+ the end\n/)
+      expect(task).not.toContain("Kaido issue 240")
+      expect(task).not.toContain("other work in this repository")
+    })
+  })
+
   it("cannot be closed by a report", () => {
     const task = buildTask({
       ...input,
