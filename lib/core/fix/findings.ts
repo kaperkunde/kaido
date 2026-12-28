@@ -2,8 +2,9 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { ingestReport } from "@/lib/core/intake/ingest"
+import { parseRepoName } from "@/lib/core/forge/repo-name"
 import { overrides } from "@/lib/core/overrides"
-import { readsForPull, readsOf } from "@/lib/core/repos/reads"
+import { readsForPull, readsOf, sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type {
   App,
@@ -19,6 +20,7 @@ import { FINDING } from "@/lib/strings/findings"
 
 import { plain } from "./abandon"
 import { oneLine } from "./claude-sessions"
+import { CHANGE_MARK, changeableRepo } from "./companion"
 import { confidentialPull } from "./confidential"
 
 /**
@@ -28,11 +30,13 @@ import { confidentialPull } from "./confidential"
  * come in as a report nobody trusts, the reviewer looks first, and a person
  * approves a fix (`review/execute.ts`), but for what `origin.ts` allows.
  * Where an issue could carry something private out, or a chain could form, it
- * stays on the run for a person.
+ * stays on the run for a person. A change it needs in another repository goes
+ * the same way (`companion.ts`).
  */
 
 export const FINDING_MARK = "KAIDO-ISSUE:"
 const MARK_LINE = /^KAIDO-ISSUE: (app|kaido)[ \t]*$/
+const isChange = (line: string) => line.startsWith(CHANGE_MARK)
 const TITLE_LINE = /^Title: *(\S.*)$/
 const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
 
@@ -58,6 +62,8 @@ export const sendKeys = {
 
 export type Told = {
   target: FindingTarget
+  /** "owner/name", where it asks for a change in another repository. */
+  repository: string | null
   title: string
   body: string
   /** Its change alone would let the run go on. */
@@ -91,12 +97,17 @@ export function readFindings(message: string | undefined): {
 } {
   const lines = (message ?? "").split(/\r\n?|\n|\u2028|\u2029/)
   const starts = lines.flatMap((line, index) =>
-    MARK_LINE.test(line) ? [index] : [],
+    MARK_LINE.test(line) || isChange(line) ? [index] : [],
   )
   if (starts.length === 0) return { text: message, told: [] }
   const told: Told[] = []
   for (const [nth, at] of starts.entries()) {
-    const target = MARK_LINE.exec(lines[at]!)![1] as FindingTarget
+    const mark = lines[at]!
+    const repository = isChange(mark)
+      ? parseRepoName(mark.slice(CHANGE_MARK.length))
+      : null
+    if (isChange(mark) && !repository) continue
+    const target = (MARK_LINE.exec(mark)?.[1] ?? "app") as FindingTarget
     const block = lines.slice(at + 1, starts[nth + 1])
     const titled = block.findIndex((line) => TITLE_LINE.test(line))
     if (titled === -1) continue
@@ -112,6 +123,7 @@ export function readFindings(message: string | undefined): {
     if (!keyOf(title) || !body) continue
     told.push({
       target,
+      repository,
       title,
       body,
       wait: block.some((line) => WAIT_LINE.test(line)),
@@ -174,13 +186,37 @@ export async function kaidoProblemsApp(db: Db): Promise<string | null> {
   return row?.kaidoProblemsAppId ?? null
 }
 
+/**
+ * The app that gets the wish for a change in another repository: the run's own
+ * if it uses that one too. `slug`: a person says which.
+ */
+async function appOfChange(
+  db: Db,
+  run: Run,
+  { orgId, repository }: FixerFinding,
+  slug?: string,
+): Promise<TargetApp | "no_repo" | "several_apps"> {
+  const repo = await changeableRepo(db, orgId, repository!)
+  if (!repo || repo.apps.length === 0) return "no_repo"
+  const uses = { orgId, repos: { some: { repoId: repo.id } } }
+  if (slug) return (await liveApp(db, { ...uses, slug })) ?? "several_apps"
+  const own =
+    run.fix &&
+    (await liveApp(db, { ...uses, issues: { some: { id: run.fix.issueId } } }))
+  if (own) return own
+  return repo.apps.length === 1
+    ? ((await liveApp(db, uses)) ?? "no_repo")
+    : "several_apps"
+}
+
 /** The app it belongs to, or why Kaido cannot tell. */
 async function targetApp(
   db: Db,
   run: Run,
-  target: FindingTarget,
-): Promise<TargetApp | "no_app" | "several_apps"> {
-  if (target === "kaido") {
+  finding: FixerFinding,
+): Promise<TargetApp | "no_app" | "no_repo" | "several_apps"> {
+  if (finding.repository) return appOfChange(db, run, finding)
+  if (finding.target === "kaido") {
     const id = await kaidoProblemsApp(db)
     return (id && (await liveApp(db, { id }))) || "no_app"
   }
@@ -417,7 +453,7 @@ async function settleOne(
   finding: FixerFinding,
   now: Date,
 ): Promise<FixerFinding> {
-  const app = await targetApp(db, run, finding.target)
+  const app = await targetApp(db, run, finding)
   const held: FindingHold | null =
     typeof app === "string"
       ? app
@@ -444,6 +480,16 @@ export type Kept = {
   wait: boolean
 }
 
+/** The repository a change is asked for, unless it is the run's own. */
+async function otherRepo(db: Db, { fix, pull }: Run, name: string | null) {
+  if (!name) return null
+  const { fullName } = await db.repo.findUniqueOrThrow({
+    where: { id: (fix ?? pull).repoId },
+    select: { fullName: true },
+  })
+  return sameRepo(fullName, name) ? null : name
+}
+
 /**
  * Keeps what a session told of when its turn ended, and files what may be. The
  * same message is read again while a run waits for the forge, so a problem the
@@ -456,10 +502,14 @@ export async function keepFindings(
   now: Date,
 ): Promise<Kept[]> {
   const kept: Kept[] = []
-  for (const { target, title, body, wait } of told) {
+  for (const { target, title, body, wait, ...asked } of told) {
     try {
       const where = ofRun(run)
-      const key = keyOf(title)
+      const repository = await otherRepo(db, run, asked.repository)
+      // The same words about another repository ask for something else.
+      const key = [repository?.toLowerCase(), keyOf(title)]
+        .filter(Boolean)
+        .join(" ")
       let finding = await db.fixerFinding.findFirst({
         where: { ...where, key },
       })
@@ -471,8 +521,10 @@ export async function keepFindings(
             ...where,
             orgId: (run.fix ?? run.pull).orgId,
             target,
+            repository,
             title,
             body,
+            wait,
             key,
             createdAt: now,
           },
@@ -500,10 +552,13 @@ export async function toldLine(db: Db, kept: Kept[]): Promise<string | null> {
     const issue =
       finding.issueId &&
       (await db.issue.findUnique({ where: { id: finding.issueId } }))
+    const title = finding.repository
+      ? FINDING.change(finding.repository, finding.title)
+      : finding.title
     lines.push(
       issue
-        ? `${FINDING.filedAs(await nameOf(db, issue, finding.orgId))}: ${finding.title}`
-        : finding.title,
+        ? `${FINDING.filedAs(await nameOf(db, issue, finding.orgId))}: ${title}`
+        : title,
     )
   }
   return lines.join(". ") || null
@@ -577,9 +632,19 @@ export async function fileFinding(
   const { fixRun, pullRun, ...finding } = row
   if (finding.issueId) return fail("CONFLICT", FINDING.filedAlready)
   const run: Run = fixRun ? { fix: fixRun } : { pull: pullRun! }
-  const app = input.app
-    ? await liveApp(db, { orgId: input.orgId, slug: input.app })
-    : await targetApp(db, run, finding.target)
+  const app = !input.app
+    ? await targetApp(db, run, finding)
+    : finding.repository
+      ? await appOfChange(db, run, finding, input.app)
+      : await liveApp(db, { orgId: input.orgId, slug: input.app })
+  if (app === "no_repo") return fail("CONFLICT", FINDING.held.no_repo)
+  if (app === "several_apps" && finding.held === "no_repo") {
+    // Set up since: the screen now offers the apps.
+    await db.fixerFinding.update({
+      where: { id: finding.id },
+      data: { held: app },
+    })
+  }
   if (!app || typeof app === "string") {
     return fail("INVALID", FINDING.chooseApp, { field: "app" })
   }
@@ -627,6 +692,7 @@ export async function findingViews(
   return rows.map((row) => ({
     id: row.id,
     about: row.target,
+    repository: row.repository,
     title: row.title,
     text: row.body,
     held: row.issue ? null : row.held,

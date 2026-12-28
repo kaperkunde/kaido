@@ -14,6 +14,7 @@ import {
   SHORT_ABANDON_RULES,
 } from "./abandon"
 import { CONFIDENTIAL_RULE } from "./confidential"
+import { CHANGE_RULES, originRule } from "./companion"
 import { findingRules } from "./findings"
 import type { OtherWork } from "./inflight"
 import {
@@ -85,6 +86,8 @@ export type TaskInput = Instructions & {
   confidential?: boolean
   /** A person chose this fix. A trusted request is wanted anyway. */
   wanted?: boolean
+  /** Issues whose fixes, in other repositories, need this change. */
+  neededBy?: number[]
   /** How the session asks a person by a call. Null: in its last message. */
   askCall?: AskCall | null
   /** How it uses the connected PCP's tools. Null: it may not. */
@@ -341,7 +344,8 @@ export function doesNotFit(input: TaskInput): boolean {
  * `short` leaves out what each repository holds, how to ask for one, how to
  * recommend closing the issue, how to set a question apart or ask it by a call,
  * where scratch files go, how to read saved output, how to wait for an issue
- * or a pull request, how to tell of a problem elsewhere, and the repository's
+ * or a pull request, how to tell of a problem elsewhere or ask for a change in
+ * another repository, and the repository's
  * own files: the session starts with those of its branch.
  */
 function assemble(input: TaskInput, short: boolean) {
@@ -381,10 +385,13 @@ function assemble(input: TaskInput, short: boolean) {
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
             : []),
+          ...(input.neededBy?.length && !short
+            ? [originRule(input.neededBy)]
+            : []),
           ...(short ? [] : [ISSUE_WAIT_RULES, PULL_WAIT_RULES]),
           ...(input.toolCall && !short ? [toolRules(input.toolCall)] : []),
           noteRules(input.confidential),
-          ...(short ? [] : [findingRules(true)]),
+          ...(short ? [] : [findingRules(true), CHANGE_RULES]),
         ]),
   ].filter((line) => line !== null)
 

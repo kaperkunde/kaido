@@ -381,7 +381,7 @@ export async function apply(
     }
     const finding =
       !trusted && decision.kind === "fix" && !issue.app.alwaysReviewFixes
-        ? await findingNeedsPerson(db, issue.id)
+        ? await findingNeedsPerson(db, issue.id, decision.repoId)
         : null
     // Trust goes before "always ask for review before fixing".
     if (trusted) {

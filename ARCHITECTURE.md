@@ -936,6 +936,36 @@ wizard does not take it for the user's own first app.
 - Or a person's answer about tools it asked for: see
   [Tools of a connected PCP](#tools-of-a-connected-pcp).
 
+## A change in another repository
+
+- No session can write to a second repository, and a running one is never given
+  more. One whose fix needs a change elsewhere asks for it with
+  `KAIDO-CHANGE: owner/name` at the end of its last message
+  (`lib/core/fix/companion.ts`). To only read one, see
+  [Repositories a fix may read](#repositories-a-fix-may-read).
+- That is a finding as above (`FixerFinding.repository`), with the same limits,
+  holds and wait. It becomes an issue of the run's own app if that uses the
+  repository, else of the one app that does. The reviewer is offered that
+  repository alone. The fix is a run like any other: one branch and pull request
+  there, with that repository's protected paths, checks and strategy.
+- The name counts only for a repository that the organization linked and has
+  fixing on for. Another stays on the run (`no_repo`). It is kept on the finding
+  and not in the report, which others may read.
+- A person approves it, whatever the session says. `Repo.companions` approves
+  ahead: for changes asked for by fixes in that one repository, in the ones
+  listed, not the other way round. Like `fixFindings` it needs a start with
+  somebody trusted, and the target app's "always ask" goes before it. It lifts no
+  hold: what a repository that may be private asks of an app others can see waits
+  for a person who reads it.
+- Order: with `Wait: yes` the first run waits until the other change is in, and
+  goes on by itself. Without it, the first is delivered, and the task of the
+  second says which issue to wait for if it has to come after. A no, or 14 days,
+  gives the first run's question to a person.
+- A person who files what stayed on a paused run has answered it, if its session
+  said that it cannot go on without: the run waits for the issue
+  (`lib/core/fix/filed-wait.ts`). That goes for every finding of a fix run. One
+  on a pull request is only filed.
+
 ## Who judges a report
 
 - `ReviewRun.pending` holds the issues a run still has to finish, and

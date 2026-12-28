@@ -692,6 +692,9 @@ model Repo {
   onlyReproduced      Boolean         @default(false)
   /// What admins add here to Organization.fixInstructions. Wins over those.
   fixerInstructions   String          @default("")
+  /// "owner/name" of those a fix here may have changed without a person, by a
+  /// session of their own (lib/core/fix/companion.ts).
+  companions          String[]        @default([])
   /// How many sessions, fixes and pull request runs together, work at once.
   parallelFixes       Int             @default(3)
   /// Merges are tested together on a branch of their own (lib/core/batches).
@@ -1986,6 +1989,8 @@ enum FindingHold {
   chain
   /// Intake did not take it.
   refused
+  /// It asks for a change in a repository that Kaido does not fix.
+  no_repo
 }
 
 /// A problem outside its task that a fix session told of. Its words are
@@ -2002,6 +2007,10 @@ model FixerFinding {
   target    FindingTarget
   title     String
   body      String
+  /// "owner/name", where it asks for a change in another repository.
+  repository String?
+  /// Its session cannot go on without it.
+  wait      Boolean       @default(false)
   /// The title without case and punctuation: the same again is the same problem.
   key       String
   /// The issue it was filed as, or added to.

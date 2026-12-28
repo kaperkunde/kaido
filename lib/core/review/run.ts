@@ -4,6 +4,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { jsonSchema, tool, type ModelMessage } from "ai"
 
 import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
+import { changeAskedOf } from "@/lib/core/fix/companion"
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
 import { scrub } from "@/lib/core/fix/scrub"
 import { syncIssueToForge } from "@/lib/core/forge"
@@ -252,9 +253,13 @@ async function reviewOne(
 
   // Without rules nobody asked for a delivery, so none is offered.
   const hasRules = Boolean(issue.org.rules.trim() || issue.app.rules.trim())
-  const repos = (await fixRepos(db, issue.appId)).map((repo) =>
+  const asked = await changeAskedOf(db, issue.id)
+  const all = (await fixRepos(db, issue.appId)).map((repo) =>
     hasRules ? repo : { ...repo, delivery: null },
   )
+  // A change asked for in one repository is made there.
+  const only = all.filter((repo) => asked && sameRepo(repo.fullName, asked))
+  const repos = only.length > 0 ? only : all
   const repoIds = repos.map((repo) => repo.id)
   const canChooseDelivery = repos.some((repo) => repo.delivery)
   const options = (await readOptions(db, issue.orgId))(issue.appId)

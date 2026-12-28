@@ -52,6 +52,7 @@ export type FixRepo = {
     said: string | null
   } | null
   batchWorkflow: string
+  companions: string[]
 }
 
 /** As many as `PARALLEL_MAX` (lib/core/fix/setup.ts). */
@@ -93,6 +94,7 @@ export function FixRepoForm({
     batching: repo.batching,
     batchMax: repo.batchMax,
     slowChecks: repo.slowChecks.join(", "),
+    companions: repo.companions.join("\n"),
   }
   const [changed, setChanged] = useState<Partial<typeof stored>>({})
   const form = { ...stored, ...changed }
@@ -421,6 +423,28 @@ export function FixRepoForm({
               </option>
             ))}
           </Select>
+        </Field>
+      </Disclosure>
+
+      <Disclosure
+        title={SETUP.companions}
+        description={SETUP.companionsNow(count(form.companions, "\n"))}
+        defaultOpen={Boolean(errorOf("companions"))}
+      >
+        <Field
+          label={SETUP.companions}
+          htmlFor={id("companions")}
+          hint={SETUP.companionsHint}
+          error={errorOf("companions")}
+        >
+          <Textarea
+            id={id("companions")}
+            name="companions"
+            rows={3}
+            className="font-mono"
+            value={form.companions}
+            onChange={(event) => set("companions", event.target.value)}
+          />
         </Field>
       </Disclosure>
 

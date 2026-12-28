@@ -82,6 +82,11 @@ export async function Findings({
                 >
                   {FINDING.fromRun(finding.run.name, finding.run.issueNumber)}
                 </Link>
+                {finding.repository && (
+                  <p className="text-sm wrap-anywhere">
+                    {FINDING.changeIn(finding.repository)}
+                  </p>
+                )}
               </li>
             ) : (
               <li
@@ -93,7 +98,11 @@ export async function Findings({
                   <span className="min-w-0 font-medium wrap-anywhere">
                     {finding.title}
                   </span>
-                  <Pill>{FINDING.about[finding.about]}</Pill>
+                  <Pill className="wrap-anywhere whitespace-normal">
+                    {finding.repository
+                      ? FINDING.changeIn(finding.repository)
+                      : FINDING.about[finding.about]}
+                  </Pill>
                 </p>
                 <p className="text-sm wrap-anywhere whitespace-pre-wrap">
                   {finding.text}

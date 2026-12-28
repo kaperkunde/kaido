@@ -2,9 +2,11 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { isProven } from "@/lib/core/batches/view"
 import { forgeFor } from "@/lib/core/forge"
+import { sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
 import { BATCH } from "@/lib/strings/batches"
+import { SETUP } from "@/lib/strings/fix"
 
 /** Which repositories may be fixed, and how. Set here, never by report text. */
 
@@ -54,6 +56,30 @@ export type FixSetupInput = {
   /** 1 to 10. */
   batchMax?: number
   slowChecks?: string[]
+  /** "owner/name" of linked ones, at most COMPANIONS_MAX. */
+  companions?: string[]
+}
+
+export const COMPANIONS_MAX = 20
+
+/** The names as the repositories are linked, each once, or the one that is not. */
+async function linkedNames(
+  db: Db,
+  repo: { orgId: string; fullName: string },
+  names: string[],
+): Promise<Result<{ names: string[] }>> {
+  const field = "companions"
+  const linked = await db.repo.findMany({
+    where: { orgId: repo.orgId, connection: { provider: "github" } },
+    select: { fullName: true },
+  })
+  const found: string[] = []
+  for (const name of names) {
+    const row = linked.find((other) => sameRepo(other.fullName, name))
+    if (!row) return fail("INVALID", SETUP.notLinked(name), { field })
+    if (row.fullName !== repo.fullName) found.push(row.fullName)
+  }
+  return ok({ names: [...new Set(found)] })
 }
 
 export async function saveFixSetup(
@@ -65,6 +91,13 @@ export async function saveFixSetup(
     include: { connection: { select: { provider: true } } },
   })
   if (!repo) return fail("NOT_FOUND", "That repository does not exist.")
+  // Kept as they are when unchanged: one may have been unlinked since.
+  const same = input.companions?.join() === repo.companions.join()
+  const companions =
+    input.companions && !same
+      ? await linkedNames(db, repo, input.companions)
+      : ok({ names: repo.companions })
+  if (!companions.ok) return companions
   const rulesChooseDelivery =
     input.rulesChooseDelivery ?? repo.rulesChooseDelivery
   const redGreen = input.redGreen ?? repo.redGreen
@@ -162,6 +195,7 @@ export async function saveFixSetup(
       batching,
       batchMax: input.batchMax,
       slowChecks,
+      companions: companions.names,
     },
   })
   return ok({ repoId: repo.id })

@@ -16,6 +16,9 @@ export const FINDING = {
     app: "In the app",
     kaido: "In Kaido itself",
   },
+  /** A change it needs in another repository. */
+  changeIn: (repo: string) => `A change in ${repo}`,
+  change: (repo: string, title: string) => `a change in ${repo}, ${title}`,
   filedAs: (issue: Parameters<typeof named>[0]) => `Filed as ${named(issue)}`,
   pending: "Being filed",
   held: {
@@ -27,6 +30,8 @@ export const FINDING = {
     chain:
       "Not filed: the run works on something a fixer filed. You decide whether this is worth an issue of its own.",
     refused: "Not filed: the app did not take it.",
+    no_repo:
+      "Not filed: Kaido does not fix that repository. Link it to an app and turn fixing on for it, then file this.",
   },
   file: "File as an issue",
   filing: "Filing…",
@@ -57,6 +62,7 @@ export const FINDING = {
 
   /** In a run's timeline. */
   noted: "Told of a problem",
+  filedOn: (by: string) => `${by} filed what stopped it`,
   waits: "Waiting for an issue it filed",
   waitsNamed: "Waiting for another issue",
   waitsFor: (issue: Parameters<typeof named>[0]) =>
@@ -75,6 +81,8 @@ export const FINDING = {
     `Waiting until ${named(issue)} is solved and live`,
 
   /** Why a person approves a fix. */
+  changeApproval:
+    "Another repository’s fix needs this change. A yes starts a session of its own that pushes one branch here and nothing else; this repository’s own checks and merge rules hold, and the session that asked gets no access.",
   approval: "The fixer filed this, so a person approves a fix for it.",
   /** In an issue's activity, where a fix that waited in line is not started. */
   toPerson: "A fix for it no longer starts by itself: a person decides",

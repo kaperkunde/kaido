@@ -28,6 +28,15 @@ export const STRATEGY: Record<
 }
 
 export const SETUP = {
+  companions: "Changes in other repositories",
+  companionsNow: (count: number) =>
+    count === 0
+      ? "Each one waits for your approval"
+      : `${count} approved ahead`,
+  companionsHint:
+    "A fix here can ask for a change in another repository, which a session of its own makes there. List those where you approve that ahead, one per line as owner/name. It starts without you only if the fix came from a trusted report or one an app sent with its key. That repository’s own rules hold, and what may carry something private into the open still waits for you.",
+  notLinked: (repo: string) =>
+    `${repo} is not linked to this organization as a GitHub repository.`,
   branches: "Branches and checks",
   branchesNow: (base: string, target: string | null, checks: number) =>
     [
