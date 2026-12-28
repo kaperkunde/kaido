@@ -28,6 +28,9 @@ export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
 export const KEYLESS_APPROVAL =
   "A report here came without a key and from no confirmed address, so a fix needs your approval."
 
+/** Why an issue waits when the reviewer's answers could not be used. */
+export const UNANSWERED = `The ${REVIEWER} gave no answer that Kaido could use. Decide yourself, or have it reviewed again.`
+
 export const NOTICES = {
   merged: (number: number) => `We added your report to issue #${number}.`,
   closed: {

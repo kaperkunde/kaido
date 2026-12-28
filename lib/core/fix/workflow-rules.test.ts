@@ -368,6 +368,28 @@ ${more}`
       "sets up terraform",
       "    steps: [{ uses: hashicorp/setup-terraform@v3 }]\n",
     ],
+    [
+      "starts containers",
+      "    steps:\n      - run: |\n          docker compose \\\n            -f live.yaml up -d\n",
+    ],
+    ["starts them the old way", "    steps: [{ run: docker-compose up -d }]\n"],
+    ["changes a database", "    steps: [{ run: psql -f fix.sql }]\n"],
+    [
+      "starts another workflow",
+      "    steps: [{ run: gh workflow run live.yml }]\n",
+    ],
+    [
+      "calls a hook",
+      "    steps: [{ run: 'curl -fsS \"https://x.dev/hooks/a?b=1&c=2\"' }]\n",
+    ],
+    [
+      "sends something",
+      "    steps: [{ run: 'curl -fsSX POST https://x.dev/a' }]\n",
+    ],
+    [
+      "sends it on the next line",
+      "    steps:\n      - run: |\n          curl https://x.dev/a \\\n            --data '{}'\n",
+    ],
     ["pushes to a repository", "    steps: [{ run: git push origin main }]\n"],
     ["has a secret", "    env: { KEY: '${{ secrets.KEY }}' }\n"],
     ["has the run's token", "    env: { KEY: '${{ github.token }}' }\n"],
@@ -386,6 +408,38 @@ ${more}`
     ).toBe(WHY)
     // A group alone cuts nothing off that runs.
     expect(judge(of("concurrency: one\n"), of())).toBeNull()
+  })
+
+  it("less time for a job that can deliver, and only for that one", () => {
+    const of = (test: string, ship: string, step = "") =>
+      `on: push
+jobs:
+  test:
+${test}    steps: [{ run: pnpm test }]
+  ship:
+${ship}    steps:
+      - run: psql -f fix.sql
+${step}`
+    const limit = (minutes: number | string) =>
+      `    timeout-minutes: ${minutes}\n`
+    const inStep = (minutes: number) => `    ${limit(minutes)}`
+    const WHY = WORKFLOW_JUDGE.lessTime
+    expect(judge(of("", limit(10)), of("", limit(20)))).toBe(WHY)
+    // GitHub's own limit is 360.
+    expect(judge(of("", limit(20)), of("", ""))).toBe(WHY)
+    expect(judge(of("", ""), of("", limit(400)))).toBe(WHY)
+    expect(judge(of("", "", inStep(5)), of("", ""))).toBe(WHY)
+    expect(judge(of("", limit(20)), of("", limit("${{ vars.A }}")))).toBe(WHY)
+    expect(judge(of("", limit(30)), of("", limit(20)))).toBeNull()
+    expect(judge(of("", ""), of("", limit(20)))).toBeNull()
+    expect(judge(of(limit(10), ""), of(limit(20), ""))).toBeNull()
+  })
+
+  it("not what only downloads, or builds containers", () => {
+    const of = (more = "") =>
+      `on: push\n${more}jobs:\n  a:\n    steps:\n      - run: |\n          curl -fsSL https://x.dev/a.gz | tar -xz -C bin\n          curl -fsSLo a https://x.dev/a\n          curl -Lo a.zip https://x.dev/a.zip && unzip a.zip -d bin\n          docker compose build && pnpm run a\n          pnpm start\n`
+    const cancels = "concurrency: { group: a, cancel-in-progress: true }\n"
+    expect(judge(of(cancels), of())).toBeNull()
   })
 
   it("what a job waits for that reaches another system", () => {

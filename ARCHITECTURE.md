@@ -207,8 +207,9 @@ webhook. Never put it on the forge or in the public API's answer.
   limits, jobs that wait for fewer others, GitHub's own machines, and the
   version or cache of a tool that is set up. All else is a person's,
   unasked, also `cancel-in-progress` in a workflow that can publish or deploy, has
-  secrets or uses a tool that changes another system (`kubectl`, `ssh`),
-  and a file with characters that YAML parsers read differently. Then the
+  secrets or uses a tool that changes another system (`kubectl`, `ssh`, `psql`,
+  `docker compose up`, a `curl` that sends something), less time for a job that
+  does, and a file with characters that YAML parsers read differently. Then the
   reviewer's model can still say no, once for each change
   (`WorkflowJudgement`). No answer is not routine. Why it asks is in `outcome`
   and `protectedWhy`, and a press of Merge is the approval. What others open,
@@ -979,6 +980,9 @@ wizard does not take it for the user's own first app.
   that its process is gone: it holds nothing up, and the next run marks it as
   ended. Start-up ends none, as another container may be at work on one. Starts
   take a lock in the database, so two containers cannot both begin a run.
+- After two answers that Kaido cannot use, the issue waits for a person, with Hold
+  as the suggestion (`unanswered`, `lib/core/review/run.ts`). A trusted request
+  does too: no fix starts without an answer.
 - With `Organization.reviewOnArrival` (off by default) the tick also starts a run
   over the issues that are still `new`, whatever the schedule. It is the same
   review: rules, approvals and strategies hold, and nothing goes to the fixer
@@ -1010,9 +1014,9 @@ wizard does not take it for the user's own first app.
   (`lib/core/fix/note.ts`, `FixRun.mergeNote`). Secrets are taken out before it
   is stored. In the pull request it stands in a code block, capped, with
   mentions, references and addresses broken up. Where the pull request may be
-  public and the note names a repository that may be private (`namesPrivate`),
-  it says only where the note is. It has no effect and is never
-  put in a prompt. Without the mark there is no section. The session also puts
+  public and the note names a repository that may be private (`namesPrivate`:
+  any of the organization's in Kaido, by its full or short name), it says only
+  where the note is. It has no effect and is never put in a prompt. Without the mark there is no section. The session also puts
   the note in its commit message, which Kaido does not clean.
 
 ## Red/green
@@ -1298,6 +1302,11 @@ what is easy to undo. An approval must apply to what the person saw.
   migration that drops or renames one says
   `-- Unused by the release before: Table.column, Table`, and
   `test/migrations.test.ts` fails without that line.
+- The version before also fails on a row with an enum value it does not know, so
+  a new value is first written a release after the one that adds it. It may not
+  get on with another column type or `SET NOT NULL` either. The same test wants a
+  line for each of these: `-- Safe for the release before: Type.value: <why>`, or
+  `Table.column`.
 - Prisma cannot express the two HNSW indexes. `prisma migrate dev` proposes
   `DROP INDEX "..._embedding_idx"`: delete those lines from a new migration.
 - The job queue (`@kaperkunde/jobs`) is SQL in its own `queue` schema, outside

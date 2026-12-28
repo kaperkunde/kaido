@@ -376,9 +376,7 @@ export async function apply(
     if (issue.status === "waiting_review" && !options.replaceAwaiting) {
       return changed()
     }
-    if (!options.unanswered) {
-      trusted = await trustedVerdict(db, issue, decision)
-    }
+    trusted = await trustedVerdict(db, issue, decision, options.unanswered)
     const finding =
       !trusted && decision.kind === "fix" && !issue.app.alwaysReviewFixes
         ? await findingNeedsPerson(db, issue.id, decision.repoId)
