@@ -43,6 +43,8 @@ const item = z.object({
   review: z.enum(["changes", "required"]).nullable().default(null),
   rules: z.enum(["blocked", "behind"]).nullable().default(null),
   conflicts: z.boolean().nullable(),
+  /** When they were first seen on this head. Null: none, or not known. */
+  conflictsSince: z.iso.datetime().nullable().default(null),
   createdAt: z.iso.datetime(),
   /** The databases it moves to another major version. Null: not read yet. */
   databases: z
@@ -94,6 +96,7 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     review: pull.review ?? null,
     rules: pull.rules ?? null,
     conflicts: pull.conflicts,
+    conflictsSince: null,
     createdAt: pull.createdAt.toISOString(),
     databases: null,
     ciFiles: null,

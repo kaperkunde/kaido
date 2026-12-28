@@ -387,6 +387,23 @@ wizard does not take it for the user's own first app.
   configured scheduled-run limit (default 10, range 1–1000) in a rolling 24 hours
   and 6 a pull request until a person presses "Run the
   fixer". Queued fix runs go before pull request runs.
+- Conflicts alone are no question for a person. Where nothing else is wrong, the
+  rule takes one up within minutes of a read of the list, not at the scheduled
+  review (`lib/core/pulls/conflicts.ts`), and the card says that nobody has to
+  act. `solves` in the list decides, with the same limits and exceptions as any
+  other look of the rule. Conflicts solved before do not count as a failed try
+  when the base branch moves on. Renovate and Dependabot have a day to rebase
+  their own (`conflictsSince` in the snapshot). A person is asked once a session
+  came back without having solved them, or they stopped it (`leftConflicts`), and
+  then the question says why: the two sides contradict, or a protected file
+  would change.
+- A merge that was asked for, or that a verdict decided, goes back to the fixer
+  for conflicts alone (`goesBack`), whatever flag came with the press. So
+  "Merge" is enough for a conflicting one without failing checks. One that a
+  version before dropped for them, or that fixing off ended, is taken up again
+  for 7 days (`take-up.ts`), at the head that was pressed only.
+- A protected file that the pull request changes just as before, by its patch,
+  after the base branch was merged in is not a change to it.
 - A `PullRun` is one go at one pull request. Its sessions share the
   repository's queue with fix runs. Rows are kept: the timeline says who asked,
   cancelled and merged.
@@ -492,7 +509,8 @@ wizard does not take it for the user's own first app.
   session and again right before the merge or close. Failing checks stop both, no
   checks stop the merge. A close also asks `leftToPerson`. A held
   one (`hold.ts`) is not merged by a verdict. A verdict has no press
-  behind it, so what goes wrong ends the merge: it never goes back to the fixer.
+  behind it, so failing checks end the merge: only conflicts alone go back to the
+  fixer.
 - A person's press counts over the verdict. One to close then only offers it, as
   `KAIDO-CLOSE:` does.
 - A head is judged once, until it changes or a person presses "Run the fixer". A

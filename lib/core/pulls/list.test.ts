@@ -380,16 +380,17 @@ describe("the list of open pull requests", () => {
     }
     const all = await list()
     expect(all).toMatchObject({
-      numbers: [9, 1, 2, 8],
+      // The conflicts of the last one are its bot's and the fixer's to solve.
+      numbers: [9, 1, 2],
       total: badge.needYou,
       needYou: badge.needYou,
       ready: 2,
       counts: badge.counts,
     })
-    expect(badge).toMatchObject({ total: 8, needYou: 4 })
+    expect(badge).toMatchObject({ total: 8, needYou: 3 })
     expect(await list({ offset: 1, limit: 2 })).toMatchObject({
       numbers: [1, 2],
-      total: 4,
+      total: 3,
     })
     expect(await list({ repoId: repo.id, openedBy: "people" })).toMatchObject({
       numbers: [1, 2],
@@ -403,8 +404,8 @@ describe("the list of open pull requests", () => {
     })
     expect(result.structuredContent).toMatchObject({
       pullRequests: [{ number: 9, needsYou: true }],
-      total: 4,
-      needYou: 4,
+      total: 3,
+      needYou: 3,
     })
   })
 

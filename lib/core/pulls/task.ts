@@ -114,6 +114,12 @@ const LEAVE_RULES = [
 const IN_COMMIT =
   "Put the same in the commit message, without its first line, and leave out @names, issue numbers, links and addresses there."
 
+const CONFLICT_RULES = [
+  "- Keep what both sides are for. Afterwards the pull request changes for users what it changed before, and nothing that the base branch brought is lost.",
+  `- Push nothing and ask a person, as said below under \`${ABANDON_MARK} needs_person\`, only where the two sides contradict each other so that somebody has to choose, or where solving it changes what the pull request does. Say in the form which of these it is and between what. Recommend \`fix\`, with the way you would go in its answer.`,
+  "- Where an earlier session asked that and the person said to go on, they chose the way it recommended: go that way and do not ask again.",
+]
+
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
 
@@ -191,6 +197,7 @@ export function buildPullTask(input: PullTaskInput): string {
     "- Never push to the pull request's branch or any other branch.",
     "- Only add commits: never rebase, amend or force-push.",
     "- To solve conflicts, merge the base branch into your branch.",
+    ...(input.conflicts ? CONFLICT_RULES : []),
     "- Do not open a pull request, and do not merge, close or comment on this one.",
     "- Never get a check green by skipping, deleting or weakening a test or a check.",
     "- First find the cause yourself. How to solve it is your decision: make the smallest change that does.",

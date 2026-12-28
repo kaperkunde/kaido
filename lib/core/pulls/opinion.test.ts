@@ -262,7 +262,8 @@ describe("Kaido's opinion on a pull request", () => {
     })
 
     it("fixes what conflicts", async () => {
-      const clashing = await setUp({ mergeable: false })
+      // The fixer solves others unasked, so there is nothing to recommend.
+      const clashing = await setUp({ mergeable: false, ownBranch: false })
       expect(await decided(clashing)).toMatchObject({
         verdict: "fix",
         summary: expect.stringContaining("conflicts with main"),
