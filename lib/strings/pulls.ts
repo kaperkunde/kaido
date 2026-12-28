@@ -70,6 +70,12 @@ export const PULLS = {
   },
   ready: "Ready to merge",
   readyCount: (count: number) => `${count} ready to merge`,
+  needYou: (count: number) => `Needs you (${count})`,
+  /** In place of "open" while only those are shown. */
+  needYouCount: (count: number) =>
+    `${count} ${count === 1 ? "needs" : "need"} you`,
+  /** Shows more than those that need you. */
+  showAll: "Show all",
   conflicts: "Has conflicts",
   needsPerson: "Needs a person",
   issue: (number: number) => `Issue #${number}`,

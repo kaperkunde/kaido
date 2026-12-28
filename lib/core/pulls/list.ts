@@ -38,6 +38,8 @@ export type Opener = (typeof OPENERS)[number]
 export type OpenPullsFilter = {
   repoId?: string
   openedBy?: Opener
+  /** Only those that wait for a person, as `needYou` counts them. */
+  needsYou?: boolean
   /** Without those merged just now. */
   hideMerged?: boolean
   /** Only this one. */
@@ -152,6 +154,7 @@ export async function listOpenPulls(
   {
     repoId,
     openedBy,
+    needsYou: onlyNeedsYou = false,
     hideMerged = false,
     number,
     offset = 0,
@@ -558,6 +561,7 @@ export async function listOpenPulls(
   const matching = all.filter(
     (pull) =>
       (!openedBy || pull.openedBy === openedBy) &&
+      (!onlyNeedsYou || pull.needsYou) &&
       (!hideMerged || isOpen(pull)),
   )
   const count = (opener: Opener) =>

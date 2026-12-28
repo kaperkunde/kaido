@@ -31,6 +31,8 @@ export const paths = {
   reportKaido: () => "/issues/new/kaido",
   issue: (number: number) => `/issues/${number}`,
   pullRequests: () => "/pull-requests",
+  /** Only those that the badge counts. */
+  pullsNeedingYou: () => "/pull-requests?needs=you",
   mainBranches: () => "/pull-requests/main-branches",
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,

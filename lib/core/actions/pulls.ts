@@ -259,6 +259,12 @@ export const listPullRequests = defineAction({
       .optional()
       .describe("Only one repository (list_repositories)."),
     openedBy: openedBy.optional().describe("Only those opened by these."),
+    needsYou: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Only those with needsYou: nothing goes on until a person does or chooses something. Also those that are ready to merge.",
+      ),
     hideMerged: z
       .boolean()
       .default(false)
@@ -290,7 +296,7 @@ export const listPullRequests = defineAction({
         people: z.number().int(),
         bots: z.number().int(),
       })
-      .describe("Before the openedBy filter."),
+      .describe("Before the openedBy and needsYou filters."),
     repositories: z.array(z.object({ id: z.string(), fullName: z.string() })),
     unreadable: z
       .array(
