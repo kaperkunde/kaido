@@ -803,6 +803,43 @@ async function overtaken(
   return true
 }
 
+/**
+ * Somebody else merged it while the run had its session, or was about to. A
+ * merge that was asked for is there then; other work was not needed any more.
+ */
+async function mergedByOther(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  extra: { note?: string | null } = {},
+): Promise<void> {
+  const state = run.merge ? "merged" : "cancelled"
+  await end(db, run, now, state, PULL_RUN.mergedByOther, extra)
+  await settleMerged(db, run, now)
+}
+
+/**
+ * Its session is still at work, or waits for a person: is there anything left
+ * to work on? A pull request that is merged or closed ends the run, which gives
+ * its place away. An answer the forge does not give changes nothing.
+ */
+async function watchPull(db: Db, runId: string, now: Date): Promise<void> {
+  const run = await db.pullRun.findUnique({ where: { id: runId } })
+  if (!run?.sessionId || (run.state !== "running" && run.state !== "blocked")) {
+    return
+  }
+  const linked = await forgeFor(db, run.repoId)
+  if (!linked.ok) return
+  const found = await linked.forge.getPullRequest(linked.repo, run.prNumber)
+  if (!found.ok) return
+  const { merged, state } = found.pullRequest
+  if (!merged && state !== "closed") return
+  // Before the run ends: after a crash in between, the next pass ends it.
+  await getFixer().stop(run.sessionId)
+  if (merged) await mergedByOther(db, run, now)
+  else await end(db, run, now, "stopped", PULL_RUN.closed)
+}
+
 /** `allowed`: whether a session may start or go on in this pass. */
 async function start(
   db: Db,
@@ -829,8 +866,7 @@ async function start(
   if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
   const { pr, linked } = seen
   if (pr.merged) {
-    await end(db, run, now, "cancelled", PULL_RUN.mergedByOther)
-    return
+    return mergedByOther(db, run, now)
   }
   if (!pr.ownBranch) {
     await end(db, run, now, "stopped", PULL_RUN.fork)
@@ -1389,8 +1425,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
   const { pr, linked, sha } = seen
   if (pr.merged) {
-    await end(db, run, now, "cancelled", PULL_RUN.mergedByOther, { note })
-    return
+    return mergedByOther(db, run, now, { note })
   }
   if (verdict?.verdict === "close") {
     return closeJudged(db, run, seen, verdict, now)
@@ -2690,7 +2725,9 @@ export async function advancePull(
       return start(db, run, now, session)
     case "running":
     case "blocked":
-      return watch(db, run, now)
+      // First what the session said: once it is done, that is kept.
+      await watch(db, run, now)
+      return watchPull(db, run.id, now)
     case "checking":
       return check(db, run, now)
     case "merging":

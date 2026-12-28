@@ -1,7 +1,9 @@
 import type { ForgeEvent } from "@/lib/core/contracts/forge"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
+import { wakeRepo } from "@/lib/core/fix/queue"
 import { markMainStale } from "@/lib/core/main/read"
 import { markPullsStale } from "@/lib/core/pulls/read"
+import { activeKey, PULL_BUSY } from "@/lib/core/pulls/store"
 import { verifyBody } from "@/lib/core/security/hmac"
 import { secretBox } from "@/lib/core/security/secrets"
 import type { Db } from "@/lib/db"
@@ -115,6 +117,17 @@ async function apply(
     if (event.type === "pull_request_closed" && event.merged) {
       await markMainStale(db, repo.id, now)
       await pullRequestMerged(db, { repoId: repo.id, prNumber: event.number })
+    }
+    if (event.type === "pull_request_closed") {
+      // Its session has nothing left to do. The repository's own pass ends it:
+      // that never comes between a close by Kaido and the reason for it.
+      const working = await db.pullRun.count({
+        where: {
+          activeKey: activeKey(repo.id, event.number),
+          state: { in: PULL_BUSY },
+        },
+      })
+      if (working > 0) await wakeRepo(db, repo.id, "pull request closed")
     }
   }
 }

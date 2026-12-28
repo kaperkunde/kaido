@@ -245,6 +245,46 @@ describe("forge webhooks", () => {
     })
   })
 
+  it("has a run looked at whose pull request was merged or closed", async () => {
+    const { orgId } = await test.db.repo.findUniqueOrThrow({
+      where: { id: repoId },
+    })
+    await test.db.pullRun.create({
+      data: {
+        orgId,
+        repoId,
+        prNumber: 21,
+        activeKey: `${repoId}#21`,
+        title: "Change",
+        headRef: "topic",
+        baseRef: "main",
+        state: "running",
+        trigger: "button",
+        startSha: "a",
+        headSha: "a",
+      },
+    })
+    const jobs = async () =>
+      (
+        await test.pg.query("SELECT * FROM queue.jobs WHERE scope_id = $1", [
+          repoId,
+        ])
+      ).rows.length
+    const closed = (number: number, merged: boolean) =>
+      send("pull_request", {
+        action: "closed",
+        pull_request: { number, merged },
+      })
+    await test.pg.exec("DELETE FROM queue.jobs")
+    await closed(22, true)
+    expect(await jobs()).toBe(0)
+    for (const merged of [true, false]) {
+      await closed(21, merged)
+      expect(await jobs()).toBe(1)
+      await test.pg.exec("DELETE FROM queue.jobs")
+    }
+  })
+
   it("delivers again what failed the first time", async () => {
     vi.mocked(pullRequestMerged).mockRejectedValueOnce(new Error("down"))
     const payload = {
