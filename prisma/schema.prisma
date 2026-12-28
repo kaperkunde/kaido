@@ -499,6 +499,9 @@ model App {
   pushIssuesToForge         Boolean      @default(false)
   /// Whether its fixers may look up the connected PCP's tools and ask for them.
   fixerTools                Boolean      @default(false)
+  /// The tools allowed before AllowedTool. Unused: the version before reads it,
+  /// so it goes a release later (ARCHITECTURE.md, "Database").
+  oldAllowedTools           String[]     @default([]) @map("allowedTools") @ignore
   /// Removed while it had issues or reports: kept, but nothing lists it or
   /// works for it (lib/core/apps/live.ts).
   archivedAt                DateTime?
