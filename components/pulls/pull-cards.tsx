@@ -5,7 +5,8 @@ import { PermissionCard } from "@/components/fix/permission-card"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
-import { upTo } from "@/lib/core/fix/cut"
+import { ASK_MAX } from "@/lib/core/contracts/ask"
+import { cutShort } from "@/lib/core/fix/cut"
 import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
@@ -102,10 +103,13 @@ const saysHold = ({ opinion, hold }: PullRow) =>
 /** What it is about and what is asked. An agent's words: plain text only. */
 function Question({
   ask,
+  summary,
   title,
   stuck,
 }: {
   ask: NonNullable<PullRow["ask"]>
+  /** The whole of what the form's may be cut from. */
+  summary: string
   /** Stands above: not said again. */
   title: string
   /** The reason follows below. */
@@ -115,7 +119,7 @@ function Question({
   const why = stuck && ask.why === WAITS.you ? null : ask.why
   return (
     <div className="flex min-w-0 flex-col gap-2 pt-1">
-      {ask.summary !== upTo(title, 400) && <Words text={ask.summary} />}
+      {summary !== title && <Words text={summary} />}
       <div>
         <p className="font-semibold wrap-anywhere">{ask.question}</p>
         {why && why !== ask.summary && (
@@ -139,10 +143,10 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
   // What a person does about it stands in place of the line that says so.
   const block = merge && open && !permission && !ask ? pull.block : null
   const lead = ask || (block && pull.needsYou) ? null : leadOf(pull)
-  /** What stands at the top already. The form's words are cut at 400. */
+  /** What stands at the top already. The form's words may be cut. */
   const told = [ask?.summary, ask?.why, lead?.text]
   const isTold = (words: string) =>
-    told.includes(words) || told.includes(upTo(words, 400))
+    told.includes(words) || told.includes(cutShort(words, ASK_MAX.text))
   const none = opinion && !opinion.verdict ? noOpinion(opinion) : null
   // Why it can be closed is in the run's outcome.
   const judgedAbove = judged !== null && pull.close === null
@@ -207,7 +211,16 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
       </p>
 
       {ask && (
-        <Question ask={ask} title={pull.title} stuck={fixer?.stuck ?? false} />
+        <Question
+          ask={ask}
+          summary={
+            [opinion?.summary, pull.title].find(
+              (words) => words && cutShort(words, ASK_MAX.text) === ask.summary,
+            ) ?? ask.summary
+          }
+          title={pull.title}
+          stuck={fixer?.stuck ?? false}
+        />
       )}
       {permission ? (
         <PermissionCard

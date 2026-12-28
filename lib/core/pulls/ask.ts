@@ -3,7 +3,7 @@ import {
   type Ask,
   type AskAction,
 } from "@/lib/core/contracts/ask"
-import { upTo } from "@/lib/core/fix/cut"
+import { cutAsk } from "@/lib/core/fix/ask"
 import { PULL_ASK } from "@/lib/strings/pulls"
 
 /**
@@ -68,11 +68,10 @@ export function pullAsk(pull: {
                 : ["hold", "hold"]
               : ["merge", "merge"]
   // With nothing more to say it is the title, which the card has already.
-  const summary =
-    form.summary ?? (pull.opinion?.summary || upTo(pull.title, 400))
+  const summary = form.summary ?? (pull.opinion?.summary || pull.title)
   // The words of a hold to close are the opinion's: said once.
   const waits = pull.waitsFor?.endsWith(summary) ? null : pull.waitsFor
-  const why = form.why ?? (waits ? upTo(waits, 400) : undefined)
+  const why = form.why ?? (waits || undefined)
   const recommended = form.recommended ?? {
     action,
     ...(action === "hold" ? { then: PULL_ASK.hold } : {}),
@@ -88,7 +87,7 @@ export function pullAsk(pull: {
   const others = (["merge", "fix", "close_pull_request"] as const)
     .filter((one) => can[one])
     .map((action) => ({ action }))
-  return {
+  return cutAsk({
     summary,
     question:
       form.question ??
@@ -104,5 +103,5 @@ export function pullAsk(pull: {
         : (form.options ?? others).filter(
             (one) => can[one.action] && one.action !== recommended.action,
           ),
-  }
+  })
 }

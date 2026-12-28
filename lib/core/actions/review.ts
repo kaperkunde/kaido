@@ -18,6 +18,7 @@ import {
   deliverySchema,
   verdictInputSchema,
 } from "@/lib/core/contracts/verdict"
+import { fitting, leftOut } from "@/lib/core/fitting"
 import { setIssueApp } from "@/lib/core/issues/app-choice"
 import { leftSchema, setConfidential } from "@/lib/core/issues/confidential"
 import { readRecommended } from "@/lib/core/issues/labels"
@@ -329,6 +330,7 @@ export const listIssues = defineAction({
   }),
   output: z.object({
     issues: z.array(issueRow),
+    leftOut,
     matching: z.number().int(),
     total: z.number().int(),
     open: z.number().int(),
@@ -339,12 +341,20 @@ export const listIssues = defineAction({
   async run(ctx, { page, ...input }) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    return ok(
-      await listIssueRows(ctx.db, org.orgId, input as IssueFilter, {
-        page,
-        now: ctx.now,
-      }),
+    const { issues, ...rest } = await listIssueRows(
+      ctx.db,
+      org.orgId,
+      input as IssueFilter,
+      { page, now: ctx.now },
     )
+    const fit = fitting(
+      ctx,
+      "list_issues",
+      issueRow,
+      issues,
+      (issue) => `#${issue.number}`,
+    )
+    return ok({ issues: fit.items, leftOut: fit.leftOut, ...rest })
   },
 })
 

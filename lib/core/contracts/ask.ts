@@ -26,7 +26,22 @@ export type AskAction = (typeof ASK_ACTIONS)[number]
 /** Other answers beside the recommended one. */
 export const OPTIONS_MAX = 3
 
-const words = (max: number) => z.string().trim().min(1).max(max)
+/** The longest each text may be, in characters. */
+export const ASK_MAX = { text: 400, answer: 200, then: 300 }
+
+/**
+ * Counted in characters, as JSON Schema does: zod's own `max` counts UTF-16
+ * units, of which an emoji has two, and would refuse what the schema allows.
+ */
+const words = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .refine((text) => [...text].length <= max, {
+      message: `Too big: expected at most ${max} characters`,
+    })
+    .meta({ maxLength: max })
 
 export const askOptionSchema = z
   .object({
@@ -35,10 +50,10 @@ export const askOptionSchema = z
       .describe(
         "What the button does. comment: sends answer to the fixer, which goes on with it.",
       ),
-    answer: words(200)
+    answer: words(ASK_MAX.answer)
       .optional()
       .describe("For comment: the answer, ready to send. It is on the button."),
-    then: words(300)
+    then: words(ASK_MAX.then)
       .optional()
       .describe("What happens with this choice, in one sentence."),
   })
@@ -54,16 +69,16 @@ export const askOptionSchema = z
 export type AskOption = z.infer<typeof askOptionSchema>
 
 export const askSchema = z.object({
-  summary: words(400).describe(
+  summary: words(ASK_MAX.text).describe(
     "What this is about, in one or two sentences, for somebody who does not remember it.",
   ),
-  question: words(400).describe(
+  question: words(ASK_MAX.text).describe(
     "What the person should do or answer, in one sentence.",
   ),
-  why: words(400)
+  why: words(ASK_MAX.text)
     .optional()
     .describe("Why it cannot go on without the person, in one sentence."),
-  done: words(400)
+  done: words(ASK_MAX.text)
     .optional()
     .describe("What was finished and checked already, in one sentence."),
   recommended: askOptionSchema.describe("The choice you would make."),

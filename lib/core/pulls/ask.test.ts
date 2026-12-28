@@ -46,7 +46,39 @@ describe("what is asked about a pull request", () => {
     expect(pullAsk(pull).summary).toBe("Pin the runner")
   })
 
+  // As JSON Schema counts them, which is what an agent's answer is checked by.
+  it.each([
+    ["letters", "a"],
+    ["emoji", "😀"],
+  ])("cuts each text that is too long, whole %s only", (_, one) => {
+    const ask = pullAsk({
+      ...pull,
+      opinion: { verdict: "merge", summary: one.repeat(420) },
+      waitsFor: `Waits. ${one.repeat(420)}!`,
+    })
+    expect(ask.summary).toBe(`${one.repeat(399)}…`)
+    expect([...ask.why!]).toHaveLength(400)
+    expect(ask.why).toMatch(new RegExp(`${one}…$`, "u"))
+    expect(askSchema.safeParse(ask).success).toBe(true)
+    expect(pullAsk({ ...pull, title: one.repeat(400) }).summary).toBe(
+      one.repeat(400),
+    )
+  })
+
+  it("keeps a form whose emoji are within the limit", () => {
+    const summary = "😀".repeat(400)
+    expect(pullAsk({ ...pull, form: { summary } }).summary).toBe(summary)
+    expect(askSchema.shape.summary.safeParse(`${summary}!`).success).toBe(false)
+  })
+
   it("gives the reason to close once", () => {
+    const long = "Nothing uses it. ".repeat(30).trim()
+    const cut = pullAsk({
+      ...pull,
+      opinion: { verdict: "close", summary: long },
+      waitsFor: HOLD.close(long),
+    })
+    expect(cut).not.toHaveProperty("why")
     const summary = "Nothing uses it."
     const ask = pullAsk({
       ...pull,

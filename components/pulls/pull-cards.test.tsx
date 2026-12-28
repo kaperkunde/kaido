@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
+import { cutShort } from "@/lib/core/fix/cut"
 import { pullAsk } from "@/lib/core/pulls/ask"
 import { BLOCK } from "@/lib/strings/pulls"
 
@@ -470,6 +471,22 @@ describe("the button on a pull request", () => {
       }
       expect(html(change)).toContain("From a fork")
       expect(buttons(change)).not.toContain("Fix, then merge")
+    })
+
+    it("says a summary once that the form has cut", () => {
+      const summary = `${"It is out of use. ".repeat(24)}The end.`
+      const ask = {
+        summary: cutShort(summary, 400),
+        question: "May this be closed?",
+        recommended: { action: "close_pull_request" as const },
+        options: [],
+      }
+      const shown = html({
+        needsYou: true,
+        ask,
+        opinion: advises("close", { summary }),
+      })
+      expect(shown.match(/>More</g)).toHaveLength(1)
     })
 
     it("shows the summary as text, right under the title", () => {

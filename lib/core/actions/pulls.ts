@@ -8,6 +8,7 @@ import {
 } from "@/lib/core/contracts/action"
 import { LIVE } from "@/lib/core/apps/live"
 import { stopBatch, takeOut } from "@/lib/core/batches/control"
+import { fitting, leftOut } from "@/lib/core/fitting"
 import { findingViews } from "@/lib/core/fix/findings"
 import { machineView, pullWaitsForMachine } from "@/lib/core/fix/free-machine"
 import { outsideView } from "@/lib/core/fix/outside"
@@ -274,6 +275,7 @@ export const listPullRequests = defineAction({
   }),
   output: z.object({
     pullRequests: z.array(pull),
+    leftOut,
     total: z.number().int(),
     ready: z.number().int().describe("How many of them are ready to merge."),
     needYou: z.number().int().describe("How many of them have needsYou."),
@@ -301,7 +303,14 @@ export const listPullRequests = defineAction({
     const org = await requireOrg(ctx)
     if (!org.ok) return org
     const { items, ...rest } = await listOpenPulls(ctx.db, org.orgId, input)
-    return ok({ pullRequests: items, ...rest })
+    const fit = fitting(
+      ctx,
+      "list_pull_requests",
+      pull,
+      items,
+      ({ repo, number }) => `${repo}#${number}`,
+    )
+    return ok({ pullRequests: fit.items, leftOut: fit.leftOut, ...rest })
   },
 })
 

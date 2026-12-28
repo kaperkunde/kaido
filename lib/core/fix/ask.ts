@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import {
+  ASK_MAX,
   askDraftSchema,
   askOptionSchema,
   askSchema,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/core/contracts/ask"
 
 import { oneLine } from "./claude-sessions"
+import { cutShort } from "./cut"
 import { scrub } from "./scrub"
 
 /**
@@ -154,6 +156,23 @@ export function checkForm(
 
 const keyOf = (option: unknown) =>
   isObject(option) ? [option.action, option.answer] : null
+
+/** A card that Kaido made, with each text cut to what the schema allows. */
+export function cutAsk(ask: Ask): Ask {
+  const option = (one: AskOption): AskOption => ({
+    ...one,
+    ...(one.answer ? { answer: cutShort(one.answer, ASK_MAX.answer) } : {}),
+    ...(one.then ? { then: cutShort(one.then, ASK_MAX.then) } : {}),
+  })
+  return {
+    summary: cutShort(ask.summary, ASK_MAX.text),
+    question: cutShort(ask.question, ASK_MAX.text),
+    ...(ask.why ? { why: cutShort(ask.why, ASK_MAX.text) } : {}),
+    ...(ask.done ? { done: cutShort(ask.done, ASK_MAX.text) } : {}),
+    recommended: option(ask.recommended),
+    options: ask.options.map(option),
+  }
+}
 
 /** A stored form, or null when there is none or it is unreadable. */
 export function readStored(value: unknown): Ask | null {
