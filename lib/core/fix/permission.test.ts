@@ -8,7 +8,7 @@ import { overrides } from "@/lib/core/overrides"
 import { startPullCare } from "@/lib/core/pulls/care"
 import { listOpenPulls } from "@/lib/core/pulls/list"
 import { tick as readPulls } from "@/lib/core/pulls/read"
-import { PERMISSION } from "@/lib/strings/fix"
+import { PERMISSION, SAVED_OUTPUT_RULE } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeIssue, makeOrg, makeReport } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
@@ -257,10 +257,12 @@ describe("where a person sees it", () => {
   })
 })
 
-it("tells every session where scratch files go", async () => {
+it("tells every session how to keep clear of a permission", async () => {
   for (const at of [await fixRun(), await pullRun()]) {
-    expect((await at.read()).taskText).toContain(
+    const { taskText } = await at.read()
+    expect(taskText).toContain(
       "Keep scratch files in a temporary folder outside the repository",
     )
+    expect(taskText).toContain(SAVED_OUTPUT_RULE)
   }
 })
