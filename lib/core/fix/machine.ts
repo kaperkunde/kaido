@@ -139,7 +139,7 @@ import {
   untold,
 } from "./returns"
 import { readProtectedWhy } from "./protected"
-import { judgeWorkflowChange } from "./workflow-judge"
+import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED } from "./states"
 import { eventAt, move, timelineOf } from "./store"
@@ -1891,6 +1891,8 @@ async function guard(
       violation: string | null
       files: string[]
       changes?: ForgeFileChange[]
+      /** What it was compared with. */
+      from?: string
     }
   | { ok: false; message: string }
 > {
@@ -1933,6 +1935,7 @@ async function guard(
         : null,
     files: hit,
     changes: diff.changes,
+    from,
   }
 }
 
@@ -1940,7 +1943,8 @@ async function guard(
  * The same for a run that is about to be delivered: where the repository allows
  * it, a routine change to workflows is no reason for a person. Only in work a
  * person wanted, as only there the task lets a session make one. `asks`: why it
- * is not routine. `workflows`: Kaido may merge workflow files with it.
+ * is not routine. `workflows`: Kaido may merge workflow files with it. There a
+ * change to what a workflow runs can be a reason for one too.
  */
 async function guardMerge(
   db: Db,
@@ -1959,25 +1963,43 @@ async function guardMerge(
 > {
   const checked = await guard(db, run, linked, branch)
   if (!checked.ok) return checked
-  const { violation, files, changes } = checked
+  const { violation, files, changes, from } = checked
   const asIs = { ok: true as const, violation, files, asks: null }
-  if (!mergesInto(run) || files.length === 0 || !files.every(isCi)) {
+  if (!mergesInto(run) || !files.every(isCi) || (violation && !files.length)) {
     return { ...asIs, workflows: false }
   }
   const { judgeWorkflows, mergeWorkflows } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
     select: { judgeWorkflows: true, mergeWorkflows: true },
   })
+  if (!judgeWorkflows || !mergeWorkflows || from === undefined) {
+    return { ...asIs, workflows: false }
+  }
+  const change = { ...linked, base: from, head: branch }
+  if (files.length === 0) {
+    // Whoever wanted the work: what a workflow runs can have its secrets.
+    const scripts = await riskyScripts(change, changes)
+    if (!scripts.ok) return scripts
+    if (!scripts.found) return { ...asIs, workflows: false }
+    const asks = WORKFLOW_JUDGE.asks(scripts.found.why)
+    return {
+      ok: true,
+      violation: `${WORKFLOW_JUDGE.runs} ${asks}`,
+      files: scripts.found.files,
+      asks,
+      workflows: false,
+    }
+  }
   const wanted =
     run.trustedPerson !== null ||
     (run.verdictId !== null &&
       (await db.verdict.count({
         where: { id: run.verdictId, source: "human" },
       })) > 0)
-  if (!judgeWorkflows || !mergeWorkflows || !wanted) {
-    return { ...asIs, workflows: false }
-  }
-  const judged = await judgeWorkflowChange(db, run.repoId, changes)
+  if (!wanted) return { ...asIs, workflows: false }
+  const answer = await judgeWorkflowChange(db, run.repoId, change, changes)
+  if (!answer.ok) return answer
+  const { judged } = answer
   if (judged.routine) return { ...asIs, violation: null, workflows: true }
   const asks = WORKFLOW_JUDGE.asks(judged.why)
   return {

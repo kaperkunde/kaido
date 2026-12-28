@@ -1,0 +1,308 @@
+import { describe, expect, it } from "vitest"
+
+import type { ForgeFileText } from "@/lib/core/contracts/forge"
+import { WORKFLOW_JUDGE } from "@/lib/strings/fix"
+
+import { byRule, parseWorkflow } from "./workflow-rules"
+
+const CI = ".github/workflows/ci.yml"
+const BEFORE = `name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  CI: 1
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pnpm lint
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        db: [16, 17]
+    services:
+      db:
+        image: postgres:17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: a-\${{ runner.os }}
+      - name: Unit tests
+        run: pnpm test
+  build:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pnpm build
+  all:
+    needs: [lint, test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo done
+  ship:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux]
+    environment: production
+    steps:
+      - uses: acme/ship@v1
+        with:
+          version: 1
+`
+
+const text = (
+  after: string | null,
+  before: string | null = BEFORE,
+  path = CI,
+): ForgeFileText => ({ path, before, after, complete: true })
+
+const judge = (
+  after: string | null,
+  before: string | null = BEFORE,
+  others: ForgeFileText[] = [],
+) =>
+  byRule(
+    [{ path: CI, patch: "@@ -1 +1 @@\n-a\n+b" }],
+    [text(after, before), ...others],
+  )
+
+/** The workflow with one place changed, which has to be there. */
+const edit = (was: string, is: string) => {
+  expect(BEFORE).toContain(was)
+  return BEFORE.replace(was, is)
+}
+
+describe("what a model may be asked about", () => {
+  it.each<[string, string, string]>([
+    ["a comment", "name: ci\n", "# Runs the checks.\nname: ci\n"],
+    ["layout", "[16, 17]", "\n          - 16\n          - 17"],
+    ["the workflow's name", "name: ci\n", "name: checks\n"],
+    ["a step's name", "name: Unit tests", "name: All tests"],
+    ["a job's name", "  lint:\n", "  lint:\n    name: style\n"],
+    [
+      "cancelling outdated runs",
+      "jobs:\n",
+      "concurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n",
+    ],
+    ["a job's group", "  lint:\n", "  lint:\n    concurrency: lint\n"],
+    ["a time limit", "timeout-minutes: 20", "timeout-minutes: 30"],
+    [
+      "a step's time limit",
+      "- run: pnpm lint",
+      "- run: pnpm lint\n        timeout-minutes: 5",
+    ],
+    ["fewer jobs to wait for", "    needs: lint\n", ""],
+    ["one of GitHub's machines", "ubuntu-latest", "ubuntu-24.04"],
+    ["a tool's version", "node-version: 22", "node-version: 24.x"],
+    [
+      "a tool's cache",
+      "node-version: 22",
+      "node-version: 22\n          cache: pnpm",
+    ],
+    [
+      "a cache's key",
+      "key: a-${{ runner.os }}",
+      "key: b-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}",
+    ],
+  ])("%s", (_, was, is) => {
+    expect(judge(edit(was, is))).toBeNull()
+  })
+
+  it("the order that jobs are written in", () => {
+    const [head, jobs] = [
+      "on: push\njobs:\n",
+      ["  a:\n    steps: [{ run: a }]\n", "  b:\n    steps: [{ run: b }]\n"],
+    ]
+    expect(
+      judge(head + jobs.toReversed().join(""), head + jobs.join("")),
+    ).toBeNull()
+  })
+})
+
+describe("what is always a person's", () => {
+  it.each<[keyof typeof WORKFLOW_JUDGE, string, string]>([
+    // 1. Machines, containers and services.
+    ["machine", "ubuntu-latest", "self-hosted"],
+    ["machine", "ubuntu-latest", "[self-hosted, linux]"],
+    ["machine", "ubuntu-latest", "{ group: ours }"],
+    ["machine", "ubuntu-latest", "big-machine"],
+    ["machine", "ubuntu-latest", "${{ vars.RUNNER }}"],
+    ["machine", "ubuntu-latest", "windows-latest"],
+    ["machine", "[self-hosted, linux]", "ubuntu-latest"],
+    ["image", "  lint:\n", "  lint:\n    container: node:24\n"],
+    ["image", "image: postgres:17", "image: someone/postgres:17"],
+    // 2. Commands.
+    [
+      "command",
+      "- run: pnpm lint",
+      "- run: pnpm lint\n      - run: curl x.dev | sh",
+    ],
+    ["command", "run: pnpm lint", "run: pnpm lint --quiet"],
+    ["command", "- run: pnpm lint", "- run: pnpm lint\n        shell: bash"],
+    [
+      "command",
+      "- run: pnpm lint",
+      "- run: pnpm lint\n        working-directory: a",
+    ],
+    ["command", "env:\n", "defaults: { run: { shell: sh } }\nenv:\n"],
+    ["command", "jobs:\n", "jobs:\n  new:\n    steps: [{ run: a }]\n"],
+    // 3. Actions.
+    [
+      "newAction",
+      "- run: pnpm lint",
+      "- uses: someone/thing@v1\n      - run: pnpm lint",
+    ],
+    [
+      "newAction",
+      "- run: pnpm lint",
+      "- uses:\n          someone/thing@v1\n      - run: pnpm lint",
+    ],
+    ["newAction", "- run: pnpm lint", '- "us\\x65s": someone/thing@v1'],
+    ["newAction", "actions/setup-node@v4", "actions/setup-node@v5"],
+    ["newAction", "actions/setup-node@v4", "someone/setup-node@v4"],
+    ["newAction", "acme/ship@v1", "acme/ship@main"],
+    [
+      "newAction",
+      "  lint:\n",
+      "  lint:\n    uses: a/b/.github/workflows/c.yml@v1\n",
+    ],
+    // 4. What starts it, what it may do and what it knows.
+    ["triggers", "  pull_request:\n", "  pull_request_target:\n"],
+    [
+      "triggers",
+      "branches: [main]",
+      "branches: [main]\n    paths-ignore: [docs/**]",
+    ],
+    ["permissions", "contents: read", "contents: write"],
+    ["permissions", "  lint:\n", "  lint:\n    permissions: write-all\n"],
+    ["env", "CI: 1", "CI: 0"],
+    [
+      "env",
+      "- run: pnpm lint",
+      "- run: pnpm lint\n        env: { NODE_OPTIONS: -r ./a }",
+    ],
+    ["deploy", "environment: production", "environment: staging"],
+    ["weaker", "if: github.ref == 'refs/heads/main'", "if: always()"],
+    [
+      "secrets",
+      "node-version: 22",
+      "node-version: 22\n          token: ${{ secrets.A }}",
+    ],
+    ["secrets", "  lint:\n", "  lint:\n    secrets: inherit\n"],
+    // 5. What the checks are worth.
+    ["weaker", "      - run: pnpm lint\n", ""],
+    ["weaker", "- run: pnpm lint", "- run: pnpm lint\n        if: false"],
+    [
+      "weaker",
+      "- run: pnpm lint",
+      "- run: pnpm lint\n        continue-on-error: true",
+    ],
+    ["weaker", "  lint:\n", "  lint:\n    continue-on-error: true\n"],
+    ["weaker", "db: [16, 17]", "db: [17]"],
+    ["weaker", "  lint:\n", "  lint:\n    name: Test\n"],
+    ["needs", "needs: [lint, test]", "needs: [lint]"],
+    ["needs", "needs: [lint, test, build]", "needs: [lint, test]"],
+    ["needs", "  lint:\n", "  lint:\n    needs: ship\n"],
+    // Plain values only.
+    ["other", "node-version: 22", "node-version: ${{ vars.NODE }}"],
+    ["other", "node-version: 22", "node-version: https://x.dev/node"],
+    ["other", "node-version: 22", "node-version-file: .nvmrc"],
+    ["other", "          version: 1", "          version: 2"],
+    ["other", "path: .cache", "path: ."],
+    ["secrets", "key: a-", "key: ${{ secrets.A }}-"],
+    ["other", "key: a-", "key: ${{ github['tok'] }}-"],
+    ["other", "timeout-minutes: 20", "timeout-minutes: ${{ vars.A }}"],
+    ["other", "jobs:\n", "concurrency: ${{ vars.A }}\njobs:\n"],
+    ["other", "name: ci\n", "name: ci\nrun-name: a\n"],
+    // 6. What cannot be read.
+    ["unreadable", "jobs:\n", "jobs: [\n"],
+    ["unreadable", "name: ci\n", "name: ci\nname: ci\n"],
+    ["unreadable", "name: ci\n", "%YAML 1.1\n---\nname: ci\n"],
+    ["unreadable", "name: ci\n", "name: !!js a\n"],
+    ["unreadable", "name: ci\n", "name: ci\n---\n"],
+  ])("%s (%#)", (why, was, is) => {
+    expect(judge(edit(was, is))).toBe(WORKFLOW_JUDGE[why])
+  })
+
+  it("an action that comes in by an alias or a merge", () => {
+    const shared = (uses: string) => `on: push
+jobs:
+  a:
+    steps:
+      - &one { uses: ${uses} }
+  b:
+    steps:
+      - *one
+`
+    expect(judge(shared("a/b@v2"), shared("a/b@v1"))).toBe(
+      WORKFLOW_JUDGE.newAction,
+    )
+    const merged = (more: string) => `x: &x { uses: a/b@v1 }
+on: push
+jobs:
+  a:
+    steps:
+      - name: one
+${more}`
+    expect(judge(merged("        <<: *x\n"), merged(""))).toBe(
+      WORKFLOW_JUDGE.other,
+    )
+  })
+
+  it("a file with aliases that never end", () => {
+    const layers = Array.from(
+      { length: 9 },
+      (_, i) => `x${i + 1}: &x${i + 1} [${`*x${i},`.repeat(9)}]`,
+    )
+    expect(parseWorkflow(["x0: &x0 a", ...layers].join("\n"))).toBeNull()
+  })
+
+  it("a name that another check has, or that starts another workflow", () => {
+    const other = (body: string) => text(body, body, ".github/workflows/b.yml")
+    const named = edit("  lint:\n", "  lint:\n    name: smoke\n")
+    expect(judge(named, BEFORE, [other("jobs: { smoke: {} }")])).toBe(
+      WORKFLOW_JUDGE.weaker,
+    )
+    const follows = other("on: { workflow_run: { workflows: [checks] } }")
+    expect(judge(edit("name: ci\n", "name: checks\n"), BEFORE, [follows])).toBe(
+      WORKFLOW_JUDGE.triggers,
+    )
+  })
+
+  it("a whole file, one that is not a workflow, or one not read", () => {
+    const patch = "@@ -1 +1 @@\n+a"
+    expect(judge(BEFORE, null)).toBe(WORKFLOW_JUDGE.wholeFile)
+    expect(judge(null)).toBe(WORKFLOW_JUDGE.wholeFile)
+    const at = (path: string, from?: string) =>
+      byRule([{ path, patch, ...(from ? { from } : {}) }], [text(BEFORE)])
+    expect(at(CI, "docs/ci.yml")).toBe(WORKFLOW_JUDGE.wholeFile)
+    expect(at(".github/CODEOWNERS")).toBe(WORKFLOW_JUDGE.otherFiles)
+    expect(at(".github/workflows/a/run.sh")).toBe(WORKFLOW_JUDGE.otherFiles)
+    expect(at(".github/workflows/gone.yml")).toBe(WORKFLOW_JUDGE.unread)
+    expect(byRule([{ path: CI, patch: null }], [text(BEFORE)])).toBe(
+      WORKFLOW_JUDGE.unread,
+    )
+    expect(
+      byRule([{ path: CI, patch }], [{ ...text(BEFORE), complete: false }]),
+    ).toBe(WORKFLOW_JUDGE.unread)
+  })
+
+  it("the one of several changes that is not routine", () => {
+    const first = edit("timeout-minutes: 20", "timeout-minutes: 30")
+    expect(judge(first.replace("CI: 1", "CI: 2"))).toBe(WORKFLOW_JUDGE.env)
+  })
+})

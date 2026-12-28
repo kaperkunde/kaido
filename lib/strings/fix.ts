@@ -92,7 +92,7 @@ export const SETUP = {
     "For files under .github only. Off: they are merged on GitHub.",
   judgeWorkflows: "Merge the fixer's routine workflow changes without asking",
   judgeWorkflowsHint:
-    "Only for work a person wanted. The AI judges each change, such as concurrency, caching or versions. Permissions, secrets, triggers, deploys, new actions and weaker checks still ask you.",
+    "Only for work a person wanted. The AI judges changes to concurrency, caching, time limits, names, job order or the version of a tool. Everything else in a workflow still asks you, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
   noWorkflows:
     "The GitHub App lacks the “Workflows” permission, so this does not work yet for workflow files.",
   secrets: "No secrets in the fixer prompt",
@@ -319,16 +319,26 @@ export const WORKFLOW_JUDGE = {
   /** After the names of the files. */
   asks: (why: string) => `Look at that before you merge: ${why}`,
   permissions: "it changes what a workflow is permitted to do.",
-  secrets: "it changes a line about secrets, tokens or passwords.",
+  secrets: "it changes something about secrets, tokens or passwords.",
   triggers: "it changes what starts a workflow.",
-  deploy: "it changes a line about publishing, releasing or deploying.",
-  weaker: "it can let a check pass that failed.",
-  newAction: "it uses an action from somebody else that was not there before.",
-  unreadable: "it has text in it that is written to be hard to read.",
+  deploy: "it changes where a job publishes or deploys to.",
+  weaker: "it can let a check pass that failed, or run in fewer cases.",
+  newAction: "it uses an action that is new, or another version of one.",
+  command: "it changes a command that a workflow runs.",
+  env: "it changes the variables that a workflow runs with.",
+  machine: "it changes what kind of machine a job runs on.",
+  image: "it changes a container or a service that a job uses.",
+  needs: "it changes which jobs wait for each other, so one can be skipped.",
+  other: "it changes something that Kaido does not know as routine.",
+  unreadable: "it has a workflow that Kaido cannot read for sure.",
   wholeFile: "it adds, removes or renames a whole workflow.",
   otherFiles: "it changes files under .github that are not workflows.",
   unread: "Kaido could not read the change.",
   tooLarge: "the change is too large for Kaido to judge.",
+  /** Before `asks`, where no protected file changed. */
+  runs: "It changes files that a workflow runs.",
+  scripts: (files: string) =>
+    `a workflow runs ${files}, which can publish, deploy or read secrets.`,
   noAnswer: "the AI could not judge the change.",
   notPermitted:
     "Its checks passed, but the GitHub App lacks the “Workflows” permission to merge a workflow change.",
