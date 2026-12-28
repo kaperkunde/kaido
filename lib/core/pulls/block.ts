@@ -35,8 +35,11 @@ export const ciFiles = (files: ForgeFileChange[]): string[] => [
 ]
 
 const stuck = z.object({
-  /** code: checks, conflicts or a session. */
-  code: z.enum(["code", "permission", "forge_rule", "unknown"]),
+  /**
+   * code: checks, conflicts or a session. late: the checks were not done in
+   * time, so it goes on once they are.
+   */
+  code: z.enum(["code", "late", "permission", "forge_rule", "unknown"]),
   /** GitHub's own reason. Untrusted. */
   said: z.string().nullable().default(null),
   /** With permission: the workflow files. */

@@ -35,6 +35,14 @@ export const waitsForIssue = (
   run: Pick<PullRun, "state" | "blockedOn" | "waitingForIssueId">,
 ) => isStuck(run) && run.waitingForIssueId !== null
 
+/** Its checks came in late, and another such run goes first (fix/late.ts). */
+export function waitsForTurn(
+  run: Pick<PullRun, "state" | "blockedOn" | "awaits" | "headSha">,
+): boolean {
+  const { head, turn } = Object(run.awaits) as Record<string, unknown>
+  return isStuck(run) && head === run.headSha && turn === true
+}
+
 /** Its session waits for checks that fail for a reason outside the code. */
 export const waitsOutside = (run: Pick<PullRun, "state" | "outsideAt">) =>
   run.state === "checking" && run.outsideAt !== null

@@ -24,6 +24,7 @@ export type FixRunRow = {
   waitingForIssue?: { number: number; organization: string | null } | null
   waitingForPull?: { number: number } | null
   waitsForMachine?: object | null
+  waitsForTurn?: boolean
 }
 
 export function FixRunList({ runs }: { runs: FixRunRow[] }) {
@@ -55,6 +56,7 @@ export function FixRunList({ runs }: { runs: FixRunRow[] }) {
               waitingForIssue={run.waitingForIssue}
               waitingForPull={run.waitingForPull}
               waitsForMachine={run.waitsForMachine}
+              waitsForTurn={run.waitsForTurn}
             />
           ),
         },

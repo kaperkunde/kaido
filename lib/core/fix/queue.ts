@@ -31,7 +31,7 @@ import { ACTIVE_STATES, CI } from "./states"
 import { move, type TimelineFacts } from "./store"
 
 /** `ciState` of a run a person got for something its session can repair. */
-const REPAIRABLE: string[] = [CI.failed, CI.timedOut, CI.conflicts]
+const REPAIRABLE: string[] = [CI.failed, CI.timedOut, CI.turn, CI.conflicts]
 
 class NoLongerTrusted extends Error {}
 

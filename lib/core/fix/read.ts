@@ -10,7 +10,7 @@ import { machineView, waitsForMachine } from "./free-machine"
 import { outsideView } from "./outside"
 import { askedPermission } from "./permission"
 import { questionOf, questionSelect } from "./question"
-import { asksPerson, NOT_WAITING } from "./states"
+import { asksPerson, CI, NOT_WAITING } from "./states"
 import { timelineOf } from "./store"
 
 /** Fix runs as the screens and agents see them. */
@@ -86,6 +86,7 @@ export function runSummary(run: Row) {
           outsideView(run)
         : null,
     waitsForMachine: waitsForMachine(run) ? machineView(run) : null,
+    waitsForTurn: run.state === "pr_for_human" && run.ciState === CI.turn,
     buildsOnIssue: run.buildsOn?.issue.number ?? null,
     createdAt: run.createdAt.toISOString(),
   }

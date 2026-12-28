@@ -258,6 +258,11 @@ const summary = z.object({
     ),
   waitsOutside: outsideWait,
   waitsForMachine: machineWait,
+  waitsForTurn: z
+    .boolean()
+    .describe(
+      "Its checks came in late, and another such run into the same branch goes first. It goes on by itself, also in state pr_for_human; nobody has to do anything.",
+    ),
   buildsOnIssue: z
     .number()
     .int()

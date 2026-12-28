@@ -351,6 +351,9 @@ export const MACHINE = {
   over: "Its tests no longer wait for a machine",
   /** One that was left to a person because its checks took too long. */
   again: "Its checks are in after all",
+  /** Another late one goes first. Also the outcome and what the card says. */
+  turn: "Its checks are in. It goes on by itself when its turn comes.",
+  turnChip: "Waits for its turn",
   /** Its checks were on older code. The detail names the branch. */
   updated: "Tested again with the newest code",
 }

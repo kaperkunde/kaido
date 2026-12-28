@@ -80,6 +80,8 @@ export const CI = {
   passed: "passed",
   failed: "failed",
   timedOut: "timed out",
+  /** They came in after that, and another late one goes first (`late.ts`). */
+  turn: "waiting for its turn",
   none: "no checks",
   conflicts: "conflicts",
 }
