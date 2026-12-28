@@ -4,6 +4,7 @@ import { checkRateLimit } from "@kaperkunde/security"
 import { fail } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
+import { lastingKey } from "@/lib/core/security/counters"
 import { signToken, verifyToken } from "@/lib/core/security/hmac"
 import { env } from "@/lib/env"
 import { publicStrings as t } from "@/lib/strings/public"
@@ -94,7 +95,7 @@ export const mayMail = (email: string) => within(5, HOUR, `mail:${email}`)
  * do not use up. Counted for every address, as it must not tell who is one.
  */
 export const mayMailAdmin = (email: string) =>
-  within(5, HOUR, `admin-link:${email}`)
+  within(5, HOUR, lastingKey("admin-link", email))
 
 export const tooMany = () => fail("RATE_LIMITED", t.errors.tooMany)
 export const gone = () => fail("NOT_FOUND", t.errors.gone)

@@ -98,10 +98,10 @@ describe("the MCP endpoint", () => {
         }),
       )
     ).json()) as { client_id: string }
-    const signedIn = await send(
-      "/sign-in/email",
-      json({ email: "ada@example.org", password: "correct horse battery" }),
-    )
+    const signedIn = await auth.api.signInEmail({
+      body: { email: "ada@example.org", password: "correct horse battery" },
+      asResponse: true,
+    })
     const cookie = signedIn.headers
       .getSetCookie()
       .map((line) => line.split(";")[0])

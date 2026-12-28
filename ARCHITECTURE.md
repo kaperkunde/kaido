@@ -129,7 +129,10 @@ webhook. Never put it on the forge or in the public API's answer.
   address only where the person agreed to that (`maySignIn`): it may be a
   stranger's link.
 - `/sign-in` serves admins and reporters, says the same for every address, and
-  mails after it answered. Better Auth's own endpoint for a link is closed. All
+  mails after it answered. Better Auth's own endpoints for a link, a password
+  and changing one are closed: only Kaido's forms have the limits. Those count
+  an IPv6 network (/64) as one, and tries for an address in counters that other
+  traffic cannot push out (`lastingKey`, a fixed number of them). All
   mail a stranger can have sent to an address shares one limit (`mayMail`), but
   for an admin's sign-in links, which have their own (`mayMailAdmin`).
 - Every `User` is created with a verified address (`lib/core/auth.ts`): Better
