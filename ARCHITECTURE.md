@@ -851,8 +851,14 @@ wizard does not take it for the user's own first app.
   channel may use, and trust `anonymous`. The reviewer looks first, and its
   "fix" for such an issue waits for a person (`review/execute.ts`), whatever the
   app's settings. With `Organization.fixFindings` (off by default) it starts like
-  any other: every other reason to wait still holds, and the report is trusted no
-  more than before.
+  any other, where the work it was filed in goes back only to admins, trusted
+  requesters or reports an app sent with its key (`fix/origin.ts`). That
+  follows every finding to the issue its run worked on, whoever approved a fix
+  on the way. An anonymous or keyless report, one from the portal or the forge
+  that is not trusted, an app that asks before every fix, or a run whose start
+  is not known (a pull request that is not Kaido's, or that others can comment
+  on) leaves it to a person. Every other reason to wait still holds, and the
+  report is trusted no more than before.
 - The same title for the same app joins the issue while that is unsolved. After
   that it is a new issue, never a reply to a closed one.
 - What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin

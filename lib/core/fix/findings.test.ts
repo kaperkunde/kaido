@@ -365,6 +365,198 @@ describe("a run", () => {
       },
     )
 
+    describe("where the organization lets it start", () => {
+      type Data = Partial<Prisma.ReportUncheckedCreateInput>
+      const STRANGER: Data = { channel: "portal", trust: "anonymous" }
+      const KEYLESS: Data = { ...STRANGER, keyless: true }
+      const KEYED: Data = { channel: "api", trust: "unverified_email" }
+
+      async function open(appData: Parameters<typeof setUp>[1] = {}) {
+        const at = await setUp({}, appData)
+        await test.db.organization.update({
+          where: { id: at.orgId },
+          data: { fixFindings: true },
+        })
+        return at
+      }
+
+      async function reported(at: At, ...reports: Data[]) {
+        const issue = await makeIssue(test.db, { appId: at.app.id })
+        for (const data of reports) {
+          await makeReport(test.db, { ...data, issueId: issue.id })
+        }
+        return issue.id
+      }
+
+      const decide = async (at: At, issueId: string, by?: "person") => {
+        const applied = await applyDecision(test.db, {
+          issueId,
+          source: by ? "human" : "ai",
+          ...(by ? { by: { userId: admin.id, name: admin.name } } : {}),
+          decision: { kind: "fix", repoId: at.repo.id, reasoning: "Clear." },
+        })
+        expect(applied.ok).toBe(true)
+        const issue = await test.db.issue.findUniqueOrThrow({
+          where: { id: issueId },
+          include: {
+            fixRuns: { orderBy: { createdAt: "desc" } },
+            verdicts: { orderBy: { createdAt: "desc" } },
+          },
+        })
+        return {
+          status: issue.status,
+          run: issue.fixRuns[0],
+          reasoning: issue.verdicts[0]!.reasoning,
+        }
+      }
+
+      /** What the fixer files while it works on the issue. */
+      async function filedOn(at: At, issueId: string, by?: "person") {
+        const { run } = await decide(at, issueId, by)
+        await pass()
+        await say(run!.id, `${ASKS}\n${told("No tool")}`)
+        const [one] = await findings(run!.id)
+        return one!
+      }
+
+      async function starts(at: At, issueId: string) {
+        const { status, run, reasoning } = await decide(at, issueId)
+        expect(Boolean(run)).toBe(status === "fix_running")
+        if (!run) {
+          expect(status).toBe("waiting_review")
+          expect(reasoning).toBe(`${FINDING.origin} Clear.`)
+        }
+        return Boolean(run)
+      }
+
+      it.each<[string, Data[], boolean]>([
+        ["an app's own report", [KEYED], true],
+        ["an anonymous report", [STRANGER], false],
+        [
+          "an app's report without an address",
+          [{ ...KEYED, trust: "anonymous" }],
+          false,
+        ],
+        [
+          "a confirmed address nobody listed",
+          [{ channel: "portal", trust: "verified_email" }],
+          false,
+        ],
+        [
+          "an account on the forge",
+          [{ channel: "forge", trust: "forge_account" }],
+          false,
+        ],
+        ["an anonymous one beside the app's", [KEYED, STRANGER], false],
+      ])("work on %s", async (_, reports, own) => {
+        const at = await open()
+        const one = await filedOn(at, await reported(at, ...reports))
+        expect(await starts(at, one.issueId!)).toBe(own)
+      })
+
+      it("work on an admin's own request", async () => {
+        // Asking for approval is for others' reports.
+        const at = await open({ alwaysReviewFixes: true })
+        const request = { channel: "admin", adminId: admin.id } as const
+        const one = await filedOn(at, await reported(at, request))
+        await test.db.app.update({
+          where: { id: one.issue!.appId },
+          data: { alwaysReviewFixes: false },
+        })
+        expect(await starts(at, one.issueId!)).toBe(true)
+      })
+
+      it("work a person approved for a report without a key", async () => {
+        const at = await open()
+        const one = await filedOn(at, await reported(at, KEYLESS), "person")
+        expect(await starts(at, one.issueId!)).toBe(false)
+      })
+
+      it("work a person has to approve in the app it came from", async () => {
+        const at = await open({ alwaysReviewFixes: true })
+        const problems = await kaido(at.orgId)
+        await test.db.appRepo.create({
+          data: { appId: problems.id, repoId: at.repo.id },
+        })
+        const { run } = await decide(at, await reported(at, KEYED), "person")
+        await pass()
+        await say(run!.id, `${ASKS}\n${told("Slow", { about: "kaido" })}`)
+        const [one] = await findings(run!.id)
+        expect(one!.issue!.appId).toBe(problems.id)
+        expect(await starts(at, one!.issueId!)).toBe(false)
+      })
+
+      it.each([
+        ["an app's own report", KEYED, true],
+        ["an anonymous report", STRANGER, false],
+      ])("a finding of a finding, after %s", async (_, report, own) => {
+        const at = await open()
+        const first = await filedOn(at, await reported(at, report))
+        const { run } = await decide(at, first.issueId!, "person")
+        await pass()
+        await say(run!.id, `${ASKS}\n${told("No other tool")}`)
+        const [second] = await findings(run!.id)
+        const filed = await executeAction(fileFixerFinding, ctx(at.orgId), {
+          findingId: second!.id,
+        })
+        expect(filed.ok).toBe(true)
+        const [after] = await findings(run!.id)
+        expect(await starts(at, after!.issueId!)).toBe(own)
+      })
+
+      it("one met again in work on an anonymous report", async () => {
+        const at = await open()
+        const one = await filedOn(at, await reported(at, KEYED))
+        const again = await filedOn(at, await reported(at, STRANGER))
+        expect(again.issueId).toBe(one.issueId)
+        expect(await starts(at, one.issueId!)).toBe(false)
+      })
+
+      it("one whose run is not on record any more", async () => {
+        const at = await open()
+        const one = await filedOn(at, await reported(at, KEYED))
+        await test.db.fixRun.delete({ where: { id: one.fixRunId! } })
+        expect(await starts(at, one.issueId!)).toBe(false)
+      })
+
+      it.each<[string, boolean, boolean, boolean]>([
+        ["of a fix for the app's own report", true, true, true],
+        ["others may comment on", true, false, false],
+        ["nobody knows the start of", false, true, false],
+      ])("work on a pull request %s", async (_, known, isPrivate, own) => {
+        const at = await open()
+        const from = await filedOn(at, await reported(at, KEYED))
+        if (known) {
+          await test.db.fixRun.update({
+            where: { id: from.fixRunId! },
+            data: { prNumber: 7 },
+          })
+        }
+        await test.db.repo.update({
+          where: { id: at.repo.id },
+          data: { private: isPrivate },
+        })
+        const pull = await test.db.pullRun.create({
+          data: {
+            orgId: at.orgId,
+            repoId: at.repo.id,
+            prNumber: 7,
+            title: "A change",
+            headRef: "topic",
+            baseRef: "main",
+            trigger: "button",
+            startSha: "a",
+            headSha: "a",
+          },
+        })
+        await test.db.fixerFinding.update({
+          where: { id: from.id },
+          data: { fixRunId: null, pullRunId: pull.id },
+        })
+        expect(await starts(at, from.issueId!)).toBe(own)
+      })
+    })
+
     it("lets nobody else use the fixer's name", async () => {
       const at = await setUp()
       const result = await ingestReport(test.db, {

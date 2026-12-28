@@ -76,6 +76,8 @@ export const FINDING = {
 
   /** Why a person approves a fix. */
   approval: "The fixer filed this, so a person approves a fix for it.",
+  origin:
+    "The fixer filed this, and Kaido cannot trace it back to trusted reports alone, so a person approves a fix for it.",
 
   /** To the session. */
   solved: (base: string) =>
