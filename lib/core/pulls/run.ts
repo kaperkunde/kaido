@@ -70,6 +70,12 @@ import {
   MAX_QUEUE_MS,
   pullWaitsForMachine,
 } from "@/lib/core/fix/free-machine"
+import {
+  isUnderWay,
+  onlyStopped,
+  RESTARTS_MAX,
+  restartsOf,
+} from "@/lib/core/fix/restart"
 import { isLatePull, lateUnderWay, UPDATES_MAX } from "@/lib/core/fix/late"
 import { onPermission } from "@/lib/core/fix/permission"
 import { wakeRepo } from "@/lib/core/fix/queue"
@@ -410,7 +416,12 @@ async function failingOn(db: Db, linked: Linked, run: PullRun) {
     runs,
     skipped,
     failing: [
-      ...runs.filter((check) => check.state === "failed"),
+      ...runs.filter(
+        (check) =>
+          check.state === "failed" ||
+          // A session that waits for checks runs a cancelled one again itself.
+          (check.stopped && run.outsideAt !== null),
+      ),
       ...batch.failed,
     ],
     batch,
@@ -845,7 +856,9 @@ async function start(
     // The forge has not said yet whether it conflicts: the next pass asks.
     if (pr.mergeable === null) return forgeAnswered(db, run, now)
     // Green after all, or on its way there: what a press waits for.
-    if (!unfixed && (run.merge || run.outsideSince)) {
+    // Cancelled checks only have to run again, which `check` sees to.
+    const stopped = checks.runs.some((row) => row.stopped)
+    if (!unfixed && (run.merge || run.outsideSince || stopped)) {
       await movePull(
         db,
         run,
@@ -947,7 +960,7 @@ async function start(
     knownStep: run.merge ? run.acceptedHold : null,
     toFix: unfixed ? run.toFix : null,
     draft: pr.draft,
-    running: checks.runs.some((check) => check.state === "pending"),
+    running: checks.runs.some(isUnderWay),
     conflicts,
     failing: wrong.filter(
       ({ name }) =>
@@ -2174,6 +2187,68 @@ async function isNewest(
   return false
 }
 
+/**
+ * Its checks were cancelled, which is nobody's failure: a commit without
+ * changes starts them again. The App may not run a job again by itself.
+ */
+async function rerunChecks(
+  db: Db,
+  run: PullRun,
+  {
+    pr,
+    linked,
+    repo,
+  }: { pr: ForgePullRequestState; linked: Linked; repo: Repo },
+  now: Date,
+): Promise<void> {
+  const givesUp = async (from: PullRun) => {
+    const why = PULL_RUN.keepsCancelled(run.merge)
+    const stuck = { code: "late" as const }
+    if (run.merge) await needsPerson(db, from, now, why, { stuck })
+    else await end(db, from, now, "stopped", why)
+  }
+  const since = eventAt(run, PULL_RUN.asked)
+  if (
+    !pr.ownBranch ||
+    !repo.fixingEnabled ||
+    restartsOf(run, PULL_RUN.restarted, since) >= RESTARTS_MAX
+  ) {
+    return givesUp(run)
+  }
+  const listed = await linked.forge.listOpenPullRequests(linked.repo)
+  if (!listed.ok) return forgeTrouble(db, run, now, listed.message)
+  if (sharedHead(run.headRef, repo, listed)) return givesUp(run)
+  // The last look before the push: a stop or another write wins over it.
+  const claimed = await movePull(db, run, {}, now)
+  if (!claimed) return
+  const pushed = await linked.forge.pushEmpty(
+    linked.repo,
+    run.headRef,
+    run.headSha,
+    PULL_RUN.restartMessage,
+  )
+  if (!pushed.ok) {
+    return pushed.code === "UNAVAILABLE" || pushed.code === "RATE_LIMITED"
+      ? forgeTrouble(db, claimed, now, pushed.message)
+      : givesUp(claimed)
+  }
+  await movePull(
+    db,
+    claimed,
+    {
+      headSha: pushed.sha,
+      checkingAt: now,
+      // It counts as a try, so that the rule does not do this without end.
+      worked: true,
+      awaits: Prisma.DbNull,
+      error: null,
+    },
+    now,
+    PULL_RUN.restarted,
+    pushed.sha.slice(0, 7),
+  )
+}
+
 /** After a push, or while a press waits: did it get green? */
 async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   let run = current
@@ -2259,7 +2334,10 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   // comes a moment after the push.
   const rebased = eventAt(run, PULL_RUN.rebasedByBot)
   const onBots =
-    rebased !== null && rebased >= (eventAt(run, COMMITS_ADDED) ?? rebased)
+    rebased !== null &&
+    [COMMITS_ADDED, PULL_RUN.restarted].every(
+      (event) => rebased >= (eventAt(run, event) ?? rebased),
+    )
   if (
     onBots &&
     verdict !== "failed" &&
@@ -2268,11 +2346,23 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     verdict = "pending"
   }
 
+  if (
+    verdict === "pending" &&
+    pr.mergeable === true &&
+    waited >= CI_SETTLE_MS &&
+    !isStuck(run) &&
+    // Its session has a branch of its own, and runs them again there.
+    !waitsOutside(run) &&
+    onlyStopped(checks.runs)
+  ) {
+    return rerunChecks(db, run, { pr, linked, repo }, now)
+  }
+
   if (waitsOutside(run)) {
     // Not what a bot says of an update's age: no job that runs again.
     const jobs = checks.runs.filter(({ name }) => !saidByBot(name))
     const named = expected.filter((name) => !saidByBot(name))
-    const running = jobs.some((row) => row.state === "pending")
+    const running = jobs.some(isUnderWay)
     const conflicts = pr.mergeable === false
     // One that failed before the others are done says nothing yet of them.
     const seen: Seen =
@@ -2280,7 +2370,8 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
       verdict !== "failed" &&
       judge(jobs, named, waited) === "passed"
         ? { state: "passed" }
-        : verdict === "failed" && (conflicts || !running)
+        : (verdict === "failed" && (conflicts || !running)) ||
+            (!conflicts && onlyStopped(jobs))
           ? {
               state: "failed",
               checks: await whatFails(
@@ -2367,7 +2458,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
       pr.ownBranch
     ) {
       const conflicts = pr.mergeable === false
-      const more = checks.runs.some((row) => row.state === "pending")
+      const more = checks.runs.some(isUnderWay)
       if (!conflicts && more && waited < ALL_CHECKS_MS) return
       const wrong = await whatFails(
         linked,

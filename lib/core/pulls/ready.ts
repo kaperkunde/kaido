@@ -60,6 +60,8 @@ export type Around = {
   /** What a person has to do for the merge outside Kaido (./block). */
   block: string | null
   requiredChecks: string[]
+  /** The rule takes up what needs work here (./care). */
+  care: boolean
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
   now: Date
@@ -114,7 +116,9 @@ function merging(
   const missed = awaited(run)
   // What is stored about the pull request can be the newer of the two.
   const late = missed?.filter((name) => !pull.ran?.includes(name)) ?? []
-  const names = [...new Set([...pull.pending, ...absent, ...late])]
+  const names = [
+    ...new Set([...pull.pending, ...pull.cancelled, ...absent, ...late]),
+  ]
   const since = run.checkingAt ?? now
   const minutes = Math.ceil((+since + CI_SETTLE_MS - +now) / 60_000)
   // It says when only once it is known that nothing is missing.
@@ -208,6 +212,12 @@ export function standing(
   if (pull.conflicts) return you(WAITS.conflicts(pull.base))
   if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
   if (pull.checks === "held") return others(WAITS.held)
+  if (pull.checks === "cancelled") {
+    // A run that is over at this commit did not get them to run.
+    const again = around.care && pull.ownBranch && run?.headSha !== pull.headSha
+    const waits = WAITS.cancelled(pull.cancelled, again)
+    return again ? others(waits) : you(waits)
+  }
   if (pull.checks === "running") return others(WAITS.running(pull.pending))
   if (pull.checks === "unknown") return others(WAITS.unknown)
   const missing = run?.headSha === pull.headSha ? run.missingChecks : []

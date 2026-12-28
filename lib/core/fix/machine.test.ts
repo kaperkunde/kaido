@@ -469,6 +469,41 @@ describe("merge to dev when CI passes", () => {
     expect((await read(id)).ciState).toBe("timed out")
   })
 
+  it("starts cancelled checks again without its session, twice at most", async () => {
+    const { id, branch, repo } = await toCi()
+    const cancelled = { ...check("pending"), cancelled: true, stopped: true }
+    const session = (await read(id)).sessionId
+    const pushes = () =>
+      fakes.forge.calls.filter(({ method }) => method === "pushEmpty").length
+    const cancel = async () =>
+      fakes.forge.checks.set((await read(id)).headSha!, [cancelled])
+    fakes.forge.checks.set(branch, [cancelled])
+    await pass()
+    await pass(3)
+    expect(pushes()).toBe(1)
+    expect((await read(id)).state).toBe("waiting_ci")
+    await cancel()
+    await pass(3)
+    await pass(3)
+    expect(pushes()).toBe(2)
+    await cancel()
+    await pass(3)
+    await pass(3)
+    expect(pushes()).toBe(2)
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      ciState: "timed out",
+      outcome: expect.stringContaining("Its checks were cancelled"),
+      sessionId: session,
+    })
+    // Somebody ran them again: it goes on by itself.
+    const head = (await read(id)).headSha!
+    fakes.forge.commits.set(`${repo}:${head}...dev`, [])
+    fakes.forge.checks.set(head, [check("passed")])
+    for (let i = 0; i < 6; i++) await pass(5)
+    expect((await read(id)).state).toBe("merged")
+  })
+
   it("does not take unreadable checks for none", async () => {
     const { id } = await toCi()
     fakes.forge.getChecks = async () => fail("UNAVAILABLE", "Not now.")

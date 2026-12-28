@@ -14,6 +14,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import { ciCheck, oneMachine, pullBench } from "@/test/pulls"
 
 import { stopBatch, takeOut, tryBatching } from "./control"
+import { ownListed } from "./line"
 
 /** Merges that are tested together. */
 
@@ -134,6 +135,31 @@ const over = (repo: Repo, ...numbers: number[]) =>
   until(async () =>
     (await states(repo, ...numbers)).every((state) => state !== "checking"),
   )
+
+describe("slow checks on a pull request itself", () => {
+  it("are its batch's to run, so the list and the rule leave them", () => {
+    const repo = { batching: true, slowChecks: ["e2e"] }
+    const ran = ["lint", "e2e"]
+    for (const pull of [
+      { checks: "failed" as const, failed: ["e2e"], ran },
+      { checks: "cancelled" as const, cancelled: ["e2e"], ran },
+      { checks: "running" as const, pending: ["e2e"], ran },
+    ]) {
+      expect(ownListed(repo, pull)).toMatchObject({
+        checks: "passed",
+        pending: [],
+        failed: [],
+        cancelled: [],
+      })
+      expect(ownListed({ ...repo, batching: false }, pull)).toBe(pull)
+    }
+    const both = { checks: "failed" as const, failed: ran, ran }
+    expect(ownListed(repo, both)).toMatchObject({
+      checks: "failed",
+      failed: ["lint"],
+    })
+  })
+})
 
 describe("a batch", () => {
   it("starts at once with one alone", async () => {
@@ -316,6 +342,20 @@ describe("a batch", () => {
       await bench.pass(DAY + 65)
       await bench.pass()
       expect((await batches(repo))[0]).toMatchObject({ state: "split" })
+    })
+
+    it("queues them again at once where they were cancelled, three times", async () => {
+      const repo = await setUp([1, 2])
+      e2e = () => [
+        { ...ciCheck("pending", "e2e"), cancelled: true, stopped: true },
+      ]
+      await over(repo, 1, 2)
+      expect(started()).toBe(3)
+      const run = await bench.run(repo.id)
+      expect(run).toMatchObject({ state: "stopped", failures: [] })
+      expect(run.outcome).toContain(BATCH.cancelled)
+      expect(await batches(repo)).toHaveLength(1)
+      expect(bench.sessions()).toEqual([])
     })
 
     it("does not take them for a trial that ran", async () => {

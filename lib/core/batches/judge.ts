@@ -10,8 +10,8 @@ export type Judged =
   /** Slow checks that were skipped, or any that has to run and did not start. */
   | { state: "never"; names: string[] }
   | { state: "no_machine" }
-  /** The forge gave up waiting for one. */
-  | { state: "cut" }
+  /** One was cancelled. `waited`: the forge gave up waiting for a machine. */
+  | { state: "cut"; waited: boolean }
 
 /** GitHub cancels a job that waited a day for a machine. A little less. */
 const CUT_AFTER_MS = 23 * 60 * 60_000
@@ -19,11 +19,15 @@ const CUT_AFTER_MS = 23 * 60 * 60_000
 const RAN_MS = 60_000
 
 /**
- * Cancelled because no machine took it, which says nothing about the change. A
- * job that ran into its own time limit is cancelled too, and one that a person
- * cancelled: those are not this.
+ * Cancelled, which says nothing about the change. A job that ran into its own
+ * time limit is cancelled too: that is not this. Where the forge does not tell
+ * (`stopped`), only one that waited a day for a machine counts.
  */
-export function isCut(
+export function isCut(run: ForgeCheckRun, testingAt: Date): boolean {
+  return Boolean(run.stopped) || waitedInVain(run, testingAt)
+}
+
+function waitedInVain(
   { cancelled, startedAt, finishedAt }: ForgeCheckRun,
   testingAt: Date,
 ): boolean {
@@ -62,9 +66,11 @@ export function judgeBatch(
     (run) => run.state === "failed" && !cut.includes(run),
   )
   if (failing.length > 0) return { state: "failed", failing, timedOut: false }
-  const open = live.filter(({ state }) => state === "pending")
+  const open = live.filter(
+    (run) => run.state === "pending" && !cut.includes(run),
+  )
   if (open.length > 0) {
-    const queued = allQueued(live, [])
+    const queued = allQueued(open, [])
     if (queued && since(at.testingAt) >= MAX_QUEUE_MS) {
       return { state: "no_machine" }
     }
@@ -84,7 +90,10 @@ export function judgeBatch(
     }
     return { state: "running", busy: true, queued }
   }
-  if (cut.length > 0) return { state: "cut" }
+  if (cut.length > 0) {
+    const waited = cut.some((run) => waitedInVain(run, at.testingAt))
+    return { state: "cut", waited }
+  }
   const names = [
     ...new Set([
       ...slow.filter((name) => !live.some((run) => run.name === name)),

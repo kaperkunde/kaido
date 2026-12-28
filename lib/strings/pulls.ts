@@ -67,6 +67,7 @@ export const PULLS = {
     failed: "Checks failed",
     running: "Checks running",
     held: "On hold",
+    cancelled: "Checks cancelled",
     none: "No checks",
     unknown: "Checks unknown",
   },
@@ -167,6 +168,9 @@ export const WAITS = {
   running: (names: string[]) =>
     names.length ? `Waits for ${named(names)}` : "Waits for its checks",
   held: "Waits until the update is old enough for Renovate",
+  /** `again`: Kaido starts them by itself, else once Merge is pressed. */
+  cancelled: (names: string[], again: boolean) =>
+    `${names.length ? `Cancelled before they were done: ${named(names)}` : "Its checks were cancelled before they were done"}. ${again ? "Kaido runs them again." : "Press Merge and Kaido runs them again."}`,
   absent: (names: string[]) =>
     `Waits for checks that did not run: ${named(names)}`,
   unknown: "Its checks could not be read",
@@ -273,6 +277,12 @@ export const PULL_RUN = {
   stillRed: "Checks still fail.",
   stillConflicts: "It still has conflicts.",
   noResult: "The checks did not finish in time.",
+  /** Its checks were cancelled. In the timeline, and the commit's message. */
+  restarted: "Its checks were cancelled: started again",
+  restartMessage: "Run the checks again",
+  /** `merges`: it was asked for, and stays so. */
+  keepsCancelled: (merges: boolean) =>
+    `Its checks were cancelled before they were done, and Kaido could not get them to run to the end. Run them again on GitHub, and look at what cancels them.${merges ? " It still merges once they pass." : ""}`,
   /** They have by now, but are from before what is on the base branch. */
   olderCode: (base: string) =>
     `Its checks passed on older code than ${base} has now, and Kaido may not bring that in. Look at it, then press Merge.`,

@@ -53,8 +53,8 @@ export function checkTime(
     since,
     ...runs.flatMap((run) => [at(run.startedAt), at(run.finishedAt)]),
   )
-  const late = runs.filter(({ state, queued, startedAt }) => {
-    if (state !== "pending" || queued) return false
+  const late = runs.filter(({ state, queued, stopped, startedAt }) => {
+    if (state !== "pending" || queued || stopped) return false
     const from = startedAt ? latest(since, at(startedAt)) : movedAt
     return now.getTime() - from.getTime() > limitMs
   })

@@ -288,11 +288,13 @@ export function fakeForge(): FakeForge {
             review: pr.review ?? null,
             checks: runs.some((run) => run.state === "failed")
               ? ("failed" as const)
-              : runs.some((run) => run.state === "pending")
+              : runs.some((run) => run.state === "pending" && !run.stopped)
                 ? ("running" as const)
-                : runs.length
-                  ? ("passed" as const)
-                  : ("none" as const),
+                : runs.some((run) => run.stopped)
+                  ? ("cancelled" as const)
+                  : runs.length
+                    ? ("passed" as const)
+                    : ("none" as const),
             conflicts: pr.mergeable === null ? null : !pr.mergeable,
             createdAt: new Date("2026-12-01T00:00:00Z"),
           }
@@ -526,6 +528,15 @@ export function fakeForge(): FakeForge {
       forge.contents.set(at, options ? [...inside, at] : inside)
       forge.branches.add(`${repo}:${name}`)
       forge.heads.set(`${repo}:${name}`, at)
+      return ok({ sha: at })
+    },
+    async pushEmpty(repo, branch, sha, message) {
+      record("pushEmpty", repo, branch, sha, message)
+      if (forge.refuseAdvance || headOf(repo, branch) !== sha) {
+        return fail("INVALID", "Not a fast forward.")
+      }
+      const at = `empty:${++id}`
+      forge.heads.set(`${repo}:${branch}`, at)
       return ok({ sha: at })
     },
     async deleteBranch(repo, name) {

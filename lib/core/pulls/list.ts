@@ -461,6 +461,7 @@ export async function listOpenPulls(
                     ? BLOCK.switchedOff.waitsFor
                     : (block?.title ?? null),
               requiredChecks: pull.requiredChecks,
+              care: Boolean(org?.pullCare) && pull.fixing && github,
               run: pullRun,
               now,
             })

@@ -86,12 +86,16 @@ export type ForgeOpenPullRequest = {
   labels: string[]
   /**
    * "held": only a bot's own waiting time is not over, and nothing runs.
+   * "cancelled": none failed, but some were cancelled before they were done.
    * "unknown": the forge would not say.
    */
-  checks: "passed" | "failed" | "running" | "held" | "none" | "unknown"
+  checks:
+    "passed" | "failed" | "running" | "held" | "cancelled" | "none" | "unknown"
   /** The names of the checks that are not finished, and of those that failed. */
   pending?: string[]
   failed?: string[]
+  /** Those that were cancelled. One can have run into its own time limit. */
+  cancelled?: string[]
   /** The names of all of them. Left out where they are not all known. */
   ran?: string[]
   /** What the forge says about reviews, and whether its rules let it merge. */
@@ -109,8 +113,14 @@ export type ForgeCheckRun = {
   queued?: boolean
   /** Passed only in that nothing ran. */
   skipped?: boolean
-  /** Failed only in that it was cancelled. */
+  /** It ended only in that it was cancelled. */
   cancelled?: boolean
+  /**
+   * Pending, and cancelled by something else than its own time limit, with or
+   * without a machine. That says nothing about the change, and it does not run
+   * again by itself.
+   */
+  stopped?: boolean
   /** When a machine took it. Not there where the forge does not say. */
   startedAt?: Date
   finishedAt?: Date
@@ -436,6 +446,16 @@ export interface ForgeAdapter {
     name: string,
     sha: string,
     options?: { empty: string },
+  ): Promise<Result<{ sha: string }>>
+  /**
+   * Puts a commit without changes on a branch whose head is `sha`, so that its
+   * checks run again. INVALID: the branch has moved.
+   */
+  pushEmpty(
+    repo: RepoName,
+    branch: string,
+    sha: string,
+    message: string,
   ): Promise<Result<{ sha: string }>>
   /** Also ok where there is no such branch. */
   deleteBranch(repo: RepoName, name: string): Promise<Result>

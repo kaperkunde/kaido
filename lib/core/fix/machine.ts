@@ -38,6 +38,7 @@ import {
   RETRY,
   WAIT,
 } from "@/lib/strings/fix"
+import { PULL_RUN } from "@/lib/strings/pulls"
 import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
@@ -104,6 +105,7 @@ import {
   waitsForMachine,
   waitsForPermission,
 } from "./free-machine"
+import { onlyStopped, RESTARTS_MAX, restartsOf } from "./restart"
 import { BLOCKED, isLate, lateUnderWay, UPDATES_MAX } from "./late"
 import { inert, noteSection, readNote } from "./note"
 import {
@@ -2417,6 +2419,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         eventAt(run, MACHINE.over),
         eventAt(run, NO_ANSWER),
         eventAt(run, MACHINE.updated),
+        eventAt(run, MACHINE.restarted),
         readyAt,
       )
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
@@ -2577,6 +2580,44 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   if (verdict.state === "failed") {
     const why = await readFailures(linked.forge, linked.repo, verdict.failing)
     return sendBack(why, sha, verdict.failing)
+  }
+  if (
+    verdict.state === "pending" &&
+    waited >= CI_SETTLE_MS &&
+    onlyStopped(runs, requiredChecks)
+  ) {
+    // Cancelled, which is nobody's failure: a commit without changes starts
+    // them again. The App may not run a job again by itself.
+    if (restartsOf(run, MACHINE.restarted, began) >= RESTARTS_MAX) {
+      return toHuman(CHECKS.keepsCancelled, CI.timedOut)
+    }
+    const claimed = await move(db, run, {}, now)
+    if (!claimed) return
+    run = claimed
+    const pushedAgain = await linked.forge.pushEmpty(
+      linked.repo,
+      branch,
+      sha,
+      PULL_RUN.restartMessage,
+    )
+    if (!pushedAgain.ok) {
+      return pushedAgain.code === "UNAVAILABLE" ||
+        pushedAgain.code === "RATE_LIMITED"
+        ? trouble(pushedAgain.message)
+        : toHuman(CHECKS.keepsCancelled, CI.timedOut)
+    }
+    await move(
+      db,
+      run,
+      { headSha: pushedAgain.sha, ciState: CI.pending, error: null },
+      now,
+      MACHINE.restarted,
+      runs
+        .filter((check) => check.stopped)
+        .map((check) => check.name)
+        .join(", "),
+    )
+    return
   }
   if (verdict.state === "pending") {
     if (
