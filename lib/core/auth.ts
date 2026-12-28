@@ -35,7 +35,12 @@ export function createAuth(
       loginPage: paths.signIn(),
       consentPage: "/oauth/consent",
       // Kaido's own forms call these, with their limits: not open to others.
-      disabledPaths: ["/sign-up/email", "/sign-in/magic-link"],
+      disabledPaths: [
+        "/sign-up/email",
+        "/sign-in/email",
+        "/sign-in/magic-link",
+        "/change-password",
+      ],
       extraPlugins: [
         magicLink({
           disableSignUp: true,
