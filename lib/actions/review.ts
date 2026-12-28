@@ -25,6 +25,7 @@ import {
   setAlwaysReviewFixes,
   getReviewSchedule,
   updateReviewSchedule,
+  setFixFindings,
   setReviewOnArrival,
   setNextReview,
   listReviewRuns,
@@ -54,6 +55,7 @@ export const getRulesAction = callAction(getRules)
 export const updateOrgRulesAction = callAction(updateOrgRules)
 export const updateAppRulesAction = callAction(updateAppRules)
 export const setAlwaysReviewFixesAction = callAction(setAlwaysReviewFixes)
+export const setFixFindingsAction = callAction(setFixFindings)
 export const getReviewScheduleAction = callAction(getReviewSchedule)
 export const updateReviewScheduleAction = callAction(updateReviewSchedule)
 export const setReviewOnArrivalAction = callAction(setReviewOnArrival)

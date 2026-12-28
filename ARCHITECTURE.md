@@ -798,7 +798,9 @@ wizard does not take it for the user's own first app.
 - Filed is reported: channel `fixer`, reporter `kaido:fixer`, which no other
   channel may use, and trust `anonymous`. The reviewer looks first, and its
   "fix" for such an issue waits for a person (`review/execute.ts`), whatever the
-  app's settings. A fixer gives itself no work and no rights.
+  app's settings. With `Organization.fixFindings` (off by default) it starts like
+  any other: every other reason to wait still holds, and the report is trusted no
+  more than before.
 - The same title for the same app joins the issue while that is unsolved. After
   that it is a new issue, never a reply to a closed one.
 - What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin
@@ -810,7 +812,7 @@ wizard does not take it for the user's own first app.
 - One that went to the wrong app does not move. A person has it filed anew for
   the right one (`refile_fixer_issue`, `lib/core/fix/refile.ts`), with a text
   they checked: the old reports, watchers and names stay behind. The new issue is
-  a fixer's as well, so it is reviewed and its fix needs a person, and it is
+  a fixer's as well, so it is reviewed and its fix waits as above, and it is
   confidential where the old one is. The finding and the run that waits for it
   follow. The old issue closes as a duplicate, the one kind across apps, so
   whatever else waits for it follows too; with others' reports or watchers on it

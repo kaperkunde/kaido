@@ -3,6 +3,7 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 
 import { NoOrganization } from "@/components/issues/parts"
 import { ArrivalSwitch } from "@/components/review/arrival-switch"
+import { FindingsSwitch } from "@/components/review/findings-switch"
 import { NextReview } from "@/components/review/next-review"
 import { RulesEditor } from "@/components/review/rules-editor"
 import { RunButton } from "@/components/review/run-button"
@@ -103,6 +104,7 @@ export default async function RulesPage({
             {UI.waitingCount(schedule.queued)}
           </p>
           <ArrivalSwitch on={schedule.onArrival} />
+          <FindingsSwitch on={rules.organization.fixFindings} />
           <NextReview schedule={schedule} className={`${TARGET} self-start`} />
           <Disclosure
             title={UI.editSchedule}

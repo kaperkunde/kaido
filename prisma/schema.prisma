@@ -401,6 +401,8 @@ model Organization {
   reviewTimezone  String          @default("UTC")
   /// Whether new issues are reviewed as they come in, next to the schedule.
   reviewOnArrival Boolean         @default(false)
+  /// Whether a fix for what the fixer filed itself starts without a person.
+  fixFindings     Boolean         @default(false)
   /// When a person wants the next scheduled run, once. The schedule waits for it.
   reviewNextAt    DateTime?
   /// Empty: the install's KAIDO_LLM_MODEL.
