@@ -39,6 +39,10 @@ apps use it, the AI issue reviewer picks the app of each new issue;
 `list_main_branches` says which workflow fails on a main branch, since when and
 on which issue. To fix one, call `set_verdict` with `fix` on that issue.
 
+`leftOut` in `list_pull_requests`, `list_issues` and `list_fix_runs` names what
+belongs in the list but could not be given, and why. It is empty unless
+something is wrong in Kaido.
+
 To file an issue, bug report or feature request of your own, agents use
 `create_request` instead of creating it in the repository. It always gets an
 issue of its own, flagged when it may be a duplicate. It reaches the repository

@@ -5,6 +5,18 @@
 export const upTo = (text: string, max: number) =>
   text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
 
+/** At most `max` characters, as a schema counts them: an emoji is one. */
+export function cutShort(text: string, max: number): string {
+  if (text.length <= max) return text
+  const characters = [...text]
+  return characters.length > max
+    ? `${characters
+        .slice(0, max - 1)
+        .join("")
+        .trimEnd()}…`
+    : text
+}
+
 /**
  * One line, cut short: for what a session or the server said. Never with half
  * of a character (`\p{Cs}`).

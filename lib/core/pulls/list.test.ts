@@ -1,6 +1,15 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
+import { PERMISSION } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -343,6 +352,92 @@ describe("the list of open pull requests", () => {
     expect(result.structuredContent).toMatchObject({
       pullRequests: [{ title: "<img src=x> [a](http://x)", repo: "acme/web" }],
       total: 1,
+    })
+  })
+
+  describe("for an agent", () => {
+    const listed = async (orgId: string) => {
+      const { slug } = await test.db.organization.findUniqueOrThrow({
+        where: { id: orgId },
+      })
+      return mcpCall(
+        { db: test.db, admin: await makeAdmin(test.db) },
+        "list_pull_requests",
+        { organization: slug },
+      )
+    }
+
+    it("cuts a long opinion, and gives the list", async () => {
+      const { repo, orgId } = await setup()
+      await stored(repo.id, [pull(1), pull(2)])
+      await test.db.pullOpinion.create({
+        data: {
+          repoId: repo.id,
+          prNumber: 1,
+          pending: false,
+          headSha: "head-1",
+          baseRef: "main",
+          verdict: "close",
+          summary: "x".repeat(420),
+          madeAt: day(20),
+          tries: 0,
+        },
+      })
+      const result = await listed(orgId)
+      expect(result.isError).toBeFalsy()
+      expect(result.structuredContent).toMatchObject({
+        pullRequests: [
+          { number: 2 },
+          {
+            number: 1,
+            ask: { summary: `${"x".repeat(399)}…` },
+            opinion: { summary: "x".repeat(420) },
+          },
+        ],
+        leftOut: [],
+      })
+    })
+
+    it("leaves out and names one that does not fit", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {})
+      const { repo, orgId } = await setup()
+      await stored(repo.id, [pull(1), pull(2)])
+      await test.db.pullRun.create({
+        data: {
+          orgId,
+          repoId: repo.id,
+          prNumber: 1,
+          title: "Change 1",
+          headRef: "topic-1",
+          baseRef: "main",
+          startSha: "head-1",
+          headSha: "head-1",
+          trigger: "button",
+          state: "blocked",
+          blockedOn: PERMISSION.waits,
+          timeline: [
+            { at: day(20), event: "x", permission: { wants: 7, why: null } },
+          ],
+        },
+      })
+      const { structuredContent } = await listed(orgId)
+      expect(structuredContent).toMatchObject({
+        pullRequests: [{ number: 2 }],
+        total: 2,
+        leftOut: [
+          {
+            name: "acme/web#1",
+            problem: expect.stringContaining("fixer.permission.wants"),
+          },
+        ],
+      })
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("left out"),
+        expect.objectContaining({ tool: "list_pull_requests" }),
+      )
+      // The screen checks nothing, so it still shows it.
+      expect((await listOpenPulls(test.db, orgId)).items).toHaveLength(2)
+      log.mockRestore()
     })
   })
 })

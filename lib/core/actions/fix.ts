@@ -12,6 +12,7 @@ import {
 } from "@/lib/core/contracts/action"
 import { askDraftSchema } from "@/lib/core/contracts/ask"
 import { closeAdviceSchema } from "@/lib/core/contracts/verdict"
+import { fitting, leftOut } from "@/lib/core/fitting"
 import {
   finishFixerLogin,
   fixerStatus,
@@ -688,7 +689,7 @@ export const listFixRuns = defineAction({
       .default(50)
       .describe("How many, at most."),
   }),
-  output: z.object({ runs: z.array(summary) }),
+  output: z.object({ runs: z.array(summary), leftOut }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
@@ -716,14 +717,22 @@ export const listFixRuns = defineAction({
       take: input.limit,
       include: runInclude,
     })
-    const runs = rows.map(runSummary)
-    return ok({
-      runs: input.active
-        ? runs.filter(
-            (run) => run.state !== "abandoned" || run.question === "waiting",
-          )
-        : runs,
-    })
+    const runs = rows
+      .map(runSummary)
+      .filter(
+        (run) =>
+          !input.active ||
+          run.state !== "abandoned" ||
+          run.question === "waiting",
+      )
+    const fit = fitting(
+      ctx,
+      "list_fix_runs",
+      summary,
+      runs,
+      ({ number, id }) => `run ${number} (${id})`,
+    )
+    return ok({ runs: fit.items, leftOut: fit.leftOut })
   },
 })
 

@@ -13,6 +13,7 @@ import { OF_LIVE_APP } from "@/lib/core/apps/live"
 import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
 import {
   askJsonSchema,
+  cutAsk,
   ISSUE_ASKS,
   readForm,
   readStored,
@@ -157,7 +158,7 @@ export function cardOf(facts: Facts): Ask | null {
     (!asks && recommended ? CARD.question[recommended.action] : undefined)
   if (!summary || !question || !recommended) return null
   const why = draft.why ?? (asks ? undefined : whyOf(facts, recommended.action))
-  return {
+  return cutAsk({
     summary,
     question,
     ...(why ? { why } : {}),
@@ -172,7 +173,7 @@ export function cardOf(facts: Facts): Ask | null {
       (option) =>
         option.action !== recommended.action || option.action === "comment",
     ),
-  }
+  })
 }
 
 /** Where nobody can fill it in: plain, and always whole. */
