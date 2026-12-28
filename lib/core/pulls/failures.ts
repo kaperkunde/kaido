@@ -6,6 +6,7 @@ import type {
   ForgeCheckRun,
   RepoName,
 } from "@/lib/core/contracts/forge"
+import { askDraftSchema } from "@/lib/core/contracts/ask"
 import {
   FAILURES_MAX,
   failureKey,
@@ -122,6 +123,27 @@ export const startOver = (run: Pick<PullRun, "failures">): PullFailure[] =>
   failuresOf(run).map((row, index, { length }) =>
     index === length - 1 ? { ...row, given: true } : row,
   )
+
+/**
+ * What a session asked about these conflicts before a person said to go on, for
+ * the next one. The press took what it recommended.
+ */
+export function withAnswer(failures: PullFailure[], ask: unknown) {
+  const read = askDraftSchema.partial().safeParse(ask ?? {})
+  const { question, recommended } = read.success ? read.data : {}
+  if (!question || recommended?.action !== "fix") return failures
+  const { answer, then } = recommended
+  const said = [
+    `Asked a person: ${question}`,
+    `Recommended to go on${answer || then ? `: ${[answer, then].filter(Boolean).join(". ")}` : "."}`,
+    "The person then said to go on.",
+  ].join(" ")
+  return failures.map((row, index, { length }) =>
+    index === length - 1
+      ? { ...row, tried: [row.tried, said].filter(Boolean).join(" ") }
+      : row,
+  )
+}
 
 /** What is wrong with it now, as the forge tells it. */
 export async function whatFails(

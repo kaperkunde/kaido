@@ -233,6 +233,23 @@ const isUnfixed = (run: PullRun) => run.toFix !== null && isAsItBegan(run)
 
 const DAY = 24 * 60 * MINUTE
 
+/**
+ * Whether what fails goes back to the fixer. After a press all of it does, if
+ * the person was told so. Conflicts alone always do: the yes to the merge, by
+ * a person or by the team's rule, holds with them too.
+ */
+const goesBack = (
+  run: PullRun,
+  pr: ForgePullRequestState,
+  repo: Repo,
+  failing: ForgeCheckRun[],
+): boolean =>
+  run.merge &&
+  repo.fixingEnabled &&
+  pr.ownBranch &&
+  ((run.mergeBy !== null && run.mayFix) ||
+    (pr.mergeable === false && failing.length === 0))
+
 /** The run is over. */
 async function end(
   db: Db,
@@ -1040,7 +1057,8 @@ async function start(
     rule: effectiveRule(repo.org.pullRule),
     appRules: await appRules(db, repo.id),
     judge: judging,
-    askedFor: run.merge,
+    // One that merges by the rule has no press behind it.
+    askedFor: run.merge && run.mergeBy !== null,
     knownStep: run.merge ? run.acceptedHold : null,
     toFix: unfixed ? run.toFix : null,
     draft: pr.draft,
@@ -1548,9 +1566,16 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   if (!since.ok || !after.ok || !before.ok) return
   const own = new Set([...after.files, ...before.files])
   const isProtected = picomatch(protectedFor(repo), { dot: true })
-  const hit = since.files.filter((file) => own.has(file) && isProtected(file))
+  const touched = since.files.filter(
+    (file) => own.has(file) && isProtected(file),
+  )
+  // Where the pull request changes one just as before, the rest is the base's.
+  const hit = changedOtherwise(before, after, (file) => touched.includes(file))
   // A person who pressed Merge wanted the work, and presses again for these.
-  const barred = run.merge ? hit.filter((file) => !isWorkflow(file)) : hit
+  const barred =
+    run.merge && run.mergeBy !== null
+      ? hit.filter((file) => !isWorkflow(file))
+      : hit
   if (barred.length > 0) {
     const files = oneLine(barred.join(", "))
     const why = added
@@ -1578,10 +1603,12 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       linked.repo,
       run.headRef,
       pushed,
-      // Only for the merge that a person pressed for.
+      // Only for the merge that a person pressed for, and for what the base
+      // branch has already.
       {
         workflows:
-          run.merge && run.mergeBy !== null && hit.some(isWorkflowFile),
+          since.files.some(isWorkflowFile) &&
+          ((run.merge && run.mergeBy !== null) || !hit.some(isWorkflowFile)),
       },
     )
     if (!moved.ok && moved.code === "NO_WORKFLOWS") {
@@ -1881,6 +1908,12 @@ export async function finishMerge(
       return
     }
     if (run.mergeBy === null) {
+      // Something else may have been merged since it was looked at.
+      const after = await look(db, run)
+      if (after.ok && !after.pr.merged && after.pr.mergeable !== true) {
+        await movePull(db, merging, { state: "checking", checkingAt: now }, now)
+        return
+      }
       const why = `${PULL_RUN.refusal}. ${refusal.error}`
       await end(db, merging, now, "stopped", why)
       return
@@ -2154,11 +2187,13 @@ async function goOnLate(
     pr,
     linked,
     verdict,
+    failing,
     repo,
   }: {
     pr: ForgePullRequestState
     linked: Linked
     verdict: ReturnType<typeof judge>
+    failing: ForgeCheckRun[]
     repo: Repo
   },
   now: Date,
@@ -2178,10 +2213,7 @@ async function goOnLate(
     const told = timelineOf(run).findLast((e) => e.event === PULL_RUN.needsYou)
     return stays(told?.detail ?? PULL_RUN.noResult)
   }
-  if (
-    verdict === "failed" &&
-    !(run.mergeBy !== null && run.mayFix && repo.fixingEnabled && pr.ownBranch)
-  ) {
+  if (verdict === "failed" && !goesBack(run, pr, repo, failing)) {
     return stays(
       pr.mergeable === false ? PULL_RUN.stillConflicts : PULL_RUN.stillRed,
     )
@@ -2566,7 +2598,12 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     failuresOf(run).at(-1)?.kind === "forge" &&
     since > (eventAt(run, PULL_RUN.needsYou) ?? since)
   if (stuck?.code === "late") {
-    const goesOn = await goOnLate(db, run, { pr, linked, verdict, repo }, now)
+    const goesOn = await goOnLate(
+      db,
+      run,
+      { pr, linked, verdict, failing: checks.failing, repo },
+      now,
+    )
     if (!goesOn) return
     run = goesOn
   } else if (
@@ -2623,14 +2660,8 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   }
   if (verdict === "failed") {
     // What a press asks for stays asked: the fixer gets it green again. A
-    // verdict has no press behind it: then it is a person's.
-    if (
-      run.merge &&
-      run.mergeBy !== null &&
-      run.mayFix &&
-      repo.fixingEnabled &&
-      pr.ownBranch
-    ) {
+    // verdict has no press behind it: failing checks are a person's then.
+    if (goesBack(run, pr, repo, checks.failing)) {
       const conflicts = pr.mergeable === false
       const more = checks.runs.some(isUnderWay)
       if (!conflicts && more && waited < ALL_CHECKS_MS) return

@@ -161,7 +161,12 @@ export const WAITS = {
     `Fix run #${run} works on it first. Then it merges.`,
   mergesItself: "Merges by itself once the checks are in",
   fixesAndMerges: "The fixer works on it. Then it merges by itself.",
-  conflicts: (base: string) => `Waits for its conflicts with ${base} to go`,
+  /** `why`: what came of the fixer's try at them. */
+  conflicts: (base: string, why?: string | null) =>
+    `Waits for its conflicts with ${base} to go${why ? `. ${why}` : ""}`,
+  /** Nobody is asked about them. */
+  solves: (base: string) =>
+    `Its conflicts with ${base} get solved first, without you`,
   conflictsUnknown: "Waits for a look at conflicts",
   failed: (names: string[]) =>
     names.length ? `Waits for a fix: ${named(names)}` : "Waits for a fix",
@@ -277,6 +282,8 @@ export const PULL_RUN = {
   stillRed: "Checks still fail.",
   stillConflicts: "It still has conflicts.",
   noResult: "The checks did not finish in time.",
+  /** A merge that ended on conflicts, before those went to the fixer. */
+  clashAgain: "Taken up again: the fixer solves its conflicts first",
   /** Its checks were cancelled. In the timeline, and the commit's message. */
   restarted: "Its checks were cancelled: started again",
   restartMessage: "Run the checks again",
@@ -376,7 +383,7 @@ export const PULL_RULE = {
   on: "Fixer works on open pull requests",
   label: "Rule",
   hint: "Kaido picks ones with failing checks or conflicts, or all where it may merge and close: not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
-  when: "Runs with the scheduled review, or from Pull requests. It adds commits and never merges unless you turn that on. It closes one only where nothing useful is left in it, or by the rule once that is on.",
+  when: "Runs with the scheduled review, or from Pull requests. Conflicts with the base branch do not wait for that. It adds commits and never merges unless you turn that on. It closes one only where nothing useful is left in it, or by the rule once that is on.",
   judge: "May merge and close by itself",
   judgeHint:
     "The fixer then judges each open pull request by the rule: merge it, get it green and merge it, close it as out of date, or leave it for you. Forks, protected files, missing reviews and failing checks always stay with you.",

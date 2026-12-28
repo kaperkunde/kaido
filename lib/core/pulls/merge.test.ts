@@ -1730,7 +1730,11 @@ describe("a press that stays wanted", () => {
 describe("a button that no longer says what would happen", () => {
   it.each([
     ["Merge, and it turned red", {}, {}],
-    ["Merge, and it conflicts", { mergeable: false, checks: [] }, {}],
+    [
+      "Merge, and it conflicts and fails",
+      { mergeable: false, checks: [ciCheck("failed")] },
+      {},
+    ],
     ["Merge without checks, and it turned red", {}, { acceptNoChecks: true }],
     ["Merge, and it has no checks", { checks: [] }, {}],
   ])("does nothing: %s", async (_, pull, flags) => {

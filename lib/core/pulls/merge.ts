@@ -17,7 +17,7 @@ import { HOLD, MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 import { blockOfRun, stuckOf, type MergeBlock } from "./block"
 import { sharedHead } from "./care"
 import { fixClaim, mergesItself } from "./claims"
-import { startOver } from "./failures"
+import { startOver, whatFails, withAnswer, withFailure } from "./failures"
 import { readHold } from "./hold"
 import { look } from "./look"
 import { saysToFix } from "./opinion"
@@ -227,7 +227,7 @@ async function request(
         ...(stuck
           ? {
               ...(await afresh(linked, repo, pr, existing)),
-              failures: startOver(existing),
+              failures: withAnswer(startOver(existing), existing.ask),
             }
           : {}),
         merge: true,
@@ -285,11 +285,16 @@ async function request(
     if (!repo.fixingEnabled) {
       return fail("CONFLICT", MERGE.fixingOff(repo.fullName))
     }
-    if (!input.fix) {
+    // Conflicts alone need no other yes than the one to the merge.
+    const alone =
+      !input.fixFirst &&
+      !onGithub &&
+      !checks.runs.some((check) => check.state === "failed")
+    if (!input.fix && !alone) {
       return confirm(onGithub ? MERGE.confirmFixOnly : MERGE.confirmFix)
     }
   }
-  const refused = red ? null : untold()
+  const refused = red && input.fix ? null : untold()
   if (refused) return refused
   if (!red && !running && checks.runs.length === 0 && !input.acceptNoChecks) {
     return confirm(MERGE.confirmNoChecks)
@@ -315,6 +320,26 @@ async function request(
     return confirm(MERGE.confirmMissing(oneLine(absent.join(", "))))
   }
   const accepted = red ? [] : absent
+
+  // What the last session asked about it, which this press answers.
+  const asked =
+    red && pr.mergeable === false
+      ? await db.pullRun.findFirst({
+          where: { repoId: repo.id, prNumber: input.number, headSha: sha },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { ask: true },
+        })
+      : null
+  const failures = asked?.ask
+    ? withAnswer(
+        withFailure(
+          { failures: [] },
+          "code",
+          await whatFails(linked, [], pr.base),
+        ).failures,
+        asked.ask,
+      )
+    : []
 
   const at = input.now
   // Checks start at a push. Where none have by now and they said to merge
@@ -343,6 +368,7 @@ async function request(
       mergeBy: input.by,
       keep,
       acceptedHold,
+      failures,
       toFix: red ? wrong : null,
       // A press on screen stays wanted, also where checks fail after it.
       mayFix: (input.fix || !input.mcp) && fixable,

@@ -62,6 +62,10 @@ export type Around = {
   requiredChecks: string[]
   /** The rule takes up what needs work here (./care). */
   care: boolean
+  /** So it does with its conflicts, unasked (./conflicts). */
+  solves?: boolean
+  /** What came of the fixer's try at them. Untrusted. */
+  unsolved?: string | null
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
   now: Date
@@ -81,6 +85,8 @@ export type Standing = {
   waitsFor: string | null
   /** Nothing goes on until a person does or chooses something. */
   needsYou: boolean
+  /** Only its conflicts are in the way, and the fixer solves them unasked. */
+  solves?: true
 }
 
 const you = (waitsFor: string | null): Standing => ({
@@ -209,7 +215,11 @@ export function standing(
   }
   if (around.hold) return you(around.hold)
   if (closeWhy(pull, run)?.older === false) return you(WAITS.close)
-  if (pull.conflicts) return you(WAITS.conflicts(pull.base))
+  if (pull.conflicts) {
+    return around.solves
+      ? { ...others(WAITS.solves(pull.base)), solves: true }
+      : you(WAITS.conflicts(pull.base, around.unsolved))
+  }
   if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
   if (pull.checks === "held") return others(WAITS.held)
   if (pull.checks === "cancelled") {
