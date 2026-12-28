@@ -29,7 +29,7 @@ export type ShellProps = {
 function Item({ item, count }: { item: NavItem; count?: number }) {
   const active = isActive(usePathname(), item.href)
   const Icon = item.icon
-  return (
+  const link = (
     <Link
       href={item.href}
       aria-current={active ? "page" : undefined}
@@ -42,8 +42,22 @@ function Item({ item, count }: { item: NavItem; count?: number }) {
     >
       <Icon aria-hidden className="size-4" />
       <span className="flex-1">{item.label}</span>
-      {count ? <CountBadge count={count} /> : null}
+      {count && !item.countHref ? <CountBadge count={count} /> : null}
     </Link>
+  )
+  if (!count || !item.countHref) return link
+  // Beside the link, not in it: the number leads to just those it counts.
+  return (
+    <div className="relative">
+      {link}
+      <Link
+        href={item.countHref}
+        aria-label={`${item.label}: ${count} need you`}
+        className="absolute inset-y-0 right-0 flex min-w-11 items-center justify-end rounded-lg px-2.5"
+      >
+        <CountBadge count={count} />
+      </Link>
+    </div>
   )
 }
 

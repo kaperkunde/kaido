@@ -326,6 +326,88 @@ describe("the list of open pull requests", () => {
     expect(people.counts).toEqual({ kaido: 0, people: 2, bots: 1 })
   })
 
+  it("lists exactly those that the badge counts, before it pages", async () => {
+    const { app, repo, orgId } = await setup()
+    const other = await makeRepo(test.db, {
+      appId: app.id,
+      fullName: "acme/lib",
+    })
+    const issue = await makeIssue(test.db, { appId: app.id })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "waiting_ci",
+      strategy: "merge_dev",
+      targetBranch: "main",
+      prNumber: 6,
+    })
+    await stored(repo.id, [
+      pull(1),
+      pull(2, { checks: "failed" }),
+      // Its checks go on, also where an old label asks for a person.
+      pull(3, { ...kaido, checks: "running", labels: ["needs-human"] }),
+      pull(4, { draft: true }),
+      pull(5),
+      pull(6, kaido),
+      pull(7),
+      pull(8, { ...renovate, conflicts: true }),
+    ])
+    await stored(other.id, [pull(9)])
+    const run = (prNumber: number, state: "merging" | "merged") => ({
+      orgId,
+      repoId: repo.id,
+      prNumber,
+      title: `Change ${prNumber}`,
+      headRef: `topic-${prNumber}`,
+      baseRef: "main",
+      startSha: `head-${prNumber}`,
+      headSha: `head-${prNumber}`,
+      trigger: "merge" as const,
+      merge: true,
+      state,
+    })
+    await test.db.pullRun.createMany({
+      data: [run(5, "merging"), run(7, "merged")],
+    })
+
+    const badge = await listOpenPulls(test.db, orgId, { limit: 0 })
+    const list = async (filter: object = {}) => {
+      const { items, ...rest } = await listOpenPulls(test.db, orgId, {
+        needsYou: true,
+        ...filter,
+      })
+      return { ...rest, numbers: items.map((item) => item.number) }
+    }
+    const all = await list()
+    expect(all).toMatchObject({
+      numbers: [9, 1, 2, 8],
+      total: badge.needYou,
+      needYou: badge.needYou,
+      ready: 2,
+      counts: badge.counts,
+    })
+    expect(badge).toMatchObject({ total: 8, needYou: 4 })
+    expect(await list({ offset: 1, limit: 2 })).toMatchObject({
+      numbers: [1, 2],
+      total: 4,
+    })
+    expect(await list({ repoId: repo.id, openedBy: "people" })).toMatchObject({
+      numbers: [1, 2],
+      total: 2,
+    })
+
+    const caller = { db: test.db, admin: await makeAdmin(test.db) }
+    const result = await mcpCall(caller, "list_pull_requests", {
+      needsYou: true,
+      limit: 1,
+    })
+    expect(result.structuredContent).toMatchObject({
+      pullRequests: [{ number: 9, needsYou: true }],
+      total: 4,
+      needYou: 4,
+    })
+  })
+
   it("shows what is known, and names what could not be read", async () => {
     const { app, repo, orgId } = await setup()
     const never = await makeRepo(test.db, {
