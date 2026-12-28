@@ -537,10 +537,14 @@ wizard does not take it for the user's own first app.
 
 ## Checks that wait for a machine
 
-- Checks may take 60 minutes (`CI_TIMEOUT_MS`), counted while one of them runs.
-  While all that is left is queued (`ForgeCheckRun.queued`, only from GitHub's
-  check runs), Kaido goes on waiting, for 3 days in all
-  (`lib/core/fix/free-machine.ts`). When that ends, the 60 minutes start anew.
+- Each check may run for `Repo.checkMinutes` (60 by default), from its own start
+  (`checkTime` in `lib/core/fix/free-machine.ts`). Where the forge gives none, or
+  a required one does not show, that starts anew with each check that starts or
+  finishes. A fix has 3 days for all of it, so that pushes cannot stretch it.
+  `suggest_check_limit` proposes a limit from past checks; it reads the forge, so
+  no page does it unasked.
+- While all that is left is queued (`ForgeCheckRun.queued`, only from GitHub's
+  check runs), no time counts, and Kaido goes on waiting, for 3 days in all.
   A required or expected check that does not show is not a queued one.
 - A fix run says so in `ciState`, a pull request run in `awaits`. The fix run
   stays `waiting_ci` but holds no place, is looked at every 3 minutes, and goes
@@ -553,7 +557,8 @@ wizard does not take it for the user's own first app.
   delivered again, with every look on the way. Not when its branch moved, a
   step comes first, or a later run or a pull request run is at it.
 - It starts only into a free place. Its checks can be days old, so without
-  batches one goes on at a time for each target branch, and it merges only at a
+  batches one goes on at a time for each target branch (one whose session has
+  waited an hour for a person lets the next go), and it merges only at a
   commit that has all of that branch: else Kaido merges the branch in and waits
   for the checks again, three times at most. Its pull request into another base
   branch is closed then, as it would bring the target branch along.
@@ -592,8 +597,8 @@ wizard does not take it for the user's own first app.
   may still skip it. Turning it on takes a trial (`try_batching`) that saw them
   run on such a branch, on an empty commit of its own. Kaido shows the lines for
   the workflow and does not change it.
-- Its wait for checks follows the rules above: 60 minutes that count while one
-  runs, and 3 days in the queue.
+- Its wait for checks follows the rules above: the limit for each that runs,
+  and 3 days in the queue.
 
 ## Checks that fail for a reason outside the code
 

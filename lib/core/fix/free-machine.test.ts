@@ -13,9 +13,10 @@ import {
   makeReport,
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
+import { oneMachine } from "@/test/pulls"
 
 import { addFixerComment } from "./comments"
-import { allQueued } from "./free-machine"
+import { allQueued, checkTime } from "./free-machine"
 import { queueFixRun } from "./queue"
 import { runInclude, runSummary } from "./read"
 import { timelineOf } from "./store"
@@ -230,6 +231,100 @@ describe("a fix whose checks are queued", () => {
   })
 })
 
+describe("a fix whose checks run one after another", () => {
+  const jobs = ["one", "two", "three", "four", "five"]
+  const work = (from: Date, minutes: number) =>
+    oneMachine(jobs, { from, now, minutes })
+  /** Looks every 5 minutes, as one machine does the jobs. */
+  async function watch(
+    at: Awaited<ReturnType<typeof toChecks>>,
+    minutes: number,
+    passes: number,
+  ) {
+    const from = now
+    for (let i = 0; i < passes; i++) {
+      at.set(...work(from, minutes))
+      await pass(5)
+    }
+  }
+
+  it("merges though all of them take longer than one may", async () => {
+    const at = await toChecks([check("pending")])
+    await watch(at, 25, 28)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("goes to a person when one of them runs too long", async () => {
+    const at = await toChecks([check("pending")])
+    await watch(at, 90, 12)
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    await watch(at, 90, 1)
+    const from = new Date(now.getTime() - 65 * 60_000)
+    at.set(...work(from, 90))
+    await pass()
+    expect((await read(at.id)).outcome).toBe(CHECKS.timedOut)
+  })
+
+  it("has the limit its repository sets", async () => {
+    const at = await toChecks([check("pending")], { checkMinutes: 100 })
+    await watch(at, 90, 95)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("is not given up when the forge fails late in the work", async () => {
+    const at = await toChecks([check("pending")])
+    const from = now
+    for (let i = 0; i < 36; i++) {
+      at.set(...work(from, 50))
+      await pass(5)
+    }
+    const { getChecks, getPullRequest } = fakes.forge
+    for (const method of ["getChecks", "getPullRequest"] as const) {
+      fakes.forge[method] = async () => fail("UNAVAILABLE", "Not now.")
+      await pass()
+      Object.assign(fakes.forge, { getChecks, getPullRequest })
+      at.set(...work(from, 50))
+      await pass()
+      expect(await read(at.id)).toMatchObject({
+        state: "waiting_ci",
+        error: null,
+      })
+    }
+    // One that stays silent still ends it.
+    fakes.forge.getPullRequest = async () => fail("UNAVAILABLE", "Not now.")
+    await pass()
+    await pass(121)
+    expect((await read(at.id)).state).toBe("failed")
+  })
+
+  it("has 3 days for all of it", async () => {
+    const at = await toChecks([check("pending")])
+    for (let i = 0; i < 3 * 24 * 2 - 1; i++) {
+      at.set({ ...check("pending"), startedAt: now })
+      await pass(30)
+    }
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    at.set({ ...check("pending"), startedAt: now })
+    await pass(30)
+    expect((await read(at.id)).outcome).toBe(CHECKS.timedOut)
+  })
+
+  it("counts from what moved last where a check has no start", () => {
+    const at = (minutes: number) => new Date(minutes * 60_000)
+    const time = { since: at(0), now: at(100), limitMs: 60 * 60_000 }
+    const open = check("pending")
+    const done = { ...check("passed", "lint"), finishedAt: at(50) }
+    expect(checkTime([open], time).late).toEqual([open])
+    expect(checkTime([open, done], time)).toEqual({ late: [], movedAt: at(50) })
+    const old = { ...open, startedAt: at(30) }
+    expect(checkTime([old, done], time).late).toEqual([old])
+    expect(checkTime([queued(), done], time).late).toEqual([])
+    // A clock that is ahead.
+    const ahead = { ...open, startedAt: at(500) }
+    expect(checkTime([ahead], time).movedAt).toEqual(at(100))
+  })
+})
+
 describe("a fix a person got because its checks took too long", () => {
   /** As the version before left it. */
   async function timedOut(
@@ -307,6 +402,32 @@ describe("a fix a person got because its checks took too long", () => {
       )
       expect(under.length).toBeLessThanOrEqual(1)
     }
+  })
+
+  it.each([
+    ["an answer", { blockedOn: "Which one?" }],
+    ["a permission", { permission: { wants: "Run it" } }],
+  ])("lets the next one go after an hour's wait for %s", async (_, stop) => {
+    const at = await timedOut()
+    const [next] = await more(at, 1)
+    fakes.forge.checks.set(`${at.branch}-1`, [check("pending")])
+    // It goes on, fails and its session gets stuck.
+    at.set(check("failed"))
+    await later()
+    const { sessionId } = await read(at.id)
+    fakes.fixer.set(sessionId!, { state: "blocked", ...stop })
+    for (let i = 0; i < 9; i++) await pass()
+    expect((await read(at.id)).state).toBe("blocked")
+    const branch = `${at.branch}-1`
+    fakes.forge.checks.set(branch, [check("passed")])
+    fakes.forge.commits.set(`${at.repo.fullName}:sha:${branch}...dev`, [])
+    await later()
+    await later()
+    expect((await read(next!)).state).toBe("pr_for_human")
+    await pass(60)
+    await later()
+    expect((await read(next!)).state).toBe("merged")
+    expect((await read(at.id)).state).toBe("blocked")
   })
 
   it("starts only into a free place", async () => {

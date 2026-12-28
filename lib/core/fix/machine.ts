@@ -97,6 +97,7 @@ import {
 } from "./limit"
 import {
   allQueued,
+  checkTime,
   latest,
   MAX_QUEUE_MS,
   waitsForMachine,
@@ -168,8 +169,6 @@ export const SESSION_TIMEOUT_MS = 6 * 60 * MINUTE
 export const RESUME_MAX_MS = 30 * 24 * 60 * MINUTE
 /** How long a resumed session may say nothing before it counts as lost. */
 export const UNHEARD_MS = 10 * MINUTE
-/** How long checks may take. While all that is left is queued, none counts. */
-export const CI_TIMEOUT_MS = 60 * MINUTE
 /** No check at all this long after a commit was seen: there will be none. */
 export const NO_CHECKS_MS = 10 * MINUTE
 /** Checks appear one by one: with no list of them, wait before believing. */
@@ -180,6 +179,8 @@ const FORGE_TIMEOUT_MS = 60 * MINUTE
 const COMPARE_LIMIT = 300
 /** How often a late run is tested anew because its target branch moved. */
 const UPDATES_MAX = 3
+/** A late run that waits for a person this long lets the next one go. */
+const ASIDE_AFTER_MS = 60 * MINUTE
 
 export const NEEDS_HUMAN_LABEL = "needs-human"
 
@@ -2400,6 +2401,8 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   const entry = run.prNumber
     ? await entryOf(db, run.repoId, run.prNumber)
     : null
+  // It may have waited for a batch for hours.
+  const readyAt = entry?.headSha === run.headSha ? entry!.okAt : null
   const since = queued
     ? now
     : latest(
@@ -2407,13 +2410,18 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         eventAt(run, MACHINE.over),
         eventAt(run, NO_ANSWER),
         eventAt(run, MACHINE.updated),
-        // It may have waited for a batch for hours.
-        entry?.headSha === run.headSha ? entry!.okAt : null,
+        readyAt,
       )
-  const age = now.getTime() - since.getTime()
-  const giveUp = age > CI_TIMEOUT_MS + FORGE_TIMEOUT_MS
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const limitMs = repo.checkMinutes * MINUTE
+  // Until the checks are read: from then on, since one last moved on.
+  let age = now.getTime() - since.getTime()
+  let giveUp = age > limitMs + FORGE_TIMEOUT_MS
+  // The last look went well, however long they run by now: the forge gets its
+  // own time to answer again.
+  const wentWell = queued || (run.error === null && age > limitMs)
   const trouble = async (message: string) => {
-    if (!queued) return forgeTrouble(db, run, now, message, giveUp)
+    if (!wentWell) return forgeTrouble(db, run, now, message, giveUp)
     const change = { ciState: CI.pending, error: message }
     await move(db, run, change, now, NO_ANSWER, message)
   }
@@ -2501,9 +2509,8 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   if (!pushed.ok) return trouble(pushed.message)
   if (!pushed.ours) return toHuman(CHECKS.byOthers, null)
   // With no required checks named, the wait for them to appear counts from
-  // when this commit was first seen. The time limit still counts from the
-  // pull request, or the session's last turn on it, so pushing cannot stretch
-  // it.
+  // when this commit was first seen. All of it has a limit from the pull
+  // request, or the session's last turn on it, that pushing cannot stretch.
   if (timelineOf(run).findLast((e) => e.event === WATCHING)?.detail !== sha) {
     const noted = await move(db, run, { headSha: sha }, now, WATCHING, sha)
     if (!noted) return
@@ -2522,13 +2529,15 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return old ? undefined : clashes()
   }
   const checks = await linked.forge.getChecks(linked.repo, sha)
-  if (!checks.ok && queued) return trouble(checks.message)
-  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  if (!checks.ok && wentWell) return trouble(checks.message)
   const { requiredChecks } = repo
   const runs = checks.ok ? ownRuns(repo, checks.runs) : []
   const verdict: Verdict = checks.ok
     ? judgeChecks(runs, requiredChecks, waited)
     : { state: "pending" }
+  const time = checkTime(runs, { since, now, limitMs })
+  age = now.getTime() - time.movedAt.getTime()
+  giveUp = age > limitMs + FORGE_TIMEOUT_MS
 
   if (
     verdict.state === "pending" &&
@@ -2571,8 +2580,15 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     ) {
       return toHuman(CHECKS.noChecks, CI.none)
     }
+    const late =
+      age > limitMs ||
+      time.late.some(
+        ({ name }) =>
+          requiredChecks.length === 0 || requiredChecks.includes(name),
+      ) ||
+      now.getTime() - latest(began, readyAt).getTime() >= MAX_QUEUE_MS
     // A first look that comes late still gives the checks their short wait.
-    if (age > CI_TIMEOUT_MS && (waited >= CI_SETTLE_MS || giveUp)) {
+    if (late && (waited >= CI_SETTLE_MS || giveUp)) {
       return toHuman(CHECKS.timedOut, CI.timedOut)
     }
     await move(
@@ -2678,13 +2694,13 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return forgeTrouble(db, run, now, result.silent, giveUp)
   }
   if (!result.ok) {
-    if (result.code === "UNAVAILABLE" && age <= CI_TIMEOUT_MS) {
+    if (result.code === "UNAVAILABLE" && age <= limitMs) {
       return waitWith(db, run, now, result.message)
     }
     // Something else may have been merged since it was looked at.
     const after = await ownPull(run, linked)
     if (after.ok && after.mergeable === false) return clashes()
-    if (after.ok && after.mergeable === null && age <= CI_TIMEOUT_MS) {
+    if (after.ok && after.mergeable === null && age <= limitMs) {
       return waitWith(db, run, now, result.message)
     }
     return toHuman(CHECKS.refused, CI.passed)
@@ -2694,6 +2710,17 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
 
 /** Its checks came in late: they can be from long before what is there now. */
 const isLate = (run: FixRun) => eventAt(run, MACHINE.again) !== null
+
+/** Its session has waited for a person for a while. */
+const stepsAside = (run: FixRun, now: Date) =>
+  run.state === "blocked" &&
+  now.getTime() -
+    latest(
+      run.createdAt,
+      eventAt(run, BLOCKED),
+      eventAt(run, PERMISSION.asks),
+    ).getTime() >=
+    ASIDE_AFTER_MS
 
 /**
  * A person got a pull request into the base branch. Where Kaido merges into
@@ -2740,7 +2767,8 @@ const ownRuns = (repo: Batching, all: ForgeCheckRun[]): ForgeCheckRun[] => {
  * are, it goes on as it was set to, and everything is looked at again on the
  * way (`deliver`). Not where its branch has moved, or somebody else is at it.
  * Only into a free place, and without batches one for each target branch, as
- * each merge there makes what the next was tested on an old one.
+ * each merge there makes what the next was tested on an old one. One that is
+ * stuck on a person holds up nobody: it is tested anew before it merges.
  * False: it stays with the person.
  */
 export async function lateChecks(
@@ -2772,7 +2800,9 @@ export async function lateChecks(
         ...NOT_WAITING,
       },
     })
-    if (under.some(isLate)) return false
+    if (under.some((other) => isLate(other) && !stepsAside(other, now))) {
+      return false
+    }
   }
   const later = await db.fixRun.count({
     where: {

@@ -11,7 +11,7 @@ import { BATCH } from "@/lib/strings/batches"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
-import { ciCheck, pullBench } from "@/test/pulls"
+import { ciCheck, oneMachine, pullBench } from "@/test/pulls"
 
 import { stopBatch, takeOut, tryBatching } from "./control"
 
@@ -168,6 +168,42 @@ describe("a batch", () => {
         expect.objectContaining({ detail: BATCH.landed([1, 2, 3, 4]) }),
       ]),
     )
+  })
+
+  describe("on one machine", () => {
+    const jobs = ["e2e 1", "e2e 2", "e2e 3", "e2e 4", "e2e 5"]
+    const slow = { slowChecks: jobs, batchProven: jobs }
+    /** From an hour after they were set off, as others come first. */
+    const oneByOne = (minutes: number) => {
+      const from = new Map<string, Date>()
+      e2e = (_, sha) => {
+        if (!from.has(sha)) from.set(sha, new Date(+bench.now() + 60 * 60_000))
+        const at = { from: from.get(sha)!, now: bench.now(), minutes }
+        return oneMachine(jobs, at)
+      }
+    }
+
+    it("lands while the machine gets on with its jobs", async () => {
+      const repo = await setUp([1, 2], slow)
+      oneByOne(25)
+      for (let i = 0; i < 40; i++) await bench.pass(5)
+      expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
+      expect(await batches(repo)).toHaveLength(1)
+    })
+
+    it("gives each job the repository's limit", async () => {
+      const long = await setUp([1], { ...slow, checkMinutes: 100 })
+      oneByOne(90)
+      for (let i = 0; i < 110; i++) await bench.pass(5)
+      expect(await states(long, 1)).toEqual(["merged"])
+
+      const repo = await setUp([1], slow)
+      for (let i = 0; i < 60; i++) await bench.pass(5)
+      expect(await bench.run(repo.id, 1)).toMatchObject({
+        state: "stopped",
+        outcome: expect.stringContaining(BATCH.timedOut(["e2e 1"], 60)),
+      })
+    })
   })
 
   it("takes those that came meanwhile next, up to the largest batch", async () => {

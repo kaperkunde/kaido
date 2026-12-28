@@ -20,7 +20,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { retryFixRun, stopFixRun } from "./control"
 import { pullRequestMerged } from "./hooks"
-import { CI_TIMEOUT_MS, judgeChecks, NO_CHECKS_MS } from "./machine"
+import { judgeChecks, NO_CHECKS_MS } from "./machine"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -28,6 +28,9 @@ import { tick } from "./tick"
 vi.mock("@/lib/core/review/hooks", () => ({ fixRunSettled: vi.fn() }))
 
 const MINUTE = 60_000
+
+/** As `Repo.checkMinutes` is by default. */
+const CI_TIMEOUT_MS = 60 * 60_000
 
 let test: TestDb
 let fakes: ReturnType<typeof useFakes>

@@ -17,6 +17,7 @@ import { INSTRUCTIONS, SETUP, STRATEGY } from "@/lib/strings/fix"
 import { BLOCK } from "@/lib/strings/pulls"
 
 import { BatchTrial } from "./batch-trial"
+import { CheckLimit } from "./check-limit"
 import { ExternalLink } from "./safe-link"
 
 export type FixRepo = {
@@ -29,6 +30,7 @@ export type FixRepo = {
   redGreen: boolean
   onlyReproduced: boolean
   requiredChecks: string[]
+  checkMinutes: number
   protectedPaths: string[]
   mergeWorkflows: boolean
   workflowPermission: {
@@ -78,6 +80,7 @@ export function FixRepoForm({
     redGreen: repo.redGreen,
     onlyReproduced: repo.onlyReproduced,
     requiredChecks: repo.requiredChecks.join(", "),
+    checkMinutes: String(repo.checkMinutes),
     protectedPaths: repo.protectedPaths.join("\n"),
     mergeWorkflows: repo.mergeWorkflows,
     environmentId: repo.environmentId ?? "",
@@ -251,9 +254,12 @@ export function FixRepoForm({
           merging || choosing ? target : null,
           count(form.requiredChecks, ","),
         )}
-        defaultOpen={["baseBranch", "targetBranch", "requiredChecks"].some(
-          errorOf,
-        )}
+        defaultOpen={[
+          "baseBranch",
+          "targetBranch",
+          "requiredChecks",
+          "checkMinutes",
+        ].some(errorOf)}
       >
         {text("baseBranch", SETUP.base, SETUP.baseHint)}
         {(merging || choosing) && (
@@ -266,6 +272,12 @@ export function FixRepoForm({
             {text("requiredChecks", SETUP.checks, SETUP.checksHint)}
           </>
         )}
+        <CheckLimit
+          repoId={repo.id}
+          value={form.checkMinutes}
+          onChange={(value) => set("checkMinutes", value)}
+          error={errorOf("checkMinutes")}
+        />
       </Disclosure>
 
       <Disclosure

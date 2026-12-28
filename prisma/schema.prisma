@@ -620,6 +620,9 @@ model Repo {
   rulesChooseDelivery Boolean         @default(false)
   /// Empty: every check counts.
   requiredChecks      String[]        @default([])
+  /// How long one check may run, and how long none may start or finish. Time
+  /// in which all that is left is queued does not count.
+  checkMinutes        Int             @default(60)
   protectedPaths      String[]        @default([])
   /// Kaido may merge changes to `.github/**` once a person pressed Merge.
   mergeWorkflows      Boolean         @default(true)

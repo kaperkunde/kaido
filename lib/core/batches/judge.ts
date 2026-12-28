@@ -1,10 +1,6 @@
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
-import { allQueued, MAX_QUEUE_MS } from "@/lib/core/fix/free-machine"
-import {
-  CI_SETTLE_MS,
-  CI_TIMEOUT_MS,
-  NO_CHECKS_MS,
-} from "@/lib/core/fix/machine"
+import { allQueued, checkTime, MAX_QUEUE_MS } from "@/lib/core/fix/free-machine"
+import { CI_SETTLE_MS, NO_CHECKS_MS } from "@/lib/core/fix/machine"
 
 export type Judged =
   | { state: "running"; busy: boolean; queued: boolean }
@@ -23,7 +19,11 @@ export type Judged =
  */
 export function judgeBatch(
   runs: ForgeCheckRun[],
-  { slow, required }: { slow: string[]; required: string[] },
+  {
+    slow,
+    required,
+    limitMs,
+  }: { slow: string[]; required: string[]; limitMs: number },
   at: { now: Date; testingAt: Date; runningAt: Date; busyAt: Date },
 ): Judged {
   const since = (from: Date) => at.now.getTime() - from.getTime()
@@ -40,10 +40,12 @@ export function judgeBatch(
     if (queued && since(at.testingAt) >= MAX_QUEUE_MS) {
       return { state: "no_machine" }
     }
-    if (!queued && since(at.runningAt) > CI_TIMEOUT_MS) {
+    const time = { since: at.runningAt, now: at.now, limitMs }
+    const late = checkTime(runs, time).late.filter((run) => open.includes(run))
+    if (late.length > 0) {
       return {
         state: "failed",
-        failing: open.map(({ name, url, suiteId }) => ({
+        failing: late.map(({ name, url, suiteId }) => ({
           name,
           url,
           suiteId,

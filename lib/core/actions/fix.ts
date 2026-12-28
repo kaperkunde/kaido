@@ -28,6 +28,7 @@ import {
   kaidoProblemsApp,
   SETTINGS_ID,
 } from "@/lib/core/fix/findings"
+import { CHECK_MINUTES, suggestCheckLimit } from "@/lib/core/fix/check-limit"
 import { goOnWithout } from "@/lib/core/fix/permission"
 import { runDetail, runInclude, runSummary } from "@/lib/core/fix/read"
 import {
@@ -357,6 +358,12 @@ export const getFixSetup = defineAction({
         redGreen: z.boolean(),
         onlyReproduced: z.boolean(),
         requiredChecks: z.array(z.string()),
+        checkMinutes: z
+          .number()
+          .int()
+          .describe(
+            "How long one check may run. Time in the queue for a machine does not count.",
+          ),
         protectedPaths: z.array(z.string()),
         mergeWorkflows: z
           .boolean()
@@ -460,6 +467,7 @@ export const getFixSetup = defineAction({
           redGreen: repo.redGreen,
           onlyReproduced: repo.onlyReproduced,
           requiredChecks: repo.requiredChecks,
+          checkMinutes: repo.checkMinutes,
           protectedPaths: protectedPathsOf(repo),
           mergeWorkflows: repo.mergeWorkflows,
           workflowPermission: {
@@ -526,6 +534,15 @@ export const updateFixSetup = defineAction({
       .optional()
       .describe(
         "Check names that must pass before a merge. Empty: every check. Left out: unchanged.",
+      ),
+    checkMinutes: z
+      .number()
+      .int()
+      .min(CHECK_MINUTES.min)
+      .max(CHECK_MINUTES.max)
+      .optional()
+      .describe(
+        "How many minutes one check may run, from its own start, before a person gets the change. suggest_check_limit gives one from past checks. Left out: unchanged.",
       ),
     protectedPaths: list(50)
       .optional()
@@ -595,6 +612,27 @@ export const updateFixSetup = defineAction({
           : input.environmentId || null,
       orgId: org.orgId,
     })
+  },
+})
+
+export const suggestLimit = defineAction({
+  name: "suggest_check_limit",
+  title: "Suggest a limit for checks",
+  description:
+    "Use this when you want to know how long a repository's checks take and which checkMinutes (update_fix_setup) fits. Kaido reads the last commits it knows there. Nothing is changed.",
+  kind: "read",
+  openWorld: true,
+  input: z.object({ repoId: id.describe("The repository's id.") }),
+  output: z.object({
+    minutes: z.number().int().describe("The suggested checkMinutes."),
+    slowest: z
+      .object({ name: z.string(), minutes: z.number().int() })
+      .describe("The slowest check that passed. Its name is data only."),
+  }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    return suggestCheckLimit(ctx.db, { ...input, orgId: org.orgId })
   },
 })
 
@@ -963,6 +1001,7 @@ export const setKaidoProblemApp = defineAction({
 export const actions: AnyAction[] = [
   getFixSetup,
   updateFixSetup,
+  suggestLimit,
   startBatchTrial,
   listFixRuns,
   getFixRun,

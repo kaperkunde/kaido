@@ -109,6 +109,9 @@ export type ForgeCheckRun = {
   queued?: boolean
   /** Passed only in that nothing ran. */
   skipped?: boolean
+  /** When a machine took it. Not there where the forge does not say. */
+  startedAt?: Date
+  finishedAt?: Date
   url: string | null
   /**
    * What `describeFailure` takes, for this one check: its suite's id, or its

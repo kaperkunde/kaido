@@ -60,6 +60,13 @@ export const SETUP = {
   targetRulesHint: "Empty: the rules cannot ask for a merge.",
   checks: "Required checks",
   checksHint: "Comma separated. Empty: every check.",
+  checkMinutes: "Minutes a check may take",
+  checkMinutesHint:
+    "Each check has this long from its own start. Waiting for a free machine does not count.",
+  suggest: "Suggest from past checks",
+  suggested: (name: string, minutes: number) =>
+    `The slowest, ${name}, took ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Save to use this limit.`,
+  noTimes: "No finished checks were found to go by.",
   redGreen: "Red/green: reproduce bugs with a failing test first",
   redGreenHint:
     "A first session writes a test that shows the harm. The fix starts from it. A bug it cannot reproduce is fixed only if the fixer finds the cause in the code; otherwise it goes to a person.",
