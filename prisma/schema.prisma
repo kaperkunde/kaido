@@ -1678,14 +1678,17 @@ model FixRun {
   waitUntil          WaitUntil?
   /// Why it waited. Untrusted: a later task quotes it as data.
   waitNote           String?
-  /// `queued`: it waits until this issue, which its session filed, is solved
-  /// and live. It holds no place meanwhile. `waitNote` is what stopped it.
+  /// `queued`: it waits until this issue, which its session filed or named, is
+  /// solved and live. It holds no place meanwhile. `waitNote` is what stopped it.
   waitingForIssueId  String?
   waitingForIssue    Issue?         @relation("waitingForIssue", fields: [waitingForIssueId], references: [id], onDelete: SetNull)
   /// Set until the session was told how the wait ended.
   waitingSince       DateTime?
   /// The runs it has waited for.
   waitedFor          String[]       @default([])
+  /// The issues its session named and it has waited for. Those it filed itself
+  /// are in `findings`.
+  waitedForIssues    String[]       @default([])
   /// The run whose open pull request its work contains, and the commit of it.
   buildsOnId         String?
   buildsOn           FixRun?        @relation("buildsOn", fields: [buildsOnId], references: [id], onDelete: SetNull)

@@ -54,14 +54,19 @@ export const FINDING = {
   /** In a run's timeline. */
   noted: "Told of a problem",
   waits: "Waiting for an issue it filed",
+  waitsNamed: "Waiting for another issue",
   waitsFor: (issue: Parameters<typeof named>[0]) =>
     `It goes on by itself once ${named(issue)} is solved and live.`,
   over: "What stopped it is solved",
+  isLive: (issue: Parameters<typeof named>[0]) =>
+    `${named(issue)} is solved and live.`,
+  goesOn: "It goes on without it.",
   closed: "The issue it waited for was closed without a change.",
   tooLong: "It waited 14 days for an issue.",
 
   chipWaiting: (issue: Parameters<typeof named>[0]) =>
     `Waiting for ${named(issue)}`,
+  waitLink: (issue: Parameters<typeof named>[0]) => `Issue ${named(issue)}`,
   waitTitle: (issue: Parameters<typeof named>[0]) =>
     `Waiting until ${named(issue)} is solved and live`,
 

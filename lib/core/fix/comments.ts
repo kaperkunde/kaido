@@ -171,7 +171,7 @@ export async function markFailed(db: Db, runId: string, ids: string[]) {
 /**
  * A comment is an answer to the run that asked, and something new to do for a
  * run with an open pull request, also one that was handed to a person, or that
- * waits for something outside the code, a free machine or an issue it filed. Called with the issue's lock.
+ * waits for something outside the code, a free machine or an issue. Called with the issue's lock.
  */
 async function resumeWith(
   db: Db,
