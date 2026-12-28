@@ -182,6 +182,8 @@ webhook. Never put it on the forge or in the public API's answer.
   with secrets before anybody looked.
 - Other protected files change only where the team or the trusted request asks
   for that change, and never in a pull request run. Those under `.env` never.
+- A fix run that Kaido would merge (`merge_dev`) never merges with a change to
+  `.github/**`, also where `Repo.protectedPaths` leaves that out.
 - A pull request that changes `.github/**` merges only by a person's press, and
   not at all where `Repo.mergeWorkflows` is off: then on GitHub. The press uses
   `workflowToken` (`lib/core/forge/github/app.ts`), made for that one call; the
@@ -364,7 +366,9 @@ wizard does not take it for the user's own first app.
   update it opened (`lib/core/pulls/rebase.ts`). The bot made the push, every
   commit beyond the base is signed as its own or was added by the fixer in this
   run, and title, branch and base are the same, with no file more than on the
-  commit the person saw. The run goes on at the new head and waits for the
+  commit the person saw. In `.github/**` the changes themselves have to be the
+  same, by their patches: else, or where the forge does not show one, the merge
+  ends and takes a new press. The run goes on at the new head and waits for the
   checks that ran before (`startSha` stays). The title is compared until the
   merge, as a bot writes it after the push. Where the fixer's commits are gone,
   what they were tried for no longer counts.
@@ -422,7 +426,8 @@ wizard does not take it for the user's own first app.
 - One run at a time has a branch. A press while a fix run has it (`fixClaim`)
   waits (`heldById`), and takes over the commits that run checked, where
   `onlyOurs` finds each one signed by a session of Kaido's or by its App: the
-  branch is open to the team. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
+  branch is open to the team. Where they change `.github/**`, it ends green for
+  one more press. It ends where the fix run leaves it to a person. A fix run that merges by itself takes no
   press.
 - With `Organization.pullJudge` (off by default) a session also judges those that
   need no fix, by the rule and what the repository's apps add (`App.pullRule`).
@@ -504,12 +509,19 @@ wizard does not take it for the user's own first app.
   A required or expected check that does not show is not a queued one.
 - A fix run says so in `ciState`, a pull request run in `awaits`. The fix run
   stays `waiting_ci` but holds no place, is looked at every 3 minutes, and goes
-  on with a comment. After 3 days a person gets it; a merge that was asked for
+  on with a comment. Only as many as the repository has places wait like this:
+  each one more holds a place, so that the queue does not grow without end
+  (`lib/core/fix/places.ts`). After 3 days a person gets it; a merge that was asked for
   stays asked.
 - A run a person got only for that time (`ciState` "timed out") goes on by
   itself once the checks of the same commit are in (`lateChecks`): it is
   delivered again, with every look on the way. Not when its branch moved, a
   step comes first, or a later run or a pull request run is at it.
+- It starts only into a free place. Its checks can be days old, so without
+  batches one goes on at a time for each target branch, and it merges only at a
+  commit that has all of that branch: else Kaido merges the branch in and waits
+  for the checks again, three times at most. Its pull request into another base
+  branch is closed then, as it would bring the target branch along.
 
 ## Merges that are tested together
 
@@ -527,7 +539,9 @@ wizard does not take it for the user's own first app.
   never by force, to the very commit that was tested. GitHub then shows the pull
   requests as merged, with merge commits also where the repository squashes. A
   branch rule that forbids that push stops the batch with that reason.
-- The base branch or a member changed: built and tested again.
+- The base branch or a member changed: built and tested again. Once the base
+  branch moved three times, a test is finished before the batch is built anew,
+  and after three more in vain a person decides.
 - Red: halves, one after another. One alone is tested a second time, and the
   base branch by itself where its commit does not say how it stands. What fails
   there too is nobody's: they wait until it moves, or 6 hours. Else the failed
@@ -535,6 +549,9 @@ wizard does not take it for the user's own first app.
   had failed on its own commit.
 - Alone in a batch: protected and workflow files, and database migrations. Never
   in one batch: two that change the same file.
+- The required checks have to show on the batch's commit too, also in the
+  trial. One that was skipped there counts only where it did not run on a
+  member's own commit either (`leftOut`).
 - A slow check that was skipped or did not start is not passed (`judgeBatch`),
   also with batching off while `slowChecks` names it (`ownChecks`): the workflow
   may still skip it. Turning it on takes a trial (`try_batching`) that saw them

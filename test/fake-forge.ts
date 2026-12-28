@@ -32,7 +32,15 @@ export type FakeForge = ForgeAdapter & {
   /** Branch names that exist, as "repo:branch". */
   branches: Set<string>
   /** By "repo:head", or "repo:base...head" for one comparison. */
-  diffs: Map<string, { files: string[]; additions: number; deletions: number }>
+  diffs: Map<
+    string,
+    {
+      files: string[]
+      additions: number
+      deletions: number
+      changes?: ForgeFileChange[]
+    }
+  >
   /** What pull requests change, by "repo#number". Null: it cannot be read. */
   patches: Map<string, ForgeFileChange[] | null>
   /** Where the search finds a text. Null: it cannot be searched. */

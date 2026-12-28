@@ -282,6 +282,70 @@ describe("what still stops the merge", () => {
   })
 })
 
+describe("a rebase of a change to a workflow", () => {
+  const CI = ".github/workflows/ci.yml"
+  const change = (version: string, line = 10, near = "  test:") => [
+    {
+      path: CI,
+      patch: `@@ -${line},3 +${line},3 @@ jobs:\n ${near}\n-uses: a/b@v1\n+uses: a/b@${version}`,
+    },
+  ]
+  type Changes = { path: string; patch: string | null }[]
+
+  /** What they saw, and what the bot has there after its rebase. */
+  async function rebased(before: Changes, after: Changes) {
+    const { repo } = await asked({}, false, { mergeWorkflows: true })
+    const { forge } = fakes
+    const diff = (changes: Changes) => ({
+      files: [CI],
+      additions: 1,
+      deletions: 1,
+      changes,
+    })
+    rebase(repo, { files: [CI] })
+    forge.diffs.set(`${repo.fullName}:main...${HEAD}`, diff(before))
+    forge.diffs.set(`${repo.fullName}:main...rebased`, diff(after))
+    forge.patches.set(`${repo.fullName}#1`, after)
+    return repo
+  }
+
+  it("merges where only its place in the file is another", async () => {
+    await rebased(change("v2"), change("v2", 14))
+    await bench.pass()
+    await bench.pass(3)
+    expect(merges()).toMatchObject([{ args: [1, NEW, { workflows: true }] }])
+  })
+
+  it.each<[string, Changes, Changes]>([
+    ["other content", change("v2"), change("v3")],
+    ["other lines around it", change("v2"), change("v2", 10, "  release:")],
+    [
+      "content that cannot be read",
+      [{ path: CI, patch: null }],
+      [{ path: CI, patch: null }],
+    ],
+  ])("takes a new press for %s", async (_, before, after) => {
+    const repo = await rebased(before, after)
+    await stops(repo, "another change to files in .github")
+    const again = await requestMerge(test.db, {
+      orgId: repo.orgId,
+      repoId: repo.id,
+      number: 1,
+      head: NEW,
+      base: "main",
+      fix: false,
+      acceptNoChecks: false,
+      by: "Kim",
+      mcp: false,
+      now: bench.now(),
+    })
+    expect(again.ok).toBe(true)
+    await bench.pass()
+    await bench.pass(3)
+    expect(merges()).toHaveLength(1)
+  })
+})
+
 describe("a rebase while the fixer is at it", () => {
   const red = { checks: [ciCheck("failed")] }
 

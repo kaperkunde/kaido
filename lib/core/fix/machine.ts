@@ -130,7 +130,8 @@ import {
 } from "./returns"
 import { readProtectedWhy } from "./protected"
 import { archiveSession, settle } from "./settle"
-import { CI } from "./states"
+import { freePlaces } from "./places"
+import { BUSY_STATES, CI, NOT_WAITING } from "./states"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
 import {
@@ -176,6 +177,8 @@ export const CI_SETTLE_MS = 2 * MINUTE
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 /** GitHub's compare lists no more files than this. */
 const COMPARE_LIMIT = 300
+/** How often a late run is tested anew because its target branch moved. */
+const UPDATES_MAX = 3
 
 export const NEEDS_HUMAN_LABEL = "needs-human"
 
@@ -218,16 +221,18 @@ async function notReady(fixer: Fixer): Promise<string | null> {
 }
 
 /**
- * A trusted run that changes the workflows that check it is never merged by
- * Kaido, and nor is one for a failing main branch: green could then mean that
- * the check is gone.
+ * A run that changes the workflows that check it is never merged by Kaido,
+ * whatever the setting says: green could then mean that the check is gone. One
+ * for a failing main branch, or a trusted one, says so to the person who does.
  */
 function protectedFor(
   run: FixRun,
   paths: string[],
   mainBranch: boolean,
 ): string[] {
-  return mainBranch || (run.trustedPerson && run.strategy !== "branch_only")
+  return mainBranch ||
+    run.strategy === "merge_dev" ||
+    (run.trustedPerson && run.strategy !== "branch_only")
     ? [...new Set([...paths, PROTECTED_WORKFLOWS])]
     : paths
 }
@@ -1883,8 +1888,10 @@ async function guard(
   // yet is the run's own, and what it took back from it.
   const from = tookOver(run) ?? run.baseBranch
   const diff = await forge.compare(repo, from, branch)
-  if (!diff.ok) return { ok: false, message: diff.message }
-  if (diff.files.length >= COMPARE_LIMIT) {
+  if (!diff.ok && diff.code !== "TOO_LARGE") {
+    return { ok: false, message: diff.message }
+  }
+  if (!diff.ok || diff.files.length >= COMPARE_LIMIT) {
     return {
       ok: true,
       violation: "The change is too large to check for protected files.",
@@ -2393,6 +2400,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         began,
         eventAt(run, MACHINE.over),
         eventAt(run, NO_ANSWER),
+        eventAt(run, MACHINE.updated),
         // It may have waited for a batch for hours.
         entry?.headSha === run.headSha ? entry!.okAt : null,
       )
@@ -2616,13 +2624,53 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     if (!joined.ok) await waitWith(db, waits, now, joined.message)
     return
   }
-  // With the issue's lock: it cannot be closed between the look and the merge.
-  const result = await withIssueLock(run.issueId, async () =>
-    (await issueClosed(db, run))
-      ? null
-      : linked.forge.mergePullRequest(linked.repo, run.prNumber!, sha),
+  // One merge into a branch at a time, so that what a late one was tested on is
+  // still the newest. With the issue's lock: it cannot be closed between the
+  // look and the merge.
+  const target = run.targetBranch!
+  const result = await withIssueLock(`merge:${run.repoId}:${target}`, () =>
+    withIssueLock(run.issueId, async () => {
+      if (await issueClosed(db, run)) return null
+      if (isLate(run)) {
+        const newer = await linked.forge.commitsSince(linked.repo, sha, target)
+        if (!newer.ok && newer.code !== "TOO_LARGE") {
+          return { silent: newer.message }
+        }
+        if (!newer.ok || newer.commits.length > 0) return "behind" as const
+      }
+      return linked.forge.mergePullRequest(linked.repo, run.prNumber!, sha)
+    }),
   )
   if (!result) return toHuman(CHECKS.issueClosed, CI.passed)
+  if (result === "behind") {
+    const updates = timelineOf(run).filter((e) => e.event === MACHINE.updated)
+    if (updates.length >= UPDATES_MAX) {
+      return toHuman(CHECKS.keepsMoving(target), CI.passed)
+    }
+    const brought = await linked.forge.mergeBranch(linked.repo, {
+      into: branch,
+      from: target,
+    })
+    if (!brought.ok && brought.code === "CONFLICT") return clashes()
+    if (!brought.ok) {
+      return brought.code === "UNAVAILABLE" || brought.code === "RATE_LIMITED"
+        ? forgeTrouble(db, run, now, brought.message, giveUp)
+        : toHuman(CHECKS.notUpdated(target), CI.passed)
+    }
+    const updated = await move(
+      db,
+      run,
+      { headSha: brought.sha ?? sha, ciState: CI.pending, error: null },
+      now,
+      MACHINE.updated,
+      target,
+    )
+    if (updated) await closeOther(run, linked)
+    return
+  }
+  if ("silent" in result) {
+    return forgeTrouble(db, run, now, result.silent, giveUp)
+  }
   if (!result.ok) {
     if (result.code === "UNAVAILABLE" && age <= CI_TIMEOUT_MS) {
       return waitWith(db, run, now, result.message)
@@ -2636,6 +2684,22 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return toHuman(CHECKS.refused, CI.passed)
   }
   await merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
+}
+
+/** Its checks came in late: they can be from long before what is there now. */
+const isLate = (run: FixRun) => eventAt(run, MACHINE.again) !== null
+
+/**
+ * A person got a pull request into the base branch. Where Kaido merges into
+ * another one, the branch now holds what is on that: it only goes there.
+ */
+async function closeOther(run: FixRun, { forge, repo }: Forge) {
+  if (run.baseBranch === run.targetBranch) return
+  const found = await forge.findPullRequest(repo, run.branch!, run.baseBranch)
+  const other = found.ok ? found.pullRequest : null
+  if (other?.state === "open" && other.number !== run.prNumber) {
+    await forge.closePullRequest(repo, other.number)
+  }
 }
 
 /** Its batch was merged (lib/core/batches). */
@@ -2669,6 +2733,8 @@ const ownRuns = (repo: Batching, all: ForgeCheckRun[]): ForgeCheckRun[] => {
  * A run a person got only because its checks were not done in time: once they
  * are, it goes on as it was set to, and everything is looked at again on the
  * way (`deliver`). Not where its branch has moved, or somebody else is at it.
+ * Only into a free place, and without batches one for each target branch, as
+ * each merge there makes what the next was tested on an old one.
  * False: it stays with the person.
  */
 export async function lateChecks(
@@ -2688,6 +2754,20 @@ export async function lateChecks(
   ) {
     return false
   }
+  if ((await freePlaces(db, run.repoId)) <= 0) return false
+  const stored = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  if (!stored.fixingEnabled) return false
+  if (!stored.batching) {
+    const under = await db.fixRun.findMany({
+      where: {
+        repoId: run.repoId,
+        targetBranch: target,
+        state: { in: ["queued", ...BUSY_STATES] },
+        ...NOT_WAITING,
+      },
+    })
+    if (under.some(isLate)) return false
+  }
   const later = await db.fixRun.count({
     where: {
       issueId: run.issueId,
@@ -2702,8 +2782,6 @@ export async function lateChecks(
   const { forge, repo } = linked
   const head = await forge.getBranch(repo, run.branch)
   if (!head.ok || head.branch?.sha !== run.headSha) return false
-  const stored = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
-  if (!stored.fixingEnabled) return false
   const checks = await forge.getChecks(repo, run.headSha)
   if (
     !checks.ok ||

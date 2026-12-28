@@ -292,6 +292,7 @@ export function githubAdapter({
         files?: {
           filename: string
           previous_filename?: string
+          patch?: string
           additions: number
           deletions: number
         }[]
@@ -310,6 +311,11 @@ export function githubAdapter({
         ),
         additions: files.reduce((sum, file) => sum + file.additions, 0),
         deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+        changes: files.map((file) => ({
+          path: file.filename,
+          patch: file.patch ?? null,
+          ...(file.previous_filename ? { from: file.previous_filename } : {}),
+        })),
       })
     },
 

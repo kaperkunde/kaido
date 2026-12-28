@@ -17,7 +17,7 @@ import {
 } from "@/lib/generated/prisma/client"
 import { BATCH } from "@/lib/strings/batches"
 
-import { judgeBatch, standsAt } from "./judge"
+import { judgeBatch, leftOut, standsAt } from "./judge"
 import { inLine, type BatchVerdict } from "./line"
 import {
   batchKey,
@@ -44,6 +44,12 @@ type Place = { db: Db; repo: Repo; linked: Linked; now: Date }
 const RED_BASE_MS = 6 * 60 * 60_000
 /** Steps in one pass that need no waiting between them. */
 const STEPS_MAX = 8
+
+/**
+ * So often a batch starts anew because its base branch moved. After that a test
+ * is finished first, and when it was in vain so often again, a person decides.
+ */
+const MOVES_MAX = 3
 
 const transient = (code: string) =>
   code === "UNAVAILABLE" || code === "RATE_LIMITED"
@@ -196,6 +202,23 @@ const rebuild = (
     event,
   )
 
+const movesOf = ({ timeline, base }: MergeBatch) =>
+  Array.isArray(timeline)
+    ? (timeline as { event?: string }[]).filter(
+        ({ event }) => event === BATCH.moved(base),
+      ).length
+    : 0
+
+/** It passed on a base branch that is an older one by now. */
+async function outrun(place: Place, batch: MergeBatch): Promise<boolean> {
+  if (movesOf(batch) < 2 * MOVES_MAX) {
+    return Boolean(await rebuild(place, batch, BATCH.moved(batch.base)))
+  }
+  const said = BATCH.keepsMoving(batch.base)
+  await over(place, batch, "stopped", said, { stop: said })
+  return true
+}
+
 const trouble = ({ db, now }: Place, batch: MergeBatch, error: string) =>
   moveBatch(db, batch, { error }, now)
 
@@ -345,7 +368,7 @@ async function test(
     }
     const head = await baseHead(place, batch)
     if (!head) return false
-    if (head !== batch.baseSha) {
+    if (head !== batch.baseSha && movesOf(batch) < MOVES_MAX) {
       return Boolean(await rebuild(place, batch, BATCH.moved(batch.base)))
     }
   }
@@ -355,12 +378,21 @@ async function test(
     return false
   }
   if (batch.trial) {
-    const ran = batch.checks.every((name) =>
-      checks.runs.some(
-        (run) => run.name === name && !run.skipped && !run.queued,
-      ),
-    )
-    if (ran) {
+    const missing = [
+      ...new Set([
+        ...batch.checks.filter(
+          (name) =>
+            !checks.runs.some(
+              (run) => run.name === name && !run.skipped && !run.queued,
+            ),
+        ),
+        // Without these no batch would land either.
+        ...repo.requiredChecks.filter(
+          (name) => !checks.runs.some((run) => run.name === name),
+        ),
+      ]),
+    ]
+    if (missing.length === 0) {
       await db.repo.update({
         where: { id: repo.id },
         data: { batchProven: batch.checks },
@@ -380,9 +412,7 @@ async function test(
       await moveBatch(db, batch, change, now)
       return false
     }
-    const said = busy
-      ? BATCH.noMachine
-      : BATCH.never(batch.checks, batch.branch)
+    const said = busy ? BATCH.noMachine : BATCH.never(missing, batch.branch)
     await over(place, batch, "stopped", said)
     return true
   }
@@ -425,10 +455,39 @@ async function test(
       return true
     case "passed":
       if (batch.control) return blame(place, batch, entries, failingOf(batch))
-      return Boolean(await moveBatch(db, batch, { state: "landing" }, now))
+      return ready(place, batch, entries, checks.runs)
     case "failed":
       return red(place, batch, entries, judged)
   }
+}
+
+/** All that ran passed. It lands, unless a required check was left out. */
+async function ready(
+  place: Place,
+  batch: MergeBatch,
+  entries: MergeEntry[],
+  runs: ForgeCheckRun[],
+): Promise<boolean> {
+  const { db, repo, linked, now } = place
+  const skipped = repo.requiredChecks.filter(
+    (name) => !runs.some((run) => run.name === name && !run.skipped),
+  )
+  const members: ForgeCheckRun[][] = []
+  for (const { headSha } of skipped.length > 0 ? entries : []) {
+    const own = await linked.forge.getChecks(linked.repo, headSha)
+    if (!own.ok) {
+      await trouble(place, batch, own.message)
+      return false
+    }
+    members.push(own.runs)
+  }
+  const names = leftOut(runs, members, skipped)
+  if (names.length > 0) {
+    const said = BATCH.never(names, batch.branch)
+    await over(place, batch, "stopped", said, { stop: said })
+    return true
+  }
+  return Boolean(await moveBatch(db, batch, { state: "landing" }, now))
 }
 
 /** The one that fails goes back to its run, with what failed. */
@@ -602,9 +661,7 @@ async function land(
   if (later) return false
   const head = await baseHead(place, batch)
   if (!head) return false
-  if (head !== batch.baseSha) {
-    return Boolean(await rebuild(place, batch, BATCH.moved(batch.base)))
-  }
+  if (head !== batch.baseSha) return outrun(place, batch)
   const issues = await db.issue.findMany({
     where: {
       fixRuns: {
@@ -637,9 +694,7 @@ async function land(
   }
   const newest = await baseHead(place, batch)
   if (!newest) return false
-  if (newest !== batch.baseSha) {
-    return Boolean(await rebuild(place, batch, BATCH.moved(batch.base)))
-  }
+  if (newest !== batch.baseSha) return outrun(place, batch)
   const said = BATCH.refused(batch.base)
   await over(place, batch, "stopped", said, { stop: said })
   return true

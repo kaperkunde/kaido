@@ -538,6 +538,28 @@ describe("protected paths", () => {
   )
 })
 
+describe("a change to a workflow", () => {
+  it("is never merged by Kaido, also where the setting leaves it out", async () => {
+    const at = await setUp({
+      strategy: "merge_dev",
+      targetBranch: "dev",
+      protectedPaths: [],
+    })
+    const id = await queue(at)
+    await pass()
+    expect((await read(id)).taskText).toContain("`.github/**`")
+    const { repo } = await push(id, [".github/workflows/ci.yml"])
+    await pass()
+    await pass()
+    await pass(5)
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      protectedFiles: [".github/workflows/ci.yml"],
+    })
+    expect(prsOf(repo).some((pull) => pull.merged)).toBe(false)
+  })
+})
+
 describe("a fix for a failing main branch", () => {
   it.each([
     [["infra/**"], "human"],

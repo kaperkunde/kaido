@@ -176,6 +176,34 @@ describe("a fix whose checks are queued", () => {
     expect((await read(at.id)).state).toBe("waiting_ci")
   })
 
+  it("keeps the next ones back once too many are queued", async () => {
+    const at = await toChecks([queued()], { parallelFixes: 2 })
+    const ids = [at.id]
+    for (let i = 0; i < 6; i++) ids.push(await fix(at.app.id, at.repo.id))
+    for (let i = 0; i < 20; i++) {
+      await pass(3)
+      for (const [n, id] of ids.entries()) {
+        const run = await read(id)
+        if (run.state !== "session_running") continue
+        const branch = `${at.branch}-${n}`
+        fakes.forge.branches.add(`${at.repo.fullName}:${branch}`)
+        fakes.forge.checks.set(branch, [queued()])
+        fakes.fixer.set(run.sessionId!, { state: "turn_ended", branch })
+      }
+    }
+    const states = await Promise.all(
+      ids.map(async (id) => (await read(id)).state),
+    )
+    expect(states.filter((state) => state === "waiting_ci")).toHaveLength(4)
+    expect(states.filter((state) => state === "queued")).toHaveLength(3)
+    // Once a machine is free they go on.
+    at.set(check("passed"))
+    await pass(3)
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
+    expect((await read(ids[4]!)).state).toBe("session_running")
+  })
+
   it("goes on with a comment, and then checks again", async () => {
     const at = await toChecks([queued()])
     const run = await read(at.id)
@@ -225,12 +253,122 @@ describe("a fix a person got because its checks took too long", () => {
     await pass()
     await pass(3)
   }
+  type At = Awaited<ReturnType<typeof timedOut>>
+  /** Its commit, or what Kaido made of it, has all that is on dev. */
+  const upToDate = (at: At, sha = `sha:${at.branch}`) =>
+    fakes.forge.commits.set(`${at.repo.fullName}:${sha}...dev`, [])
+  /** More of them, in the same repository. */
+  async function more(at: At, count: number) {
+    const { id: _, number: __, ...row } = await read(at.id)
+    const ids: string[] = []
+    for (let i = 1; i <= count; i++) {
+      const issue = await makeIssue(test.db, { appId: at.app.id })
+      await makeReport(test.db, { issueId: issue.id })
+      const branch = `${at.branch}-${i}`
+      fakes.forge.branches.add(`${at.repo.fullName}:${branch}`)
+      fakes.forge.checks.set(branch, [check("passed")])
+      const made = { head: branch, title: "A fix", body: "" }
+      const { repo } = at
+      await fakes.forge.openPullRequest(repo.fullName, { ...made, base: "dev" })
+      const pull = await fakes.forge.openPullRequest(repo.fullName, {
+        ...made,
+        base: "main",
+      })
+      if (!pull.ok) throw new Error(pull.message)
+      const { id } = await test.db.fixRun.create({
+        data: {
+          ...row,
+          number: 1000 + i,
+          issueId: issue.id,
+          branch,
+          headSha: `sha:${branch}`,
+          prNumber: pull.pullRequest.number,
+          timeline: row.timeline as Prisma.InputJsonArray,
+          ask: undefined,
+          reads: row.reads as Prisma.InputJsonValue,
+        } as Prisma.FixRunUncheckedCreateInput,
+      })
+      ids.push(id)
+    }
+    return ids
+  }
+  const statesOf = async (ids: string[]) =>
+    Promise.all(ids.map(async (id) => (await read(id)).state))
+
+  it("goes on one at a time for each target branch", async () => {
+    const at = await timedOut()
+    const ids = [at.id, ...(await more(at, 5))]
+    at.set(check("passed"))
+    for (let i = 0; i < 40; i++) {
+      await pass(3)
+      const states = await statesOf(ids)
+      const under = states.filter(
+        (state) => !["pr_for_human", "merged"].includes(state),
+      )
+      expect(under.length).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it("starts only into a free place", async () => {
+    const at = await timedOut({ parallelFixes: 1 })
+    at.set(check("passed"))
+    upToDate(at)
+    const next = await fix(at.app.id, at.repo.id)
+    await pass()
+    expect((await read(next)).state).toBe("session_running")
+    await later()
+    expect((await read(at.id)).state).toBe("pr_for_human")
+    await test.db.fixRun.delete({ where: { id: next } })
+    await later()
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("is tested on the newest target branch before it merges", async () => {
+    const at = await timedOut()
+    at.set(check("passed"))
+    const made = `merged:${at.branch}`
+    fakes.forge.checks.set(made, [check("pending")])
+    await later()
+    await pass()
+    expect(await read(at.id)).toMatchObject({
+      state: "waiting_ci",
+      headSha: made,
+    })
+    expect(at.into("dev")?.merged).toBe(false)
+    // It holds what is on dev now, so nobody is to merge it into main.
+    expect(
+      fakes.forge.calls.filter(({ method }) => method === "closePullRequest"),
+    ).toMatchObject([{ args: [at.into("main")!.number] }])
+    upToDate(at, made)
+    fakes.forge.checks.set(made, [check("passed")])
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
+    expect(await eventsOf(at.id)).toContain(MACHINE.updated)
+  })
+
+  it("goes to a person where the target branch moves each time", async () => {
+    const at = await timedOut()
+    at.set(check("passed"))
+    fakes.forge.checks.set(`merged:${at.branch}`, [check("passed")])
+    await later()
+    for (let i = 0; i < 12; i++) await pass(3)
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: CHECKS.keepsMoving("dev"),
+    })
+    expect(
+      fakes.forge.calls.filter(({ method }) => method === "mergeBranch"),
+    ).toHaveLength(3)
+    await later()
+    expect((await read(at.id)).state).toBe("pr_for_human")
+  })
 
   it("merges where it was to go once they pass", async () => {
     const at = await timedOut()
     await later()
     expect((await read(at.id)).state).toBe("pr_for_human")
     at.set(check("passed"))
+    upToDate(at)
     await later()
     expect((await read(at.id)).state).toBe("merged")
     expect(at.into("dev")?.merged).toBe(true)

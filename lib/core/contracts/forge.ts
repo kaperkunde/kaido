@@ -290,7 +290,13 @@ export interface ForgeAdapter {
     head: string,
   ): Promise<
     Result<
-      { files: string[]; additions: number; deletions: number },
+      {
+        files: string[]
+        additions: number
+        deletions: number
+        /** The same with each file's patch, as in `readPullFiles`. */
+        changes?: ForgeFileChange[]
+      },
       CompareErrorCode
     >
   >

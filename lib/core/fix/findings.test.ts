@@ -642,6 +642,36 @@ describe("a run", () => {
       expect((await read(b.id)).waitingForIssueId).toBeNull()
     })
 
+    it("does not wait for one on record that waits for it", async () => {
+      const at = await setUp({ parallelFixes: 3 })
+      const a = await fix(at)
+      const b = await fix(at)
+      await pass()
+      await names(b.id, a.issue.number)
+      expect((await read(b.id)).waitingForIssueId).toBe(a.issue.id)
+      // An earlier run met the same problem, and it is under that issue.
+      await test.db.fixerFinding.create({
+        data: {
+          orgId: at.orgId,
+          fixRunId: b.id,
+          target: "app",
+          title: "No tool",
+          body: "Tried: it.",
+          key: "no tool",
+          issueId: b.issue.id,
+        },
+      })
+      await say(a.id, `${ASKS}\n${told("No tool", { wait: true })}`)
+      expect((await findings(a.id))[0]).toMatchObject({
+        issueId: b.issue.id,
+        waitedAt: null,
+      })
+      expect(await read(a.id)).toMatchObject({
+        state: "paused",
+        waitingForIssueId: null,
+      })
+    })
+
     it("waits for two issues at most, filed ones too", async () => {
       const at = await setUp()
       const run = await fix(at)
