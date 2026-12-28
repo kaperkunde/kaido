@@ -10,6 +10,7 @@ import { cutShort } from "@/lib/core/fix/cut"
 import type { listOpenPulls } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
+import { RUNS } from "@/lib/strings/fix"
 import { OPINION, PULL_RUN, PULLS, WAITS } from "@/lib/strings/pulls"
 import { CARD } from "@/lib/strings/review"
 
@@ -84,9 +85,17 @@ function FixerRun({
           <Markdown text={run.note} />
         </Fold>
       )}
-      <Link href={paths.pullRun(run.runId)} className={LINK}>
-        {PULLS.details}
-      </Link>
+      <p className="flex flex-wrap gap-x-4">
+        <Link href={paths.pullRun(run.runId)} className={LINK}>
+          {PULLS.details}
+        </Link>
+        {/* The card that asks for a permission has it already. */}
+        {!run.permission && (
+          <ExternalLink href={run.sessionUrl} className={LINK}>
+            {RUNS.session}
+          </ExternalLink>
+        )}
+      </p>
     </div>
   )
 }
@@ -299,7 +308,7 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
               </Fold>
             )
           : work}
-        {(pull.issueNumber !== null || (fixRun && !answers)) && (
+        {(pull.issueNumber !== null || fixRun) && (
           // Its links are taller than their words, and must not lie over others.
           <p
             className={`-mb-3 flex flex-wrap gap-x-4 md:-mb-1.5 ${explained ? "" : "-mt-3 md:-mt-1.5"}`}
@@ -313,6 +322,11 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
               <Link href={paths.fixRun(fixRun.id)} className={LINK}>
                 {PULLS.fixRun(fixRun.number)}
               </Link>
+            )}
+            {fixRun && (
+              <ExternalLink href={fixRun.sessionUrl} className={LINK}>
+                {RUNS.session}
+              </ExternalLink>
             )}
           </p>
         )}

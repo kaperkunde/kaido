@@ -225,6 +225,10 @@ const pull = z.object({
       merges: z
         .boolean()
         .describe("It merges this one by itself: nobody needs to ask for it."),
+      sessionUrl: z
+        .string()
+        .nullable()
+        .describe("The session that wrote it: a person can talk to it there."),
     })
     .nullable(),
   createdAt: z.string(),
