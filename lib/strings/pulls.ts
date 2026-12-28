@@ -1,3 +1,5 @@
+import type { CloseReason } from "@/lib/generated/prisma/enums"
+
 import { MACHINE, OUTSIDE } from "./fix"
 
 /** The words of the pull requests screen and its overview section. */
@@ -291,8 +293,8 @@ export const PULL_RUN = {
   /** One line: what Kaido goes on with. */
   rebasedTo: (bot: string, sha: string, dropped: boolean) =>
     `${bot} moved it to ${sha}.${dropped ? " The fixer's commits are gone, so it starts again where checks fail." : ""}`,
-  otherWorkflow:
-    "Its bot pushed another change to files in .github than the one you saw. Look at it, then press Merge.",
+  otherProtected: (files: string) =>
+    `Its bot pushed another change to ${files} than the one you saw. Look at it, then press Merge.`,
   otherUpdate: "Its title changed after a rebase: it is another update now.",
   pusherUnknown: "GitHub does not say yet who pushed to it.",
   unknownAuthors:
@@ -594,12 +596,29 @@ export const MERGE = {
   recent: "Recently merged or closed",
 }
 
+const CLOSED_AS: Record<CloseReason, string> = {
+  fixed: "as fixed",
+  wont_fix: "as won't fix",
+  not_a_bug: "as not a bug",
+  spam: "as spam",
+  duplicate: "as a duplicate",
+  recovered: "as recovered",
+}
+
 /** Many pull requests at once: the plan, and what became of each. */
 export const TRIAGE = {
   permission: "A session asks to be allowed a step.",
   stacked: (number: number) =>
     `It goes into the branch of #${number}, so that one comes first.`,
   noOpinion: "Kaido has no opinion on this commit.",
+  /** Why the issue it was made for leaves it to a person. */
+  issue: {
+    confidential: (number: number) => `Its issue ${number} is confidential.`,
+    closed: (number: number, reason: CloseReason | null) =>
+      `Its issue ${number} was closed ${reason ? CLOSED_AS[reason] : "without a reason"}, not as fixed.`,
+  },
+  acceptIssue: (why: string) =>
+    `${why} Ask the person about this one by itself. If they agree, send its acceptIssue from triage_pull_requests along.`,
   /** Why the fixer did not take it up by itself. */
   auto: {
     fixingOff: (repo: string) => `Fixing is off for ${repo}.`,

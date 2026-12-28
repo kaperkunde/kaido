@@ -282,11 +282,13 @@ describe("what still stops the merge", () => {
   })
 })
 
-describe("a rebase of a change to a workflow", () => {
-  const CI = ".github/workflows/ci.yml"
+describe.each([
+  [".github/workflows/ci.yml", { mergeWorkflows: true }, { workflows: true }],
+  ["infra/main.tf", { protectedPaths: ["infra/**"] }, {}],
+])("a rebase of a change to a protected file: %s", (FILE, data, options) => {
   const change = (version: string, line = 10, near = "  test:") => [
     {
-      path: CI,
+      path: FILE,
       patch: `@@ -${line},3 +${line},3 @@ jobs:\n ${near}\n-uses: a/b@v1\n+uses: a/b@${version}`,
     },
   ]
@@ -294,15 +296,15 @@ describe("a rebase of a change to a workflow", () => {
 
   /** What they saw, and what the bot has there after its rebase. */
   async function rebased(before: Changes, after: Changes) {
-    const { repo } = await asked({}, false, { mergeWorkflows: true })
+    const { repo } = await asked({}, false, data)
     const { forge } = fakes
     const diff = (changes: Changes) => ({
-      files: [CI],
+      files: [FILE],
       additions: 1,
       deletions: 1,
       changes,
     })
-    rebase(repo, { files: [CI] })
+    rebase(repo, { files: [FILE] })
     forge.diffs.set(`${repo.fullName}:main...${HEAD}`, diff(before))
     forge.diffs.set(`${repo.fullName}:main...rebased`, diff(after))
     forge.patches.set(`${repo.fullName}#1`, after)
@@ -313,7 +315,7 @@ describe("a rebase of a change to a workflow", () => {
     await rebased(change("v2"), change("v2", 14))
     await bench.pass()
     await bench.pass(3)
-    expect(merges()).toMatchObject([{ args: [1, NEW, { workflows: true }] }])
+    expect(merges()).toMatchObject([{ args: [1, NEW, options] }])
   })
 
   it.each<[string, Changes, Changes]>([
@@ -321,12 +323,12 @@ describe("a rebase of a change to a workflow", () => {
     ["other lines around it", change("v2"), change("v2", 10, "  release:")],
     [
       "content that cannot be read",
-      [{ path: CI, patch: null }],
-      [{ path: CI, patch: null }],
+      [{ path: FILE, patch: null }],
+      [{ path: FILE, patch: null }],
     ],
   ])("takes a new press for %s", async (_, before, after) => {
     const repo = await rebased(before, after)
-    await stops(repo, "another change to files in .github")
+    await stops(repo, `another change to ${FILE} than`)
     const again = await requestMerge(test.db, {
       orgId: repo.orgId,
       repoId: repo.id,

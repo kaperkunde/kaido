@@ -40,6 +40,7 @@ type Row = {
   dependsOn: number | null
   merge: { runId: string; by: string | null } | null
   notAutomatic: string | null
+  acceptIssue: string | null
 }
 type Plan = {
   groups: { repo: string; base: string; pullRequests: Row[] }[]
@@ -353,6 +354,90 @@ describe("deciding several at once", () => {
     expect(await decide(repo, [choose(repo, 1, "merge")], false)).toMatchObject(
       [{ outcome: "refused" }],
     )
+  })
+
+  describe("one whose issue needs a closer look", () => {
+    /** The issue that Kaido's fixer made it for. */
+    async function madeFor(
+      repo: Repo,
+      prNumber: number,
+      data: Parameters<typeof makeIssue>[1],
+    ) {
+      const { appId } = await test.db.appRepo.findFirstOrThrow({
+        where: { repoId: repo.id },
+      })
+      const issue = await makeIssue(test.db, { appId, ...data })
+      await makeFixRun(test.db, {
+        issueId: issue.id,
+        repoId: repo.id,
+        state: "cancelled",
+        prNumber,
+      })
+      return issue
+    }
+
+    it.each([
+      ["confidential", { confidential: true }],
+      ["closed as won't fix", { status: "closed", closeReason: "wont_fix" }],
+      ["closed as not a bug", { status: "closed", closeReason: "not_a_bug" }],
+    ] as const)("asks for its reason: %s", async (_, data) => {
+      const { repo, choices } = await three()
+      for (const number of [1, 2, 3]) await madeFor(repo, number, data)
+      const { of } = await plan(repo)
+      const actions = ["merge", "fix", "close"]
+      for (const [i, action] of actions.entries()) {
+        const row = of(i + 1)
+        expect(row).toMatchObject({ kind: "decision", action })
+        expect(row.acceptIssue).toBeTruthy()
+        expect(row.reason).toContain(row.acceptIssue)
+      }
+
+      // Picked with the rest, or with another reason than its own.
+      const other = choices.map((one) => ({ ...one, acceptIssue: "Yes." }))
+      for (const picked of [choices, other]) {
+        for (const dryRun of [true, false]) {
+          const results = await decide(repo, picked, dryRun)
+          for (const [i, result] of results.entries()) {
+            expect(result.outcome).toBe("refused")
+            expect(result.says).toContain(of(i + 1).acceptIssue)
+          }
+        }
+      }
+      expect(bench.calls("mergePullRequest")).toEqual([])
+      expect(bench.calls("closePullRequest")).toEqual([])
+      expect(await test.db.pullRun.count()).toBe(0)
+
+      const named = choices.map((one) => ({
+        ...one,
+        acceptIssue: of(one.number).acceptIssue,
+      }))
+      expect(
+        (await decide(repo, named, false)).map(({ outcome }) => outcome),
+      ).toEqual(["done", "done", "done"])
+      expect(bench.calls("mergePullRequest")).toHaveLength(1)
+    })
+
+    it("stays routine for an open issue, or a fixed one", async () => {
+      const { repo } = await three()
+      await madeFor(repo, 1, { status: "open" })
+      await madeFor(repo, 3, { status: "closed", closeReason: "fixed" })
+      const { of } = await plan(repo)
+      for (const number of [1, 3]) {
+        expect(of(number)).toMatchObject({ kind: "routine", acceptIssue: null })
+      }
+    })
+
+    it("counts each issue it was made for", async () => {
+      const { repo } = await three()
+      const first = await madeFor(repo, 1, { confidential: true })
+      const second = await madeFor(repo, 1, {
+        status: "closed",
+        closeReason: "wont_fix",
+      })
+      const { acceptIssue } = (await plan(repo)).of(1)
+      expect(acceptIssue).toContain(`${first.number}`)
+      expect(acceptIssue).toContain(`${second.number}`)
+    })
   })
 
   it("tries a merge again that got stuck, only when it is chosen", async () => {

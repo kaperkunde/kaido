@@ -1,7 +1,12 @@
 import { pauseView, type PauseView } from "@/lib/core/fix/usage"
 import { nextDue } from "@/lib/core/review/schedule"
 import type { Db } from "@/lib/db"
-import type { Organization, PullRun, Repo } from "@/lib/generated/prisma/client"
+import type {
+  Issue,
+  Organization,
+  PullRun,
+  Repo,
+} from "@/lib/generated/prisma/client"
 import { env } from "@/lib/env"
 import { JUDGE, MERGE, PULL_RUN, PULLS, TRIAGE } from "@/lib/strings/pulls"
 
@@ -115,6 +120,78 @@ function sort(
     : decision(TRIAGE.noOpinion)
 }
 
+/** What about the issue it was made for needs a person's look, or null. */
+function issueWhy(
+  issues: Pick<Issue, "number" | "confidential" | "status" | "closeReason">[],
+): string | null {
+  const why = issues.flatMap((issue) => [
+    ...(issue.confidential ? [TRIAGE.issue.confidential(issue.number)] : []),
+    ...(issue.status === "closed" && issue.closeReason !== "fixed"
+      ? [TRIAGE.issue.closed(issue.number, issue.closeReason)]
+      : []),
+  ])
+  return why.length > 0 ? why.join(" ") : null
+}
+
+/** One whose issue needs a look is a decision, whatever else speaks for it. */
+function withIssue(
+  sorted: Sorted,
+  why: string | null,
+): Sorted & { acceptIssue: string | null } {
+  if (!why || sorted.kind === "at_work" || sorted.kind === "waiting") {
+    return { ...sorted, acceptIssue: null }
+  }
+  return {
+    ...decision(`${why} ${sorted.reason}`.trim(), sorted.action),
+    acceptIssue: sorted.action && why,
+  }
+}
+
+/** The issues that Kaido's fix runs made these for, by `keyOf`. */
+async function issuesOf(db: Db, orgId: string, rows: Row[]) {
+  const byRun = new Map(
+    rows.flatMap((row) => (row.fixRun ? [[row.fixRun.id, row] as const] : [])),
+  )
+  const runs = await db.fixRun.findMany({
+    where: {
+      orgId,
+      OR: [
+        { id: { in: [...byRun.keys()] } },
+        {
+          repoId: { in: [...new Set(rows.map((row) => row.repoId))] },
+          prNumber: { in: [...new Set(rows.map((row) => row.number))] },
+        },
+      ],
+    },
+    select: {
+      id: true,
+      repoId: true,
+      prNumber: true,
+      issue: {
+        select: {
+          number: true,
+          confidential: true,
+          status: true,
+          closeReason: true,
+        },
+      },
+    },
+    orderBy: { issue: { number: "asc" } },
+  })
+  const found = new Map<string, Map<number, (typeof runs)[number]["issue"]>>()
+  for (const { id, repoId, prNumber, issue } of runs) {
+    const row = byRun.get(id)
+    const keys = [
+      ...(row ? [keyOf(row)] : []),
+      ...(prNumber === null ? [] : [keyOf({ repoId, number: prNumber })]),
+    ]
+    for (const key of keys) {
+      found.set(key, (found.get(key) ?? new Map()).set(issue.number, issue))
+    }
+  }
+  return (row: Row) => [...(found.get(keyOf(row))?.values() ?? [])]
+}
+
 /** Why the rule did not take up one that waits for a person: as in ./care. */
 async function notAutomatic(
   db: Db,
@@ -166,6 +243,8 @@ export type Triaged = Sorted & {
   checks: Row["checks"]
   conflicts: boolean | null
   recommends: NonNullable<Row["opinion"]>["verdict"]
+  /** What a person has to accept, by itself, before `action` is taken. */
+  acceptIssue: string | null
   dependsOn: number | null
   /** A merge that was asked for, or that a verdict decided. */
   merge: { runId: string; by: string | null; head: string } | null
@@ -225,6 +304,7 @@ export async function sortedPulls(
         [keyOf({ repoId: run.repoId, number: run.prNumber }), run] as const,
     ),
   )
+  const issues = await issuesOf(db, orgId, items)
   const stored = new Map(
     repos.map((repo) => [
       repo.id,
@@ -248,7 +328,10 @@ export async function sortedPulls(
         sharedHead(pull.head, repo, { defaultBranch: null, pullRequests: open })
       const waiting = run?.merge && !isOver(run.state)
       const triaged: Triaged = {
-        ...sort(row, pull, run, { dependsOn, shared }),
+        ...withIssue(
+          sort(row, pull, run, { dependsOn, shared }),
+          issueWhy(issues(row)),
+        ),
         repoId: row.repoId,
         number: row.number,
         title: row.title,

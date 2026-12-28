@@ -370,7 +370,13 @@ export const triagePullRequests = defineAction({
               .enum(DECISIONS)
               .nullable()
               .describe(
-                "What decide_pull_requests takes for it. fix: the fixer puts it right, and then it merges without asking again. With a decision it means to try once more what failed before. Null: only the tools for a single one.",
+                "What decide_pull_requests takes for it. fix: the fixer puts it right, and then it merges without asking again. With a decision it needs acceptIssue where that is set, else it means to try once more what failed before. Null: only the tools for a single one.",
+              ),
+            acceptIssue: z
+              .string()
+              .nullable()
+              .describe(
+                "Its issue is confidential, or was closed for another reason than being fixed. Ask the person about this pull request by itself, with this reason, and send it back in its choice only if they accept that.",
               ),
             reason: z
               .string()
@@ -461,6 +467,7 @@ export const triagePullRequests = defineAction({
           head: row.head,
           kind: row.kind,
           action: row.action,
+          acceptIssue: row.acceptIssue,
           reason: row.reason,
           checks: row.checks,
           conflicts: row.conflicts,
@@ -491,13 +498,21 @@ const choice = z.object({
     .min(1)
     .max(200)
     .describe("The branch it goes into, as the person saw it."),
+  acceptIssue: z
+    .string()
+    .min(1)
+    .max(2000)
+    .optional()
+    .describe(
+      "Only where triage_pull_requests gives one: exactly that text, once the person was asked about this pull request by itself and accepted it. A yes to several at once is not enough.",
+    ),
 })
 
 export const decidePullRequests = defineAction({
   name: "decide_pull_requests",
   title: "Decide several pull requests at once",
   description:
-    "Use this when a person chose from triage_pull_requests what to merge, have fixed or close. Call it with dryRun first: it looks at each on GitHub, also for protected files, and changes nothing. Tell the person what would happen, by repository and target branch, and call it again without dryRun only for those they said yes to. Each gets its own answer, and one that is refused stops none of the others. It never merges past a warning, missing checks or protected files: decide those one by one with merge_pull_request or close_pull_request. Each fix starts a session of the fixer, which the rule's daily limit does not count: say so. A merge joins the batch where the repository has batching on.",
+    "Use this when a person chose from triage_pull_requests what to merge, have fixed or close. Call it with dryRun first: it looks at each on GitHub, also for protected files, and changes nothing. Tell the person what would happen, by repository and target branch, and call it again without dryRun only for those they said yes to. One with acceptIssue needs a yes of its own to that reason. Each gets its own answer, and one that is refused stops none of the others. It never merges past a warning, missing checks or protected files: decide those one by one with merge_pull_request or close_pull_request. Each fix starts a session of the fixer, which the rule's daily limit does not count: say so. A merge joins the batch where the repository has batching on.",
   kind: "write",
   // Not destructive: as merge_pull_request and close_pull_request.
   idempotent: true,

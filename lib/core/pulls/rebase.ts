@@ -13,7 +13,6 @@ import type { PullRun } from "@/lib/generated/prisma/client"
 import { PULL_RUN } from "@/lib/strings/pulls"
 
 import { FORGE_ACCOUNT } from "./authors"
-import { isCi } from "./block"
 
 /**
  * An update bot rebases its own pull requests, each time another one is
@@ -25,11 +24,11 @@ type Linked = { forge: ForgeAdapter; repo: RepoName }
 
 /**
  * `dropped`: commits of the fixer are gone. `kept`: some are still there.
- * `workflows`: it is the bot's rebase, but what it changes in `.github` is not
- * what the person saw.
+ * `others`: it is the bot's rebase, but what it changes in these protected
+ * files is not what the person saw.
  */
 export type Rebase =
-  | { same: false; workflows?: true }
+  | { same: false; others?: string[] }
   | ({ same: true } & {
       dropped: boolean
       kept: boolean
@@ -56,22 +55,23 @@ const wordsOf = ({ path, from, patch }: ForgeFileChange) =>
     : JSON.stringify([path, from ?? null, patch.replace(/^@@ .*$/gm, "@@")])
 
 /**
- * Whether each change to what runs the checks is one of those `seen`. Names
- * are not enough here: the merge may use the permission for workflow files.
+ * The protected files whose change is none of those `seen`. Names are not
+ * enough here: a person has to have looked at what changes in them.
  */
-function sameCi(
+function notSeen(
   now: { files: string[]; changes?: ForgeFileChange[] },
   seen: { changes?: ForgeFileChange[] }[],
-): boolean {
+  isProtected: (file: string) => boolean,
+): string[] {
   const known = new Set(
     seen.flatMap(({ changes }) => (changes ?? []).map(wordsOf)),
   )
-  return now.files.filter(isCi).every((file) => {
+  return now.files.filter(isProtected).filter((file) => {
     const change = now.changes?.find(
       ({ path, from }) => path === file || from === file,
     )
     const words = change ? wordsOf(change) : null
-    return words !== null && known.has(words)
+    return words === null || !known.has(words)
   })
 }
 
@@ -108,6 +108,7 @@ export async function readRebase(
   run: Pick<PullRun, "title" | "headRef" | "baseRef" | "startSha" | "headSha">,
   pr: ForgePullRequestState,
   sha: string | null,
+  isProtected: (file: string) => boolean,
 ): Promise<Result<Rebase, CompareErrorCode>> {
   const other = ok({ same: false as const })
   const bot = pr.author
@@ -160,7 +161,7 @@ export async function readRebase(
   )
   if (!after!.ok) return orOther(after!)
   const seen = new Set<string>()
-  const diffs: Parameters<typeof sameCi>[1] = []
+  const diffs: Parameters<typeof notSeen>[1] = []
   for (const diff of before) {
     if (!diff.ok) return orOther(diff)
     diffs.push(diff)
@@ -173,7 +174,8 @@ export async function readRebase(
   if (!last.ok) return orOther(last)
   if (last.push?.sha !== sha) return fail("UNAVAILABLE", PULL_RUN.pusherUnknown)
   if (last.push.by !== bot) return other
-  return sameCi(after!, diffs)
+  const others = notSeen(after!, diffs, isProtected)
+  return others.length === 0
     ? ok({ same: true, dropped, kept })
-    : ok({ same: false, workflows: true })
+    : ok({ same: false, others })
 }

@@ -251,11 +251,15 @@ wizard does not take it for the user's own first app.
   on this commit and nothing else speaks against: forks, reviews, files under
   `.github`, holds and what builds on another open one are a `decision`. It also
   says why the rule left one alone, by the same checks as `care.ts`.
+  One whose issue is confidential, or closed for another reason than being
+  fixed, is a `decision` too: it says so, and has that reason in `acceptIssue`
+  where it could be decided together with others.
 - `decide.ts` carries out a person's choice of them, one after another, through
   `requestMerge` and `closePull`. It takes only the action the sorting offers at
   the head and base they saw, reads the protected files of that commit first, and
   never sends a confirmation (`acceptHold`, `acceptMissing`, `acceptNoChecks`,
-  `anyway`): what needs one is decided alone.
+  `anyway`): what needs one is decided alone. The only thing it takes is
+  `acceptIssue`, sent back for that very pull request.
 
 ## Kaido's opinion on a pull request
 
@@ -393,9 +397,10 @@ wizard does not take it for the user's own first app.
   update it opened (`lib/core/pulls/rebase.ts`). The bot made the push, every
   commit beyond the base is signed as its own or was added by the fixer in this
   run, and title, branch and base are the same, with no file more than on the
-  commit the person saw. In `.github/**` the changes themselves have to be the
-  same, by their patches: else, or where the forge does not show one, the merge
-  ends and takes a new press. The run goes on at the new head and waits for the
+  commit the person saw. In `.github/**` and the repository's protected paths the
+  changes themselves have to be the same, by their patches: else, or where the
+  forge does not show one, the merge ends and takes a new press. The run goes on
+  at the new head and waits for the
   checks that ran before (`startSha` stays). The title is compared until the
   merge, as a bot writes it after the push. Where the fixer's commits are gone,
   what they were tried for no longer counts.

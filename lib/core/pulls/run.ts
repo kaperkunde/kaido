@@ -740,7 +740,11 @@ async function overtaken(
   let why = changed(pr, sha, run, expected)
   // A verdict is for the head it judged: only a person's press outlives this.
   if (why === PULL_RUN.pushed && run.merge && run.mergeBy !== null) {
-    const rebase = await readRebase(linked, run, pr, sha)
+    const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+    const isProtected = picomatch(protectedFor(repo), { dot: true })
+    const rebase = await readRebase(linked, run, pr, sha, (file) =>
+      isProtected(file),
+    )
     if (!rebase.ok) {
       await forgeTrouble(db, run, now, rebase.message)
       return true
@@ -773,7 +777,9 @@ async function overtaken(
       }
       return true
     }
-    if (rebase.workflows) why = PULL_RUN.otherWorkflow
+    if (rebase.others) {
+      why = PULL_RUN.otherProtected(oneLine(rebase.others.join(", ")))
+    }
   }
   // A bot pushes first and writes the new title after that.
   const other =
