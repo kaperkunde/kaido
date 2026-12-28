@@ -46,6 +46,8 @@ export type Around = {
     merges: boolean
     /** Its checks are queued: no machine is free. */
     queued?: boolean
+    /** A person has to give the App one before it goes on. */
+    permission?: boolean
   } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
@@ -141,12 +143,13 @@ export function notStarted(
 
 /** While a fix run has its branch. */
 function fixing(
-  { number, state, merges, queued }: NonNullable<Around["fixRun"]>,
+  { number, state, merges, queued, permission }: NonNullable<Around["fixRun"]>,
   pressed: boolean,
 ): Standing {
   if (state === "paused" || state === "blocked") {
     return you(WAITS.fixAsks(number))
   }
+  if (permission) return you(MACHINE.permission)
   if (pressed) return others(WAITS.fixThenMerge(number))
   if (!merges) return others(WAITS.fixer)
   if (queued) return others(WAITS.machine(true))

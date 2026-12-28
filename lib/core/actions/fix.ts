@@ -263,6 +263,11 @@ const summary = z.object({
     .describe(
       "Its checks came in late, and another such run into the same branch goes first. It goes on by itself, also in state pr_for_human; nobody has to do anything.",
     ),
+  waitsForPermission: z
+    .boolean()
+    .describe(
+      "Its checks passed, and the newest target branch, which has a workflow change, has to be tested with it. For that a person gives the GitHub App the Workflows permission (workflowPermission in get_fix_setup). Then it goes on by itself, and so do the others for that branch, which wait for their turn.",
+    ),
   buildsOnIssue: z
     .number()
     .int()

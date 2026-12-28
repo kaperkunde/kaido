@@ -193,7 +193,10 @@ async function resumeWith(
         { state: { in: ["pr_open", "pr_for_human", "waiting_outside"] } },
         { state: "queued", waitingForIssueId: { not: null } },
         { state: "queued", waitingForPull: { not: null } },
-        { state: "waiting_ci", ciState: { in: [CI.queued, CI.batch] } },
+        {
+          state: "waiting_ci",
+          ciState: { in: [CI.queued, CI.batch, CI.permission] },
+        },
         { id: asking?.id ?? "" },
       ],
       sessionId: { not: null },

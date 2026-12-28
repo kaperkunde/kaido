@@ -199,7 +199,8 @@ webhook. Never put it on the forge or in the public API's answer.
   `.github/**`, also where `Repo.protectedPaths` leaves that out.
 - A pull request that changes `.github/**` merges only by a person's press, and
   not at all where `Repo.mergeWorkflows` is off: then on GitHub. The press uses
-  `workflowToken` (`lib/core/forge/github/app.ts`), made for that one call; the
+  `workflowToken` (`lib/core/forge/github/app.ts`), made for that one call, and
+  so does bringing the newest target branch into a late one's branch; the
   token for all else (`installationToken`) is minted without `workflows`.
 - `protectedFiles` and `protectedWhy` on both kinds of run are for the card. The
   reason is the session's (`Protected:` in its note), so untrusted.
@@ -571,11 +572,21 @@ wizard does not take it for the user's own first app.
   (`goOnLate` in `lib/core/pulls/run.ts`). While fixing is off neither starts
   anything; both go on once it is on again. One whose expected checks never
   showed ends, and the next press names them.
+- Merges that a version before stopped for that time are taken up by
+  `pulls/take-up.ts`, never by a migration: only a person's press of the last 7
+  days, whose issue is open or fixed by that pull request, and nothing held or
+  closed since. Each stays `stopped` until its checks are in and it is its turn,
+  so that the version before never finds many at once.
 - Their checks can be days old, so without batches one goes on at a time for
   each branch, of both kinds together (`lib/core/fix/late.ts`; one whose session
   has waited an hour for a person lets the next go), and it merges only at a
   commit that has all of that branch: else Kaido merges the branch in and waits
-  for the checks again, three times at most. A fix run's pull request into
+  for the checks again, three times at most. If the pull request's own change to
+  a protected file is not the same after that, or cannot be compared, the merge
+  waits for another press (`changedOtherwise`). Where the branch brings a
+  workflow change and the App lacks the permission, the first one keeps its turn
+  and waits for that (`ciState` "waiting for a permission", `stuck.update`), so
+  that a person is asked once for each branch. A fix run's pull request into
   another base branch is closed then, as it would bring the target branch along.
   Those that wait for their turn say so (`ciState` "waiting for its turn",
   `awaits.turn`) and need nobody.
@@ -613,11 +624,14 @@ wizard does not take it for the user's own first app.
   member's own commit either (`leftOut`).
 - A slow check that was skipped or did not start is not passed (`judgeBatch`),
   also with batching off while `slowChecks` names it (`ownChecks`): the workflow
-  may still skip it. Turning it on takes a trial (`try_batching`) that saw them
+  may still skip it. GitHub names a skipped matrix job without its values or with
+  the expression as written, and `slowOf` finds the slow checks it stands for.
+  Turning it on takes a trial (`try_batching`) that saw them
   run on such a branch, on an empty commit of its own. Kaido shows the lines for
   the workflow and does not change it.
 - Its wait for checks follows the rules above: the limit for each that runs,
-  and 3 days in the queue.
+  and 3 days in the queue. GitHub cancels a job after a day there (`isCut`): the
+  same batch is built and queued again, until the 3 days are over.
 
 ## Checks that fail for a reason outside the code
 

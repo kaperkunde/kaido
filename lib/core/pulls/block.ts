@@ -49,6 +49,8 @@ const stuck = z.object({
     .object({ sha: z.string(), files: z.array(z.string()) })
     .nullable()
     .default(null),
+  /** With permission: it is for the newest base branch, which has a change. */
+  update: z.boolean().default(false),
 })
 
 export type Stuck = z.output<typeof stuck>
@@ -115,10 +117,14 @@ export function blockOf({
 }): MergeBlock | null {
   const active = run && !isOver(run.state) ? run : undefined
   const at = active?.merge ? stuckOf(active) : null
-  const permission = (from: string[], then: string): MergeBlock => ({
+  const permission = (
+    from: string[],
+    then: string,
+    why = BLOCK.permission.why(from),
+  ): MergeBlock => ({
     code: "permission",
     title: BLOCK.permission.title,
-    why: BLOCK.permission.why(from),
+    why,
     said: null,
     steps: permissionSteps(connection),
     then,
@@ -127,7 +133,12 @@ export function blockOf({
   if (at?.code === "permission") {
     return permission(
       at.files,
-      at.push ? BLOCK.permission.thenAdds : BLOCK.permission.then,
+      at.push
+        ? BLOCK.permission.thenAdds
+        : at.update
+          ? BLOCK.permission.thenUpdates
+          : BLOCK.permission.then,
+      at.update ? BLOCK.permission.whyUpdate : undefined,
     )
   }
   if (at?.code === "forge_rule" || at?.code === "unknown") {

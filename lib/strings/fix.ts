@@ -354,6 +354,10 @@ export const MACHINE = {
   /** Another late one goes first. Also the outcome and what the card says. */
   turn: "Its checks are in. It goes on by itself when its turn comes.",
   turnChip: "Waits for its turn",
+  /** To bring in a workflow change of the target branch. */
+  permission:
+    "Waits for you: Kaido needs the “Workflows” permission on GitHub to test this with the newest code. Others for the same branch wait for it too.",
+  permissionChip: "Waits for a permission",
   /** Its checks were on older code. The detail names the branch. */
   updated: "Tested again with the newest code",
 }

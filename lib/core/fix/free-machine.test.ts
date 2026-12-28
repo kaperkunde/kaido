@@ -231,6 +231,52 @@ describe("a fix whose checks are queued", () => {
   })
 })
 
+describe("a fix whose slow checks were skipped", () => {
+  const skipped = (name: string) => ({
+    ...check("passed", name),
+    skipped: true,
+  })
+
+  it.each([
+    [
+      "with its expression",
+      "e2e (${{ matrix.shard }})",
+      ["e2e (1)", "e2e (2)"],
+    ],
+    ["in the middle", "e2e ${{ matrix.os }} run", ["e2e linux run"]],
+    ["without its values", "e2e", ["e2e (1)"]],
+    ["as the one that calls them", "e2e", ["e2e / shard (1)"]],
+  ])("does not merge with a job named %s", async (_, name, slowChecks) => {
+    const at = await toChecks([check("passed", "lint"), skipped(name)], {
+      slowChecks,
+    })
+    await pass(10)
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    expect(fakes.forge.pullRequests.some((pull) => pull.merged)).toBe(false)
+    // Another run of the workflow did them after all.
+    at.set(
+      check("passed", "lint"),
+      skipped(name),
+      ...slowChecks.map((slow) => check("passed", slow)),
+    )
+    await pass(3)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("merges where another job was skipped", async () => {
+    const at = await toChecks(
+      [
+        check("passed", "lint"),
+        skipped("deploy (${{ matrix.to }})"),
+        skipped("e2e-report"),
+      ],
+      { slowChecks: ["e2e (1)"] },
+    )
+    await pass(10)
+    expect((await read(at.id)).state).toBe("merged")
+  })
+})
+
 describe("a fix whose checks run one after another", () => {
   const jobs = ["one", "two", "three", "four", "five"]
   const work = (from: Date, minutes: number) =>
@@ -504,6 +550,34 @@ describe("a fix a person got because its checks took too long", () => {
     await pass(3)
     expect((await read(at.id)).state).toBe("merged")
     expect(await eventsOf(at.id)).toContain(MACHINE.updated)
+  })
+
+  it("asks once for the permission to bring in a workflow change", async () => {
+    const at = await timedOut()
+    const [next] = await more(at, 1)
+    at.set(check("passed"))
+    fakes.forge.guardsBranches = true
+    fakes.forge.workflows = false
+    for (let i = 0; i < 4; i++) await later()
+    const row = await test.db.fixRun.findUniqueOrThrow({
+      where: { id: at.id },
+      include: runInclude,
+    })
+    expect(row.state).toBe("waiting_ci")
+    expect(runSummary(row).waitsForPermission).toBe(true)
+    expect(await read(next!)).toMatchObject({ ciState: "waiting for its turn" })
+    const events = await eventsOf(at.id)
+    expect(events.filter((event) => event === MACHINE.permission)).toHaveLength(
+      1,
+    )
+
+    fakes.forge.workflows = true
+    for (const { branch } of [at, { branch: `${at.branch}-1` }]) {
+      fakes.forge.checks.set(`merged:${branch}`, [check("passed")])
+      upToDate(at, `merged:${branch}`)
+    }
+    for (let i = 0; i < 3; i++) await later()
+    expect(await statesOf([at.id, next!])).toEqual(["merged", "merged"])
   })
 
   it("goes to a person where the target branch moves each time", async () => {

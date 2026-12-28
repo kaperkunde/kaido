@@ -1,5 +1,8 @@
 import { githubHost } from "@/lib/core/forge/github/app"
-import { waitsForMachine } from "@/lib/core/fix/free-machine"
+import {
+  waitsForMachine,
+  waitsForPermission,
+} from "@/lib/core/fix/free-machine"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
 import { CI } from "@/lib/core/fix/states"
 import {
@@ -437,6 +440,7 @@ export async function listOpenPulls(
                 state: holder.state,
                 merges,
                 queued: waitsForMachine(holder),
+                permission: waitsForPermission(holder),
               },
               needsPerson,
               turn,

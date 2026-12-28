@@ -82,6 +82,8 @@ export const CI = {
   timedOut: "timed out",
   /** They came in after that, and another late one goes first (`late.ts`). */
   turn: "waiting for its turn",
+  /** They passed, and the newest target branch may not be brought in. */
+  permission: "waiting for a permission",
   none: "no checks",
   conflicts: "conflicts",
 }

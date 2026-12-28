@@ -48,6 +48,7 @@ export const BATCH = {
     `Tests ${numbers(list)} on the newest ${base}`,
   testsBase: (base: string) => `Tests ${base} alone`,
   moved: (base: string) => `${base} has moved: built again`,
+  cut: "GitHub cancelled the tests, as no machine took them in a day: queued again",
   changed: "Something in it changed: built again",
   failed: (names: string[]) => `Failed: ${named(names)}`,
   again: "Failed alone: tested once more",

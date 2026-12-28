@@ -10,6 +10,31 @@ export type Judged =
   /** Slow checks that were skipped, or any that has to run and did not start. */
   | { state: "never"; names: string[] }
   | { state: "no_machine" }
+  /** The forge gave up waiting for one. */
+  | { state: "cut" }
+
+/** GitHub cancels a job that waited a day for a machine. A little less. */
+const CUT_AFTER_MS = 23 * 60 * 60_000
+/** One that ran for longer than this had a machine. */
+const RAN_MS = 60_000
+
+/**
+ * Cancelled because no machine took it, which says nothing about the change. A
+ * job that ran into its own time limit is cancelled too, and one that a person
+ * cancelled: those are not this.
+ */
+export function isCut(
+  { cancelled, startedAt, finishedAt }: ForgeCheckRun,
+  testingAt: Date,
+): boolean {
+  if (!cancelled || !finishedAt) return false
+  // Its start is when it was made, or when it was cancelled.
+  const took = startedAt ? +finishedAt - +startedAt : 0
+  return (
+    +finishedAt - +testingAt >= CUT_AFTER_MS &&
+    (took < RAN_MS || took >= CUT_AFTER_MS)
+  )
+}
 
 /**
  * How the checks on a batch's commit stand. Every slow check has to have run
@@ -32,7 +57,10 @@ export function judgeBatch(
       !skipped &&
       (required.length === 0 || required.includes(name) || slow.includes(name)),
   )
-  const failing = live.filter(({ state }) => state === "failed")
+  const cut = live.filter((run) => isCut(run, at.testingAt))
+  const failing = live.filter(
+    (run) => run.state === "failed" && !cut.includes(run),
+  )
   if (failing.length > 0) return { state: "failed", failing, timedOut: false }
   const open = live.filter(({ state }) => state === "pending")
   if (open.length > 0) {
@@ -56,6 +84,7 @@ export function judgeBatch(
     }
     return { state: "running", busy: true, queued }
   }
+  if (cut.length > 0) return { state: "cut" }
   const names = [
     ...new Set([
       ...slow.filter((name) => !live.some((run) => run.name === name)),
