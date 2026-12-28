@@ -29,6 +29,7 @@ import { removalStrings } from "@/lib/strings/admin"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 
+import { aliveRuns, endDeadRuns, whileAlive } from "./alive"
 import {
   readAnswer,
   VERDICT_TOOL,
@@ -44,7 +45,7 @@ import {
   rulesMessage,
   type PromptCandidate,
 } from "./prompt"
-import { isBeingReviewed, issuesInHand, STALE_MS } from "./progress"
+import { isBeingReviewed, issuesInHand } from "./progress"
 import { issuesToReview } from "./select"
 
 const CANDIDATES = 8
@@ -444,10 +445,15 @@ async function carryOut(
   for (const [i, { id, number }] of issues.entries()) {
     try {
       if (i > 0) {
-        await db.reviewRun.update({
-          where: { id: run.id },
-          data: { pending: issues.slice(i).map((issue) => issue.id) },
+        const { count } = await db.reviewRun.updateMany({
+          where: { id: run.id, finishedAt: null },
+          data: {
+            pending: issues.slice(i).map((issue) => issue.id),
+            aliveAt: new Date(),
+          },
         })
+        // Taken for dead, so another run may have the rest in hand.
+        if (count === 0) break
       }
       const result = await reviewOne(db, id, run, model, now ?? new Date())
       failures = 0
@@ -473,8 +479,9 @@ async function carryOut(
       }
     }
   }
-  return db.reviewRun.update({
-    where: { id: run.id },
+  // One that was taken for dead stays ended as it was.
+  await db.reviewRun.updateMany({
+    where: { id: run.id, finishedAt: null },
     data: {
       issuesReviewed: reviewed,
       counts,
@@ -483,6 +490,7 @@ async function carryOut(
       finishedAt: new Date(),
     },
   })
+  return db.reviewRun.findUniqueOrThrow({ where: { id: run.id } })
 }
 
 const running = new Set<string>()
@@ -533,28 +541,33 @@ export async function startReviewRun(
   running.add(org.id)
   let started = false
   try {
-    const unfinished = await db.reviewRun.count({
-      where: {
-        orgId: org.id,
-        finishedAt: null,
-        trigger: { not: "single" },
-        startedAt: { gt: new Date(Date.now() - STALE_MS) },
-      },
-    })
-    if (unfinished > 0) return busy()
     const issues = await issuesForRun(db, org.id, input.trigger === "arrival")
     const model = modelOf(db, config, org.model, input.trigger === "manual")
-    const run = await db.reviewRun.create({
-      data: {
-        orgId: org.id,
-        trigger: input.trigger,
-        model: model.model,
-        pending: issues.map((issue) => issue.id),
-      },
+    const run = await db.$transaction(async (tx) => {
+      // `running` knows this process alone: another container may start one too.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`review:${org.id}`}, 0))`
+      const now = new Date()
+      await endDeadRuns(tx, org.id, now)
+      const others = await tx.reviewRun.count({
+        where: {
+          AND: [aliveRuns(org.id, now), { trigger: { not: "single" } }],
+        },
+      })
+      if (others > 0) return null
+      return tx.reviewRun.create({
+        data: {
+          orgId: org.id,
+          trigger: input.trigger,
+          model: model.model,
+          pending: issues.map((issue) => issue.id),
+          aliveAt: now,
+        },
+      })
     })
-    const done = carryOut(db, run, issues, model, input.now).finally(() =>
-      running.delete(org.id),
-    )
+    if (!run) return busy()
+    const done = whileAlive(db, run.id, () =>
+      carryOut(db, run, issues, model, input.now),
+    ).finally(() => running.delete(org.id))
     started = true
     pending.add(done)
     void done
@@ -606,13 +619,16 @@ export async function reviewIssue(
             trigger: "single",
             model: model.model,
             pending: [issue.id],
+            aliveAt: new Date(),
           },
         }),
   )
   if (!run) return fail("CONFLICT", "This issue is being reviewed already.")
   let result: Result<Reviewed>
   try {
-    result = await reviewOne(db, issue.id, run, model, input.now ?? new Date())
+    result = await whileAlive(db, run.id, () =>
+      reviewOne(db, issue.id, run, model, input.now ?? new Date()),
+    )
   } catch (thrown) {
     console.error(`[review] #${issue.number} failed: ${safeWords(thrown)}`)
     result = fail(
