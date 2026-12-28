@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { askSchema } from "@/lib/core/contracts/ask"
-import { PULL_ASK } from "@/lib/strings/pulls"
+import { HOLD, PULL_ASK } from "@/lib/strings/pulls"
 
 import { pullAsk } from "./ask"
 
@@ -44,6 +44,17 @@ describe("what is asked about a pull request", () => {
 
   it("is about its title where there is nothing more to say", () => {
     expect(pullAsk(pull).summary).toBe("Pin the runner")
+  })
+
+  it("gives the reason to close once", () => {
+    const summary = "Nothing uses it."
+    const ask = pullAsk({
+      ...pull,
+      opinion: { verdict: "close", summary },
+      waitsFor: HOLD.close(summary),
+    })
+    expect(ask).toMatchObject({ summary })
+    expect(ask).not.toHaveProperty("why")
   })
 
   it("takes the session's words, and adds what is missing", () => {

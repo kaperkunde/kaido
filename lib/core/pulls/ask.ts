@@ -67,7 +67,12 @@ export function pullAsk(pull: {
                 ? ["fix", "fix"]
                 : ["hold", "hold"]
               : ["merge", "merge"]
-  const why = form.why ?? (pull.waitsFor ? upTo(pull.waitsFor, 400) : undefined)
+  // With nothing more to say it is the title, which the card has already.
+  const summary =
+    form.summary ?? (pull.opinion?.summary || upTo(pull.title, 400))
+  // The words of a hold to close are the opinion's: said once.
+  const waits = pull.waitsFor?.endsWith(summary) ? null : pull.waitsFor
+  const why = form.why ?? (waits ? upTo(waits, 400) : undefined)
   const recommended = form.recommended ?? {
     action,
     ...(action === "hold" ? { then: PULL_ASK.hold } : {}),
@@ -84,8 +89,7 @@ export function pullAsk(pull: {
     .filter((one) => can[one])
     .map((action) => ({ action }))
   return {
-    // With nothing more to say it is the title, which the card has already.
-    summary: form.summary ?? (pull.opinion?.summary || upTo(pull.title, 400)),
+    summary,
     question:
       form.question ??
       (asks === "fix" && pull.onGithub

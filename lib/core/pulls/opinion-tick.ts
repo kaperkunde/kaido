@@ -114,15 +114,16 @@ async function lookAt(
   // A fixed rule decides it, once the list has read the diff too.
   if (databaseMoves(files).length > 0) return "changed"
 
-  const diff = diffKey(files)
+  const change = diffKey(files)
   const snapshot = await db.pullRequestSnapshot.findUnique({
     where: { repoId: pull.repoId },
   })
   const stored = storedPulls(snapshot?.items).find(
     (item) => item.number === pull.number && item.headSha === pull.head,
   )
-  if (!row.verdict && diff && stored && !stored.headByPerson) {
-    // A bot rebased it: what was said of the same change still holds.
+  /** A bot rebased it: what was said of the same change still holds. */
+  const takeOver = async (diff: string | null): Promise<boolean> => {
+    if (row.verdict || !diff || !stored || stored.headByPerson) return false
     const same = await db.pullOpinion.findFirst({
       where: {
         repoId: pull.repoId,
@@ -131,17 +132,20 @@ async function lookAt(
         diff,
         verdict: { not: null },
         pending: false,
+        tries: 0,
       },
       orderBy: { madeAt: "desc" },
     })
-    if (same) {
-      await save(same, diff)
-      return "done"
-    }
+    if (same) await save(same, diff)
+    return same !== null
   }
+  if (await takeOver(change)) return "done"
 
   const uses = await findUses(forge, repo, pr.base, changedPackages(files))
   const unchecked = uses.some(({ state }) => state === "unknown")
+  // Under a key of its own: it holds only while the check still fails.
+  const diff = unchecked && change ? `unchecked:${change}` : change
+  if (unchecked && (await takeOver(diff))) return "done"
   const said = await askOpinion(
     runModel,
     model,
@@ -158,10 +162,20 @@ async function lookAt(
     unchecked,
   )
   if (!said) return "failed"
-  // Without the diff no rebase takes it over: the check may work by then.
-  await save(said, unchecked ? null : diff)
+  await save(said, diff)
   return "done"
 }
+
+/**
+ * No new one could be made, so what was said before, also of older commits,
+ * ends without a mark of its age. Only a step stays, as it holds a merge that
+ * could do harm.
+ */
+const dropOld = (db: Db, { repoId, prNumber }: PullOpinion) =>
+  db.pullOpinion.updateMany({
+    where: { repoId, prNumber, verdict: { not: "step" } },
+    data: { verdict: null, summary: null, diff: null, madeAt: null },
+  })
 
 /** One pass over every organization. Returns how many it looked at. */
 export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
@@ -226,6 +240,7 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
           where: { id: row.id },
           data: { tries, pending: tries < MAX_TRIES },
         })
+        if (tries >= MAX_TRIES) await dropOld(db, row)
       }
       if (failures >= FAILURES_IN_A_ROW) return looked
     }
@@ -252,7 +267,10 @@ export async function tick(db: Db): Promise<string> {
   return "started"
 }
 
-/** A person asks for a new one. What it said before holds until then. */
+/**
+ * A person asks for a new one. What it said before holds until then, or until
+ * none could be made.
+ */
 export async function askAgain(
   db: Db,
   input: { orgId: string; repoId: string; number: number; now: Date },

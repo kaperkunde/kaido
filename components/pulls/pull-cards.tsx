@@ -163,25 +163,24 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
       {opinion?.summary && !isTold(opinion.summary) && (
         <Words text={opinion.summary} />
       )}
-      {none && !isTold(none) && (
-        <p className="text-muted-foreground text-sm">{none}</p>
-      )}
       {/* Once the fixer is at it, somebody has decided already. */}
       {opinion?.verdict && !working && (
         <p className="text-muted-foreground text-sm">
           {OPINION.recommends}: {OPINION.verdict[opinion.verdict]}
         </p>
       )}
-      {judged && !(hold && judged.reason.endsWith(hold)) && (
-        <Judged {...judged} />
-      )}
+      {judged &&
+        !isTold(judged.reason) &&
+        !(hold && judged.reason.endsWith(hold)) && <Judged {...judged} />}
     </>
   )
   const work = fixer && !pull.merged && (
     <FixerRun run={fixer} outcome={saidAbove ? null : said} />
   )
   const waits = waitsFor && waitsFor !== hold && !isTold(waitsFor)
-  const explained = Boolean(ask ? opinion || judged || waits || work : work)
+  const explained = Boolean(
+    ask ? opinion?.verdict || judged || waits || work : work,
+  )
 
   return (
     <li className="border-border bg-card rounded-card flex min-w-0 flex-col gap-1 border p-4">
@@ -232,6 +231,10 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
         <Words text={said} />
       )}
       {hold && !saysHold(pull) && !isTold(hold) && <Words text={hold} />}
+      {/* In sight, so that nobody takes the question for Kaido's advice. */}
+      {none && !isTold(none) && (
+        <p className="text-muted-foreground text-sm">{none}</p>
+      )}
       {!ask && advice}
       {pull.protectedChange && <Words text={pull.protectedChange} />}
 
