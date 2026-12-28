@@ -30,6 +30,10 @@ import {
   SETTINGS_ID,
 } from "@/lib/core/fix/findings"
 import { CHECK_MINUTES, suggestCheckLimit } from "@/lib/core/fix/check-limit"
+import {
+  GENERAL_INSTRUCTIONS_MAX,
+  REPO_INSTRUCTIONS_MAX,
+} from "@/lib/core/fix/instructions"
 import { goOnWithout } from "@/lib/core/fix/permission"
 import { runDetail, runInclude, runSummary } from "@/lib/core/fix/read"
 import {
@@ -405,7 +409,11 @@ export const getFixSetup = defineAction({
             "Whether the GitHub App lacks the permission that merging workflow files needs, and what a person does about it.",
           ),
         environmentId: z.string().nullable(),
-        instructions: z.string(),
+        instructions: z
+          .string()
+          .describe(
+            "For this repository alone, beside those for all of them (get_general_instructions).",
+          ),
         parallelFixes: z.number().int(),
         batching: z
           .boolean()
@@ -600,10 +608,10 @@ export const updateFixSetup = defineAction({
     instructions: z
       .string()
       .trim()
-      .max(4000)
+      .max(REPO_INSTRUCTIONS_MAX)
       .optional()
       .describe(
-        "The team's instructions for every fix of this repository, followed by the fixer. No secrets. They may ask for one more branch and a pull request in another repository. Empty clears them. Left out: unchanged.",
+        "The team's instructions for this repository alone, for every fix and pull request session. They add to the general ones (get_general_instructions) and win where the two conflict. No secrets. They may ask for one more branch and a pull request in another repository. Empty clears them. Left out: unchanged.",
       ),
     parallelFixes: z
       .number()
@@ -645,6 +653,72 @@ export const updateFixSetup = defineAction({
           : input.environmentId || null,
       orgId: org.orgId,
     })
+  },
+})
+
+const generalInstructions = z.object({
+  instructions: z.string(),
+  repositories: z
+    .array(z.string())
+    .describe(
+      "Repositories with instructions of their own (get_fix_setup), which win where the two conflict.",
+    ),
+})
+
+export const getGeneralInstructions = defineAction({
+  name: "get_general_instructions",
+  title: "Get the general instructions for the fixer",
+  description:
+    "Use this when you need what every fix and pull request session is told, in all repositories of the organization.",
+  kind: "read",
+  input: z.object({}),
+  output: generalInstructions,
+  async run(ctx) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const row = await ctx.db.organization.findUniqueOrThrow({
+      where: { id: org.orgId },
+      select: {
+        fixInstructions: true,
+        repos: {
+          where: { fixerInstructions: { not: "" } },
+          orderBy: { fullName: "asc" },
+          select: { fullName: true },
+        },
+      },
+    })
+    return ok({
+      instructions: row.fixInstructions,
+      repositories: row.repos.map((repo) => repo.fullName),
+    })
+  },
+})
+
+export const updateGeneralInstructions = defineAction({
+  name: "update_general_instructions",
+  title: "Update the general instructions for the fixer",
+  description:
+    "Use this when what every fix and pull request session is told should change, in all repositories of the organization. Read them with get_general_instructions first. What holds for one repository alone goes into its instructions (update_fix_setup).",
+  kind: "write",
+  idempotent: true,
+  input: z.object({
+    instructions: z
+      .string()
+      .trim()
+      .max(GENERAL_INSTRUCTIONS_MAX)
+      .describe(
+        "Plain words. Replaces what is there; empty clears it. No secrets. They may ask for one more branch and a pull request in another repository.",
+      ),
+  }),
+  output: z.object({ done: z.boolean() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    await ctx.db.organization.update({
+      where: { id: org.orgId },
+      data: { fixInstructions: input.instructions },
+    })
+    return ok({ done: true })
   },
 })
 
@@ -1042,6 +1116,8 @@ export const setKaidoProblemApp = defineAction({
 export const actions: AnyAction[] = [
   getFixSetup,
   updateFixSetup,
+  getGeneralInstructions,
+  updateGeneralInstructions,
   suggestLimit,
   startBatchTrial,
   listFixRuns,

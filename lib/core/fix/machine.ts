@@ -361,7 +361,10 @@ async function waitEnded(
 }
 
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
-  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const repo = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    include: { org: { select: { fixInstructions: true } } },
+  })
   const without = await leftOutOf(db, run)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
@@ -450,6 +453,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       ? { test: { branch: run.testBranch } }
       : {}),
     testNote: run.testNote,
+    generalInstructions: repo.org.fixInstructions,
     instructions: repo.fixerInstructions,
     reads: extra.reads,
     fixedPrivate: extra.fixedPrivate,

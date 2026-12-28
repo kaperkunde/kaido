@@ -47,6 +47,12 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
     : undefined,
 }))
 
+export const getGeneralInstructionsAction = callAction(
+  fix.getGeneralInstructions,
+)
+export const updateGeneralInstructionsAction = callAction(
+  fix.updateGeneralInstructions,
+)
 export const suggestCheckLimitAction = callAction(fix.suggestLimit)
 export const tryBatchingAction = callAction(fix.startBatchTrial)
 export const getFixSetupAction = callAction(fix.getFixSetup)

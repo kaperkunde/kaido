@@ -518,9 +518,7 @@ describe("the team's instructions", () => {
     const rules = buildTask(given).split("\nRules:\n")[1]!
     expect(rules).toContain("claude/ branch of this session")
     expect(rules).toContain("Do not open a pull request for it.")
-    expect(rules).toContain(
-      "Only if the team's instructions for this repository ask for it",
-    )
+    expect(rules).toContain("Only if the team's instructions ask for it")
     expect(rules).toContain("starts with `claude/extra-`")
     expect(rules).toContain("pull request in another repository")
     expect(rules).toContain(

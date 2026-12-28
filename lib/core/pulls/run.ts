@@ -878,7 +878,11 @@ async function start(
 ): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
-    include: { org: { select: { pullCare: true, pullRule: true } } },
+    include: {
+      org: {
+        select: { pullCare: true, pullRule: true, fixInstructions: true },
+      },
+    },
   })
   // One under way is finished; one not started yet is dropped.
   if (run.attempts === 0) {
@@ -1041,6 +1045,7 @@ async function start(
       Math.floor((now.getTime() - pr.createdAt.getTime()) / DAY),
     ),
     protectedPaths: protectedFor(repo),
+    generalInstructions: repo.org.fixInstructions,
     instructions: repo.fixerInstructions,
     reads: extra.reads,
     fixedPrivate: extra.fixedPrivate,

@@ -39,6 +39,7 @@ import {
 import { applyDecision, duplicateTarget, fixRepos } from "./execute"
 import { llmConfig, reviewRunner, type ReviewModel } from "./llm"
 import {
+  instructionsMessage,
   issueMessage,
   reviewerBrief,
   reviewMessages,
@@ -307,6 +308,10 @@ async function reviewOne(
         earlier: issue.verdicts.reverse(),
       },
     }),
+    // Without a repository to fix there is no fixer to tell.
+    repos.length > 0
+      ? instructionsMessage(issue.org.fixInstructions, repos)
+      : null,
   )
 
   let answer: Answer | null = null
