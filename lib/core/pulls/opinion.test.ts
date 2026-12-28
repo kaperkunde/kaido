@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest"
 
+import { lookAtModel } from "@/lib/core/model/look"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeFixRun, makeIssue } from "@/test/factories"
 import {
@@ -72,6 +73,7 @@ beforeEach(async () => {
       : { text: "Merge it!" }
   })
   await test.db.organization.deleteMany()
+  await test.db.modelState.deleteMany()
   await test.pg.exec("DELETE FROM queue.jobs")
 })
 afterEach(() => vi.restoreAllMocks())
@@ -441,6 +443,56 @@ describe("Kaido's opinion on a pull request", () => {
         number: 1,
       })
       expect((await look(repo)).opinion).toMatchObject({ verdict: "merge" })
+    })
+
+    /** The hourly look, however long ago the model stopped. */
+    const lookLater = () =>
+      lookAtModel(test.db, new Date(Date.now() + 61 * 60_000))
+
+    it.each([503, 401])(
+      "makes them again once it works, after three times %i",
+      async (status) => {
+        vi.spyOn(console, "error").mockImplementation(() => {})
+        const repo = await setUp()
+        for (let n = 2; n <= 12; n++) bench.open(repo.fullName, n, green)
+        const broken = brokenModel(status)
+        await look(repo)
+        // Three a pass, each of the twelve three times.
+        for (let i = 0; i < 14; i++) await look(repo, 11)
+        const states = async () =>
+          (await listOpenPulls(test.db, repo.orgId, {}, bench.now())).items.map(
+            (item) => item.opinion?.state,
+          )
+        expect(new Set(await states())).toEqual(new Set(["failed"]))
+        const seen = broken.seen()
+        await look(repo, 60)
+        expect(broken.seen()).toBe(seen)
+
+        broken.undo()
+        expect(await lookLater()).toBe("works again")
+        asked = []
+        await look(repo)
+        expect(asked).toHaveLength(10)
+        await look(repo)
+        expect(asked).toHaveLength(12)
+        expect(new Set(await states())).toEqual(new Set(["made"]))
+      },
+    )
+
+    it("gives up on one that fails while the model works for others", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const repo = await setUp()
+      let broken = brokenModel(500)
+      for (const minutes of [1, 11, 11]) await look(repo, minutes)
+      broken.undo()
+      await lookLater()
+      broken = brokenModel(500)
+      for (let i = 0; i < 4; i++) await look(repo, 11)
+      expect(broken.seen()).toBe(2)
+      expect((await row(repo)).opinion).toMatchObject({ state: "failed" })
+      broken.undo()
+      await look(repo, 11)
+      expect((await row(repo)).opinion).toMatchObject({ state: "failed" })
     })
 
     /** Asked for again, also on a new commit, and the model never answers. */

@@ -126,7 +126,7 @@ blocked), 404 (no such app, or it takes no reports without a key), 409, 413, 415
 404, link to nothing: the portal page may be closed too.
 
 **Limits:** in 10 minutes, tries included, 5 reports per network (an IPv4 address
-or an IPv6 /64), 30 per app and 100 for the whole install, shared with the
+or an IPv6 /64), 30 per app and 100 for the whole install, apart from the
 portal's form; and 5 mails an hour per email address. A 429 says in
 `Retry-After` how long to wait at least.
 

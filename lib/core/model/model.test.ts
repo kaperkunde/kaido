@@ -36,9 +36,13 @@ import {
 
 import { modelError } from "./failure"
 import { lookAtModel } from "./look"
-import { modelStop } from "./state"
+import { modelFailed, modelStop, modelWorked } from "./state"
 
 const MINUTE = 60_000
+const apiError = (statusCode: number) => ({
+  name: "AI_APICallError",
+  statusCode,
+})
 const SECRET_TEXT = "the reporter's own words"
 
 describe("why the model could not be asked", () => {
@@ -53,6 +57,12 @@ describe("why the model could not be asked", () => {
     ["budget", api(400, "Your credit balance is too low")],
     ["budget", api(400, "You have reached your specified API usage limits.")],
     ["budget", api(403, "Insufficient credits")],
+    ["budget", api(403, "The monthly budget of this key is used up")],
+    ["budget", api(403, "Key limit exceeded (total limit)")],
+    ["budget", api(403, "No", '{"error":{"code":"insufficient_quota"}}')],
+    ["budget", api(400, "Budget has been exceeded! Max budget: 5")],
+    ["budget", api(400, "No", '{"error":{"type":"budget_exceeded"}}')],
+    ["budget", api(429, "No", '{"error":{"type":"budget_exceeded"}}')],
     ["budget", api(429, "Over it", '{"error":{"code":"insufficient_quota"}}')],
     ["key", api(401)],
     ["key", api(403, "Not allowed")],
@@ -63,6 +73,7 @@ describe("why the model could not be asked", () => {
     ["outage", api()],
     ["outage", new DOMException("late", "TimeoutError")],
     ["refused", api(400, "Bad request")],
+    ["refused", api(400, "The thinking budget must be at least 1024")],
     ["refused", api(404)],
     ["refused", new Error("429")],
   ])("reads %s", (reason, thrown) => {
@@ -235,6 +246,31 @@ describe("a model that cannot be asked", () => {
     broken = null
     await reviewIssue(test.db, { issueId: ids[0]! })
     expect(await modelStop(test.db)).toBeNull()
+  })
+
+  it("mails once a day at most, whatever the reason, until it works", async () => {
+    await setup()
+    const fails = (status: number, at: Date) =>
+      modelFailed(test.db, modelError(apiError(status)), "a-model", at)
+    const start = Date.now()
+    const at = (hours: number) => new Date(start + hours * 60 * MINUTE)
+    await fails(401, at(0))
+    expect(fakes.mail).toHaveLength(2)
+    await fails(402, at(1))
+    await fails(401, at(2))
+    await fails(402, at(3))
+    expect(await modelStop(test.db)).toMatchObject({ reason: "budget" })
+    expect(fakes.mail).toHaveLength(2)
+    // It lasts: the reason it has now, once.
+    await fails(402, at(25))
+    await fails(402, at(26))
+    await fails(402, at(60))
+    expect(fakes.mail).toHaveLength(4)
+    expect(fakes.mail[2]!.paragraphs).toContain(MODEL.trouble.budget)
+    // It worked: other trouble is news.
+    await modelWorked(test.db)
+    await fails(401, at(61))
+    expect(fakes.mail).toHaveLength(6)
   })
 
   it("asks once an hour without budget, then reviews what waited", async () => {

@@ -558,6 +558,14 @@ export const REPRODUCE = {
   by: "Reproducer",
 }
 
+/** Reports without a key that nobody has agreed to. */
+export const KEYLESS = {
+  leftOut: (run: number, count: number) =>
+    count === 1
+      ? `Fix run #${run} started without the text of one report: it came without a key after the fix was decided, and its address is not confirmed. If the fixer should know what it says, write that as a comment.`
+      : `Fix run #${run} started without the text of ${count} reports: they came without a key after the fix was decided, and their addresses are not confirmed. If the fixer should know what they say, write that as a comment.`,
+}
+
 /** Comments the team writes for the fixer. */
 export const COMMENTS = {
   title: "Comment",

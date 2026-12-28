@@ -38,7 +38,9 @@ export type SubmitInput = {
 
 /**
  * Reports of people whose address is not proven, in 10 minutes. However many
- * networks they come from, each costs storage and the AI's work.
+ * networks they come from, each costs storage and the AI's work. The form and
+ * the API without a key each have these for themselves, so that neither uses up
+ * the other's.
  */
 export const APP_LIMIT = 30
 export const INSTALL_LIMIT = 100
@@ -112,12 +114,13 @@ export async function submitReport(
       )
     ).length > 0
   const proven = signedIn && !listed
+  const way = input.keyless ? "keyless" : "form"
   // Not for a proven address, so that a flood does not shut those people out.
   if (
     !proven &&
     !(
-      within(APP_LIMIT, HOUR / 6, `report:app:${app.id}:*`) &&
-      within(INSTALL_LIMIT, HOUR / 6, "report:all:*")
+      within(APP_LIMIT, HOUR / 6, `report:${way}:app:${app.id}:*`) &&
+      within(INSTALL_LIMIT, HOUR / 6, `report:${way}:all:*`)
     )
   ) {
     return tooMany()

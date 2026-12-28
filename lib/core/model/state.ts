@@ -13,7 +13,7 @@ import { ModelError } from "./failure"
 
 const ID = "install"
 export const LOOK_MS = 60 * 60_000
-/** The same trouble again so soon is not mailed again. */
+/** Trouble that lasts, or the same again, is not mailed again so soon. */
 const TELL_AGAIN_MS = 24 * 60 * 60_000
 const FAILURES_IN_A_ROW = 3
 /** The next call cannot do better, so one is enough. */
@@ -78,7 +78,7 @@ export async function modelFailed(
   now: Date,
 ): Promise<void> {
   const { reason, status } = error
-  const row = await db.$transaction(async (tx) => {
+  const { row, worked } = await db.$transaction(async (tx) => {
     await tx.modelState.createMany({ data: { id: ID }, skipDuplicates: true })
     // Several calls can fail at once.
     await tx.$queryRaw`SELECT "id" FROM "ModelState" WHERE "id" = ${ID} FOR UPDATE`
@@ -87,7 +87,7 @@ export async function modelFailed(
     const stops =
       before.stopped !== reason &&
       (atOnce(reason) || failures >= FAILURES_IN_A_ROW)
-    return tx.modelState.update({
+    const row = await tx.modelState.update({
       where: { id: ID },
       data: {
         reason,
@@ -103,17 +103,25 @@ export async function modelFailed(
           : {}),
       },
     })
+    return { row, worked: before.stopped === null }
   })
   if (row.stopped === reason && row.since) {
-    await tellAdmins(db, reason, row.since, now)
+    await tellAdmins(db, { reason, since: row.since, worked }, now)
   }
 }
 
-/** One mail to each admin for one stop, however many calls fail. */
+/**
+ * One mail to each admin for one stop, however many calls fail. Where only the
+ * reason changed, at most one a day. `worked`: it did not count as stopped
+ * before this failure.
+ */
 async function tellAdmins(
   db: Db,
-  reason: ModelTrouble,
-  since: Date,
+  {
+    reason,
+    since,
+    worked,
+  }: { reason: ModelTrouble; since: Date; worked: boolean },
   now: Date,
 ): Promise<void> {
   const dayAgo = new Date(now.getTime() - TELL_AGAIN_MS)
@@ -122,7 +130,7 @@ async function tellAdmins(
       id: ID,
       OR: [
         { toldReason: null },
-        { toldReason: { not: reason } },
+        ...(worked ? [{ toldReason: { not: reason } }] : []),
         { toldAt: { lt: since < dayAgo ? since : dayAgo } },
       ],
     },

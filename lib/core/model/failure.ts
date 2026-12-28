@@ -39,10 +39,12 @@ type Thrown = {
 
 /** Some providers answer 400 or 403 where there is no credit left. */
 const NO_CREDIT =
-  /credit balance|(insufficient|not enough|out of|no) (credit|funds|balance|quota)|exceeded your [\w ]*quota|usage limit|billing|spending limit/i
+  /insufficient_quota|credit balance|(insufficient|not enough|out of|no) (credit|funds|balance|quota)|exceeded your [\w ]*quota|usage limit|billing|spending limit|key limit exceeded|budget[\w ]*exceeded|exceeded[\w ]*budget/i
+/** With 400, "budget" alone can be a setting of the request. */
+const BUDGET = /\bbudget\b/i
 /** With 429 "quota" and "billing" can mean a limit per minute. */
 const NO_CREDIT_429 =
-  /insufficient_quota|credit balance|(insufficient|out of|no) (credit|funds|balance)|\bbudget\b/i
+  /insufficient_quota|budget_exceeded|credit balance|(insufficient|out of|no) (credit|funds|balance)|\bbudget\b/i
 /** A provider can repeat the question in its message: only the start is read. */
 const READ_MAX = 300
 
@@ -72,13 +74,15 @@ export function modelError(error: unknown): ModelError {
   }
   const status = thrown.statusCode
   if (!status) return new ModelError("outage", null, "no answer")
-  const said = (thrown.message ?? "").slice(0, READ_MAX)
+  const said = `${codeOf(thrown.responseBody)} ${(thrown.message ?? "").slice(0, READ_MAX)}`
   if (status === 402) return new ModelError("budget", status)
   if (status === 429) {
-    const spent = NO_CREDIT_429.test(`${codeOf(thrown.responseBody)} ${said}`)
-    return new ModelError(spent ? "budget" : "rate", status)
+    return new ModelError(NO_CREDIT_429.test(said) ? "budget" : "rate", status)
   }
-  if ((status === 400 || status === 403) && NO_CREDIT.test(said)) {
+  if (
+    ((status === 400 || status === 403) && NO_CREDIT.test(said)) ||
+    (status === 403 && BUDGET.test(said))
+  ) {
     return new ModelError("budget", status)
   }
   if (status === 401 || status === 403) return new ModelError("key", status)
