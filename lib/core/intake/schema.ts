@@ -112,7 +112,7 @@ export const keylessResponseSchema = z.object({
     .int()
     .nullable()
     .describe(
-      "The issue number it is on. With confirm_email, null means that the team gets the report only once the link is used. A number means that they have it, and the link is for getting updates.",
+      "With received, the issue number it is on. With confirm_email always null: the team may get the report only once the link is used.",
     ),
   mailed: z
     .boolean()

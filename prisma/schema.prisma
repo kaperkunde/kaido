@@ -458,6 +458,8 @@ model App {
   portalEnabled             Boolean      @default(false)
   portalAskEmail            Boolean      @default(true)
   portalRequireConfirmation Boolean      @default(false)
+  /// With the portal on, software that holds no key may send reports too.
+  portalKeyless             Boolean      @default(false)
   pushIssuesToForge         Boolean      @default(false)
   /// Removed while it had issues or reports: kept, but nothing lists it or
   /// works for it (lib/core/apps/live.ts).
@@ -1179,6 +1181,8 @@ model Report {
   vouchedKeyId      String?
   /// The author commented on the issue after opening it: a person reads it.
   repliedAt         DateTime?
+  /// channel portal: sent through the API without a key, not with the form.
+  keyless           Boolean   @default(false)
   /// channel admin: the admin who filed it.
   adminId           String?
 

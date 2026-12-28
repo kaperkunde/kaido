@@ -72,6 +72,7 @@ describe("app actions", () => {
         dedupeLow: 0.78,
         dedupeHigh: 0.92,
         portalEnabled: false,
+        portalKeyless: false,
         webhookSecret: "whsec_••••••••••••",
       },
     })
@@ -256,6 +257,11 @@ describe("app actions", () => {
       openapi: "http://localhost:3000/api/v1/openapi.json",
     })
     expect(JSON.stringify(steps)).not.toContain("kd_live_")
+    const keyless = (steps.steps as string[]).find((step) =>
+      step.includes("portalKeyless"),
+    )
+    expect(keyless).toContain("Ask the person first")
+    expect(keyless).toContain("anyone on the internet")
     const { app } = (await call("create_app", { name: "Agent app" })) as {
       app: { slug: string }
     }

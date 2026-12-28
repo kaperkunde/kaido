@@ -53,7 +53,14 @@ reason.
   again under the app's intake lock.
 - Software people run themselves has no key. Its reports
   (`lib/core/portal/api.ts`) go through `submitReport` like the portal's form:
-  the same switch, rules and limits, and nothing the sender says is vouched for.
+  the same rules and limits, and nothing the sender says is vouched for. It has
+  a switch of its own (`App.portalKeyless`) besides the portal's. Until such a
+  report's address is confirmed, a fix waits for a person (`Report.keyless`,
+  `review/execute.ts`), and the answer is the same for every address, listed or
+  blocked.
+- Limits a flood must not reset have a key ending in `:*`
+  (`lib/core/portal/shared.ts`): the store never drops those, so there may only
+  be a few thousand.
   Its `Idempotency-Key`s are kept apart from those of keyed apps.
 - Other reports are compared by their vectors (`intake/match.ts`).
   `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
