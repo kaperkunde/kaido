@@ -427,16 +427,31 @@ function assemble(input: TaskInput, short: boolean) {
           )
         : null,
       ...earlier(input),
-      input.others?.text ?? null,
     ].filter((part) => part !== null),
   ].join("\n")
-  const tail = ["Rules:", ...rules].join("\n")
+  // Named and closed off: with the other work right above a bare "Reports:", a
+  // session took them for reports about the last issue in that list.
+  const own = `Kaido issue ${input.issueNumber}`
+  const heading = `Reports about ${own}, the issue you work on:`
+  const tail = [
+    ...(input.others
+      ? [
+          `End of the reports about ${own}.`,
+          "",
+          input.others.text,
+          "End of the other work in this repository.",
+        ]
+      : []),
+    "",
+    "Rules:",
+    ...rules,
+  ].join("\n")
 
   // The first report and then the newest, while they fit.
   const [first, ...later] = input.reports
   const wanted = first === undefined ? [] : [first, ...later.reverse()]
-  // Less the heading, the line about what was left out, and the line ends.
-  const room = FIXER_TASK_MAX - head.length - tail.length - 100
+  // Less the line about what was left out, and the line ends.
+  const room = FIXER_TASK_MAX - head.length - heading.length - tail.length - 45
   const blocks: string[] = []
   let used = 0
   let trimmed = 0
@@ -471,7 +486,7 @@ function assemble(input: TaskInput, short: boolean) {
       ? `(${trimmed} more report${trimmed === 1 ? "" : "s"} left out for length.)`
       : null
 
-  const whole = [head, "Reports:", ...blocks, note, "", tail]
+  const whole = [head, "", heading, ...blocks, note, tail]
     .filter((part) => part !== null)
     .join("\n")
   return {

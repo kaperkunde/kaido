@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The fixer's task now says which issue its reports are about, and lists the
+  other work in the repository after them. A session could take the reports for
+  those of another issue, and then asked a person what its own issue says.
 - Software that people run themselves can send reports straight to Kaido without
   an API key: `POST /api/v1/apps/<org>/<app>/reports`, for every app whose portal
   is on, by the portal's settings and limits. The answer says whether the person
