@@ -930,6 +930,9 @@ that fills a seam there must keep honouring its override.
   session's start or the last time a person dealt with it. The next one, or one
   that still stands 5 minutes after the no, waits for a person: the run is
   `blocked` and its card has what the session wants to run, and why.
+- Tasks keep sessions clear of what is known to stop them: removing scratch files
+  (`SCRATCH_RULE`), and a shell command on the long output that Claude saved
+  outside the repository, which its file tools read freely (`SAVED_OUTPUT_RULE`).
 - "Go on without it" (`go_on_without_permission`) only lets the run go on; the
   next pass declines what is still asked. Allowing is done in the session, where
   the request is left standing.

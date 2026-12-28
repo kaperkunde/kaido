@@ -316,12 +316,19 @@ export const PERMISSION = {
   notAsked: "That run no longer asks for a permission.",
   /** To the session, with the no. */
   words:
-    "Kaido declined this. Nobody allows a step here, so go on without it: leave it out, or reach the same end in a way that is safe and needs no permission. Do not try the same step again in other words. If other work was in the same command, run that on its own. Keep scratch files in a temporary folder outside the repository, and leave them there. Only when you truly cannot go on without this step, end your turn the way your task gives for what only a person can do, and say which step it is and why it is needed.",
+    "Kaido declined this. Nobody allows a step here, so go on without it: leave it out, or reach the same end in a way that is safe and needs no permission. Do not try the same step again in other words. If it only read or searched a file, do that with your Read or Grep tool instead of a command. If other work was in the same command, run that on its own. Keep scratch files in a temporary folder outside the repository, and leave them there. Only when you truly cannot go on without this step, end your turn the way your task gives for what only a person can do, and say which step it is and why it is needed.",
 }
 
 /** To every session. Removing a file can stop it for a permission. */
 export const SCRATCH_RULE =
   "- Keep scratch files in a temporary folder outside the repository, never in its root folder, and do not clean them up."
+
+/**
+ * To every session. Claude saves long output in a folder of its own, where a
+ * command can stop it for a permission and its file tools do not.
+ */
+export const SAVED_OUTPUT_RULE =
+  "- When long output was saved to a file for you, read and search that file with your Read and Grep tools, never with a shell command: a command there can stop you for a permission."
 
 /** Checks that are queued: no machine is free to run them. */
 export const MACHINE = {
