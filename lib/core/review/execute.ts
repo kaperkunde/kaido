@@ -20,9 +20,8 @@ import {
   keptDelivery,
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
-import { fromFixer } from "@/lib/core/fix/findings"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
-import { fromTrusted } from "@/lib/core/fix/origin"
+import { findingNeedsPerson } from "@/lib/core/fix/origin"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { endPaused } from "@/lib/core/fix/settle"
 import {
@@ -48,7 +47,6 @@ import { onlyTrustedReports } from "@/lib/core/trust/evaluate"
 import { trustedVerdict, type Trusted } from "@/lib/core/trust/verdict"
 import type { Db } from "@/lib/db"
 import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
-import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 import { KEYLESS_APPROVAL, NOTICES } from "@/lib/strings/review"
@@ -352,7 +350,7 @@ export async function apply(
 
   const issue = await db.issue.findUnique({
     where: { id: input.issueId },
-    include: { app: true, org: { select: { fixFindings: true } } },
+    include: { app: true },
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
   // Everything but closing works per app, so the app comes first.
@@ -381,21 +379,18 @@ export async function apply(
     if (!options.unanswered) {
       trusted = await trustedVerdict(db, issue, decision)
     }
+    const finding =
+      !trusted && decision.kind === "fix" && !issue.app.alwaysReviewFixes
+        ? await findingNeedsPerson(db, issue.id)
+        : null
     // Trust goes before "always ask for review before fixing".
     if (trusted) {
       decision = trusted.decision
     } else if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
-    } else if (
-      decision.kind === "fix" &&
-      (await fromFixer(db, issue.id)) &&
-      !(issue.org.fixFindings && (await fromTrusted(db, issue.id)))
-    ) {
-      // The fixer gives itself no work, unless the organization lets it and
-      // it all began with somebody trusted.
-      const why = issue.org.fixFindings ? FINDING.origin : FINDING.approval
-      decision = heldBack(decision, why, null)
+    } else if (finding) {
+      decision = heldBack(decision, finding, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)
     }
