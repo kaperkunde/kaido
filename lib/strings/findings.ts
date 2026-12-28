@@ -84,6 +84,8 @@ export const FINDING = {
   changeApproval:
     "Another repository’s fix needs this change. A yes starts a session of its own that pushes one branch here and nothing else; this repository’s own checks and merge rules hold, and the session that asked gets no access.",
   approval: "The fixer filed this, so a person approves a fix for it.",
+  /** In an issue's activity, where a fix that waited in line is not started. */
+  toPerson: "A fix for it no longer starts by itself: a person decides",
   origin:
     "The fixer filed this, and Kaido cannot trace it back to trusted reports alone, so a person approves a fix for it.",
 

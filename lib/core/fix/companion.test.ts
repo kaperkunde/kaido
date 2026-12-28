@@ -294,6 +294,28 @@ describe("a change in another repository", () => {
         status: "fix_running",
         fixRuns: [{ repoId: at.docs.id }],
       })
+      await pass()
+      expect(
+        await test.db.fixRun.findFirst({ where: { issueId: issue.id } }),
+      ).toMatchObject({ state: "session_running" })
+    })
+
+    it("does not start once that was taken back", async () => {
+      const at = await setUp()
+      await allow(at)
+      const issue = await asked(at)
+      expect((await review(at, issue.id)).status).toBe("fix_running")
+      await allow(at, at.repo, [])
+      await pass()
+      expect(
+        await test.db.issue.findUnique({
+          where: { id: issue.id },
+          include: { fixRuns: true },
+        }),
+      ).toMatchObject({
+        status: "waiting_review",
+        fixRuns: [{ state: "cancelled", sessionId: null }],
+      })
     })
 
     it("does not hold for another repository of that app", async () => {

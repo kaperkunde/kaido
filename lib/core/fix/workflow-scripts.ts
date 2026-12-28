@@ -3,13 +3,19 @@ import picomatch from "picomatch"
 
 import type {
   CompareErrorCode,
-  ForgeAdapter,
   ForgeFileChange,
   ForgeFileText,
-  RepoName,
 } from "@/lib/core/contracts/forge"
 import { isCi } from "@/lib/core/pulls/block"
 
+import {
+  canRun,
+  CODE,
+  follow,
+  stepPieces,
+  type Change,
+  type Piece,
+} from "./workflow-follow"
 import {
   DELIVERS,
   fieldsOf,
@@ -21,21 +27,13 @@ import {
 
 /**
  * Which changed files outside `.github` the workflows run: those that a step
- * names, also by a script of the root package.json. What such a file runs in
- * turn is not followed.
+ * names, also by a script of the root package.json, and those that such a file
+ * runs in turn (`workflow-follow.ts`).
  */
 
 const PACKAGE = "package.json"
 /** What has to be read first to know it. */
 export const RUNNERS = [WORKFLOWS, PACKAGE]
-
-/** Where to read the files. `head` is what would be merged into `base`. */
-export type Change = {
-  forge: ForgeAdapter
-  repo: RepoName
-  base: string
-  head: string
-}
 
 /** One step of a job. */
 type Step = {
@@ -44,6 +42,8 @@ type Step = {
   folder: string | null
   /** It has secrets, or may write, or delivers. */
   trusted: boolean
+  /** What it runs. Null: it cannot be told. */
+  pieces: Piece[] | null
 }
 
 const GIVES_SECRETS = /\bsecrets\b|github\.token/i
@@ -51,7 +51,9 @@ const GIVES_SECRETS = /\bsecrets\b|github\.token/i
 function stepsOf(text: string): Step[] {
   const workflow = parseWorkflow(text)
   // Kaido cannot tell: every file it names may be run with everything.
-  if (!workflow) return [{ says: text, folder: null, trusted: true }]
+  if (!workflow) {
+    return [{ says: text, folder: null, trusted: true, pieces: null }]
+  }
   return Object.values(fieldsOf(workflow.jobs)).flatMap((value) => {
     const job = fieldsOf(value)
     const around = JSON.stringify([workflow.env, job.env, job.container])
@@ -60,6 +62,9 @@ function stepsOf(text: string): Step[] {
       GIVES_SECRETS.test(around) ||
       /write/.test(powers) ||
       job.environment !== undefined
+    const defaults = [job.defaults, workflow.defaults]
+      .map((one) => fieldsOf(fieldsOf(one).run)["working-directory"])
+      .find((one) => one !== undefined)
     return listOf(job.steps).map((one): Step => {
       const step = fieldsOf(one)
       const uses = typeof step.uses === "string" ? step.uses : ""
@@ -70,6 +75,7 @@ function stepsOf(text: string): Step[] {
           .join("\n"),
         folder: uses.startsWith("./") ? cleaned(uses) : null,
         trusted: trusted || GIVES_SECRETS.test(all) || DELIVERS.test(all),
+        pieces: stepPieces({ "working-directory": defaults, ...step }),
       }
     })
   })
@@ -78,8 +84,6 @@ function stepsOf(text: string): Step[] {
 /** Without what leads to the repository's root. */
 const cleaned = (path: string) =>
   path.replace(/^(?:\.{0,2}\/)+/, "").replace(/\/+$/, "")
-
-const CODE = /\.[cm]?[jt]sx?$/
 
 /** Whether a command names this file, from whatever folder. */
 function names(says: string, path: string): boolean {
@@ -145,38 +149,73 @@ function scriptsRunBy(says: string, scripts: Map<string, string>): string[] {
   return [...run]
 }
 
+const RUNS = new RegExp(`${MANAGER}run\\s+(?:-\\S+\\s+)*([\\w:.-]+)`, "g")
+
+/** What a text runs of the package, also where code calls it with a list. */
+function packageRuns(says: string, scripts: Map<string, string>) {
+  const text = says.replace(/["'`,[\]]/g, " ")
+  return {
+    names: scriptsRunBy(text, scripts),
+    // One of another package, or none.
+    open: [...text.matchAll(RUNS)].some(
+      ([, name]) => !scripts.has(name!) && !CODE.test(name!),
+    ),
+  }
+}
+
 const isRisky = (text: string) => DELIVERS.test(text) || SECRET.test(text)
 
 /**
  * `run`: the changed files that a workflow runs. `risky`: those of them that
  * publish, deploy or read secrets, by what they hold or by the step they are in.
+ * `open`: the risky ones of which Kaido only knows that they could be run, as
+ * not all that the workflow's scripts run could be followed.
  */
 export async function scriptsIn(
   change: Change,
   texts: ForgeFileText[],
   all: ForgeFileChange[],
-): Promise<Result<{ run: string[]; risky: string[] }, CompareErrorCode>> {
+): Promise<
+  Result<{ run: string[]; risky: string[]; open: string[] }, CompareErrorCode>
+> {
   const manifest = texts.find(({ path }) => path === PACKAGE)
   const [before, after] = [
     packageScripts(manifest?.before),
     packageScripts(manifest?.after),
   ]
-  const steps = texts
+  if (all.every(({ path }) => isCi(path))) {
+    return ok({ run: [], risky: [], open: [] })
+  }
+  const found = texts
     .filter(({ path }) => path !== PACKAGE)
     .flatMap(({ after }) => (after === null ? [] : stepsOf(after)))
-    .map((step) => {
-      const scripts = scriptsRunBy(step.says, after)
-      const commands = scripts.map((name) => `${name} ${after.get(name)}`)
+  const followed = await follow(
+    change,
+    found.map(({ pieces }) => pieces ?? []),
+    (text) => {
+      const { names, open } = packageRuns(text, after)
       return {
-        ...step,
-        scripts,
-        says: [step.says, ...commands].join("\n"),
-        trusted: step.trusted || commands.some((text) => DELIVERS.test(text)),
+        commands: names.map((name) => `${name}\n${after.get(name)}`),
+        open,
       }
-    })
+    },
+  )
+  if (!followed.ok) return followed
+  const steps = found.map((step, i) => {
+    const { texts, open } = followed.trails[i]!
+    const says = [step.says, ...texts].join("\n")
+    return {
+      ...step,
+      says,
+      scripts: packageRuns(says, after).names,
+      trusted: step.trusted || texts.some((text) => DELIVERS.test(text)),
+      open: open || step.pieces === null,
+    }
+  })
 
   const run = new Set<string>()
   const risky = new Set<string>()
+  const open = new Set<string>()
   if (all.some(({ path }) => path === PACKAGE)) {
     for (const { scripts, trusted } of steps) {
       for (const name of scripts) {
@@ -198,8 +237,12 @@ export async function scriptsIn(
           (folder !== null && (folder === "" || one.startsWith(`${folder}/`))),
       ),
     )
+    if (by.length > 0) run.add(path)
+    else if (paths.some(canRun)) {
+      by.push(...steps.filter((step) => step.open))
+      if (by.length > 0) open.add(path)
+    }
     if (by.length === 0) continue
-    run.add(path)
     if (by.some((step) => step.trusted) || paths.some(isRisky)) risky.add(path)
     else toRead.push(...paths)
   }
@@ -216,5 +259,9 @@ export async function scriptsIn(
       }
     }
   }
-  return ok({ run: [...run], risky: [...risky] })
+  return ok({
+    run: [...run],
+    risky: [...risky],
+    open: [...open].filter((path) => risky.has(path)),
+  })
 }

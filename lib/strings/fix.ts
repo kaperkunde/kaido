@@ -353,6 +353,7 @@ export const WORKFLOW_JUDGE = {
   machine: "it changes what kind of machine a job runs on.",
   image: "it changes a container or a service that a job uses.",
   needs: "it changes which jobs wait for each other, so one can be skipped.",
+  cancels: "it changes when a run that can publish or deploy is cut off.",
   other: "it changes something that Kaido does not know as routine.",
   unreadable: "it has a workflow that Kaido cannot read for sure.",
   wholeFile: "it adds, removes or renames a whole workflow.",
@@ -363,6 +364,8 @@ export const WORKFLOW_JUDGE = {
   runs: "It changes files that a workflow runs.",
   scripts: (files: string) =>
     `a workflow runs ${files}, which can publish, deploy or read secrets.`,
+  mayRun: (files: string) =>
+    `a workflow could run ${files}: Kaido cannot follow all that its scripts run.`,
   noAnswer: "the AI could not judge the change.",
   notPermitted:
     "Its checks passed, but the GitHub App lacks the “Workflows” permission to merge a workflow change.",
