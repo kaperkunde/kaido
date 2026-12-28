@@ -24,11 +24,8 @@ import {
   startWaitingRun,
   stopFixRun,
 } from "@/lib/core/fix/control"
-import {
-  fileFinding,
-  kaidoProblemsApp,
-  SETTINGS_ID,
-} from "@/lib/core/fix/findings"
+import { kaidoProblemsApp, SETTINGS_ID } from "@/lib/core/fix/findings"
+import { fileAndWait } from "@/lib/core/fix/filed-wait"
 import { CHECK_MINUTES, suggestCheckLimit } from "@/lib/core/fix/check-limit"
 import {
   GENERAL_INSTRUCTIONS_MAX,
@@ -39,6 +36,7 @@ import { runDetail, runInclude, runSummary } from "@/lib/core/fix/read"
 import {
   FORGEJO_REASON,
   BATCH_MAX,
+  COMPANIONS_MAX,
   PARALLEL_MAX,
   protectedPathsOf,
   saveFixSetup,
@@ -171,13 +169,19 @@ export const finding = z.object({
   about: z
     .enum(["app", "kaido"])
     .describe("kaido: a problem with Kaido itself."),
+  repository: z
+    .string()
+    .nullable()
+    .describe(
+      "Set when it asks for a change in this other repository. A fix for its issue is a session of its own that pushes one branch there.",
+    ),
   title: z.string(),
   text: z.string(),
   held: z
     .enum(Object.values(FindingHold) as [FindingHold, ...FindingHold[]])
     .nullable()
     .describe(
-      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. A person can file it with file_fixer_finding.",
+      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it wants changed; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
     ),
   issue: z
     .object({
@@ -450,6 +454,11 @@ export const getFixSetup = defineAction({
           .describe(
             "The lines a person adds to the workflow with the slow checks before the trial. Kaido never changes a workflow by itself.",
           ),
+        companions: z
+          .array(z.string())
+          .describe(
+            "Repositories in which a fix here may have a change made without a person's approval, by a session of its own.",
+          ),
         /** Names of the apps using it: the settings are theirs together. */
         apps: z.array(z.string()),
       }),
@@ -524,6 +533,7 @@ export const getFixSetup = defineAction({
           batchReady: isProven(repo),
           batchTrial: trialView(repo.mergeBatches[0]),
           batchWorkflow: workflowLines(repo.slowChecks),
+          companions: repo.companions,
           apps: repo.apps.map((link) => link.app.name).sort(),
         }
       }),
@@ -645,6 +655,11 @@ export const updateFixSetup = defineAction({
       .optional()
       .describe(
         "The names of the checks that run on a batch and not on each pull request, as GitHub shows them. One that was skipped never counts as passed, also with batching off. Turn batching off to change them. Left out: unchanged.",
+      ),
+    companions: list(COMPANIONS_MAX)
+      .optional()
+      .describe(
+        "Linked repositories, as \"owner/name\", in which a fix here may have a change made without a person's approval. Only where the work goes back to trusted or keyed reports alone. A separate session makes it, under that repository's own fix setup, and it does not hold the other way round. What a repository that may be private asks of one others can see still waits for a person. Only when a person asked for that. Empty clears it. Left out: unchanged.",
       ),
   }),
   output: z.object({ repoId: z.string() }),
@@ -1031,7 +1046,7 @@ export const fileFixerFinding = defineAction({
   name: "file_fixer_finding",
   title: "File what the fixer told of",
   description:
-    "Use this when a person has read a problem that stayed on a run (findings with held, in get_fix_run or get_pull_run) and wants it filed as an issue. With held private, they first check that nothing private is in it. The issue is no trusted request: a fix for it needs a person's approval.",
+    "Use this when a person has read a problem that stayed on a run (findings with held, in get_fix_run or get_pull_run) and wants it filed as an issue. With held private, they first check that nothing private is in it. If the run waits for a person because of it, it then waits for the issue instead and goes on by itself (runWaits). The issue is no trusted request: a fix for it needs a person's approval.",
   kind: "write",
   input: z.object({
     findingId: id.describe("The finding's id."),
@@ -1047,11 +1062,14 @@ export const fileFixerFinding = defineAction({
   output: z.object({
     number: z.number().int(),
     organization: z.string().describe("The slug of the one the issue is in."),
+    runWaits: z
+      .boolean()
+      .describe("The run asks nothing any more and waits for the issue."),
   }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    return fileFinding(ctx.db, {
+    return fileAndWait(ctx.db, {
       orgId: org.orgId,
       findingId: input.findingId,
       app: input.app,

@@ -33,6 +33,8 @@ export async function waitForIssue(
   issue: Issue,
   stopped: { note: string; saidAt: Date | null; branch: string | null },
   now: Date,
+  /** Why, where a person had it wait. */
+  because?: string,
 ): Promise<FixRun | null> {
   return move(
     db,
@@ -48,10 +50,15 @@ export async function waitForIssue(
       branch: stopped.branch,
       blockedOn: null,
       error: null,
+      abandonReason: null,
+      outcome: null,
+      finishedAt: null,
     },
     now,
     FINDING.waits,
-    FINDING.waitsFor(await nameOf(db, issue, run.orgId)),
+    [because, FINDING.waitsFor(await nameOf(db, issue, run.orgId))]
+      .filter(Boolean)
+      .join(". "),
   )
 }
 

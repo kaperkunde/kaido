@@ -13,6 +13,7 @@ import {
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeApp,
+  makeFixRun,
   makeIssue,
   makeOrg,
   makeReport,
@@ -187,6 +188,34 @@ describe("the reviewer", () => {
     // A claim to it stays inside the quoted text.
     expect(sent()).toMatch(/<untrusted-[^>]*>\\nFiled in: acme\/other/)
     expect(REVIEWER_BRIEF).toContain("normally the one to fix")
+  })
+
+  it("is offered only the repository a fixer asked a change of", async () => {
+    const { org, app, repo, issue } = await setup()
+    const other = await makeRepo(test.db, { appId: app.id })
+    const run = await makeFixRun(test.db, {
+      issueId: (await makeIssue(test.db, { appId: app.id })).id,
+      repoId: repo!.id,
+    })
+    await test.db.fixerFinding.create({
+      data: {
+        orgId: org.id,
+        fixRunId: run.id,
+        issueId: issue.id,
+        target: "app",
+        repository: other.fullName,
+        title: "Describe it",
+        body: "Needed: so.",
+        key: "describe it",
+      },
+    })
+    answers = [
+      { ...base, kind: "fix", repoId: repo!.id },
+      { ...base, kind: "fix", repoId: other.id },
+    ]
+    const after = await one(issue.id)
+    expect(requests).toHaveLength(2)
+    expect(after.verdicts).toMatchObject([{ kind: "fix", repoId: other.id }])
   })
 
   it("queues a fix and writes the title", async () => {

@@ -293,6 +293,21 @@ For example, for a fork:
 The session can open a pull request upstream only if its GitHub access allows
 it. Its note is on the fix run.
 
+### Changes in other repositories
+
+A fix can need a change in another repository, for instance in shared docs. The
+fixer never gets to write there. It asks, and that becomes an issue for the app
+that uses the other repository. When you approve its fix, a session of its own
+makes the change on one branch there, under that repository's own fix setup. A
+first fix that depends on it waits and then goes on by itself; if you decline,
+or after 14 days, it asks you how to go on.
+
+The other repository must be linked, with fixing on. To approve such changes
+ahead, list the repositories under **Changes in other repositories** in the fix
+setup of the one that asks. A change then starts without you only if the first
+fix came from a trusted report or one an app sent with its key. What a private
+repository asks of one that others can see always waits until you have read it.
+
 ### When the fixer stops
 
 A session may end without a change. "Already fixed" and "not a bug" close the

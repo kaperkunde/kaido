@@ -238,7 +238,7 @@ async function resumeWith(
 }
 
 /** The run that asked goes on, so the issue asks nothing any more. */
-async function questionSettled(db: Db, issueId: string) {
+export async function questionSettled(db: Db, issueId: string) {
   await db.issue.update({
     where: { id: issueId },
     data: { status: "fix_running" },

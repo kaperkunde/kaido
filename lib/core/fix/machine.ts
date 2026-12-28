@@ -86,6 +86,7 @@ import {
   readFailures,
   type FailedCheck,
 } from "./failures"
+import { goingOnWithout } from "./companion"
 import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
 import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
@@ -453,6 +454,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     mainBranch: issue.mainBranch,
     confidential: issue.confidential,
     wanted: verdict?.source === "human",
+    neededBy: await goingOnWithout(db, issue.id),
     comments: comments.map((comment) => comment.body),
     step: run.step,
     ...(run.step === "fix" && run.testBranch

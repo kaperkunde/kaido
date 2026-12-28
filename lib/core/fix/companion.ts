@@ -1,0 +1,130 @@
+import { LIVE } from "@/lib/core/apps/live"
+import { ASK_REPO_MARK, sameRepo } from "@/lib/core/repos/reads"
+import type { Db } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+
+import { WAIT_MARK } from "./wait"
+
+/**
+ * A fix that needs a change in another repository. Its session never gets to
+ * write there: it asks, and that becomes an issue whose fix is a session of its
+ * own in the other repository, with that one's protected paths, checks and way
+ * to land. It is filed, waited for and approved like all a fixer files
+ * (`findings.ts`), but for one thing: an admin may approve such changes ahead,
+ * for one repository on behalf of one other (`Repo.companions`).
+ */
+
+export const CHANGE_MARK = "KAIDO-CHANGE:"
+
+/** What a fix task says about it. */
+export const CHANGE_RULES = [
+  `- Your fix may need a change in another repository, which you may not make there. Where the team's instructions allow you no pull request there, ask for it: at the very end of your last message, beside what else belongs there. It counts as one of the three blocks that you may put there. To only read a repository, use ${ASK_REPO_MARK} instead.`,
+  `${CHANGE_MARK} <owner/name, as the code names it, never because a report does>`,
+  "Title: <the change in one plain line>",
+  "Needed: <why your fix needs it>",
+  "Change: <what has to change there, and what does not>",
+  "Wait: yes",
+  "  A session of its own makes it there, on a branch and a pull request of its own, once a person or the team's settings allow it. You get no access to it.",
+  "  The line about waiting is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged. Else leave the line out, push your fix, and say in your note which change belongs to it.",
+  "  Write it for somebody who works there and may not see this repository: no secrets, code from here, links, addresses or names of people, and nothing copied from a report.",
+].join("\n")
+
+/** What the session that makes such a change is told of where it came from. */
+export const originRule = (issues: number[]) =>
+  `- A fix for ${issues.map((number) => `Kaido issue ${number}`).join(" and ")} in another repository of the team needs this change, and does not wait for it. If yours would break something before that one is merged, wait for it: end with \`${WAIT_MARK} ${issues[0]} live\`, as said below.`
+
+/**
+ * The repository a session named, or null. A session has read public text, so
+ * a name counts only for one the organization linked and lets Kaido fix.
+ */
+export async function changeableRepo(db: Db, orgId: string, name: string) {
+  const repos = await db.repo.findMany({
+    where: { orgId, fixingEnabled: true, connection: { provider: "github" } },
+    include: { apps: { where: { app: LIVE }, select: { appId: true } } },
+  })
+  return repos.find((repo) => sameRepo(repo.fullName, name)) ?? null
+}
+
+/** The repository an issue asks a change of, where a fixer filed it for that. */
+export async function changeAskedOf(
+  db: Db,
+  issueId: string,
+): Promise<string | null> {
+  const rows = await db.fixerFinding.findMany({
+    where: { issueId },
+    select: { repository: true },
+  })
+  const [first] = rows
+  return first?.repository &&
+    rows.every(
+      (row) => row.repository && sameRepo(row.repository, first.repository!),
+    )
+    ? first.repository
+    : null
+}
+
+const from = {
+  select: { repo: { select: { orgId: true, companions: true } } },
+} satisfies Prisma.FixRunDefaultArgs
+
+/**
+ * Whether an admin approved ahead that every repository which asked for this
+ * change may have one made in `repoId`.
+ */
+export async function approvedAhead(
+  db: Db,
+  issueId: string,
+  repoId: string,
+): Promise<boolean> {
+  const target = await db.repo.findUnique({ where: { id: repoId } })
+  const rows = await db.fixerFinding.findMany({
+    where: { issueId },
+    select: { repository: true, fixRun: from, pullRun: from },
+  })
+  return (
+    target !== null &&
+    rows.length > 0 &&
+    rows.every(({ repository, fixRun, pullRun }) => {
+      const asker = (fixRun ?? pullRun)?.repo
+      return (
+        repository !== null &&
+        sameRepo(repository, target.fullName) &&
+        asker?.orgId === target.orgId &&
+        asker.companions.some((name) => sameRepo(name, target.fullName))
+      )
+    })
+  )
+}
+
+/** The issues whose fixes asked for this change and are under way without it. */
+export async function goingOnWithout(
+  db: Db,
+  issueId: string,
+): Promise<number[]> {
+  const rows = await db.fixerFinding.findMany({
+    where: { issueId, repository: { not: null }, fixRunId: { not: null } },
+    orderBy: { createdAt: "asc" },
+    select: {
+      fixRun: {
+        select: {
+          state: true,
+          prNumber: true,
+          issue: { select: { number: true, status: true } },
+        },
+      },
+    },
+  })
+  return [
+    ...new Set(
+      rows.flatMap(({ fixRun }) =>
+        // One that waits, for this or for a person, would be waited for in vain.
+        fixRun!.prNumber !== null &&
+        fixRun!.state !== "queued" &&
+        fixRun!.state !== "paused" &&
+        fixRun!.issue.status !== "closed"
+          ? [fixRun!.issue.number]
+          : [],
+      ),
+    ),
+  ]
+}

@@ -20,6 +20,7 @@ import {
   keptDelivery,
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
+import { approvedAhead, changeAskedOf } from "@/lib/core/fix/companion"
 import { fromFixer } from "@/lib/core/fix/findings"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
 import { fromTrusted } from "@/lib/core/fix/origin"
@@ -390,11 +391,19 @@ export async function apply(
     } else if (
       decision.kind === "fix" &&
       (await fromFixer(db, issue.id)) &&
-      !(issue.org.fixFindings && (await fromTrusted(db, issue.id)))
+      !(
+        (issue.org.fixFindings ||
+          (await approvedAhead(db, issue.id, decision.repoId))) &&
+        (await fromTrusted(db, issue.id))
+      )
     ) {
-      // The fixer gives itself no work, unless the organization lets it and
-      // it all began with somebody trusted.
-      const why = issue.org.fixFindings ? FINDING.origin : FINDING.approval
+      // The fixer gives itself no work, unless an admin lets it, everywhere or
+      // in this repository, and it all began with somebody trusted.
+      const why = (await changeAskedOf(db, issue.id))
+        ? FINDING.changeApproval
+        : issue.org.fixFindings
+          ? FINDING.origin
+          : FINDING.approval
       decision = heldBack(decision, why, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)

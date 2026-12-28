@@ -45,6 +45,9 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   slowChecks: form.has("slowChecks")
     ? lines(form.get("slowChecks"), /[,\n]/)
     : undefined,
+  companions: form.has("companions")
+    ? lines(form.get("companions"), /[,\n]/)
+    : undefined,
 }))
 
 export const getGeneralInstructionsAction = callAction(

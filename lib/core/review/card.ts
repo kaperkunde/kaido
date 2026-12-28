@@ -28,6 +28,7 @@ import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import { Prisma, type FixRun, type Issue } from "@/lib/generated/prisma/client"
+import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { CARD } from "@/lib/strings/review"
 import { trustNotes } from "@/lib/strings/trust"
@@ -119,6 +120,7 @@ type Facts = {
 
 /** Kaido's notes that matter to who approves a fix the reviewer suggests. */
 const FIX_NOTES = [
+  FINDING.changeApproval,
   READS.approval,
   READS.named(["title"]),
   trustNotes.noRepo,
