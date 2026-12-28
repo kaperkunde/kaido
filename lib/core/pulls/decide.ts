@@ -13,7 +13,8 @@ import { sortedPulls, type Decision } from "./triage"
  * One answer of a person to many pull requests, each named with the commit and
  * branch they saw. It goes through the same press of Merge or Close as a single
  * one (./merge, ./close), and gives none of the confirmations those can ask
- * for: whatever needs one is refused here, and decided on its own.
+ * for: whatever needs one is refused here, and decided on its own. Only what is
+ * to be known about its issue (`acceptIssue`) can be accepted here.
  */
 
 export type Choice = {
@@ -22,6 +23,8 @@ export type Choice = {
   action: Decision
   head: string
   base: string
+  /** What about its issue the person accepted, for this one by itself. */
+  acceptIssue?: string
 }
 
 /** Each takes several requests to the forge, one after another. */
@@ -85,6 +88,9 @@ async function decide(
   }
   if (triaged.action !== action) {
     return fail("CONFLICT", TRIAGE.other(triaged.reason))
+  }
+  if (triaged.acceptIssue && choice.acceptIssue !== triaged.acceptIssue) {
+    return fail("CONFLICT", TRIAGE.acceptIssue(triaged.acceptIssue))
   }
 
   const seen = await look(db, { repoId, prNumber: number })

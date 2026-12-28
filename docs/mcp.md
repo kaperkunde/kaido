@@ -90,7 +90,9 @@ replace the suggested ones, `set_verdict` takes them in the decision.
    when it may start the next run.
 2. `decide_pull_requests` with the ones the person chose, 25 at most, each with
    the action, head commit and target branch they saw. It only looks unless
-   `dryRun` is false.
+   `dryRun` is false. One with `acceptIssue` (its issue is confidential, or was
+   closed for another reason than being fixed) is asked about by itself, and
+   its choice sends that reason back.
 
 Each is merged, fixed or closed as with the tools for a single one, and gets its
 own answer. One that changed, touches protected files or needs a confirmation is
