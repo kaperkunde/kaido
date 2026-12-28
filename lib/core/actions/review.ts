@@ -1166,7 +1166,7 @@ export const getRules = defineAction({
       fixFindings: z
         .boolean()
         .describe(
-          "A fix for an issue the fixer filed starts without a person's approval, where the work it came from goes back to trusted or keyed reports alone.",
+          "A fix for an issue the fixer filed starts without a person's approval, where the work it came from goes back to trusted or keyed reports alone. Not for a change in another repository: see companions in get_fix_setup.",
         ),
     }),
     apps: z.array(
@@ -1281,7 +1281,7 @@ export const setFixFindings = defineAction({
   name: "set_fix_findings",
   title: "Fix what the fixer files itself",
   description:
-    "Use this when an admin says that fixes for issues the fixer filed itself should, or should no longer, start without a person's approval, for the whole organization. A person still approves where a report behind the work it came from is anonymous or was sent without a key, or Kaido cannot tell. The AI issue reviewer still decides first, and the rules and each app's approval setting still hold. What waits already stays.",
+    "Use this when an admin says that fixes for issues the fixer filed itself should, or should no longer, start without a person's approval, for the whole organization. A person still approves where a report behind the work it came from is anonymous or was sent without a key, or Kaido cannot tell. A change that a fix asks for in another repository starts only where companions (get_fix_setup) lists that one, whatever this says. The AI issue reviewer still decides first, and the rules and each app's approval setting still hold. What waits already stays.",
   kind: "write",
   idempotent: true,
   input: z.object({

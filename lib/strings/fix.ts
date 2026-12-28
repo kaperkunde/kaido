@@ -213,6 +213,9 @@ export const RUNS = {
   soFar: "so far",
   said: "The session says",
   mergeNote: "For whoever merges",
+  /** In a pull request. */
+  noteKept: (run: number) =>
+    `The coding agent’s note for whoever merges is on fix run ${run} in Kaido.`,
   queue: "Queue",
   queueRule: (atOnce: number) =>
     atOnce === 1
@@ -353,7 +356,8 @@ export const WORKFLOW_JUDGE = {
   machine: "it changes what kind of machine a job runs on.",
   image: "it changes a container or a service that a job uses.",
   needs: "it changes which jobs wait for each other, so one can be skipped.",
-  cancels: "it changes when a run that can publish or deploy is cut off.",
+  cancels:
+    "it changes when a run that can publish, deploy or use secrets is cut off.",
   other: "it changes something that Kaido does not know as routine.",
   unreadable: "it has a workflow that Kaido cannot read for sure.",
   wholeFile: "it adds, removes or renames a whole workflow.",

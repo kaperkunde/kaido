@@ -169,8 +169,10 @@ export function issueMessage(input: {
     delivery?: DeliveryChoice | null
   }[]
   reads?: Pick<ReadOption, "fullName" | "holds" | "apps">[]
+  /** It asks for a change in one repository, which cannot be fixed now. */
+  notThere?: boolean
 }): string {
-  const { issue, candidates, repos, reads = [] } = input
+  const { issue, candidates, repos, reads = [], notThere } = input
   const lines = [
     `Issue #${issue.number} of ${issue.appName}`,
     `Status: ${issue.status}. Opened ${day(issue.createdAt)}. ${issue.reportCount} reports from ${issue.reporters} reporters, ${issue.watchers} watching.`,
@@ -190,7 +192,9 @@ export function issueMessage(input: {
             ),
           )
           .join("\n")}`
-      : "No repository has fixing on, so fix is not available.",
+      : notThere
+        ? "This asks for a change in one repository, which Kaido does not fix now, so fix is not available. A person hears that. Do not suggest to make the change elsewhere."
+        : "No repository has fixing on, so fix is not available.",
   )
 
   if (repos.length > 0 && reads.length > 0) {

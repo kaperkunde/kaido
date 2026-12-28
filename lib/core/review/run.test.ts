@@ -29,6 +29,7 @@ import {
 } from "@/test/fakes"
 
 import { resetEnv } from "@/lib/env"
+import { FINDING } from "@/lib/strings/findings"
 import { CARD } from "@/lib/strings/review"
 
 import { REVIEWER_BRIEF } from "./prompt"
@@ -216,6 +217,31 @@ describe("the reviewer", () => {
     const after = await one(issue.id)
     expect(requests).toHaveLength(2)
     expect(after.verdicts).toMatchObject([{ kind: "fix", repoId: other.id }])
+
+    // No other is offered in its place, and a person hears of it.
+    await test.db.repo.update({
+      where: { id: other.id },
+      data: { fixingEnabled: false },
+    })
+    const next = await makeIssue(test.db, { appId: app.id })
+    await makeReport(test.db, { issueId: next.id })
+    await test.db.fixerFinding.updateMany({
+      where: { issueId: issue.id },
+      data: { issueId: next.id },
+    })
+    requests = []
+    answers = [
+      { ...base, kind: "fix", repoId: repo!.id },
+      { ...base, kind: "hold" },
+    ]
+    const left = await one(next.id)
+    expect(requests).toHaveLength(2)
+    expect(JSON.stringify(requests)).not.toContain(repo!.fullName)
+    expect(left.status).toBe("waiting_review")
+    expect(left.verdicts).toMatchObject([
+      { kind: "human_review", recommended: { kind: "hold" } },
+    ])
+    expect(left.verdicts[0]!.reasoning).toContain(FINDING.notThere)
   })
 
   it("queues a fix and writes the title", async () => {

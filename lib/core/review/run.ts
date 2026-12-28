@@ -27,6 +27,7 @@ import type {
   ReviewTrigger,
 } from "@/lib/generated/prisma/client"
 import { removalStrings } from "@/lib/strings/admin"
+import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 
@@ -259,7 +260,8 @@ async function reviewOne(
   )
   // A change asked for in one repository is made there.
   const only = all.filter((repo) => asked && sameRepo(repo.fullName, asked))
-  const repos = only.length > 0 ? only : all
+  const notThere = asked !== null && only.length === 0
+  const repos = asked ? only : all
   const repoIds = repos.map((repo) => repo.id)
   const canChooseDelivery = repos.some((repo) => repo.delivery)
   const options = (await readOptions(db, issue.orgId))(issue.appId)
@@ -288,6 +290,7 @@ async function reviewOne(
     rulesMessage(issue.org.rules, issue.app.rules),
     issueMessage({
       repos,
+      notThere,
       reads,
       candidates: await candidates(db, issue, now),
       issue: {
@@ -414,7 +417,13 @@ async function reviewOne(
       card: answer
         ? { ask: answer.ask, summary: answer.publicSummary ?? null }
         : undefined,
-      held: naming.length > 0 ? READS.named(naming) : undefined,
+      held:
+        [
+          answer && notThere ? FINDING.notThere : null,
+          naming.length > 0 ? READS.named(naming) : null,
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined,
     },
   )
   if (!applied.ok) {

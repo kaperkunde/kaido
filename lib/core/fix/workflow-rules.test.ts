@@ -124,6 +124,19 @@ describe("what a model may be asked about", () => {
       "concurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n",
     )
     expect(judge(cancels, checks)).toBeNull()
+    // A password of a test database, and a checkout that keeps no login.
+    const [local, was] = [cancels, checks].map((one) =>
+      one
+        .replace(
+          "image: postgres:17\n",
+          "image: postgres:17\n        env: { POSTGRES_PASSWORD: test }\n",
+        )
+        .replace(
+          "- uses: actions/checkout@v4\n",
+          "- uses: actions/checkout@v4\n        with: { persist-credentials: false }\n",
+        ),
+    )
+    expect(judge(local!, was)).toBeNull()
   })
 
   it("the order that jobs are written in", () => {
@@ -345,6 +358,19 @@ ${more}`
     ["may write packages", "    permissions: { packages: write }\n"],
     ["may write all", "    permissions: write-all\n"],
     ["calls another workflow", "    uses: ./.github/workflows/b.yml\n"],
+    ["uses kubectl", "    steps: [{ run: kubectl apply -f k8s }]\n"],
+    [
+      "uses ssh on a later line",
+      "    steps:\n      - run: |\n          make\n          ssh box ./restart\n",
+    ],
+    ["uses terraform", "    steps: [{ run: terraform apply }]\n"],
+    [
+      "sets up terraform",
+      "    steps: [{ uses: hashicorp/setup-terraform@v3 }]\n",
+    ],
+    ["pushes to a repository", "    steps: [{ run: git push origin main }]\n"],
+    ["has a secret", "    env: { KEY: '${{ secrets.KEY }}' }\n"],
+    ["has the run's token", "    env: { KEY: '${{ github.token }}' }\n"],
   ])("what cuts off a workflow with a job that %s", (_, job) => {
     const of = (more = "", inJob = "") =>
       `on: push\n${more}jobs:\n  a:\n${inJob}    steps: [{ run: a }]\n  b:\n${job}    needs: a\n`
@@ -360,6 +386,16 @@ ${more}`
     ).toBe(WHY)
     // A group alone cuts nothing off that runs.
     expect(judge(of("concurrency: one\n"), of())).toBeNull()
+  })
+
+  it("what a job waits for that reaches another system", () => {
+    const of = (needs: string, run: string) =>
+      `on: push\njobs:\n  a:\n    steps: [{ run: a }]\n  b:\n${needs}    steps:\n      - uses: actions/checkout@v4\n      - run: ${run}\n`
+    const NEEDS = "    needs: a\n"
+    expect(
+      judge(of("", "kubectl apply -f a"), of(NEEDS, "kubectl apply -f a")),
+    ).toBe(WORKFLOW_JUDGE.needs)
+    expect(judge(of("", "pnpm lint"), of(NEEDS, "pnpm lint"))).toBeNull()
   })
 
   it("the one of several changes that is not routine", () => {

@@ -1,7 +1,15 @@
 import { LIVE } from "@/lib/core/apps/live"
-import { ASK_REPO_MARK, sameRepo } from "@/lib/core/repos/reads"
+import { shortRepo } from "@/lib/core/issues/labels"
+import {
+  ASK_REPO_MARK,
+  lookUp,
+  namingPrivate,
+  readOptions,
+  readsOf,
+  sameRepo,
+} from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
-import type { Prisma } from "@/lib/generated/prisma/client"
+import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
 
 import { WAIT_MARK } from "./wait"
 
@@ -44,6 +52,12 @@ export async function changeableRepo(db: Db, orgId: string, name: string) {
   })
   return repos.find((repo) => sameRepo(repo.fullName, name)) ?? null
 }
+
+/** Whether an issue asks for a change in another repository, or a part does. */
+export const asksForChange = async (db: Db, issueId: string) =>
+  (await db.fixerFinding.count({
+    where: { issueId, repository: { not: null } },
+  })) > 0
 
 /** The repository an issue asks a change of, where a fixer filed it for that. */
 export async function changeAskedOf(
@@ -94,6 +108,61 @@ export async function approvedAhead(
       )
     })
   )
+}
+
+/**
+ * Whether what a session wrote names a repository that may be private, where
+ * the one it goes to may be public: one of the organization's by its full name,
+ * or one the session was told of or asked a change of by its short name too.
+ */
+export async function namesPrivate(
+  db: Db,
+  run: Pick<
+    FixRun,
+    "id" | "orgId" | "issueId" | "repoId" | "reads" | "taskText"
+  >,
+  text: string,
+): Promise<boolean> {
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  if (repo.private === true) return false
+  const { app } = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { app: { select: { id: true, name: true, slug: true } } },
+  })
+  const asked = await db.fixerFinding.findMany({
+    where: { fixRunId: run.id, repository: { not: null } },
+    select: { repository: true },
+  })
+  const known = [
+    ...(await readOptions(db, run.orgId))(app.id),
+    ...readsOf(run.reads).map((read) => ({
+      fullName: read.repo,
+      private: read.private,
+    })),
+  ]
+  const others = [
+    ...known,
+    ...asked
+      .map(({ repository }) => ({ fullName: repository!, private: null }))
+      .filter(
+        (one) => !known.some((row) => sameRepo(row.fullName, one.fullName)),
+      ),
+  ].filter((one) => !sameRepo(one.fullName, repo.fullName))
+  const shown = [
+    text,
+    run.taskText,
+    ...readsOf(run.reads).map((read) => read.repo),
+    ...asked.map(({ repository }) => repository),
+  ].join("\n")
+  const named = await namingPrivate(db, run.orgId, { text }, others, shown, [
+    app.name,
+    app.slug,
+    shortRepo(repo.fullName),
+  ])
+  if (named.length === 0) return false
+  if (repo.private === false) return true
+  const own = await lookUp(db, run.orgId, [repo.fullName])
+  return !own.ok || own.seen.get(repo.fullName.toLowerCase())?.private !== true
 }
 
 /** The issues whose fixes asked for this change and are under way without it. */

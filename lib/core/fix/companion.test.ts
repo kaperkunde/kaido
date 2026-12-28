@@ -23,6 +23,7 @@ import {
 import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { readFindings } from "./findings"
+import { findingNeedsPerson } from "./origin"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -298,6 +299,36 @@ describe("a change in another repository", () => {
       expect(
         await test.db.fixRun.findFirst({ where: { issueId: issue.id } }),
       ).toMatchObject({ state: "session_running" })
+    })
+
+    it("still asks for one that is not listed, where a fixer's own issues start", async () => {
+      const at = await setUp()
+      await test.db.organization.update({
+        where: { id: at.orgId },
+        data: { fixFindings: true },
+      })
+      const issue = await asked(at)
+      const held = await review(at, issue.id)
+      expect(held).toMatchObject({ status: "waiting_review", fixRuns: [] })
+      expect(held.verdicts[0]!.reasoning).toContain(FINDING.changeApproval)
+      // Also where the issue is about something else the fixer met too.
+      const { fixRunId } = await test.db.fixerFinding.findFirstOrThrow({
+        where: { issueId: issue.id },
+      })
+      await test.db.fixerFinding.create({
+        data: {
+          orgId: at.orgId,
+          fixRunId,
+          issueId: issue.id,
+          target: "app",
+          title: "Another",
+          body: "So.",
+          key: "another",
+        },
+      })
+      expect(await findingNeedsPerson(test.db, issue.id, at.docs.id)).toBe(
+        FINDING.changeApproval,
+      )
     })
 
     it("does not start once that was taken back", async () => {

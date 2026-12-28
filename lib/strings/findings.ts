@@ -83,6 +83,9 @@ export const FINDING = {
   /** Why a person approves a fix. */
   changeApproval:
     "Another repository’s fix needs this change. A yes starts a session of its own that pushes one branch here and nothing else; this repository’s own checks and merge rules hold, and the session that asked gets no access.",
+  /** The change is for a repository that Kaido does not fix now. */
+  notThere:
+    "This asks for a change in a repository that Kaido does not fix now, so it cannot be done there. Link that repository to this app and turn fixing on for it, or decide without it.",
   approval: "The fixer filed this, so a person approves a fix for it.",
   /** In an issue's activity, where a fix that waited in line is not started. */
   toPerson: "A fix for it no longer starts by itself: a person decides",

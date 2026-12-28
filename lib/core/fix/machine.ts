@@ -43,6 +43,7 @@ import {
   PERMISSION,
   RESUME,
   RETRY,
+  RUNS,
   WAIT,
   WORKFLOW_JUDGE,
 } from "@/lib/strings/fix"
@@ -91,7 +92,7 @@ import {
   readFailures,
   type FailedCheck,
 } from "./failures"
-import { goingOnWithout } from "./companion"
+import { goingOnWithout, namesPrivate } from "./companion"
 import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
 import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
@@ -2066,15 +2067,19 @@ async function words(db: Db, run: FixRun) {
     issue.title && !run.trustedPerson && !issue.confidential
       ? inert(oneLine(scrub(issue.title), 150))
       : ""
+  // It says what was wrong: the team reads it on the run.
+  const note = issue.confidential ? null : run.mergeNote
   return {
     title: title
       ? `Fix: ${title} (Kaido issue ${issue.number})`
       : `Fix Kaido issue ${issue.number}`,
     // The same for a confidential issue: other words would mark it.
     body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : "reports"}: review it as such.`,
-    // It says what was wrong: the team reads it on the run.
     note:
-      run.mergeNote && !issue.confidential ? noteSection(run.mergeNote) : null,
+      note &&
+      ((await namesPrivate(db, run, note))
+        ? RUNS.noteKept(run.number)
+        : noteSection(note)),
   }
 }
 
