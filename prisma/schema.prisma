@@ -434,6 +434,36 @@ model Organization {
   trustedRequesters TrustedRequester[]
   outageKeys        OutageKey[]
   outageMonitors    OutageMonitor[]
+  pcp               PcpConnection?
+}
+
+/// The PCP an admin connected (lib/core/pcp): fixers use its tools through
+/// Kaido, which alone holds the tokens.
+model PcpConnection {
+  id             String       @id @default(cuid())
+  orgId          String       @unique
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// Its address, as PCP itself gives it, without /mcp.
+  address        String
+  /// What it said of its sign-in (RFC 8414). All on that address.
+  metadata       Json
+  /// Kaido's client there. A public one: it has no secret.
+  clientId       String
+  /// The sign-in under way: SHA-256 of its state, who started it, and until
+  /// when. Secret box, label "pcp:<id>".
+  stateHash      String?      @unique
+  verifierBox    String?
+  startedById    String?
+  stateExpiresAt DateTime?
+  /// Secret box with both tokens, same label. Null: not connected.
+  tokensBox      String?
+  /// Of the access token.
+  expiresAt      DateTime?
+  connectedBy    String?
+  connectedAt    DateTime?
+  /// When PCP refused the tokens: somebody ended the connection there.
+  lostAt         DateTime?
+  createdAt      DateTime     @default(now())
 }
 
 enum TrustLevel {
@@ -465,6 +495,10 @@ model App {
   /// With the portal on, software that holds no key may send reports too.
   portalKeyless             Boolean      @default(false)
   pushIssuesToForge         Boolean      @default(false)
+  /// Whether its fixers may look up the connected PCP's tools and ask for them.
+  fixerTools                Boolean      @default(false)
+  /// Those a person allowed for good, as "server/tool".
+  allowedTools              String[]     @default([])
   /// Removed while it had issues or reports: kept, but nothing lists it or
   /// works for it (lib/core/apps/live.ts).
   archivedAt                DateTime?
@@ -1777,6 +1811,9 @@ model FixRun {
   waitingForPull     Int?
   /// Those it has waited for.
   waitedForPulls     Int[]          @default([])
+  /// `queued`: it waits until its tool calls are answered (`toolCalls`). It
+  /// holds no place meanwhile.
+  waitingForTools    Boolean        @default(false)
   /// The run whose open pull request its work contains, and the commit of it.
   buildsOnId         String?
   buildsOn           FixRun?        @relation("buildsOn", fields: [buildsOnId], references: [id], onDelete: SetNull)
@@ -1822,6 +1859,8 @@ model FixRun {
   deliveries   FixerDelivery[]
   findings     FixerFinding[]
   askKey       AskKey?
+  toolKey      ToolKey?
+  toolCalls    ToolCall[]
   mergeEntries MergeEntry[]
 
   @@unique([orgId, number])
@@ -1850,6 +1889,62 @@ model AskKey {
   /// When it was sent. Null: before this was kept.
   askedAt   DateTime?
   createdAt DateTime  @default(now())
+}
+
+/// What the session of a fix run uses the connected PCP's tools with.
+model ToolKey {
+  id        String   @id @default(cuid())
+  /// SHA-256 hex of the whole key. The key itself is never stored.
+  keyHash   String   @unique
+  fixRunId  String   @unique
+  fixRun    FixRun   @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+enum ToolCallState {
+  /// For a person's answer in Kaido.
+  waiting
+  /// A person said yes: the repository's next pass makes it.
+  approved
+  running
+  /// PCP asks its owner as well.
+  at_pcp
+  done
+  failed
+  declined
+  /// Its run or the connection ended first.
+  cancelled
+}
+
+/// One call of a PCP tool that a fix run's session asked for.
+model ToolCall {
+  id         String        @id @default(cuid())
+  orgId      String
+  fixRunId   String
+  fixRun     FixRun        @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  /// "server/tool".
+  tool       String
+  /// read, write or destructive, as PCP said when it was asked for.
+  tier       String
+  /// The JSON exactly as it is shown and sent. Untrusted.
+  args       String
+  /// The session's reason. Untrusted.
+  why        String
+  state      ToolCallState @default(waiting)
+  /// It was not allowed: a person had to answer, here or in PCP.
+  asked      Boolean       @default(false)
+  decidedBy  String?
+  /// PCP's own permission request, and its page.
+  requestId  String?
+  requestUrl String?
+  /// What the tool answered, until the run ends. Untrusted.
+  result     String?
+  createdAt  DateTime      @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  @@index([fixRunId, createdAt])
+  @@index([orgId, state])
 }
 
 enum FindingTarget {
