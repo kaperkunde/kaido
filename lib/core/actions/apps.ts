@@ -56,6 +56,7 @@ const detail = z.object({
   portalEnabled: z.boolean(),
   portalAskEmail: z.boolean(),
   portalRequireConfirmation: z.boolean(),
+  portalKeyless: z.boolean(),
   pushIssuesToForge: z.boolean(),
   reportsLast30Days: channelCounts,
 })
@@ -203,9 +204,7 @@ export const updateAppSettings = defineAction({
     portalEnabled: z
       .boolean()
       .optional()
-      .describe(
-        "Anyone can file an issue on the public portal, or through the API without a key.",
-      ),
+      .describe("Anyone can file an issue on the public portal."),
     portalAskEmail: z
       .boolean()
       .optional()
@@ -214,6 +213,12 @@ export const updateAppSettings = defineAction({
       .boolean()
       .optional()
       .describe("A portal report waits until its address is confirmed."),
+    portalKeyless: z
+      .boolean()
+      .optional()
+      .describe(
+        "While the portal is on, anyone can also send reports through the API without a key, for software that people run themselves.",
+      ),
     pushIssuesToForge: z
       .boolean()
       .optional()

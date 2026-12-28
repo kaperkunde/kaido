@@ -5,6 +5,7 @@ import { fail } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
 import { signToken, verifyToken } from "@/lib/core/security/hmac"
+import { networkOf } from "@/lib/core/security/network"
 import { env } from "@/lib/env"
 import { publicStrings as t } from "@/lib/strings/public"
 
@@ -56,10 +57,10 @@ export function read<P extends LinkPurpose>(
   return parsed.success ? (parsed.data as z.output<(typeof SHAPES)[P]>) : null
 }
 
-/** Addresses are never stored from a visit, only this. */
+/** Addresses are never stored from a visit, only this: one for a whole /64. */
 export function hashIp(ip: string): string {
   return createHmac("sha256", env().KAIDO_AUTH_SECRET)
-    .update(`ip:${ip}`)
+    .update(`ip:${networkOf(ip)}`)
     .digest("hex")
     .slice(0, 32)
 }
@@ -72,7 +73,11 @@ export function cleanEmail(value: string): string | null {
     : null
 }
 
-/** False once any key has used up its window. */
+/**
+ * False once any key has used up its window. All limits share a store that
+ * forgets the one unused longest when it is full, but never a key that ends in
+ * ":*". So only a small, fixed number of keys may end so.
+ */
 export function within(
   max: number,
   windowMs: number,
@@ -83,11 +88,23 @@ export function within(
     .every(Boolean)
 }
 
+/** Well below what the store holds, so the other limits keep their place. */
+const MAIL_COUNTERS = 4096
+
 /**
  * One limit for every mail a stranger can have sent to an address, whichever
- * form they use.
+ * form they use. No traffic may push its counter out, so addresses share a fixed
+ * number of them. Two that meet in one can be refused a mail too early, never
+ * get one too many.
  */
-export const mayMail = (email: string) => within(5, HOUR, `mail:${email}`)
+export function mayMail(email: string): boolean {
+  const counter =
+    createHmac("sha256", env().KAIDO_AUTH_SECRET)
+      .update(`mail:${email}`)
+      .digest()
+      .readUInt32BE() % MAIL_COUNTERS
+  return within(5, HOUR, `mail:${counter}:*`)
+}
 
 /**
  * The limit of an admin's sign-in links, which reports filed with their address

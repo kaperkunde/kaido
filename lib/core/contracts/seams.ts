@@ -80,6 +80,8 @@ export type IngestInput = {
   appRouting?: boolean
   /** Portal: keep the report off any issue until the address is confirmed. */
   holdForConfirmation?: boolean
+  /** Portal: sent without a key. A blocked reporter's is held, not refused. */
+  keyless?: boolean
   now?: Date
 }
 

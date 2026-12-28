@@ -12,6 +12,7 @@ const SWITCHES = [
   ["portalEnabled", inputStrings.enabled, undefined],
   ["portalAskEmail", inputStrings.askEmail, undefined],
   ["portalRequireConfirmation", inputStrings.confirm, inputStrings.confirmHint],
+  ["portalKeyless", inputStrings.keyless, inputStrings.keylessHint],
 ] as const
 
 /** Each switch saves as it is turned. */

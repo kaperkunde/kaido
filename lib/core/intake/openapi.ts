@@ -100,7 +100,7 @@ export function openApiDocument() {
           operationId: "createReportWithoutKey",
           summary: "Send a report without a key",
           description:
-            "For software that people run themselves. Works while the app's portal is on, by the portal's rules. Limits: 5 reports in 10 minutes per network address, 5 mails an hour per email address.",
+            "For software that people run themselves. Works while the app's portal is on and takes reports without a key, by the portal's rules. Limits: 5 reports in 10 minutes per network (an IPv6 /64), 30 per app and 100 for the whole install, and 5 mails an hour per email address.",
           security: [],
           parameters: [
             slug("org", "The organization, as in the portal's address."),
@@ -121,9 +121,11 @@ export function openApiDocument() {
               "The request is not valid, or the app needs an email address.",
             ),
             "403": problem(
-              "The app does not accept such a report, or the reporter is blocked.",
+              "The app does not accept such a report, or the sender's network is blocked. A blocked email address is not told here.",
             ),
-            "404": problem("No such app, or its portal is off."),
+            "404": problem(
+              "No such app, or it takes no reports without a key.",
+            ),
             "409": problem(
               "The Idempotency-Key was used for another report of the app.",
             ),

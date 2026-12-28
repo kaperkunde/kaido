@@ -88,6 +88,7 @@ export type AppSettings = {
   portalEnabled?: boolean
   portalAskEmail?: boolean
   portalRequireConfirmation?: boolean
+  portalKeyless?: boolean
   pushIssuesToForge?: boolean
 }
 
@@ -266,6 +267,7 @@ export async function appDetail(db: Db, app: App, now = new Date()) {
     portalEnabled: app.portalEnabled,
     portalAskEmail: app.portalAskEmail,
     portalRequireConfirmation: app.portalRequireConfirmation,
+    portalKeyless: app.portalKeyless,
     pushIssuesToForge: app.pushIssuesToForge,
     reportsLast30Days: {
       api: count("api"),

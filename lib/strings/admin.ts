@@ -177,15 +177,17 @@ export const inputStrings = {
   apiNote:
     "The spec is generated from the same schemas the API validates with. 60 requests per minute per key.",
   portal: "Portal",
-  portalText:
-    "Anyone can file an issue for this app on your Kaido site, or from the app without a key.",
+  portalText: "Anyone can file an issue for this app on your Kaido site.",
   open: "Open portal ↗",
   copy: "Copy link",
   enabled: "Portal on",
   askEmail: "Ask for an email, with a nudge",
   confirm: "Require email confirmation",
   confirmHint: "Off: unverified reports are still accepted",
-  limited: "Rate limited per IP.",
+  keyless: "Take reports without a key",
+  keylessHint:
+    "For software people run themselves. Anyone can then send reports through the API while the portal is on",
+  limited: "Rate limited per network, per app and for all apps together.",
   total: (n: number) => `${n} ${n === 1 ? "report" : "reports"}, last 30 days`,
   via: {
     api: "via API",

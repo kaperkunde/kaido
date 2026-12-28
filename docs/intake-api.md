@@ -84,8 +84,10 @@ has the key. It sends reports [without one](#without-a-key).
 ## Without a key
 
 `POST /api/v1/apps/<org>/<app>/reports`, with the two names from the address of
-the app's portal page. It works while the app's portal is on and follows the
-portal's settings: whoever can use the form can use this.
+the app's portal page. It works while the app's portal and its "Take reports
+without a key" are both on (off by default), and follows the portal's settings.
+Turning them on opens the app to reports from anyone on the internet. A fix for
+such a report waits for a person, unless its address was confirmed.
 
 ```bash
 curl -X POST "$KAIDO_URL/api/v1/apps/acme/my-app/reports" \
@@ -109,22 +111,24 @@ Answer (201): `{ "outcome", "issue" }`, and `mailed` with `confirm_email`.
 | `outcome`       | `issue` | What to tell the person                                              |
 | --------------- | ------- | -------------------------------------------------------------------- |
 | `received`      | number  | The team has the report.                                             |
-| `confirm_email` | `null`  | Open the link we mailed you. **The team gets the report only then.** |
-| `confirm_email` | number  | The team has the report. Open the link we mailed you to get updates. |
+| `confirm_email` | `null`  | Open the link we mailed you, **or the team may not get the report.** |
 
 The link works for 48 hours and opens a page of Kaido, so your app has nothing to
-do for it and is not told. If `mailed` is `false`, the mail could not be sent.
-Sending the same report again with the same `Idempotency-Key` mails a new link,
-and answers `received` once a link was used.
+do for it and is not told. The answer is the same for every address, also for one
+that is blocked: only the link tells its owner. If `mailed` is `false`, the mail
+could not be sent. Sending the same report again with the same `Idempotency-Key` mails a new link,
+and answers `received` once a link was used. Without an address, a second try may
+come from another network.
 
-Errors are problem documents as above: 400, 403 (not accepted, or the person is blocked), 404 (no
-such app, or its portal is off), 409, 413, 415 (send `application/json`), 429 and
-5xx. `detail` can be shown to the person. On a 404, link to nothing: the portal
-page is closed too.
+Errors are problem documents as above: 400, 403 (not accepted, or the network is
+blocked), 404 (no such app, or it takes no reports without a key), 409, 413, 415
+(send `application/json`), 429 and 5xx. `detail` can be shown to the person. On a
+404, link to nothing: the portal page may be closed too.
 
-**Limits:** 5 reports in 10 minutes per network address, tries included, and 5
-mails an hour per email address. A 429 says in `Retry-After` how long to wait at
-least.
+**Limits:** in 10 minutes, tries included, 5 reports per network (an IPv4 address
+or an IPv6 /64), 30 per app and 100 for the whole install, shared with the
+portal's form; and 5 mails an hour per email address. A 429 says in
+`Retry-After` how long to wait at least.
 
 The rules for a client above hold here too, but for those about the key. Send
 from your software's server part: a browser on another site is refused.

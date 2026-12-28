@@ -49,7 +49,7 @@ import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
-import { NOTICES } from "@/lib/strings/review"
+import { KEYLESS_APPROVAL, NOTICES } from "@/lib/strings/review"
 import { confidentialCopy, trustActivity } from "@/lib/strings/trust"
 
 export type ApplyOptions = {
@@ -310,6 +310,15 @@ async function moveWatchers(
   })
 }
 
+/** Whether a part of it was sent without a key, by nobody known. */
+async function fromKeyless(db: Db, issueId: string): Promise<boolean> {
+  return (
+    (await db.report.count({
+      where: { issueId, keyless: true, confirmedAt: null },
+    })) > 0
+  )
+}
+
 async function countSpam(db: Db, issueId: string): Promise<void> {
   const reporters = await db.report.findMany({
     where: { issueId },
@@ -368,6 +377,8 @@ async function apply(
     } else if (decision.kind === "fix" && (await fromFixer(db, issue.id))) {
       // The fixer gives itself no work and no wider rights.
       decision = heldBack(decision, FINDING.approval, null)
+    } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
+      decision = heldBack(decision, KEYLESS_APPROVAL, null)
     }
     if (options.held) decision = heldBack(decision, options.held, trusted)
     if (issue.confidential && decision.kind === "duplicate") {

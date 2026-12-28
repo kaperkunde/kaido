@@ -25,6 +25,9 @@ export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
   { verdict: "hold", meaning: "Leave open, look again next run" },
 ]
 
+export const KEYLESS_APPROVAL =
+  "A report here came without a key and from no confirmed address, so a fix needs your approval."
+
 export const NOTICES = {
   merged: (number: number) => `We added your report to issue #${number}.`,
   closed: {
