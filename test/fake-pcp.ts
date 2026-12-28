@@ -17,6 +17,8 @@ const ADDRESS = "https://pcp.example"
 type FakeTool = {
   tier: "read" | "write" | "destructive"
   description?: string
+  /** Of its arguments. Null: PCP leaves it out. */
+  schema?: Record<string, unknown> | null
   run?: (args: Record<string, unknown>) => string
   /** Its owner is asked for each call. */
   asks?: boolean
@@ -214,7 +216,9 @@ export function fakePcp() {
               tool: ref.split("/")[1],
               description: tool.description ?? ref,
               tier: tool.tier,
-              inputSchema: { type: "object" },
+              ...(tool.schema === null
+                ? {}
+                : { inputSchema: tool.schema ?? { type: "object" } }),
             },
             null,
             1,
