@@ -1,7 +1,7 @@
 import type { Db } from "@/lib/db"
 import type { FixRun, Issue } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
-import { ABANDON, WAIT } from "@/lib/strings/fix"
+import { ABANDON, WAIT, WAIT_PULL } from "@/lib/strings/fix"
 
 import { readSaid } from "./abandon"
 import { oneLine } from "./claude-sessions"
@@ -14,7 +14,7 @@ import {
   standingOf,
 } from "./findings"
 import { settle } from "./settle"
-import { eventAt, move } from "./store"
+import { move, timelineOf } from "./store"
 import type { IssueWait } from "./wait"
 
 /**
@@ -113,17 +113,30 @@ export async function waitForNamed(
   return true
 }
 
-/** Whether the run's last wait was for an issue that has been solved. */
-export function solvedFor(run: FixRun): boolean {
-  if (run.waitUntil !== null) return false
-  const over = eventAt(run, FINDING.over)
-  if (!over) return false
-  const later = [FINDING.waits, FINDING.waitsNamed].some(
-    (event) => (eventAt(run, event) ?? over) > over,
+const WAIT_EVENTS: string[] = [
+  FINDING.waits,
+  FINDING.waitsNamed,
+  FINDING.over,
+  WAIT_PULL.over,
+  // Of a wait that is not possible.
+  WAIT.refused,
+]
+
+/** The newest event of the run's waits for an issue or a pull request. */
+export function lastWaitEvent(run: FixRun): string | null {
+  // That one was for another fix.
+  if (run.waitUntil !== null) return null
+  const last = timelineOf(run).findLast(
+    ({ event }) =>
+      WAIT_EVENTS.includes(event) ||
+      event === WAIT_PULL.waits(run.waitedForPulls.at(-1) ?? 0),
   )
-  // Nor was the last one refused.
-  return !later && (eventAt(run, WAIT.refused) ?? over) <= over
+  return last?.event ?? null
 }
+
+/** Whether the run's last wait was for an issue that has been solved. */
+export const solvedFor = (run: FixRun): boolean =>
+  lastWaitEvent(run) === FINDING.over
 
 /** Ends the waits in a repository that are over. */
 export async function endIssueWaits(

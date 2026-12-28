@@ -87,6 +87,7 @@ import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
 import { solvedFor, waitForIssue, waitForNamed } from "./issue-wait"
+import { pullWaitedFor, pullWords, waitForPull } from "./pull-wait"
 import { leftOutOf, noteLeftOut } from "./keyless"
 import {
   endedOnLimit,
@@ -325,6 +326,13 @@ async function waitEnded(
     change: { buildsOnId: null, buildsOnSha: null },
   }
   if (solvedFor(run)) return { ...alone, words: FINDING.solved(run.baseBranch) }
+  const pull = pullWaitedFor(run)
+  if (pull !== null) {
+    const said = await pullWords(db, run, pull)
+    if (said.ok) return { ...alone, words: said.words }
+    await forgeSilent(db, run, now, said.message)
+    return null
+  }
   const { kind, target } = await afterWait(db, run)
   if (!target) return alone
   const { number } = await db.issue.findUniqueOrThrow({
@@ -1351,7 +1359,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     }
     const wait = run.prNumber ? null : readWait(last)
     // Another fix is only beside it where there are several at once.
-    return wait && (wait.until === "live" || (await severalAtOnce(db, run)))
+    return wait &&
+      (wait.until === "live" ||
+        wait.until === "settled" ||
+        (await severalAtOnce(db, run)))
       ? waitFor(db, run, now, wait)
       : retryOrFail(db, run, now, reason)
   }
@@ -1478,13 +1489,16 @@ async function severalAtOnce(db: Db, run: FixRun): Promise<boolean> {
 }
 
 /**
- * The session depends on another fix, or on an issue. It is kept, gives its
- * place away, and goes on when `endWaits` or `endIssueWaits` says so. A wait
- * that is not possible, or over already, sends it on in its next turn.
+ * The session depends on another fix, an issue or a pull request. It is kept,
+ * gives its place away, and goes on when `endWaits`, `endIssueWaits` or
+ * `endPullWaits` says so. A wait that is not possible, or over already, sends
+ * it on in its next turn.
  */
 async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
   if (wait.until === "live" && (await waitForNamed(db, run, wait, now))) return
-  const other = wait.until === "live" ? null : wait
+  if (wait.until === "settled" && (await waitForPull(db, run, wait, now)))
+    return
+  const other = wait.until === "live" || wait.until === "settled" ? null : wait
   const target = other && (await waitTarget(db, run, other))
   const refused = timelineOf(run).filter(
     (entry) => entry.event === WAIT.refused,
@@ -1507,7 +1521,7 @@ async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
       error: null,
     },
     now,
-    waits ? WAIT.waits(wait.issueNumber) : WAIT.refused,
+    waits ? WAIT.waits(other.issueNumber) : WAIT.refused,
     oneLine(wait.note, 300),
   )
 }

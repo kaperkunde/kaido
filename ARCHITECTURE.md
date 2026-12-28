@@ -767,6 +767,14 @@ wizard does not take it for the user's own first app.
   nothing, so without a solution its session goes on and is told so. Not waited
   for: its own issue, and one whose runs wait for it in turn (`leadsTo`). Two
   that begin at the same moment could still form a circle: 14 days end it.
+- Or a pull request of its repository, whoever opened it, that already makes the
+  change or has to come first: `KAIDO-WAIT: pull request <number>`
+  (`lib/core/fix/pull-wait.ts`, `FixRun.waitingForPull`), also with one place.
+  The run is `queued` with its session, and nobody is asked on the issue. When
+  the pull request needs a person, its own card says so (`ready.ts`), which the
+  issue and the run show too. Kaido reads it every 3 minutes and merges nothing
+  for it. Merged, the session checks its issue against the code; closed, or open
+  after 3 days, it is told so and goes on. At most two, and once for each.
 
 ## Who judges a report
 

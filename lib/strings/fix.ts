@@ -493,7 +493,7 @@ export const WAIT = {
     `Ready. Its pull request opens when #${issue} has merged.`,
   startNow: "Start now",
   starting: "Starting…",
-  notWaiting: "That run is not waiting for another fix.",
+  notWaiting: "That run is not waiting for anything it could go on without.",
   noReason: "It gave no reason.",
   /** In a run's timeline. */
   waits: (issue: number) => `Waiting for #${issue}`,
@@ -530,6 +530,34 @@ export const WAIT = {
     "There is nothing to wait for any more, or it cannot be waited for. Go on without it, from the code as it is, and do not wait for it again. If the two changes clash, that is solved afterwards.",
   earlier:
     "An earlier session of this run stopped to wait for another fix, and wrote this.",
+}
+
+/** A run that waits for a pull request that is there already. */
+export const WAIT_PULL = {
+  chip: (pull: number) => `Waiting for pull request #${pull}`,
+  title: (pull: number) => `Waiting until pull request #${pull} is merged`,
+  itself:
+    "It goes on by itself, and checks then whether the issue is solved. If the pull request needs you, its card says so.",
+  /** In a run's timeline. */
+  waits: (pull: number) => `Waiting for pull request #${pull}`,
+  over: "The wait for the pull request is over",
+  wasMerged: (pull: number) => `#${pull} was merged.`,
+  wasClosed: (pull: number) => `#${pull} was closed without merging.`,
+  notThere: (pull: number) => `There is no pull request #${pull}.`,
+  tooLong: (pull: number) => `#${pull} is still open after 3 days.`,
+  /** To the session. */
+  merged: (pull: number, into: string | null, base: string) =>
+    [
+      `The wait is over: pull request ${pull} has merged${into ? ` into \`${into}\`` : ", but into another branch than Kaido expected: look which"}.`,
+      into === base
+        ? `First merge the newest \`${base}\` into your own branch, which is the one merge you do.`
+        : `It may not be in \`${base}\` yet, which you start from: fetch the branch it went into and look at the code there.`,
+      "Then check what your issue asks for against that code. If all of it is there, change nothing and end with already_fixed, with that pull request on line 1. Else change only what is still missing.",
+    ].join(" "),
+  closed: (pull: number) =>
+    `The wait is over: pull request ${pull} was closed without merging, so what it was to bring is not there. Look why, if you can, and do not wait for it again. Then go on from the code as it is, and make the change your issue really needs.`,
+  open: (pull: number) =>
+    `Pull request ${pull} is still open, and Kaido waits for it no longer. Do not wait for it again, and do not make its change a second time. If something is left to do that does not need it, do that. Else end with needs_person, and say what keeps that pull request from being merged and what a person should do about it.`,
 }
 
 /** Writing a failing test for a bug. */

@@ -73,6 +73,13 @@ export function runSummary(run: Row) {
     },
     waitingForIssue:
       run.waitingForIssue && issueWaitedFor(run.waitingForIssue, run.orgId),
+    waitingForPull:
+      run.waitingForPull === null
+        ? null
+        : {
+            number: run.waitingForPull,
+            since: (run.waitingSince ?? run.updatedAt).toISOString(),
+          },
     waitsOutside:
       run.state === "waiting_outside"
         ? // The session's own words: shown as plain text, to the team.

@@ -101,7 +101,7 @@ export async function endPassed(db: Db, run: FixRun, now: Date) {
   if (ended) await settle(db, ended)
 }
 
-/** A run that waits for another fix, or an issue, takes the next free place. */
+/** A run that waits for another fix, an issue or a pull request takes the next free place. */
 export async function startWaitingRun(
   db: Db,
   runId: string,
@@ -111,7 +111,10 @@ export async function startWaitingRun(
   const run = await db.fixRun.findUnique({ where: { id: runId } })
   if (!run) return fail("NOT_FOUND", "That fix run does not exist.")
   // One that is ready has nothing to start: its pull request has to wait.
-  if (run.state !== "queued" || !(run.waitingForId || run.waitingForIssueId)) {
+  if (
+    run.state !== "queued" ||
+    !(run.waitingForId || run.waitingForIssueId || run.waitingForPull)
+  ) {
     return fail("CONFLICT", WAIT.notWaiting)
   }
   const started = await move(

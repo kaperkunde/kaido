@@ -1742,6 +1742,11 @@ model FixRun {
   /// The issues its session named and it has waited for. Those it filed itself
   /// are in `findings`.
   waitedForIssues    String[]       @default([])
+  /// `queued`: it waits until this pull request of its repository, which its
+  /// session named, is merged or closed. It holds no place meanwhile.
+  waitingForPull     Int?
+  /// Those it has waited for.
+  waitedForPulls     Int[]          @default([])
   /// The run whose open pull request its work contains, and the commit of it.
   buildsOnId         String?
   buildsOn           FixRun?        @relation("buildsOn", fields: [buildsOnId], references: [id], onDelete: SetNull)

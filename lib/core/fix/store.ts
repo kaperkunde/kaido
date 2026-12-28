@@ -64,6 +64,7 @@ export async function move(
         ? {
             waitingForId: null,
             waitingForIssueId: null,
+            waitingForPull: null,
             waitingSince: null,
             buildsOnId: null,
             buildsOnSha: null,
