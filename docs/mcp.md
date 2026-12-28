@@ -39,6 +39,12 @@ apps use it, the AI issue reviewer picks the app of each new issue;
 `list_main_branches` says which workflow fails on a main branch, since when and
 on which issue. To fix one, call `set_verdict` with `fix` on that issue.
 
+To file an issue, bug report or feature request of your own, agents use
+`create_request` instead of creating it in the repository. It always gets an
+issue of its own, flagged when it may be a duplicate. It reaches the repository
+when the AI issue reviewer copies it, when the app pushes every issue, or with
+`push_issue_to_forge`.
+
 `create_request`, `file_report` and `report_kaido_problem` take `confidential`,
 for a security finding. Such an issue stays in Kaido: it is never copied to the
 repository or shown on the portal, and no other report joins it. Its fix is
