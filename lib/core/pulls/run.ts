@@ -7,6 +7,7 @@ import type {
   CompareErrorCode,
   ForgeAdapter,
   ForgeCheckRun,
+  ForgeFileChange,
   ForgePullRequestState,
   RepoName,
 } from "@/lib/core/contracts/forge"
@@ -96,6 +97,7 @@ import {
   toldLine,
 } from "@/lib/core/fix/findings"
 import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
+import { judgeWorkflowChange, type Judged } from "@/lib/core/fix/workflow-judge"
 import { readsForPull } from "@/lib/core/repos/reads"
 import {
   entryOf,
@@ -119,6 +121,7 @@ import {
   OUTSIDE,
   PERMISSION,
   RESUME,
+  WORKFLOW_JUDGE,
 } from "@/lib/strings/fix"
 import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
@@ -1636,8 +1639,32 @@ export async function finishMerge(
     }
   }
   if (run.protectedFiles.length > 0) {
-    await end(db, run, now, "passed", PULL_RUN.pressAgain)
-    return
+    const judged = await judgeFixers(db, run, held.files)
+    if (!judged?.routine) {
+      const why = judged && WORKFLOW_JUDGE.asks(judged.why)
+      const noted =
+        why && !run.protectedWhy?.includes(why)
+          ? await movePull(
+              db,
+              run,
+              {
+                protectedWhy: [run.protectedWhy, why].filter(Boolean).join(" "),
+              },
+              now,
+            )
+          : run
+      if (noted) await end(db, noted, now, "passed", PULL_RUN.pressAgain)
+      return
+    }
+    // Routine: the press they gave covers it.
+    const goesOn = await movePull(
+      db,
+      run,
+      { protectedFiles: [], protectedWhy: null },
+      now,
+    )
+    if (!goesOn) return
+    run = goesOn
   }
   // Branch protection is never gone around, also where the App could.
   if (pr.blocked) {
@@ -1774,6 +1801,23 @@ export async function finishMerge(
       run.mergeBy === null ? JUDGE.byRule : PULL_RUN.atRequest(run.mergeBy),
   })
   await settleMerged(db, run, now)
+}
+
+/**
+ * What Kaido says of the workflow changes since the press, by all the pull
+ * request changes there. Null: a person looks at them, whatever they are.
+ */
+async function judgeFixers(
+  db: Db,
+  run: PullRun,
+  files: ForgeFileChange[],
+): Promise<Judged | null> {
+  if (run.mergeBy === null || !run.protectedFiles.every(isCi)) return null
+  const { judgeWorkflows } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { judgeWorkflows: true },
+  })
+  return judgeWorkflows ? judgeWorkflowChange(db, run.repoId, files) : null
 }
 
 /** Its batch was merged (lib/core/batches). */

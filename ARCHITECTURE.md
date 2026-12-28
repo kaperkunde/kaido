@@ -186,8 +186,9 @@ webhook. Never put it on the forge or in the public API's answer.
 
 ## Protected files
 
-- Kaido never merges a change to one by itself. The tasks say what a session may
-  change (`lib/core/fix/protected.ts`), Kaido's own checks see to the rest.
+- Kaido never merges a change to one by itself, but for the routine workflow
+  changes below. The tasks say what a session may change
+  (`lib/core/fix/protected.ts`), Kaido's own checks see to the rest.
 - Where a person wanted the work (a trusted request, a fix a person chose, or
   Merge pressed on a pull request), the session changes `.github/**` itself
   where the solution needs it, without asking. For a public report that the
@@ -195,11 +196,22 @@ webhook. Never put it on the forge or in the public API's answer.
   with secrets before anybody looked.
 - Other protected files change only where the team or the trusted request asks
   for that change, and never in a pull request run. Those under `.env` never.
-- A fix run that Kaido would merge (`merge_dev`) never merges with a change to
+- A fix run that Kaido would merge (`merge_dev`) does not merge with a change to
   `.github/**`, also where `Repo.protectedPaths` leaves that out.
-- A pull request that changes `.github/**` merges only by a person's press, and
-  not at all where `Repo.mergeWorkflows` is off: then on GitHub. The press uses
-  `workflowToken` (`lib/core/forge/github/app.ts`), made for that one call, and
+- With `Repo.judgeWorkflows` (off by default, and only with `mergeWorkflows`) a
+  routine workflow change of the fixer is no reason for a person
+  (`lib/core/fix/workflow-judge.ts`): in a `merge_dev` run that a person wanted,
+  and after a press of Merge, which then covers it. Fixed rules on the changed
+  lines come first and only ever send it to a person: permissions, secrets,
+  triggers, deploys, weaker checks, new actions, whole files, anything else
+  under `.github`. Then the reviewer's model says routine or not, once for each
+  change (`WorkflowJudgement`). No answer is not routine. Why it asks is in
+  `outcome` and `protectedWhy`, and a press of Merge is the approval. What others
+  open, and a merge by the team's rule, stay a person's.
+- Any other pull request that changes `.github/**` merges only by a person's
+  press, and none does where `Repo.mergeWorkflows` is off: then on GitHub. The
+  press, or a routine change, uses `workflowToken`
+  (`lib/core/forge/github/app.ts`), made for that one call, and
   so does bringing the newest target branch into a late one's branch; the
   token for all else (`installationToken`) is minted without `workflows`.
 - `protectedFiles` and `protectedWhy` on both kinds of run are for the card. The
@@ -332,7 +344,8 @@ wizard does not take it for the user's own first app.
   elsewhere, and to say then what a person must do and where. It starts no
   workflow, release or deploy; it may run failed jobs again ("Checks that fail
   for a reason outside the code"). `.github/**` is always protected for it,
-  so a person merges a change to a workflow ("Protected files").
+  so a person merges a change to a workflow, unless it is routine ("Protected
+  files").
 
 ## Outages
 
@@ -405,8 +418,9 @@ wizard does not take it for the user's own first app.
   merge, as a bot writes it after the push. Where the fixer's commits are gone,
   what they were tried for no longer counts.
 - Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
-  longer merges: the run goes on until it is green and then ends, for one more
-  press. A press at that head while it goes on counts as that one.
+  longer merges, unless the change is judged routine ("Protected files"): the
+  run goes on until it is green and then ends, for one more press. A press at
+  that head while it goes on counts as that one.
 - The button says what the press does. Where that changed before the press
   arrived, the server refuses. An assistant is told which flag to send instead,
   and without `fix` the fixer never starts for it.

@@ -5,6 +5,7 @@ import type { Db } from "@/lib/db"
 export const MODEL_PURPOSES = [
   "review",
   "pull-opinion",
+  "workflow",
   "card",
   "route",
   "check",

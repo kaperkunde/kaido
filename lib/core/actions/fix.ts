@@ -389,6 +389,11 @@ export const getFixSetup = defineAction({
           .describe(
             "Kaido merges changes to .github after a person asked for it. False: they are merged on GitHub.",
           ),
+        judgeWorkflows: z
+          .boolean()
+          .describe(
+            "A routine workflow change of the fixer merges like any other fix, without a person. Anything that touches security still waits for one.",
+          ),
         workflowPermission: z
           .object({
             missing: z.boolean().describe("As far as Kaido knows."),
@@ -491,6 +496,7 @@ export const getFixSetup = defineAction({
           checkMinutes: repo.checkMinutes,
           protectedPaths: protectedPathsOf(repo),
           mergeWorkflows: repo.mergeWorkflows,
+          judgeWorkflows: repo.judgeWorkflows,
           workflowPermission: {
             missing: supported && repo.connection.mayWorkflows === false,
             steps: supported ? permissionSteps(repo.connection) : [],
@@ -574,7 +580,13 @@ export const updateFixSetup = defineAction({
       .boolean()
       .optional()
       .describe(
-        "Whether Kaido may merge changes to .github after a person asked for the merge. Never without one. Off: they are merged on GitHub. Left out: unchanged.",
+        "Whether Kaido may merge changes to .github after a person asked for the merge. Never without one, but for judgeWorkflows. Off: they are merged on GitHub. Left out: unchanged.",
+      ),
+    judgeWorkflows: z
+      .boolean()
+      .optional()
+      .describe(
+        "With mergeWorkflows: whether Kaido's AI judges the fixer's own workflow changes, in work a person wanted, and merges the routine ones (concurrency, caching, versions) without asking. Permissions, secrets, triggers, deploys, new actions and weaker checks always wait for a person. Only turn it on when a person asked for that. Left out: unchanged.",
       ),
     environmentId: z
       .string()

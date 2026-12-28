@@ -85,11 +85,14 @@ export const SETUP = {
     "The others go to a person at once, before the fixer looks for a cause. Bugs that a test cannot prove, such as wording or layout, are fixed as usual.",
   paths: "Paths a fixer must not change",
   pathsHint:
-    "One glob per line. A change to one becomes a PR for a human, never merged.",
+    "One glob per line. A change to one becomes a PR for a human. Kaido does not merge it by itself.",
   mergeWorkflows:
     "Kaido may merge workflow changes after a person presses Merge",
   mergeWorkflowsHint:
     "For files under .github only. Off: they are merged on GitHub.",
+  judgeWorkflows: "Merge the fixer's routine workflow changes without asking",
+  judgeWorkflowsHint:
+    "Only for work a person wanted. The AI judges each change, such as concurrency, caching or versions. Permissions, secrets, triggers, deploys, new actions and weaker checks still ask you.",
   noWorkflows:
     "The GitHub App lacks the “Workflows” permission, so this does not work yet for workflow files.",
   secrets: "No secrets in the fixer prompt",
@@ -307,6 +310,26 @@ export const CHECKS = {
   /** To the session, above what failed before. */
   earlier:
     "This came back to you before. Below, oldest first, is what failed each time and what you said you did about it. If it looks like the same again, your repair did not reach the cause: look for another one, also outside the code, and do not try the same twice.",
+}
+
+/** Why a change to workflows is not merged as routine (`workflow-judge.ts`). */
+export const WORKFLOW_JUDGE = {
+  /** After the names of the files. */
+  asks: (why: string) => `Look at that before you merge: ${why}`,
+  permissions: "it changes what a workflow is permitted to do.",
+  secrets: "it changes a line about secrets, tokens or passwords.",
+  triggers: "it changes what starts a workflow.",
+  deploy: "it changes a line about publishing, releasing or deploying.",
+  weaker: "it can let a check pass that failed.",
+  newAction: "it uses an action from somebody else that was not there before.",
+  unreadable: "it has text in it that is written to be hard to read.",
+  wholeFile: "it adds, removes or renames a whole workflow.",
+  otherFiles: "it changes files under .github that are not workflows.",
+  unread: "Kaido could not read the change.",
+  tooLarge: "the change is too large for Kaido to judge.",
+  noAnswer: "the AI could not judge the change.",
+  notPermitted:
+    "Its checks passed, but the GitHub App lacks the “Workflows” permission to merge a workflow change.",
 }
 
 /** A session that stops because Claude wants a person to allow something. */

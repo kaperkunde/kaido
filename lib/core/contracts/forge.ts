@@ -462,8 +462,9 @@ export interface ForgeAdapter {
   /**
    * Merges only while the pull request's head is still `headSha`. With
    * `squashFirst`, by the first of squash, merge commit and rebase that the
-   * repository allows; else by a merge commit. With `workflows`, a person
-   * pressed and it changes workflow files: only then is that permission used.
+   * repository allows; else by a merge commit. With `workflows`, it
+   * changes workflow files, and a person pressed or the change is a routine one
+   * of the fixer: only then is that permission used.
    * `said` is the forge's own reason: short, untrusted, without secrets.
    */
   mergePullRequest(

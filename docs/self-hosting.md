@@ -108,10 +108,18 @@ it does not merge issues that already exist.
   A pull request that needs it shows both steps with links. Merges that wait for
   it then go on by themselves. Without it everything else works; "Check access"
   on a repository names it. Kaido uses it only to merge what a person pressed
-  Merge for, and to add the fixer's commits to that pull request. For each it
+  Merge for or a routine change (below), and to add the fixer's commits to that pull request. For each it
   asks for a token for that one repository; every other token is without it. To
   merge workflow changes on GitHub instead, turn off **Kaido may merge workflow
   changes after a person presses Merge** in the repository's fix setup.
+
+  Each workflow change of the fixer waits for a person, unless you turn on
+  **Merge the fixer's routine workflow changes without asking** there. The model
+  of the AI issue reviewer then judges each one, in work a person wanted, and
+  routine ones (concurrency, caching, versions) merge once the checks pass.
+  Changes to permissions, secrets, triggers, deploys, new actions and weaker
+  checks still ask you, with the reason; so does whatever could not be judged. A
+  model can be wrong, and a merged workflow runs with the repository's secrets.
 
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.

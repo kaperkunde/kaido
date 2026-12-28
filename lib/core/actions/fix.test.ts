@@ -118,6 +118,12 @@ describe("fix setup", () => {
     })
     await on(repo.id)
     expect(await read()).toMatchObject({ enabled: true, mergeWorkflows: false })
+    // Judging them is off by default, and only for ones Kaido may merge.
+    await on(repo.id, { judgeWorkflows: true })
+    expect(await read()).toMatchObject({ judgeWorkflows: false })
+    await on(repo.id, { mergeWorkflows: true, judgeWorkflows: true })
+    await on(repo.id)
+    expect(await read()).toMatchObject({ judgeWorkflows: true })
   })
 
   it("changes nothing that is left out, and clears what is given empty", async () => {

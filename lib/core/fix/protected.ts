@@ -3,8 +3,9 @@ import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 import { oneLine } from "./claude-sessions"
 
 /**
- * Protected files a person never sees merged by Kaido. Where a person wanted
- * the work, a session may still change one kind: what runs the checks.
+ * Protected files are not merged by Kaido alone. Where a person wanted the work,
+ * a session may still change one kind: what runs the checks. The routine ones of
+ * those can merge without a person (`workflow-judge.ts`).
  */
 
 /** Files with secrets, or globs for them: off limits whoever asks. */
