@@ -26,6 +26,8 @@ export type TimelineFacts = {
   held?: true
   /** Kaido's own commit without changes, and the one it is on top of. */
   restarted?: { from: string; to: string }
+  /** With a press of Merge: they said that the fixer works on it first. */
+  fix?: true
   /** Where the run and its issue were before this (`pulls/in-main.ts`). */
   was?: { state: FixState; outcome: string | null; issueClosed: boolean }
 }

@@ -40,6 +40,8 @@ const failure = z.object({
   tried: z.string().nullable(),
   /** It was so before the fixer began: no try of its has failed at it. */
   given: z.boolean(),
+  /** Conflicts that were gone after it: new ones since are no failed try. */
+  solved: z.boolean().default(false),
 })
 
 export type PullFailure = z.output<typeof failure>
@@ -80,15 +82,44 @@ export function withFailure(
       checks,
       tried: null,
       given: given ?? same?.given ?? (kind === "code" && first),
+      solved: false,
     },
   ].slice(-KEPT)
   const since = failures.slice(failures.findLastIndex((row) => row.given) + 1)
-  return {
-    failures,
-    goOn: mayRetry(since.map((row) => failureKey(row.checks))),
-    tooMany: since.length >= FAILURES_MAX,
-  }
+  const tooMany = since.filter((row) => !row.solved).length >= FAILURES_MAX
+  const lastTwo = since.slice(-2)
+  const again =
+    lastTwo[0]?.solved || mayRetry(lastTwo.map((row) => failureKey(row.checks)))
+  return { failures, goOn: !tooMany && again, tooMany }
 }
+
+/**
+ * The forge says that it merges without conflicts now. Null: nothing new. What
+ * failed beside them is only solved once the checks have passed too.
+ */
+export function withSolved(
+  run: Pick<PullRun, "failures" | "baseRef">,
+  passed: boolean,
+): PullFailure[] | null {
+  const rows = failuresOf(run)
+  const index = rows.findLastIndex((row) => row.kind === "code")
+  const last = rows[index]
+  if (!last || last.tried === null || last.solved) return null
+  const solved = passed
+    ? last.checks.some(
+        ({ name }) => name === PULL_RUN.conflictsWith(run.baseRef),
+      )
+    : onlyClash(last, run)
+  return solved ? rows.with(index, { ...last, solved }) : null
+}
+
+/** Conflicts with the base branch were all that was wrong. */
+export const onlyClash = (
+  { checks }: Pick<PullFailure, "checks">,
+  run: Pick<PullRun, "baseRef">,
+): boolean =>
+  checks.length > 0 &&
+  checks.every(({ name }) => name === PULL_RUN.conflictsWith(run.baseRef))
 
 /** Whether the newest failure was this very one. */
 export function sameAsLast(

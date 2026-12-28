@@ -27,6 +27,7 @@ const pull: StoredPull = {
   rules: null,
   conflicts: false,
   conflictsSince: null,
+  headSince: null,
   createdAt: now.toISOString(),
   databases: null,
   ciFiles: null,

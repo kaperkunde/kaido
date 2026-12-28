@@ -45,6 +45,8 @@ const item = z.object({
   conflicts: z.boolean().nullable(),
   /** When they were first seen on this head. Null: none, or not known. */
   conflictsSince: z.iso.datetime().nullable().default(null),
+  /** When this head was first seen. Null: not known. */
+  headSince: z.iso.datetime().nullable().default(null),
   createdAt: z.iso.datetime(),
   /** The databases it moves to another major version. Null: not read yet. */
   databases: z
@@ -97,6 +99,7 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     rules: pull.rules ?? null,
     conflicts: pull.conflicts,
     conflictsSince: null,
+    headSince: null,
     createdAt: pull.createdAt.toISOString(),
     databases: null,
     ciFiles: null,

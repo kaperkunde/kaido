@@ -30,6 +30,7 @@ import { pullAsk } from "./ask"
 import { blockOf, githubPullUrl } from "./block"
 import {
   leftConflicts,
+  mayBeAtWork,
   onlyConflicts,
   sharedHead,
   TRIED,
@@ -325,7 +326,7 @@ export async function listOpenPulls(
 
   const judges = Boolean(org?.pullCare && org.pullJudge)
 
-  const toSolve: { repoId: string; number: number }[] = []
+  const toSolve: { repoId: string; number: number; head: string }[] = []
   const all = found.map((pull) => {
     const byApp =
       pull.provider === "github" &&
@@ -447,6 +448,9 @@ export async function listOpenPulls(
           })
     const unsolved = leftConflicts(pullRun, pull.headSha)
     const care = Boolean(org?.pullCare) && pull.fixing && github
+    const ownRuns = (runsOn.get(`${pull.repoId}#${pull.number}`) ?? []).map(
+      ([, run]) => run,
+    )
     const solves =
       care &&
       onlyConflicts(pull) &&
@@ -457,13 +461,7 @@ export async function listOpenPulls(
           (other) => other.repoId === pull.repoId && !other.closed,
         ),
       }) &&
-      triesOf(
-        (runsOn.get(`${pull.repoId}#${pull.number}`) ?? []).map(
-          ([, run]) => run,
-        ),
-        pull,
-        false,
-      ).allowed
+      triesOf(ownRuns, pull, false).allowed
     const batch =
       merged || closed
         ? null
@@ -513,8 +511,13 @@ export async function listOpenPulls(
             run: pullRun,
             now,
           })
-    if (alone && !waitsForItsBot(pull, now)) {
-      toSolve.push({ repoId: pull.repoId, number: pull.number })
+    if (
+      alone &&
+      !waitsForItsBot(pull, now) &&
+      !(opener === "people" && mayBeAtWork(pull, ownRuns, now))
+    ) {
+      const { repoId, number, headSha: head } = pull
+      toSolve.push({ repoId, number, head })
     }
     // What a session asked is about the commit it saw.
     const ended =
@@ -582,7 +585,9 @@ export async function listOpenPulls(
       toFix: toFix ? OPINION.fixFirst(toFix.summary ?? "") : null,
       protectedChange:
         touched && !merged && !closed
-          ? PULLS.protected(touched.protectedFiles, touched.protectedWhy)
+          ? touched.protectedWhy?.includes(PULL_RUN.beyondConflicts)
+            ? PULLS.changes(touched.protectedFiles, touched.protectedWhy)
+            : PULLS.protected(touched.protectedFiles, touched.protectedWhy)
           : null,
       needsPerson,
       judged: merged ? null : judged,

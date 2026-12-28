@@ -99,6 +99,24 @@ export function changedOtherwise(
 }
 
 /**
+ * The files that can have been in conflict: both sides changed them, or what
+ * one of them was before or after a rename. The forge does not name them.
+ */
+export function onBothSides(
+  ...sides: { files: string[]; changes?: ForgeFileChange[] }[]
+): Set<string> {
+  const both = new Set(
+    sides[0]?.files.filter((file) =>
+      sides.every(({ files }) => files.includes(file)),
+    ),
+  )
+  for (const { path, from } of sides.flatMap(({ changes = [] }) => changes)) {
+    if (from && (both.has(path) || both.has(from))) both.add(path).add(from)
+  }
+  return both
+}
+
+/**
  * Whether the new head `sha` is the update that was asked for, rebased by the
  * bot that opened it. The caller has checked that it is open and has the same
  * base. What cannot be read, and never will be, is not the same.
