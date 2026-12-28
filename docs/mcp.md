@@ -28,6 +28,7 @@ To wire up an app from its own repository, ask your agent to call
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
 - **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
 - **AI model:** `get_model_usage`
+- **connected PCP:** `get_pcp`, `disconnect_pcp`, `list_tool_calls`, `decline_tool_call`, `get_fixer_tools`, `restrict_fixer_tools`. Connecting one, and allowing a fixer a tool or a call, is done by a person in the browser: there is no tool for it.
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 
 Repositories belong to the organization: `add_repository` adds one, and
@@ -65,7 +66,7 @@ first. `confidential` in
 
 A tool's `destructiveHint` is set only when its effect cannot be got back: data
 deleted, a secret or token revoked or rotated, or a message a person asked to
-send. These are `remove_admin`, `remove_app`
+send. These are `disconnect_pcp`, `remove_admin`, `remove_app`
 (only one without issues or reports is deleted), `remove_logo`, `remove_repository` (its fix
 runs go with it), `reply_to_watchers`, `reset_branding` (the logo goes),
 `revoke_admin_invite`, `revoke_admin_token`, `revoke_api_key`, `revoke_outage_key`

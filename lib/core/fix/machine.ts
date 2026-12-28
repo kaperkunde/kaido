@@ -144,6 +144,8 @@ import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED } from "./states"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
+import { newToolAccess } from "./tool-call"
+import { toolWords, waitedForTools, waitForTools } from "./tool-wait"
 import {
   confirmLimit,
   noteLimit,
@@ -335,6 +337,8 @@ async function waitEnded(
     await forgeSilent(db, run, now, said.message)
     return null
   }
+  const tools = await toolWords(db, run)
+  if (tools !== null) return { ...alone, words: tools }
   const { kind, target } = await afterWait(db, run)
   if (!target) return alone
   const { number } = await db.issue.findUniqueOrThrow({
@@ -432,8 +436,10 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   // One that only reproduces has nothing to ask.
   const askCall =
     run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
+  const toolCall = run.step === "fix" ? await newToolAccess(db, run) : null
   const input = {
     askCall,
+    toolCall,
     repo: repo.fullName,
     appName: issue.app.name,
     issueNumber: issue.number,
@@ -471,7 +477,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       note: run.waitNote!,
       words: [
         ended.words,
-        ...(solvedFor(run) && run.branch && run.branch !== run.testBranch
+        ...((solvedFor(run) || waitedForTools(run)) &&
+        run.branch &&
+        run.branch !== run.testBranch
           ? [FINDING.pushedTo(run.branch)]
           : []),
       ].join("\n"),
@@ -495,7 +503,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     {
       state: "starting",
       attempts: run.attempts + 1,
-      taskText: withoutKey(task, askCall),
+      taskText: withoutKey(withoutKey(task, askCall), toolCall),
       trustedReportIds: trusted ? used.map((report) => report.id) : [],
       toldConfidentialAt: issue.confidential ? now : null,
       reads: extra.reads,
@@ -1318,6 +1326,14 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     run = noted
   }
   const said = saidOf(run, last)
+  const asks = readWait(last)
+  if (asks?.until === "answered") {
+    const kept = await keepPushed(db, run, now)
+    if (!kept) return
+    const branch = kept.branch ?? usableBranch(poll.branch, kept)
+    if (await waitForTools(db, kept, asks, branch, now)) return
+    run = kept
+  }
   // The turn ended, or the session was archived. A question pauses the run,
   // whatever is on its branch by then.
   const abandoned = completing(run)
@@ -1365,6 +1381,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     return wait &&
       (wait.until === "live" ||
         wait.until === "settled" ||
+        wait.until === "answered" ||
         (await severalAtOnce(db, run)))
       ? waitFor(db, run, now, wait)
       : retryOrFail(db, run, now, reason)
@@ -1501,7 +1518,12 @@ async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
   if (wait.until === "live" && (await waitForNamed(db, run, wait, now))) return
   if (wait.until === "settled" && (await waitForPull(db, run, wait, now)))
     return
-  const other = wait.until === "live" || wait.until === "settled" ? null : wait
+  const other =
+    wait.until === "live" ||
+    wait.until === "settled" ||
+    wait.until === "answered"
+      ? null
+      : wait
   const target = other && (await waitTarget(db, run, other))
   const refused = timelineOf(run).filter(
     (entry) => entry.event === WAIT.refused,

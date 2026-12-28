@@ -19,6 +19,7 @@ import { move } from "./store"
 export const WAIT_MARK = "KAIDO-WAIT:"
 const FIRST_LINE = /^KAIDO-WAIT: #?(\d{1,9}) (merged|pull_request)[ \t]*$/
 const PULL_LINE = /^KAIDO-WAIT: pull request #?(\d{1,9})[ \t]*$/
+const TOOL_LINE = /^KAIDO-WAIT: tools[ \t]*$/
 const ISSUE_LINE = /^KAIDO-WAIT: (kaido )?#?(\d{1,9}) live[ \t]*$/
 
 /** A run waits at most this often, and once for each issue. */
@@ -40,7 +41,9 @@ export type IssueWait = {
 }
 /** For a pull request of the repository, whoever opened it (`pull-wait.ts`). */
 export type PullWait = { pull: number; until: "settled"; note: string }
-export type Wait = FixWait | IssueWait | PullWait
+/** For the answers about its tool calls (`tool-wait.ts`). */
+export type ToolWait = { until: "answered"; note: string }
+export type Wait = FixWait | IssueWait | PullWait | ToolWait
 
 /** What a task says about waiting, for the issues that can be waited for. */
 export function waitRules(issues: number[], trusted: boolean): string {
@@ -91,6 +94,7 @@ export function readWait(message: string | undefined): Wait | null {
   }
   const pull = PULL_LINE.exec(first)
   if (pull) return { pull: Number(pull[1]), until: "settled", note }
+  if (TOOL_LINE.test(first)) return { until: "answered", note }
   const found = FIRST_LINE.exec(first)
   if (!found) return null
   return {
@@ -121,7 +125,8 @@ export function waitIsOver(target: FixRun | null, until: WaitUntil): boolean {
     (target.state === "queued" &&
       (target.waitingForId !== null ||
         target.waitingForIssueId !== null ||
-        target.waitingForPull !== null)) ||
+        target.waitingForPull !== null ||
+        target.waitingForTools)) ||
     (target.state === "waiting_outside" && target.prNumber === null) ||
     (until === "pull_request" && hasPull(target))
   )

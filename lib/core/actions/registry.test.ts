@@ -104,6 +104,7 @@ describe("the action registry", () => {
         .map((tool) => tool.name)
         .sort(),
     ).toEqual([
+      "disconnect_pcp",
       "remove_admin",
       "remove_app",
       "remove_logo",

@@ -61,7 +61,8 @@ export const paths = {
       | "fixer"
       | "admins"
       | "trusted"
-      | "outages",
+      | "outages"
+      | "pcp",
   ) => `/settings/${page}`,
 
   apiReports: () => "/api/v1/reports",
@@ -70,12 +71,15 @@ export const paths = {
     `/api/v1/apps/${org}/${app}/reports`,
   apiOutages: () => "/api/v1/outages",
   apiAsk: () => "/api/v1/ask",
+  apiTools: () => "/api/v1/tools",
   openapi: () => "/api/v1/openapi.json",
   forgeWebhook: (provider: "github" | "forgejo") =>
     `/api/forge/${provider}/webhook`,
   /** Where GitHub sends the admin back after creating, then installing, the App. */
   githubAppCreated: () => "/api/forge/github/manifest",
   githubAppInstalled: () => "/api/forge/github/installed",
+  /** Where PCP sends the admin back. */
+  pcpConnected: () => "/api/pcp/connected",
   mcp: () => "/mcp",
   protectedResourceMetadata: () => "/.well-known/oauth-protected-resource/mcp",
 }

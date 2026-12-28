@@ -13,6 +13,8 @@ export type Overrides = {
   fixer?: Fixer
   forge?: ForgeAdapter
   mail?: (message: MailMessage) => Promise<void>
+  /** What answers for the connected PCP (`pcp/connection.ts`). */
+  pcp?: typeof fetch
   /** When this Kaido began to run (`fix/findings.ts`). */
   startedAt?: Date
 }

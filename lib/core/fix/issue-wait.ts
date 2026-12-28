@@ -2,6 +2,7 @@ import type { Db } from "@/lib/db"
 import type { FixRun, Issue } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { ABANDON, WAIT, WAIT_PULL } from "@/lib/strings/fix"
+import { PCP } from "@/lib/strings/pcp"
 
 import { readSaid } from "./abandon"
 import { oneLine } from "./claude-sessions"
@@ -118,11 +119,13 @@ const WAIT_EVENTS: string[] = [
   FINDING.waitsNamed,
   FINDING.over,
   WAIT_PULL.over,
+  PCP.waits,
+  PCP.over,
   // Of a wait that is not possible.
   WAIT.refused,
 ]
 
-/** The newest event of the run's waits for an issue or a pull request. */
+/** The newest event of the run's waits for an issue, a pull request or a tool. */
 export function lastWaitEvent(run: FixRun): string | null {
   // That one was for another fix.
   if (run.waitUntil !== null) return null

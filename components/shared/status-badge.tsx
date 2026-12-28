@@ -14,6 +14,7 @@ import {
   WAIT,
   WAIT_PULL,
 } from "@/lib/strings/fix"
+import { PCP } from "@/lib/strings/pcp"
 
 import { Pill, type Tone } from "./pill"
 
@@ -71,6 +72,7 @@ export function FixStateBadge({
   waitingFor,
   waitingForIssue,
   waitingForPull,
+  waitingForTools,
   waitsForMachine,
   waitsForTurn,
   waitsForPermission,
@@ -87,6 +89,8 @@ export function FixStateBadge({
   waitingForIssue?: { number: number; organization: string | null } | null
   /** Or after a pull request that is there already. */
   waitingForPull?: { number: number } | null
+  /** Or once a person has answered about a tool it asked for. */
+  waitingForTools?: object | null
   /** Or once a machine is free to run its checks. */
   waitsForMachine?: object | null
   /** Or after another whose checks came in late. */
@@ -99,6 +103,7 @@ export function FixStateBadge({
   }
   if (waitingForPull)
     return <Pill>{WAIT_PULL.chip(waitingForPull.number)}</Pill>
+  if (waitingForTools) return <Pill tone="warning">{PCP.chip}</Pill>
   if (waitingFor) return <Pill>{WAIT.chip(waitingFor.issueNumber)}</Pill>
   if (waitsForMachine) return <Pill>{MACHINE.chip}</Pill>
   if (waitsForPermission) {

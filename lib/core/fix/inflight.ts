@@ -40,6 +40,7 @@ function whereabouts(run: FixRun): string {
   if (run.waitingForPull) {
     return `waits for pull request ${run.waitingForPull} to be merged`
   }
+  if (run.waitingForTools) return "waits for a person's answer"
   if (run.waitingForId) {
     return run.state === "queued" ? "waits for another fix" : "is ready"
   }

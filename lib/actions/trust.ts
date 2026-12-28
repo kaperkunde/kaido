@@ -1,6 +1,6 @@
 "use server"
 
-import { fail, guarded, ok, type ActionState } from "@kaperkunde/next-kit"
+import { guarded, type ActionState } from "@kaperkunde/next-kit"
 import { revalidatePath } from "next/cache"
 import { cookies } from "next/headers"
 
@@ -16,8 +16,8 @@ import {
 import { confirmTrusted } from "@/lib/core/trust/list"
 import { getDb } from "@/lib/db"
 import { callAction, formAction } from "@/lib/server/action"
-import { sameOrigin } from "@/lib/server/request"
-import { currentAdmin, currentOrg, ORG_COOKIE } from "@/lib/server/session"
+import { fromBrowser } from "@/lib/server/browser"
+import { ORG_COOKIE } from "@/lib/server/session"
 
 export const listTrustedRequestersAction = callAction(listTrustedRequesters)
 export const proposeTrustedRequesterAction = callAction(proposeTrustedRequester)
@@ -52,18 +52,6 @@ export async function reportKaidoAndSwitch(
     })
   }
   return state
-}
-
-/** The signed-in admin of a request from one of Kaido's own pages. */
-async function fromBrowser() {
-  if (!(await sameOrigin())) {
-    return fail("FORBIDDEN", "That request came from another site.")
-  }
-  const admin = await currentAdmin()
-  const org = admin ? await currentOrg(admin) : null
-  return admin && org
-    ? ok({ admin, org })
-    : fail("UNAUTHORIZED", "Sign in again.")
 }
 
 /**
