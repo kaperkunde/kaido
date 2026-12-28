@@ -119,9 +119,6 @@ type Detail = Extract<
 const BUTTON =
   "h-auto min-h-11 max-w-full px-3 py-2 text-left text-sm break-words whitespace-normal"
 
-/** Three lines on a phone. */
-const WHY_SHORT = 120
-
 /** Where the card has the start of the reasoning only, all of it. */
 const wholeWhy = (why: string, reasoning: string | null) =>
   reasoning && why === oneLine(reasoning, why.length) ? reasoning : why
@@ -505,7 +502,7 @@ export function DecisionCard({
             <p className="font-semibold break-words">{ask.question}</p>
             {why && (
               <div className="text-muted-foreground">
-                <Words text={why} short={WHY_SHORT} />
+                <Words text={why} lines={3} />
               </div>
             )}
           </div>

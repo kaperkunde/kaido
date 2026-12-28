@@ -620,9 +620,9 @@ describe("the button on a pull request", () => {
     expect(shown).toContain("Needs you")
     expect(shown).toContain("Try again")
     expect(shown).toContain("Cancel merge")
-    // Once: whole only after a press on it.
+    // Once, and cut by its height: all of it is there for a press to open.
+    expect(shown).toMatch(/line-clamp-4[^>]*>No runner is online/)
     expect(shown).toMatch(/<button[^>]*aria-expanded="false"[^>]*>More</)
     expect(shown.match(/No runner is online/g)).toHaveLength(1)
-    expect(shown).not.toContain("The end.")
   })
 })
