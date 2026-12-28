@@ -383,8 +383,9 @@ wizard does not take it for the user's own first app.
   default branch and that nothing else merges into, no run or working fix run
   on it. Merge refuses to fix such a branch too, and so does a run's start. The organization's rule (`pullRule`, empty for
   the default) goes into the task and can only narrow that. It runs when the
-  scheduled review starts, or by hand. By itself it starts at most 10 runs an
-  organization in 24 hours and 6 a pull request until a person presses "Run the
+  scheduled review starts, or by hand. By itself it starts at most the organization's
+  configured scheduled-run limit (default 10, range 1–1000) in a rolling 24 hours
+  and 6 a pull request until a person presses "Run the
   fixer". Queued fix runs go before pull request runs.
 - A `PullRun` is one go at one pull request. Its sessions share the
   repository's queue with fix runs. Rows are kept: the timeline says who asked,
