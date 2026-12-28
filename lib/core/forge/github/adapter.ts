@@ -21,6 +21,7 @@ import {
 } from "./events"
 import { describeGithubFailure, readGithubBranches } from "./branches"
 import { searchGithubFiles } from "./files"
+import { readGithubTexts } from "./texts"
 import { readGithubHistory } from "./history"
 import { listGithubPulls } from "./pulls"
 import { readGithubStanding } from "./standing"
@@ -355,6 +356,8 @@ export function githubAdapter({
         })),
       })
     },
+
+    readFiles: (repo, input) => readGithubTexts(client, repo, input),
 
     async findText(repo, text) {
       const name = parseRepoName(repo)

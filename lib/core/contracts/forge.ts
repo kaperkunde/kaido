@@ -151,6 +151,15 @@ export type ForgeFileChange = {
   from?: string
 }
 
+/** A file before and after a change. Null: not there. Untrusted. */
+export type ForgeFileText = {
+  path: string
+  before: string | null
+  after: string | null
+  /** False: one of the two is there, but could not be read whole as text. */
+  complete: boolean
+}
+
 /** Whether the sign-in may change workflow files, and where a person sees to it. */
 export type ForgeGrant = {
   workflows: boolean
@@ -325,6 +334,14 @@ export interface ForgeAdapter {
     repo: RepoName,
     number: number,
   ): Promise<Result<{ files: ForgeFileChange[] }>>
+  /**
+   * These files where `head` left `base`, and at `head`. A folder stands for
+   * the files right in it. One that is at neither is left out.
+   */
+  readFiles(
+    repo: RepoName,
+    input: { base: string; head: string; paths: string[] },
+  ): Promise<Result<{ files: ForgeFileText[] }, CompareErrorCode>>
   /**
    * Where the default branch has this text, with the lines around it. A few
    * places at most. Untrusted. No places proves nothing: the forge's search

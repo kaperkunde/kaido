@@ -177,6 +177,7 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
     readLastPush: async () => fail("INVALID", "Only read on GitHub."),
     commitsSince: async () => fail("INVALID", "Only read on GitHub."),
     readPullFiles: async () => fail("INVALID", "Only read on GitHub."),
+    readFiles: async () => fail("INVALID", "Only read on GitHub."),
     findText: async () => fail("INVALID", "Only read on GitHub."),
     searchFiles: async () => fail("INVALID", "Only read on GitHub."),
     readPullStanding: async () => fail("INVALID", "Only read on GitHub."),
