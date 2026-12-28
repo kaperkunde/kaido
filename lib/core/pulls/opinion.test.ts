@@ -30,7 +30,6 @@ import {
   changedPackages,
   diffKey,
   opinionMessage,
-  outOfUsage,
   readOpinion,
 } from "./opinion-ask"
 import { askAgain, lookOverPulls } from "./opinion-tick"
@@ -661,20 +660,5 @@ describe("what goes to the model and comes back", () => {
     expect(
       readOpinion({ verdict: "merge", summary: "https://x.example" }),
     ).toHaveProperty("problem")
-  })
-
-  it("tells usage that is out from a question that failed", () => {
-    const error = (statusCode: number, message = "") => ({
-      name: "AI_APICallError",
-      statusCode,
-      message,
-    })
-    expect(outOfUsage(error(429))).toBe(true)
-    expect(outOfUsage({ name: "AI_RetryError", lastError: error(402) })).toBe(
-      true,
-    )
-    expect(outOfUsage(error(400, "Your credit balance is too low"))).toBe(true)
-    expect(outOfUsage(error(400, "Bad request"))).toBe(false)
-    expect(outOfUsage(new Error("429"))).toBe(false)
   })
 })

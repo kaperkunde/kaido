@@ -2,6 +2,7 @@ import { llmConfigProblem, modelFor } from "@kaperkunde/ai"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { forgeFor } from "@/lib/core/forge"
+import { ModelError, safeWords } from "@/lib/core/model/failure"
 import { llmConfig, reviewRunner } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullOpinion } from "@/lib/generated/prisma/client"
@@ -15,7 +16,6 @@ import {
   changedPackages,
   diffKey,
   opinionMessage,
-  outOfUsage,
 } from "./opinion-ask"
 import { markPullsStale } from "./read"
 import { storedPulls } from "./snapshot"
@@ -169,7 +169,7 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
   const config = llmConfig()
   if (!config.enabled || llmConfigProblem(config)) return 0
   if (await modelPaused(db, clock())) return 0
-  const runModel = reviewRunner(config)
+  const runModel = reviewRunner(db, config)
   const orgs = await db.organization.findMany({
     where: { repos: { some: { pullRequestSnapshot: { isNot: null } } } },
     select: { id: true, model: true },
@@ -195,7 +195,7 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
         came = await lookAt(db, pull, row, model, clock())
         if (came === "done") failures = 0
       } catch (error) {
-        if (outOfUsage(error)) {
+        if (error instanceof ModelError && error.noRoom) {
           await db.pullOpinion.update({
             where: { id: row.id },
             data: {
@@ -205,10 +205,8 @@ export async function lookOverPulls(db: Db, at?: Date): Promise<number> {
           })
           return looked
         }
-        // Only the class of error: a message may carry a diff or a key.
         console.error(
-          "[pulls] the model could not be asked",
-          error instanceof Error ? error.name : "error",
+          `[pulls] the model could not be asked: ${safeWords(error)}`,
         )
         came = "failed"
         failures++

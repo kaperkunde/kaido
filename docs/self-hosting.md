@@ -65,6 +65,10 @@ Kaperkunde's own install.
 
 ## Models and embeddings
 
+When the model cannot be asked, Issues says why, and each admin gets one mail.
+Kaido looks again once an hour and goes on by itself. Settings > AI model shows
+what the model was used for this month.
+
 A report with the same text as one the app already has is merged without any
 model. Finding reports that only say the same thing takes embeddings: the
 endpoint's `/embeddings`, as OpenAI answers it. While it is off or down, reports

@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto"
 
-import type { RunModel } from "@kaperkunde/ai"
 import { jsonSchema, tool } from "ai"
 import { z } from "zod"
 
 import type { ForgeFileChange } from "@/lib/core/contracts/forge"
 import { scrub } from "@/lib/core/fix/scrub"
-import { strictTools } from "@/lib/core/review/llm"
+import { strictTools, type ReviewModel } from "@/lib/core/review/llm"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { OPINION } from "@/lib/strings/pulls"
 
@@ -199,7 +198,7 @@ export function readOpinion(
 
 /** Null: no usable answer in two goes. Throws what the model's side throws. */
 export async function askOpinion(
-  runModel: RunModel<null>,
+  runModel: ReviewModel,
   model: string,
   message: string,
   unchecked: boolean,
@@ -261,22 +260,4 @@ export async function askOpinion(
     problem = read.problem
   }
   return null
-}
-
-/** The provider says that there is no room now: no fault of the question. */
-export function outOfUsage(error: unknown): boolean {
-  const { name, lastError, statusCode, message } = Object(error) as {
-    name?: string
-    lastError?: unknown
-    statusCode?: number
-    message?: string
-  }
-  if (name === "AI_RetryError") return outOfUsage(lastError)
-  if (name !== "AI_APICallError") return false
-  // 529: overloaded. Some say 400 or 403 where the credit is used up.
-  return (
-    [402, 429, 529].includes(statusCode ?? 0) ||
-    ([400, 403].includes(statusCode ?? 0) &&
-      /credit|quota|usage limit|billing/i.test(message ?? ""))
-  )
 }

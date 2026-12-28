@@ -1,5 +1,6 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { scrub } from "@/lib/core/fix/scrub"
+import { outOfBudgetUntil } from "@/lib/core/model/state"
 import type { Db } from "@/lib/db"
 import type { PullOpinion, PullVerdict } from "@/lib/generated/prisma/client"
 import { CLOSE, OPINION } from "@/lib/strings/pulls"
@@ -148,5 +149,5 @@ export async function modelPaused(db: Db, now: Date): Promise<boolean> {
     where: { limited: true, retryAt: { gt: now } },
     select: { id: true },
   })
-  return row !== null
+  return row !== null || (await outOfBudgetUntil(db)) !== null
 }

@@ -245,7 +245,7 @@ wizard does not take it for the user's own first app.
   reviewer's model where the list says `looking`: ten a minute at most, one at
   a time. A bot's rebase with the same added and removed lines (`diffKey`) takes
   the old one over. Three tries ten minutes apart, then it is `failed`.
-- Usage that is out (`outOfUsage`) is no try: nobody is asked for 15 minutes,
+- Usage that is out (`ModelError.noRoom`) is no try: nobody is asked for 15 minutes,
   and the rows say `paused`. Those count as ready again, so that a model without
   credit does not hide them from the badge; `looking` ones do not count.
 - The model gets the diff, the description and, for up to three dependencies
@@ -467,6 +467,26 @@ wizard does not take it for the user's own first app.
 - Kaido closes only over what the session had: a comment that did not reach it
   goes to a person, and a report that came in after it started sends the issue
   back to the reviewer.
+
+## When the model cannot be asked
+
+- Every call to the install's model goes through `reviewRunner`
+  (`lib/core/review/llm.ts`). It throws a `ModelError` alone
+  (`lib/core/model/failure.ts`): budget, key, rate, outage or refused. Its
+  message is safe to log and its `sentence` is for people.
+- There is one model, so one row (`ModelState`, `lib/core/model/state.ts`). It
+  counts as stopped at once without budget or with a wrong key, else after three
+  failures in a row for one reason. Then Issues shows a line and each admin gets
+  one mail, and none for the same reason within a day. Any call that works
+  clears it.
+- While stopped, one small call an hour looks again (`model/look.ts`, its own
+  scheduler area). Without budget nothing else is sent, but for what a person
+  presses. Cards then come in Kaido's own words, and an issue's app is asked of
+  a person, as for any failure.
+- A run that the model ended is `ReviewRun.cutOff`: the reviewer's tick goes on
+  with it once the model works, at the latest 15 minutes later.
+- `ModelUsage` counts calls and tokens by month and purpose, for the install. A
+  refused call used nothing.
 
 ## Out of usage
 

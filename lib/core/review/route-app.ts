@@ -1,6 +1,7 @@
 import { llmConfigProblem, modelFor } from "@kaperkunde/ai"
 import { jsonSchema, tool } from "ai"
 
+import { ModelError, safeWords } from "@/lib/core/model/failure"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import type { Db } from "@/lib/db"
 import type { App } from "@/lib/generated/prisma/client"
@@ -66,7 +67,10 @@ export async function chooseApp(
     .join("\n\n")
   let given: unknown
   try {
-    const result = await reviewRunner(config)({
+    const result = await reviewRunner(
+      db,
+      config,
+    )({
       context: null,
       purpose: "route",
       model: modelFor(org.model, config),
@@ -98,12 +102,10 @@ export async function chooseApp(
     })
     given = result.toolCalls.find((call) => call.toolName === APP_TOOL)?.input
   } catch (error) {
-    // Only the class of error: a message may carry issue text or a key.
-    console.error(
-      "[route] the model could not be asked",
-      error instanceof Error ? error.name : "error",
+    console.error(`[route] the model could not be asked: ${safeWords(error)}`)
+    return unsure(
+      error instanceof ModelError ? error.sentence : routingReasons.failed,
     )
-    return unsure(routingReasons.failed)
   }
   const answer = (given ?? {}) as Record<string, unknown>
   const appId = ids.find((id) => id === answer.appId)

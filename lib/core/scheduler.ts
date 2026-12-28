@@ -3,6 +3,7 @@ import type { Job } from "@kaperkunde/next-kit/scheduler"
 import { tick as fix } from "@/lib/core/fix/tick"
 import { tick as forge } from "@/lib/core/forge/tick"
 import { tick as main } from "@/lib/core/main/read"
+import { tick as model } from "@/lib/core/model/look"
 import { tick as notify } from "@/lib/core/notify/tick"
 import { tick as outages } from "@/lib/core/outages/raise"
 import { tick as opinions } from "@/lib/core/pulls/opinion-tick"
@@ -12,6 +13,7 @@ import { tick as review } from "@/lib/core/review/tick"
 import type { Db } from "@/lib/db"
 
 const AREAS = {
+  model,
   review,
   cards,
   fix,
