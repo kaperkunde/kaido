@@ -32,6 +32,7 @@ const repo: FixRepo = {
   checkMinutes: 60,
   protectedPaths: [],
   mergeWorkflows: true,
+  judgeWorkflows: false,
   workflowPermission: { missing: false, steps: [] },
   environmentId: null,
   instructions: "",

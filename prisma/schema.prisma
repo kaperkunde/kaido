@@ -628,6 +628,9 @@ model Repo {
   protectedPaths      String[]        @default([])
   /// Kaido may merge changes to `.github/**` once a person pressed Merge.
   mergeWorkflows      Boolean         @default(true)
+  /// With mergeWorkflows: a routine workflow change of the fixer merges like
+  /// any other (lib/core/fix/workflow-judge.ts).
+  judgeWorkflows      Boolean         @default(false)
   fixerEnvironmentId  String?
   /// A bug that can be tested gets a failing test before its fix.
   redGreen            Boolean         @default(false)
@@ -659,6 +662,7 @@ model Repo {
   mainBranchChecks    MainBranchCheck[]
   pullRuns            PullRun[]
   pullOpinions        PullOpinion[]
+  workflowJudgements  WorkflowJudgement[]
   mergeBatches        MergeBatch[]
   mergeEntries        MergeEntry[]
 
@@ -941,7 +945,8 @@ model MergeEntry {
   files     String[]    @default([])
   /// Never tested together with another one.
   alone     Boolean     @default(false)
-  /// It changes workflow files, and a person asked for the merge.
+  /// It changes workflow files, and a person asked for the merge or the change
+  /// is a routine one of the fixer.
   workflows Boolean     @default(false)
   batchId   String?
   batch     MergeBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
@@ -1003,6 +1008,20 @@ model PullOpinion {
   createdAt DateTime     @default(now())
 
   @@unique([repoId, prNumber, headSha, baseRef])
+}
+
+/// What the model said of a change of the fixer to workflows, asked once.
+model WorkflowJudgement {
+  repoId    String
+  repo      Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  /// A hash of the change.
+  diff      String
+  routine   Boolean
+  /// The model's own words. Untrusted.
+  why       String
+  createdAt DateTime @default(now())
+
+  @@id([repoId, diff])
 }
 
 enum PullRunState {

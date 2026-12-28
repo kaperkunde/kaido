@@ -35,6 +35,7 @@ export type FixRepo = {
   checkMinutes: number
   protectedPaths: string[]
   mergeWorkflows: boolean
+  judgeWorkflows: boolean
   workflowPermission: {
     missing: boolean
     steps: { text: string; url: string | null }[]
@@ -85,6 +86,7 @@ export function FixRepoForm({
     checkMinutes: String(repo.checkMinutes),
     protectedPaths: repo.protectedPaths.join("\n"),
     mergeWorkflows: repo.mergeWorkflows,
+    judgeWorkflows: repo.judgeWorkflows,
     environmentId: repo.environmentId ?? "",
     instructions: repo.instructions,
     parallelFixes: repo.parallelFixes,
@@ -139,7 +141,12 @@ export function FixRepoForm({
   )
 
   const box = (
-    name: "redGreen" | "onlyReproduced" | "mergeWorkflows" | "batching",
+    name:
+      | "redGreen"
+      | "onlyReproduced"
+      | "mergeWorkflows"
+      | "judgeWorkflows"
+      | "batching",
     label: string,
     hint: string,
     indent = "",
@@ -351,6 +358,13 @@ export function FixRepoForm({
           />
         </Field>
         {box("mergeWorkflows", SETUP.mergeWorkflows, SETUP.mergeWorkflowsHint)}
+        {form.mergeWorkflows &&
+          box(
+            "judgeWorkflows",
+            SETUP.judgeWorkflows,
+            SETUP.judgeWorkflowsHint,
+            "ml-7",
+          )}
         {form.mergeWorkflows && repo.workflowPermission.missing && (
           <div className="ml-7 flex flex-col gap-1 px-3 text-sm">
             <p>{SETUP.noWorkflows}</p>

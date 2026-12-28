@@ -1,6 +1,10 @@
 import { ok, type Result } from "@kaperkunde/next-kit"
 
-import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
+import type {
+  ForgeAdapter,
+  ForgeFileChange,
+  RepoName,
+} from "@/lib/core/contracts/forge"
 import type { Db } from "@/lib/db"
 import { HOLD } from "@/lib/strings/pulls"
 
@@ -41,7 +45,9 @@ export async function readHold(
   db: Db,
   { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
   { repoId, number, head }: { repoId: string; number: number; head: string },
-): Promise<Result<{ why: string | null; ciFiles: string[] }>> {
+): Promise<
+  Result<{ why: string | null; ciFiles: string[]; files: ForgeFileChange[] }>
+> {
   const changed = await forge.readPullFiles(repo, number)
   if (!changed.ok) return changed
   // A later push does not take the step off: only a person does.
@@ -55,6 +61,7 @@ export async function readHold(
   })
   return ok({
     ciFiles: ciFiles(changed.files),
+    files: changed.files,
     why: holdReason(
       databaseMoves(changed.files),
       said?.holdWhy,

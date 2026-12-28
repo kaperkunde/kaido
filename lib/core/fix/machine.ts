@@ -5,6 +5,7 @@ import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
+  ForgeFileChange,
   ForgePullRequest,
   RepoName,
 } from "@/lib/core/contracts/forge"
@@ -12,6 +13,7 @@ import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { onlyOurs } from "@/lib/core/pulls/authors"
 import { whatFails } from "@/lib/core/pulls/failures"
+import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
@@ -37,6 +39,7 @@ import {
   RESUME,
   RETRY,
   WAIT,
+  WORKFLOW_JUDGE,
 } from "@/lib/strings/fix"
 import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
@@ -134,6 +137,7 @@ import {
   untold,
 } from "./returns"
 import { readProtectedWhy } from "./protected"
+import { judgeWorkflowChange } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
 import { CI } from "./states"
 import { eventAt, move, timelineOf } from "./store"
@@ -220,8 +224,8 @@ async function notReady(fixer: Fixer): Promise<string | null> {
 }
 
 /**
- * A run that changes the workflows that check it is never merged by Kaido,
- * whatever the setting says: green could then mean that the check is gone. One
+ * A run that changes the workflows that check it is not merged like any other,
+ * whatever the paths say: green could then mean that the check is gone. One
  * for a failing main branch, or a trusted one, says so to the person who does.
  */
 function protectedFor(
@@ -1880,7 +1884,12 @@ async function guard(
   { forge, repo }: Forge,
   branch: string,
 ): Promise<
-  | { ok: true; violation: string | null; files: string[] }
+  | {
+      ok: true
+      violation: string | null
+      files: string[]
+      changes?: ForgeFileChange[]
+    }
   | { ok: false; message: string }
 > {
   const stored = await db.repo.findUniqueOrThrow({
@@ -1921,6 +1930,59 @@ async function guard(
         ? oneLine(`It changes protected files: ${hit.join(", ")}`)
         : null,
     files: hit,
+    changes: diff.changes,
+  }
+}
+
+/**
+ * The same for a run that is about to be delivered: where the repository allows
+ * it, a routine change to workflows is no reason for a person. Only in work a
+ * person wanted, as only there the task lets a session make one. `asks`: why it
+ * is not routine. `workflows`: Kaido may merge workflow files with it.
+ */
+async function guardMerge(
+  db: Db,
+  run: FixRun,
+  linked: Forge,
+  branch: string,
+): Promise<
+  | {
+      ok: true
+      violation: string | null
+      files: string[]
+      asks: string | null
+      workflows: boolean
+    }
+  | { ok: false; message: string }
+> {
+  const checked = await guard(db, run, linked, branch)
+  if (!checked.ok) return checked
+  const { violation, files, changes } = checked
+  const asIs = { ok: true as const, violation, files, asks: null }
+  if (!mergesInto(run) || files.length === 0 || !files.every(isCi)) {
+    return { ...asIs, workflows: false }
+  }
+  const { judgeWorkflows, mergeWorkflows } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { judgeWorkflows: true, mergeWorkflows: true },
+  })
+  const wanted =
+    run.trustedPerson !== null ||
+    (run.verdictId !== null &&
+      (await db.verdict.count({
+        where: { id: run.verdictId, source: "human" },
+      })) > 0)
+  if (!judgeWorkflows || !mergeWorkflows || !wanted) {
+    return { ...asIs, workflows: false }
+  }
+  const judged = await judgeWorkflowChange(db, run.repoId, changes)
+  if (judged.routine) return { ...asIs, violation: null, workflows: true }
+  const asks = WORKFLOW_JUDGE.asks(judged.why)
+  return {
+    ...asIs,
+    violation: `${violation}. ${asks}`,
+    asks,
+    workflows: false,
   }
 }
 
@@ -2016,6 +2078,9 @@ async function pullRequestInto(
     : { ok: false, message: opened.message }
 }
 
+/** The protected files a person looks at, and what Kaido says about them. */
+type ProtectedChange = { files: string[]; asks: string | null }
+
 /**
  * A pull request to the base branch that only a person merges. `ciState` says
  * whether a comment may let Kaido merge it after all (`resumeRun`).
@@ -2028,7 +2093,7 @@ async function forHuman(
   reason: string,
   failing: ForgeCheckRun[] = [],
   ciState: string | null = null,
-  protectedFiles: string[] = [],
+  { files: protectedFiles, asks }: ProtectedChange = { files: [], asks: null },
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const links = failing
     .map((check) => `- ${oneLine(check.name, 100)}: ${check.url ?? "no link"}`)
@@ -2063,7 +2128,8 @@ async function forHuman(
       ciState,
       protectedFiles,
       protectedWhy: protectedFiles.length
-        ? readProtectedWhy(run.mergeNote)
+        ? [readProtectedWhy(run.mergeNote), asks].filter(Boolean).join(" ") ||
+          null
         : null,
       outcome: reason,
       blockedOn: null,
@@ -2293,7 +2359,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!next) return
     run = next
   }
-  const checked = await guard(db, run, linked, branch)
+  const checked = await guardMerge(db, run, linked, branch)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) {
     const result = await forHuman(
@@ -2304,7 +2370,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       checked.violation,
       [],
       null,
-      checked.files,
+      checked,
     )
     if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
     return
@@ -2439,7 +2505,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     reason: string,
     ciState: string | null,
     failing?: ForgeCheckRun[],
-    protectedFiles?: string[],
+    protectedChange?: ProtectedChange,
   ) => {
     const noted = await move(db, run, { ciState }, now)
     if (!noted) return
@@ -2451,7 +2517,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
       reason,
       failing,
       ciState,
-      protectedFiles,
+      protectedChange,
     )
     if (!result.ok) await forgeTrouble(db, noted, now, result.message, giveUp)
   }
@@ -2608,10 +2674,10 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   }
 
   // The branch may have moved since it was last compared.
-  const checked = await guard(db, run, linked, sha)
+  const checked = await guardMerge(db, run, linked, sha)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) {
-    return toHuman(checked.violation, CI.passed, undefined, checked.files)
+    return toHuman(checked.violation, CI.passed, undefined, checked)
   }
   // Green, but a step outside the code comes first.
   const held = await readHold(db, linked, {
@@ -2621,6 +2687,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   })
   if (!held.ok) return forgeTrouble(db, run, now, held.message, giveUp)
   if (held.why) return toHuman(held.why, CI.passed)
+  const workflows = checked.workflows && held.ciFiles.some(isWorkflowFile)
   // The last look: removed, edited or replied to since it was queued, it waits.
   const lost = await lostTrust(db, run)
   if (lost) return toHuman(trustNotes[lost], CI.passed)
@@ -2645,7 +2712,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         prNumber: run.prNumber!,
         base: run.targetBranch!,
         headSha: sha,
-        workflows: false,
+        workflows,
         fixRunId: run.id,
       },
       now,
@@ -2667,7 +2734,12 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         }
         if (!newer.ok || newer.commits.length > 0) return "behind" as const
       }
-      return linked.forge.mergePullRequest(linked.repo, run.prNumber!, sha)
+      return linked.forge.mergePullRequest(
+        linked.repo,
+        run.prNumber!,
+        sha,
+        ...(workflows ? [{ squashFirst: false, workflows }] : []),
+      )
     }),
   )
   if (!result) return toHuman(CHECKS.issueClosed, CI.passed)
@@ -2722,6 +2794,9 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     if (after.ok && after.mergeable === false) return clashes()
     if (after.ok && after.mergeable === null && age <= limitMs) {
       return waitWith(db, run, now, result.message)
+    }
+    if (result.code === "NO_WORKFLOWS") {
+      return toHuman(WORKFLOW_JUDGE.notPermitted, CI.passed)
     }
     return toHuman(CHECKS.refused, CI.passed)
   }
