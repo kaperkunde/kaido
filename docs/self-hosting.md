@@ -92,9 +92,10 @@ it does not merge issues that already exist.
 - **GitHub:** Kaido creates a GitHub App for your install (connect a repository
   in the wizard or an app's repositories tab). There are no token settings. The
   App's webhook needs `KAIDO_URL` to be reachable from GitHub; without it,
-  issues are polled. An App made before Kaido asked for check events shows a
-  finished check after a minute or so. For seconds, open the App's settings on
-  GitHub, Permissions & events, and tick **Check suite** and **Status**.
+  issues are polled. An App made before Kaido asked for check and push events
+  shows a finished check after a minute or so, and sees after five what reached
+  the main branch outside Kaido. For seconds, open the App's settings on GitHub,
+  Permissions & events, and tick **Check suite**, **Status** and **Push**.
 - **GitHub, pull requests that change workflows:** GitHub lets an App merge those
   only with the **Workflows** permission. A new App asks for it. An App made
   before needs two steps by hand, the first by its owner, the second by an owner

@@ -84,12 +84,14 @@ export type GithubPayload = {
   issue?: GithubIssue
   comment?: GithubComment
   pull_request?: { number: number; merged?: boolean }
+  /** Of a `push` delivery: "refs/heads/main". */
+  ref?: string
   /** Of a `status` delivery. */
   state?: string
   branches?: { name?: string }[]
   check_suite?: { head_branch?: string | null }
   check_run?: { check_suite?: { head_branch?: string | null } }
-  repository?: { full_name?: string }
+  repository?: { full_name?: string; default_branch?: string }
   installation?: { id?: number }
   repositories_added?: { full_name: string }[]
   repositories_removed?: { full_name: string }[]
@@ -170,7 +172,13 @@ export function parseGithubEvent(
       merged: Boolean(payload.pull_request.merged),
     }
   }
-  // The App is told of these only where its owner ticked them.
+  // The App is told of the rest only where its owner ticked them.
+  if (event === "push") {
+    const main = payload.repository?.default_branch
+    return main && payload.ref === `refs/heads/${main}`
+      ? { ...base, type: "main_pushed" }
+      : null
+  }
   if (
     ((event === "check_suite" || event === "check_run") &&
       payload.action === "completed") ||

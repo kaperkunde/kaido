@@ -476,6 +476,16 @@ wizard does not take it for the user's own first app.
   `KAIDO-CLOSE:` does.
 - A head is judged once, until it changes or a person presses "Run the fixer". A
   person who stops the run or takes the merge back settles that head too.
+- The default branch is the truth, however work got there
+  (`lib/core/pulls/in-main.ts`). The forge settles only pull requests into the
+  branch that was pushed to. So each read of the open ones, which a push to the
+  default branch brings on, also looks whether the head of one into another
+  branch is in it. Then its runs end as `merged`, before the close, so that none
+  takes that for turned down. Left alone are one whose head was never seen
+  missing from it (`missingFrom` in the snapshot; a release branch cut from main)
+  unless a fix run opened it, a branch that others go into, and one that
+  somebody opened again. The same read keeps which branches of the fix setup are
+  all in the default branch while that has changes they lack (`overtaken`).
 - What Kaido writes on a pull request it closes is fixed text: the session's
   sentence is only shown in Kaido.
 

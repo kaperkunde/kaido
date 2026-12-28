@@ -7,6 +7,7 @@ import { PULLS } from "@/lib/strings/pulls"
 
 import { ciFiles, isWorkflowFile } from "./block"
 import { databaseMoves } from "./database"
+import { overtakenBranches, readMain, settleInMain } from "./in-main"
 import { clean, storedPulls, toStored, type StoredPull } from "./snapshot"
 
 /**
@@ -146,6 +147,8 @@ async function withDiffs(
 async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
   const save = (data: {
     items?: object[]
+    mainBranch?: string | null
+    overtaken?: string[]
     readAt?: Date
     truncated?: boolean
     error: string | null
@@ -159,19 +162,28 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       await save({ error: listed.message })
       return
     }
-    const items = found.ok
-      ? await withDiffs(db, repoId, found, listed.pullRequests.map(toStored))
-      : []
+    const repo = await db.repo.findUniqueOrThrow({
+      where: { id: repoId },
+      include: { connection: true, pullRequestSnapshot: true },
+    })
+    const before = repo.pullRequestSnapshot
+    let items = listed.pullRequests.map(toStored)
+    let overtaken: string[] = []
+    if (found.ok) {
+      const main = await readMain(found, repo, listed.defaultBranch, items)
+      items = await settleInMain(db, repo, found, { items, main, before }, now)
+      overtaken = await overtakenBranches(found, repo, main, before)
+      items = await withDiffs(db, repoId, found, items)
+    }
     await save({
       items: [...items, ...(await justDone(db, repoId, items, now))],
       readAt: now,
       truncated: listed.truncated,
+      mainBranch: listed.defaultBranch,
+      overtaken,
       error: null,
     })
-    const { connection } = await db.repo.findUniqueOrThrow({
-      where: { id: repoId },
-      select: { connection: true },
-    })
+    const { connection } = repo
     const wanted = items.some((pull) => pull.ciFiles?.some(isWorkflowFile))
     // One that fails is asked again later: the list does not depend on it.
     if (grantIsDue(connection, wanted, now)) {
