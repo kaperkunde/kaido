@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation"
 
 import { WaitingFix } from "@/components/fix/waiting-fix"
-import { Findings } from "@/components/fix/findings"
+import { Findings, RefileFixerIssue } from "@/components/fix/findings"
 import { CommentDelivery } from "@/components/fix/fixer-words"
 import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
@@ -282,6 +282,13 @@ export default async function IssuePage({
         findings={detail.filedByFixer}
         from
       />
+      {!busy && (
+        <RefileFixerIssue
+          number={number}
+          app={issue.app}
+          findings={detail.filedByFixer}
+        />
+      )}
       <Findings
         title={FINDING.filedFrom}
         hint={FINDING.hint}

@@ -125,7 +125,7 @@ export function apart<Poll extends FixerPoll>(
 }
 
 /** Without links and machine addresses too: others may read the issue. */
-const clean = (lines: string[]) =>
+export const clean = (lines: string[]) =>
   plain(lines)
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"')\]]+/gi, "[link]")
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[address]")
@@ -291,7 +291,7 @@ export async function leadsTo(
 }
 
 /** The issue the same problem is under already, while that is not solved. */
-async function sameProblem(
+export async function sameProblem(
   db: Db,
   finding: FixerFinding,
   app: App,

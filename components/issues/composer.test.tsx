@@ -63,7 +63,10 @@ vi.mock("@/components/review/triage-form", () => ({ TriageForm: nothing }))
 vi.mock("@/components/forge/forge-issue-link", () => ({
   ForgeIssueLink: nothing,
 }))
-vi.mock("@/components/fix/findings", () => ({ Findings: nothing }))
+vi.mock("@/components/fix/findings", () => ({
+  Findings: nothing,
+  RefileFixerIssue: nothing,
+}))
 vi.mock("@/components/fix/fixer-pause", () => ({ FixerPause: nothing }))
 vi.mock("@/components/fix/issue-fix-runs", () => ({ IssueFixRuns: nothing }))
 vi.mock("@/components/fix/permissions-asked", () => ({

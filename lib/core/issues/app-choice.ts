@@ -15,7 +15,8 @@ import { moveReports } from "./move-reports"
 
 /** A person says which of a shared repository's apps an issue belongs to. */
 
-const ACTIVE_FIX = [
+/** An issue with such a run stays where it is. */
+export const ACTIVE_FIX = [
   "queued",
   "starting",
   "session_running",

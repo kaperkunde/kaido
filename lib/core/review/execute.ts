@@ -62,6 +62,11 @@ export type ApplyOptions = {
   unanswered?: boolean
   /** Why a person has to look before the AI's verdict takes effect. */
   held?: string
+  /**
+   * A duplicate of another app's issue. Its watchers stay: they are that app's.
+   * Only for what a person sent there (`fix/refile.ts`).
+   */
+  acrossApps?: boolean
   /** What the reviewer would ask a person, should one have to look. */
   card?: { ask: Ask | null; summary: string | null }
 }
@@ -112,6 +117,7 @@ export async function duplicateTarget(
   db: Db,
   issue: Pick<Issue, "id" | "orgId" | "appId">,
   number: number,
+  acrossApps = false,
 ): Promise<Result<{ target: Issue }>> {
   let target = await db.issue.findUnique({
     where: { orgId_number: { orgId: issue.orgId, number } },
@@ -123,7 +129,7 @@ export async function duplicateTarget(
       where: { id: target.duplicateOfId },
     })
   }
-  if (!target || target.appId !== issue.appId) {
+  if (!target || (!acrossApps && target.appId !== issue.appId)) {
     return fail("INVALID", `This app has no issue #${number}.`, {
       field: "duplicateOf",
     })
@@ -329,7 +335,8 @@ async function countSpam(db: Db, issueId: string): Promise<void> {
   for (const { reporterId } of reporters) await recordSpam(db, reporterId)
 }
 
-async function apply(
+/** For who holds the issue's lock already. Others: `applyDecision`. */
+export async function apply(
   db: Db,
   input: ApplyDecisionInput,
   options: ApplyOptions,
@@ -471,7 +478,12 @@ async function apply(
   }
   let target: Issue | null = null
   if (effect.kind === "duplicate") {
-    const found = await duplicateTarget(db, issue, effect.duplicateOf)
+    const found = await duplicateTarget(
+      db,
+      issue,
+      effect.duplicateOf,
+      options.acrossApps,
+    )
     if (!found.ok) return found
     target = found.target
   }
@@ -620,7 +632,9 @@ async function apply(
       )
       break
     case "duplicate":
-      if (target) await moveWatchers(db, issue, target, verdict.id)
+      if (target && target.appId === issue.appId) {
+        await moveWatchers(db, issue, target, verdict.id)
+      }
       break
     case "fix":
       await tell("fix_started", NOTICES.fixStarted)
