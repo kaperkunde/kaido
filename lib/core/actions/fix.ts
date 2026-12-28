@@ -48,6 +48,7 @@ import {
   IssueStatus,
 } from "@/lib/generated/prisma/enums"
 import { permissionSteps } from "@/lib/core/pulls/block"
+import { overtakenIn, overtakenSchema } from "@/lib/core/pulls/in-main"
 import { KAIDO_PROBLEMS } from "@/lib/strings/findings"
 
 const id = z.string().min(1).max(64)
@@ -371,6 +372,7 @@ export const getFixSetup = defineAction({
         strategy,
         baseBranch: z.string(),
         targetBranch: z.string().nullable(),
+        overtaken: overtakenSchema,
         rulesChooseDelivery: z.boolean(),
         redGreen: z.boolean(),
         onlyReproduced: z.boolean(),
@@ -456,6 +458,7 @@ export const getFixSetup = defineAction({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
         connection: true,
+        pullRequestSnapshot: { select: { mainBranch: true, overtaken: true } },
         apps: {
           where: { app: LIVE },
           select: { app: { select: { name: true } } },
@@ -480,6 +483,7 @@ export const getFixSetup = defineAction({
           strategy: repo.strategy,
           baseBranch: repo.baseBranch,
           targetBranch: repo.targetBranch,
+          overtaken: overtakenIn(repo, repo.pullRequestSnapshot),
           rulesChooseDelivery: repo.rulesChooseDelivery,
           redGreen: repo.redGreen,
           onlyReproduced: repo.onlyReproduced,

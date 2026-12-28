@@ -1,4 +1,6 @@
 import { Pill } from "@/components/shared/pill"
+import { paths } from "@/lib/core/urls"
+import { SETUP } from "@/lib/strings/fix"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
 
 import { ImportNote } from "./import-note"
@@ -9,7 +11,9 @@ export function RepositoryHeading({
   repo,
 }: {
   repo: {
+    id: string
     fullName: string
+    overtaken: { main: string; branches: string[] } | null
     url: string | null
     provider: keyof typeof forgeNames
     fixing: boolean
@@ -51,6 +55,18 @@ export function RepositoryHeading({
         </Pill>
         <SyncPill sync={repo.sync} error={repo.error} />
       </div>
+      {repo.overtaken && (
+        <p className="text-warning w-full text-sm wrap-anywhere">
+          {SETUP.overtaken(repo.overtaken.branches, repo.overtaken.main)}{" "}
+          {/* A full load, so that the setup opens on this page too. */}
+          <a
+            href={paths.fixSetup(repo.id)}
+            className="inline-flex min-h-11 items-center underline"
+          >
+            {SETUP.openSetup}
+          </a>
+        </p>
+      )}
       <ImportNote importing={repo.importing} error={repo.importError} />
     </div>
   )

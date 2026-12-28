@@ -411,6 +411,14 @@ export const CLOSE = {
   github: "Closing needs a GitHub repository.",
 }
 
+/** Its commits reached the main branch outside Kaido. */
+export const IN_MAIN = {
+  outcome: (main: string) => `Already in ${main}.`,
+  detail: "Its commits got there outside Kaido",
+  comment:
+    "Already in the main branch, nothing left to merge. Kaido closed this pull request.\n\nThe branch stays. If you open it again, Kaido leaves it open.",
+}
+
 /** A green one that must not be merged as it is. */
 export const HOLD = {
   database: (moves: string[]) =>

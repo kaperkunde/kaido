@@ -1,6 +1,7 @@
 "use client"
 
 import { IDLE } from "@kaperkunde/next-kit"
+import { Button } from "@kaperkunde/ui/button"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { FormError, FormNote } from "@kaperkunde/ui/form-status"
 import { Input, Select, Textarea } from "@kaperkunde/ui/input"
@@ -26,6 +27,7 @@ export type FixRepo = {
   strategy: FixStrategy
   baseBranch: string
   targetBranch: string | null
+  overtaken: { main: string; branches: string[] } | null
   rulesChooseDelivery: boolean
   redGreen: boolean
   onlyReproduced: boolean
@@ -109,6 +111,12 @@ export function FixRepoForm({
   const choosing = form.rulesChooseDelivery && form.strategy !== "branch_only"
   const merging = form.strategy === "merge_dev"
   const target = form.targetBranch ?? (merging ? "dev" : "")
+  // As typed, so that it goes once the branch is another.
+  const old = repo.overtaken
+  const isOld = (branch: string | null) =>
+    branch !== null && Boolean(old?.branches.includes(branch))
+  const oldBase = isOld(form.baseBranch)
+  const oldTarget = (merging || choosing) && isOld(form.targetBranch)
   const text = (
     name:
       | "baseBranch"
@@ -170,6 +178,33 @@ export function FixRepoForm({
           onChange={(event) => set("enabled", event.target.checked)}
         />
       </label>
+
+      {old && (oldBase || oldTarget) && (
+        <div className="bg-warning-soft text-warning flex flex-col items-start gap-2 rounded-lg p-3 text-sm wrap-anywhere">
+          <p>
+            {[
+              SETUP.overtaken(old.branches, old.main),
+              oldBase && SETUP.overtakenBase,
+              oldTarget && SETUP.overtakenTarget,
+              oldTarget && SETUP.mergesToMain(old.main),
+              SETUP.switchSave,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={() => {
+              if (oldBase) set("baseBranch", old.main)
+              if (oldTarget) set("targetBranch", old.main)
+            }}
+          >
+            {SETUP.switchTo(old.main)}
+          </Button>
+        </div>
+      )}
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 font-medium">{SETUP.strategy}</legend>

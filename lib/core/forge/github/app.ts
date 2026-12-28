@@ -21,13 +21,14 @@ export const APP_PERMISSIONS = {
   workflows: "write",
 } as const
 
-/** The last two need no permission that is not above. */
+/** The last three need no permission that is not above. */
 export const APP_EVENTS = [
   "issues",
   "issue_comment",
   "pull_request",
   "check_suite",
   "status",
+  "push",
 ]
 
 /** The web address of the GitHub the App lives on. */

@@ -48,6 +48,12 @@ const item = z.object({
     .default(null),
   /** What it changes under .github, some of it. Null: not read yet. */
   ciFiles: z.array(z.string()).nullable().default(null),
+  /**
+   * The main branch's commit that its head was last seen missing from; empty
+   * where it was missing once and has to be looked up again. Null: never seen
+   * missing (in-main.ts).
+   */
+  missingFrom: z.string().nullable().default(null),
   /** Kaido closed it since. The forge only lists open ones. */
   closed: z.boolean().default(false),
 })
@@ -79,6 +85,7 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     createdAt: pull.createdAt.toISOString(),
     databases: null,
     ciFiles: null,
+    missingFrom: null,
     closed: false,
   }
 }

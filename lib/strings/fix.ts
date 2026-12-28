@@ -57,6 +57,16 @@ export const SETUP = {
   base: "Base branch",
   baseHint: "The fixer starts from it.",
   target: "Merge into",
+  /** Main holds everything in a branch of the setup, and more. */
+  overtaken: (branches: string[], main: string) =>
+    `Everything in ${branches.join(" and ")} is already in ${main}, and ${main} has newer changes.`,
+  overtakenBase: "New fixes start from the older code.",
+  overtakenTarget: "Fixes are merged into the older code.",
+  switchTo: (main: string) => `Switch to ${main}`,
+  mergesToMain: (main: string) =>
+    `After a switch, what Kaido merges by itself goes into ${main}.`,
+  switchSave: "The switch counts once you save.",
+  openSetup: "Open the fix setup",
   targetRulesHint: "Empty: the rules cannot ask for a merge.",
   checks: "Required checks",
   checksHint: "Comma separated. Empty: every check.",

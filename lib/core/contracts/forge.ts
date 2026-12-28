@@ -218,6 +218,8 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
   | { type: "pull_request_closed"; number: number; merged: boolean }
   /** Opened, pushed to, retitled and the like: the list of them is old. */
   | { type: "pull_request_changed"; number: number }
+  /** Commits reached the default branch, by whatever way. */
+  | { type: "main_pushed" }
   /** Checks on some commit finished: what the list says of them is old. */
   | { type: "checks_finished"; branches: string[] }
 )
