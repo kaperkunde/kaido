@@ -1,6 +1,15 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
+import { PERMISSION } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -94,6 +103,33 @@ describe("the list of open pull requests", () => {
     ])
     expect(result.counts).toEqual({ kaido: 2, people: 2, bots: 2 })
     expect(result.total).toBe(6)
+  })
+
+  it("needs nobody while its fix run waits for its turn", async () => {
+    const { app, repo, orgId } = await setup()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      prNumber: 8,
+      branch: "kaido/fix-1",
+      state: "pr_for_human",
+      ciState: "waiting for its turn",
+      headSha: pull(8).headSha,
+    })
+    const labelled = { ...kaido, head: "kaido/fix-1", labels: ["needs-human"] }
+    await stored(repo.id, [pull(8, labelled)])
+    const card = async () => (await listOpenPulls(test.db, orgId)).items[0]
+    expect(await card()).toMatchObject({
+      waitsFor: "Its checks are in. It goes on by itself when its turn comes.",
+      needsYou: false,
+      needsPerson: false,
+    })
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { ciState: "timed out" },
+    })
+    expect(await card()).toMatchObject({ needsYou: true, needsPerson: true })
   })
 
   it("links Kaido's to its issue and fix run, and shows who must act", async () => {
@@ -290,6 +326,88 @@ describe("the list of open pull requests", () => {
     expect(people.counts).toEqual({ kaido: 0, people: 2, bots: 1 })
   })
 
+  it("lists exactly those that the badge counts, before it pages", async () => {
+    const { app, repo, orgId } = await setup()
+    const other = await makeRepo(test.db, {
+      appId: app.id,
+      fullName: "acme/lib",
+    })
+    const issue = await makeIssue(test.db, { appId: app.id })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "waiting_ci",
+      strategy: "merge_dev",
+      targetBranch: "main",
+      prNumber: 6,
+    })
+    await stored(repo.id, [
+      pull(1),
+      pull(2, { checks: "failed" }),
+      // Its checks go on, also where an old label asks for a person.
+      pull(3, { ...kaido, checks: "running", labels: ["needs-human"] }),
+      pull(4, { draft: true }),
+      pull(5),
+      pull(6, kaido),
+      pull(7),
+      pull(8, { ...renovate, conflicts: true }),
+    ])
+    await stored(other.id, [pull(9)])
+    const run = (prNumber: number, state: "merging" | "merged") => ({
+      orgId,
+      repoId: repo.id,
+      prNumber,
+      title: `Change ${prNumber}`,
+      headRef: `topic-${prNumber}`,
+      baseRef: "main",
+      startSha: `head-${prNumber}`,
+      headSha: `head-${prNumber}`,
+      trigger: "merge" as const,
+      merge: true,
+      state,
+    })
+    await test.db.pullRun.createMany({
+      data: [run(5, "merging"), run(7, "merged")],
+    })
+
+    const badge = await listOpenPulls(test.db, orgId, { limit: 0 })
+    const list = async (filter: object = {}) => {
+      const { items, ...rest } = await listOpenPulls(test.db, orgId, {
+        needsYou: true,
+        ...filter,
+      })
+      return { ...rest, numbers: items.map((item) => item.number) }
+    }
+    const all = await list()
+    expect(all).toMatchObject({
+      numbers: [9, 1, 2, 8],
+      total: badge.needYou,
+      needYou: badge.needYou,
+      ready: 2,
+      counts: badge.counts,
+    })
+    expect(badge).toMatchObject({ total: 8, needYou: 4 })
+    expect(await list({ offset: 1, limit: 2 })).toMatchObject({
+      numbers: [1, 2],
+      total: 4,
+    })
+    expect(await list({ repoId: repo.id, openedBy: "people" })).toMatchObject({
+      numbers: [1, 2],
+      total: 2,
+    })
+
+    const caller = { db: test.db, admin: await makeAdmin(test.db) }
+    const result = await mcpCall(caller, "list_pull_requests", {
+      needsYou: true,
+      limit: 1,
+    })
+    expect(result.structuredContent).toMatchObject({
+      pullRequests: [{ number: 9, needsYou: true }],
+      total: 4,
+      needYou: 4,
+    })
+  })
+
   it("shows what is known, and names what could not be read", async () => {
     const { app, repo, orgId } = await setup()
     const never = await makeRepo(test.db, {
@@ -343,6 +461,92 @@ describe("the list of open pull requests", () => {
     expect(result.structuredContent).toMatchObject({
       pullRequests: [{ title: "<img src=x> [a](http://x)", repo: "acme/web" }],
       total: 1,
+    })
+  })
+
+  describe("for an agent", () => {
+    const listed = async (orgId: string) => {
+      const { slug } = await test.db.organization.findUniqueOrThrow({
+        where: { id: orgId },
+      })
+      return mcpCall(
+        { db: test.db, admin: await makeAdmin(test.db) },
+        "list_pull_requests",
+        { organization: slug },
+      )
+    }
+
+    it("cuts a long opinion, and gives the list", async () => {
+      const { repo, orgId } = await setup()
+      await stored(repo.id, [pull(1), pull(2)])
+      await test.db.pullOpinion.create({
+        data: {
+          repoId: repo.id,
+          prNumber: 1,
+          pending: false,
+          headSha: "head-1",
+          baseRef: "main",
+          verdict: "close",
+          summary: "x".repeat(420),
+          madeAt: day(20),
+          tries: 0,
+        },
+      })
+      const result = await listed(orgId)
+      expect(result.isError).toBeFalsy()
+      expect(result.structuredContent).toMatchObject({
+        pullRequests: [
+          { number: 2 },
+          {
+            number: 1,
+            ask: { summary: `${"x".repeat(399)}…` },
+            opinion: { summary: "x".repeat(420) },
+          },
+        ],
+        leftOut: [],
+      })
+    })
+
+    it("leaves out and names one that does not fit", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {})
+      const { repo, orgId } = await setup()
+      await stored(repo.id, [pull(1), pull(2)])
+      await test.db.pullRun.create({
+        data: {
+          orgId,
+          repoId: repo.id,
+          prNumber: 1,
+          title: "Change 1",
+          headRef: "topic-1",
+          baseRef: "main",
+          startSha: "head-1",
+          headSha: "head-1",
+          trigger: "button",
+          state: "blocked",
+          blockedOn: PERMISSION.waits,
+          timeline: [
+            { at: day(20), event: "x", permission: { wants: 7, why: null } },
+          ],
+        },
+      })
+      const { structuredContent } = await listed(orgId)
+      expect(structuredContent).toMatchObject({
+        pullRequests: [{ number: 2 }],
+        total: 2,
+        leftOut: [
+          {
+            name: "acme/web#1",
+            problem: expect.stringContaining("fixer.permission.wants"),
+          },
+        ],
+      })
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("left out"),
+        expect.objectContaining({ tool: "list_pull_requests" }),
+      )
+      // The screen checks nothing, so it still shows it.
+      expect((await listOpenPulls(test.db, orgId)).items).toHaveLength(2)
+      log.mockRestore()
     })
   })
 })

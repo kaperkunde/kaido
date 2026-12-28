@@ -3,15 +3,12 @@ import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 import type { IssueStatus } from "@/lib/generated/prisma/client"
 
+import { aliveRuns } from "./alive"
 import { llmConfig } from "./llm"
 import { dueKey, nextDue } from "./schedule"
 
 /** Where the AI issue reviewer is with a new issue. */
 
-/** A run older than this that never finished is taken for dead. */
-export const STALE_MS = 60 * 60 * 1000
-/** The same for a review of one issue, which is at most two questions. */
-const SINGLE_STALE_MS = 10 * 60 * 1000
 /** From this long before a scheduled run, there is no point in asking. */
 const SOON_MS = 5 * 60 * 1000
 /** After a run with an error, new issues wait this long for the next try. */
@@ -34,18 +31,6 @@ export type ReviewProgress = {
 /** The scheduler's claim on an organization's review of one period. */
 export const claimName = (orgId: string) => `review:${orgId}`
 
-function unfinishedRuns(orgId: string, now: Date) {
-  const since = (ms: number) => ({ gt: new Date(now.getTime() - ms) })
-  return {
-    orgId,
-    finishedAt: null,
-    OR: [
-      { trigger: { not: "single" as const }, startedAt: since(STALE_MS) },
-      { trigger: "single" as const, startedAt: since(SINGLE_STALE_MS) },
-    ],
-  }
-}
-
 /** A run is looking at this issue now, or will before it ends. */
 export async function isBeingReviewed(
   db: Db,
@@ -53,7 +38,7 @@ export async function isBeingReviewed(
   now: Date,
 ): Promise<boolean> {
   const runs = await db.reviewRun.count({
-    where: { ...unfinishedRuns(issue.orgId, now), pending: { has: issue.id } },
+    where: { ...aliveRuns(issue.orgId, now), pending: { has: issue.id } },
   })
   return runs > 0
 }
@@ -65,7 +50,7 @@ export async function issuesInHand(
   now: Date,
 ): Promise<Set<string>> {
   const runs = await db.reviewRun.findMany({
-    where: unfinishedRuns(orgId, now),
+    where: aliveRuns(orgId, now),
     select: { pending: true },
   })
   return new Set(runs.flatMap((run) => run.pending))
@@ -78,7 +63,7 @@ export async function arrivalRunGoesOn(
   now: Date,
 ): Promise<boolean> {
   const runs = await db.reviewRun.count({
-    where: { AND: [unfinishedRuns(orgId, now), { trigger: "arrival" }] },
+    where: { AND: [aliveRuns(orgId, now), { trigger: "arrival" }] },
   })
   return runs > 0
 }
@@ -162,7 +147,7 @@ export async function reviewProgress(
   }) => ReviewProgress | null
 > {
   const runs = await db.reviewRun.findMany({
-    where: unfinishedRuns(orgId, now),
+    where: aliveRuns(orgId, now),
     select: { trigger: true, pending: true },
   })
   const inHand = new Set(runs.flatMap((run) => run.pending))

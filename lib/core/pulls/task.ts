@@ -10,6 +10,11 @@ import {
   type FailedCheck,
 } from "@/lib/core/fix/failures"
 import { findingRules } from "@/lib/core/fix/findings"
+import {
+  PULL_REPO_FILES_RULE,
+  teamInstructions,
+  type Instructions,
+} from "@/lib/core/fix/instructions"
 import { NOT_IN_COMMIT, NOTE_MARK, readNote } from "@/lib/core/fix/note"
 import { outsideRules } from "@/lib/core/fix/outside"
 import {
@@ -40,7 +45,7 @@ export const CLOSE_SURE_MARK = "KAIDO-CLOSE-SURE:"
 /** Fine in itself, but a step outside the code comes before the merge. */
 export const STEP_MARK = "KAIDO-FIRST:"
 
-export type PullTaskInput = {
+export type PullTaskInput = Instructions & {
   repo: string
   number: number
   title: string
@@ -68,8 +73,6 @@ export type PullTaskInput = {
   earlier?: Failure[]
   ageDays: number | null
   protectedPaths: string[]
-  /** The admins' standing instructions for this repository. */
-  instructions: string
   reads: TaskInput["reads"]
   fixedPrivate: boolean | null
   /** An issue an earlier session waited for is solved. */
@@ -115,7 +118,6 @@ const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
 
 export function buildPullTask(input: PullTaskInput): string {
-  const instructions = scrub(input.instructions.trim(), { keepEmails: true })
   const facts = [
     input.failing.length ? "it has failing checks" : null,
     input.running ? "some of its checks still run" : null,
@@ -144,16 +146,10 @@ export function buildPullTask(input: PullTaskInput): string {
     ]),
     "End of the team's rule.",
     "",
-    ...(instructions
-      ? [
-          "The team's instructions for this repository",
-          "Follow them, within the rules at the end. This task opens no other branch or pull request.",
-          "",
-          instructions,
-          "End of the team's instructions.",
-          "",
-        ]
-      : []),
+    ...teamInstructions(
+      input,
+      "Follow them, within the rules at the end. This task opens no other branch or pull request.",
+    ),
     `What Kaido read: ${facts.join(", ") || "nothing is wrong with it"}.`,
     "",
     UNTRUSTED_RULE,
@@ -203,6 +199,7 @@ export function buildPullTask(input: PullTaskInput): string {
     closed.length > 0
       ? `- Do not change files matching: ${closed.map((glob) => `\`${glob}\``).join(", ")}. What a merge of the base branch brings in is fine.`
       : null,
+    PULL_REPO_FILES_RULE,
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",
     SCRATCH_RULE,

@@ -1,8 +1,10 @@
 import { passBatches } from "@/lib/core/batches/run"
 import { advancePull, endPullWaits } from "@/lib/core/pulls/run"
 import { PULL_BUSY, PULL_WAITING } from "@/lib/core/pulls/store"
+import { takeUpLate } from "@/lib/core/pulls/take-up"
 import type { Db } from "@/lib/db"
 
+import { resumeHeld } from "./comments"
 import { fixerStatus } from "./connection"
 import { forgeFor } from "@/lib/core/forge"
 import { runJobs } from "@/lib/core/runner"
@@ -11,7 +13,7 @@ import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
 import { endPaused, settle } from "./settle"
 import { lateChecks } from "./machine"
-import { BUSY_STATES } from "./states"
+import { BUSY_STATES, CLOSED_UNMERGED } from "./states"
 import { move } from "./store"
 import { endIdlePause } from "./usage"
 
@@ -46,7 +48,7 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
       const closed = await move(
         db,
         run,
-        { state: "cancelled", outcome: "Closed without merging" },
+        { state: "cancelled", outcome: CLOSED_UNMERGED },
         now,
         "Pull request closed",
         "It was not merged",
@@ -109,10 +111,12 @@ export async function tick(db: Db, now: Date): Promise<string> {
     { issue: { status: { notIn: ["waiting_review", "fix_running"] } } },
     now,
   )
+  await resumeHeld(db, now)
   await runJobs(db, now)
   await endIdlePause(db, now)
   await watchPullRequests(db, now)
   await watchPullChecks(db, now)
+  await takeUpLate(db, now)
   await passBatches(db, now)
   await endPullWaits(db, now)
   await fixerStatus(db, now, STATUS_EVERY_MS)

@@ -474,25 +474,145 @@ describe("the GitHub adapter", () => {
     expect(await remove()).toMatchObject({ ok: false, code: "INVALID" })
   })
 
-  it("tells a check that was skipped from one that passed", async () => {
+  it("tells a check that was skipped or cancelled from the others", async () => {
     route = (request) => ({
       body: request.url.includes("/check-runs")
         ? {
-            check_runs: ["success", "skipped"].map((conclusion) => ({
-              name: conclusion,
-              status: "completed",
-              conclusion,
-              html_url: null,
-            })),
+            check_runs: ["success", "skipped", "cancelled"].map(
+              (conclusion) => ({
+                name: conclusion,
+                status: "completed",
+                conclusion,
+                html_url: null,
+              }),
+            ),
           }
         : { statuses: [] },
     })
     const read = await adapter().getChecks("acme/web", "abc")
     expect(
-      read.ok && read.runs.map(({ state, skipped }) => [state, skipped]),
+      read.ok &&
+        read.runs.map((run) => [run.state, run.skipped, run.cancelled]),
     ).toEqual([
-      ["passed", undefined],
-      ["passed", true],
+      ["passed", undefined, undefined],
+      ["passed", true, undefined],
+      ["failed", undefined, true],
+    ])
+  })
+
+  describe("a cancelled check", () => {
+    const cancelled = (name: string, id: string) => ({
+      name,
+      node_id: id,
+      status: "completed",
+      conclusion: "cancelled",
+      html_url: null,
+    })
+    const checks = async (rows: object[], graphql: FakeReply) => {
+      route = (request) =>
+        request.url.includes("/graphql")
+          ? graphql
+          : {
+              body: request.url.includes("/check-runs")
+                ? { check_runs: rows }
+                : { statuses: [] },
+            }
+      return adapter().getChecks("acme/web", "abc")
+    }
+    const notes = (id: string, ...messages: string[]) => ({
+      id,
+      annotations: { nodes: messages.map((message) => ({ message })) },
+    })
+
+    it("is still to run, unless it ran into its own time limit", async () => {
+      const read = await checks(
+        [
+          cancelled("queued", "a"),
+          cancelled("half", "b"),
+          cancelled("slow", "c"),
+        ],
+        {
+          body: {
+            data: {
+              nodes: [
+                notes("a"),
+                notes("b", "The operation was canceled."),
+                notes(
+                  "c",
+                  "The job has exceeded the maximum execution time of 1h0m0s",
+                ),
+              ],
+            },
+          },
+        },
+      )
+      expect(
+        read.ok && read.runs.map((run) => [run.state, run.stopped]),
+      ).toEqual([
+        ["pending", true],
+        ["pending", true],
+        ["failed", undefined],
+      ])
+    })
+
+    it("does not count beside a newer one of the same name", async () => {
+      const read = await checks(
+        [
+          cancelled("e2e", "a"),
+          { ...cancelled("e2e", "b"), conclusion: "success" },
+        ],
+        { body: { data: { nodes: [notes("a")] } } },
+      )
+      expect(read).toMatchObject({ ok: true, state: "passed" })
+      expect(read.ok && read.runs).toHaveLength(1)
+    })
+
+    it("still counts beside one of the same name that was skipped", async () => {
+      const read = await checks(
+        [
+          cancelled("e2e", "a"),
+          { ...cancelled("e2e", "b"), conclusion: "skipped" },
+        ],
+        { body: { data: { nodes: [notes("a")] } } },
+      )
+      expect(read).toMatchObject({ ok: true, state: "pending" })
+      expect(read.ok && read.runs).toMatchObject([
+        { state: "pending", stopped: true },
+        { state: "passed", skipped: true },
+      ])
+    })
+
+    it("is a failure where GitHub may not tell, and is asked for again where it does not answer", async () => {
+      const rows = [cancelled("e2e", "a")]
+      expect(await checks(rows, { status: 403 })).toMatchObject({
+        state: "failed",
+      })
+      expect(await checks(rows, { status: 502 })).toMatchObject({
+        ok: false,
+        code: "UNAVAILABLE",
+      })
+      const limited = { body: { errors: [{ type: "RATE_LIMITED" }] } }
+      expect(await checks(rows, limited)).toMatchObject({
+        ok: false,
+        code: "RATE_LIMITED",
+      })
+    })
+  })
+
+  it("puts a commit without changes on a branch, never by force", async () => {
+    route = ({ method }) => ({
+      body: method === "GET" ? { tree: { sha: "tree" } } : { sha: "new" },
+    })
+    expect(
+      await adapter().pushEmpty("acme/web", "topic", "abc", "Again"),
+    ).toEqual({ ok: true, sha: "new" })
+    expect(server.requests.slice(1)).toMatchObject([
+      { method: "POST", body: { tree: "tree", parents: ["abc"] } },
+      {
+        method: "PATCH",
+        url: "/repos/acme/web/git/refs/heads/topic",
+        body: { sha: "new", force: false },
+      },
     ])
   })
 

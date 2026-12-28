@@ -5,6 +5,7 @@ import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
+  ForgeFileChange,
   ForgePullRequest,
   RepoName,
 } from "@/lib/core/contracts/forge"
@@ -12,6 +13,7 @@ import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { onlyOurs } from "@/lib/core/pulls/authors"
 import { whatFails } from "@/lib/core/pulls/failures"
+import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
@@ -37,7 +39,9 @@ import {
   RESUME,
   RETRY,
   WAIT,
+  WORKFLOW_JUDGE,
 } from "@/lib/strings/fix"
+import { PULL_RUN } from "@/lib/strings/pulls"
 import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
@@ -87,6 +91,7 @@ import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
 import { solvedFor, waitForIssue, waitForNamed } from "./issue-wait"
+import { pullWaitedFor, pullWords, waitForPull } from "./pull-wait"
 import { leftOutOf, noteLeftOut } from "./keyless"
 import {
   endedOnLimit,
@@ -101,7 +106,10 @@ import {
   latest,
   MAX_QUEUE_MS,
   waitsForMachine,
+  waitsForPermission,
 } from "./free-machine"
+import { onlyStopped, RESTARTS_MAX, restartsOf } from "./restart"
+import { BLOCKED, isLate, lateUnderWay, UPDATES_MAX } from "./late"
 import { inert, noteSection, readNote } from "./note"
 import {
   afterLook,
@@ -131,9 +139,9 @@ import {
   untold,
 } from "./returns"
 import { readProtectedWhy } from "./protected"
+import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
-import { freePlaces } from "./places"
-import { BUSY_STATES, CI, NOT_WAITING } from "./states"
+import { CI, CLOSED_UNMERGED } from "./states"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
 import {
@@ -177,11 +185,6 @@ export const CI_SETTLE_MS = 2 * MINUTE
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 /** GitHub's compare lists no more files than this. */
 const COMPARE_LIMIT = 300
-/** How often a late run is tested anew because its target branch moved. */
-const UPDATES_MAX = 3
-/** A late run that waits for a person this long lets the next one go. */
-const ASIDE_AFTER_MS = 60 * MINUTE
-
 export const NEEDS_HUMAN_LABEL = "needs-human"
 
 type Forge = { forge: ForgeAdapter; repo: RepoName }
@@ -223,8 +226,8 @@ async function notReady(fixer: Fixer): Promise<string | null> {
 }
 
 /**
- * A run that changes the workflows that check it is never merged by Kaido,
- * whatever the setting says: green could then mean that the check is gone. One
+ * A run that changes the workflows that check it is not merged like any other,
+ * whatever the paths say: green could then mean that the check is gone. One
  * for a failing main branch, or a trusted one, says so to the person who does.
  */
 function protectedFor(
@@ -325,6 +328,13 @@ async function waitEnded(
     change: { buildsOnId: null, buildsOnSha: null },
   }
   if (solvedFor(run)) return { ...alone, words: FINDING.solved(run.baseBranch) }
+  const pull = pullWaitedFor(run)
+  if (pull !== null) {
+    const said = await pullWords(db, run, pull)
+    if (said.ok) return { ...alone, words: said.words }
+    await forgeSilent(db, run, now, said.message)
+    return null
+  }
   const { kind, target } = await afterWait(db, run)
   if (!target) return alone
   const { number } = await db.issue.findUniqueOrThrow({
@@ -351,7 +361,10 @@ async function waitEnded(
 }
 
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
-  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const repo = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    include: { org: { select: { fixInstructions: true } } },
+  })
   const without = await leftOutOf(db, run)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
@@ -440,6 +453,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       ? { test: { branch: run.testBranch } }
       : {}),
     testNote: run.testNote,
+    generalInstructions: repo.org.fixInstructions,
     instructions: repo.fixerInstructions,
     reads: extra.reads,
     fixedPrivate: extra.fixedPrivate,
@@ -739,7 +753,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
       return merged(db, run, now, pr.pr, "Pull request merged")
     }
     if (pr.ok && pr.pr.state === "closed") {
-      return cancel(db, run, now, "Closed without merging")
+      return cancel(db, run, now, CLOSED_UNMERGED)
     }
     if (issue.status === "closed") {
       const result = linked.ok
@@ -1030,9 +1044,6 @@ function saidOf(run: FixRun, text: string | undefined) {
   if (!text || returnsOf(run).length === 0) return undefined
   return { said: oneLine(scrub(oneLine(readNote(text) ?? text, 4000)), 800) }
 }
-
-/** The timeline event of a session that waits for a person in there. */
-const BLOCKED = "Waiting for you"
 
 /** Whether its session was sent back to complete the question it asked. */
 function completing(run: FixRun): boolean {
@@ -1351,7 +1362,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     }
     const wait = run.prNumber ? null : readWait(last)
     // Another fix is only beside it where there are several at once.
-    return wait && (wait.until === "live" || (await severalAtOnce(db, run)))
+    return wait &&
+      (wait.until === "live" ||
+        wait.until === "settled" ||
+        (await severalAtOnce(db, run)))
       ? waitFor(db, run, now, wait)
       : retryOrFail(db, run, now, reason)
   }
@@ -1478,13 +1492,16 @@ async function severalAtOnce(db: Db, run: FixRun): Promise<boolean> {
 }
 
 /**
- * The session depends on another fix, or on an issue. It is kept, gives its
- * place away, and goes on when `endWaits` or `endIssueWaits` says so. A wait
- * that is not possible, or over already, sends it on in its next turn.
+ * The session depends on another fix, an issue or a pull request. It is kept,
+ * gives its place away, and goes on when `endWaits`, `endIssueWaits` or
+ * `endPullWaits` says so. A wait that is not possible, or over already, sends
+ * it on in its next turn.
  */
 async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
   if (wait.until === "live" && (await waitForNamed(db, run, wait, now))) return
-  const other = wait.until === "live" ? null : wait
+  if (wait.until === "settled" && (await waitForPull(db, run, wait, now)))
+    return
+  const other = wait.until === "live" || wait.until === "settled" ? null : wait
   const target = other && (await waitTarget(db, run, other))
   const refused = timelineOf(run).filter(
     (entry) => entry.event === WAIT.refused,
@@ -1507,7 +1524,7 @@ async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
       error: null,
     },
     now,
-    waits ? WAIT.waits(wait.issueNumber) : WAIT.refused,
+    waits ? WAIT.waits(other.issueNumber) : WAIT.refused,
     oneLine(wait.note, 300),
   )
 }
@@ -1576,7 +1593,7 @@ async function watchOutside(db: Db, run: FixRun, now: Date): Promise<void> {
       })
     }
     if (own?.ok && own.pr.state === "closed") {
-      return cancel(db, run, now, "Closed without merging")
+      return cancel(db, run, now, CLOSED_UNMERGED)
     }
   }
   if (await issueClosed(db, run)) {
@@ -1873,7 +1890,14 @@ async function guard(
   { forge, repo }: Forge,
   branch: string,
 ): Promise<
-  | { ok: true; violation: string | null; files: string[] }
+  | {
+      ok: true
+      violation: string | null
+      files: string[]
+      changes?: ForgeFileChange[]
+      /** What it was compared with. */
+      from?: string
+    }
   | { ok: false; message: string }
 > {
   const stored = await db.repo.findUniqueOrThrow({
@@ -1914,6 +1938,79 @@ async function guard(
         ? oneLine(`It changes protected files: ${hit.join(", ")}`)
         : null,
     files: hit,
+    changes: diff.changes,
+    from,
+  }
+}
+
+/**
+ * The same for a run that is about to be delivered: where the repository allows
+ * it, a routine change to workflows is no reason for a person. Only in work a
+ * person wanted, as only there the task lets a session make one. `asks`: why it
+ * is not routine. `workflows`: Kaido may merge workflow files with it. There a
+ * change to what a workflow runs can be a reason for one too.
+ */
+async function guardMerge(
+  db: Db,
+  run: FixRun,
+  linked: Forge,
+  branch: string,
+): Promise<
+  | {
+      ok: true
+      violation: string | null
+      files: string[]
+      asks: string | null
+      workflows: boolean
+    }
+  | { ok: false; message: string }
+> {
+  const checked = await guard(db, run, linked, branch)
+  if (!checked.ok) return checked
+  const { violation, files, changes, from } = checked
+  const asIs = { ok: true as const, violation, files, asks: null }
+  if (!mergesInto(run) || !files.every(isCi) || (violation && !files.length)) {
+    return { ...asIs, workflows: false }
+  }
+  const { judgeWorkflows, mergeWorkflows } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { judgeWorkflows: true, mergeWorkflows: true },
+  })
+  if (!judgeWorkflows || !mergeWorkflows || from === undefined) {
+    return { ...asIs, workflows: false }
+  }
+  const change = { ...linked, base: from, head: branch }
+  if (files.length === 0) {
+    // Whoever wanted the work: what a workflow runs can have its secrets.
+    const scripts = await riskyScripts(change, changes)
+    if (!scripts.ok) return scripts
+    if (!scripts.found) return { ...asIs, workflows: false }
+    const asks = WORKFLOW_JUDGE.asks(scripts.found.why)
+    return {
+      ok: true,
+      violation: `${WORKFLOW_JUDGE.runs} ${asks}`,
+      files: scripts.found.files,
+      asks,
+      workflows: false,
+    }
+  }
+  const wanted =
+    run.trustedPerson !== null ||
+    (run.verdictId !== null &&
+      (await db.verdict.count({
+        where: { id: run.verdictId, source: "human" },
+      })) > 0)
+  if (!wanted) return { ...asIs, workflows: false }
+  const answer = await judgeWorkflowChange(db, run.repoId, change, changes)
+  if (!answer.ok) return answer
+  const { judged } = answer
+  if (judged.routine) return { ...asIs, violation: null, workflows: true }
+  const asks = WORKFLOW_JUDGE.asks(judged.why)
+  return {
+    ...asIs,
+    violation: `${violation}. ${asks}`,
+    asks,
+    workflows: false,
   }
 }
 
@@ -2009,6 +2106,9 @@ async function pullRequestInto(
     : { ok: false, message: opened.message }
 }
 
+/** The protected files a person looks at, and what Kaido says about them. */
+type ProtectedChange = { files: string[]; asks: string | null }
+
 /**
  * A pull request to the base branch that only a person merges. `ciState` says
  * whether a comment may let Kaido merge it after all (`resumeRun`).
@@ -2021,7 +2121,7 @@ async function forHuman(
   reason: string,
   failing: ForgeCheckRun[] = [],
   ciState: string | null = null,
-  protectedFiles: string[] = [],
+  { files: protectedFiles, asks }: ProtectedChange = { files: [], asks: null },
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const links = failing
     .map((check) => `- ${oneLine(check.name, 100)}: ${check.url ?? "no link"}`)
@@ -2056,7 +2156,8 @@ async function forHuman(
       ciState,
       protectedFiles,
       protectedWhy: protectedFiles.length
-        ? readProtectedWhy(run.mergeNote)
+        ? [readProtectedWhy(run.mergeNote), asks].filter(Boolean).join(" ") ||
+          null
         : null,
       outcome: reason,
       blockedOn: null,
@@ -2262,7 +2363,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     const own = await ownPull(run, linked)
     if (!own.ok) return forgeTrouble(db, run, now, own.message, giveUp)
     if (own.pr.state === "closed" && !own.pr.merged) {
-      return cancel(db, run, now, "Closed without merging")
+      return cancel(db, run, now, CLOSED_UNMERGED)
     }
   }
   let others = false
@@ -2286,7 +2387,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!next) return
     run = next
   }
-  const checked = await guard(db, run, linked, branch)
+  const checked = await guardMerge(db, run, linked, branch)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) {
     const result = await forHuman(
@@ -2297,7 +2398,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       checked.violation,
       [],
       null,
-      checked.files,
+      checked,
     )
     if (!result.ok) await forgeTrouble(db, run, now, result.message, giveUp)
     return
@@ -2410,6 +2511,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         eventAt(run, MACHINE.over),
         eventAt(run, NO_ANSWER),
         eventAt(run, MACHINE.updated),
+        eventAt(run, MACHINE.restarted),
         readyAt,
       )
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
@@ -2432,7 +2534,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     reason: string,
     ciState: string | null,
     failing?: ForgeCheckRun[],
-    protectedFiles?: string[],
+    protectedChange?: ProtectedChange,
   ) => {
     const noted = await move(db, run, { ciState }, now)
     if (!noted) return
@@ -2444,7 +2546,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
       reason,
       failing,
       ciState,
-      protectedFiles,
+      protectedChange,
     )
     if (!result.ok) await forgeTrouble(db, noted, now, result.message, giveUp)
   }
@@ -2492,7 +2594,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
   }
   if (own.pr.state === "closed") {
-    return cancel(db, run, now, "Closed without merging")
+    return cancel(db, run, now, CLOSED_UNMERGED)
   }
 
   // Checked, compared and merged: one and the same commit.
@@ -2571,6 +2673,44 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     const why = await readFailures(linked.forge, linked.repo, verdict.failing)
     return sendBack(why, sha, verdict.failing)
   }
+  if (
+    verdict.state === "pending" &&
+    waited >= CI_SETTLE_MS &&
+    onlyStopped(runs, requiredChecks)
+  ) {
+    // Cancelled, which is nobody's failure: a commit without changes starts
+    // them again. The App may not run a job again by itself.
+    if (restartsOf(run, MACHINE.restarted, began) >= RESTARTS_MAX) {
+      return toHuman(CHECKS.keepsCancelled, CI.timedOut)
+    }
+    const claimed = await move(db, run, {}, now)
+    if (!claimed) return
+    run = claimed
+    const pushedAgain = await linked.forge.pushEmpty(
+      linked.repo,
+      branch,
+      sha,
+      PULL_RUN.restartMessage,
+    )
+    if (!pushedAgain.ok) {
+      return pushedAgain.code === "UNAVAILABLE" ||
+        pushedAgain.code === "RATE_LIMITED"
+        ? trouble(pushedAgain.message)
+        : toHuman(CHECKS.keepsCancelled, CI.timedOut)
+    }
+    await move(
+      db,
+      run,
+      { headSha: pushedAgain.sha, ciState: CI.pending, error: null },
+      now,
+      MACHINE.restarted,
+      runs
+        .filter((check) => check.stopped)
+        .map((check) => check.name)
+        .join(", "),
+    )
+    return
+  }
   if (verdict.state === "pending") {
     if (
       checks.ok &&
@@ -2601,10 +2741,10 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   }
 
   // The branch may have moved since it was last compared.
-  const checked = await guard(db, run, linked, sha)
+  const checked = await guardMerge(db, run, linked, sha)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
   if (checked.violation) {
-    return toHuman(checked.violation, CI.passed, undefined, checked.files)
+    return toHuman(checked.violation, CI.passed, undefined, checked)
   }
   // Green, but a step outside the code comes first.
   const held = await readHold(db, linked, {
@@ -2614,6 +2754,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   })
   if (!held.ok) return forgeTrouble(db, run, now, held.message, giveUp)
   if (held.why) return toHuman(held.why, CI.passed)
+  const workflows = checked.workflows && held.ciFiles.some(isWorkflowFile)
   // The last look: removed, edited or replied to since it was queued, it waits.
   const lost = await lostTrust(db, run)
   if (lost) return toHuman(trustNotes[lost], CI.passed)
@@ -2638,7 +2779,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         prNumber: run.prNumber!,
         base: run.targetBranch!,
         headSha: sha,
-        workflows: false,
+        workflows,
         fixRunId: run.id,
       },
       now,
@@ -2660,7 +2801,12 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
         }
         if (!newer.ok || newer.commits.length > 0) return "behind" as const
       }
-      return linked.forge.mergePullRequest(linked.repo, run.prNumber!, sha)
+      return linked.forge.mergePullRequest(
+        linked.repo,
+        run.prNumber!,
+        sha,
+        ...(workflows ? [{ squashFirst: false, workflows }] : []),
+      )
     }),
   )
   if (!result) return toHuman(CHECKS.issueClosed, CI.passed)
@@ -2669,10 +2815,23 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     if (updates.length >= UPDATES_MAX) {
       return toHuman(CHECKS.keepsMoving(target), CI.passed)
     }
-    const brought = await linked.forge.mergeBranch(linked.repo, {
-      into: branch,
-      from: target,
-    })
+    const brought = await linked.forge.mergeBranch(
+      linked.repo,
+      { into: branch, from: target },
+      // For what the target branch has already: its own change has none.
+      { workflows: true },
+    )
+    if (!brought.ok && brought.code === "NO_WORKFLOWS") {
+      // Others wait for their turn behind it, so a person is asked once.
+      await move(
+        db,
+        run,
+        { ciState: CI.permission, error: null },
+        now,
+        waitsForPermission(run) ? undefined : MACHINE.permission,
+      )
+      return
+    }
     if (!brought.ok && brought.code === "CONFLICT") return clashes()
     if (!brought.ok) {
       return brought.code === "UNAVAILABLE" || brought.code === "RATE_LIMITED"
@@ -2703,24 +2862,13 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     if (after.ok && after.mergeable === null && age <= limitMs) {
       return waitWith(db, run, now, result.message)
     }
+    if (result.code === "NO_WORKFLOWS") {
+      return toHuman(WORKFLOW_JUDGE.notPermitted, CI.passed)
+    }
     return toHuman(CHECKS.refused, CI.passed)
   }
   await merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
 }
-
-/** Its checks came in late: they can be from long before what is there now. */
-const isLate = (run: FixRun) => eventAt(run, MACHINE.again) !== null
-
-/** Its session has waited for a person for a while. */
-const stepsAside = (run: FixRun, now: Date) =>
-  run.state === "blocked" &&
-  now.getTime() -
-    latest(
-      run.createdAt,
-      eventAt(run, BLOCKED),
-      eventAt(run, PERMISSION.asks),
-    ).getTime() >=
-    ASIDE_AFTER_MS
 
 /**
  * A person got a pull request into the base branch. Where Kaido merges into
@@ -2763,47 +2911,29 @@ const ownRuns = (repo: Batching, all: ForgeCheckRun[]): ForgeCheckRun[] => {
 }
 
 /**
- * A run a person got only because its checks were not done in time: once they
- * are, it goes on as it was set to, and everything is looked at again on the
- * way (`deliver`). Not where its branch has moved, or somebody else is at it.
- * Only into a free place, and without batches one for each target branch, as
- * each merge there makes what the next was tested on an old one. One that is
- * stuck on a person holds up nobody: it is tested anew before it merges.
- * False: it stays with the person.
+ * What a run is to do that a person got only because its checks were not done
+ * in time. `go`: they are in. `turn`: too, but another late one is under way
+ * into its branch. `stays`: with the person. Null: the forge does not say.
  */
-export async function lateChecks(
+async function lateStanding(
   db: Db,
   run: FixRun,
   now: Date,
-): Promise<boolean> {
+): Promise<"go" | "turn" | "stays" | null> {
   const target = mergesInto(run)
   if (
     run.state !== "pr_for_human" ||
-    run.ciState !== CI.timedOut ||
+    (run.ciState !== CI.timedOut && run.ciState !== CI.turn) ||
     !target ||
     !run.branch ||
     !run.headSha ||
     !run.prNumber ||
     (await issueClosed(db, run))
   ) {
-    return false
+    return "stays"
   }
-  if ((await freePlaces(db, run.repoId)) <= 0) return false
   const stored = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
-  if (!stored.fixingEnabled) return false
-  if (!stored.batching) {
-    const under = await db.fixRun.findMany({
-      where: {
-        repoId: run.repoId,
-        targetBranch: target,
-        state: { in: ["queued", ...BUSY_STATES] },
-        ...NOT_WAITING,
-      },
-    })
-    if (under.some((other) => isLate(other) && !stepsAside(other, now))) {
-      return false
-    }
-  }
+  if (!stored.fixingEnabled) return "stays"
   const later = await db.fixRun.count({
     where: {
       issueId: run.issueId,
@@ -2812,26 +2942,25 @@ export async function lateChecks(
       number: { gt: run.number },
     },
   })
-  if (later > 0) return false
+  if (later > 0) return "stays"
   const linked = await forgeFor(db, run.repoId)
-  if (!linked.ok) return false
+  if (!linked.ok) return null
   const { forge, repo } = linked
   const head = await forge.getBranch(repo, run.branch)
-  if (!head.ok || head.branch?.sha !== run.headSha) return false
+  if (!head.ok) return null
+  if (head.branch?.sha !== run.headSha) return "stays"
   const checks = await forge.getChecks(repo, run.headSha)
-  if (
-    !checks.ok ||
-    judgeChecks(
-      ownRuns(stored, checks.runs),
-      stored.requiredChecks,
-      CI_SETTLE_MS,
-    ).state === "pending"
-  ) {
-    return false
-  }
+  if (!checks.ok) return null
+  const verdict = judgeChecks(
+    ownRuns(stored, checks.runs),
+    stored.requiredChecks,
+    CI_SETTLE_MS,
+  )
+  if (verdict.state === "pending") return "stays"
   // The person has one into the base branch, which can be another one.
   const pull = await forge.findPullRequest(repo, run.branch, target)
-  if (!pull.ok || pull.pullRequest?.state !== "open") return false
+  if (!pull.ok) return null
+  if (pull.pullRequest?.state !== "open") return "stays"
   const taken = await db.pullRun.count({
     where: {
       repoId: run.repoId,
@@ -2839,14 +2968,46 @@ export async function lateChecks(
       activeKey: { not: null },
     },
   })
-  if (taken > 0) return false
+  if (taken > 0) return "stays"
   // A step that comes first can be known on that one alone.
   const held = await readHold(db, linked, {
     repoId: run.repoId,
     number: run.prNumber,
     head: run.headSha,
   })
-  if (!held.ok || held.why) return false
+  if (!held.ok) return null
+  if (held.why) return "stays"
+  return !stored.batching &&
+    (await lateUnderWay(db, { repoId: run.repoId, branch: target }, now))
+    ? "turn"
+    : "go"
+}
+
+/**
+ * A run a person got only because its checks were not done in time: once they
+ * are, it goes on as it was set to, and everything is looked at again on the
+ * way (`deliver`). Not where its branch has moved, or somebody else is at it.
+ * It does not wait for a free place: in a busy repository there never is one,
+ * and it needs no session. One that has to go back to its own queues for that.
+ * Without batches one goes on at a time for each target branch (`late.ts`), and
+ * the others say that they wait for their turn. False: nothing was written.
+ */
+export async function lateChecks(
+  db: Db,
+  run: FixRun,
+  now: Date,
+): Promise<boolean> {
+  const standing = await lateStanding(db, run, now)
+  const waits = run.ciState === CI.turn
+  if (standing === "turn" && !waits) {
+    const change = { ciState: CI.turn, outcome: MACHINE.turn }
+    return (await move(db, run, change, now, MACHINE.turn)) !== null
+  }
+  if (standing === "stays" && waits) {
+    const change = { ciState: CI.timedOut, outcome: CHECKS.timedOut }
+    return (await move(db, run, change, now)) !== null
+  }
+  if (standing !== "go") return false
   const goesOn = await move(
     db,
     run,

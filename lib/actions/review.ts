@@ -10,6 +10,7 @@ import {
   closeIssue,
   reopenClosedIssue,
   chooseIssueApp,
+  refileFixerIssue,
   setIssueConfidential,
   addTeamNote,
   commentToFixer,
@@ -24,6 +25,7 @@ import {
   setAlwaysReviewFixes,
   getReviewSchedule,
   updateReviewSchedule,
+  setFixFindings,
   setReviewOnArrival,
   setNextReview,
   listReviewRuns,
@@ -40,6 +42,7 @@ export const setVerdictAction = callAction(setVerdict)
 export const closeIssueAction = callAction(closeIssue)
 export const reopenIssueAction = callAction(reopenClosedIssue)
 export const setIssueAppAction = callAction(chooseIssueApp)
+export const refileFixerIssueAction = callAction(refileFixerIssue)
 export const setIssueConfidentialAction = callAction(setIssueConfidential)
 export const addNoteAction = callAction(addTeamNote)
 export const setIssueTriageAction = callAction(setIssueTriage)
@@ -52,6 +55,7 @@ export const getRulesAction = callAction(getRules)
 export const updateOrgRulesAction = callAction(updateOrgRules)
 export const updateAppRulesAction = callAction(updateAppRules)
 export const setAlwaysReviewFixesAction = callAction(setAlwaysReviewFixes)
+export const setFixFindingsAction = callAction(setFixFindings)
 export const getReviewScheduleAction = callAction(getReviewSchedule)
 export const updateReviewScheduleAction = callAction(updateReviewSchedule)
 export const setReviewOnArrivalAction = callAction(setReviewOnArrival)

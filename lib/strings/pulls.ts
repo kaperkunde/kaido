@@ -1,3 +1,5 @@
+import type { CloseReason } from "@/lib/generated/prisma/enums"
+
 import { MACHINE, OUTSIDE } from "./fix"
 
 /** The words of the pull requests screen and its overview section. */
@@ -65,11 +67,18 @@ export const PULLS = {
     failed: "Checks failed",
     running: "Checks running",
     held: "On hold",
+    cancelled: "Checks cancelled",
     none: "No checks",
     unknown: "Checks unknown",
   },
   ready: "Ready to merge",
   readyCount: (count: number) => `${count} ready to merge`,
+  needYou: (count: number) => `Needs you (${count})`,
+  /** In place of "open" while only those are shown. */
+  needYouCount: (count: number) =>
+    `${count} ${count === 1 ? "needs" : "need"} you`,
+  /** Shows more than those that need you. */
+  showAll: "Show all",
   conflicts: "Has conflicts",
   needsPerson: "Needs a person",
   issue: (number: number) => `Issue #${number}`,
@@ -159,6 +168,9 @@ export const WAITS = {
   running: (names: string[]) =>
     names.length ? `Waits for ${named(names)}` : "Waits for its checks",
   held: "Waits until the update is old enough for Renovate",
+  /** `again`: Kaido starts them by itself, else once Merge is pressed. */
+  cancelled: (names: string[], again: boolean) =>
+    `${names.length ? `Cancelled before they were done: ${named(names)}` : "Its checks were cancelled before they were done"}. ${again ? "Kaido runs them again." : "Press Merge and Kaido runs them again."}`,
   absent: (names: string[]) =>
     `Waits for checks that did not run: ${named(names)}`,
   unknown: "Its checks could not be read",
@@ -178,7 +190,7 @@ export const WAITS = {
   /** Merge was pressed. */
   merging: "It is being merged.",
   fixerThenMerge: "The fixer works on it first. Then it merges.",
-  /** The fixer changed protected files since Merge was pressed. */
+  /** Its change to protected files is another one since Merge was pressed. */
   fixerThenPress:
     "The fixer works on it first. Then it waits for one press on Merge.",
   thenPress: "Waits for its checks and for one press on Merge",
@@ -216,7 +228,12 @@ export const PULL_RUN = {
   },
   green: "Checks passed. A person merges.",
   pressAgain:
-    "Checks passed. The fixer changed protected files: look at them, then press Merge.",
+    "Checks passed. Its change to protected files is not the one you saw: look at them, then press Merge.",
+  /** The newest base branch was brought in. */
+  otherNow: (base: string) =>
+    `not as before since the newest ${base} is in it.`,
+  notCompared: (base: string) =>
+    `Kaido brought in the newest ${base}, and cannot compare what it changes now with what you saw. Look at it, then press Merge.`,
   goneSession: "The session could not go on. A new one starts.",
   toFixer: "Back to the fixer, then it merges",
   conflictsWith: (base: string) => `Conflicts with ${base}`,
@@ -243,6 +260,8 @@ export const PULL_RUN = {
   notPermitted: "Kaido needs one more permission on GitHub to merge this.",
   notPermittedPush:
     "Kaido needs one more permission on GitHub to add the fixer's commits.",
+  notPermittedUpdate:
+    "Kaido needs one more permission on GitHub to test this with the newest code.",
   permitted: "The permission is there",
   onGithub:
     "Checks passed. This repository's workflow changes are merged on GitHub.",
@@ -258,6 +277,15 @@ export const PULL_RUN = {
   stillRed: "Checks still fail.",
   stillConflicts: "It still has conflicts.",
   noResult: "The checks did not finish in time.",
+  /** Its checks were cancelled. In the timeline, and the commit's message. */
+  restarted: "Its checks were cancelled: started again",
+  restartMessage: "Run the checks again",
+  /** `merges`: it was asked for, and stays so. */
+  keepsCancelled: (merges: boolean) =>
+    `Its checks were cancelled before they were done, and Kaido could not get them to run to the end. Run them again on GitHub, and look at what cancels them.${merges ? " It still merges once they pass." : ""}`,
+  /** They have by now, but are from before what is on the base branch. */
+  olderCode: (base: string) =>
+    `Its checks passed on older code than ${base} has now, and Kaido may not bring that in. Look at it, then press Merge.`,
   /** `merges`: it was asked for, and stays so. */
   noMachine: (merges: boolean) =>
     `No machine picked its tests up in 3 days. Look at what runs them.${merges ? " It still merges once they pass." : ""}`,
@@ -275,8 +303,8 @@ export const PULL_RUN = {
   /** One line: what Kaido goes on with. */
   rebasedTo: (bot: string, sha: string, dropped: boolean) =>
     `${bot} moved it to ${sha}.${dropped ? " The fixer's commits are gone, so it starts again where checks fail." : ""}`,
-  otherWorkflow:
-    "Its bot pushed another change to files in .github than the one you saw. Look at it, then press Merge.",
+  otherProtected: (files: string) =>
+    `Its bot pushed another change to ${files} than the one you saw. Look at it, then press Merge.`,
   otherUpdate: "Its title changed after a rebase: it is another update now.",
   pusherUnknown: "GitHub does not say yet who pushed to it.",
   unknownAuthors:
@@ -399,6 +427,19 @@ export const CLOSE = {
   github: "Closing needs a GitHub repository.",
 }
 
+/** Its commits reached the main branch outside Kaido. */
+export const IN_MAIN = {
+  outcome: (main: string) => `Already in ${main}.`,
+  detail: "Its commits got there outside Kaido",
+  /** On the card of one that Kaido does not close by itself. */
+  note: (main: string, base: string) =>
+    `Its commits are in ${main} already. Close it if ${base} does not need them.`,
+  openedAgain: "Its pull request was opened again",
+  reopened: "Reopened: its pull request was opened again",
+  comment:
+    "Already in the main branch, nothing left to merge. Kaido closed this pull request.\n\nThe branch stays. If you open it again, Kaido leaves it open.",
+}
+
 /** A green one that must not be merged as it is. */
 export const HOLD = {
   database: (moves: string[]) =>
@@ -452,11 +493,15 @@ export const BLOCK = {
     title: "Kaido needs one more permission on GitHub",
     why: (names: string[]) =>
       `This changes ${names.length > 1 ? "workflow files" : "a workflow file"}${files(names)}, and GitHub lets an App do that only with the “Workflows” permission.`,
+    whyUpdate:
+      "The branch it goes into has a new change to a workflow file. To test this one with it, Kaido has to add that to its branch, and GitHub lets an App do that only with the “Workflows” permission. The others for that branch wait for this too.",
     set: "In the App's settings, set Workflows to “Read and write” and save.",
     accept: "Accept the new permission for the account.",
     then: "Kaido then merges it by itself.",
     thenAdds:
       "Kaido then adds the fixer's commits by itself and goes on from there.",
+    thenUpdates:
+      "Kaido then goes on by itself with this one and those that wait for it.",
     thenGreen: "Kaido then merges it by itself, once its checks have passed.",
     thenPress: "Then you can merge it here.",
     waitsFor: "Waits for you: Kaido needs one more permission on GitHub",
@@ -578,4 +623,51 @@ export const MERGE = {
   confirmNoChecks:
     "There are no checks on it. Confirm that you merge without (acceptNoChecks).",
   recent: "Recently merged or closed",
+}
+
+const CLOSED_AS: Record<CloseReason, string> = {
+  fixed: "as fixed",
+  wont_fix: "as won't fix",
+  not_a_bug: "as not a bug",
+  spam: "as spam",
+  duplicate: "as a duplicate",
+  recovered: "as recovered",
+}
+
+/** Many pull requests at once: the plan, and what became of each. */
+export const TRIAGE = {
+  permission: "A session asks to be allowed a step.",
+  stacked: (number: number) =>
+    `It goes into the branch of #${number}, so that one comes first.`,
+  noOpinion: "Kaido has no opinion on this commit.",
+  /** Why the issue it was made for leaves it to a person. */
+  issue: {
+    confidential: (number: number) => `Its issue ${number} is confidential.`,
+    closed: (number: number, reason: CloseReason | null) =>
+      `Its issue ${number} was closed ${reason ? CLOSED_AS[reason] : "without a reason"}, not as fixed.`,
+  },
+  acceptIssue: (why: string) =>
+    `${why} Ask the person about this one by itself. If they agree, send its acceptIssue from triage_pull_requests along.`,
+  /** Why the fixer did not take it up by itself. */
+  auto: {
+    fixingOff: (repo: string) => `Fixing is off for ${repo}.`,
+    dropped: "Renovate gave it up, and the rule leaves those to a person.",
+    mayNot:
+      "Nothing in it needs a fix, and the rule may not merge or close by itself.",
+    judged: "It was judged at this commit already, or its merge taken back.",
+    tried:
+      "Kaido tried as often as it does by itself, or asked something about this commit. A push by a person starts that again.",
+    capped: "The rule has started all its runs for these 24 hours.",
+    next: "The rule takes it up at its next look.",
+    byHand: "The rule only looks at a planned review, and none is planned.",
+  },
+  twice: (number: number) => `#${number} is in it twice.`,
+  /** `why` can be in a model's words. */
+  other: (why: string) =>
+    `Not among what can be decided together this way. ${why}`,
+  unexpected: "Something went wrong. Look at it before you try again.",
+  notTried: "Not tried: GitHub takes no more requests for now.",
+  willMerge: "Merges, once Kaido has seen all of its checks pass.",
+  willFix: "The fixer puts it right first. Then it merges by itself.",
+  willClose: "Closes it without a merge. Its branch stays.",
 }

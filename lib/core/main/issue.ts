@@ -392,9 +392,10 @@ export async function closeMainIssue(
       OR: [
         { state: "blocked" },
         { state: "queued", prNumber: null },
-        // Waits for another fix or an issue: a passing branch needs neither.
+        // Waits for something else: a passing branch does not need it.
         { waitingForId: { not: null } },
         { waitingForIssueId: { not: null } },
+        { waitingForPull: { not: null } },
         { state: "waiting_outside", prNumber: null },
       ],
     },

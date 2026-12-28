@@ -225,6 +225,105 @@ describe("a fixer that needs a person", () => {
       .toBe(0)
   })
 
+  describe("answered while fixing is off", () => {
+    const setRepo = (at: At, data: Prisma.RepoUncheckedUpdateInput) =>
+      test.db.repo.update({ where: { id: at.repo.id }, data })
+    const awaiting = async (at: At) =>
+      (await issueDetail(test.db, at.issue.id)).awaiting
+    const off = async (settings?: Partial<Prisma.RepoUncheckedCreateInput>) => {
+      const at = await setUp(settings)
+      await asked(at)
+      await setRepo(at, { fixingEnabled: false })
+      return at
+    }
+
+    it("keeps the answer, says so, and goes on once it is on again", async () => {
+      const at = await off()
+      const { sessionId, number } = await read(at.id)
+      expect((await awaiting(at))?.askedBy?.answeredFor).toBeNull()
+      expect(await comment(at, "Allowed.")).toMatchObject({
+        ok: true,
+        sentTo: [],
+        failed: [],
+      })
+      await comment(at, "And mind the tests")
+      await pass()
+      expect((await read(at.id)).state).toBe("paused")
+      expect((await awaiting(at))?.askedBy).toMatchObject({
+        resumes: true,
+        answeredFor: at.repo.fullName,
+      })
+      const shown = await executeAction(getFixRun, ctx(at), { runId: at.id })
+      expect(shown.ok && shown.run).toMatchObject({
+        question: "answered",
+        outcome: "Answered",
+      })
+      expect((await events(at.id)).slice(-2)).toEqual([
+        ABANDON.asked,
+        RESUME.answered(admin.name),
+      ])
+
+      await setRepo(at, { fixingEnabled: true })
+      await pass()
+      await pass()
+      expect(await read(at.id)).toMatchObject({
+        state: "session_running",
+        sessionId,
+        number,
+      })
+      expect(await statusOf(at)).toBe("fix_running")
+      expect(await awaiting(at)).toBeNull()
+      expect(await test.db.fixRun.count()).toBe(1)
+      expect(fakes.fixer.sessions.size).toBe(1)
+      const { messages } = await session(at.id)
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toMatch(/Allowed\.\n\nAnd mind the tests/)
+
+      // The old answer is none to the next question.
+      await say(at.id, withAsk("KAIDO-ABANDON: needs_person\nNow the token."))
+      await pass()
+      expect((await read(at.id)).state).toBe("paused")
+      expect((await awaiting(at))?.askedBy?.answeredFor).toBeNull()
+    })
+
+    it("does not go on without an answer, or with one only saved", async () => {
+      const at = await off()
+      await comment(at, "For later", true)
+      await setRepo(at, { fixingEnabled: true })
+      await pass()
+      expect((await read(at.id)).state).toBe("paused")
+      expect(await statusOf(at)).toBe("waiting_review")
+    })
+
+    it("forgets the answer when the issue is decided otherwise", async () => {
+      const at = await off()
+      await comment(at, "Allowed.")
+      await executeAction(closeIssue, ctx(at), {
+        number: at.issue.number,
+        reason: "wont_fix",
+      })
+      await setRepo(at, { fixingEnabled: true })
+      await pass()
+      expect((await read(at.id)).state).toBe("cancelled")
+      expect((await session(at.id)).messages).toEqual([])
+    })
+
+    it.each([
+      ["the same", {}, "merge_dev"],
+      ["a pull request only", { strategy: "pr", targetBranch: null }, "pr"],
+      ["another branch", { targetBranch: "next" }, "pr"],
+    ] as const)("lands as %s allows", async (_, change, strategy) => {
+      const at = await off({ strategy: "merge_dev", targetBranch: "dev" })
+      await comment(at, "Allowed.")
+      await setRepo(at, { fixingEnabled: true, ...change })
+      await pass()
+      expect(await read(at.id)).toMatchObject({
+        state: "session_running",
+        strategy,
+      })
+    })
+  })
+
   it("may do what its rules forbid once the team says yes", async () => {
     const at = await setUp({
       strategy: "merge_dev",

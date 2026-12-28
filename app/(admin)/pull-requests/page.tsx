@@ -9,6 +9,11 @@ import {
 } from "@/components/fix/completed-toggle"
 import { NoOrganization } from "@/components/issues/parts"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
+import {
+  NEEDS,
+  NeedsYouToggle,
+  onlyNeedsYou,
+} from "@/components/pulls/needs-you-toggle"
 import { PullCards } from "@/components/pulls/pull-cards"
 import { PullNotices } from "@/components/pulls/pull-notices"
 import { PullRunList } from "@/components/pulls/pull-run-list"
@@ -40,11 +45,13 @@ export default async function PullRequestsPage({
   const { shape } = listPullRequests.input
   const repoId = shape.repoId.safeParse(params.repo || undefined).data
   const openedBy = shape.openedBy.safeParse(params.by || undefined).data
+  const needsYou = onlyNeedsYou(params)
   const hideMerged = hidesCompleted(params)
   const page = Math.min(Math.max(Math.trunc(Number(params.page)) || 1, 1), 200)
   const result = await runQuery(listPullRequests, {
     repoId,
     openedBy,
+    needsYou,
     hideMerged,
     offset: (page - 1) * PER_PAGE,
     limit: PER_PAGE,
@@ -75,14 +82,21 @@ export default async function PullRequestsPage({
           .slice(0, 5)
       : []
 
-  const filters = {
+  const chosen = {
     ...(repoId ? { repo: repoId } : {}),
     ...(openedBy ? { by: openedBy } : {}),
+  }
+  const completed: Record<string, string> = hideMerged
+    ? { [COMPLETED.name]: COMPLETED.hidden }
+    : {}
+  const filters = {
+    ...chosen,
+    ...(needsYou ? { [NEEDS.name]: NEEDS.you } : {}),
   }
   const href = (to: number) => {
     const query = new URLSearchParams({
       ...filters,
-      ...(hideMerged ? { [COMPLETED.name]: COMPLETED.hidden } : {}),
+      ...completed,
       page: String(to),
     })
     return `${paths.pullRequests()}?${query}`
@@ -90,7 +104,7 @@ export default async function PullRequestsPage({
   // "No open pull requests" is only said when every repository was read.
   const empty = !result.repositories.length
     ? PULLS.noRepos
-    : repoId || openedBy
+    : repoId || openedBy || needsYou
       ? PULLS.noneMatch
       : unreadable.length || notReadYet.length
         ? null
@@ -101,13 +115,18 @@ export default async function PullRequestsPage({
       <PageHeader
         title={PULLS.title}
         description={[
-          PULLS.openCount(total),
+          needsYou ? PULLS.needYouCount(total) : PULLS.openCount(total),
           result.ready > 0 && PULLS.readyCount(result.ready),
         ]
           .filter(Boolean)
           .join(" · ")}
         actions={
           <>
+            <NeedsYouToggle
+              only={needsYou}
+              count={result.needYou}
+              query={{ ...chosen, ...completed }}
+            />
             <CompletedToggle
               path={paths.pullRequests()}
               hidden={hideMerged}
@@ -140,6 +159,9 @@ export default async function PullRequestsPage({
           action={paths.pullRequests()}
           className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] md:flex md:flex-wrap"
         >
+          {needsYou && (
+            <input type="hidden" name={NEEDS.name} value={NEEDS.you} />
+          )}
           {hideMerged && (
             <input
               type="hidden"

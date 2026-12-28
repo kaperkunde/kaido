@@ -59,6 +59,7 @@ function plan(pull: PullRow): Plan | string | null {
     pull.notStarted.length > 0 ||
     pull.checks === "running" ||
     pull.checks === "held" ||
+    pull.checks === "cancelled" ||
     pull.checks === "unknown" ||
     (pull.conflicts === null && !bare)
   ) {
@@ -238,11 +239,14 @@ export function PullActions({ pull }: { pull: PullRow }) {
         : fixes
           ? asChoice(fixes)
           : (merges ?? (pull.close !== null ? closes : null))
-  // Without an opinion, closing is only offered where the fixer said so.
+  // Without an opinion, closing is only offered where the fixer said so or main
+  // has it already.
   const others = [
     asChoice(fixes),
     merges,
-    ask || opinion || hold || pull.close !== null ? closes : null,
+    ask || opinion || hold || pull.close !== null || pull.inMain
+      ? closes
+      : null,
     again,
   ]
     .filter((one) => one !== null)

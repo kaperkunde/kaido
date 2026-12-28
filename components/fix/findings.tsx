@@ -12,6 +12,7 @@ import { FINDING } from "@/lib/strings/findings"
 import { WAIT } from "@/lib/strings/fix"
 
 import { FileFinding } from "./file-finding"
+import { RefileIssue } from "./refile-issue"
 
 type Finding = Awaited<ReturnType<typeof findingViews>>[number]
 type IssueRef = { number: number; organization: string | null }
@@ -124,6 +125,30 @@ export async function Findings({
       </CardContent>
     </Card>
   )
+}
+
+/** For an issue the fixer filed under the wrong app. */
+export async function RefileFixerIssue({
+  number,
+  app,
+  findings,
+}: {
+  number: number
+  /** The slug of the app it is in. */
+  app: string
+  findings: Finding[]
+}) {
+  // The newest is the one it is about.
+  const finding = findings.at(-1)
+  if (!finding) return null
+  const apps = (await appsToChoose()).filter((row) => row.slug !== app)
+  return apps.length > 0 ? (
+    <RefileIssue
+      number={number}
+      apps={apps}
+      text={`${finding.title}\n\n${finding.text}`}
+    />
+  ) : null
 }
 
 /** The run goes on by itself once an issue it filed or named is solved. */

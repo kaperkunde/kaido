@@ -21,6 +21,7 @@ const pull: StoredPull = {
   checks: "passed",
   pending: [],
   failed: [],
+  cancelled: [],
   ran: ["test"],
   review: null,
   rules: null,
@@ -28,6 +29,8 @@ const pull: StoredPull = {
   createdAt: now.toISOString(),
   databases: null,
   ciFiles: null,
+  missingFrom: null,
+  inMain: false,
   closed: false,
 }
 const run: NonNullable<Around["run"]> = {
@@ -60,6 +63,7 @@ const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
       advice: null,
       block: null,
       requiredChecks: [],
+      care: false,
       run: undefined,
       now,
       ...around,
@@ -68,6 +72,31 @@ const stands = (change: Partial<StoredPull>, around: Partial<Around> = {}) =>
 const waits = (...given: Parameters<typeof stands>) => stands(...given).waitsFor
 
 describe("whether a pull request is ready to merge", () => {
+  it("has cancelled checks run again, by itself where the rule may", () => {
+    const cancelled = { checks: "cancelled" as const, cancelled: ["e2e"] }
+    expect(stands(cancelled, { care: true })).toEqual({
+      waitsFor: "Cancelled before they were done: e2e. Kaido runs them again.",
+      needsYou: false,
+    })
+    const press = {
+      waitsFor:
+        "Cancelled before they were done: e2e. Press Merge and Kaido runs them again.",
+      needsYou: true,
+    }
+    expect(stands(cancelled)).toEqual(press)
+    expect(stands({ ...cancelled, ownBranch: false }, { care: true })).toEqual(
+      press,
+    )
+    // It tried at this commit, and they did not run to the end.
+    const over = { ...run, merge: false, state: "stopped" as const }
+    expect(stands(cancelled, { care: true, run: over })).toEqual(press)
+    // Asked for already: no fixer.
+    expect(stands(cancelled, { run })).toEqual({
+      waitsFor: "Merges once these have passed: e2e",
+      needsYou: false,
+    })
+  })
+
   it("waits for Kaido's opinion, which can want something put right", () => {
     expect(stands({}, { advice: "looking" })).toEqual({
       waitsFor: "Being looked at",

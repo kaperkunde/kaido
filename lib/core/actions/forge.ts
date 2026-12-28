@@ -5,6 +5,7 @@ import { z } from "zod"
 
 import { LIVE } from "@/lib/core/apps/live"
 import { endPaused } from "@/lib/core/fix/settle"
+import { overtakenIn, overtakenSchema } from "@/lib/core/pulls/in-main"
 import { goOnPermitted } from "@/lib/core/pulls/run"
 import { PULL_BUSY } from "@/lib/core/pulls/store"
 
@@ -354,6 +355,7 @@ export const listRepositories = defineAction({
         importError: z.string().nullable(),
         fixing: z.boolean(),
         fixingAvailable: z.boolean(),
+        overtaken: overtakenSchema,
       }),
     ),
   }),
@@ -372,6 +374,9 @@ export const listRepositories = defineAction({
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: {
           connection: true,
+          pullRequestSnapshot: {
+            select: { mainBranch: true, overtaken: true },
+          },
           apps: {
             where: { app: LIVE },
             orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
@@ -403,6 +408,7 @@ export const listRepositories = defineAction({
           pullBotIssues: row.pullBotIssues,
           ...importOf(row),
           fixing: kind === "github" && row.fixingEnabled,
+          overtaken: overtakenIn(row, row.pullRequestSnapshot),
           fixingAvailable: kind === "github",
         }
       }),

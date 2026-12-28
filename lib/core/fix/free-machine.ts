@@ -53,8 +53,8 @@ export function checkTime(
     since,
     ...runs.flatMap((run) => [at(run.startedAt), at(run.finishedAt)]),
   )
-  const late = runs.filter(({ state, queued, startedAt }) => {
-    if (state !== "pending" || queued) return false
+  const late = runs.filter(({ state, queued, stopped, startedAt }) => {
+    if (state !== "pending" || queued || stopped) return false
     const from = startedAt ? latest(since, at(startedAt)) : movedAt
     return now.getTime() - from.getTime() > limitMs
   })
@@ -65,9 +65,14 @@ export function checkTime(
 export const waitsForMachine = (run: Pick<FixRun, "state" | "ciState">) =>
   run.state === "waiting_ci" && run.ciState === CI.queued
 
-/** It waits for others: for a machine, or for its turn in a batch. */
+/** Its newest target branch takes a permission that a person has to give. */
+export const waitsForPermission = (run: Pick<FixRun, "state" | "ciState">) =>
+  run.state === "waiting_ci" && run.ciState === CI.permission
+
+/** It waits for others: a machine, its turn in a batch, or a permission. */
 export const holdsNoPlace = (run: Pick<FixRun, "state" | "ciState">) =>
   waitsForMachine(run) ||
+  waitsForPermission(run) ||
   (run.state === "waiting_ci" && run.ciState === CI.batch)
 
 /** `waitsForMachine` for a run on a pull request, about the commit it checks. */

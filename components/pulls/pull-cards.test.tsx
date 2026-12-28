@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
+import { cutShort } from "@/lib/core/fix/cut"
 import { pullAsk } from "@/lib/core/pulls/ask"
-import { BLOCK } from "@/lib/strings/pulls"
+import { BLOCK, CLOSE, IN_MAIN } from "@/lib/strings/pulls"
 
 import { PullCards, type PullRow } from "./pull-cards"
 
@@ -64,6 +65,7 @@ const pull: PullRow = {
   protectedChange: null,
   close: null,
   closeOlder: false,
+  inMain: null,
   dropped: false,
   issueNumber: null,
   fixRun: null,
@@ -121,6 +123,12 @@ describe("the button on a pull request", () => {
     ["Merge without checks", { checks: "none", conflicts: null }],
   ])("says %s", (label, change) => {
     expect(buttons(change)).toEqual([label])
+  })
+
+  it("offers to close one that main has already, and says so", () => {
+    const inMain = IN_MAIN.note("main", "production")
+    expect(buttons({ inMain })).toEqual(["Merge", CLOSE.button])
+    expect(html({ inMain })).toContain(inMain)
   })
 
   it("takes one out of its batch, or stops that", () => {
@@ -472,6 +480,22 @@ describe("the button on a pull request", () => {
       expect(buttons(change)).not.toContain("Fix, then merge")
     })
 
+    it("says a summary once that the form has cut", () => {
+      const summary = `${"It is out of use. ".repeat(24)}The end.`
+      const ask = {
+        summary: cutShort(summary, 400),
+        question: "May this be closed?",
+        recommended: { action: "close_pull_request" as const },
+        options: [],
+      }
+      const shown = html({
+        needsYou: true,
+        ask,
+        opinion: advises("close", { summary }),
+      })
+      expect(shown.match(/>More</g)).toHaveLength(1)
+    })
+
     it("shows the summary as text, right under the title", () => {
       const shown = html({
         opinion: advises("merge", { summary: "<a href='x'>Safe</a>" }),
@@ -620,9 +644,9 @@ describe("the button on a pull request", () => {
     expect(shown).toContain("Needs you")
     expect(shown).toContain("Try again")
     expect(shown).toContain("Cancel merge")
-    // Once: whole only after a press on it.
+    // Once, and cut by its height: all of it is there for a press to open.
+    expect(shown).toMatch(/line-clamp-4[^>]*>No runner is online/)
     expect(shown).toMatch(/<button[^>]*aria-expanded="false"[^>]*>More</)
     expect(shown.match(/No runner is online/g)).toHaveLength(1)
-    expect(shown).not.toContain("The end.")
   })
 })

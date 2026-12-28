@@ -1,6 +1,7 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
+import { ownListed } from "@/lib/core/batches/line"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
@@ -105,13 +106,19 @@ export function sharedHead(
 }
 
 /** The facts alone. */
-export function needsWork(pull: Found): boolean {
+export function needsWork(
+  pull: Parameters<typeof droppedByRenovate>[0] &
+    Pick<Found, "ownBranch" | "draft" | "headSha" | "checks" | "conflicts">,
+): boolean {
   return (
     pull.ownBranch &&
     !pull.draft &&
     !droppedByRenovate(pull) &&
     Boolean(pull.headSha) &&
-    (pull.checks === "failed" || pull.conflicts === true)
+    // Cancelled ones only have to run again, which needs no session (./run).
+    (pull.checks === "failed" ||
+      pull.checks === "cancelled" ||
+      pull.conflicts === true)
   )
 }
 
@@ -208,9 +215,9 @@ async function careForRepo(
   }
   let queued = 0
   // Broken ones first: judging the others must not use up the day's runs.
-  const found = [...listed.pullRequests].sort(
-    (a, b) => Number(needsWork(b)) - Number(needsWork(a)),
-  )
+  const found = listed.pullRequests
+    .map((pull) => ownListed(repo, pull))
+    .sort((a, b) => Number(needsWork(b)) - Number(needsWork(a)))
   for (const pull of found) {
     const red = needsWork(pull)
     if (!red && !(input.judge && canBeJudged(pull))) continue

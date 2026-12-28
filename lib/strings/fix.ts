@@ -57,6 +57,16 @@ export const SETUP = {
   base: "Base branch",
   baseHint: "The fixer starts from it.",
   target: "Merge into",
+  /** Main holds everything in a branch of the setup, and more. */
+  overtaken: (branches: string[], main: string) =>
+    `Everything in ${branches.join(" and ")} is already in ${main}, and ${main} has newer changes.`,
+  overtakenBase: "New fixes start from the older code.",
+  overtakenTarget: "Fixes are merged into the older code.",
+  switchTo: (main: string) => `Switch to ${main}`,
+  mergesToMain: (main: string) =>
+    `After a switch, what Kaido merges by itself goes into ${main}.`,
+  switchSave: "The switch counts once you save.",
+  openSetup: "Open the fix setup",
   targetRulesHint: "Empty: the rules cannot ask for a merge.",
   checks: "Required checks",
   checksHint: "Comma separated. Empty: every check.",
@@ -75,11 +85,14 @@ export const SETUP = {
     "The others go to a person at once, before the fixer looks for a cause. Bugs that a test cannot prove, such as wording or layout, are fixed as usual.",
   paths: "Paths a fixer must not change",
   pathsHint:
-    "One glob per line. A change to one becomes a PR for a human, never merged.",
+    "One glob per line. A change to one becomes a PR for a human. Kaido does not merge it by itself.",
   mergeWorkflows:
     "Kaido may merge workflow changes after a person presses Merge",
   mergeWorkflowsHint:
     "For files under .github only. Off: they are merged on GitHub.",
+  judgeWorkflows: "Merge the fixer's routine workflow changes without asking",
+  judgeWorkflowsHint:
+    "Only for work a person wanted. The AI judges changes to concurrency, caching, time limits, names, job order or the version of a tool. Everything else in a workflow still asks you, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
   noWorkflows:
     "The GitHub App lacks the “Workflows” permission, so this does not work yet for workflow files.",
   secrets: "No secrets in the fixer prompt",
@@ -93,12 +106,27 @@ export const SETUP = {
   noRepo: "No repository linked yet, so there is nothing to fix.",
 }
 
-/** A repository's standing instructions for its fixer. */
+/** What admins tell the fixer: for all repositories, and for one. */
 export const INSTRUCTIONS = {
   label: "Instructions for the fixer",
-  hint: "Every fix here gets them. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
+  general: "General instructions for the fixer",
+  generalHint:
+    "Every fix and pull request session of every repository gets them, and the AI issue reviewer sees them. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
+  placesTitle: "What goes where",
+  places: [
+    "Here: what holds for all your repositories.",
+    "In a repository’s fix setup: what holds for that one alone. It adds to the general text, and wins where the two conflict.",
+    "In CLAUDE.md or AGENTS.md in the repository: how to work with its code, for people and other tools too. It counts as it is on the base branch, so a report or an open pull request cannot change it. Both texts in Kaido come before it.",
+  ],
+  repositories: (names: string[]) =>
+    names.length
+      ? `Instructions of their own: ${names.join(", ")}.`
+      : "No repository has instructions of its own.",
+  save: "Save",
+  saved: "Saved.",
+  hint: "For this repository alone: every fix and pull request session here gets them. They add to the general instructions (Settings, Fixer), and win where the two conflict. How to work with the code belongs in the repository’s CLAUDE.md or AGENTS.md. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
   noRoom:
-    "The task is too long. Shorten the instructions for the fixer or the comments, then retry.",
+    "The task is too long. Shorten the instructions for the fixer (general or of the repository) or the comments, then retry.",
 }
 
 /** How a fix lands, where a verdict picked it. */
@@ -283,6 +311,8 @@ export const CHECKS = {
   timedOut: "CI did not finish in time.",
   noMachine:
     "No machine picked its tests up in 3 days. Look at what runs them. It still merges by itself once they pass.",
+  keepsCancelled:
+    "Its checks were cancelled before they were done, and Kaido could not get them to run to the end. Run them again, and look at what cancels them. It still merges by itself once they pass.",
   refused: "The merge was refused.",
   keepsMoving: (branch: string) =>
     `Its checks passed, but ${branch} moved each time before it could be merged.`,
@@ -297,6 +327,36 @@ export const CHECKS = {
   /** To the session, above what failed before. */
   earlier:
     "This came back to you before. Below, oldest first, is what failed each time and what you said you did about it. If it looks like the same again, your repair did not reach the cause: look for another one, also outside the code, and do not try the same twice.",
+}
+
+/** Why a change to workflows is not merged as routine (`workflow-judge.ts`). */
+export const WORKFLOW_JUDGE = {
+  /** After the names of the files. */
+  asks: (why: string) => `Look at that before you merge: ${why}`,
+  permissions: "it changes what a workflow is permitted to do.",
+  secrets: "it changes something about secrets, tokens or passwords.",
+  triggers: "it changes what starts a workflow.",
+  deploy: "it changes where a job publishes or deploys to.",
+  weaker: "it can let a check pass that failed, or run in fewer cases.",
+  newAction: "it uses an action that is new, or another version of one.",
+  command: "it changes a command that a workflow runs.",
+  env: "it changes the variables that a workflow runs with.",
+  machine: "it changes what kind of machine a job runs on.",
+  image: "it changes a container or a service that a job uses.",
+  needs: "it changes which jobs wait for each other, so one can be skipped.",
+  other: "it changes something that Kaido does not know as routine.",
+  unreadable: "it has a workflow that Kaido cannot read for sure.",
+  wholeFile: "it adds, removes or renames a whole workflow.",
+  otherFiles: "it changes files under .github that are not workflows.",
+  unread: "Kaido could not read the change.",
+  tooLarge: "the change is too large for Kaido to judge.",
+  /** Before `asks`, where no protected file changed. */
+  runs: "It changes files that a workflow runs.",
+  scripts: (files: string) =>
+    `a workflow runs ${files}, which can publish, deploy or read secrets.`,
+  noAnswer: "the AI could not judge the change.",
+  notPermitted:
+    "Its checks passed, but the GitHub App lacks the “Workflows” permission to merge a workflow change.",
 }
 
 /** A session that stops because Claude wants a person to allow something. */
@@ -351,8 +411,17 @@ export const MACHINE = {
   over: "Its tests no longer wait for a machine",
   /** One that was left to a person because its checks took too long. */
   again: "Its checks are in after all",
+  /** Another late one goes first. Also the outcome and what the card says. */
+  turn: "Its checks are in. It goes on by itself when its turn comes.",
+  turnChip: "Waits for its turn",
+  /** To bring in a workflow change of the target branch. */
+  permission:
+    "Waits for you: Kaido needs the “Workflows” permission on GitHub to test this with the newest code. Others for the same branch wait for it too.",
+  permissionChip: "Waits for a permission",
   /** Its checks were on older code. The detail names the branch. */
   updated: "Tested again with the newest code",
+  /** They were cancelled. The detail names them. */
+  restarted: "Its tests were cancelled: started again",
 }
 
 /** Checks that fail for a reason outside the code. */
@@ -421,6 +490,10 @@ export const RESUME = {
   answered: (by?: string) => (by ? `Answered by ${by}` : "Answered"),
   commented: (by: string) => `Comment by ${by}`,
   waited: "A comment was waiting",
+  /** Answered while its repository could not be fixed. */
+  held: (repo: string) =>
+    `Fixing is off for ${repo}. The answer is kept, and the fixer goes on with it by itself once fixing is on there.`,
+  fixingOn: "Fixing is on again: it goes on with the answer",
   resumed: "Session resumed",
   failed: "The session could not be resumed",
   startsNew: "A new one starts, with the question and the answer.",
@@ -493,7 +566,7 @@ export const WAIT = {
     `Ready. Its pull request opens when #${issue} has merged.`,
   startNow: "Start now",
   starting: "Starting…",
-  notWaiting: "That run is not waiting for another fix.",
+  notWaiting: "That run is not waiting for anything it could go on without.",
   noReason: "It gave no reason.",
   /** In a run's timeline. */
   waits: (issue: number) => `Waiting for #${issue}`,
@@ -530,6 +603,34 @@ export const WAIT = {
     "There is nothing to wait for any more, or it cannot be waited for. Go on without it, from the code as it is, and do not wait for it again. If the two changes clash, that is solved afterwards.",
   earlier:
     "An earlier session of this run stopped to wait for another fix, and wrote this.",
+}
+
+/** A run that waits for a pull request that is there already. */
+export const WAIT_PULL = {
+  chip: (pull: number) => `Waiting for pull request #${pull}`,
+  title: (pull: number) => `Waiting until pull request #${pull} is merged`,
+  itself:
+    "It goes on by itself, and checks then whether the issue is solved. If the pull request needs you, its card says so.",
+  /** In a run's timeline. */
+  waits: (pull: number) => `Waiting for pull request #${pull}`,
+  over: "The wait for the pull request is over",
+  wasMerged: (pull: number) => `#${pull} was merged.`,
+  wasClosed: (pull: number) => `#${pull} was closed without merging.`,
+  notThere: (pull: number) => `There is no pull request #${pull}.`,
+  tooLong: (pull: number) => `#${pull} is still open after 3 days.`,
+  /** To the session. */
+  merged: (pull: number, into: string | null, base: string) =>
+    [
+      `The wait is over: pull request ${pull} has merged${into ? ` into \`${into}\`` : ", but into another branch than Kaido expected: look which"}.`,
+      into === base
+        ? `First merge the newest \`${base}\` into your own branch, which is the one merge you do.`
+        : `It may not be in \`${base}\` yet, which you start from: fetch the branch it went into and look at the code there.`,
+      "Then check what your issue asks for against that code. If all of it is there, change nothing and end with already_fixed, with that pull request on line 1. Else change only what is still missing.",
+    ].join(" "),
+  closed: (pull: number) =>
+    `The wait is over: pull request ${pull} was closed without merging, so what it was to bring is not there. Look why, if you can, and do not wait for it again. Then go on from the code as it is, and make the change your issue really needs.`,
+  open: (pull: number) =>
+    `Pull request ${pull} is still open, and Kaido waits for it no longer. Do not wait for it again, and do not make its change a second time. If something is left to do that does not need it, do that. Else end with needs_person, and say what keeps that pull request from being merged and what a person should do about it.`,
 }
 
 /** Writing a failing test for a bug. */
@@ -579,6 +680,8 @@ export const COMMENTS = {
   write: "Write a comment",
   hint: "The AI issue reviewer and the fixer read it. A fix session at work, or with an open pull request, gets it and goes on. Else the next review or fix has it.",
   answers: "This answers the fixer, and it goes on.",
+  answersLater:
+    "Fixing is off for the repository that asked. Your answer is kept, and the fixer goes on with it once fixing is on there.",
   waiting: "Have your say first: comment, then choose fix or review again.",
   add: "Add comment",
   chip: "Comment",

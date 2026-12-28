@@ -1,5 +1,6 @@
 import type { Db } from "@/lib/db"
 import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
+import type { FixState } from "@/lib/generated/prisma/enums"
 
 import type { FailedCheck } from "./failures"
 import { isFinal } from "./states"
@@ -20,6 +21,12 @@ export type TimelineFacts = {
   declined?: { id: string | null; kind: string }
   /** One that a person is asked about. Untrusted. */
   permission?: { wants: string | null; why: string | null }
+  /** An answer that waits until fixing is on again (`answerHeld`). */
+  held?: true
+  /** Kaido's own commit without changes, and the one it is on top of. */
+  restarted?: { from: string; to: string }
+  /** Where the run and its issue were before this (`pulls/in-main.ts`). */
+  was?: { state: FixState; outcome: string | null; issueClosed: boolean }
 }
 
 export function timelineOf(run: Pick<FixRun, "timeline">): TimelineEntry[] {
@@ -64,6 +71,7 @@ export async function move(
         ? {
             waitingForId: null,
             waitingForIssueId: null,
+            waitingForPull: null,
             waitingSince: null,
             buildsOnId: null,
             buildsOnSha: null,

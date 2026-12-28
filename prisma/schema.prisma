@@ -401,6 +401,10 @@ model Organization {
   reviewTimezone  String          @default("UTC")
   /// Whether new issues are reviewed as they come in, next to the schedule.
   reviewOnArrival Boolean         @default(false)
+  /// Whether a fix for what the fixer filed itself starts without a person.
+  fixFindings     Boolean         @default(false)
+  /// Admins' general instructions, in every task of every repository.
+  fixInstructions String          @default("")
   /// When a person wants the next scheduled run, once. The schedule waits for it.
   reviewNextAt    DateTime?
   /// Empty: the install's KAIDO_LLM_MODEL.
@@ -628,12 +632,15 @@ model Repo {
   protectedPaths      String[]        @default([])
   /// Kaido may merge changes to `.github/**` once a person pressed Merge.
   mergeWorkflows      Boolean         @default(true)
+  /// With mergeWorkflows: a routine workflow change of the fixer merges like
+  /// any other (lib/core/fix/workflow-judge.ts).
+  judgeWorkflows      Boolean         @default(false)
   fixerEnvironmentId  String?
   /// A bug that can be tested gets a failing test before its fix.
   redGreen            Boolean         @default(false)
   /// With redGreen: a bug that was not reproduced goes to a person.
   onlyReproduced      Boolean         @default(false)
-  /// Admins' standing instructions, in every fix task of this repository.
+  /// What admins add here to Organization.fixInstructions. Wins over those.
   fixerInstructions   String          @default("")
   /// How many sessions, fixes and pull request runs together, work at once.
   parallelFixes       Int             @default(3)
@@ -659,6 +666,7 @@ model Repo {
   mainBranchChecks    MainBranchCheck[]
   pullRuns            PullRun[]
   pullOpinions        PullOpinion[]
+  workflowJudgements  WorkflowJudgement[]
   mergeBatches        MergeBatch[]
   mergeEntries        MergeEntry[]
 
@@ -670,18 +678,22 @@ model Repo {
 /// A repository's open pull requests as last read (lib/core/pulls). Each read
 /// replaces the list.
 model PullRequestSnapshot {
-  repoId    String    @id
-  repo      Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  repoId     String    @id
+  repo       Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
   /// Titles, branches and logins in here are untrusted.
-  items     Json      @default("[]")
+  items      Json      @default("[]")
   /// When `items` were read.
-  readAt    DateTime?
-  triedAt   DateTime?
+  readAt     DateTime?
+  triedAt    DateTime?
   /// A webhook said something changed.
-  staleAt   DateTime?
+  staleAt    DateTime?
   /// Why the last try failed.
-  error     String?
-  truncated Boolean   @default(false)
+  error      String?
+  truncated  Boolean   @default(false)
+  /// The default branch as last read. Null: not known.
+  mainBranch String?
+  /// The branches of the fix setup that main holds and has gone beyond.
+  overtaken  String[]  @default([])
 }
 
 /// When a repository's main branch was last read (lib/core/main).
@@ -937,7 +949,8 @@ model MergeEntry {
   files     String[]    @default([])
   /// Never tested together with another one.
   alone     Boolean     @default(false)
-  /// It changes workflow files, and a person asked for the merge.
+  /// It changes workflow files, and a person asked for the merge or the change
+  /// is a routine one of the fixer.
   workflows Boolean     @default(false)
   batchId   String?
   batch     MergeBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
@@ -999,6 +1012,20 @@ model PullOpinion {
   createdAt DateTime     @default(now())
 
   @@unique([repoId, prNumber, headSha, baseRef])
+}
+
+/// What the model said of a change of the fixer to workflows, asked once.
+model WorkflowJudgement {
+  repoId    String
+  repo      Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  /// A hash of the change.
+  diff      String
+  routine   Boolean
+  /// The model's own words. Untrusted.
+  why       String
+  createdAt DateTime @default(now())
+
+  @@id([repoId, diff])
 }
 
 enum PullRunState {
@@ -1554,6 +1581,9 @@ model ReviewRun {
   /// follows once the model works again.
   cutOff         Boolean       @default(false)
   startedAt      DateTime      @default(now())
+  /// The process at work on it says so here every half minute
+  /// (review/alive.ts). Null: a version before that started it.
+  aliveAt        DateTime?
   finishedAt     DateTime?
 
   verdicts Verdict[]
@@ -1744,6 +1774,11 @@ model FixRun {
   /// The issues its session named and it has waited for. Those it filed itself
   /// are in `findings`.
   waitedForIssues    String[]       @default([])
+  /// `queued`: it waits until this pull request of its repository, which its
+  /// session named, is merged or closed. It holds no place meanwhile.
+  waitingForPull     Int?
+  /// Those it has waited for.
+  waitedForPulls     Int[]          @default([])
   /// The run whose open pull request its work contains, and the commit of it.
   buildsOnId         String?
   buildsOn           FixRun?        @relation("buildsOn", fields: [buildsOnId], references: [id], onDelete: SetNull)

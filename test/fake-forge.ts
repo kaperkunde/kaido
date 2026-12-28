@@ -43,6 +43,13 @@ export type FakeForge = ForgeAdapter & {
   >
   /** What pull requests change, by "repo#number". Null: it cannot be read. */
   patches: Map<string, ForgeFileChange[] | null>
+  /**
+   * Files before and after any change, by "repo:path". Null: not there, or as
+   * a whole entry, not readable.
+   */
+  texts: Map<string, { before: string | null; after: string | null } | null>
+  /** While true, they cannot be read for now. */
+  refuseTexts: boolean
   /** Where the search finds a text. Null: it cannot be searched. */
   places: Map<string, ForgePlace[] | null>
   /** Where the files have a text. Null: they cannot be read. */
@@ -144,6 +151,8 @@ export function fakeForge(): FakeForge {
     branches: new Set(),
     diffs: new Map(),
     patches: new Map(),
+    texts: new Map(),
+    refuseTexts: false,
     places: new Map(),
     inFiles: new Map(),
     commits: new Map(),
@@ -288,11 +297,13 @@ export function fakeForge(): FakeForge {
             review: pr.review ?? null,
             checks: runs.some((run) => run.state === "failed")
               ? ("failed" as const)
-              : runs.some((run) => run.state === "pending")
+              : runs.some((run) => run.state === "pending" && !run.stopped)
                 ? ("running" as const)
-                : runs.length
-                  ? ("passed" as const)
-                  : ("none" as const),
+                : runs.some((run) => run.stopped)
+                  ? ("cancelled" as const)
+                  : runs.length
+                    ? ("passed" as const)
+                    : ("none" as const),
             conflicts: pr.mergeable === null ? null : !pr.mergeable,
             createdAt: new Date("2026-12-01T00:00:00Z"),
           }
@@ -305,6 +316,28 @@ export function fakeForge(): FakeForge {
       return files === null
         ? fail("UNAVAILABLE", "The forge did not answer.")
         : ok({ files: files ?? [] })
+    },
+    async readFiles(repo, input) {
+      record("readFiles", repo, input)
+      if (forge.refuseTexts) {
+        return fail("UNAVAILABLE", "The forge did not answer.")
+      }
+      const files = [...forge.texts].flatMap(([key, text]) => {
+        const path = key.slice(repo.length + 1)
+        const asked = [path, path.slice(0, path.lastIndexOf("/"))]
+        return key.startsWith(`${repo}:`) &&
+          input.paths.some((one) => asked.includes(one))
+          ? [
+              {
+                path,
+                before: text?.before ?? null,
+                after: text?.after ?? null,
+                complete: text !== null,
+              },
+            ]
+          : []
+      })
+      return ok({ files })
     },
     async findText(repo, text) {
       record("findText", repo, text)
@@ -486,8 +519,14 @@ export function fakeForge(): FakeForge {
       forge.heads.set(`${repo}:${branch}`, sha)
       return ok()
     },
-    async mergeBranch(repo, input) {
+    async mergeBranch(repo, input, options) {
       record("mergeBranch", repo, input)
+      if (forge.guardsBranches && !(options?.workflows && forge.workflows)) {
+        return fail<RefusalCode>(
+          options?.workflows ? "NO_WORKFLOWS" : "FORBIDDEN",
+          "The forge said no.",
+        )
+      }
       if (forge.clash === input.from)
         return fail("CONFLICT", "The branches clash.")
       const inside = forge.contents.get(headOf(repo, input.into))
@@ -520,6 +559,15 @@ export function fakeForge(): FakeForge {
       forge.contents.set(at, options ? [...inside, at] : inside)
       forge.branches.add(`${repo}:${name}`)
       forge.heads.set(`${repo}:${name}`, at)
+      return ok({ sha: at })
+    },
+    async pushEmpty(repo, branch, sha, message) {
+      record("pushEmpty", repo, branch, sha, message)
+      if (forge.refuseAdvance || headOf(repo, branch) !== sha) {
+        return fail("INVALID", "Not a fast forward.")
+      }
+      const at = `empty:${++id}`
+      forge.heads.set(`${repo}:${branch}`, at)
       return ok({ sha: at })
     },
     async deleteBranch(repo, name) {

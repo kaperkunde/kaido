@@ -92,9 +92,10 @@ it does not merge issues that already exist.
 - **GitHub:** Kaido creates a GitHub App for your install (connect a repository
   in the wizard or an app's repositories tab). There are no token settings. The
   App's webhook needs `KAIDO_URL` to be reachable from GitHub; without it,
-  issues are polled. An App made before Kaido asked for check events shows a
-  finished check after a minute or so. For seconds, open the App's settings on
-  GitHub, Permissions & events, and tick **Check suite** and **Status**.
+  issues are polled. An App made before Kaido asked for check and push events
+  shows a finished check after a minute or so, and sees after five what reached
+  the main branch outside Kaido. For seconds, open the App's settings on GitHub,
+  Permissions & events, and tick **Check suite**, **Status** and **Push**.
 - **GitHub, pull requests that change workflows:** GitHub lets an App merge those
   only with the **Workflows** permission. A new App asks for it. An App made
   before needs two steps by hand, the first by its owner, the second by an owner
@@ -107,10 +108,23 @@ it does not merge issues that already exist.
   A pull request that needs it shows both steps with links. Merges that wait for
   it then go on by themselves. Without it everything else works; "Check access"
   on a repository names it. Kaido uses it only to merge what a person pressed
-  Merge for, and to add the fixer's commits to that pull request. For each it
+  Merge for or a routine change (below), and to add the fixer's commits to that pull request. For each it
   asks for a token for that one repository; every other token is without it. To
   merge workflow changes on GitHub instead, turn off **Kaido may merge workflow
   changes after a person presses Merge** in the repository's fix setup.
+
+  Each workflow change of the fixer waits for a person, unless you turn on
+  **Merge the fixer's routine workflow changes without asking** there. In work a
+  person wanted, changes to concurrency, caching, time limits, names, comments,
+  job order (waiting for fewer jobs), GitHub's own machines or the version of a
+  tool then go to the model of the AI issue reviewer, and merge once the checks
+  pass if it finds them routine. Everything else in a workflow still asks you,
+  with the reason, and so does whatever could not be judged. A model can be
+  wrong, and a merged workflow runs with the repository's secrets.
+
+  With this on, a fix to a script also asks you where a workflow runs that
+  script to publish, deploy or use secrets. Kaido finds scripts that a step
+  names, also through the root `package.json`, but not what those run in turn.
 
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.
@@ -194,8 +208,9 @@ A pull request's text and release notes can be written by anybody, and the model
 reads them. Kaido checks the limits above itself, but a text that sways the model
 could still get a green pull request merged or closed. Use branch protection, and
 name protected paths, where that would hurt. Each judgement is a session on your
-Claude account: at most 10 in 24 hours for each organization, besides those you
-start with **Run the fixer**.
+Claude account: at most 10 in 24 hours for each organization, unless you set
+another limit in the Fixer settings, besides those you start with **Run the
+fixer**.
 
 ### Severity
 
@@ -224,9 +239,20 @@ session wrote it.
 
 ### Instructions for the fixer
 
-Under a repository's fix setup you can write instructions that every fix there
-gets, up to 4000 characters. They are your own words and the fixer follows
-them, so put no secrets in them; email addresses are kept, for commit authors.
+There are three places, each for something else:
+
+- **General instructions** (Settings, Fixer; up to 2000 characters): what holds
+  for all your repositories.
+- **A repository's fix setup** (up to 4000 characters): what holds for that one
+  alone. It adds to the general text, and wins where the two conflict.
+- **`CLAUDE.md` or `AGENTS.md` in the repository:** how to work with its code,
+  also for people and other tools. The fixer is told to follow them as they are
+  on the base branch, so that a report or an open pull request cannot change
+  them. Both texts in Kaido come before them.
+
+Every fix and every session on a pull request gets the first two, and the AI
+issue reviewer sees them. They are your own words and the fixer follows them,
+so put no secrets in them; email addresses are kept, for commit authors.
 Without them a fix session pushes its one branch and opens nothing. With them
 it may also, if they ask, push one more branch whose name starts with
 `claude/extra-` and open a pull request in another repository. Kaido never
@@ -264,8 +290,10 @@ to you.
 
 The fixer can file an issue for a problem outside its task: a permission or tool
 it lacks, a separate bug, or something wrong with Kaido. It is marked as filed by
-the fixer, and a fix for it needs your approval. Choose under **Settings, Fixer**
-which app gets the problems with Kaido itself; without one they stay on the run.
+the fixer, and a fix for it needs your approval, unless you turn on "Fix what the
+fixer files itself" under **Rules**. The AI issue reviewer still looks first.
+Choose under **Settings, Fixer** which app gets the problems with Kaido itself;
+without one they stay on the run.
 
 Some stay on the run until you file them there, above all where the fixer could
 read a private repository and others can see the app's issues. Read those before

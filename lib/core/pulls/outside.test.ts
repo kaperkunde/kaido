@@ -90,6 +90,16 @@ async function waits({ pressed = true } = {}) {
 }
 
 describe("a pull request whose checks fail for a reason outside the code", () => {
+  it("has its session run cancelled ones again, not a commit of Kaido's", async () => {
+    const repo = await waits()
+    checks({ ...ciCheck("pending"), cancelled: true, stopped: true })
+    const before = session().messages.length
+    for (let i = 0; i < 5; i++) await bench.pass(4)
+    expect(bench.calls("pushEmpty")).toEqual([])
+    expect(session().messages).toHaveLength(before + 1)
+    expect((await bench.run(repo.id)).state).toBe("running")
+  })
+
   it("waits without asking or holding a place, and merges once green", async () => {
     const repo = await waits()
     const run = await bench.run(repo.id)

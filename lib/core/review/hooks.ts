@@ -271,10 +271,11 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       where: { issueId: issue.id, fixRunId: run.id, body },
     })
     // A run can ask, or reach a person, more than once: the second time finds
-    // the issue at work.
+    // the issue at work. A merge can be taken back, and come again.
     const again =
-      (run.state === "paused" || run.state === "pr_for_human") &&
-      issue.status === "fix_running"
+      ((run.state === "paused" || run.state === "pr_for_human") &&
+        issue.status === "fix_running") ||
+      (run.state === "merged" && issue.status !== "closed")
     if (seen && !again) return
     await db.activityEntry.create({
       data: { issueId: issue.id, type: "fix_run", fixRunId: run.id, body },

@@ -6,11 +6,15 @@ import { ABANDON } from "@/lib/strings/fix"
 
 import { readSaid } from "./abandon"
 import { findingViews } from "./findings"
-import { machineView, waitsForMachine } from "./free-machine"
+import {
+  machineView,
+  waitsForMachine,
+  waitsForPermission,
+} from "./free-machine"
 import { outsideView } from "./outside"
 import { askedPermission } from "./permission"
 import { questionOf, questionSelect } from "./question"
-import { asksPerson, NOT_WAITING } from "./states"
+import { asksPerson, CI, NOT_WAITING } from "./states"
 import { timelineOf } from "./store"
 
 /** Fix runs as the screens and agents see them. */
@@ -73,12 +77,21 @@ export function runSummary(run: Row) {
     },
     waitingForIssue:
       run.waitingForIssue && issueWaitedFor(run.waitingForIssue, run.orgId),
+    waitingForPull:
+      run.waitingForPull === null
+        ? null
+        : {
+            number: run.waitingForPull,
+            since: (run.waitingSince ?? run.updatedAt).toISOString(),
+          },
     waitsOutside:
       run.state === "waiting_outside"
         ? // The session's own words: shown as plain text, to the team.
           outsideView(run)
         : null,
     waitsForMachine: waitsForMachine(run) ? machineView(run) : null,
+    waitsForPermission: waitsForPermission(run),
+    waitsForTurn: run.state === "pr_for_human" && run.ciState === CI.turn,
     buildsOnIssue: run.buildsOn?.issue.number ?? null,
     createdAt: run.createdAt.toISOString(),
   }

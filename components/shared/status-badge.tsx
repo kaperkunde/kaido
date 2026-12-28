@@ -6,7 +6,14 @@ import type {
 
 import type { QuestionState } from "@/lib/core/fix/question"
 import { FINDING } from "@/lib/strings/findings"
-import { ABANDON, LIMIT, MACHINE, OUTSIDE, WAIT } from "@/lib/strings/fix"
+import {
+  ABANDON,
+  LIMIT,
+  MACHINE,
+  OUTSIDE,
+  WAIT,
+  WAIT_PULL,
+} from "@/lib/strings/fix"
 
 import { Pill, type Tone } from "./pill"
 
@@ -63,7 +70,10 @@ export function FixStateBadge({
   outOfUsage,
   waitingFor,
   waitingForIssue,
+  waitingForPull,
   waitsForMachine,
+  waitsForTurn,
+  waitsForPermission,
 }: {
   state: FixState
   step?: FixStep
@@ -75,14 +85,26 @@ export function FixStateBadge({
   waitingFor?: { issueNumber: number } | null
   /** Or after an issue it filed. */
   waitingForIssue?: { number: number; organization: string | null } | null
+  /** Or after a pull request that is there already. */
+  waitingForPull?: { number: number } | null
   /** Or once a machine is free to run its checks. */
   waitsForMachine?: object | null
+  /** Or after another whose checks came in late. */
+  waitsForTurn?: boolean
+  /** Or once a person has given the App a permission. */
+  waitsForPermission?: boolean
 }) {
   if (waitingForIssue) {
     return <Pill>{FINDING.chipWaiting(waitingForIssue)}</Pill>
   }
+  if (waitingForPull)
+    return <Pill>{WAIT_PULL.chip(waitingForPull.number)}</Pill>
   if (waitingFor) return <Pill>{WAIT.chip(waitingFor.issueNumber)}</Pill>
   if (waitsForMachine) return <Pill>{MACHINE.chip}</Pill>
+  if (waitsForPermission) {
+    return <Pill tone="warning">{MACHINE.permissionChip}</Pill>
+  }
+  if (waitsForTurn) return <Pill>{MACHINE.turnChip}</Pill>
   if (outOfUsage) return <Pill>{LIMIT.chip}</Pill>
   const [label, tone] =
     step === "reproduce" && state === "session_running"

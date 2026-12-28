@@ -31,6 +31,8 @@ export const paths = {
   reportKaido: () => "/issues/new/kaido",
   issue: (number: number) => `/issues/${number}`,
   pullRequests: () => "/pull-requests",
+  /** Only those that the badge counts. */
+  pullsNeedingYou: () => "/pull-requests?needs=you",
   mainBranches: () => "/pull-requests/main-branches",
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,
@@ -42,6 +44,8 @@ export const paths = {
     tab?: "repositories" | "inputs" | "fix" | "rules" | "keys",
   ) => (tab ? `/apps/${slug}/${tab}` : `/apps/${slug}`),
   repositories: () => "/repositories",
+  fixSetup: (repoId: string) =>
+    `/repositories?setup=${encodeURIComponent(repoId)}`,
   /** Opens the repository's fix setup at that switch. */
   workflowSwitch: (repoId: string) =>
     `/repositories?setup=${encodeURIComponent(repoId)}#mergeWorkflows-${encodeURIComponent(repoId)}`,

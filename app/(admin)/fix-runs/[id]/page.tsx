@@ -32,6 +32,7 @@ import {
   RUNS,
   STRATEGY,
   WAIT,
+  WAIT_PULL,
 } from "@/lib/strings/fix"
 import { trustCopy } from "@/lib/strings/trust"
 
@@ -128,7 +129,9 @@ export default async function FixRunPage({
               canRetry={run.state === "failed" || run.state === "cancelled"}
               canStart={
                 run.state === "queued" &&
-                (run.waitingFor ?? run.waitingForIssue) !== null
+                (run.waitingFor ??
+                  run.waitingForIssue ??
+                  run.waitingForPull) !== null
               }
             />
           </>
@@ -136,7 +139,8 @@ export default async function FixRunPage({
       />
       {(run.state === "queued" || run.state === "starting") &&
         !run.waitingFor &&
-        !run.waitingForIssue && <FixerPause />}
+        !run.waitingForIssue &&
+        !run.waitingForPull && <FixerPause />}
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
           <FixStateBadge
@@ -146,7 +150,10 @@ export default async function FixRunPage({
             outOfUsage={run.outOfUsage}
             waitingFor={run.waitingFor}
             waitingForIssue={run.waitingForIssue}
+            waitingForPull={run.waitingForPull}
             waitsForMachine={run.waitsForMachine}
+            waitsForTurn={run.waitsForTurn}
+            waitsForPermission={run.waitsForPermission}
           />
           {run.trustedBy && (
             <Pill tone="success">
@@ -210,6 +217,19 @@ export default async function FixRunPage({
         <WaitsForIssue issue={run.waitingForIssue}>
           <FixerNote note={run.waitNote} step={run.step} />
         </WaitsForIssue>
+      )}
+
+      {run.waitingForPull && (
+        <Card>
+          <CardContent className="flex flex-col gap-2">
+            <h2>{WAIT_PULL.title(run.waitingForPull.number)}</h2>
+            <p className="text-muted-foreground text-sm">
+              {WAIT.since} {clock.format(new Date(run.waitingForPull.since))}.{" "}
+              {WAIT_PULL.itself}
+            </p>
+            <FixerNote note={run.waitNote} step={run.step} />
+          </CardContent>
+        </Card>
       )}
 
       {run.waitsForMachine && <WaitsForMachine wait={run.waitsForMachine} />}
@@ -313,6 +333,7 @@ export default async function FixRunPage({
           )}
           {run.waitNote &&
             !run.waitingForIssue &&
+            !run.waitingForPull &&
             !(run.waitingFor && run.state === "queued") && (
               <div>
                 <h3 className="font-semibold">{WAIT.waited}</h3>

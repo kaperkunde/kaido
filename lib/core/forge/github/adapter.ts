@@ -21,9 +21,11 @@ import {
 } from "./events"
 import { describeGithubFailure, readGithubBranches } from "./branches"
 import { searchGithubFiles } from "./files"
+import { readGithubTexts } from "./texts"
 import { readGithubHistory } from "./history"
 import { listGithubPulls } from "./pulls"
 import { readGithubStanding } from "./standing"
+import { readStopped } from "./stopped"
 
 /** GitHub caps a comparison's file list here; a longer one is incomplete. */
 const COMPARE_FILES_MAX = 300
@@ -153,6 +155,26 @@ export function githubAdapter({
     if (!wide.ok) return wide
     if (!wide.client) return fail<RefusalCode>("NO_WORKFLOWS", result.message)
     return send({ as: wide.client, onRefused })
+  }
+
+  /** A commit without changes on top of this one, on no branch yet. */
+  const emptyCommit = async (
+    repo: RepoName,
+    sha: string,
+    message: string,
+  ): Promise<Result<{ sha: string }>> => {
+    const from = await call<{ tree: { sha: string } }>(
+      "GET",
+      repo,
+      `/git/commits/${refPath(sha)}`,
+    )
+    if (!from.ok) return from
+    const made = await call<{ sha: string }>("POST", repo, "/git/commits", {
+      message,
+      tree: from.data.tree.sha,
+      parents: [sha],
+    })
+    return made.ok ? ok({ sha: made.data.sha }) : made
   }
 
   const addLabels = async (
@@ -335,6 +357,8 @@ export function githubAdapter({
       })
     },
 
+    readFiles: (repo, input) => readGithubTexts(client, repo, input),
+
     async findText(repo, text) {
       const name = parseRepoName(repo)
       // It goes into a search: nothing in it may read as another condition.
@@ -484,20 +508,46 @@ export function githubAdapter({
       if (checks.truncated || statuses.truncated) {
         return fail("UNAVAILABLE", "There are too many checks to read.")
       }
+      // One that ran into its own time limit is cancelled too, and only its
+      // notes tell the two apart.
+      const cancelled = checks.rows.filter(
+        (run) => run.conclusion === "cancelled",
+      )
+      const found = await readStopped(
+        client,
+        cancelled.flatMap((run) => run.node_id ?? []),
+      )
+      if (!found.ok) return found
+      const isStopped = (run: Run) =>
+        run.conclusion === "cancelled" && found.stopped.has(run.node_id ?? "")
+      // A newer event on the same commit cancels a job and starts it anew. One
+      // that was skipped did not run in its place.
+      const counted = checks.rows.filter(
+        (run) =>
+          !isStopped(run) ||
+          !checks.rows.some(
+            (one) =>
+              one.name === run.name &&
+              !isStopped(one) &&
+              one.conclusion !== "skipped",
+          ),
+      )
       const runs: ForgeCheckRun[] = [
-        ...checks.rows.map((run) => ({
+        ...counted.map((run) => ({
           name: run.name,
           url: run.html_url,
           // REST gives no id of the suite that GraphQL takes.
           suiteId: run.node_id ?? null,
           state:
-            run.status !== "completed"
+            run.status !== "completed" || isStopped(run)
               ? ("pending" as const)
               : PASSED.has(run.conclusion ?? "")
                 ? ("passed" as const)
                 : ("failed" as const),
           ...(NOT_STARTED.has(run.status) ? { queued: true } : {}),
           ...(run.conclusion === "skipped" ? { skipped: true } : {}),
+          ...(run.conclusion === "cancelled" ? { cancelled: true } : {}),
+          ...(isStopped(run) ? { stopped: true } : {}),
           // One in the queue can have a start too: when it was made.
           ...(run.started_at && !NOT_STARTED.has(run.status)
             ? { startedAt: new Date(run.started_at) }
@@ -578,25 +628,27 @@ export function githubAdapter({
     async createBranch(repo, name, sha, options) {
       let at = sha
       if (options) {
-        const from = await call<{ tree: { sha: string } }>(
-          "GET",
-          repo,
-          `/git/commits/${refPath(sha)}`,
-        )
-        if (!from.ok) return from
-        const made = await call<{ sha: string }>("POST", repo, "/git/commits", {
-          message: options.empty,
-          tree: from.data.tree.sha,
-          parents: [sha],
-        })
+        const made = await emptyCommit(repo, sha, options.empty)
         if (!made.ok) return made
-        at = made.data.sha
+        at = made.sha
       }
       const result = await call("POST", repo, "/git/refs", {
         ref: `refs/heads/${name}`,
         sha: at,
       })
       return result.ok ? ok({ sha: at }) : result
+    },
+
+    async pushEmpty(repo, branch, sha, message) {
+      const made = await emptyCommit(repo, sha, message)
+      if (!made.ok) return made
+      const moved = await call(
+        "PATCH",
+        repo,
+        `/git/refs/heads/${refPath(branch)}`,
+        { sha: made.sha, force: false },
+      )
+      return moved.ok ? ok({ sha: made.sha }) : moved
     },
 
     async deleteBranch(repo, name) {

@@ -26,8 +26,9 @@ import { confidentialPull } from "./confidential"
  * or limit of Kaido, a right or a tool it lacks, a separate bug. It does so at
  * the end of its last message. Its words are information and nothing more: they
  * come in as a report nobody trusts, the reviewer looks first, and a person
- * approves a fix (`review/execute.ts`). Where an issue could carry something
- * private out, or a chain could form, it stays on the run for a person.
+ * approves a fix (`review/execute.ts`), but for what `origin.ts` allows.
+ * Where an issue could carry something private out, or a chain could form, it
+ * stays on the run for a person.
  */
 
 export const FINDING_MARK = "KAIDO-ISSUE:"
@@ -125,7 +126,7 @@ export function apart<Poll extends FixerPoll>(
 }
 
 /** Without links and machine addresses too: others may read the issue. */
-const clean = (lines: string[]) =>
+export const clean = (lines: string[]) =>
   plain(lines)
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"')\]]+/gi, "[link]")
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[address]")
@@ -291,7 +292,7 @@ export async function leadsTo(
 }
 
 /** The issue the same problem is under already, while that is not solved. */
-async function sameProblem(
+export async function sameProblem(
   db: Db,
   finding: FixerFinding,
   app: App,

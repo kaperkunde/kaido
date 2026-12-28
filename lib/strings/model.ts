@@ -45,6 +45,7 @@ export const MODEL = {
   purposes: {
     review: "Issue review",
     "pull-opinion": "Pull request opinions",
+    workflow: "Judging workflow changes",
     card: "Card texts",
     route: "Choosing an issue’s app",
     check: "Checking whether the model works",

@@ -19,11 +19,11 @@ To wire up an app from its own repository, ask your agent to call
 - **orgs:** `list_organizations`, `create_organization`, `update_organization`, `get_setup_progress`, `list_admins`, `invite_admin`, `revoke_admin_invite`, `remove_admin`, `list_admin_tokens`, `create_admin_token`, `revoke_admin_token`
 - **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `untrust_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
-- **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `get_overview`
-- **pull requests:** `list_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
+- **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `set_fix_findings`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `get_overview`
+- **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
-- **fix:** `get_fix_setup`, `update_fix_setup`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`
+- **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
 - **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
@@ -34,10 +34,16 @@ Repositories belong to the organization: `add_repository` adds one, and
 `link_repository` or `unlink_repository` say which apps use it. `set_forge_sync`
 and `update_fix_setup` act on the repository, for all of its apps. When several
 apps use it, the AI issue reviewer picks the app of each new issue;
-`set_issue_app` chooses it where the reviewer was unsure or wrong.
+`set_issue_app` chooses it where the reviewer was unsure or wrong. What the
+fixer filed under the wrong app never moves: `refile_fixer_issue` files words a
+person checked as a new issue of the right app.
 
 `list_main_branches` says which workflow fails on a main branch, since when and
 on which issue. To fix one, call `set_verdict` with `fix` on that issue.
+
+`leftOut` in `list_pull_requests`, `list_issues` and `list_fix_runs` names what
+belongs in the list but could not be given, and why. It is empty unless
+something is wrong in Kaido.
 
 To file an issue, bug report or feature request of your own, agents use
 `create_request` instead of creating it in the repository. It always gets an
@@ -85,6 +91,25 @@ replace the suggested ones, `set_verdict` takes them in the decision.
 runs started in the last 24 hours, not manual runs or per-PR retry limits.
 A lowered limit can remain full until enough older runs leave the rolling
 window. Higher limits may use more fixer capacity.
+
+## Many pull requests at once
+
+1. `triage_pull_requests` sorts the open ones by repository and target branch.
+   `decision` needs a look of its own, `routine` only a yes to what Kaido
+   recommends, `at_work` goes on by itself (also a merge that was asked for),
+   and `waiting` asks nothing of anybody. `notAutomatic` says why the team's rule
+   did not deal with one, `automation` how much of its daily limit is used and
+   when it may start the next run.
+2. `decide_pull_requests` with the ones the person chose, 25 at most, each with
+   the action, head commit and target branch they saw. It only looks unless
+   `dryRun` is false. One with `acceptIssue` (its issue is confidential, or was
+   closed for another reason than being fixed) is asked about by itself, and
+   its choice sends that reason back.
+
+Each is merged, fixed or closed as with the tools for a single one, and gets its
+own answer. One that changed, touches protected files or needs a confirmation is
+refused, and the others go on. Without batching each merge counts on its own
+checks, which did not see the others.
 
 ## Testing merges together
 

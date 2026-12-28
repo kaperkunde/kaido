@@ -24,6 +24,7 @@ const repo: FixRepo = {
   strategy: "pr",
   baseBranch: "main",
   targetBranch: null,
+  overtaken: null,
   rulesChooseDelivery: false,
   redGreen: false,
   onlyReproduced: false,
@@ -31,6 +32,7 @@ const repo: FixRepo = {
   checkMinutes: 60,
   protectedPaths: [],
   mergeWorkflows: true,
+  judgeWorkflows: false,
   workflowPermission: { missing: false, steps: [] },
   environmentId: null,
   instructions: "",
@@ -54,4 +56,17 @@ it("is not put back as the page loaded it after a save", () => {
   const reset = new Event("reset", { cancelable: true })
   form?.props.onReset?.(reset)
   expect(reset.defaultPrevented).toBe(true)
+})
+
+it("offers main where it has gone beyond a branch still in use", () => {
+  const overtaken = { main: "main", branches: ["old"] }
+  const shown = (extra: Partial<FixRepo>) =>
+    renderToStaticMarkup(
+      <FixRepoForm repo={{ ...repo, overtaken, ...extra }} />,
+    )
+  expect(shown({ baseBranch: "old" })).toContain("Switch to main")
+  expect(shown({ strategy: "merge_dev", targetBranch: "old" })).toContain(
+    "goes into main",
+  )
+  expect(shown({})).not.toContain("Switch to main")
 })

@@ -2,12 +2,18 @@ import { pullWaitsForMachine } from "@/lib/core/fix/free-machine"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
-import { OUTSIDE } from "@/lib/strings/fix"
+import { MACHINE, OUTSIDE } from "@/lib/strings/fix"
 import { CLOSE, WAITS } from "@/lib/strings/pulls"
 
 import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
-import { isOver, isStuck, waitsForIssue, waitsOutside } from "./store"
+import {
+  isOver,
+  isStuck,
+  waitsForIssue,
+  waitsForTurn,
+  waitsOutside,
+} from "./store"
 
 /**
  * Whether a pull request can be merged now, and if not, what it waits for and
@@ -40,9 +46,13 @@ export type Around = {
     merges: boolean
     /** Its checks are queued: no machine is free. */
     queued?: boolean
+    /** A person has to give the App one before it goes on. */
+    permission?: boolean
   } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
+  /** Its fix run goes on by itself after another one. */
+  turn?: boolean
   /** Why it must not be merged yet, however green (./hold). */
   hold: string | null
   /** Kaido's opinion is still to come, or says to fix something first. */
@@ -50,6 +60,8 @@ export type Around = {
   /** What a person has to do for the merge outside Kaido (./block). */
   block: string | null
   requiredChecks: string[]
+  /** The rule takes up what needs work here (./care). */
+  care: boolean
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
   now: Date
@@ -91,6 +103,7 @@ function merging(
   const fixer = asks ? WAITS.fixerThenPress : WAITS.fixerThenMerge
   if (run.state !== "checking") return others(fixer)
   if (waitsForIssue(run)) return others(WAITS.issueThenMerge)
+  if (waitsForTurn(run)) return others(MACHINE.turn)
   if (isStuck(run)) return you(block ?? WAITS.you)
   // What is stored is about another commit than the one that waits.
   if (pull.headSha !== run.headSha) return others(WAITS.thenMerge([]))
@@ -103,7 +116,9 @@ function merging(
   const missed = awaited(run)
   // What is stored about the pull request can be the newer of the two.
   const late = missed?.filter((name) => !pull.ran?.includes(name)) ?? []
-  const names = [...new Set([...pull.pending, ...absent, ...late])]
+  const names = [
+    ...new Set([...pull.pending, ...pull.cancelled, ...absent, ...late]),
+  ]
   const since = run.checkingAt ?? now
   const minutes = Math.ceil((+since + CI_SETTLE_MS - +now) / 60_000)
   // It says when only once it is known that nothing is missing.
@@ -132,12 +147,13 @@ export function notStarted(
 
 /** While a fix run has its branch. */
 function fixing(
-  { number, state, merges, queued }: NonNullable<Around["fixRun"]>,
+  { number, state, merges, queued, permission }: NonNullable<Around["fixRun"]>,
   pressed: boolean,
 ): Standing {
   if (state === "paused" || state === "blocked") {
     return you(WAITS.fixAsks(number))
   }
+  if (permission) return you(MACHINE.permission)
   if (pressed) return others(WAITS.fixThenMerge(number))
   if (!merges) return others(WAITS.fixer)
   if (queued) return others(WAITS.machine(true))
@@ -187,6 +203,7 @@ export function standing(
   if (droppedByRenovate(pull)) return you(CLOSE.dropped)
   if (pull.draft) return others(WAITS.draft)
   if (around.fixRun) return fixing(around.fixRun, false)
+  if (around.turn) return others(MACHINE.turn)
   if (run?.waitingForIssueId && run.headSha === pull.headSha) {
     return others(WAITS.issue)
   }
@@ -195,6 +212,12 @@ export function standing(
   if (pull.conflicts) return you(WAITS.conflicts(pull.base))
   if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
   if (pull.checks === "held") return others(WAITS.held)
+  if (pull.checks === "cancelled") {
+    // A run that is over at this commit did not get them to run.
+    const again = around.care && pull.ownBranch && run?.headSha !== pull.headSha
+    const waits = WAITS.cancelled(pull.cancelled, again)
+    return again ? others(waits) : you(waits)
+  }
   if (pull.checks === "running") return others(WAITS.running(pull.pending))
   if (pull.checks === "unknown") return others(WAITS.unknown)
   const missing = run?.headSha === pull.headSha ? run.missingChecks : []

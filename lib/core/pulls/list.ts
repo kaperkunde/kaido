@@ -1,6 +1,10 @@
 import { githubHost } from "@/lib/core/forge/github/app"
-import { waitsForMachine } from "@/lib/core/fix/free-machine"
+import {
+  waitsForMachine,
+  waitsForPermission,
+} from "@/lib/core/fix/free-machine"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
+import { CI } from "@/lib/core/fix/states"
 import {
   askedPermission,
   ASKS_PERMISSION,
@@ -12,7 +16,7 @@ import { llmConfig } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
-import { BLOCK, JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
+import { BLOCK, IN_MAIN, JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
 
 import { pullAsk } from "./ask"
 import { blockOf, githubPullUrl } from "./block"
@@ -23,7 +27,7 @@ import { judgedAs, leftFor } from "./judge"
 import { lastSaid, modelPaused, ownWords, recommend } from "./opinion"
 import { closeWhy, notStarted, standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
-import { isOver, isStuck, waitsForIssue } from "./store"
+import { isOver, isStuck, waitsForIssue, waitsForTurn } from "./store"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -34,6 +38,8 @@ export type Opener = (typeof OPENERS)[number]
 export type OpenPullsFilter = {
   repoId?: string
   openedBy?: Opener
+  /** Only those that wait for a person, as `needYou` counts them. */
+  needsYou?: boolean
   /** Without those merged just now. */
   hideMerged?: boolean
   /** Only this one. */
@@ -90,7 +96,11 @@ function brief(
 ) {
   // Opened again: what is left of it is what the fixer said.
   const reopened = run?.state === "closed" && !closed
-  const asks = run !== undefined && isStuck(run) && !waitsForIssue(run)
+  const asks =
+    run !== undefined &&
+    isStuck(run) &&
+    !waitsForIssue(run) &&
+    !waitsForTurn(run)
   return run
     ? {
         runId: run.id,
@@ -144,6 +154,7 @@ export async function listOpenPulls(
   {
     repoId,
     openedBy,
+    needsYou: onlyNeedsYou = false,
     hideMerged = false,
     number,
     offset = 0,
@@ -311,9 +322,6 @@ export async function listOpenPulls(
         : undefined)
     const opener: Opener =
       run || byApp ? "kaido" : pull.isBot ? "bots" : "people"
-    const needsPerson =
-      opener === "kaido" &&
-      (run?.state === "pr_for_human" || pull.labels.includes(NEEDS_HUMAN_LABEL))
     const pullRun = pullRuns.get(`${pull.repoId}#${pull.number}`)
     // It stays a while (./read), so that who pressed Merge sees it happen.
     const merged =
@@ -321,6 +329,21 @@ export async function listOpenPulls(
       (run?.state === "merged" && run.prNumber === pull.number)
     const holder = run && holds(run) ? run : null
     const merges = holder !== null && mergesItself(holder, pull)
+    const active = pullRun && !isOver(pullRun.state) ? pullRun : null
+    const turn =
+      active === null &&
+      run?.state === "pr_for_human" &&
+      run.ciState === CI.turn &&
+      run.headSha === pull.headSha
+    // The label stays on, also once it goes on without one.
+    const goesOn =
+      turn ||
+      merges ||
+      Boolean(active?.merge && (!isStuck(active) || waitsForTurn(active)))
+    const needsPerson =
+      opener === "kaido" &&
+      !goesOn &&
+      (run?.state === "pr_for_human" || pull.labels.includes(NEEDS_HUMAN_LABEL))
     const { closed } = pull
     // A verdict is about the head it was made for.
     const verdict =
@@ -420,8 +443,10 @@ export async function listOpenPulls(
                 state: holder.state,
                 merges,
                 queued: waitsForMachine(holder),
+                permission: waitsForPermission(holder),
               },
               needsPerson,
+              turn,
               hold,
               advice:
                 opinion?.state === "looking"
@@ -436,6 +461,7 @@ export async function listOpenPulls(
                     ? BLOCK.switchedOff.waitsFor
                     : (block?.title ?? null),
               requiredChecks: pull.requiredChecks,
+              care: Boolean(org?.pullCare) && pull.fixing && github,
               run: pullRun,
               now,
             })
@@ -510,6 +536,13 @@ export async function listOpenPulls(
       judged: merged ? null : judged,
       close: close?.why ?? null,
       closeOlder: close?.older ?? false,
+      inMain:
+        pull.inMain && !merged && !closed
+          ? IN_MAIN.note(
+              pull.from.pullRequestSnapshot?.mainBranch ?? "main",
+              pull.base,
+            )
+          : null,
       dropped: droppedByRenovate(pull),
       issueNumber: run?.issue.number ?? null,
       fixRun: run
@@ -536,6 +569,7 @@ export async function listOpenPulls(
   const matching = all.filter(
     (pull) =>
       (!openedBy || pull.openedBy === openedBy) &&
+      (!onlyNeedsYou || pull.needsYou) &&
       (!hideMerged || isOpen(pull)),
   )
   const count = (opener: Opener) =>

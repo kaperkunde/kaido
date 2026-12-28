@@ -86,12 +86,16 @@ export type ForgeOpenPullRequest = {
   labels: string[]
   /**
    * "held": only a bot's own waiting time is not over, and nothing runs.
+   * "cancelled": none failed, but some were cancelled before they were done.
    * "unknown": the forge would not say.
    */
-  checks: "passed" | "failed" | "running" | "held" | "none" | "unknown"
+  checks:
+    "passed" | "failed" | "running" | "held" | "cancelled" | "none" | "unknown"
   /** The names of the checks that are not finished, and of those that failed. */
   pending?: string[]
   failed?: string[]
+  /** Those that were cancelled. One can have run into its own time limit. */
+  cancelled?: string[]
   /** The names of all of them. Left out where they are not all known. */
   ran?: string[]
   /** What the forge says about reviews, and whether its rules let it merge. */
@@ -109,6 +113,14 @@ export type ForgeCheckRun = {
   queued?: boolean
   /** Passed only in that nothing ran. */
   skipped?: boolean
+  /** It ended only in that it was cancelled. */
+  cancelled?: boolean
+  /**
+   * Pending, and cancelled by something else than its own time limit, with or
+   * without a machine. That says nothing about the change, and it does not run
+   * again by itself.
+   */
+  stopped?: boolean
   /** When a machine took it. Not there where the forge does not say. */
   startedAt?: Date
   finishedAt?: Date
@@ -137,6 +149,15 @@ export type ForgeFileChange = {
   patch: string | null
   /** Where a renamed file was. */
   from?: string
+}
+
+/** A file before and after a change. Null: not there. Untrusted. */
+export type ForgeFileText = {
+  path: string
+  before: string | null
+  after: string | null
+  /** False: one of the two is there, but could not be read whole as text. */
+  complete: boolean
 }
 
 /** Whether the sign-in may change workflow files, and where a person sees to it. */
@@ -216,6 +237,8 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
   | { type: "pull_request_closed"; number: number; merged: boolean }
   /** Opened, pushed to, retitled and the like: the list of them is old. */
   | { type: "pull_request_changed"; number: number }
+  /** Commits reached the default branch, by whatever way. */
+  | { type: "main_pushed" }
   /** Checks on some commit finished: what the list says of them is old. */
   | { type: "checks_finished"; branches: string[] }
 )
@@ -311,6 +334,14 @@ export interface ForgeAdapter {
     repo: RepoName,
     number: number,
   ): Promise<Result<{ files: ForgeFileChange[] }>>
+  /**
+   * These files where `head` left `base`, and at `head`. A folder stands for
+   * the files right in it. One that is at neither is left out.
+   */
+  readFiles(
+    repo: RepoName,
+    input: { base: string; head: string; paths: string[] },
+  ): Promise<Result<{ files: ForgeFileText[] }, CompareErrorCode>>
   /**
    * Where the default branch has this text, with the lines around it. A few
    * places at most. Untrusted. No places proves nothing: the forge's search
@@ -433,6 +464,16 @@ export interface ForgeAdapter {
     sha: string,
     options?: { empty: string },
   ): Promise<Result<{ sha: string }>>
+  /**
+   * Puts a commit without changes on a branch whose head is `sha`, so that its
+   * checks run again. INVALID: the branch has moved.
+   */
+  pushEmpty(
+    repo: RepoName,
+    branch: string,
+    sha: string,
+    message: string,
+  ): Promise<Result<{ sha: string }>>
   /** Also ok where there is no such branch. */
   deleteBranch(repo: RepoName, name: string): Promise<Result>
   /**
@@ -458,8 +499,9 @@ export interface ForgeAdapter {
   /**
    * Merges only while the pull request's head is still `headSha`. With
    * `squashFirst`, by the first of squash, merge commit and rebase that the
-   * repository allows; else by a merge commit. With `workflows`, a person
-   * pressed and it changes workflow files: only then is that permission used.
+   * repository allows; else by a merge commit. With `workflows`, it
+   * changes workflow files, and a person pressed or the change is a routine one
+   * of the fixer: only then is that permission used.
    * `said` is the forge's own reason: short, untrusted, without secrets.
    */
   mergePullRequest(

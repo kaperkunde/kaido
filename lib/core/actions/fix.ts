@@ -12,6 +12,7 @@ import {
 } from "@/lib/core/contracts/action"
 import { askDraftSchema } from "@/lib/core/contracts/ask"
 import { closeAdviceSchema } from "@/lib/core/contracts/verdict"
+import { fitting, leftOut } from "@/lib/core/fitting"
 import {
   finishFixerLogin,
   fixerStatus,
@@ -29,6 +30,10 @@ import {
   SETTINGS_ID,
 } from "@/lib/core/fix/findings"
 import { CHECK_MINUTES, suggestCheckLimit } from "@/lib/core/fix/check-limit"
+import {
+  GENERAL_INSTRUCTIONS_MAX,
+  REPO_INSTRUCTIONS_MAX,
+} from "@/lib/core/fix/instructions"
 import { goOnWithout } from "@/lib/core/fix/permission"
 import { runDetail, runInclude, runSummary } from "@/lib/core/fix/read"
 import {
@@ -47,6 +52,7 @@ import {
   IssueStatus,
 } from "@/lib/generated/prisma/enums"
 import { permissionSteps } from "@/lib/core/pulls/block"
+import { overtakenIn, overtakenSchema } from "@/lib/core/pulls/in-main"
 import { KAIDO_PROBLEMS } from "@/lib/strings/findings"
 
 const id = z.string().min(1).max(64)
@@ -79,7 +85,7 @@ const view = (status: Awaited<ReturnType<typeof fixerStatus>>) => ({
   loginExpiresAt: status.loginExpiresAt?.toISOString() ?? null,
 })
 
-const pauseOut = z
+export const pauseOut = z
   .object({
     reason: z.enum(["usage", "person"]),
     by: z.string().nullable(),
@@ -104,7 +110,7 @@ const pauseOut = z
   .nullable()
   .describe("Why no session starts now. Null: not paused.")
 
-const pauseOf = (pause: PauseView | null) =>
+export const pauseOf = (pause: PauseView | null) =>
   pause && {
     ...pause,
     since: pause.since.toISOString(),
@@ -231,7 +237,7 @@ const summary = z.object({
     .enum(["waiting", "answered", "ended"])
     .nullable()
     .describe(
-      "What has become of a needs_person question. waiting: it still needs an answer. ended: decided or closed without one.",
+      "What has become of a needs_person question. waiting: it still needs an answer. answered, in state paused: the answer is kept until fixing is on for the repository. ended: decided or closed without one.",
     ),
   outOfUsage: z
     .boolean()
@@ -249,8 +255,24 @@ const summary = z.object({
       "The other fix in this repository that it waits for. It asks nothing of a person and goes on by itself, but a person may have to merge that other one. In state branch_pushed it is ready, and its pull request opens once that one has merged.",
     ),
   waitingForIssue: issueWait,
+  waitingForPull: z
+    .object({ number: z.number().int(), since: z.string() })
+    .nullable()
+    .describe(
+      "The pull request in this repository that it waits for, as that one already makes the change or has to come first. The run asks nothing of a person and goes on by itself once that is merged or closed. Whether the pull request needs a person is in list_pull_requests.",
+    ),
   waitsOutside: outsideWait,
   waitsForMachine: machineWait,
+  waitsForTurn: z
+    .boolean()
+    .describe(
+      "Its checks came in late, and another such run into the same branch goes first. It goes on by itself, also in state pr_for_human; nobody has to do anything.",
+    ),
+  waitsForPermission: z
+    .boolean()
+    .describe(
+      "Its checks passed, and the newest target branch, which has a workflow change, has to be tested with it. For that a person gives the GitHub App the Workflows permission (workflowPermission in get_fix_setup). Then it goes on by itself, and so do the others for that branch, which wait for their turn.",
+    ),
   buildsOnIssue: z
     .number()
     .int()
@@ -354,6 +376,7 @@ export const getFixSetup = defineAction({
         strategy,
         baseBranch: z.string(),
         targetBranch: z.string().nullable(),
+        overtaken: overtakenSchema,
         rulesChooseDelivery: z.boolean(),
         redGreen: z.boolean(),
         onlyReproduced: z.boolean(),
@@ -370,6 +393,11 @@ export const getFixSetup = defineAction({
           .describe(
             "Kaido merges changes to .github after a person asked for it. False: they are merged on GitHub.",
           ),
+        judgeWorkflows: z
+          .boolean()
+          .describe(
+            "A routine workflow change of the fixer merges like any other fix, without a person. Any other waits for one, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
+          ),
         workflowPermission: z
           .object({
             missing: z.boolean().describe("As far as Kaido knows."),
@@ -381,7 +409,11 @@ export const getFixSetup = defineAction({
             "Whether the GitHub App lacks the permission that merging workflow files needs, and what a person does about it.",
           ),
         environmentId: z.string().nullable(),
-        instructions: z.string(),
+        instructions: z
+          .string()
+          .describe(
+            "For this repository alone, beside those for all of them (get_general_instructions).",
+          ),
         parallelFixes: z.number().int(),
         batching: z
           .boolean()
@@ -439,6 +471,7 @@ export const getFixSetup = defineAction({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
         connection: true,
+        pullRequestSnapshot: { select: { mainBranch: true, overtaken: true } },
         apps: {
           where: { app: LIVE },
           select: { app: { select: { name: true } } },
@@ -463,6 +496,7 @@ export const getFixSetup = defineAction({
           strategy: repo.strategy,
           baseBranch: repo.baseBranch,
           targetBranch: repo.targetBranch,
+          overtaken: overtakenIn(repo, repo.pullRequestSnapshot),
           rulesChooseDelivery: repo.rulesChooseDelivery,
           redGreen: repo.redGreen,
           onlyReproduced: repo.onlyReproduced,
@@ -470,6 +504,7 @@ export const getFixSetup = defineAction({
           checkMinutes: repo.checkMinutes,
           protectedPaths: protectedPathsOf(repo),
           mergeWorkflows: repo.mergeWorkflows,
+          judgeWorkflows: repo.judgeWorkflows,
           workflowPermission: {
             missing: supported && repo.connection.mayWorkflows === false,
             steps: supported ? permissionSteps(repo.connection) : [],
@@ -553,7 +588,13 @@ export const updateFixSetup = defineAction({
       .boolean()
       .optional()
       .describe(
-        "Whether Kaido may merge changes to .github after a person asked for the merge. Never without one. Off: they are merged on GitHub. Left out: unchanged.",
+        "Whether Kaido may merge changes to .github after a person asked for the merge. Never without one, but for judgeWorkflows. Off: they are merged on GitHub. Left out: unchanged.",
+      ),
+    judgeWorkflows: z
+      .boolean()
+      .optional()
+      .describe(
+        "With mergeWorkflows: whether Kaido's AI judges the fixer's own workflow changes, in work a person wanted, and merges the routine ones without asking: only concurrency, caching, time limits, names, job order, GitHub's own machines or the version of a tool. All else in a workflow waits for a person, and so does a change to a script that a workflow runs to publish, deploy or use secrets. Only turn it on when a person asked for that. Left out: unchanged.",
       ),
     environmentId: z
       .string()
@@ -567,10 +608,10 @@ export const updateFixSetup = defineAction({
     instructions: z
       .string()
       .trim()
-      .max(4000)
+      .max(REPO_INSTRUCTIONS_MAX)
       .optional()
       .describe(
-        "The team's instructions for every fix of this repository, followed by the fixer. No secrets. They may ask for one more branch and a pull request in another repository. Empty clears them. Left out: unchanged.",
+        "The team's instructions for this repository alone, for every fix and pull request session. They add to the general ones (get_general_instructions) and win where the two conflict. No secrets. They may ask for one more branch and a pull request in another repository. Empty clears them. Left out: unchanged.",
       ),
     parallelFixes: z
       .number()
@@ -612,6 +653,72 @@ export const updateFixSetup = defineAction({
           : input.environmentId || null,
       orgId: org.orgId,
     })
+  },
+})
+
+const generalInstructions = z.object({
+  instructions: z.string(),
+  repositories: z
+    .array(z.string())
+    .describe(
+      "Repositories with instructions of their own (get_fix_setup), which win where the two conflict.",
+    ),
+})
+
+export const getGeneralInstructions = defineAction({
+  name: "get_general_instructions",
+  title: "Get the general instructions for the fixer",
+  description:
+    "Use this when you need what every fix and pull request session is told, in all repositories of the organization.",
+  kind: "read",
+  input: z.object({}),
+  output: generalInstructions,
+  async run(ctx) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const row = await ctx.db.organization.findUniqueOrThrow({
+      where: { id: org.orgId },
+      select: {
+        fixInstructions: true,
+        repos: {
+          where: { fixerInstructions: { not: "" } },
+          orderBy: { fullName: "asc" },
+          select: { fullName: true },
+        },
+      },
+    })
+    return ok({
+      instructions: row.fixInstructions,
+      repositories: row.repos.map((repo) => repo.fullName),
+    })
+  },
+})
+
+export const updateGeneralInstructions = defineAction({
+  name: "update_general_instructions",
+  title: "Update the general instructions for the fixer",
+  description:
+    "Use this when what every fix and pull request session is told should change, in all repositories of the organization. Read them with get_general_instructions first. What holds for one repository alone goes into its instructions (update_fix_setup).",
+  kind: "write",
+  idempotent: true,
+  input: z.object({
+    instructions: z
+      .string()
+      .trim()
+      .max(GENERAL_INSTRUCTIONS_MAX)
+      .describe(
+        "Plain words. Replaces what is there; empty clears it. No secrets. They may ask for one more branch and a pull request in another repository.",
+      ),
+  }),
+  output: z.object({ done: z.boolean() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    await ctx.db.organization.update({
+      where: { id: org.orgId },
+      data: { fixInstructions: input.instructions },
+    })
+    return ok({ done: true })
   },
 })
 
@@ -682,7 +789,7 @@ export const listFixRuns = defineAction({
       .default(50)
       .describe("How many, at most."),
   }),
-  output: z.object({ runs: z.array(summary) }),
+  output: z.object({ runs: z.array(summary), leftOut }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
@@ -710,14 +817,22 @@ export const listFixRuns = defineAction({
       take: input.limit,
       include: runInclude,
     })
-    const runs = rows.map(runSummary)
-    return ok({
-      runs: input.active
-        ? runs.filter(
-            (run) => run.state !== "abandoned" || run.question === "waiting",
-          )
-        : runs,
-    })
+    const runs = rows
+      .map(runSummary)
+      .filter(
+        (run) =>
+          !input.active ||
+          run.state !== "abandoned" ||
+          run.question === "waiting",
+      )
+    const fit = fitting(
+      ctx,
+      "list_fix_runs",
+      summary,
+      runs,
+      ({ number, id }) => `run ${number} (${id})`,
+    )
+    return ok({ runs: fit.items, leftOut: fit.leftOut })
   },
 })
 
@@ -757,7 +872,7 @@ export const startWaiting = defineAction({
   name: "start_waiting_fix_run",
   title: "Start a waiting fix run",
   description:
-    "Use this when a fix run that waits for another fix (waitingFor, in state queued) or for an issue (waitingForIssue) should go on without it. It takes the next free place and does not wait for the same again.",
+    "Use this when a fix run that waits for another fix (waitingFor, in state queued), for an issue (waitingForIssue) or for a pull request (waitingForPull) should go on without it. It takes the next free place and does not wait for the same again.",
   kind: "write",
   openWorld: true,
   input: z.object({ runId: id.describe("The run that waits.") }),
@@ -1001,6 +1116,8 @@ export const setKaidoProblemApp = defineAction({
 export const actions: AnyAction[] = [
   getFixSetup,
   updateFixSetup,
+  getGeneralInstructions,
+  updateGeneralInstructions,
   suggestLimit,
   startBatchTrial,
   listFixRuns,

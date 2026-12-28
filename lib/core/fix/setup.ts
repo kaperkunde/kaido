@@ -44,6 +44,8 @@ export type FixSetupInput = {
   checkMinutes?: number
   protectedPaths?: string[]
   mergeWorkflows?: boolean
+  /** Off without mergeWorkflows. */
+  judgeWorkflows?: boolean
   environmentId?: string | null
   /** 1 to 5. */
   parallelFixes?: number
@@ -68,6 +70,9 @@ export async function saveFixSetup(
   const redGreen = input.redGreen ?? repo.redGreen
   const onlyReproduced =
     redGreen && (input.onlyReproduced ?? repo.onlyReproduced)
+  const judgeWorkflows =
+    (input.mergeWorkflows ?? repo.mergeWorkflows) &&
+    (input.judgeWorkflows ?? repo.judgeWorkflows)
   // The rules may pick merge_dev, so a pr repository keeps a branch for it.
   const targetBranch =
     input.strategy === "merge_dev" ||
@@ -150,6 +155,7 @@ export async function saveFixSetup(
       checkMinutes: input.checkMinutes,
       protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
       mergeWorkflows: input.mergeWorkflows,
+      judgeWorkflows,
       fixerEnvironmentId: input.environmentId,
       fixerInstructions: input.instructions,
       parallelFixes: input.parallelFixes,

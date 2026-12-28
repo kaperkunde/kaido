@@ -1,0 +1,342 @@
+import { isDeepStrictEqual } from "node:util"
+
+import { parseDocument } from "yaml"
+
+import type { ForgeFileChange, ForgeFileText } from "@/lib/core/contracts/forge"
+import { WORKFLOW_JUDGE } from "@/lib/strings/fix"
+
+/**
+ * What a change to workflows may do at most for a model to be asked whether it
+ * is routine. It is read from the whole files, parsed, before and after. Only
+ * what is named here gets through: names, concurrency, time limits, jobs that
+ * wait for fewer others, GitHub's own machines, and the version and cache of a
+ * tool that is set up. Comments and layout do not show here at all.
+ */
+
+type Fields = Record<string, unknown>
+/** Why a person has to look, or null. */
+type Why = string | null
+
+export const WORKFLOWS = ".github/workflows"
+const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/
+
+export const SECRET =
+  /\bsecrets\b|token|passw|credential|api[_-]?key|private[_-]?key/i
+export const DELIVERS =
+  /publish|deploy|releas|docker\s+push|\bpush["']?\s*:\s*["']?true/i
+
+const isFields = (value: unknown): value is Fields =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+export const fieldsOf = (value: unknown): Fields =>
+  isFields(value) ? value : {}
+export const listOf = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : value === undefined ? [] : [value]
+
+/**
+ * Every value stays the text it was written as, so that 20.1 is not 20.10.
+ * Aliases are filled in; a merge key is a key like any other, which nothing
+ * here lets change. Null: it cannot be read for sure.
+ */
+export function parseWorkflow(text: string): Fields | null {
+  // A directive could change how the rest is read.
+  if (/^%/m.test(text)) return null
+  try {
+    const document = parseDocument(text, { schema: "failsafe" })
+    if (document.errors.length > 0 || document.warnings.length > 0) return null
+    const value: unknown = document.toJS({ maxAliasCount: 100 })
+    return isFields(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+const changedKeys = (before: Fields, after: Fields) =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (key) => !isDeepStrictEqual(before[key], after[key]),
+  )
+
+/** What a field is about, where no change to it is routine. */
+const FIELDS: Record<string, string> = {
+  on: WORKFLOW_JUDGE.triggers,
+  permissions: WORKFLOW_JUDGE.permissions,
+  secrets: WORKFLOW_JUDGE.secrets,
+  env: WORKFLOW_JUDGE.env,
+  environment: WORKFLOW_JUDGE.deploy,
+  if: WORKFLOW_JUDGE.weaker,
+  "continue-on-error": WORKFLOW_JUDGE.weaker,
+  strategy: WORKFLOW_JUDGE.weaker,
+  needs: WORKFLOW_JUDGE.needs,
+  "runs-on": WORKFLOW_JUDGE.machine,
+  container: WORKFLOW_JUDGE.image,
+  services: WORKFLOW_JUDGE.image,
+  uses: WORKFLOW_JUDGE.newAction,
+  run: WORKFLOW_JUDGE.command,
+  shell: WORKFLOW_JUDGE.command,
+  "working-directory": WORKFLOW_JUDGE.command,
+  defaults: WORKFLOW_JUDGE.command,
+}
+
+const notRoutine = (key: string, before: Fields, after: Fields): string =>
+  Object.hasOwn(FIELDS, key)
+    ? FIELDS[key]!
+    : SECRET.test(JSON.stringify([key, before[key], after[key]]))
+      ? WORKFLOW_JUDGE.secrets
+      : WORKFLOW_JUDGE.other
+
+/** What a group or a cache may be named after: nothing that could be secret. */
+const NAMED_AFTER =
+  /^(github\.(workflow|ref|ref_name|head_ref|base_ref|sha|run_id|run_number|event_name|job|repository|event\.(number|pull_request\.(number|draft|head\.(sha|ref))))|runner\.(os|arch)|matrix\.[\w-]+|hashFiles|format|startsWith|contains|true|false)$/
+
+function isHarmless(value: unknown): boolean {
+  if (value === undefined) return true
+  if (typeof value !== "string") return false
+  const rest = value.replace(/\$\{\{(.*?)\}\}/gs, (_, inside: string) => {
+    const code = inside.replace(/'[^']*'/g, " ")
+    const names = code.match(/[a-z_][\w.-]*/gi) ?? []
+    // Brackets reach a field by a name that is put together.
+    return !code.includes("[") && names.every((name) => NAMED_AFTER.test(name))
+      ? ""
+      : "${{"
+  })
+  return !rest.includes("${{")
+}
+
+const isName = (value: unknown) =>
+  value === undefined || (typeof value === "string" && !value.includes("${{"))
+
+function isConcurrency(value: unknown): boolean {
+  if (!isFields(value)) return isHarmless(value)
+  return Object.entries(value).every(
+    ([key, one]) =>
+      ["group", "cancel-in-progress"].includes(key) && isHarmless(one),
+  )
+}
+
+const isMinutes = (value: unknown) =>
+  value === undefined ||
+  (typeof value === "string" && /^[1-9]\d{0,3}$/.test(value))
+
+const HOSTED =
+  /^(ubuntu|windows|macos)-(?:latest|\d{2}|\d{2}\.\d{2}|\d{4})(?:-arm)?$/
+/** One of GitHub's own standard machines: the system it runs. */
+const system = (value: unknown) => {
+  const [label, ...more] = listOf(value)
+  return typeof label === "string" && more.length === 0
+    ? HOSTED.exec(label)?.[1]
+    : undefined
+}
+
+const SETUP = /^[\w.-]+\/(?:setup-[\w.-]+|[\w.-]+-setup)@/
+const CACHE = /^actions\/cache(?:\/(?:save|restore))?@/
+const VERSION =
+  /^(?:v?\d+(?:\.(?:\d+|x|\*)){0,3}|lts\/(?:\*|[a-z]+)|latest|stable)$/i
+
+/** One input of an action that stays the one it was. */
+function isRoutineInput(
+  uses: unknown,
+  key: string,
+  before: unknown,
+  after: unknown,
+): boolean {
+  if (typeof uses !== "string") return false
+  if (CACHE.test(uses)) {
+    return ["key", "restore-keys"].includes(key) && isHarmless(after)
+  }
+  if (!SETUP.test(uses)) return false
+  if (/^(?:[a-z]+[-_])*version$/.test(key)) {
+    return [before, after].every(
+      (value) => typeof value === "string" && VERSION.test(value),
+    )
+  }
+  return ["cache", "cache-dependency-path"].includes(key) && isHarmless(after)
+}
+
+const usesIn = (steps: unknown[]) =>
+  steps.flatMap((step) => {
+    const { uses } = fieldsOf(step)
+    return uses === undefined ? [] : [JSON.stringify(uses)]
+  })
+
+function stepsWhy(before: unknown, after: unknown): Why {
+  if (!Array.isArray(before) || !Array.isArray(after)) {
+    return WORKFLOW_JUDGE.command
+  }
+  const known = usesIn(before)
+  if (usesIn(after).some((uses) => !known.includes(uses))) {
+    return WORKFLOW_JUDGE.newAction
+  }
+  if (before.length > after.length) return WORKFLOW_JUDGE.weaker
+  if (before.length < after.length) return WORKFLOW_JUDGE.command
+  for (const [i, was] of before.entries()) {
+    const is: unknown = after[i]
+    if (isDeepStrictEqual(was, is)) continue
+    if (!isFields(was) || !isFields(is)) return WORKFLOW_JUDGE.other
+    for (const key of changedKeys(was, is)) {
+      if (key === "name" && isName(is.name)) continue
+      if (key === "timeout-minutes" && isMinutes(is[key])) continue
+      if (key !== "with") return notRoutine(key, was, is)
+      if (![was.with ?? {}, is.with ?? {}].every(isFields)) {
+        return WORKFLOW_JUDGE.other
+      }
+      const [had, has] = [fieldsOf(was.with), fieldsOf(is.with)]
+      const odd = changedKeys(had, has).find(
+        (input) => !isRoutineInput(is.uses, input, had[input], has[input]),
+      )
+      if (odd !== undefined) {
+        return SECRET.test(JSON.stringify([odd, had[odd], has[odd]]))
+          ? WORKFLOW_JUDGE.secrets
+          : WORKFLOW_JUDGE.other
+      }
+    }
+  }
+  return null
+}
+
+/** All that a job waits for, also through others. */
+function waitsFor(jobs: Fields, id: string): Set<string> {
+  const found = new Set<string>()
+  const next = [id]
+  for (let at = next.pop(); at !== undefined; at = next.pop()) {
+    for (const need of listOf(fieldsOf(jobs[at]).needs).map(String)) {
+      if (!found.has(need)) next.push(need)
+      found.add(need)
+    }
+  }
+  return found
+}
+
+/**
+ * Whether it matters what a job waited for: it delivers, it looks at the
+ * others, or it does nothing itself and stands for them.
+ */
+function countsOn(id: string, job: Fields): boolean {
+  const text = JSON.stringify([id, job])
+  return (
+    "if" in job ||
+    "permissions" in job ||
+    "environment" in job ||
+    DELIVERS.test(text) ||
+    SECRET.test(text) ||
+    /\bneeds\s*[.[]/.test(text) ||
+    usesIn(listOf(job.steps)).length === 0
+  )
+}
+
+/**
+ * A job may wait for fewer others, unless it counts on them. Not for more: it
+ * is skipped where one of those fails, and a skipped check counts as passed.
+ */
+function orderWhy(before: Fields, after: Fields): Why {
+  for (const [id, job] of Object.entries(after)) {
+    const [was, is] = [waitsFor(before, id), waitsFor(after, id)]
+    const more = [...is].some((need) => !was.has(need))
+    const fewer = [...was].some((need) => !is.has(need))
+    if (more || (fewer && countsOn(id, fieldsOf(job)))) {
+      return WORKFLOW_JUDGE.needs
+    }
+  }
+  return null
+}
+
+/** How GitHub names a job's check. */
+const checkName = (id: string, job: unknown) =>
+  String(fieldsOf(job).name ?? id).toLowerCase()
+
+type All = { path: string; before: Fields }[]
+
+function jobsWhy(path: string, before: Fields, after: Fields, all: All): Why {
+  if (
+    !isDeepStrictEqual(Object.keys(before).sort(), Object.keys(after).sort())
+  ) {
+    return Object.keys(before).some((id) => !Object.hasOwn(after, id))
+      ? WORKFLOW_JUDGE.weaker
+      : WORKFLOW_JUDGE.command
+  }
+  for (const id of Object.keys(after)) {
+    const [was, is] = [before[id], after[id]]
+    if (isDeepStrictEqual(was, is)) continue
+    if (!isFields(was) || !isFields(is)) return WORKFLOW_JUDGE.other
+    for (const key of changedKeys(was, is)) {
+      if (key === "name" && isName(is.name)) {
+        const name = checkName(id, is)
+        const taken = all.some((file) =>
+          Object.entries(fieldsOf(file.before.jobs)).some(
+            ([other, job]) =>
+              (file.path !== path || other !== id) &&
+              checkName(other, job) === name,
+          ),
+        )
+        // "/" and "(" also name a called workflow's and a matrix's checks.
+        if (taken || /[/(]/.test(name)) return WORKFLOW_JUDGE.weaker
+      } else if (key === "steps") {
+        const why = stepsWhy(was.steps, is.steps)
+        if (why) return why
+      } else if (!(
+        (key === "concurrency" && isConcurrency(is[key])) ||
+        (key === "timeout-minutes" && isMinutes(is[key])) ||
+        // Looked at below, with all the jobs.
+        key === "needs" ||
+        (key === "runs-on" &&
+          system(is[key]) !== undefined &&
+          system(is[key]) === system(was[key]))
+      )) {
+        return notRoutine(key, was, is)
+      }
+    }
+  }
+  return orderWhy(before, after)
+}
+
+function fileWhy(path: string, before: Fields, after: Fields, all: All): Why {
+  for (const key of changedKeys(before, after)) {
+    if (key === "name" && isName(after.name)) {
+      // Others can start when a workflow of this name is done.
+      const followed = all.some(
+        (file) =>
+          isFields(file.before.on) &&
+          Object.hasOwn(file.before.on, "workflow_run"),
+      )
+      if (followed) return WORKFLOW_JUDGE.triggers
+    } else if (key === "jobs") {
+      if (!isFields(before.jobs) || !isFields(after.jobs)) {
+        return WORKFLOW_JUDGE.unreadable
+      }
+      const why = jobsWhy(path, before.jobs, after.jobs, all)
+      if (why) return why
+    } else if (!(key === "concurrency" && isConcurrency(after[key]))) {
+      return notRoutine(key, before, after)
+    }
+  }
+  return null
+}
+
+/**
+ * Why a change under `.github` is a person's, whatever a model would say, or
+ * null. `texts`: all the repository's workflows.
+ */
+export function byRule(
+  changes: ForgeFileChange[],
+  texts: ForgeFileText[],
+): Why {
+  const all = texts.flatMap(({ path, before }) => {
+    const parsed = before === null ? null : parseWorkflow(before)
+    return parsed ? [{ path, before: parsed }] : []
+  })
+  for (const { path, from, patch } of changes) {
+    if (!WORKFLOW.test(path)) return WORKFLOW_JUDGE.otherFiles
+    if (from) return WORKFLOW_JUDGE.wholeFile
+    const text = texts.find((row) => row.path === path)
+    if (!text?.complete) return WORKFLOW_JUDGE.unread
+    if (text.before === null || text.after === null) {
+      return WORKFLOW_JUDGE.wholeFile
+    }
+    const before = parseWorkflow(text.before)
+    const after = parseWorkflow(text.after)
+    if (!before || !after) return WORKFLOW_JUDGE.unreadable
+    const why = fileWhy(path, before, after, all)
+    if (why) return why
+    // The model has to see it.
+    if (!patch) return WORKFLOW_JUDGE.unread
+  }
+  return null
+}

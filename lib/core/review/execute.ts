@@ -22,6 +22,7 @@ import {
 } from "@/lib/core/fix/delivery"
 import { fromFixer } from "@/lib/core/fix/findings"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
+import { fromTrusted } from "@/lib/core/fix/origin"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { endPaused } from "@/lib/core/fix/settle"
 import {
@@ -62,6 +63,11 @@ export type ApplyOptions = {
   unanswered?: boolean
   /** Why a person has to look before the AI's verdict takes effect. */
   held?: string
+  /**
+   * A duplicate of another app's issue. Its watchers stay: they are that app's.
+   * Only for what a person sent there (`fix/refile.ts`).
+   */
+  acrossApps?: boolean
   /** What the reviewer would ask a person, should one have to look. */
   card?: { ask: Ask | null; summary: string | null }
 }
@@ -88,7 +94,11 @@ export async function fixRepos(db: Db, appId: string) {
     },
     orderBy: { fullName: "asc" },
   })
-  return repos.map(fixRepoView)
+  return repos.map((repo) => ({
+    ...fixRepoView(repo),
+    /** What its fixer is told: for the reviewer, never for a reporter. */
+    instructions: repo.fixerInstructions,
+  }))
 }
 
 /** A repository as a verdict sees it: its name and what may be picked for it. */
@@ -112,6 +122,7 @@ export async function duplicateTarget(
   db: Db,
   issue: Pick<Issue, "id" | "orgId" | "appId">,
   number: number,
+  acrossApps = false,
 ): Promise<Result<{ target: Issue }>> {
   let target = await db.issue.findUnique({
     where: { orgId_number: { orgId: issue.orgId, number } },
@@ -123,7 +134,7 @@ export async function duplicateTarget(
       where: { id: target.duplicateOfId },
     })
   }
-  if (!target || target.appId !== issue.appId) {
+  if (!target || (!acrossApps && target.appId !== issue.appId)) {
     return fail("INVALID", `This app has no issue #${number}.`, {
       field: "duplicateOf",
     })
@@ -329,7 +340,8 @@ async function countSpam(db: Db, issueId: string): Promise<void> {
   for (const { reporterId } of reporters) await recordSpam(db, reporterId)
 }
 
-async function apply(
+/** For who holds the issue's lock already. Others: `applyDecision`. */
+export async function apply(
   db: Db,
   input: ApplyDecisionInput,
   options: ApplyOptions,
@@ -340,7 +352,7 @@ async function apply(
 
   const issue = await db.issue.findUnique({
     where: { id: input.issueId },
-    include: { app: true },
+    include: { app: true, org: { select: { fixFindings: true } } },
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
   // Everything but closing works per app, so the app comes first.
@@ -375,9 +387,15 @@ async function apply(
     } else if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
-    } else if (decision.kind === "fix" && (await fromFixer(db, issue.id))) {
-      // The fixer gives itself no work and no wider rights.
-      decision = heldBack(decision, FINDING.approval, null)
+    } else if (
+      decision.kind === "fix" &&
+      (await fromFixer(db, issue.id)) &&
+      !(issue.org.fixFindings && (await fromTrusted(db, issue.id)))
+    ) {
+      // The fixer gives itself no work, unless the organization lets it and
+      // it all began with somebody trusted.
+      const why = issue.org.fixFindings ? FINDING.origin : FINDING.approval
+      decision = heldBack(decision, why, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)
     }
@@ -471,7 +489,12 @@ async function apply(
   }
   let target: Issue | null = null
   if (effect.kind === "duplicate") {
-    const found = await duplicateTarget(db, issue, effect.duplicateOf)
+    const found = await duplicateTarget(
+      db,
+      issue,
+      effect.duplicateOf,
+      options.acrossApps,
+    )
     if (!found.ok) return found
     target = found.target
   }
@@ -620,7 +643,9 @@ async function apply(
       )
       break
     case "duplicate":
-      if (target) await moveWatchers(db, issue, target, verdict.id)
+      if (target && target.appId === issue.appId) {
+        await moveWatchers(db, issue, target, verdict.id)
+      }
       break
     case "fix":
       await tell("fix_started", NOTICES.fixStarted)

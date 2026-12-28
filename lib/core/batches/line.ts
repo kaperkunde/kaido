@@ -5,8 +5,10 @@ import { z } from "zod"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
+  ForgeOpenPullRequest,
   RepoName,
 } from "@/lib/core/contracts/forge"
+import { onlyHeld } from "@/lib/core/forge/bots"
 import type { Db } from "@/lib/db"
 import type {
   FixRun,
@@ -25,9 +27,19 @@ import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 
 export type Batching = Pick<Repo, "batching" | "slowChecks">
 
-/** A matrix job that is skipped has its name without the part in brackets. */
-const isSlow = (name: string, slow: string[]) =>
-  slow.some((one) => one === name || one.startsWith(`${name} (`))
+/**
+ * The slow checks that a skipped job may stand for. A matrix is not worked out
+ * then: its name is there without the part in brackets, or with the expression
+ * as it is in the workflow. A job that calls a workflow is there without the
+ * jobs of that.
+ */
+function slowOf(name: string, slow: string[]): string[] {
+  const words = name
+    .split(/\$\{\{.*?\}\}/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  const shape = new RegExp(`^${words.join(".+")}( \\(.*| / .*)?$`)
+  return slow.filter((one) => shape.test(one))
+}
 
 /**
  * The checks of a pull request itself. With batching the slow ones are its
@@ -53,13 +65,47 @@ export function ownChecks(
     }
   }
   const rest = runs.filter(
-    (run) => !run.skipped || !isSlow(run.name, slowChecks),
+    (run) => !run.skipped || slowOf(run.name, slowChecks).length === 0,
   )
   const skipped = runs
     .filter((run) => !rest.includes(run))
-    .map(({ name }) => name)
+    .flatMap(({ name }) => slowOf(name, slowChecks))
     .filter((name) => !rest.some((run) => run.name === name))
   return { runs: rest, skipped: [...new Set(skipped)] }
+}
+
+/**
+ * The same for a pull request as the forge lists it, so that the list and the
+ * rule never wait for, or have fixed, what a batch is there to run.
+ */
+export function ownListed<
+  T extends Pick<
+    ForgeOpenPullRequest,
+    "checks" | "pending" | "failed" | "cancelled" | "ran"
+  >,
+>({ batching, slowChecks }: Batching, pull: T): T {
+  // Not where only some of them are known.
+  if (!batching || !pull.ran?.some((name) => slowChecks.includes(name))) {
+    return pull
+  }
+  const own = (names: string[] = []) =>
+    names.filter((name) => !slowChecks.includes(name))
+  const [pending, failed, cancelled] = [
+    own(pull.pending),
+    own(pull.failed),
+    own(pull.cancelled),
+  ]
+  const checks =
+    failed.length > 0
+      ? "failed"
+      : pending.length > 0
+        ? onlyHeld(pending)
+          ? "held"
+          : "running"
+        : cancelled.length > 0
+          ? "cancelled"
+          : "passed"
+  return { ...pull, checks, pending, failed, cancelled }
 }
 
 const verdict = z.union([

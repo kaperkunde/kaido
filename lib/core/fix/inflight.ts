@@ -37,6 +37,9 @@ function whereabouts(run: FixRun): string {
     return "waits for something outside the code"
   }
   if (run.waitingForIssueId) return "waits for another issue to be solved"
+  if (run.waitingForPull) {
+    return `waits for pull request ${run.waitingForPull} to be merged`
+  }
   if (run.waitingForId) {
     return run.state === "queued" ? "waits for another fix" : "is ready"
   }
