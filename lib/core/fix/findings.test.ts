@@ -8,7 +8,7 @@ import {
   startWaiting,
 } from "@/lib/core/actions/fix"
 import { getPullRun } from "@/lib/core/actions/pulls"
-import { getIssue } from "@/lib/core/actions/review"
+import { getIssue, setFixFindings } from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { waitingForYou } from "@/lib/core/issues/waiting"
@@ -306,6 +306,64 @@ describe("a run", () => {
         }),
       ).toMatchObject({ status: "waiting_review", fixRuns: [] })
     })
+
+    it.each([
+      ["starts a fix for it", {}, false, "fix_running"],
+      [
+        "asks first where the app does",
+        { always: true },
+        false,
+        "waiting_review",
+      ],
+      ["asks first for a report from nobody known", {}, true, "waiting_review"],
+      [
+        "asks first where the reviewer does",
+        { held: true },
+        false,
+        "waiting_review",
+      ],
+    ])(
+      "%s, once the organization lets it",
+      async (
+        _,
+        { always = false, held = false }: { always?: boolean; held?: boolean },
+        keyless,
+        status,
+      ) => {
+        const at = await setUp({}, { alwaysReviewFixes: always })
+        const run = await fix(at)
+        await say(run.id, `${ASKS}\n${told("No tool")}`)
+        const [one] = await findings(run.id)
+        const issueId = one!.issueId!
+        if (keyless) await makeReport(test.db, { issueId, keyless: true })
+        const set = await executeAction(setFixFindings, ctx(at.orgId), {
+          enabled: true,
+        })
+        expect(set.ok).toBe(true)
+        const fixIt = { kind: "fix" as const, repoId: at.repo.id }
+        const applied = await applyDecision(test.db, {
+          issueId,
+          source: "ai",
+          decision: held
+            ? { kind: "human_review", recommended: fixIt, reasoning: "Unsure." }
+            : { ...fixIt, reasoning: "Clear." },
+        })
+        expect(applied.ok).toBe(true)
+        const issue = await test.db.issue.findUniqueOrThrow({
+          where: { id: issueId },
+          include: {
+            fixRuns: true,
+            verdicts: true,
+            reports: { where: { channel: "fixer" } },
+          },
+        })
+        expect(issue.status).toBe(status)
+        expect(issue.fixRuns).toHaveLength(status === "fix_running" ? 1 : 0)
+        // It starts, but nobody trusts it more.
+        expect(issue.verdicts).toMatchObject([{ trustedName: null }])
+        expect(issue.reports).toMatchObject([{ trust: "anonymous" }])
+      },
+    )
 
     it("lets nobody else use the fixer's name", async () => {
       const at = await setUp()

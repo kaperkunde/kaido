@@ -347,7 +347,7 @@ export async function apply(
 
   const issue = await db.issue.findUnique({
     where: { id: input.issueId },
-    include: { app: true },
+    include: { app: true, org: { select: { fixFindings: true } } },
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
   // Everything but closing works per app, so the app comes first.
@@ -382,8 +382,12 @@ export async function apply(
     } else if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
-    } else if (decision.kind === "fix" && (await fromFixer(db, issue.id))) {
-      // The fixer gives itself no work and no wider rights.
+    } else if (
+      decision.kind === "fix" &&
+      !issue.org.fixFindings &&
+      (await fromFixer(db, issue.id))
+    ) {
+      // The fixer gives itself no work, unless the organization lets it.
       decision = heldBack(decision, FINDING.approval, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)

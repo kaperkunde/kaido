@@ -36,7 +36,7 @@ export const FINDING = {
   filedAlready: "That is filed already.",
   /** On an issue. */
   filedBy: "Filed by the fixer",
-  filedByHint: "Information, not a request: a fix for it needs your approval.",
+  filedByHint: "Information, not a request.",
   fromRun: (run: string, issue: number | null) =>
     issue === null ? `In ${run}` : `In ${run} for #${issue}`,
   filedFrom: "The fixer filed while working on this",
