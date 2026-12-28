@@ -109,6 +109,8 @@ export type ForgeCheckRun = {
   queued?: boolean
   /** Passed only in that nothing ran. */
   skipped?: boolean
+  /** Failed only in that it was cancelled. */
+  cancelled?: boolean
   /** When a machine took it. Not there where the forge does not say. */
   startedAt?: Date
   finishedAt?: Date

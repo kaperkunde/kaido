@@ -486,8 +486,14 @@ export function fakeForge(): FakeForge {
       forge.heads.set(`${repo}:${branch}`, sha)
       return ok()
     },
-    async mergeBranch(repo, input) {
+    async mergeBranch(repo, input, options) {
       record("mergeBranch", repo, input)
+      if (forge.guardsBranches && !(options?.workflows && forge.workflows)) {
+        return fail<RefusalCode>(
+          options?.workflows ? "NO_WORKFLOWS" : "FORBIDDEN",
+          "The forge said no.",
+        )
+      }
       if (forge.clash === input.from)
         return fail("CONFLICT", "The branches clash.")
       const inside = forge.contents.get(headOf(repo, input.into))

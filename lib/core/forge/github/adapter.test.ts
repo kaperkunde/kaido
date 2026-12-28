@@ -474,25 +474,29 @@ describe("the GitHub adapter", () => {
     expect(await remove()).toMatchObject({ ok: false, code: "INVALID" })
   })
 
-  it("tells a check that was skipped from one that passed", async () => {
+  it("tells a check that was skipped or cancelled from the others", async () => {
     route = (request) => ({
       body: request.url.includes("/check-runs")
         ? {
-            check_runs: ["success", "skipped"].map((conclusion) => ({
-              name: conclusion,
-              status: "completed",
-              conclusion,
-              html_url: null,
-            })),
+            check_runs: ["success", "skipped", "cancelled"].map(
+              (conclusion) => ({
+                name: conclusion,
+                status: "completed",
+                conclusion,
+                html_url: null,
+              }),
+            ),
           }
         : { statuses: [] },
     })
     const read = await adapter().getChecks("acme/web", "abc")
     expect(
-      read.ok && read.runs.map(({ state, skipped }) => [state, skipped]),
+      read.ok &&
+        read.runs.map((run) => [run.state, run.skipped, run.cancelled]),
     ).toEqual([
-      ["passed", undefined],
-      ["passed", true],
+      ["passed", undefined, undefined],
+      ["passed", true, undefined],
+      ["failed", undefined, true],
     ])
   })
 
