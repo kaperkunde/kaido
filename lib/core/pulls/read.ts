@@ -1,4 +1,5 @@
 import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
+import { ownListed } from "@/lib/core/batches/line"
 import { forgeFor } from "@/lib/core/forge"
 import { grantIsDue, refreshGrant } from "@/lib/core/forge/grant"
 import type { Db } from "@/lib/db"
@@ -172,7 +173,9 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       include: { connection: true, pullRequestSnapshot: true },
     })
     const before = repo.pullRequestSnapshot
-    let items = listed.pullRequests.map(toStored)
+    let items = listed.pullRequests.map((pull) =>
+      toStored(ownListed(repo, pull)),
+    )
     let overtaken: string[] = []
     if (found.ok) {
       await takeBackOpened(db, repoId, found, items, now)

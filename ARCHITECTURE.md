@@ -628,6 +628,26 @@ wizard does not take it for the user's own first app.
 - A late fix run does not wait for a free place, as a busy repository never has
   one. A session it has to go back to does.
 
+## Checks that were cancelled
+
+- A cancelled check says nothing about the change, so it is not a failed one:
+  `getChecks` gives it as `pending` with `stopped`. GitHub also says "cancelled"
+  of a job that ran into its own time limit. Only the note on the job tells that
+  apart (`forge/github/stopped.ts`), and that one stays failed. The list does not
+  read the notes, so its `cancelled` can be either.
+- Once nothing else runs, Kaido starts them again by a commit without changes
+  (`pushEmpty`), as the App may not run a job again. A fix run does so on its own
+  branch, a pull request run after a press of Merge or where the rule took it up
+  (`care.ts`). No session starts for it. Twice at most (`lib/core/fix/restart.ts`),
+  never on a fork or on a branch that others go into, and not with fixing off:
+  then a person is told, and it goes on by itself once they pass.
+- A session that waits for checks (`KAIDO-WAIT: checks`) runs them again itself.
+- With batching the slow checks of a pull request are its batch's to run,
+  whatever became of them on its own commit: `ownListed` leaves them out of the
+  list and the rule too, as `ownChecks` does for a merge.
+- Kaido cancels no run at a forge. The lines it shows for a workflow let a newer
+  batch end the older one's run on the same batch branch, and nothing else.
+
 ## Merges that are tested together
 
 - With `Repo.batching`, the checks named in `slowChecks` run on a batch and not
@@ -665,8 +685,9 @@ wizard does not take it for the user's own first app.
   run on such a branch, on an empty commit of its own. Kaido shows the lines for
   the workflow and does not change it.
 - Its wait for checks follows the rules above: the limit for each that runs,
-  and 3 days in the queue. GitHub cancels a job after a day there (`isCut`): the
-  same batch is built and queued again, until the 3 days are over.
+  and 3 days in the queue. GitHub cancels a job after a day there, and others can
+  cancel one at any time (`isCut`): the same batch is built and queued again,
+  three times in all.
 
 ## Checks that fail for a reason outside the code
 

@@ -230,6 +230,46 @@ describe("GitHub's open pull requests", () => {
     expect(result.ok && result.pullRequests[2]).not.toHaveProperty("ran")
   })
 
+  it("tells cancelled checks from failed ones", async () => {
+    const run = (name: string, conclusion: string | null) => ({
+      __typename: "CheckRun",
+      name,
+      status: conclusion ? "COMPLETED" : "QUEUED",
+      conclusion,
+    })
+    const checks = (...nodes: object[]) => ({
+      commits: {
+        nodes: [
+          {
+            commit: {
+              statusCheckRollup: {
+                state: "FAILURE",
+                contexts: { totalCount: nodes.length, nodes },
+              },
+            },
+          },
+        ],
+      },
+    })
+    const cancelled = run("e2e", "CANCELLED")
+    route = () => ({
+      body: page([
+        node(1, checks(run("test", "SUCCESS"), cancelled)),
+        node(2, checks(run("test", "FAILURE"), cancelled)),
+        node(3, checks(run("test", null), cancelled)),
+        // Cancelled for a newer one on the same commit.
+        node(4, checks(run("e2e", "SUCCESS"), cancelled)),
+      ]),
+    })
+    const result = await list()
+    expect(result.ok && result.pullRequests).toMatchObject([
+      { checks: "cancelled", failed: [], cancelled: ["e2e"] },
+      { checks: "failed", failed: ["test"], cancelled: ["e2e"] },
+      { checks: "running", failed: [], cancelled: ["e2e"] },
+      { checks: "passed", failed: [], cancelled: [] },
+    ])
+  })
+
   it("keeps the list when only the checks are refused", async () => {
     route = () => ({
       body: {

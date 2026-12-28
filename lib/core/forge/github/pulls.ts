@@ -103,18 +103,29 @@ function namesOf(contexts: Context[]) {
           name: row.name,
           pending: row.status !== "COMPLETED",
           passed: PASSED.has(row.conclusion ?? ""),
+          cancelled: row.conclusion === "CANCELLED",
         }
       : {
           name: row.context,
           pending: row.state === "PENDING" || row.state === "EXPECTED",
           passed: row.state === "SUCCESS",
+          cancelled: false,
         },
   )
   const unique = (of: typeof rows) => [...new Set(of.map((row) => row.name))]
+  // One that runs again, or ran, is there twice.
+  const others = new Set(
+    rows.filter((row) => !row.cancelled).map((row) => row.name),
+  )
   return {
     ran: unique(rows),
     pending: unique(rows.filter((row) => row.pending)),
-    failed: unique(rows.filter((row) => !row.pending && !row.passed)),
+    failed: unique(
+      rows.filter((row) => !row.pending && !row.passed && !row.cancelled),
+    ),
+    cancelled: unique(
+      rows.filter((row) => row.cancelled && !others.has(row.name)),
+    ),
   }
 }
 
@@ -132,14 +143,23 @@ function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
   const rollup = node.commits.nodes[0]?.commit.statusCheckRollup
   const state = rollup?.state
   const contexts = (rollup?.contexts?.nodes ?? []).filter((row) => row !== null)
-  const { ran, pending, failed } = namesOf(contexts)
-  const checks = state
+  const { ran, pending, failed, cancelled } = namesOf(contexts)
+  const said = state
     ? (CHECKS[state] ?? "unknown")
     : refused
       ? "unknown"
       : "none"
   const whole =
-    checks === "none" || rollup?.contexts?.totalCount === contexts.length
+    said === "none" || rollup?.contexts?.totalCount === contexts.length
+  // GitHub adds a cancelled one up as a failure.
+  const checks =
+    said === "failed" && whole && ran.length > 0 && failed.length === 0
+      ? pending.length > 0
+        ? "running"
+        : cancelled.length > 0
+          ? "cancelled"
+          : "passed"
+      : said
   const author = node.author?.login ?? "ghost"
   return {
     number: node.number,
@@ -157,6 +177,7 @@ function toPull(node: Node, refused: boolean): ForgeOpenPullRequest {
       checks === "running" && whole && onlyHeld(pending) ? "held" : checks,
     pending,
     failed,
+    cancelled,
     ...(whole ? { ran } : {}),
     review: REVIEWS[node.reviewDecision ?? ""] ?? null,
     rules: RULES[node.mergeStateStatus ?? ""] ?? null,

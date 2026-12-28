@@ -117,8 +117,18 @@ const pull = z.object({
   draft: z.boolean(),
   base: z.string(),
   checks: z
-    .enum(["passed", "failed", "running", "held", "none", "unknown"])
-    .describe("held: only Renovate's waiting time is not over."),
+    .enum([
+      "passed",
+      "failed",
+      "running",
+      "held",
+      "cancelled",
+      "none",
+      "unknown",
+    ])
+    .describe(
+      "held: only Renovate's waiting time is not over. cancelled: none failed, but some were cancelled before they were done. With batching, the slow checks do not count here.",
+    ),
   conflicts: z.boolean().nullable(),
   merged: z.boolean().describe("Merged just now, and about to leave the list."),
   closed: z

@@ -8,6 +8,7 @@ import { OUTSIDE, RESUME } from "@/lib/strings/fix"
 import { plain } from "./abandon"
 import { oneLine } from "./claude-sessions"
 import { failureKey, readFailures, type FailedCheck } from "./failures"
+import { isUnderWay } from "./restart"
 import { PUSHED, returnsOf } from "./returns"
 import { timelineOf } from "./store"
 import { MAX_WAIT_MS, WAIT_MARK } from "./wait"
@@ -230,11 +231,14 @@ export async function lookAtPull(
   if (
     counted.length === 0 ||
     !required.every(has) ||
-    counted.some((check) => check.state === "pending")
+    counted.some(isUnderWay)
   ) {
     return { state: "pending" }
   }
-  const failing = counted.filter((check) => check.state === "failed")
+  // Its session runs a cancelled one again, as any other.
+  const failing = counted.filter(
+    (check) => check.state === "failed" || check.stopped,
+  )
   return failing.length === 0
     ? { state: "passed" }
     : {

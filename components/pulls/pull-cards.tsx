@@ -32,6 +32,7 @@ const CHECK_TONES: Record<PullRow["checks"], Tone> = {
   failed: "danger",
   running: "primary",
   held: "neutral",
+  cancelled: "neutral",
   none: "neutral",
   unknown: "neutral",
 }

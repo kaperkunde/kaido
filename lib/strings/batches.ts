@@ -35,6 +35,10 @@ export const BATCH = {
     `${named(names)} did not run on ${branch}, so it is not known whether this works. Look at the workflow and the names in the fix setup.`,
   noMachine:
     "No machine picked the tests of its batch up in 3 days. Look at what runs them.",
+  cancelled:
+    "The tests of its batch were cancelled three times before they were done. Look at what cancels them.",
+  trialCancelled:
+    "The checks were cancelled before they were done, so the trial saw nothing. Run it again.",
   timedOut: (names: string[], minutes: number) =>
     `${named(names)} did not finish in ${minutes} minutes in its batch.`,
   refused: (base: string) =>
@@ -48,7 +52,7 @@ export const BATCH = {
     `Tests ${numbers(list)} on the newest ${base}`,
   testsBase: (base: string) => `Tests ${base} alone`,
   moved: (base: string) => `${base} has moved: built again`,
-  cut: "GitHub cancelled the tests, as no machine took them in a day: queued again",
+  cut: "The tests were cancelled before they were done: queued again",
   changed: "Something in it changed: built again",
   failed: (names: string[]) => `Failed: ${named(names)}`,
   again: "Failed alone: tested once more",

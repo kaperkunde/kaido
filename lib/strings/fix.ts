@@ -296,6 +296,8 @@ export const CHECKS = {
   timedOut: "CI did not finish in time.",
   noMachine:
     "No machine picked its tests up in 3 days. Look at what runs them. It still merges by itself once they pass.",
+  keepsCancelled:
+    "Its checks were cancelled before they were done, and Kaido could not get them to run to the end. Run them again, and look at what cancels them. It still merges by itself once they pass.",
   refused: "The merge was refused.",
   keepsMoving: (branch: string) =>
     `Its checks passed, but ${branch} moved each time before it could be merged.`,
@@ -393,6 +395,8 @@ export const MACHINE = {
   permissionChip: "Waits for a permission",
   /** Its checks were on older code. The detail names the branch. */
   updated: "Tested again with the newest code",
+  /** They were cancelled. The detail names them. */
+  restarted: "Its tests were cancelled: started again",
 }
 
 /** Checks that fail for a reason outside the code. */

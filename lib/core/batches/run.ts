@@ -4,6 +4,7 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { MAX_QUEUE_MS } from "@/lib/core/fix/free-machine"
+import { isUnderWay } from "@/lib/core/fix/restart"
 import { advance, landedFix, NO_CHECKS_MS } from "@/lib/core/fix/machine"
 import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
@@ -51,7 +52,10 @@ const STEPS_MAX = 8
  */
 const MOVES_MAX = 3
 
-/** So often GitHub gives up on its queue in the time a test may wait there. */
+/**
+ * So often GitHub gives up on its queue in the time a test may wait there, and
+ * so often may something else cancel it.
+ */
 const CUTS_MAX = Math.ceil(MAX_QUEUE_MS / (24 * 60 * 60_000))
 
 const transient = (code: string) =>
@@ -408,7 +412,7 @@ async function test(
       return true
     }
     // Others come first, or no machine is free: they can still start.
-    const busy = checks.runs.some(({ state }) => state === "pending")
+    const busy = checks.runs.some(isUnderWay)
     const since = (from: Date) => now.getTime() - from.getTime()
     if (
       busy
@@ -421,7 +425,11 @@ async function test(
     }
     const waited =
       busy || checks.runs.some((run) => isCut(run, batch.testingAt!))
-    const said = waited ? BATCH.noMachine : BATCH.never(missing, batch.branch)
+    const said = checks.runs.some((run) => run.stopped)
+      ? BATCH.trialCancelled
+      : waited
+        ? BATCH.noMachine
+        : BATCH.never(missing, batch.branch)
     await over(place, batch, "stopped", said)
     return true
   }
@@ -462,6 +470,12 @@ async function test(
       if (countOf(batch, BATCH.cut) < CUTS_MAX - 1) {
         // The same test once more: it was not run.
         return Boolean(await rebuild(place, batch, BATCH.cut, {}))
+      }
+      if (!judged.waited) {
+        await over(place, batch, "stopped", BATCH.cancelled, {
+          stop: BATCH.cancelled,
+        })
+        return true
       }
     // falls through
     case "no_machine":

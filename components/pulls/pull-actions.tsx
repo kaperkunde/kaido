@@ -59,6 +59,7 @@ function plan(pull: PullRow): Plan | string | null {
     pull.notStarted.length > 0 ||
     pull.checks === "running" ||
     pull.checks === "held" ||
+    pull.checks === "cancelled" ||
     pull.checks === "unknown" ||
     (pull.conflicts === null && !bare)
   ) {
