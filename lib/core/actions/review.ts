@@ -19,6 +19,7 @@ import {
   verdictInputSchema,
 } from "@/lib/core/contracts/verdict"
 import { fitting, leftOut } from "@/lib/core/fitting"
+import { refileIssue } from "@/lib/core/fix/refile"
 import { setIssueApp } from "@/lib/core/issues/app-choice"
 import { leftSchema, setConfidential } from "@/lib/core/issues/confidential"
 import { readRecommended } from "@/lib/core/issues/labels"
@@ -825,6 +826,51 @@ export const chooseIssueApp = defineAction({
   },
 })
 
+export const refileFixerIssue = defineAction({
+  name: "refile_fixer_issue",
+  title: "File a fixer's issue for another app",
+  description:
+    "Use this when an issue the fixer filed (filedByFixer in get_issue) is about another app than the one it is in. That app gets a new issue with text, or the problem joins the issue it has about the same. No report, watcher or name goes along. First show the person the app and the exact text, and ask whether anything in it is private: others may read the issues of an app with a public page or repository. The issue then closes as a duplicate of the new one, or stays open where others reported it or follow it. The new one is no trusted request: a fix for it needs a person's approval.",
+  kind: "write",
+  input: z.object({
+    number,
+    app: app.describe("The slug of the app it is about."),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4000)
+      .describe(
+        "The whole report for that app, without anything private to the first one. The first line is the title. Links, addresses and secrets are taken out.",
+      ),
+    checked: z
+      .boolean()
+      .describe(
+        "The person read exactly this text and agreed that this app gets it. Nothing is filed without that.",
+      ),
+  }),
+  output: z.object({
+    number: z.number().int().describe("The issue in the other app."),
+    closed: z
+      .boolean()
+      .describe("The first issue was closed as a duplicate of it."),
+  }),
+  async run(ctx, input) {
+    const issue = await findIssue(ctx, input.number)
+    if (!issue.ok) return issue
+    const found = await findAppRow(ctx, input.app)
+    if (!found.ok) return found
+    return refileIssue(ctx.db, {
+      issueId: issue.id,
+      appId: found.app.id,
+      text: input.text,
+      checked: input.checked,
+      by: decider(ctx),
+      now: ctx.now,
+    })
+  },
+})
+
 const CONFIDENTIAL_MAX = 50
 
 export const setIssueConfidential = defineAction({
@@ -1457,6 +1503,7 @@ export const actions: AnyAction[] = [
   closeIssue,
   reopenClosedIssue,
   chooseIssueApp,
+  refileFixerIssue,
   setIssueConfidential,
   addTeamNote,
   commentToFixer,

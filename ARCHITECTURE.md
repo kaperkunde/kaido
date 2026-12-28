@@ -791,6 +791,14 @@ wizard does not take it for the user's own first app.
   something a fixer filed, or a private source. The last is when the session
   could read a repository not known to be public, and the app has a portal or a
   repository not known to be private.
+- One that went to the wrong app does not move. A person has it filed anew for
+  the right one (`refile_fixer_issue`, `lib/core/fix/refile.ts`), with a text
+  they checked: the old reports, watchers and names stay behind. The new issue is
+  a fixer's as well, so it is reviewed and its fix needs a person, and it is
+  confidential where the old one is. The finding and the run that waits for it
+  follow. The old issue closes as a duplicate, the one kind across apps, so
+  whatever else waits for it follows too; with others' reports or watchers on it
+  it stays open.
 - With `Wait: yes` and `needs_person`, the run waits for the issue
   (`waitingForIssueId`): a fix run as `queued` with its session, without a place
   (`issue-wait.ts`); a pull request run where it stopped (`endPullWaits`). At

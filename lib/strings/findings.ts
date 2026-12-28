@@ -47,6 +47,10 @@ export const FINDING = {
   /** In an issue's activity. */
   created: (run: string, by?: string) =>
     `Filed by the fixer in ${run}${by ? `, approved by ${by}` : ""}`,
+  refiled: (issue: number, by: string) =>
+    `Filed by the fixer as #${issue}, sent to this app by ${by}`,
+  sentTo: (issue: number, app: string) =>
+    `What the fixer filed here belongs to ${app}: #${issue}`,
   again: (run: string) => `The fixer met this again in ${run}`,
   told: (issue: Parameters<typeof named>[0], run: string) =>
     `The fixer filed ${named(issue)} in ${run}`,
@@ -80,6 +84,25 @@ export const FINDING = {
     "What stopped an earlier session is solved, and the change is live. Try again what did not work for it.",
   pushedTo: (branch: string) =>
     `The earlier session may have pushed work to the branch \`${branch}\`. Look there first, and take over into your own branch what is right.`,
+}
+
+/** What a fixer filed went to the wrong app. */
+export const REFILE = {
+  open: "Belongs to another app",
+  title: "File it for another app",
+  hint: "The other app gets a new issue with the words below and nothing else from here. This issue closes as its duplicate, or stays open where others reported it or follow it.",
+  text: "What the other app gets",
+  textHint:
+    "Take out what is private to this app. Others may read issues of an app with a public page or a public repository.",
+  checked: "I read this, and the other app may have all of it.",
+  send: "File it there",
+  sending: "Filing…",
+  cancel: "Cancel",
+  notChecked: "First check that nothing private is in the text.",
+  notFiled: "The fixer did not file this issue.",
+  sameApp: "It is in that app already.",
+  closed: "The issue is closed. Reopen it first.",
+  reason: "What the fixer filed belongs to another app.",
 }
 
 export const KAIDO_PROBLEMS = {
