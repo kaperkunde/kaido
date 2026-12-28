@@ -1,13 +1,15 @@
+import { sameJson } from "@kaperkunde/mcp"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { oneLine, upTo } from "@/lib/core/fix/cut"
+import { fromAnonymous } from "@/lib/core/fix/origin"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { scrub } from "@/lib/core/fix/scrub"
-import { FINAL_STATES } from "@/lib/core/fix/states"
+import { FINAL_STATES, isFinal, LISTENING } from "@/lib/core/fix/states"
 import { quoteUntrusted } from "@/lib/core/security/quote"
-import type { Db } from "@/lib/db"
+import type { Db, DbTx } from "@/lib/db"
 import type { FixRun, Prisma, ToolCall } from "@/lib/generated/prisma/client"
-import type { ToolCallState } from "@/lib/generated/prisma/enums"
+import type { FixState, ToolCallState } from "@/lib/generated/prisma/enums"
 import { PCP, pcpErrors, TOOL_WORDS } from "@/lib/strings/pcp"
 
 import {
@@ -20,14 +22,15 @@ import {
   type Ran,
 } from "./client"
 import { isConnected } from "./connection"
-import { OPEN_CALLS } from "./open"
+import { cancelCalls, OPEN_CALLS } from "./open"
 
 /**
  * One call of a PCP tool that a session asked for. Two gates, one after the
- * other. Kaido's: the tool is on the app's list, which only a person writes, or
- * a person said yes to this very call. Then PCP's own, for Kaido's token: where
- * its owner is asked too, they answer on PCP's page. Kaido passes PCP no yes,
- * and nothing a session or a report says opens either gate.
+ * other. Kaido's: the tool is on the app's list, which only a person writes, and
+ * still what it was then, or a person said yes to this very call. Then PCP's
+ * own, for Kaido's token: where its owner is asked too, they answer on PCP's
+ * page. Kaido passes PCP no yes, and nothing a session or a report says opens
+ * either gate.
  */
 
 /** Of one run, over all its sessions. */
@@ -40,21 +43,53 @@ const RESULT_MAX = 100_000
 /** A call that runs longer was cut off: its request ends well before. */
 const RUNNING_MS = 5 * 60_000
 
-type App = { id: string; fixerTools: boolean; allowedTools: string[] }
 type By = { userId: string; name: string }
 
 const OPEN: readonly ToolCallState[] = OPEN_CALLS
 export const isOpen = (state: ToolCallState) => OPEN.includes(state)
 
-export async function appOf(db: Db, run: Pick<FixRun, "issueId">) {
+/** A run whose session may ask. */
+export const ASKING: FixState[] = ["starting", ...LISTENING]
+
+async function appOf(db: DbTx, run: Pick<FixRun, "issueId">) {
   const { app } = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
-    select: {
-      app: { select: { id: true, fixerTools: true, allowedTools: true } },
-    },
+    select: { app: { select: { id: true, fixerTools: true } } },
   })
-  return app satisfies App
+  return app
 }
+
+/** The run's state, which stays so until the transaction ends. */
+async function heldState(
+  tx: Prisma.TransactionClient,
+  id: string,
+): Promise<FixState> {
+  await tx.$queryRaw`SELECT "id" FROM "FixRun" WHERE "id" = ${id} FOR UPDATE`
+  return (await tx.fixRun.findUniqueOrThrow({ where: { id } })).state
+}
+
+type Known = { tier: string; inputSchema: string | null }
+
+type ToolReason = keyof typeof PCP.eachTime | null
+
+/** Why a tool asks for each call, or null: a person may allow it for good. */
+async function whyEachTime(
+  db: Db,
+  tool: Known,
+  issueId: string,
+): Promise<ToolReason> {
+  if (tool.tier === "destructive") return "destructive"
+  if (tool.inputSchema === null) return "unknown"
+  return (await fromAnonymous(db, issueId)) ? "anonymous" : null
+}
+
+/** Whether a tool does and takes what it did. */
+const unchanged = (before: Known, now: Known) =>
+  before.tier === now.tier &&
+  sameJson(
+    JSON.parse(before.inputSchema ?? "null"),
+    JSON.parse(now.inputSchema ?? "null"),
+  )
 
 /** Whether the run's session may ask for tools at all. */
 export async function mayUseTools(
@@ -76,6 +111,29 @@ export const shownArgs = (args: unknown) =>
         .map((i) => `\\u${hidden.charCodeAt(i).toString(16).padStart(4, "0")}`)
         .join(""),
   )
+
+const STAND_IN_KEYS = ["$result", "$secret"]
+const inBrackets = (text: string) =>
+  [...text.matchAll(/\[([^[\]]*)\]/g)].some(([, words]) =>
+    /\b(kept|secrets?|redacted)\b|\$(result|secret)\b/i.test(words!),
+  )
+
+/**
+ * Whether something in it stands for a value that only PCP knows: an object it
+ * fills in, or the words in brackets it writes where it kept one back. The card
+ * could not show what is sent.
+ */
+function hasStandIn(args: unknown): boolean {
+  let found = false
+  JSON.stringify(args, (key, value: unknown) => {
+    found ||=
+      STAND_IN_KEYS.includes(key) ||
+      inBrackets(key) ||
+      (typeof value === "string" && inBrackets(value))
+    return value
+  })
+  return found
+}
 
 /** On the issue's timeline, and only the team reads that. */
 async function note(
@@ -109,57 +167,80 @@ export async function askForCall(
   if (args.length > ARGS_MAX) {
     return fail("INVALID", `arguments: at most ${ARGS_MAX} characters`)
   }
+  if (hasStandIn(asked.args)) return fail("INVALID", pcpErrors.standIn)
   const mine = { fixRunId: run.id }
   if ((await db.toolCall.count({ where: mine })) >= CALLS_MAX) {
     return fail("RATE_LIMITED", "This run has made all the calls it may make.")
   }
   const found = await describeTool(db, run.orgId, tool)
   if (!found.ok) return found
-  // Read last: it may have been taken off the list meanwhile.
-  const app = await appOf(db, run)
-  if (!app.fixerTools) return fail("FORBIDDEN", pcpErrors.off)
-  const allowed = app.allowedTools.includes(tool)
-  if (!allowed) {
-    const waiting = await db.toolCall.findMany({
-      where: { ...mine, state: "waiting" },
-    })
-    // Sent twice: one card.
-    const same = waiting.find((row) => row.tool === tool && row.args === args)
-    if (same) return ok({ call: same })
-    if (waiting.length >= ASKED_MAX) {
-      return fail(
-        "RATE_LIMITED",
-        "Too many calls wait for an answer. Wait for those first.",
-      )
-    }
-  }
+  const each = await whyEachTime(db, found, run.issueId)
   const why = oneLine(scrub(asked.why), WHY_MAX)
-  const call = await db.toolCall.create({
-    data: {
-      ...mine,
-      orgId: run.orgId,
-      tool,
-      tier: found.tier,
-      args,
-      why,
-      createdAt: now,
-      ...(allowed
-        ? { state: "running", startedAt: now }
-        : { state: "waiting", asked: true }),
+  // Read last, with the run held: it may have been stopped meanwhile, or the
+  // tool taken off the list.
+  const made = await db.$transaction(
+    async (tx): Promise<Result<{ call: ToolCall; allowed: boolean }>> => {
+      if (!ASKING.includes(await heldState(tx, run.id))) {
+        return fail("CONFLICT", pcpErrors.over)
+      }
+      const app = await appOf(tx, run)
+      if (!app.fixerTools) return fail("FORBIDDEN", pcpErrors.off)
+      const of = { appId: app.id, tool }
+      const kept = await tx.allowedTool.findUnique({
+        where: { appId_tool: of },
+      })
+      const same = kept !== null && unchanged(kept, found)
+      if (kept && !same) await tx.allowedTool.deleteMany({ where: of })
+      const allowed = same && each === null
+      if (!allowed) {
+        const waiting = await tx.toolCall.findMany({
+          where: { ...mine, state: "waiting" },
+        })
+        // Sent twice: one card.
+        const twin = waiting.find(
+          (row) => row.tool === tool && row.args === args,
+        )
+        if (twin) return ok({ call: twin, allowed })
+        if (waiting.length >= ASKED_MAX) {
+          return fail(
+            "RATE_LIMITED",
+            "Too many calls wait for an answer. Wait for those first.",
+          )
+        }
+      }
+      const call = await tx.toolCall.create({
+        data: {
+          ...mine,
+          orgId: run.orgId,
+          tool,
+          tier: found.tier,
+          inputSchema: found.inputSchema,
+          args,
+          why,
+          createdAt: now,
+          ...(allowed
+            ? { state: "running", startedAt: now }
+            : { state: "waiting", asked: true }),
+        },
+      })
+      await note(
+        tx,
+        run,
+        PCP.activity[allowed ? "uses" : "asks"](
+          run.number,
+          tool,
+          why,
+          oneLine(scrub(args), 500),
+        ),
+        now,
+      )
+      return ok({ call, allowed })
     },
-  })
-  await note(
-    db,
-    run,
-    PCP.activity[allowed ? "uses" : "asks"](
-      run.number,
-      tool,
-      why,
-      oneLine(scrub(args), 500),
-    ),
-    now,
   )
-  if (allowed) await carryOut(db, call, found, now)
+  if (!made.ok) return made
+  const { call } = made
+  if (!made.allowed) return ok({ call })
+  await carryOut(db, call, found, now)
   return ok({
     call: await db.toolCall.findUniqueOrThrow({ where: { id: call.id } }),
   })
@@ -241,14 +322,18 @@ export async function approveCall(
   })
   if (!call) return fail("NOT_FOUND", pcpErrors.answered)
   const { fixRun: run } = call
-  const { appId } = run.issue
+  if (always) {
+    const each = await whyEachTime(db, call, run.issueId)
+    if (each) return fail("INVALID", PCP.eachTime[each])
+  }
   const yes = await db.$transaction(async (tx) => {
+    if (isFinal(await heldState(tx, run.id))) return false
     const { count } = await tx.toolCall.updateMany({
       where: { id: call.id, state: "waiting" },
       data: { state: "approved", decidedBy: by.name },
     })
     if (count === 0) return false
-    if (always) await allow(tx, appId, call.tool)
+    if (always) await allow(tx, run.issue.appId, call.tool, call)
     await note(tx, run, PCP.activity.allowed(call.tool, always), now, by)
     return true
   })
@@ -257,20 +342,18 @@ export async function approveCall(
   return ok({ callId })
 }
 
-/** The row is held, so that two at once lose nothing. */
+/** Keeps what the tool does and takes with it: the yes is for that. */
 async function allow(
-  tx: Prisma.TransactionClient,
+  db: DbTx,
   appId: string,
   tool: string,
+  { tier, inputSchema }: Known,
 ) {
-  await tx.$queryRaw`SELECT "id" FROM "App" WHERE "id" = ${appId} FOR UPDATE`
-  const { allowedTools } = await tx.app.findUniqueOrThrow({
-    where: { id: appId },
-  })
-  if (allowedTools.includes(tool)) return
-  await tx.app.update({
-    where: { id: appId },
-    data: { allowedTools: [...allowedTools, tool].sort() },
+  const as = { tier, inputSchema: inputSchema! }
+  await db.allowedTool.upsert({
+    where: { appId_tool: { appId, tool } },
+    create: { appId, tool, ...as },
+    update: as,
   })
 }
 
@@ -288,11 +371,18 @@ export async function allowTool(
   }
   const found = await describeTool(db, orgId, tool)
   if (!found.ok) return found
-  await db.$transaction((tx) => allow(tx, app.id, tool))
-  const { allowedTools } = await db.app.findUniqueOrThrow({
-    where: { id: app.id },
+  if (found.tier === "destructive") {
+    return fail("INVALID", PCP.eachTime.destructive, { field: "tool" })
+  }
+  if (found.inputSchema === null) {
+    return fail("INVALID", PCP.eachTime.unknown, { field: "tool" })
+  }
+  await allow(db, app.id, tool, found)
+  const rows = await db.allowedTool.findMany({
+    where: { appId: app.id },
+    orderBy: { tool: "asc" },
   })
-  return ok({ allowedTools })
+  return ok({ allowedTools: rows.map((row) => row.tool) })
 }
 
 /** A person says no: it never runs. */
@@ -358,18 +448,26 @@ async function passCall(db: Db, call: ToolCall, now: Date) {
     if (looked.ok && looked.ran) await settleCall(db, call, looked.ran, now)
     return
   }
-  const { count } = await db.toolCall.updateMany({
-    where: { id: call.id, state: "approved" },
-    data: { state: "running", startedAt: now },
-  })
-  if (count === 0) return
-  const running = { ...call, state: "running" as const }
   const tool = await describeTool(db, call.orgId, call.tool)
+  // After that answer: the run may have been stopped meanwhile.
+  const taken = await db.$transaction(async (tx) => {
+    if (isFinal(await heldState(tx, call.fixRunId))) {
+      await cancelCalls(tx, { id: call.id }, now)
+      return false
+    }
+    const { count } = await tx.toolCall.updateMany({
+      where: { id: call.id, state: "approved" },
+      data: { state: "running", startedAt: now },
+    })
+    return count > 0
+  })
+  if (!taken) return
+  const running = { ...call, state: "running" as const }
   const failed = (result: string) =>
     settleCall(db, running, { state: "failed", result }, now)
   if (!tool.ok) return failed(tool.message)
   // Yes was said to what the card showed.
-  if (tool.tier !== call.tier) return failed(pcpErrors.changed)
+  if (!unchanged(call, tool)) return failed(pcpErrors.changed)
   await carryOut(db, running, tool, now)
 }
 
@@ -382,7 +480,14 @@ export async function withdrawCancelled(db: Db): Promise<void> {
   for (const { id, orgId, requestId } of calls) {
     // Once: PCP lets it lapse by itself too.
     await db.toolCall.update({ where: { id }, data: { requestId: null } })
-    await withdrawRequest(db, orgId, requestId!)
+    try {
+      await withdrawRequest(db, orgId, requestId!)
+    } catch (error) {
+      console.error(
+        "[pcp] withdrawal failed",
+        error instanceof Error ? error.name : "error",
+      )
+    }
   }
 }
 
@@ -425,7 +530,12 @@ const cardFields = {
           id: true,
           number: true,
           title: true,
-          app: { select: { name: true } },
+          app: {
+            select: {
+              name: true,
+              repos: { select: { repo: { select: { private: true } } } },
+            },
+          },
         },
       },
     },
@@ -436,6 +546,14 @@ const cardFields = {
 export const NEEDS_PERSON = {
   state: { in: ["waiting", "at_pcp"] },
 } satisfies Prisma.ToolCallWhereInput
+
+/** One that is public decides. */
+const allPrivate = (repos: (boolean | null)[]): boolean | null =>
+  repos.includes(false)
+    ? false
+    : repos.length === 0 || repos.includes(null)
+      ? null
+      : true
 
 export type ToolCard = Awaited<ReturnType<typeof callsAsked>>[number]
 
@@ -454,12 +572,21 @@ export async function callsAsked(
     orderBy: { createdAt: "asc" },
     include: cardFields,
   })
+  // One after another: they are few.
+  const each = new Map<string, ToolReason>()
+  for (const call of rows) {
+    each.set(call.id, await whyEachTime(db, call, call.fixRun.issue.id))
+  }
   return rows.map(({ fixRun, ...call }) => ({
     id: call.id,
     tool: call.tool,
     tier: call.tier,
     args: call.args,
     why: call.why,
+    /** Why it cannot be allowed for good, and stays with "once". */
+    eachTime: each.get(call.id) ?? null,
+    /** Whether all of the app's repositories are. Null: not known. */
+    private: allPrivate(fixRun.issue.app.repos.map(({ repo }) => repo.private)),
     /** PCP's own page, where its owner is asked. */
     pcpUrl: call.state === "at_pcp" ? call.requestUrl : null,
     askedAt: call.createdAt.toISOString(),

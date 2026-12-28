@@ -121,6 +121,8 @@ const described = z.object({
 
 export type PcpTool = {
   tier: Tier
+  /** What it takes, as JSON. Null: PCP did not say, or not all of it. */
+  inputSchema: string | null
   /** What PCP takes a call with. It holds for the tool as it is now. */
   handle: string
   /** Its description and arguments, for the session. */
@@ -161,6 +163,8 @@ export async function describeTool(
     return ok({
       tier,
       handle,
+      inputSchema:
+        inputSchema === undefined ? null : JSON.stringify(inputSchema),
       about: [
         description ?? "",
         ...(inputSchema ? [`Arguments: ${JSON.stringify(inputSchema)}`] : []),

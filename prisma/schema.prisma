@@ -499,8 +499,6 @@ model App {
   pushIssuesToForge         Boolean      @default(false)
   /// Whether its fixers may look up the connected PCP's tools and ask for them.
   fixerTools                Boolean      @default(false)
-  /// Those a person allowed for good, as "server/tool".
-  allowedTools              String[]     @default([])
   /// Removed while it had issues or reports: kept, but nothing lists it or
   /// works for it (lib/core/apps/live.ts).
   archivedAt                DateTime?
@@ -516,8 +514,26 @@ model App {
   webhookDelivery WebhookDelivery?
   outageMonitors  OutageMonitor[]
   problemsOf      InstallSettings[]
+  /// Those a person allowed for good.
+  allowedTools    AllowedTool[]
 
   @@unique([orgId, slug])
+}
+
+/// A tool of the connected PCP that an app's fixers use without asking, as it
+/// was when a person said so. Once it differs, it is asked for again.
+model AllowedTool {
+  appId       String
+  app         App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  /// "server/tool".
+  tool        String
+  /// read or write. A destructive one is never kept.
+  tier        String
+  /// What it takes, as JSON. Untrusted.
+  inputSchema String
+  createdAt   DateTime @default(now())
+
+  @@id([appId, tool])
 }
 
 model ApiKey {
@@ -1920,30 +1936,32 @@ enum ToolCallState {
 
 /// One call of a PCP tool that a fix run's session asked for.
 model ToolCall {
-  id         String        @id @default(cuid())
-  orgId      String
-  fixRunId   String
-  fixRun     FixRun        @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  id          String        @id @default(cuid())
+  orgId       String
+  fixRunId    String
+  fixRun      FixRun        @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
   /// "server/tool".
-  tool       String
+  tool        String
   /// read, write or destructive, as PCP said when it was asked for.
-  tier       String
+  tier        String
+  /// What it took then, as JSON. Null: PCP did not say. Untrusted.
+  inputSchema String?
   /// The JSON exactly as it is shown and sent. Untrusted.
-  args       String
+  args        String
   /// The session's reason. Untrusted.
-  why        String
-  state      ToolCallState @default(waiting)
+  why         String
+  state       ToolCallState @default(waiting)
   /// It was not allowed: a person had to answer, here or in PCP.
-  asked      Boolean       @default(false)
-  decidedBy  String?
+  asked       Boolean       @default(false)
+  decidedBy   String?
   /// PCP's own permission request, and its page.
-  requestId  String?
-  requestUrl String?
+  requestId   String?
+  requestUrl  String?
   /// What the tool answered, until the run ends. Untrusted.
-  result     String?
-  createdAt  DateTime      @default(now())
-  startedAt  DateTime?
-  finishedAt DateTime?
+  result      String?
+  createdAt   DateTime      @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
 
   @@index([fixRunId, createdAt])
   @@index([orgId, state])

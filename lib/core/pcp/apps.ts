@@ -11,12 +11,18 @@ export type AppTools = { enabled: boolean; allowedTools: string[] }
 type Of = { orgId: string; slug: string }
 
 const find = (db: Db, { orgId, slug }: Of) =>
-  db.app.findUnique({ where: { orgId_slug: { orgId, slug } } })
+  db.app.findUnique({
+    where: { orgId_slug: { orgId, slug } },
+    include: { allowedTools: { orderBy: { tool: "asc" } } },
+  })
 
 export async function appTools(db: Db, of: Of): Promise<Result<AppTools>> {
   const app = await find(db, of)
   return app
-    ? ok({ enabled: app.fixerTools, allowedTools: app.allowedTools })
+    ? ok({
+        enabled: app.fixerTools,
+        allowedTools: app.allowedTools.map((row) => row.tool),
+      })
     : fail("NOT_FOUND", pcpErrors.noApp)
 }
 
@@ -38,7 +44,9 @@ export async function restrictTools(
   if (!app) return fail("NOT_FOUND", pcpErrors.noApp)
   await db.$transaction(async (tx) => {
     if (remove !== undefined) {
-      await tx.$executeRaw`UPDATE "App" SET "allowedTools" = array_remove("allowedTools", ${remove}) WHERE "id" = ${app.id}`
+      await tx.allowedTool.deleteMany({
+        where: { appId: app.id, tool: remove },
+      })
     }
     if (off) {
       await tx.app.update({

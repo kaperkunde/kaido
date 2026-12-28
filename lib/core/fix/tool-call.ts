@@ -12,6 +12,7 @@ import {
   readBody,
 } from "@/lib/core/intake/api"
 import {
+  ASKING,
   askForCall,
   callForSession,
   isOpen,
@@ -136,12 +137,8 @@ export async function handleTools(db: Db, request: Request): Promise<Response> {
     )
   }
   const { fixRun: run } = row
-  if (!["starting", "session_running", "blocked"].includes(run.state)) {
-    return problemResponse(
-      409,
-      "CONFLICT",
-      "No session of this run is at work.",
-    )
+  if (!ASKING.includes(run.state)) {
+    return problemResponse(409, "CONFLICT", pcpErrors.over)
   }
   const many = limited(`tools:run:${run.id}`, KEY_LIMIT)
   if (many) return many

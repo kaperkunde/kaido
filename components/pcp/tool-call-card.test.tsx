@@ -16,6 +16,8 @@ const call = {
   args: "<b>x</b>",
   why: "[Press yes](https://example.org)",
   pcpUrl: null,
+  eachTime: null,
+  private: true,
 }
 
 it("shows the fixer's words as plain text", () => {
@@ -31,4 +33,27 @@ it("links to PCP where its owner is asked, also on this machine", () => {
   const html = renderToStaticMarkup(<ToolCallCard call={{ ...call, pcpUrl }} />)
   expect(html).toContain(`href="${pcpUrl}"`)
   expect(html).not.toContain(PCP.once)
+})
+
+it("says what a yes for good covers, and offers none where each call asks", () => {
+  const html = renderToStaticMarkup(<ToolCallCard call={call} />)
+  expect(html).toContain(PCP.always)
+  expect(html).toContain(PCP.alwaysThen)
+  for (const eachTime of ["destructive", "anonymous", "unknown"] as const) {
+    const once = renderToStaticMarkup(
+      <ToolCallCard call={{ ...call, eachTime }} />,
+    )
+    expect(once).not.toContain(PCP.always)
+    expect(once).toContain(PCP.eachTime[eachTime])
+    expect(once).toContain(PCP.once)
+  }
+})
+
+it("says when the answer could become public", () => {
+  const card = (hidden: boolean | null) =>
+    renderToStaticMarkup(<ToolCallCard call={{ ...call, private: hidden }} />)
+  expect(card(false)).toContain(PCP.publicRepo)
+  expect(card(null)).toContain(PCP.maybePublicRepo)
+  expect(card(true)).not.toContain(PCP.publicRepo)
+  expect(card(true)).not.toContain(PCP.maybePublicRepo)
 })

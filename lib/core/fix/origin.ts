@@ -1,6 +1,7 @@
 import { hashToken } from "@/lib/core/security/tokens"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 
 import { fromFixer, sendKeys } from "./findings"
@@ -30,14 +31,47 @@ export async function findingNeedsPerson(
  * issue in to what that run worked on, and so on, whoever approved a fix on the
  * way. What cannot be told counts as no.
  */
-export async function fromTrusted(db: Db, issueId: string): Promise<boolean> {
+export const fromTrusted = (db: Db, issueId: string): Promise<boolean> =>
+  allTheWay(db, issueId, workedOn)
+
+/**
+ * Whether somebody unknown has a word in what led to an issue: a report without
+ * an address, or one sent without a key and never confirmed. It is followed
+ * back the same way, and what cannot be told counts as yes.
+ */
+export const fromAnonymous = async (db: Db, issueId: string) =>
+  !(await allTheWay(db, issueId, knownBehind))
+
+/** The same as `workedOn`, or null where a report is from nobody known. */
+async function knownBehind(db: Db, issueId: string): Promise<string[] | null> {
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    include: { reports: true, findings },
+  })
+  const filed = issue.reports.filter((report) => report.channel === "fixer")
+  const others = issue.reports.filter((report) => report.channel !== "fixer")
+  const unknown = others.some(
+    (report) =>
+      report.trust === "anonymous" || (report.keyless && !report.confirmedAt),
+  )
+  return issue.reports.length === 0 || unknown
+    ? null
+    : foundIn(db, issueId, filed, issue.findings)
+}
+
+/** Follows an issue back to the first ones. False once `step` says null. */
+async function allTheWay(
+  db: Db,
+  issueId: string,
+  step: (db: Db, issueId: string) => Promise<string[] | null>,
+): Promise<boolean> {
   const seen = new Set<string>()
   const next = [issueId]
   while (next.length > 0) {
     const id = next.pop()!
     if (seen.has(id)) continue
     seen.add(id)
-    const before = await workedOn(db, id)
+    const before = await step(db, id)
     if (!before) return false
     next.push(...before)
   }
@@ -58,18 +92,7 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
           app: { select: { alwaysReviewFixes: true } },
         },
       },
-      findings: {
-        include: {
-          fixRun: { select: { issueId: true } },
-          pullRun: {
-            select: {
-              repoId: true,
-              prNumber: true,
-              repo: { select: { private: true } },
-            },
-          },
-        },
-      },
+      findings,
     },
   })
   if (issue.reports.length === 0) return null
@@ -87,13 +110,36 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
         !report.reporter.blockedAt &&
         !report.app.alwaysReviewFixes),
   )
-  const findings = issue.findings.map((finding) => finding.id)
-  if (!allMayStart || !(await allOnRecord(db, issueId, filed, findings))) {
-    return null
-  }
+  return allMayStart ? foundIn(db, issueId, filed, issue.findings) : null
+}
 
+const findings = {
+  include: {
+    fixRun: { select: { issueId: true } },
+    pullRun: {
+      select: {
+        repoId: true,
+        prNumber: true,
+        repo: { select: { private: true } },
+      },
+    },
+  },
+} satisfies Prisma.Issue$findingsArgs
+
+/**
+ * The issues of the runs that filed these reports of an issue, by its findings,
+ * or null where that is not known.
+ */
+async function foundIn(
+  db: Db,
+  issueId: string,
+  filed: { sendKeyHash: string | null }[],
+  rows: Prisma.FixerFindingGetPayload<typeof findings>[],
+): Promise<string[] | null> {
+  const ids = rows.map((row) => row.id)
+  if (!(await allOnRecord(db, issueId, filed, ids))) return null
   const before: string[] = []
-  for (const { fixRun, pullRun } of issue.findings) {
+  for (const { fixRun, pullRun } of rows) {
     if (fixRun) {
       before.push(fixRun.issueId)
       continue

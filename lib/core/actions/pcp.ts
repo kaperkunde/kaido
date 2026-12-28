@@ -24,7 +24,9 @@ const tools = z.object({
     .describe("Whether its fixers may ask for tools of the connected PCP."),
   allowedTools: z
     .array(z.string())
-    .describe("Those that run without asking a person, as server/tool."),
+    .describe(
+      "Those that run without asking a person, as server/tool. They still ask where an anonymous report is behind the fix, or once the tool changed.",
+    ),
 })
 
 export const getPcp = defineAction({
@@ -37,7 +39,9 @@ export const getPcp = defineAction({
   output: z.object({
     state: z
       .enum(["none", "connected", "lost"])
-      .describe("lost: somebody ended the connection in PCP."),
+      .describe(
+        "lost: PCP refused Kaido's token, or Kaido can no longer read it.",
+      ),
     address: z.string().nullable(),
     connectedBy: z.string().nullable(),
     connectedAt: z.string().nullable(),
@@ -85,6 +89,18 @@ export const listToolCalls = defineAction({
         tier: z.string().describe("read, write or destructive"),
         args: z.string(),
         why: z.string(),
+        eachTime: z
+          .enum(["destructive", "anonymous", "unknown"])
+          .nullable()
+          .describe(
+            "Why the tool cannot be allowed for good from this call: it can delete or overwrite, somebody unknown is behind the fix, or PCP does not say what it takes.",
+          ),
+        private: z
+          .boolean()
+          .nullable()
+          .describe(
+            "Whether all repositories of the app are private. Null: not known.",
+          ),
         pcpUrl: z
           .string()
           .nullable()
