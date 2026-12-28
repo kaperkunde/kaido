@@ -102,6 +102,7 @@ import {
   MAX_QUEUE_MS,
   waitsForMachine,
 } from "./free-machine"
+import { BLOCKED, isLate, lateUnderWay, UPDATES_MAX } from "./late"
 import { inert, noteSection, readNote } from "./note"
 import {
   afterLook,
@@ -132,8 +133,7 @@ import {
 } from "./returns"
 import { readProtectedWhy } from "./protected"
 import { archiveSession, settle } from "./settle"
-import { freePlaces } from "./places"
-import { BUSY_STATES, CI, NOT_WAITING } from "./states"
+import { CI } from "./states"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
 import {
@@ -177,11 +177,6 @@ export const CI_SETTLE_MS = 2 * MINUTE
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 /** GitHub's compare lists no more files than this. */
 const COMPARE_LIMIT = 300
-/** How often a late run is tested anew because its target branch moved. */
-const UPDATES_MAX = 3
-/** A late run that waits for a person this long lets the next one go. */
-const ASIDE_AFTER_MS = 60 * MINUTE
-
 export const NEEDS_HUMAN_LABEL = "needs-human"
 
 type Forge = { forge: ForgeAdapter; repo: RepoName }
@@ -1030,9 +1025,6 @@ function saidOf(run: FixRun, text: string | undefined) {
   if (!text || returnsOf(run).length === 0) return undefined
   return { said: oneLine(scrub(oneLine(readNote(text) ?? text, 4000)), 800) }
 }
-
-/** The timeline event of a session that waits for a person in there. */
-const BLOCKED = "Waiting for you"
 
 /** Whether its session was sent back to complete the question it asked. */
 function completing(run: FixRun): boolean {
@@ -2708,20 +2700,6 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   await merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
 }
 
-/** Its checks came in late: they can be from long before what is there now. */
-const isLate = (run: FixRun) => eventAt(run, MACHINE.again) !== null
-
-/** Its session has waited for a person for a while. */
-const stepsAside = (run: FixRun, now: Date) =>
-  run.state === "blocked" &&
-  now.getTime() -
-    latest(
-      run.createdAt,
-      eventAt(run, BLOCKED),
-      eventAt(run, PERMISSION.asks),
-    ).getTime() >=
-    ASIDE_AFTER_MS
-
 /**
  * A person got a pull request into the base branch. Where Kaido merges into
  * another one, the branch now holds what is on that: it only goes there.
@@ -2763,47 +2741,29 @@ const ownRuns = (repo: Batching, all: ForgeCheckRun[]): ForgeCheckRun[] => {
 }
 
 /**
- * A run a person got only because its checks were not done in time: once they
- * are, it goes on as it was set to, and everything is looked at again on the
- * way (`deliver`). Not where its branch has moved, or somebody else is at it.
- * Only into a free place, and without batches one for each target branch, as
- * each merge there makes what the next was tested on an old one. One that is
- * stuck on a person holds up nobody: it is tested anew before it merges.
- * False: it stays with the person.
+ * What a run is to do that a person got only because its checks were not done
+ * in time. `go`: they are in. `turn`: too, but another late one is under way
+ * into its branch. `stays`: with the person. Null: the forge does not say.
  */
-export async function lateChecks(
+async function lateStanding(
   db: Db,
   run: FixRun,
   now: Date,
-): Promise<boolean> {
+): Promise<"go" | "turn" | "stays" | null> {
   const target = mergesInto(run)
   if (
     run.state !== "pr_for_human" ||
-    run.ciState !== CI.timedOut ||
+    (run.ciState !== CI.timedOut && run.ciState !== CI.turn) ||
     !target ||
     !run.branch ||
     !run.headSha ||
     !run.prNumber ||
     (await issueClosed(db, run))
   ) {
-    return false
+    return "stays"
   }
-  if ((await freePlaces(db, run.repoId)) <= 0) return false
   const stored = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
-  if (!stored.fixingEnabled) return false
-  if (!stored.batching) {
-    const under = await db.fixRun.findMany({
-      where: {
-        repoId: run.repoId,
-        targetBranch: target,
-        state: { in: ["queued", ...BUSY_STATES] },
-        ...NOT_WAITING,
-      },
-    })
-    if (under.some((other) => isLate(other) && !stepsAside(other, now))) {
-      return false
-    }
-  }
+  if (!stored.fixingEnabled) return "stays"
   const later = await db.fixRun.count({
     where: {
       issueId: run.issueId,
@@ -2812,26 +2772,25 @@ export async function lateChecks(
       number: { gt: run.number },
     },
   })
-  if (later > 0) return false
+  if (later > 0) return "stays"
   const linked = await forgeFor(db, run.repoId)
-  if (!linked.ok) return false
+  if (!linked.ok) return null
   const { forge, repo } = linked
   const head = await forge.getBranch(repo, run.branch)
-  if (!head.ok || head.branch?.sha !== run.headSha) return false
+  if (!head.ok) return null
+  if (head.branch?.sha !== run.headSha) return "stays"
   const checks = await forge.getChecks(repo, run.headSha)
-  if (
-    !checks.ok ||
-    judgeChecks(
-      ownRuns(stored, checks.runs),
-      stored.requiredChecks,
-      CI_SETTLE_MS,
-    ).state === "pending"
-  ) {
-    return false
-  }
+  if (!checks.ok) return null
+  const verdict = judgeChecks(
+    ownRuns(stored, checks.runs),
+    stored.requiredChecks,
+    CI_SETTLE_MS,
+  )
+  if (verdict.state === "pending") return "stays"
   // The person has one into the base branch, which can be another one.
   const pull = await forge.findPullRequest(repo, run.branch, target)
-  if (!pull.ok || pull.pullRequest?.state !== "open") return false
+  if (!pull.ok) return null
+  if (pull.pullRequest?.state !== "open") return "stays"
   const taken = await db.pullRun.count({
     where: {
       repoId: run.repoId,
@@ -2839,14 +2798,46 @@ export async function lateChecks(
       activeKey: { not: null },
     },
   })
-  if (taken > 0) return false
+  if (taken > 0) return "stays"
   // A step that comes first can be known on that one alone.
   const held = await readHold(db, linked, {
     repoId: run.repoId,
     number: run.prNumber,
     head: run.headSha,
   })
-  if (!held.ok || held.why) return false
+  if (!held.ok) return null
+  if (held.why) return "stays"
+  return !stored.batching &&
+    (await lateUnderWay(db, { repoId: run.repoId, branch: target }, now))
+    ? "turn"
+    : "go"
+}
+
+/**
+ * A run a person got only because its checks were not done in time: once they
+ * are, it goes on as it was set to, and everything is looked at again on the
+ * way (`deliver`). Not where its branch has moved, or somebody else is at it.
+ * It does not wait for a free place: in a busy repository there never is one,
+ * and it needs no session. One that has to go back to its own queues for that.
+ * Without batches one goes on at a time for each target branch (`late.ts`), and
+ * the others say that they wait for their turn. False: nothing was written.
+ */
+export async function lateChecks(
+  db: Db,
+  run: FixRun,
+  now: Date,
+): Promise<boolean> {
+  const standing = await lateStanding(db, run, now)
+  const waits = run.ciState === CI.turn
+  if (standing === "turn" && !waits) {
+    const change = { ciState: CI.turn, outcome: MACHINE.turn }
+    return (await move(db, run, change, now, MACHINE.turn)) !== null
+  }
+  if (standing === "stays" && waits) {
+    const change = { ciState: CI.timedOut, outcome: CHECKS.timedOut }
+    return (await move(db, run, change, now)) !== null
+  }
+  if (standing !== "go") return false
   const goesOn = await move(
     db,
     run,

@@ -43,6 +43,7 @@ export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
                   waitingFor={run.waitingFor}
                   waitingForIssue={run.waitingForIssue}
                   waitsForMachine={run.waitsForMachine}
+                  waitsForTurn={run.waitsForTurn}
                 />
                 {run.waitsOutside && (
                   // The session's own words: plain text only.

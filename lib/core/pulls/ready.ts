@@ -2,12 +2,18 @@ import { pullWaitsForMachine } from "@/lib/core/fix/free-machine"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
-import { OUTSIDE } from "@/lib/strings/fix"
+import { MACHINE, OUTSIDE } from "@/lib/strings/fix"
 import { CLOSE, WAITS } from "@/lib/strings/pulls"
 
 import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
-import { isOver, isStuck, waitsForIssue, waitsOutside } from "./store"
+import {
+  isOver,
+  isStuck,
+  waitsForIssue,
+  waitsForTurn,
+  waitsOutside,
+} from "./store"
 
 /**
  * Whether a pull request can be merged now, and if not, what it waits for and
@@ -43,6 +49,8 @@ export type Around = {
   } | null
   /** It was opened, or labelled, for a person to look at first. */
   needsPerson: boolean
+  /** Its fix run goes on by itself after another one. */
+  turn?: boolean
   /** Why it must not be merged yet, however green (./hold). */
   hold: string | null
   /** Kaido's opinion is still to come, or says to fix something first. */
@@ -91,6 +99,7 @@ function merging(
   const fixer = asks ? WAITS.fixerThenPress : WAITS.fixerThenMerge
   if (run.state !== "checking") return others(fixer)
   if (waitsForIssue(run)) return others(WAITS.issueThenMerge)
+  if (waitsForTurn(run)) return others(MACHINE.turn)
   if (isStuck(run)) return you(block ?? WAITS.you)
   // What is stored is about another commit than the one that waits.
   if (pull.headSha !== run.headSha) return others(WAITS.thenMerge([]))
@@ -187,6 +196,7 @@ export function standing(
   if (droppedByRenovate(pull)) return you(CLOSE.dropped)
   if (pull.draft) return others(WAITS.draft)
   if (around.fixRun) return fixing(around.fixRun, false)
+  if (around.turn) return others(MACHINE.turn)
   if (run?.waitingForIssueId && run.headSha === pull.headSha) {
     return others(WAITS.issue)
   }

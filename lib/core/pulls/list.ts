@@ -1,6 +1,7 @@
 import { githubHost } from "@/lib/core/forge/github/app"
 import { waitsForMachine } from "@/lib/core/fix/free-machine"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
+import { CI } from "@/lib/core/fix/states"
 import {
   askedPermission,
   ASKS_PERMISSION,
@@ -23,7 +24,7 @@ import { judgedAs, leftFor } from "./judge"
 import { lastSaid, modelPaused, ownWords, recommend } from "./opinion"
 import { closeWhy, notStarted, standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
-import { isOver, isStuck, waitsForIssue } from "./store"
+import { isOver, isStuck, waitsForIssue, waitsForTurn } from "./store"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -90,7 +91,11 @@ function brief(
 ) {
   // Opened again: what is left of it is what the fixer said.
   const reopened = run?.state === "closed" && !closed
-  const asks = run !== undefined && isStuck(run) && !waitsForIssue(run)
+  const asks =
+    run !== undefined &&
+    isStuck(run) &&
+    !waitsForIssue(run) &&
+    !waitsForTurn(run)
   return run
     ? {
         runId: run.id,
@@ -311,9 +316,6 @@ export async function listOpenPulls(
         : undefined)
     const opener: Opener =
       run || byApp ? "kaido" : pull.isBot ? "bots" : "people"
-    const needsPerson =
-      opener === "kaido" &&
-      (run?.state === "pr_for_human" || pull.labels.includes(NEEDS_HUMAN_LABEL))
     const pullRun = pullRuns.get(`${pull.repoId}#${pull.number}`)
     // It stays a while (./read), so that who pressed Merge sees it happen.
     const merged =
@@ -321,6 +323,21 @@ export async function listOpenPulls(
       (run?.state === "merged" && run.prNumber === pull.number)
     const holder = run && holds(run) ? run : null
     const merges = holder !== null && mergesItself(holder, pull)
+    const active = pullRun && !isOver(pullRun.state) ? pullRun : null
+    const turn =
+      active === null &&
+      run?.state === "pr_for_human" &&
+      run.ciState === CI.turn &&
+      run.headSha === pull.headSha
+    // The label stays on, also once it goes on without one.
+    const goesOn =
+      turn ||
+      merges ||
+      Boolean(active?.merge && (!isStuck(active) || waitsForTurn(active)))
+    const needsPerson =
+      opener === "kaido" &&
+      !goesOn &&
+      (run?.state === "pr_for_human" || pull.labels.includes(NEEDS_HUMAN_LABEL))
     const { closed } = pull
     // A verdict is about the head it was made for.
     const verdict =
@@ -422,6 +439,7 @@ export async function listOpenPulls(
                 queued: waitsForMachine(holder),
               },
               needsPerson,
+              turn,
               hold,
               advice:
                 opinion?.state === "looking"

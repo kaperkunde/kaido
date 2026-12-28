@@ -645,7 +645,7 @@ describe("checks that wait for a machine", () => {
     expect((await bench.run(repo.id)).state).toBe("merged")
   })
 
-  it("still end a merge whose check runs too long or never shows", async () => {
+  it("need a person when one runs too long, and end a merge when one never shows", async () => {
     const { repo } = await setUp({ checks: [queued()] })
     await press(repo)
     await bench.pass(120)
@@ -653,9 +653,10 @@ describe("checks that wait for a machine", () => {
     await bench.pass()
     await bench.pass(61)
     expect(await bench.run(repo.id)).toMatchObject({
-      state: "stopped",
-      outcome: "Not merged. The checks did not finish in time.",
+      state: "checking",
+      blockedOn: "The checks did not finish in time.",
     })
+    expect(await card(repo)).toMatchObject({ needsYou: true })
 
     const other = await setUp(
       { checks: [queued("other")] },
@@ -677,8 +678,215 @@ describe("checks that wait for a machine", () => {
     )
     expect(await card(repo)).toMatchObject({ needsYou: true })
     set(ciCheck("passed"))
+    fakes.forge.commits.set(`${repo.fullName}:sha:topic-1...main`, [])
     await bench.pass(11)
     expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+})
+
+describe("a merge whose checks came in after their time", () => {
+  const set = (sha: string, ...checks: ForgeCheckRun[]) =>
+    fakes.forge.checks.set(sha, checks)
+  /** What is on main is in this commit. */
+  const upToDate = (repo: Repo, sha: string) =>
+    fakes.forge.commits.set(`${repo.fullName}:${sha}...main`, [])
+  /** Kaido's own merge of main into the branch. */
+  const byKaido = (repo: Repo, number: number, by = "kaido-test[bot]") => {
+    const to = `merged:topic-${number}`
+    const commit: ForgeCommit = {
+      sha: to,
+      author: by,
+      committer: "web-flow",
+      verified: true,
+      message: "Merge main",
+    }
+    for (const from of [`sha:topic-${number}`, "main"]) {
+      fakes.forge.commits.set(`${repo.fullName}:${from}...${to}`, [commit])
+    }
+  }
+  const cards = async (repo: Repo) => {
+    await test.db.pullRequestSnapshot.deleteMany()
+    await readPulls(test.db, bench.now())
+    const listed = await listOpenPulls(test.db, repo.orgId, {}, bench.now())
+    return new Map(listed.items.map((item) => [item.number, item]))
+  }
+  /** So many that were pressed and had their time. */
+  async function late(count = 1) {
+    await test.db.githubApp.deleteMany()
+    await makeGithubApp(test.db)
+    const { repo } = await setUp({ checks: [ciCheck("pending")] })
+    for (let number = 1; number <= count; number++) {
+      if (number > 1) {
+        bench.open(repo.fullName, number, { checks: [ciCheck("pending")] })
+      }
+      await press(repo, { number, head: `sha:topic-${number}` })
+      byKaido(repo, number)
+    }
+    await bench.pass(65)
+    for (let number = 1; number <= count; number++) {
+      expect(await bench.run(repo.id, number)).toMatchObject({
+        state: "checking",
+        blockedOn: "The checks did not finish in time.",
+        stuck: { code: "late" },
+      })
+    }
+    return repo
+  }
+
+  it("goes on where it was tested on the newest code", async () => {
+    const repo = await late()
+    await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    set("sha:topic-1", ciCheck("passed"))
+    upToDate(repo, "sha:topic-1")
+    await bench.pass(11)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    expect(bench.calls("mergeBranch")).toEqual([])
+  })
+
+  it("is tested again one at a time, and the next says so", async () => {
+    const repo = await late(2)
+    // The first one is looked at first.
+    await test.db.pullRun.updateMany({
+      where: { repoId: repo.id, prNumber: 1 },
+      data: { updatedAt: new Date(bench.now().getTime() - MINUTE) },
+    })
+    set("sha:topic-1", ciCheck("passed"))
+    set("sha:topic-2", ciCheck("passed"))
+    set("merged:topic-1", ciCheck("pending"))
+    set("merged:topic-2", ciCheck("passed"))
+    await bench.pass(11)
+    expect(await bench.run(repo.id, 1)).toMatchObject({
+      headSha: "merged:topic-1",
+      blockedOn: null,
+    })
+    expect(bench.calls("mergeBranch")).toHaveLength(1)
+    expect((await cards(repo)).get(2)).toMatchObject({
+      waitsFor: "Its checks are in. It goes on by itself when its turn comes.",
+      needsYou: false,
+      fixer: { state: "checking", stuck: false },
+    })
+    expect(merges()).toEqual([])
+
+    set("merged:topic-1", ciCheck("passed"))
+    upToDate(repo, "merged:topic-1")
+    upToDate(repo, "merged:topic-2")
+    await bench.pass(3)
+    expect((await bench.run(repo.id, 1)).state).toBe("merged")
+    await bench.pass(11)
+    await bench.pass(3)
+    expect((await bench.run(repo.id, 2)).state).toBe("merged")
+    expect(merges().map(({ args }) => args[1])).toEqual([
+      "merged:topic-1",
+      "merged:topic-2",
+    ])
+  })
+
+  it("goes back to the fixer when they fail", async () => {
+    const repo = await late()
+    set("sha:topic-1", ciCheck("failed"))
+    await bench.pass(11)
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("running")
+  })
+
+  it("waits while fixing is off, and goes on once it is on again", async () => {
+    const repo = await late()
+    const turn = (fixingEnabled: boolean) =>
+      test.db.repo.update({ where: { id: repo.id }, data: { fixingEnabled } })
+    await turn(false)
+    set("sha:topic-1", ciCheck("passed"))
+    set("merged:topic-1", ciCheck("passed"))
+    upToDate(repo, "merged:topic-1")
+    await bench.pass(11)
+    expect((await bench.run(repo.id)).blockedOn).toContain("older code")
+    expect(bench.calls("mergeBranch")).toEqual([])
+    await turn(true)
+    await bench.pass(11)
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("is a person's again where main moves each time", async () => {
+    const repo = await late()
+    set("sha:topic-1", ciCheck("passed"))
+    set("merged:topic-1", ciCheck("passed"))
+    fakes.forge.commits.set(
+      `${repo.fullName}:merged:topic-1...merged:topic-1`,
+      [
+        {
+          sha: "again",
+          author: "kaido-test[bot]",
+          committer: "web-flow",
+          verified: true,
+          message: "Merge main",
+        },
+      ],
+    )
+    fakes.forge.commits.set(`${repo.fullName}:main...merged:topic-1`, null)
+    await bench.pass(11)
+    for (let i = 0; i < 6; i++) await bench.pass(3)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      outcome: expect.stringContaining("main moved each time"),
+    })
+    expect(bench.calls("mergeBranch")).toHaveLength(3)
+    expect(merges()).toEqual([])
+  })
+
+  it.each<[string, string, (repo: Repo) => unknown]>([
+    [
+      "somebody pushed to it",
+      "Somebody else pushed to it.",
+      (repo) => {
+        fakes.forge.heads.set(`${repo.fullName}:topic-1`, "other")
+        set("other", ciCheck("passed"))
+      },
+    ],
+    [
+      "somebody pushed as main was brought in",
+      "Somebody else pushed to it.",
+      (repo) => byKaido(repo, 1, "sam"),
+    ],
+    [
+      "a step comes first by now",
+      "Set the key first.",
+      (repo) =>
+        test.db.pullRun.updateMany({
+          where: { repoId: repo.id },
+          data: { holdWhy: "Set the key first." },
+        }),
+    ],
+    [
+      "the fixer changed protected files",
+      "press Merge",
+      (repo) =>
+        test.db.pullRun.updateMany({
+          where: { repoId: repo.id },
+          data: { protectedFiles: [".github/workflows/ci.yml"] },
+        }),
+    ],
+    [
+      "others merge into its branch",
+      "may not bring that in",
+      (repo) =>
+        test.db.repo.update({
+          where: { id: repo.id },
+          data: { targetBranch: "topic-1" },
+        }),
+    ],
+  ])("does not merge where %s", async (_, says, change) => {
+    const repo = await late()
+    set("sha:topic-1", ciCheck("passed"))
+    set("merged:topic-1", ciCheck("passed"))
+    upToDate(repo, "merged:topic-1")
+    await change(repo)
+    await bench.pass(11)
+    await bench.pass(3)
+    await bench.pass(11)
+    expect(merges()).toEqual([])
+    const { outcome, blockedOn } = await bench.run(repo.id)
+    expect(outcome ?? blockedOn).toContain(says)
   })
 })
 

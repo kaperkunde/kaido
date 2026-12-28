@@ -96,6 +96,33 @@ describe("the list of open pull requests", () => {
     expect(result.total).toBe(6)
   })
 
+  it("needs nobody while its fix run waits for its turn", async () => {
+    const { app, repo, orgId } = await setup()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      prNumber: 8,
+      branch: "kaido/fix-1",
+      state: "pr_for_human",
+      ciState: "waiting for its turn",
+      headSha: pull(8).headSha,
+    })
+    const labelled = { ...kaido, head: "kaido/fix-1", labels: ["needs-human"] }
+    await stored(repo.id, [pull(8, labelled)])
+    const card = async () => (await listOpenPulls(test.db, orgId)).items[0]
+    expect(await card()).toMatchObject({
+      waitsFor: "Its checks are in. It goes on by itself when its turn comes.",
+      needsYou: false,
+      needsPerson: false,
+    })
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { ciState: "timed out" },
+    })
+    expect(await card()).toMatchObject({ needsYou: true, needsPerson: true })
+  })
+
   it("links Kaido's to its issue and fix run, and shows who must act", async () => {
     const { app, repo, orgId } = await setup()
     const issue = await makeIssue(test.db, { appId: app.id })

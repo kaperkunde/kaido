@@ -147,6 +147,7 @@ export default async function FixRunPage({
             waitingFor={run.waitingFor}
             waitingForIssue={run.waitingForIssue}
             waitsForMachine={run.waitsForMachine}
+            waitsForTurn={run.waitsForTurn}
           />
           {run.trustedBy && (
             <Pill tone="success">

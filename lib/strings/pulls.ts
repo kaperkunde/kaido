@@ -258,6 +258,9 @@ export const PULL_RUN = {
   stillRed: "Checks still fail.",
   stillConflicts: "It still has conflicts.",
   noResult: "The checks did not finish in time.",
+  /** They have by now, but are from before what is on the base branch. */
+  olderCode: (base: string) =>
+    `Its checks passed on older code than ${base} has now, and Kaido may not bring that in. Look at it, then press Merge.`,
   /** `merges`: it was asked for, and stays so. */
   noMachine: (merges: boolean) =>
     `No machine picked its tests up in 3 days. Look at what runs them.${merges ? " It still merges once they pass." : ""}`,

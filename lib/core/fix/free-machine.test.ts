@@ -430,7 +430,7 @@ describe("a fix a person got because its checks took too long", () => {
     expect((await read(at.id)).state).toBe("blocked")
   })
 
-  it("starts only into a free place", async () => {
+  it("goes on also where every place is taken", async () => {
     const at = await timedOut({ parallelFixes: 1 })
     at.set(check("passed"))
     upToDate(at)
@@ -438,10 +438,49 @@ describe("a fix a person got because its checks took too long", () => {
     await pass()
     expect((await read(next)).state).toBe("session_running")
     await later()
-    expect((await read(at.id)).state).toBe("pr_for_human")
-    await test.db.fixRun.delete({ where: { id: next } })
+    expect((await read(at.id)).state).toBe("merged")
+    expect((await read(next)).state).toBe("session_running")
+  })
+
+  it("says that it waits for its turn, and no longer once it does not", async () => {
+    const at = await timedOut()
+    const [next] = await more(at, 1)
+    at.set(check("passed"))
+    fakes.forge.checks.set(`merged:${at.branch}`, [check("pending")])
+    await later()
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    const row = await test.db.fixRun.findUniqueOrThrow({
+      where: { id: next! },
+      include: runInclude,
+    })
+    expect(row).toMatchObject({
+      state: "pr_for_human",
+      ciState: "waiting for its turn",
+      outcome: MACHINE.turn,
+    })
+    expect(runSummary(row).waitsForTurn).toBe(true)
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { fixingEnabled: false },
+    })
+    await later()
+    expect(await read(next!)).toMatchObject({
+      state: "pr_for_human",
+      ciState: "timed out",
+      outcome: CHECKS.timedOut,
+    })
+    // Turned on again, it goes on once the first one is through.
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { fixingEnabled: true },
+    })
+    upToDate(at, `merged:${at.branch}`)
+    fakes.forge.checks.set(`merged:${at.branch}`, [check("passed")])
+    fakes.forge.commits.set(`${at.repo.fullName}:sha:${at.branch}-1...dev`, [])
+    await later()
     await later()
     expect((await read(at.id)).state).toBe("merged")
+    expect((await read(next!)).state).toBe("merged")
   })
 
   it("is tested on the newest target branch before it merges", async () => {

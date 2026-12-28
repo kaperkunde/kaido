@@ -64,6 +64,7 @@ export function FixStateBadge({
   waitingFor,
   waitingForIssue,
   waitsForMachine,
+  waitsForTurn,
 }: {
   state: FixState
   step?: FixStep
@@ -77,12 +78,15 @@ export function FixStateBadge({
   waitingForIssue?: { number: number; organization: string | null } | null
   /** Or once a machine is free to run its checks. */
   waitsForMachine?: object | null
+  /** Or after another whose checks came in late. */
+  waitsForTurn?: boolean
 }) {
   if (waitingForIssue) {
     return <Pill>{FINDING.chipWaiting(waitingForIssue)}</Pill>
   }
   if (waitingFor) return <Pill>{WAIT.chip(waitingFor.issueNumber)}</Pill>
   if (waitsForMachine) return <Pill>{MACHINE.chip}</Pill>
+  if (waitsForTurn) return <Pill>{MACHINE.turnChip}</Pill>
   if (outOfUsage) return <Pill>{LIMIT.chip}</Pill>
   const [label, tone] =
     step === "reproduce" && state === "session_running"

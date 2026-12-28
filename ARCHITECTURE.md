@@ -556,12 +556,21 @@ wizard does not take it for the user's own first app.
   itself once the checks of the same commit are in (`lateChecks`): it is
   delivered again, with every look on the way. Not when its branch moved, a
   step comes first, or a later run or a pull request run is at it.
-- It starts only into a free place. Its checks can be days old, so without
-  batches one goes on at a time for each target branch (one whose session has
-  waited an hour for a person lets the next go), and it merges only at a
+- A merge that was asked for stays asked too: the pull request run waits in
+  `checking` with `stuck` code `late`, and goes on at the same commit
+  (`goOnLate` in `lib/core/pulls/run.ts`). While fixing is off neither starts
+  anything; both go on once it is on again. One whose expected checks never
+  showed ends, and the next press names them.
+- Their checks can be days old, so without batches one goes on at a time for
+  each branch, of both kinds together (`lib/core/fix/late.ts`; one whose session
+  has waited an hour for a person lets the next go), and it merges only at a
   commit that has all of that branch: else Kaido merges the branch in and waits
-  for the checks again, three times at most. Its pull request into another base
-  branch is closed then, as it would bring the target branch along.
+  for the checks again, three times at most. A fix run's pull request into
+  another base branch is closed then, as it would bring the target branch along.
+  Those that wait for their turn say so (`ciState` "waiting for its turn",
+  `awaits.turn`) and need nobody.
+- A late fix run does not wait for a free place, as a busy repository never has
+  one. A session it has to go back to does.
 
 ## Merges that are tested together
 

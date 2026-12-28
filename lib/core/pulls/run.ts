@@ -70,6 +70,7 @@ import {
   MAX_QUEUE_MS,
   pullWaitsForMachine,
 } from "@/lib/core/fix/free-machine"
+import { isLatePull, lateUnderWay, UPDATES_MAX } from "@/lib/core/fix/late"
 import { onPermission } from "@/lib/core/fix/permission"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { readQuiet } from "@/lib/core/fix/quiet"
@@ -111,7 +112,14 @@ import {
   type PullVerdict,
   type Repo,
 } from "@/lib/generated/prisma/client"
-import { LIMIT, MACHINE, OUTSIDE, PERMISSION, RESUME } from "@/lib/strings/fix"
+import {
+  CHECKS,
+  LIMIT,
+  MACHINE,
+  OUTSIDE,
+  PERMISSION,
+  RESUME,
+} from "@/lib/strings/fix"
 import { FINDING } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
@@ -154,7 +162,14 @@ import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { readRebase, sameTitle } from "./rebase"
 import { appRules, effectiveRule } from "./rule"
 import { archive } from "./stop"
-import { activeKey, isOver, isStuck, movePull, waitsOutside } from "./store"
+import {
+  activeKey,
+  isOver,
+  isStuck,
+  movePull,
+  waitsForTurn,
+  waitsOutside,
+} from "./store"
 import { buildPullTask, readClose, readLeft, readStep } from "./task"
 
 /**
@@ -1657,6 +1672,12 @@ export async function finishMerge(
     if (!joined.ok) await forgeTrouble(db, waits, now, joined.message)
     return
   }
+  if (
+    isLatePull(run) &&
+    !(await isNewest(db, run, { pr, linked, repo }, now))
+  ) {
+    return
+  }
   // From here a cancel comes too late, and only one pass gets this far.
   const merging = await movePull(
     db,
@@ -1928,6 +1949,184 @@ async function permitted(
   return push ? null : goesOn
 }
 
+/** Whether Kaido may bring the base branch into this one. */
+async function mayUpdate(
+  { forge, repo: name }: Linked,
+  pr: ForgePullRequestState,
+  repo: Repo,
+): Promise<Result<{ may: boolean }>> {
+  if (!repo.fixingEnabled || !pr.ownBranch) return ok({ may: false })
+  const listed = await forge.listOpenPullRequests(name)
+  return listed.ok ? ok({ may: !sharedHead(pr.head, repo, listed) }) : listed
+}
+
+/** Whether its base branch has what its checks did not run on. */
+async function isBehind({ forge, repo }: Linked, run: PullRun) {
+  const newer = await forge.commitsSince(repo, run.headSha, run.baseRef)
+  // Too many to list are some.
+  if (!newer.ok && newer.code !== "TOO_LARGE") return newer
+  return ok({ behind: !newer.ok || newer.commits.length > 0 })
+}
+
+/**
+ * A merge that is still asked for, whose checks were not done in time: once
+ * they are, it goes on where it stopped, one at a time for each base branch
+ * (`fix/late.ts`). Null: it waits on, and says for what.
+ */
+async function goOnLate(
+  db: Db,
+  run: PullRun,
+  {
+    pr,
+    linked,
+    verdict,
+    repo,
+  }: {
+    pr: ForgePullRequestState
+    linked: Linked
+    verdict: ReturnType<typeof judge>
+    repo: Repo
+  },
+  now: Date,
+): Promise<PullRun | null> {
+  const stays = async (blockedOn: string, turn = false) => {
+    const awaits = turn ? { head: run.headSha, names: [], turn } : Prisma.DbNull
+    await movePull(
+      db,
+      run,
+      { error: null, blockedOn, awaits },
+      now,
+      turn && !waitsForTurn(run) ? MACHINE.turn : undefined,
+    )
+    return null
+  }
+  if (verdict === "pending") {
+    const told = timelineOf(run).findLast((e) => e.event === PULL_RUN.needsYou)
+    return stays(told?.detail ?? PULL_RUN.noResult)
+  }
+  if (
+    verdict === "failed" &&
+    !(run.mergeBy !== null && run.mayFix && repo.fixingEnabled && pr.ownBranch)
+  ) {
+    return stays(
+      pr.mergeable === false ? PULL_RUN.stillConflicts : PULL_RUN.stillRed,
+    )
+  }
+  if (!repo.batching) {
+    if (verdict !== "failed") {
+      const at = await isBehind(linked, run)
+      const update = at.ok && at.behind ? await mayUpdate(linked, pr, repo) : at
+      if (!update.ok) {
+        await forgeTrouble(db, run, now, update.message)
+        return null
+      }
+      if ("may" in update && !update.may) {
+        return stays(PULL_RUN.olderCode(run.baseRef))
+      }
+    }
+    const lane = { repoId: run.repoId, branch: run.baseRef }
+    if (await lateUnderWay(db, lane, now)) return stays(MACHINE.turn, true)
+  }
+  return movePull(
+    db,
+    run,
+    {
+      blockedOn: null,
+      stuck: Prisma.DbNull,
+      awaits: Prisma.DbNull,
+      error: null,
+    },
+    now,
+    MACHINE.again,
+  )
+}
+
+/**
+ * A late one merges only as it was tested on the newest base branch: else that
+ * is brought in, and its checks run again. False: not in this pass.
+ */
+async function isNewest(
+  db: Db,
+  run: PullRun,
+  {
+    pr,
+    linked,
+    repo,
+  }: { pr: ForgePullRequestState; linked: Linked; repo: Repo },
+  now: Date,
+): Promise<boolean> {
+  const at = await isBehind(linked, run)
+  if (!at.ok) {
+    await forgeTrouble(db, run, now, at.message)
+    return false
+  }
+  if (!at.behind) return true
+  const base = run.baseRef
+  const since = eventAt(run, PULL_RUN.asked)
+  const updates = timelineOf(run).filter(
+    (e) => e.event === MACHINE.updated && (!since || new Date(e.at) > since),
+  )
+  if (updates.length >= UPDATES_MAX) {
+    await end(db, run, now, "stopped", CHECKS.keepsMoving(base))
+    return false
+  }
+  const update = await mayUpdate(linked, pr, repo)
+  if (!update.ok) {
+    await forgeTrouble(db, run, now, update.message)
+    return false
+  }
+  if (!update.may) {
+    const stuck = { code: "late" as const }
+    await needsPerson(db, run, now, PULL_RUN.olderCode(base), { stuck })
+    return false
+  }
+  // The last look before the push: a stop or another write wins over it.
+  const claimed = await movePull(db, run, {}, now)
+  if (!claimed) return false
+  const brought = await linked.forge.mergeBranch(linked.repo, {
+    into: run.headRef,
+    from: base,
+  })
+  if (!brought.ok) {
+    // It came to conflict a moment ago: the next look tells.
+    if (["UNAVAILABLE", "RATE_LIMITED", "CONFLICT"].includes(brought.code)) {
+      await forgeTrouble(db, claimed, now, brought.message)
+    } else {
+      await end(db, claimed, now, "stopped", PULL_RUN.olderCode(base))
+    }
+    return false
+  }
+  if (brought.sha) {
+    // Somebody may have pushed since the look: that would be in it too.
+    const added = await onlyOurs(db, linked, {
+      repoId: run.repoId,
+      bases: [base],
+      from: run.headSha,
+      to: brought.sha,
+    })
+    if (!added.ok || !added.ours) {
+      const why = added.ok ? PULL_RUN.pushed : PULL_RUN.unknownAuthors
+      await end(db, claimed, now, "stopped", why)
+      return false
+    }
+  }
+  await movePull(
+    db,
+    claimed,
+    {
+      state: "checking",
+      headSha: brought.sha ?? run.headSha,
+      checkingAt: now,
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    MACHINE.updated,
+    base,
+  )
+  return false
+}
+
 /** After a push, or while a press waits: did it get green? */
 async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   let run = current
@@ -2051,7 +2250,11 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   const refused =
     failuresOf(run).at(-1)?.kind === "forge" &&
     since > (eventAt(run, PULL_RUN.needsYou) ?? since)
-  if (
+  if (stuck?.code === "late") {
+    const goesOn = await goOnLate(db, run, { pr, linked, verdict, repo }, now)
+    if (!goesOn) return
+    run = goesOn
+  } else if (
     isStuck(run) &&
     (verdict === "failed" ||
       verdict === "pending" ||
@@ -2077,7 +2280,8 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   ) {
     if (waited >= MAX_QUEUE_MS) {
       const why = PULL_RUN.noMachine(run.merge)
-      if (run.merge) await needsPerson(db, run, now, why)
+      const stuck = { code: "late" as const }
+      if (run.merge) await needsPerson(db, run, now, why, { stuck })
       else await end(db, run, now, "stopped", why)
       return
     }
@@ -2144,6 +2348,11 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   }
   if (verdict === "pending") {
     if (time.late.length > 0 || now.getTime() - +time.movedAt > limitMs) {
+      if (run.merge && missing.length === 0) {
+        // Still asked: it goes on once they are done.
+        const stuck = { code: "late" as const }
+        return needsPerson(db, run, now, PULL_RUN.noResult, { stuck })
+      }
       const why = missing.length
         ? PULL_RUN.missing(oneLine(missing.join(", ")))
         : PULL_RUN.noResult

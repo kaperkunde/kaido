@@ -34,6 +34,7 @@ import {
   isStuck,
   PULL_ACTIVE,
   waitsForIssue,
+  waitsForTurn,
   waitsOutside,
 } from "@/lib/core/pulls/store"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -543,7 +544,10 @@ function summary(
     repo: run.repo.fullName,
     number: run.prNumber,
     title: run.title,
-    state: isStuck(run) && !waitsForIssue(run) ? "blocked" : run.state,
+    state:
+      isStuck(run) && !waitsForIssue(run) && !waitsForTurn(run)
+        ? "blocked"
+        : run.state,
     merge: run.merge,
     judged: judgedAs(run),
     mergeAsked: run.trigger === "merge" || (run.merge && run.mergeBy !== null),
