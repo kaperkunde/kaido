@@ -212,6 +212,18 @@ describe("conflicts of one that nobody approved yet", () => {
     expect((await card(repo)).needsYou).toBe(true)
   })
 
+  it("count towards the organization's own limit for a day", async () => {
+    const { repo } = await setUp()
+    bench.open(repo.fullName, 2, { checks: GREEN, mergeable: false })
+    await test.db.organization.updateMany({ data: { pullRunsPerDay: 1 } })
+    await seen()
+    await seen()
+    expect(await runs()).toBe(1)
+    await test.db.organization.updateMany({ data: { pullRunsPerDay: 2 } })
+    await seen()
+    expect(await runs()).toBe(2)
+  })
+
   it("are left to Renovate for a day", async () => {
     const { repo } = await setUp({ author: "renovate[bot]", isBot: true })
     await seen()

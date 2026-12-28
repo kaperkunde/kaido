@@ -383,8 +383,9 @@ wizard does not take it for the user's own first app.
   default branch and that nothing else merges into, no run or working fix run
   on it. Merge refuses to fix such a branch too, and so does a run's start. The organization's rule (`pullRule`, empty for
   the default) goes into the task and can only narrow that. It runs when the
-  scheduled review starts, or by hand. By itself it starts at most 10 runs an
-  organization in 24 hours and 6 a pull request until a person presses "Run the
+  scheduled review starts, or by hand. By itself it starts at most the organization's
+  configured scheduled-run limit (default 10, range 1–1000) in a rolling 24 hours
+  and 6 a pull request until a person presses "Run the
   fixer". Queued fix runs go before pull request runs.
 - Conflicts alone are no question for a person. Where nothing else is wrong, the
   rule takes one up within minutes of a read of the list, not at the scheduled

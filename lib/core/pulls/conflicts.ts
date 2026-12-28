@@ -21,6 +21,7 @@ export async function solveConflicts(db: Db, now: Date): Promise<void> {
     select: {
       id: true,
       orgId: true,
+      org: { select: { pullRunsPerDay: true } },
       pullRequestSnapshot: { select: { items: true } },
     },
   })
@@ -29,9 +30,9 @@ export async function solveConflicts(db: Db, now: Date): Promise<void> {
       (pull) => pull.conflicts === true,
     ),
   )
-  for (const { id: repoId, orgId } of due) {
+  for (const { id: repoId, orgId, org } of due) {
     try {
-      if (await ruleCapReached(db, orgId, now)) continue
+      if (await ruleCapReached(db, orgId, now, org.pullRunsPerDay)) continue
       const filter = { repoId, limit: 0 }
       const { toSolve } = await listOpenPulls(db, orgId, filter, now)
       const numbers = toSolve.map((pull) => pull.number)

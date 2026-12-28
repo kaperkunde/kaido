@@ -8,7 +8,6 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import { mcpCall } from "@/test/mcp"
 import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
 
-import { RULE_RUNS_PER_DAY } from "./care"
 import { requestMerge } from "./merge"
 
 let test: TestDb
@@ -46,7 +45,12 @@ type Plan = {
   groups: { repo: string; base: string; pullRequests: Row[] }[]
   counts: Record<string, number>
   total: number
-  automation: { started: number; freeAt: string | null; enabled: boolean }
+  automation: {
+    started: number
+    limit: number
+    freeAt: string | null
+    enabled: boolean
+  }
 }
 type Result = {
   number: number
@@ -207,13 +211,16 @@ describe("sorting the open pull requests", () => {
     await test.db.organization.update({ ...org, data: { pullCare: false } })
     expect((await plan(repo)).of(1).notAutomatic).toBe(PULLS.careOff)
 
-    await test.db.organization.update({ ...org, data: { pullCare: true } })
+    await test.db.organization.update({
+      ...org,
+      data: { pullCare: true, pullRunsPerDay: 3 },
+    })
     const before = await plan(repo)
     expect(before.automation).toMatchObject({ enabled: true, freeAt: null })
 
     const oldest = bench.now().getTime() - 20 * 60 * MINUTE
     await test.db.pullRun.createMany({
-      data: Array.from({ length: RULE_RUNS_PER_DAY }, (_, i) => ({
+      data: Array.from({ length: 3 }, (_, i) => ({
         orgId: repo.orgId,
         repoId: repo.id,
         prNumber: 100 + i,
@@ -230,7 +237,8 @@ describe("sorting the open pull requests", () => {
     const { of, automation } = await plan(repo)
     expect(of(1).notAutomatic).toBe(TRIAGE.auto.capped)
     expect(automation).toMatchObject({
-      started: RULE_RUNS_PER_DAY,
+      started: 3,
+      limit: 3,
       freeAt: new Date(oldest + 24 * 60 * MINUTE).toISOString(),
     })
   })

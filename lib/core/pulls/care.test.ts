@@ -10,7 +10,7 @@ import { mcpCall } from "@/test/mcp"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { ciCheck, pullBench } from "@/test/pulls"
 
-import { startPullCare } from "./care"
+import { ruleCapView, startPullCare } from "./care"
 import { effectiveRule, DEFAULT_PULL_RULE, storedRule } from "./rule"
 import { stopPullRun } from "./stop"
 
@@ -580,6 +580,112 @@ describe("how much the rule may start", () => {
     const rule = await mcpCall({ db: test.db, admin }, "get_pull_rule")
     expect(rule.structuredContent).toMatchObject({ capReached: true })
     expect(await care(repo.orgId, "button")).toMatchObject({ started: 2 })
+    // Raising the cap takes effect without a restart, even if it was full.
+    await mcpCall({ db: test.db, admin }, "update_pull_rule", {
+      scheduledRunsPerDay: 20,
+    })
+    for (let number = 13; number <= 23; number++) {
+      bench.open(repo.fullName, number)
+    }
+    expect(await care(repo.orgId, "schedule")).toMatchObject({
+      started: 10,
+      capped: true,
+    })
+  })
+
+  it("configures the org cap over MCP without changing other organizations", async () => {
+    const repo = await bench.repo()
+    const admin = await makeAdmin(test.db)
+    const caller = { db: test.db, admin }
+    const other = await makeOrg(test.db, { slug: "other" })
+    const org = await test.db.organization.findUniqueOrThrow({
+      where: { id: repo.orgId },
+    })
+    const call = (name: string, args: Record<string, unknown> = {}) =>
+      mcpCall(caller, name, { ...args, organization: org.slug })
+    const get = async () => (await call("get_pull_rule")).structuredContent
+    expect(await get()).toMatchObject({
+      scheduledRunsPerDay: 10,
+      scheduledRunsUsed: 0,
+      capReached: false,
+      nextScheduledSlotAt: null,
+    })
+    for (const invalid of [0, -1, 1.5, 1001, null]) {
+      const bad = await call("update_pull_rule", {
+        scheduledRunsPerDay: invalid,
+      })
+      expect(bad.isError).toBe(true)
+    }
+    const app = await test.db.app.findFirstOrThrow({
+      where: { orgId: repo.orgId },
+    })
+    const appOnly = await call("update_pull_rule", {
+      app: app.slug,
+      rule: "Only bots.",
+      scheduledRunsPerDay: 100,
+    })
+    expect(appOnly.isError).toBe(true)
+    expect(await get()).toMatchObject({ scheduledRunsPerDay: 10 })
+    await call("update_pull_rule", { scheduledRunsPerDay: 100 })
+    expect(await get()).toMatchObject({ scheduledRunsPerDay: 100 })
+    await call("update_pull_rule", { rule: "Only bots." })
+    expect(await get()).toMatchObject({ scheduledRunsPerDay: 100 })
+    expect(
+      await test.db.organization.findUniqueOrThrow({ where: { id: other.id } }),
+    ).toMatchObject({ pullRunsPerDay: 10 })
+    await call("update_pull_rule", { scheduledRunsPerDay: 3 })
+    for (let number = 1; number <= 5; number++)
+      bench.open(repo.fullName, number)
+    expect(await care(repo.orgId, "schedule")).toMatchObject({
+      started: 3,
+      capped: true,
+    })
+    expect(await get()).toMatchObject({
+      scheduledRunsPerDay: 3,
+      scheduledRunsUsed: 3,
+      capReached: true,
+    })
+    expect(await care(repo.orgId, "button")).toMatchObject({ started: 2 })
+    expect(await get()).toMatchObject({ scheduledRunsUsed: 3 })
+  })
+
+  it("reports the exact rolling boundary, including after lowering the cap", async () => {
+    const repo = await bench.repo()
+    for (let number = 1; number <= 3; number++)
+      bench.open(repo.fullName, number)
+    await care(repo.orgId, "schedule")
+    const now = bench.now()
+    const hour = 60 * 60_000
+    for (const [number, age] of [
+      [1, 23],
+      [2, 22],
+      [3, 21],
+    ]) {
+      const run = await bench.run(repo.id, number!)
+      await test.db.pullRun.update({
+        where: { id: run.id },
+        data: { createdAt: new Date(+now - age! * hour) },
+      })
+    }
+    expect(await ruleCapView(test.db, repo.orgId, now, 2)).toEqual({
+      scheduledRunsPerDay: 2,
+      scheduledRunsUsed: 3,
+      capReached: true,
+      nextScheduledSlotAt: new Date(+now + 2 * hour).toISOString(),
+    })
+    expect(
+      await ruleCapView(test.db, repo.orgId, new Date(+now + hour), 2),
+    ).toMatchObject({
+      scheduledRunsUsed: 2,
+      capReached: true,
+    })
+    expect(
+      await ruleCapView(test.db, repo.orgId, new Date(+now + 2 * hour), 2),
+    ).toMatchObject({
+      scheduledRunsUsed: 1,
+      capReached: false,
+      nextScheduledSlotAt: null,
+    })
   })
 
   it("starts six for one pull request until a person runs it", async () => {
