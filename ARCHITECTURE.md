@@ -244,7 +244,8 @@ wizard does not take it for the user's own first app.
 - `opinion-tick.ts` (its own scheduler area, in the background) asks the
   reviewer's model where the list says `looking`: ten a minute at most, one at
   a time. A bot's rebase with the same added and removed lines (`diffKey`) takes
-  the old one over. Three tries ten minutes apart, then it is `failed`.
+  the old one over. Three tries ten minutes apart, then it is `failed`, and what
+  was said before is dropped (`dropOld`). Only an old step goes on holding.
 - Usage that is out (`outOfUsage`) is no try: nobody is asked for 15 minutes,
   and the rows say `paused`. Those count as ready again, so that a model without
   credit does not hide them from the badge; `looking` ones do not count.
@@ -255,9 +256,12 @@ wizard does not take it for the user's own first app.
   cover, so an empty answer proves nothing: then the files of the base branch
   are read (`searchFiles`), within limits. The model is told which it was:
   found, not there, or could not search. With the last, a close is not accepted
-  and the summary says that it could not be checked.
+  and the summary starts with that it could not be checked. A rebase then checks
+  again, and asks the model only where that gives something. Submodules are not
+  read, so with one nothing is "not there".
 - It holds merges by `holdReason` and nothing else, so every way to merge asks
-  it. One on an older commit holds until there is a new one.
+  it. One on an older commit holds until there is a new one,
+  or none could be made.
 - "Fix first" does not hold: a press has to send the reason back, or `fixFirst`,
   which gives it to the fixer (`PullRun.toFix`). That run merges only once the
   fixer pushed something.

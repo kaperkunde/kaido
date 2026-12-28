@@ -75,10 +75,10 @@ function landing(item: CardItem, repoId: string, repos: RepoLanding): Lands {
 const repoName = (item: CardItem, repoId: string) =>
   item.fixRepos.find((row) => row.id === repoId)?.fullName.split("/")[1] ?? ""
 
-function fixEffect(repo: string, lands: Lands): string {
+function fixEffect(lands: Lands): string {
   const words = QUEUE.effect
-  if (lands.kind === "merge_dev") return words.merge(repo, lands.branch)
-  return lands.kind === "pr" ? words.pr(repo) : words.branch(repo)
+  if (lands.kind === "merge_dev") return words.merge(lands.branch)
+  return lands.kind === "pr" ? words.pr : words.branch
 }
 
 function doneWord(decision: Decision): string {
@@ -119,8 +119,8 @@ type Detail = Extract<
 const BUTTON =
   "h-auto min-h-11 max-w-full px-3 py-2 text-left text-sm break-words whitespace-normal"
 
-/** As long as a card's own words may be: only what was cut has more to open. */
-const WHY_SHORT = 400
+/** Three lines on a phone. */
+const WHY_SHORT = 120
 
 /** Where the card has the start of the reasoning only, all of it. */
 const wholeWhy = (why: string, reasoning: string | null) =>
@@ -329,6 +329,15 @@ export function DecisionCard({
   // Several repositories: say which first.
   const opens = !fixSuggested && (fixRepos.length > 1 || unavailable)
 
+  /** What "Fix" does not say itself: a pull request is what anyone expects. */
+  const fixNews = (to: Lands) =>
+    [
+      fixRepos.length > 1 && QUEUE.effect.where(repoName(item, target)),
+      to.kind !== "pr" && fixEffect(to),
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined
+
   /** What a button of the card says. Null: there is no such button here. */
   function choiceOf({ action, answer, then }: AskOption): Choice | null {
     const reason = CLOSES[action]
@@ -352,10 +361,7 @@ export function DecisionCard({
             lands?.kind === "merge_dev" && !opens
               ? QUEUE.approve.merge
               : QUEUE.approve.fix,
-          effect:
-            opens || !lands
-              ? undefined
-              : fixEffect(repoName(item, target), lands),
+          effect: opens || !lands ? undefined : fixNews(lands),
           disabled: !fixable,
           opens,
         }
@@ -453,32 +459,32 @@ export function DecisionCard({
     </label>
   )
   const reasoning = appChoice?.reason ?? item.reasoning
+  const why = ask?.why ? wholeWhy(ask.why, reasoning) : null
+  // It stands above, whole or to be opened there.
+  const below = reasoning && reasoning !== why ? reasoning : null
   const words = item.question ? CARD.other : QUEUE.comment
 
   return (
     <article
       aria-busy={pending}
-      aria-labelledby={`${id}-title`}
+      // The page has its title already.
+      {...(onPage
+        ? { "aria-label": QUEUE.title }
+        : { "aria-labelledby": `${id}-title` })}
       className={`bg-card rounded-card flex min-w-0 flex-col gap-3 border p-4 ${onPage ? "border-warning" : "border-border"}`}
     >
-      {/* The targets are taller than their words: without that empty space. */}
-      <div className={onPage ? "" : "-mt-3 -mb-2 md:mt-0"}>
-        {onPage ? (
-          <h2 id={`${id}-title`} className="break-words">
-            {item.title}
-          </h2>
-        ) : (
+      {!onPage && (
+        <div className="-mb-2">
           <h3 id={`${id}-title`} className="font-semibold break-words">
             <Link
               href={paths.issue(number)}
-              className="flex min-h-11 items-center hover:underline md:min-h-0"
+              // As tall as a target: most of it is the card's own edge.
+              className="-mt-4 block pt-4 pb-2 hover:underline md:mt-0 md:py-0"
             >
               #{number} {item.title}
             </Link>
           </h3>
-        )}
-        {!onPage && (
-          <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+          <div className="text-muted-foreground -mt-3 flex flex-wrap items-center gap-x-2 text-xs md:mt-0">
             <span>{item.appName}</span>
             <Rating
               number={number}
@@ -488,8 +494,8 @@ export function DecisionCard({
               severityByHand={item.severityByHand}
             />
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* An agent's words, like all of the card's: plain text only. */}
       {ask && (
@@ -497,9 +503,9 @@ export function DecisionCard({
           <p className="text-sm break-words">{ask.summary}</p>
           <div>
             <p className="font-semibold break-words">{ask.question}</p>
-            {ask.why && (
+            {why && (
               <div className="text-muted-foreground">
-                <Words text={wholeWhy(ask.why, reasoning)} short={WHY_SHORT} />
+                <Words text={why} short={WHY_SHORT} />
               </div>
             )}
           </div>
@@ -636,11 +642,7 @@ export function DecisionCard({
         <div className="flex flex-col gap-2">
           {repoSelect}
           <FixNotes value={text} onChange={setText} />
-          {lands && (
-            <p className="text-sm font-medium">
-              {fixEffect(repoName(item, target), lands)}
-            </p>
-          )}
+          {lands && <p className="text-sm font-medium">{fixEffect(lands)}</p>}
           <Button
             size="lg"
             className={`${BUTTON} self-start`}
@@ -708,17 +710,23 @@ export function DecisionCard({
 
       {!appChoice && (
         <details
-          className="not-open:-mb-3 md:not-open:-mb-2"
+          className="-mt-2 not-open:-mb-3 md:-mt-1 md:not-open:-mb-2"
           onToggle={(event) => loadReports(event.currentTarget.open)}
         >
           <summary className="flex min-h-11 cursor-pointer items-center text-sm underline md:min-h-8">
-            {onPage ? CARD.detailsHere : CARD.details}
+            {below
+              ? onPage
+                ? CARD.detailsHere
+                : CARD.details
+              : onPage
+                ? CARD.notesHere
+                : CARD.notes}
           </summary>
           <div className="flex flex-col gap-3 pt-1 text-sm">
-            {reasoning && (
+            {below && (
               <div>
                 <p className="text-muted-foreground">{CARD.reasoning}</p>
-                <Markdown text={reasoning} />
+                <Markdown text={below} />
               </div>
             )}
             {ask?.done && (

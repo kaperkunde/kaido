@@ -20,7 +20,14 @@ export type Said = Pick<PullOpinion, "verdict" | "summary" | "step">
 
 type Row = Pick<
   PullOpinion,
-  "headSha" | "baseRef" | "verdict" | "summary" | "step" | "madeAt" | "pending"
+  | "headSha"
+  | "baseRef"
+  | "verdict"
+  | "summary"
+  | "step"
+  | "madeAt"
+  | "pending"
+  | "tries"
 >
 
 export type Opinion = {
@@ -108,7 +115,8 @@ export function recommend(
     (row) => row.headSha === pull.headSha && row.baseRef === pull.base,
   )
   const said: Opinion | null =
-    row?.verdict && row.verdict !== "person" && !row.pending
+    // With tries left over, no new one could be made: it is an old step (./hold).
+    row?.verdict && row.verdict !== "person" && !row.pending && row.tries === 0
       ? {
           state: "made",
           verdict: row.verdict,
