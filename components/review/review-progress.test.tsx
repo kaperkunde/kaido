@@ -17,11 +17,10 @@ const html = (state: Progress["state"], at: string | null = null) =>
   renderToStaticMarkup(<ReviewProgress number={7} review={{ state, at }} />)
 
 describe("the review of a new issue", () => {
-  it("has no button while a review runs, is about to or cannot", () => {
+  it("has no button while a review runs or cannot", () => {
     expect(html("running")).toContain(PROGRESS.running)
-    expect(html("soon")).toContain(PROGRESS.soon)
     expect(html("off")).toContain(PROGRESS.off)
-    for (const state of ["running", "soon", "off"] as const) {
+    for (const state of ["running", "off"] as const) {
       expect(html(state)).not.toContain("<button")
     }
   })
@@ -31,5 +30,8 @@ describe("the review of a new issue", () => {
     expect(html("scheduled", at)).toContain("Review in 5 hours")
     expect(html("scheduled", at)).toContain(PROGRESS.now)
     expect(html("unscheduled")).toContain(PROGRESS.now)
+    // New issues reviewed as they come in are always here.
+    expect(html("soon")).toContain(PROGRESS.soon)
+    expect(html("soon")).toContain(PROGRESS.now)
   })
 })

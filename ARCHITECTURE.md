@@ -756,6 +756,8 @@ wizard does not take it for the user's own first app.
   review: rules, approvals and strategies hold, and nothing goes to the fixer
   unread. After a run with an error the next such run waits 15 minutes. A
   scheduled run that is due meanwhile starts after it.
+  A person can start a run or review one issue meanwhile. A run leaves out an
+  issue that a person is having reviewed (`issuesForRun`).
 - `Organization.reviewNextAt` is one scheduled run at a time a person chose.
   The schedule waits for it: only that time is due until the tick has taken it
   and cleared it. A period of the schedule that is due then counts as done.
