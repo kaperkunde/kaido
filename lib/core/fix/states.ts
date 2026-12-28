@@ -70,6 +70,9 @@ export function asksPerson(run: {
   )
 }
 
+/** The outcome of a run whose pull request was turned down. */
+export const CLOSED_UNMERGED = "Closed without merging"
+
 /** What became of a run's checks, as `ciState` says it. */
 export const CI = {
   pending: "pending",

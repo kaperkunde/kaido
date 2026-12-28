@@ -250,6 +250,7 @@ function PullCard({ pull, merge }: { pull: PullRow; merge: boolean }) {
       )}
       {!ask && advice}
       {pull.protectedChange && <Words text={pull.protectedChange} />}
+      {pull.inMain && <Words text={pull.inMain} />}
 
       {answers && (
         <Link href={paths.fixRun(answers.id)} className={LINK}>

@@ -415,6 +415,11 @@ export const CLOSE = {
 export const IN_MAIN = {
   outcome: (main: string) => `Already in ${main}.`,
   detail: "Its commits got there outside Kaido",
+  /** On the card of one that Kaido does not close by itself. */
+  note: (main: string, base: string) =>
+    `Its commits are in ${main} already. Close it if ${base} does not need them.`,
+  openedAgain: "Its pull request was opened again",
+  reopened: "Reopened: its pull request was opened again",
   comment:
     "Already in the main branch, nothing left to merge. Kaido closed this pull request.\n\nThe branch stays. If you open it again, Kaido leaves it open.",
 }

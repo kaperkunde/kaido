@@ -4,13 +4,10 @@ import { settle } from "./settle"
 import { ACTIVE_STATES } from "./states"
 import { move } from "./store"
 
-/**
- * The forge says a pull request was merged, or its commits are in the main
- * branch, which `outcome` then says.
- */
+/** The forge says a pull request was merged. */
 export async function pullRequestMerged(
   db: Db,
-  input: { repoId: string; prNumber: number; outcome?: string },
+  input: { repoId: string; prNumber: number },
 ): Promise<void> {
   const runs = await db.fixRun.findMany({
     where: {
@@ -24,7 +21,7 @@ export async function pullRequestMerged(
     const merged = await move(
       db,
       run,
-      { state: "merged", outcome: input.outcome ?? "Pull request merged" },
+      { state: "merged", outcome: "Pull request merged" },
       new Date(),
       "Merged",
       `#${input.prNumber}`,

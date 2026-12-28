@@ -7,7 +7,12 @@ import { PULLS } from "@/lib/strings/pulls"
 
 import { ciFiles, isWorkflowFile } from "./block"
 import { databaseMoves } from "./database"
-import { overtakenBranches, readMain, settleInMain } from "./in-main"
+import {
+  overtakenBranches,
+  readMain,
+  settleInMain,
+  takeBackOpened,
+} from "./in-main"
 import { clean, storedPulls, toStored, type StoredPull } from "./snapshot"
 
 /**
@@ -170,6 +175,7 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
     let items = listed.pullRequests.map(toStored)
     let overtaken: string[] = []
     if (found.ok) {
+      await takeBackOpened(db, repoId, found, items, now)
       const main = await readMain(found, repo, listed.defaultBranch, items)
       items = await settleInMain(db, repo, found, { items, main, before }, now)
       overtaken = await overtakenBranches(found, repo, main, before)
