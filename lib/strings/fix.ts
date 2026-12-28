@@ -421,6 +421,10 @@ export const RESUME = {
   answered: (by?: string) => (by ? `Answered by ${by}` : "Answered"),
   commented: (by: string) => `Comment by ${by}`,
   waited: "A comment was waiting",
+  /** Answered while its repository could not be fixed. */
+  held: (repo: string) =>
+    `Fixing is off for ${repo}. The answer is kept, and the fixer goes on with it by itself once fixing is on there.`,
+  fixingOn: "Fixing is on again: it goes on with the answer",
   resumed: "Session resumed",
   failed: "The session could not be resumed",
   startsNew: "A new one starts, with the question and the answer.",
@@ -607,6 +611,8 @@ export const COMMENTS = {
   write: "Write a comment",
   hint: "The AI issue reviewer and the fixer read it. A fix session at work, or with an open pull request, gets it and goes on. Else the next review or fix has it.",
   answers: "This answers the fixer, and it goes on.",
+  answersLater:
+    "Fixing is off for the repository that asked. Your answer is kept, and the fixer goes on with it once fixing is on there.",
   waiting: "Have your say first: comment, then choose fix or review again.",
   add: "Add comment",
   chip: "Comment",
