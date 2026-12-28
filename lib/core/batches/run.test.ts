@@ -116,6 +116,11 @@ const moveMain = (repo: Repo, sha: string) =>
   fakes.forge.heads.set(`${repo.fullName}:main`, sha)
 const leftBranches = () =>
   [...fakes.forge.branches].filter((name) => /kaido-(batch|build)/.test(name))
+/** How often the slow checks were set off. */
+const started = () =>
+  bench
+    .calls("createBranch")
+    .filter(({ args }) => args[0] === "kaido-batch/main").length
 /** What was tested, in this order. */
 const runs = () => [...tested.values()]
 async function until(done: () => Promise<boolean>, passes = 60) {
@@ -308,6 +313,86 @@ describe("a batch", () => {
     expect(run.state).toBe("stopped")
     expect(run.outcome).toContain("e2e did not run on kaido-batch/main")
     expect(mainOf(repo)).toBeUndefined()
+  })
+
+  describe("with a required check", () => {
+    const lint = (extra: object = {}) => ({
+      ...ciCheck("passed", "lint"),
+      ...extra,
+    })
+    const settings = { requiredChecks: ["lint"] }
+
+    it.each([
+      ["never ran", []],
+      ["was skipped only there", [lint({ skipped: true })]],
+    ])("does not land where it %s", async (_, checks) => {
+      const repo = await setUp([1], settings)
+      e2e = () => [ciCheck("passed", "e2e"), ...checks]
+      await bench.pass(2)
+      await bench.pass(5)
+      await bench.pass(6)
+      const run = await bench.run(repo.id)
+      expect(run.state).toBe("stopped")
+      expect(run.outcome).toContain("lint did not run on kaido-batch/main")
+      expect(mainOf(repo)).toBeUndefined()
+    })
+
+    it("lands once it passed too, also where it comes last", async () => {
+      const repo = await setUp([1], settings)
+      await bench.pass(2)
+      await bench.pass(5)
+      expect(await states(repo, 1)).toEqual(["checking"])
+      e2e = () => [ciCheck("passed", "e2e"), lint()]
+      await bench.pass()
+      expect(await states(repo, 1)).toEqual(["merged"])
+    })
+
+    it("lands where the workflow skips it on the pull request too", async () => {
+      const repo = await setUp([1], settings)
+      const skipped = [
+        lint({ skipped: true }),
+        { ...ciCheck("passed", "e2e"), skipped: true },
+      ]
+      fakes.forge.checks.set("sha:topic-1", skipped)
+      e2e = () => [ciCheck("passed", "e2e"), lint({ skipped: true })]
+      await over(repo, 1)
+      expect(await states(repo, 1)).toEqual(["merged"])
+    })
+  })
+
+  it("is not built again without end where the target branch keeps moving", async () => {
+    const repo = await setUp([1])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    for (let i = 0; i < 20; i++) {
+      moveMain(repo, `sha:move-${i}`)
+      await bench.pass()
+    }
+    // The last one built is tested to its end.
+    expect(started()).toBe(4)
+    e2e = () => [ciCheck("passed", "e2e")]
+    for (let i = 20; i < 50; i++) {
+      moveMain(repo, `sha:move-${i}`)
+      await bench.pass()
+    }
+    expect(started()).toBe(7)
+    const run = await bench.run(repo.id)
+    expect(run.state).toBe("stopped")
+    expect(run.outcome).toContain("main moved each time")
+  })
+
+  it("lands what it tested once the target branch is quiet", async () => {
+    const repo = await setUp([1])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    for (let i = 0; i < 10; i++) {
+      moveMain(repo, `sha:move-${i}`)
+      await bench.pass()
+    }
+    e2e = () => [ciCheck("passed", "e2e")]
+    await over(repo, 1)
+    expect(await states(repo, 1)).toEqual(["merged"])
+    expect(started()).toBe(5)
   })
 
   it("waits for a machine as long as any other check", async () => {

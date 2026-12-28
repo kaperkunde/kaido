@@ -7,6 +7,7 @@ import { readSaid } from "./abandon"
 import { oneLine } from "./claude-sessions"
 import {
   kaidoProblemsApp,
+  leadsTo,
   MAX_ISSUE_WAIT_MS,
   MAX_ISSUE_WAITS,
   nameOf,
@@ -51,30 +52,6 @@ export async function waitForIssue(
     FINDING.waits,
     FINDING.waitsFor(await nameOf(db, issue, run.orgId)),
   )
-}
-
-/**
- * Whether issue `from` waits for issue `to`, by way of the runs for it. Only
- * waits for issues count: nobody waits for a run that waits (`wait.ts`).
- */
-async function leadsTo(db: Db, from: string, to: string): Promise<boolean> {
-  const seen = new Set<string>()
-  let next = [from]
-  while (next.length > 0) {
-    if (next.includes(to)) return true
-    for (const id of next) seen.add(id)
-    const runs = await db.fixRun.findMany({
-      where: { issueId: { in: next }, waitingForIssueId: { not: null } },
-      select: { waitingForIssueId: true },
-    })
-    const found = await Promise.all(
-      runs.map((run) => standingOf(db, run.waitingForIssueId!)),
-    )
-    next = found.flatMap((row) =>
-      row && !seen.has(row.issue.id) ? [row.issue.id] : [],
-    )
-  }
-  return false
 }
 
 /** The issue a session named, or null when its run may not wait for it. */

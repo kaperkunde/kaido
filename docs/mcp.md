@@ -77,7 +77,8 @@ are ready as one batch, and split it only when it fails. To turn it on:
 1. `update_fix_setup` with `slowChecks`: the names of the slow checks.
 2. A person adds the lines in `batchWorkflow` (`get_fix_setup`) to the workflow.
    The slow jobs then run on `kaido-batch/**` only, so a pull request that is
-   merged outside Kaido goes without them.
+   merged outside Kaido goes without them. Workflows with required checks have to
+   run on `kaido-batch/**` too: without those no batch lands.
 3. `try_batching`, until `batchReady` is true. `batchTrial` says how it went.
 4. `update_fix_setup` with `batching`, and `batchMax` for the largest batch.
 

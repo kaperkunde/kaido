@@ -4,6 +4,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
 import type {
+  CompareErrorCode,
   ForgeAdapter,
   ForgeCheckRun,
   ForgePullRequestState,
@@ -139,7 +140,13 @@ import {
   withTry,
   type PullFailure,
 } from "./failures"
-import { isWorkflowFile, stuckOf, type Stuck, type StuckInput } from "./block"
+import {
+  isCi,
+  isWorkflowFile,
+  stuckOf,
+  type Stuck,
+  type StuckInput,
+} from "./block"
 import { readHold } from "./hold"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
@@ -484,6 +491,28 @@ async function closeJudged(
   await linked.forge.commentOnIssue(linked.repo, run.prNumber, JUDGE.comment)
 }
 
+/**
+ * The files that run the checks which a fix run changed between two commits of
+ * the pull request, without those that only a merge of the base brought in.
+ */
+async function ciChanged(
+  { forge, repo }: Linked,
+  { base, from, to }: { base: string; from: string; to: string },
+): Promise<Result<{ files: string[] }, CompareErrorCode>> {
+  const [since, after, before] = await Promise.all([
+    forge.compare(repo, from, to),
+    forge.compare(repo, base, to),
+    forge.compare(repo, base, from),
+  ])
+  if (!since.ok) return since
+  if (!after.ok) return after
+  if (!before.ok) return before
+  const own = new Set([...after.files, ...before.files])
+  return ok({
+    files: since.files.filter((file) => own.has(file) && isCi(file)),
+  })
+}
+
 /** What the next press of Merge has to know, beside what it had to before. */
 const changedToo = (run: PullRun, files: string[], note: string | null) => ({
   protectedFiles: [...new Set([...run.protectedFiles, ...files])],
@@ -683,7 +712,7 @@ async function overtaken(
   }: { pr: ForgePullRequestState; linked: Linked; sha: string | null },
   { expected = run.headSha, note }: { expected?: string; note?: string | null },
 ): Promise<boolean> {
-  const why = changed(pr, sha, run, expected)
+  let why = changed(pr, sha, run, expected)
   // A verdict is for the head it judged: only a person's press outlives this.
   if (why === PULL_RUN.pushed && run.merge && run.mergeBy !== null) {
     const rebase = await readRebase(linked, run, pr, sha)
@@ -719,6 +748,7 @@ async function overtaken(
       }
       return true
     }
+    if (rebase.workflows) why = PULL_RUN.otherWorkflow
   }
   // A bot pushes first and writes the new title after that.
   const other =
@@ -1772,6 +1802,7 @@ async function takeOver(
     await end(db, run, now, "stopped", PULL_RUN.heldEnded(fix.number))
     return
   }
+  let changes: string[] = []
   if (sha !== run.headSha) {
     // The fix run takes whatever is on its branch for its own.
     const pushed = await onlyOurs(db, linked, {
@@ -1791,11 +1822,32 @@ async function takeOver(
       await end(db, run, now, "stopped", why)
       return
     }
+    const ci = await ciChanged(linked, {
+      base: run.baseRef,
+      from: run.headSha,
+      to: sha,
+    })
+    if (!ci.ok) {
+      if (ci.code === "UNAVAILABLE" || ci.code === "RATE_LIMITED") {
+        return forgeTrouble(db, run, now, ci.message)
+      }
+      await end(db, run, now, "stopped", PULL_RUN.tooLargeAdded)
+      return
+    }
+    changes = ci.files
   }
   await movePull(
     db,
     run,
-    { heldById: null, headSha: sha, checkingAt: now },
+    {
+      heldById: null,
+      headSha: sha,
+      checkingAt: now,
+      // Nobody saw these: they take another press.
+      ...(changes.length > 0
+        ? changedToo(run, changes, fix?.mergeNote ?? null)
+        : {}),
+    },
     now,
     fix ? PULL_RUN.heldDone(fix.number) : undefined,
   )

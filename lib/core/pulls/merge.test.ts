@@ -1506,6 +1506,30 @@ describe("a press while a fix run has the branch", () => {
     expect(merges()).toMatchObject([{ args: [1, "sha:new", {}] }])
   })
 
+  it("takes a new press where the fix run changed a workflow since", async () => {
+    const { repo, set } = await held()
+    const file = ".github/workflows/ci.yml"
+    fakes.forge.heads.set(`${repo.fullName}:${head}`, "sha:new")
+    fakes.forge.checks.set("sha:new", [ciCheck("passed")])
+    for (const from of [head, "main"]) {
+      fakes.forge.diffs.set(`${repo.fullName}:${from}...new`, {
+        files: ["src/index.ts", file],
+        additions: 1,
+        deletions: 1,
+      })
+    }
+    pushedSince(repo, [bySession("session_7")])
+    await set({ state: "pr_open", headSha: "sha:new" })
+    await bench.pass()
+    await bench.pass(3)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "passed",
+      protectedFiles: [file],
+      outcome: expect.stringContaining("press Merge"),
+    })
+    expect(merges()).toEqual([])
+  })
+
   it.each<[string, ForgeCommit[] | null, string]>([
     [
       "a colleague's, under the session's own",

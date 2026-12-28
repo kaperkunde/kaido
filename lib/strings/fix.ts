@@ -277,6 +277,10 @@ export const CHECKS = {
   noMachine:
     "No machine picked its tests up in 3 days. Look at what runs them. It still merges by itself once they pass.",
   refused: "The merge was refused.",
+  keepsMoving: (branch: string) =>
+    `Its checks passed, but ${branch} moved each time before it could be merged.`,
+  notUpdated: (branch: string) =>
+    `Its checks ran on older code, and the forge refused to bring in the newest ${branch}.`,
   issueClosed: "The issue was closed, so Kaido does not merge.",
   /** To the session, above the checks. */
   words:
@@ -333,6 +337,8 @@ export const MACHINE = {
   over: "Its tests no longer wait for a machine",
   /** One that was left to a person because its checks took too long. */
   again: "Its checks are in after all",
+  /** Its checks were on older code. The detail names the branch. */
+  updated: "Tested again with the newest code",
 }
 
 /** Checks that fail for a reason outside the code. */

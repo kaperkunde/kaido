@@ -262,6 +262,34 @@ export async function standingOf(
   }
 }
 
+/**
+ * Whether issue `from` waits for issue `to`, by way of the runs for it. Only
+ * waits for issues count: nobody waits for a run that waits (`wait.ts`).
+ */
+export async function leadsTo(
+  db: Db,
+  from: string,
+  to: string,
+): Promise<boolean> {
+  const seen = new Set<string>()
+  let next = [from]
+  while (next.length > 0) {
+    if (next.includes(to)) return true
+    for (const id of next) seen.add(id)
+    const runs = await db.fixRun.findMany({
+      where: { issueId: { in: next }, waitingForIssueId: { not: null } },
+      select: { waitingForIssueId: true },
+    })
+    const found = await Promise.all(
+      runs.map((run) => standingOf(db, run.waitingForIssueId!)),
+    )
+    next = found.flatMap((row) =>
+      row && !seen.has(row.issue.id) ? [row.issue.id] : [],
+    )
+  }
+  return false
+}
+
 /** The issue the same problem is under already, while that is not solved. */
 async function sameProblem(
   db: Db,
@@ -507,8 +535,8 @@ export async function issueToWaitFor(
       found?.standing !== "waiting" ||
       before.includes(finding.issueId) ||
       before.includes(found.issue.id) ||
-      // Waiting for what it is itself about would never end.
-      found.issue.id === run.fix?.issueId
+      // Its own issue, or one that waits for it: that would never end.
+      (run.fix && (await leadsTo(db, found.issue.id, run.fix.issueId)))
     ) {
       continue
     }

@@ -7,6 +7,7 @@ import { endIssueWaits } from "./issue-wait"
 import { holdsNoPlace } from "./free-machine"
 import { advance } from "./machine"
 import { LOOK_EVERY_MS } from "./outside"
+import { busyRuns, freePlaces } from "./places"
 import { wakeRepo } from "./queue"
 import { BUSY_STATES, CI, isFinal, NOT_WAITING } from "./states"
 import { giveTurnBack, mayStart } from "./usage"
@@ -18,7 +19,8 @@ import { endWaits } from "./wait"
  * runs that are half done first, then fix runs, then pull request runs.
  * Several repositories run side by side too. A run that waits for another fix,
  * for an issue, for something outside the code, for a machine to run its checks
- * or for its turn in a batch holds no place. While the fixer is paused (`usage.ts`) none starts and
+ * or for its turn in a batch holds no place, but only so many may wait for a
+ * machine (`places.ts`). While the fixer is paused (`usage.ts`) none starts and
  * none goes on.
  */
 
@@ -44,26 +46,12 @@ export async function fixPass(
   await endWaits(db, repoId, now)
   await endIssueWaits(db, repoId, now)
   await watchOutside(db, repoId, now)
-  const repo = await db.repo.findUnique({
-    where: { id: repoId },
-    select: { parallelFixes: true },
-  })
+  const { fixes, pulls } = await busyRuns(db, repoId)
   const busy: Job[] = [
-    ...(
-      await db.fixRun.findMany({
-        where: { repoId, state: { in: BUSY_STATES }, ...NOT_WAITING },
-        orderBy: oldestFix,
-      })
-    )
-      .filter((fix) => !holdsNoPlace(fix))
-      .map((fix) => ({ fix })),
-    ...(
-      await db.pullRun.findMany({
-        where: { repoId, state: { in: PULL_BUSY } },
-        orderBy: oldestPull,
-      })
-    ).map((pull) => ({ pull })),
+    ...fixes.map((fix) => ({ fix })),
+    ...pulls.map((pull) => ({ pull })),
   ]
+  const free = await freePlaces(db, repoId)
   const done: Done[] = []
   const errors: unknown[] = []
   // One run that fails stops no other.
@@ -89,7 +77,6 @@ export async function fixPass(
   await Promise.all(under)
 
   const tried: string[] = []
-  const free = (repo?.parallelFixes ?? 1) - busy.length
   while (!paused && tried.length < free) {
     const job = await nextJob(db, repoId, tried)
     if (!job) break

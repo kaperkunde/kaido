@@ -39,6 +39,8 @@ export const BATCH = {
     `${named(names)} did not finish in 60 minutes in its batch.`,
   refused: (base: string) =>
     `It passed, but GitHub did not let Kaido move ${base} to the tested commit. A branch rule can be in the way: batches need to push to ${base}.`,
+  keepsMoving: (base: string) =>
+    `It passed, but ${base} moved each time before it could be merged. Ask again when less is merged there.`,
   notBuilt: (why: string) => `It could not be added to a batch. ${why}`,
 
   /** In a batch's timeline. */
@@ -86,7 +88,7 @@ export const BATCH_SETUP = {
   slowHint:
     "Comma separated, as GitHub shows them. They run on a batch and not on each pull request. One that was skipped is never counted as passed, also with batching off.",
   steps:
-    "Before you turn it on: save the names, add these lines to the workflow with the slow checks, merge that, and run the trial.",
+    "Before you turn it on: save the names, add these lines to the workflows with the slow and the required checks, merge that, and run the trial.",
   trial: "Run the trial",
   trialHint:
     "Kaido makes a branch, looks whether the slow checks start on it, and removes it. Nothing is merged.",

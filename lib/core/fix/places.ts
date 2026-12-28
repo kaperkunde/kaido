@@ -1,0 +1,51 @@
+import { PULL_BUSY } from "@/lib/core/pulls/store"
+import type { Db } from "@/lib/db"
+
+import {
+  holdsNoPlace,
+  pullWaitsForMachine,
+  waitsForMachine,
+} from "./free-machine"
+import { BUSY_STATES, NOT_WAITING } from "./states"
+
+/** The runs of a repository that hold one of its places, oldest first. */
+export async function busyRuns(db: Db, repoId: string) {
+  const [fixes, pulls] = await Promise.all([
+    db.fixRun.findMany({
+      where: { repoId, state: { in: BUSY_STATES }, ...NOT_WAITING },
+      orderBy: [{ createdAt: "asc" }, { number: "asc" }],
+    }),
+    db.pullRun.findMany({
+      where: { repoId, state: { in: PULL_BUSY } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+  ])
+  return { fixes: fixes.filter((fix) => !holdsNoPlace(fix)), pulls }
+}
+
+/**
+ * How many more runs may start (`Repo.parallelFixes`). As many as there are
+ * places may wait for a machine without holding one. Each one more holds one:
+ * else every fix that starts puts more checks into a queue that does not move.
+ */
+export async function freePlaces(db: Db, repoId: string): Promise<number> {
+  const repo = await db.repo.findUnique({
+    where: { id: repoId },
+    select: { parallelFixes: true },
+  })
+  const all = repo?.parallelFixes ?? 1
+  const { fixes, pulls } = await busyRuns(db, repoId)
+  const [checked, looked] = await Promise.all([
+    db.fixRun.findMany({
+      where: { repoId, state: "waiting_ci", ...NOT_WAITING },
+    }),
+    db.pullRun.findMany({ where: { repoId, state: "checking" } }),
+  ])
+  const queued =
+    checked.filter(waitsForMachine).length +
+    // Only what the fixer pushed: the others' checks would run anyway.
+    looked.filter(
+      (pull) => pull.headSha !== pull.startSha && pullWaitsForMachine(pull),
+    ).length
+  return all - fixes.length - pulls.length - Math.max(0, queued - all)
+}
