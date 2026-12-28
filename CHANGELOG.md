@@ -1,5 +1,8 @@
 # Changelog
 
+The newest changes are in [changelog/](changelog), one file each, until a release
+moves them here. Add new ones there, not in this file.
+
 ## Unreleased
 
 - Pull requests that are ready can be tested together: Kaido merges them into
