@@ -408,6 +408,25 @@ const protectedFor = (repo: Repo) => [
   ...new Set([...repo.protectedPaths, PROTECTED_WORKFLOWS]),
 ]
 
+/** Why its files need a person who looks at this very one, or null. */
+export async function protectedIn(
+  repo: Repo,
+  linked: Linked,
+  { base, head }: { base: string; head: string },
+): Promise<Result<{ why: string | null }>> {
+  const diff = await linked.forge.compare(linked.repo, base, head)
+  if (!diff.ok) {
+    return diff.code === "TOO_LARGE"
+      ? ok({ why: JUDGE.tooLarge })
+      : fail(diff.code, diff.message)
+  }
+  const isProtected = picomatch(protectedFor(repo), { dot: true })
+  const hit = diff.files.filter((file) => isProtected(file))
+  return ok({
+    why: hit.length > 0 ? JUDGE.protected(oneLine(hit.join(", "))) : null,
+  })
+}
+
 /**
  * Why Kaido may not merge or close this one without a person, or null. Asked
  * before a session judges it and again right before the verdict is carried out,
@@ -438,17 +457,7 @@ async function whyPerson(
   if (sharedHead(run.headRef, repo, listed)) {
     return ok({ why: PULL_RUN.shared })
   }
-  const diff = await linked.forge.compare(linked.repo, run.baseRef, run.headSha)
-  if (!diff.ok) {
-    return diff.code === "TOO_LARGE"
-      ? ok({ why: JUDGE.tooLarge })
-      : fail(diff.code, diff.message)
-  }
-  const isProtected = picomatch(protectedFor(repo), { dot: true })
-  const hit = diff.files.filter((file) => isProtected(file))
-  return ok({
-    why: hit.length > 0 ? JUDGE.protected(oneLine(hit.join(", "))) : null,
-  })
+  return protectedIn(repo, linked, { base: run.baseRef, head: run.headSha })
 }
 
 /** Closes what was judged out of date, unless it is a person's after all. */

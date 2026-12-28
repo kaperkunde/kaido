@@ -28,13 +28,32 @@ export const MAX_RULE_RUNS = 6
 /** Runs the rule starts for one organization in 24 hours. */
 export const RULE_RUNS_PER_DAY = 10
 
-export async function ruleCapReached(db: Db, orgId: string, now: Date) {
-  const since = new Date(now.getTime() - 24 * 60 * 60_000)
-  const count = await db.pullRun.count({
+const DAY_MS = 24 * 60 * 60_000
+
+/**
+ * How many runs the rule started in the last 24 hours and, where that is as
+ * many as it may, when the next one can start.
+ */
+export async function ruleRuns(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<{ started: number; freeAt: Date | null }> {
+  const since = new Date(now.getTime() - DAY_MS)
+  const runs = await db.pullRun.findMany({
     where: { orgId, trigger: "schedule", createdAt: { gt: since } },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
   })
-  return count >= RULE_RUNS_PER_DAY
+  const last = runs[RULE_RUNS_PER_DAY - 1]
+  return {
+    started: runs.length,
+    freeAt: last ? new Date(last.createdAt.getTime() + DAY_MS) : null,
+  }
 }
+
+export const ruleCapReached = async (db: Db, orgId: string, now: Date) =>
+  (await ruleRuns(db, orgId, now)).freeAt !== null
 
 export type CareOutcome = {
   started: number
@@ -67,7 +86,10 @@ export function sharedHead(
 }
 
 /** The facts alone. */
-export function needsWork(pull: Found): boolean {
+export function needsWork(
+  pull: Parameters<typeof droppedByRenovate>[0] &
+    Pick<Found, "ownBranch" | "draft" | "headSha" | "checks" | "conflicts">,
+): boolean {
   return (
     pull.ownBranch &&
     !pull.draft &&

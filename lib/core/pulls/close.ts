@@ -51,6 +51,8 @@ export async function closePull(
     number: number
     /** The head commit that was looked at. */
     head: string
+    /** The branch it went into then, where that has to be the same. */
+    base?: string
     /** Who pressed, or the run whose session was sure. */
     by: string | PullRun
     mcp: boolean
@@ -74,7 +76,9 @@ export async function closePull(
   if (pr.merged) return fail("CONFLICT", MERGE.merged)
   const already = pr.state === "closed"
   if (!already) {
-    if (sha !== input.head) return fail("CONFLICT", MERGE.changed)
+    if (sha !== input.head || (input.base ?? pr.base) !== pr.base) {
+      return fail("CONFLICT", MERGE.changed)
+    }
     if (typeof by !== "string") {
       const why = await leftToPerson(db, by, seen)
       if (why) return fail("CONFLICT", why)

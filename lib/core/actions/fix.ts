@@ -79,7 +79,7 @@ const view = (status: Awaited<ReturnType<typeof fixerStatus>>) => ({
   loginExpiresAt: status.loginExpiresAt?.toISOString() ?? null,
 })
 
-const pauseOut = z
+export const pauseOut = z
   .object({
     reason: z.enum(["usage", "person"]),
     by: z.string().nullable(),
@@ -104,7 +104,7 @@ const pauseOut = z
   .nullable()
   .describe("Why no session starts now. Null: not paused.")
 
-const pauseOf = (pause: PauseView | null) =>
+export const pauseOf = (pause: PauseView | null) =>
   pause && {
     ...pause,
     since: pause.since.toISOString(),

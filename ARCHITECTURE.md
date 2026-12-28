@@ -244,6 +244,16 @@ wizard does not take it for the user's own first app.
 - Kaido's own are known by the fix run's pull request number, or the App as
   author; never by a branch name or title alone. Links are built from the
   connection's host, not taken from an answer.
+- `triage.ts` sorts the same list by whose move it is, for an agent that goes
+  through many with a person. `routine` is only what Kaido's opinion recommends
+  on this commit and nothing else speaks against: forks, reviews, files under
+  `.github`, holds and what builds on another open one are a `decision`. It also
+  says why the rule left one alone, by the same checks as `care.ts`.
+- `decide.ts` carries out a person's choice of them, one after another, through
+  `requestMerge` and `closePull`. It takes only the action the sorting offers at
+  the head and base they saw, reads the protected files of that commit first, and
+  never sends a confirmation (`acceptHold`, `acceptMissing`, `acceptNoChecks`,
+  `anyway`): what needs one is decided alone.
 
 ## Kaido's opinion on a pull request
 
