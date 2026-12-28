@@ -6,7 +6,11 @@ import { ABANDON } from "@/lib/strings/fix"
 
 import { readSaid } from "./abandon"
 import { findingViews } from "./findings"
-import { machineView, waitsForMachine } from "./free-machine"
+import {
+  machineView,
+  waitsForMachine,
+  waitsForPermission,
+} from "./free-machine"
 import { outsideView } from "./outside"
 import { askedPermission } from "./permission"
 import { questionOf, questionSelect } from "./question"
@@ -86,6 +90,7 @@ export function runSummary(run: Row) {
           outsideView(run)
         : null,
     waitsForMachine: waitsForMachine(run) ? machineView(run) : null,
+    waitsForPermission: waitsForPermission(run),
     waitsForTurn: run.state === "pr_for_human" && run.ciState === CI.turn,
     buildsOnIssue: run.buildsOn?.issue.number ?? null,
     createdAt: run.createdAt.toISOString(),

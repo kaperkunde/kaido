@@ -73,6 +73,7 @@ export function FixStateBadge({
   waitingForPull,
   waitsForMachine,
   waitsForTurn,
+  waitsForPermission,
 }: {
   state: FixState
   step?: FixStep
@@ -90,6 +91,8 @@ export function FixStateBadge({
   waitsForMachine?: object | null
   /** Or after another whose checks came in late. */
   waitsForTurn?: boolean
+  /** Or once a person has given the App a permission. */
+  waitsForPermission?: boolean
 }) {
   if (waitingForIssue) {
     return <Pill>{FINDING.chipWaiting(waitingForIssue)}</Pill>
@@ -98,6 +101,9 @@ export function FixStateBadge({
     return <Pill>{WAIT_PULL.chip(waitingForPull.number)}</Pill>
   if (waitingFor) return <Pill>{WAIT.chip(waitingFor.issueNumber)}</Pill>
   if (waitsForMachine) return <Pill>{MACHINE.chip}</Pill>
+  if (waitsForPermission) {
+    return <Pill tone="warning">{MACHINE.permissionChip}</Pill>
+  }
   if (waitsForTurn) return <Pill>{MACHINE.turnChip}</Pill>
   if (outOfUsage) return <Pill>{LIMIT.chip}</Pill>
   const [label, tone] =

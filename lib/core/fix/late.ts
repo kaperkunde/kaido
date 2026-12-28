@@ -1,3 +1,4 @@
+import { stuckOf } from "@/lib/core/pulls/block"
 import { isStuck, PULL_ACTIVE, waitsOutside } from "@/lib/core/pulls/store"
 import type { Db } from "@/lib/db"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
@@ -49,7 +50,9 @@ const stepsAside = (
 
 /**
  * Whether a late run is under way into this branch, so that the next one waits
- * for its turn. One that is stuck on a person holds up nobody.
+ * for its turn. One that is stuck on a person holds up nobody, unless it waits
+ * for the permission to bring that branch in: the next would need it too, and a
+ * person is asked once.
  */
 export async function lateUnderWay(
   db: Db,
@@ -74,7 +77,7 @@ export async function lateUnderWay(
     pulls.some(
       (run) =>
         isLatePull(run) &&
-        !isStuck(run) &&
+        (!isStuck(run) || stuckOf(run)?.update) &&
         !waitsOutside(run) &&
         !stepsAside(run, now),
     )

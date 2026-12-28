@@ -17,7 +17,7 @@ import {
 } from "@/lib/generated/prisma/client"
 import { BATCH } from "@/lib/strings/batches"
 
-import { judgeBatch, leftOut, standsAt } from "./judge"
+import { isCut, judgeBatch, leftOut, standsAt } from "./judge"
 import { inLine, type BatchVerdict } from "./line"
 import {
   batchKey,
@@ -50,6 +50,9 @@ const STEPS_MAX = 8
  * is finished first, and when it was in vain so often again, a person decides.
  */
 const MOVES_MAX = 3
+
+/** So often GitHub gives up on its queue in the time a test may wait there. */
+const CUTS_MAX = Math.ceil(MAX_QUEUE_MS / (24 * 60 * 60_000))
 
 const transient = (code: string) =>
   code === "UNAVAILABLE" || code === "RATE_LIMITED"
@@ -202,12 +205,12 @@ const rebuild = (
     event,
   )
 
-const movesOf = ({ timeline, base }: MergeBatch) =>
+const countOf = ({ timeline }: MergeBatch, said: string) =>
   Array.isArray(timeline)
-    ? (timeline as { event?: string }[]).filter(
-        ({ event }) => event === BATCH.moved(base),
-      ).length
+    ? (timeline as { event?: string }[]).filter(({ event }) => event === said)
+        .length
     : 0
+const movesOf = (batch: MergeBatch) => countOf(batch, BATCH.moved(batch.base))
 
 /** It passed on a base branch that is an older one by now. */
 async function outrun(place: Place, batch: MergeBatch): Promise<boolean> {
@@ -383,7 +386,11 @@ async function test(
         ...batch.checks.filter(
           (name) =>
             !checks.runs.some(
-              (run) => run.name === name && !run.skipped && !run.queued,
+              (run) =>
+                run.name === name &&
+                !run.skipped &&
+                !run.queued &&
+                !isCut(run, batch.testingAt!),
             ),
         ),
         // Without these no batch would land either.
@@ -412,7 +419,9 @@ async function test(
       await moveBatch(db, batch, change, now)
       return false
     }
-    const said = busy ? BATCH.noMachine : BATCH.never(missing, batch.branch)
+    const waited =
+      busy || checks.runs.some((run) => isCut(run, batch.testingAt!))
+    const said = waited ? BATCH.noMachine : BATCH.never(missing, batch.branch)
     await over(place, batch, "stopped", said)
     return true
   }
@@ -449,6 +458,12 @@ async function test(
       await over(place, batch, "stopped", said, { stop: said })
       return true
     }
+    case "cut":
+      if (countOf(batch, BATCH.cut) < CUTS_MAX - 1) {
+        // The same test once more: it was not run.
+        return Boolean(await rebuild(place, batch, BATCH.cut, {}))
+      }
+    // falls through
     case "no_machine":
       await over(place, batch, "stopped", BATCH.noMachine, {
         stop: BATCH.noMachine,

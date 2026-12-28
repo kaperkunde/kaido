@@ -498,6 +498,7 @@ export function githubAdapter({
                 : ("failed" as const),
           ...(NOT_STARTED.has(run.status) ? { queued: true } : {}),
           ...(run.conclusion === "skipped" ? { skipped: true } : {}),
+          ...(run.conclusion === "cancelled" ? { cancelled: true } : {}),
           // One in the queue can have a start too: when it was made.
           ...(run.started_at && !NOT_STARTED.has(run.status)
             ? { startedAt: new Date(run.started_at) }

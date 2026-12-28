@@ -1,6 +1,7 @@
 import { passBatches } from "@/lib/core/batches/run"
 import { advancePull, endPullWaits } from "@/lib/core/pulls/run"
 import { PULL_BUSY, PULL_WAITING } from "@/lib/core/pulls/store"
+import { takeUpLate } from "@/lib/core/pulls/take-up"
 import type { Db } from "@/lib/db"
 
 import { resumeHeld } from "./comments"
@@ -115,6 +116,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
   await endIdlePause(db, now)
   await watchPullRequests(db, now)
   await watchPullChecks(db, now)
+  await takeUpLate(db, now)
   await passBatches(db, now)
   await endPullWaits(db, now)
   await fixerStatus(db, now, STATUS_EVERY_MS)

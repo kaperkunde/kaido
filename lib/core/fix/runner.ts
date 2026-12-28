@@ -117,7 +117,7 @@ async function watchOutside(db: Db, repoId: string, now: Date) {
         { state: "waiting_outside" },
         {
           state: "waiting_ci",
-          ciState: { in: [CI.queued, CI.batch] },
+          ciState: { in: [CI.queued, CI.batch, CI.permission] },
           ...NOT_WAITING,
           updatedAt: { lte: new Date(now.getTime() - LOOK_EVERY_MS) },
         },

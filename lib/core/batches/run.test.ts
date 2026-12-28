@@ -244,6 +244,95 @@ describe("a batch", () => {
     expect(leftBranches()).toEqual([])
   })
 
+  describe("whose tests GitHub cancelled after a day in the queue", () => {
+    const DAY = 24 * 60
+    /** What a cancelled job says of its times, from when it was made. */
+    function cancelled(minutes: number, from = 0): typeof e2e {
+      const made = new Map<string, Date>()
+      return (_, sha) => {
+        if (!made.has(sha)) made.set(sha, bench.now())
+        const at = (after: number) => new Date(+made.get(sha)! + after * 60_000)
+        return bench.now() < at(minutes)
+          ? [{ ...ciCheck("pending", "e2e"), queued: true }]
+          : [
+              {
+                ...ciCheck("failed", "e2e"),
+                cancelled: true,
+                startedAt: at(from),
+                finishedAt: at(minutes),
+              },
+            ]
+      }
+    }
+
+    it.each([
+      ["when it was made", 0],
+      ["when it was cancelled", DAY],
+    ])("queues them again, with its start %s", async (_, from) => {
+      const repo = await setUp([1, 2])
+      e2e = cancelled(DAY, from)
+      await bench.pass(2)
+      await bench.pass()
+      await bench.pass(DAY + 5)
+      await bench.pass()
+      expect(started()).toBe(2)
+      expect(await states(repo, 1, 2)).toEqual(["checking", "checking"])
+      e2e = () => [ciCheck("passed", "e2e")]
+      await over(repo, 1, 2)
+      expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
+      expect(await batches(repo)).toHaveLength(1)
+    })
+
+    it("asks a person after three days, and blames nobody", async () => {
+      const repo = await setUp([1])
+      e2e = cancelled(DAY)
+      await bench.pass(2)
+      await bench.pass()
+      for (let i = 0; i < 4; i++) {
+        await bench.pass(DAY + 5)
+        await bench.pass(2)
+      }
+      expect(started()).toBe(3)
+      const run = await bench.run(repo.id)
+      expect(run).toMatchObject({ state: "stopped", failures: [] })
+      expect(run.outcome).toContain(BATCH.noMachine)
+    })
+
+    it.each<[string, () => typeof e2e]>([
+      [
+        "a job fails too",
+        () => {
+          const e2e = cancelled(DAY)
+          return (...at) => [...e2e(...at), ciCheck("failed", "lint")]
+        },
+      ],
+      ["it ran into its time limit", () => cancelled(DAY + 60, DAY)],
+      ["somebody cancelled it", () => cancelled(30)],
+    ])("still takes it for a failure where %s", async (_, checks) => {
+      const repo = await setUp([1, 2])
+      e2e = checks()
+      await bench.pass(2)
+      await bench.pass()
+      await bench.pass(DAY + 65)
+      await bench.pass()
+      expect((await batches(repo))[0]).toMatchObject({ state: "split" })
+    })
+
+    it("does not take them for a trial that ran", async () => {
+      const repo = await setUp([], { batching: false, batchProven: [] })
+      e2e = cancelled(DAY)
+      const trial = { repoId: repo.id, orgId: repo.orgId }
+      await tryBatching(test.db, { ...trial, now: bench.now() })
+      await bench.pass()
+      await bench.pass()
+      await bench.pass(DAY + 5)
+      await bench.pass(11)
+      expect(await batches(repo)).toMatchObject([
+        { state: "stopped", outcome: BATCH.noMachine },
+      ])
+    })
+  })
+
   it("is built again where the target branch moved", async () => {
     const repo = await setUp([1, 2])
     e2e = () => [ciCheck("pending", "e2e")]

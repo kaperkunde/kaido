@@ -159,7 +159,7 @@ import { readHold } from "./hold"
 import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
-import { readRebase, sameTitle } from "./rebase"
+import { changedOtherwise, readRebase, sameTitle } from "./rebase"
 import { appRules, effectiveRule } from "./rule"
 import { archive } from "./stop"
 import {
@@ -308,8 +308,9 @@ async function needsPermission(
   {
     files,
     push,
+    update,
     ...extra
-  }: Pick<StuckInput, "files" | "push"> & {
+  }: Pick<StuckInput, "files" | "push" | "update"> & {
     failures?: PullFailure[]
     note?: string | null
   },
@@ -322,7 +323,7 @@ async function needsPermission(
   await refreshGrant(db, connectionId, now)
   await needsPerson(db, run, now, why, {
     ...extra,
-    stuck: { code: "permission", files, push },
+    stuck: { code: "permission", files, push, update },
   })
 }
 
@@ -2052,7 +2053,8 @@ async function goOnLate(
 
 /**
  * A late one merges only as it was tested on the newest base branch: else that
- * is brought in, and its checks run again. False: not in this pass.
+ * is brought in, and its checks run again. The press still holds where the pull
+ * request changes the protected files just as before. False: not in this pass.
  */
 async function isNewest(
   db: Db,
@@ -2089,13 +2091,29 @@ async function isNewest(
     await needsPerson(db, run, now, PULL_RUN.olderCode(base), { stuck })
     return false
   }
+  const before = await linked.forge.compare(linked.repo, base, run.headSha)
+  if (
+    !before.ok &&
+    (before.code === "UNAVAILABLE" || before.code === "RATE_LIMITED")
+  ) {
+    await forgeTrouble(db, run, now, before.message)
+    return false
+  }
   // The last look before the push: a stop or another write wins over it.
   const claimed = await movePull(db, run, {}, now)
   if (!claimed) return false
-  const brought = await linked.forge.mergeBranch(linked.repo, {
-    into: run.headRef,
-    from: base,
-  })
+  const brought = await linked.forge.mergeBranch(
+    linked.repo,
+    { into: run.headRef, from: base },
+    // For what the base branch has already.
+    { workflows: true },
+  )
+  if (!brought.ok && brought.code === "NO_WORKFLOWS") {
+    await needsPermission(db, claimed, now, PULL_RUN.notPermittedUpdate, {
+      update: true,
+    })
+    return false
+  }
   if (!brought.ok) {
     // It came to conflict a moment ago: the next look tells.
     if (["UNAVAILABLE", "RATE_LIMITED", "CONFLICT"].includes(brought.code)) {
@@ -2119,12 +2137,26 @@ async function isNewest(
       return false
     }
   }
+  let others: string[] = []
+  if (brought.sha) {
+    const after = await linked.forge.compare(linked.repo, base, brought.sha)
+    if (!before.ok || !after.ok) {
+      await end(db, claimed, now, "stopped", PULL_RUN.notCompared(base))
+      return false
+    }
+    const isProtected = picomatch(protectedFor(repo), { dot: true })
+    others = changedOtherwise(before, after, (file) => isProtected(file))
+  }
   await movePull(
     db,
     claimed,
     {
       state: "checking",
       headSha: brought.sha ?? run.headSha,
+      // Nobody saw these like this: they take another press.
+      ...(others.length > 0
+        ? { protectedFiles: others, protectedWhy: PULL_RUN.otherNow(base) }
+        : {}),
       checkingAt: now,
       blockedOn: null,
       error: null,
@@ -2164,7 +2196,10 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const stuck = stuckOf(run)
   // Without the repository's switch the permission would not help the merge.
-  if (stuck?.code === "permission" && (stuck.push || repo.mergeWorkflows)) {
+  if (
+    stuck?.code === "permission" &&
+    (stuck.push || stuck.update || repo.mergeWorkflows)
+  ) {
     const goesOn = await permitted(db, run, stuck, linked, now)
     if (!goesOn) return
     run = goesOn

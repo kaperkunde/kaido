@@ -76,6 +76,29 @@ function sameCi(
 }
 
 /**
+ * Of the files that `about` names, those whose change is not the same in both.
+ * What the forge does not show may be another one.
+ */
+export function changedOtherwise(
+  before: { files: string[]; changes?: ForgeFileChange[] },
+  after: { files: string[]; changes?: ForgeFileChange[] },
+  about: (file: string) => boolean,
+): string[] {
+  const said = ({ changes = [] }: typeof before, file: string) => {
+    const words = changes
+      .filter(({ path, from }) => path === file || from === file)
+      .map(wordsOf)
+    return words.length === 0 || words.includes(null) ? null : words.join()
+  }
+  return [...new Set([...before.files, ...after.files])]
+    .filter(about)
+    .filter((file) => {
+      const words = said(before, file)
+      return words === null || words !== said(after, file)
+    })
+}
+
+/**
  * Whether the new head `sha` is the update that was asked for, rebased by the
  * bot that opened it. The caller has checked that it is open and has the same
  * base. What cannot be read, and never will be, is not the same.

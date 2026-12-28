@@ -782,6 +782,117 @@ describe("a merge whose checks came in after their time", () => {
     ])
   })
 
+  it("asks once for the permission to bring in a workflow change", async () => {
+    const repo = await late(2)
+    for (const number of [1, 2]) {
+      set(`sha:topic-${number}`, ciCheck("passed"))
+      set(`merged:topic-${number}`, ciCheck("passed"))
+      upToDate(repo, `merged:topic-${number}`)
+    }
+    // The switch is for what a pull request changes itself.
+    await test.db.repo.update({
+      where: { id: repo.id },
+      data: { mergeWorkflows: false },
+    })
+    fakes.forge.guardsBranches = true
+    fakes.forge.workflows = false
+    for (let i = 0; i < 3; i++) await bench.pass(11)
+    const shown = [...(await cards(repo)).values()]
+    expect(shown.filter((item) => item.needsYou)).toMatchObject([
+      { block: { code: "permission" } },
+    ])
+    expect(shown.filter((item) => !item.needsYou)).toMatchObject([
+      { waitsFor: expect.stringContaining("when its turn comes") },
+    ])
+    expect(merges()).toEqual([])
+
+    fakes.forge.workflows = true
+    for (let i = 0; i < 6; i++) await bench.pass(11)
+    expect((await bench.run(repo.id, 1)).state).toBe("merged")
+    expect((await bench.run(repo.id, 2)).state).toBe("merged")
+  })
+
+  describe("with a change to protected files", () => {
+    const CI = ".github/workflows/ci.yml"
+    /** What the pull request itself changes, before and with the newest main. */
+    async function changing(
+      before: string | null,
+      after: string | null,
+      path = CI,
+    ) {
+      const repo = await late()
+      const diff = (head: string, patch: string | null) =>
+        fakes.forge.diffs.set(`${repo.fullName}:main...${head}`, {
+          files: ["src/a.ts", path],
+          additions: 1,
+          deletions: 1,
+          changes: [
+            { path: "src/a.ts", patch: head },
+            { path, patch },
+          ],
+        })
+      diff("topic-1", before)
+      diff("merged:topic-1", after)
+      fakes.forge.patches.set(`${repo.fullName}#1`, [{ path, patch: after }])
+      await test.db.repo.update({
+        where: { id: repo.id },
+        data: { protectedPaths: ["infra/**"] },
+      })
+      set("sha:topic-1", ciCheck("passed"))
+      set("merged:topic-1", ciCheck("passed"))
+      upToDate(repo, "merged:topic-1")
+      await bench.pass(11)
+      await bench.pass(3)
+      return repo
+    }
+
+    it("merges without another press where that is still the same", async () => {
+      const repo = await changing(
+        "@@ -1,2 +1,2 @@ jobs:\n a\n+b",
+        "@@ -9,2 +9,2 @@ on:\n a\n+b",
+      )
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
+
+    it.each<[string, string | null, string | null, string]>([
+      ["is another one", "@@ -1 +1 @@\n+a", "@@ -1 +1 @@\n+b", CI],
+      ["is another one", "@@ -1 +1 @@\n+a", "@@ -1 +1 @@\n+b", "infra/a.tf"],
+      ["is not shown", null, null, CI],
+    ])("asks for another press where it %s", async (_, before, after, path) => {
+      const repo = await changing(before, after, path)
+      expect(merges()).toEqual([])
+      expect(await bench.run(repo.id)).toMatchObject({
+        state: "passed",
+        headSha: "merged:topic-1",
+        protectedFiles: [path],
+        outcome: expect.stringContaining("press Merge"),
+      })
+      expect((await cards(repo)).get(1)).toMatchObject({
+        needsYou: true,
+        protectedChange: expect.stringContaining("main"),
+      })
+      await press(repo, { head: "merged:topic-1" })
+      await bench.pass(3)
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
+
+    it("asks for another press where it is too large to compare", async () => {
+      const repo = await late()
+      fakes.forge.diffs.set(`${repo.fullName}:main...merged:topic-1`, {
+        files: Array.from({ length: 300 }, (_, i) => `src/${i}.ts`),
+        additions: 1,
+        deletions: 1,
+      })
+      set("sha:topic-1", ciCheck("passed"))
+      set("merged:topic-1", ciCheck("passed"))
+      upToDate(repo, "merged:topic-1")
+      await bench.pass(11)
+      await bench.pass(3)
+      expect(merges()).toEqual([])
+      expect((await bench.run(repo.id)).outcome).toContain("press Merge")
+    })
+  })
+
   it("goes back to the fixer when they fail", async () => {
     const repo = await late()
     set("sha:topic-1", ciCheck("failed"))

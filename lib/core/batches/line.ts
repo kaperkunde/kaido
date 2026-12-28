@@ -25,9 +25,19 @@ import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 
 export type Batching = Pick<Repo, "batching" | "slowChecks">
 
-/** A matrix job that is skipped has its name without the part in brackets. */
-const isSlow = (name: string, slow: string[]) =>
-  slow.some((one) => one === name || one.startsWith(`${name} (`))
+/**
+ * The slow checks that a skipped job may stand for. A matrix is not worked out
+ * then: its name is there without the part in brackets, or with the expression
+ * as it is in the workflow. A job that calls a workflow is there without the
+ * jobs of that.
+ */
+function slowOf(name: string, slow: string[]): string[] {
+  const words = name
+    .split(/\$\{\{.*?\}\}/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  const shape = new RegExp(`^${words.join(".+")}( \\(.*| / .*)?$`)
+  return slow.filter((one) => shape.test(one))
+}
 
 /**
  * The checks of a pull request itself. With batching the slow ones are its
@@ -53,11 +63,11 @@ export function ownChecks(
     }
   }
   const rest = runs.filter(
-    (run) => !run.skipped || !isSlow(run.name, slowChecks),
+    (run) => !run.skipped || slowOf(run.name, slowChecks).length === 0,
   )
   const skipped = runs
     .filter((run) => !rest.includes(run))
-    .map(({ name }) => name)
+    .flatMap(({ name }) => slowOf(name, slowChecks))
     .filter((name) => !rest.some((run) => run.name === name))
   return { runs: rest, skipped: [...new Set(skipped)] }
 }

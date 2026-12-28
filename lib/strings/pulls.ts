@@ -178,7 +178,7 @@ export const WAITS = {
   /** Merge was pressed. */
   merging: "It is being merged.",
   fixerThenMerge: "The fixer works on it first. Then it merges.",
-  /** The fixer changed protected files since Merge was pressed. */
+  /** Its change to protected files is another one since Merge was pressed. */
   fixerThenPress:
     "The fixer works on it first. Then it waits for one press on Merge.",
   thenPress: "Waits for its checks and for one press on Merge",
@@ -216,7 +216,12 @@ export const PULL_RUN = {
   },
   green: "Checks passed. A person merges.",
   pressAgain:
-    "Checks passed. The fixer changed protected files: look at them, then press Merge.",
+    "Checks passed. Its change to protected files is not the one you saw: look at them, then press Merge.",
+  /** The newest base branch was brought in. */
+  otherNow: (base: string) =>
+    `not as before since the newest ${base} is in it.`,
+  notCompared: (base: string) =>
+    `Kaido brought in the newest ${base}, and cannot compare what it changes now with what you saw. Look at it, then press Merge.`,
   goneSession: "The session could not go on. A new one starts.",
   toFixer: "Back to the fixer, then it merges",
   conflictsWith: (base: string) => `Conflicts with ${base}`,
@@ -243,6 +248,8 @@ export const PULL_RUN = {
   notPermitted: "Kaido needs one more permission on GitHub to merge this.",
   notPermittedPush:
     "Kaido needs one more permission on GitHub to add the fixer's commits.",
+  notPermittedUpdate:
+    "Kaido needs one more permission on GitHub to test this with the newest code.",
   permitted: "The permission is there",
   onGithub:
     "Checks passed. This repository's workflow changes are merged on GitHub.",
@@ -449,11 +456,15 @@ export const BLOCK = {
     title: "Kaido needs one more permission on GitHub",
     why: (names: string[]) =>
       `This changes ${names.length > 1 ? "workflow files" : "a workflow file"}${files(names)}, and GitHub lets an App do that only with the “Workflows” permission.`,
+    whyUpdate:
+      "The branch it goes into has a new change to a workflow file. To test this one with it, Kaido has to add that to its branch, and GitHub lets an App do that only with the “Workflows” permission. The others for that branch wait for this too.",
     set: "In the App's settings, set Workflows to “Read and write” and save.",
     accept: "Accept the new permission for the account.",
     then: "Kaido then merges it by itself.",
     thenAdds:
       "Kaido then adds the fixer's commits by itself and goes on from there.",
+    thenUpdates:
+      "Kaido then goes on by itself with this one and those that wait for it.",
     thenGreen: "Kaido then merges it by itself, once its checks have passed.",
     thenPress: "Then you can merge it here.",
     waitsFor: "Waits for you: Kaido needs one more permission on GitHub",

@@ -102,6 +102,7 @@ import {
   latest,
   MAX_QUEUE_MS,
   waitsForMachine,
+  waitsForPermission,
 } from "./free-machine"
 import { BLOCKED, isLate, lateUnderWay, UPDATES_MAX } from "./late"
 import { inert, noteSection, readNote } from "./note"
@@ -2675,10 +2676,23 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     if (updates.length >= UPDATES_MAX) {
       return toHuman(CHECKS.keepsMoving(target), CI.passed)
     }
-    const brought = await linked.forge.mergeBranch(linked.repo, {
-      into: branch,
-      from: target,
-    })
+    const brought = await linked.forge.mergeBranch(
+      linked.repo,
+      { into: branch, from: target },
+      // For what the target branch has already: its own change has none.
+      { workflows: true },
+    )
+    if (!brought.ok && brought.code === "NO_WORKFLOWS") {
+      // Others wait for their turn behind it, so a person is asked once.
+      await move(
+        db,
+        run,
+        { ciState: CI.permission, error: null },
+        now,
+        waitsForPermission(run) ? undefined : MACHINE.permission,
+      )
+      return
+    }
     if (!brought.ok && brought.code === "CONFLICT") return clashes()
     if (!brought.ok) {
       return brought.code === "UNAVAILABLE" || brought.code === "RATE_LIMITED"
