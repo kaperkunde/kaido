@@ -1549,6 +1549,9 @@ model ReviewRun {
   /// follows once the model works again.
   cutOff         Boolean       @default(false)
   startedAt      DateTime      @default(now())
+  /// The process at work on it says so here every half minute
+  /// (review/alive.ts). Null: a version before that started it.
+  aliveAt        DateTime?
   finishedAt     DateTime?
 
   verdicts Verdict[]
