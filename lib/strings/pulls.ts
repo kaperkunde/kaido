@@ -576,3 +576,33 @@ export const MERGE = {
     "There are no checks on it. Confirm that you merge without (acceptNoChecks).",
   recent: "Recently merged or closed",
 }
+
+/** Many pull requests at once: the plan, and what became of each. */
+export const TRIAGE = {
+  permission: "A session asks to be allowed a step.",
+  stacked: (number: number) =>
+    `It goes into the branch of #${number}, so that one comes first.`,
+  noOpinion: "Kaido has no opinion on this commit.",
+  /** Why the fixer did not take it up by itself. */
+  auto: {
+    fixingOff: (repo: string) => `Fixing is off for ${repo}.`,
+    dropped: "Renovate gave it up, and the rule leaves those to a person.",
+    mayNot:
+      "Nothing in it needs a fix, and the rule may not merge or close by itself.",
+    judged: "It was judged at this commit already, or its merge taken back.",
+    tried:
+      "Kaido tried as often as it does by itself, or asked something about this commit. A push by a person starts that again.",
+    capped: "The rule has started all its runs for these 24 hours.",
+    next: "The rule takes it up at its next look.",
+    byHand: "The rule only looks at a planned review, and none is planned.",
+  },
+  twice: (number: number) => `#${number} is in it twice.`,
+  /** `why` can be in a model's words. */
+  other: (why: string) =>
+    `Not among what can be decided together this way. ${why}`,
+  unexpected: "Something went wrong. Look at it before you try again.",
+  notTried: "Not tried: GitHub takes no more requests for now.",
+  willMerge: "Merges, once Kaido has seen all of its checks pass.",
+  willFix: "The fixer puts it right first. Then it merges by itself.",
+  willClose: "Closes it without a merge. Its branch stays.",
+}
