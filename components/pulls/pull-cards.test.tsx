@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { cutShort } from "@/lib/core/fix/cut"
 import { pullAsk } from "@/lib/core/pulls/ask"
-import { BLOCK } from "@/lib/strings/pulls"
+import { BLOCK, CLOSE, IN_MAIN } from "@/lib/strings/pulls"
 
 import { PullCards, type PullRow } from "./pull-cards"
 
@@ -65,6 +65,7 @@ const pull: PullRow = {
   protectedChange: null,
   close: null,
   closeOlder: false,
+  inMain: null,
   dropped: false,
   issueNumber: null,
   fixRun: null,
@@ -122,6 +123,12 @@ describe("the button on a pull request", () => {
     ["Merge without checks", { checks: "none", conflicts: null }],
   ])("says %s", (label, change) => {
     expect(buttons(change)).toEqual([label])
+  })
+
+  it("offers to close one that main has already, and says so", () => {
+    const inMain = IN_MAIN.note("main", "production")
+    expect(buttons({ inMain })).toEqual(["Merge", CLOSE.button])
+    expect(html({ inMain })).toContain(inMain)
   })
 
   it("takes one out of its batch, or stops that", () => {

@@ -13,7 +13,7 @@ import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
 import { endPaused, settle } from "./settle"
 import { lateChecks } from "./machine"
-import { BUSY_STATES } from "./states"
+import { BUSY_STATES, CLOSED_UNMERGED } from "./states"
 import { move } from "./store"
 import { endIdlePause } from "./usage"
 
@@ -48,7 +48,7 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
       const closed = await move(
         db,
         run,
-        { state: "cancelled", outcome: "Closed without merging" },
+        { state: "cancelled", outcome: CLOSED_UNMERGED },
         now,
         "Pull request closed",
         "It was not merged",

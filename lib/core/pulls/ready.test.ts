@@ -29,6 +29,7 @@ const pull: StoredPull = {
   databases: null,
   ciFiles: null,
   missingFrom: null,
+  inMain: false,
   closed: false,
 }
 const run: NonNullable<Around["run"]> = {

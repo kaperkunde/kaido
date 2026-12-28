@@ -139,7 +139,7 @@ import {
 import { readProtectedWhy } from "./protected"
 import { judgeWorkflowChange } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
-import { CI } from "./states"
+import { CI, CLOSED_UNMERGED } from "./states"
 import { eventAt, move, timelineOf } from "./store"
 import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
 import {
@@ -747,7 +747,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
       return merged(db, run, now, pr.pr, "Pull request merged")
     }
     if (pr.ok && pr.pr.state === "closed") {
-      return cancel(db, run, now, "Closed without merging")
+      return cancel(db, run, now, CLOSED_UNMERGED)
     }
     if (issue.status === "closed") {
       const result = linked.ok
@@ -1587,7 +1587,7 @@ async function watchOutside(db: Db, run: FixRun, now: Date): Promise<void> {
       })
     }
     if (own?.ok && own.pr.state === "closed") {
-      return cancel(db, run, now, "Closed without merging")
+      return cancel(db, run, now, CLOSED_UNMERGED)
     }
   }
   if (await issueClosed(db, run)) {
@@ -2335,7 +2335,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     const own = await ownPull(run, linked)
     if (!own.ok) return forgeTrouble(db, run, now, own.message, giveUp)
     if (own.pr.state === "closed" && !own.pr.merged) {
-      return cancel(db, run, now, "Closed without merging")
+      return cancel(db, run, now, CLOSED_UNMERGED)
     }
   }
   let others = false
@@ -2565,7 +2565,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
   }
   if (own.pr.state === "closed") {
-    return cancel(db, run, now, "Closed without merging")
+    return cancel(db, run, now, CLOSED_UNMERGED)
   }
 
   // Checked, compared and merged: one and the same commit.

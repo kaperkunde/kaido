@@ -16,7 +16,7 @@ import { llmConfig } from "@/lib/core/review/llm"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
-import { BLOCK, JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
+import { BLOCK, IN_MAIN, JUDGE, OPINION, PULLS } from "@/lib/strings/pulls"
 
 import { pullAsk } from "./ask"
 import { blockOf, githubPullUrl } from "./block"
@@ -535,6 +535,13 @@ export async function listOpenPulls(
       judged: merged ? null : judged,
       close: close?.why ?? null,
       closeOlder: close?.older ?? false,
+      inMain:
+        pull.inMain && !merged && !closed
+          ? IN_MAIN.note(
+              pull.from.pullRequestSnapshot?.mainBranch ?? "main",
+              pull.base,
+            )
+          : null,
       dropped: droppedByRenovate(pull),
       issueNumber: run?.issue.number ?? null,
       fixRun: run

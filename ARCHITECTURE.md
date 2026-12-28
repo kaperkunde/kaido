@@ -494,11 +494,16 @@ wizard does not take it for the user's own first app.
   (`lib/core/pulls/in-main.ts`). The forge settles only pull requests into the
   branch that was pushed to. So each read of the open ones, which a push to the
   default branch brings on, also looks whether the head of one into another
-  branch is in it. Then its runs end as `merged`, before the close, so that none
-  takes that for turned down. Left alone are one whose head was never seen
-  missing from it (`missingFrom` in the snapshot; a release branch cut from main)
-  unless a fix run opened it, a branch that others go into, and one that
-  somebody opened again. The same read keeps which branches of the fix setup are
+  branch is in it. That branch may still need it, so the card only says so
+  (`inMain` in the snapshot) and a person closes it. Kaido closes by itself only
+  what its fixer opened, no draft, into a branch of the fix setup that has
+  nothing main lacks, whose very head was seen missing from main before
+  (`missingFrom`; not one reset to main) and whose change main's files still
+  have (not after a revert). Never one that others go into or that somebody
+  opened again. Its runs end as `merged` only after the close; one that a pass
+  took for turned down in between too. Opened again, its fix run goes back to
+  where it was (`was` in the timeline) and its issue is no longer fixed. The same
+  read keeps which branches of the fix setup are
   all in the default branch while that has changes they lack (`overtaken`).
 - What Kaido writes on a pull request it closes is fixed text: the session's
   sentence is only shown in Kaido.

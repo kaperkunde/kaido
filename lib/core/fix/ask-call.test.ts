@@ -320,7 +320,10 @@ describe("a question by a call", () => {
   it("is not taken for the end where the usage limit stopped it", async () => {
     const { id, key } = await running()
     await call(key)
-    await say(id, "You've hit your limit · resets 3pm (UTC)")
+    // Ahead of the clock, whenever this runs: one that has passed goes on.
+    const hour = (now.getUTCHours() + 2) % 24
+    const at = `${hour % 12 || 12}${hour < 12 ? "am" : "pm"}`
+    await say(id, `You've hit your limit · resets ${at} (UTC)`)
     expect(await read(id)).toMatchObject({ state: "queued", abandonNote: null })
   })
 

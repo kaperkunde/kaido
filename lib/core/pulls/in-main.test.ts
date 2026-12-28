@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { pullRequestMerged } from "@/lib/core/fix/hooks"
 import { parseGithubEvent } from "@/lib/core/forge/github/events"
 import type { FixState } from "@/lib/generated/prisma/enums"
 import { IN_MAIN } from "@/lib/strings/pulls"
@@ -9,6 +10,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import { mcpCall } from "@/test/mcp"
 import { ciCheck, pullBench } from "@/test/pulls"
 
+import { listOpenPulls } from "./list"
 import { requestMerge } from "./merge"
 import { tick as readPulls } from "./read"
 
@@ -59,17 +61,45 @@ function pushed(repo: Repo, branch: string, left = 0) {
   )
 }
 
-/** One into an older branch, seen open while main did not have it. */
+const FIX = { path: "src/sync.ts", patch: "@@ -1 +1 @@\n-old line\n+new line" }
+
+/** A repository whose fixes go into "old", all of which main has. */
+async function overtaken(data: Parameters<typeof bench.repo>[0] = {}) {
+  const repo = await bench.repo({
+    fixingEnabled: true,
+    baseBranch: "old",
+    ...data,
+  })
+  const { forge } = fakes
+  forge.branches.add(`${repo.fullName}:main`)
+  forge.commits.set(`${repo.fullName}:main...old`, [])
+  forge.patches.set(`${repo.fullName}#1`, [FIX])
+  return repo
+}
+
+/** The fixer's, into that branch, seen open while main did not have it. */
 async function opened(
   pull: Parameters<typeof bench.open>[2] = {},
-  data: Parameters<typeof bench.repo>[0] = {},
+  {
+    state = "pr_for_human",
+    ...data
+  }: { state?: FixState } & Parameters<typeof bench.repo>[0] = {},
 ) {
-  const repo = await bench.repo(data)
-  fakes.forge.branches.add(`${repo.fullName}:main`)
-  const open = bench.open(repo.fullName, 1, { base: "old", ...pull })
+  const repo = await overtaken(data)
+  const open = bench.open(repo.fullName, 1, {
+    base: "old",
+    author: "kaido-test",
+    isBot: true,
+    ...pull,
+  })
+  const now = await fixing(repo, state)
   await read(repo)
-  return { repo, open }
+  return { repo, open, now }
 }
+
+/** What the card says of one that main has. */
+const noteOf = async (repo: Repo) =>
+  (await listOpenPulls(test.db, repo.orgId)).items[0]?.inMain
 
 async function fixing(repo: Repo, state: FixState, sessionId?: string) {
   const { appId } = await test.db.appRepo.findFirstOrThrow({
@@ -121,8 +151,7 @@ describe("a pull request into another branch", () => {
   it.each(["waiting_ci", "pr_for_human", "pr_open", "paused"] as const)(
     "counts its issue as fixed, with its fix run at %s",
     async (state) => {
-      const { repo, open } = await opened()
-      const now = await fixing(repo, state)
+      const { repo, open, now } = await opened({}, { state })
       pushed(repo, "topic-1")
       await read(repo)
       expect(open.state).toBe("closed")
@@ -135,17 +164,6 @@ describe("a pull request into another branch", () => {
       expect((await now()).run.state).toBe("merged")
     },
   )
-
-  it("settles a fix run's own also where it was never seen before", async () => {
-    const repo = await bench.repo()
-    fakes.forge.branches.add(`${repo.fullName}:main`)
-    const open = bench.open(repo.fullName, 1, { base: "old" })
-    const now = await fixing(repo, "pr_for_human")
-    pushed(repo, "topic-1")
-    await read(repo)
-    expect(open.state).toBe("closed")
-    expect((await now()).issue.closeReason).toBe("fixed")
-  })
 
   it("ends the merge that waits for its checks", async () => {
     const { repo, open } = await opened({ checks: [ciCheck("pending")] })
@@ -176,8 +194,7 @@ describe("a pull request into another branch", () => {
   })
 
   it("stays open while only a part of it is in main", async () => {
-    const { repo, open } = await opened()
-    const now = await fixing(repo, "pr_open")
+    const { repo, open, now } = await opened({}, { state: "pr_open" })
     pushed(repo, "topic-1", 1)
     expect((await read(repo)).items).toMatchObject([{ number: 1 }])
     expect(open.state).toBe("open")
@@ -205,32 +222,92 @@ describe("a pull request into another branch", () => {
     expect(open.state).toBe("open")
   })
 
-  it("leaves a release branch that was cut from main", async () => {
-    const repo = await bench.repo()
-    fakes.forge.branches.add(`${repo.fullName}:main`)
-    const open = bench.open(repo.fullName, 1, {
-      base: "production",
-      head: "release",
-    })
-    pushed(repo, "release")
+  it("leaves one whose own commits were never seen, as a release branch", async () => {
+    const repo = await overtaken()
+    const open = bench.open(repo.fullName, 1, { base: "old", isBot: true })
+    await fixing(repo, "pr_for_human")
+    pushed(repo, "topic-1")
     await read(repo)
+    await read(repo)
+    expect(open.state).toBe("open")
+    expect(await noteOf(repo)).toBe(IN_MAIN.note("main", "old"))
+  })
+
+  it("leaves a branch that was reset to main", async () => {
+    const { repo, open, now } = await opened()
+    fakes.forge.heads.set(`${repo.fullName}:main`, "m2")
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, "m2")
+    await read(repo)
+    await read(repo)
+    expect(open.state).toBe("open")
+    expect((await now()).run.state).toBe("pr_for_human")
+  })
+
+  it.each<[string, Parameters<typeof opened>[0]]>([
+    ["into a branch that is not the fix setup's", { base: "production" }],
+    ["that a person opened", { isBot: false, author: "sam" }],
+    ["from a fork", { ownBranch: false }],
+    ["that is a draft", { draft: true }],
+  ])("only says so on the card of one %s", async (_, pull) => {
+    const { repo, open, now } = await opened(pull)
+    const { base } = open
+    fakes.forge.commits.set(`${repo.fullName}:main...${base}`, [])
+    expect(await noteOf(repo)).toBeNull()
+    pushed(repo, "topic-1")
+    await read(repo)
+    expect(open.state).toBe("open")
+    expect(await noteOf(repo)).toBe(IN_MAIN.note("main", base))
+    expect((await now()).run.state).toBe("pr_for_human")
+    expect(bench.calls("closePullRequest")).toEqual([])
+  })
+
+  it("leaves another bot's", async () => {
+    const repo = await overtaken()
+    const open = bench.open(repo.fullName, 1, { base: "old", isBot: true })
+    await read(repo)
+    pushed(repo, "topic-1")
     await read(repo)
     expect(open.state).toBe("open")
   })
 
-  it("leaves a branch that others go into, and one opened again", async () => {
-    const { repo, open } = await opened({ head: "dev" }, { baseBranch: "dev" })
-    const again = bench.open(repo.fullName, 2, { base: "old", reopened: true })
+  it("leaves one into a branch that has work main lacks", async () => {
+    const { repo, open } = await opened()
+    fakes.forge.commits.set(`${repo.fullName}:main...old`, [COMMIT])
+    pushed(repo, "topic-1")
     await read(repo)
+    expect(open.state).toBe("open")
+  })
+
+  it.each<[string, string | null, "open" | "closed"]>([
+    ["reverted it", "@@ -1 +1 @@\n-new line\n+old line", "open"],
+    ["took a part of it out", "@@ -1 +0,0 @@\n-new line", "open"],
+    ["did what the forge does not show", null, "open"],
+    ["went on elsewhere in the file", "@@ -9 +9 @@\n-a\n+b", "closed"],
+  ])("compares the files where main %s", async (_, patch, state) => {
+    const { repo, open } = await opened()
+    pushed(repo, "topic-1")
+    fakes.forge.diffs.set(`${repo.fullName}:topic-1...main`, {
+      files: [FIX.path],
+      additions: 1,
+      deletions: 1,
+      changes: [{ path: FIX.path, patch }],
+    })
+    await read(repo)
+    expect(open.state).toBe(state)
+  })
+
+  it("leaves a branch that others go into", async () => {
+    const { repo, open } = await opened(
+      { head: "dev" },
+      { targetBranch: "dev" },
+    )
     pushed(repo, "dev")
-    pushed(repo, "topic-2")
     await read(repo)
-    expect([open.state, again.state]).toEqual(["open", "open"])
-    expect(bench.calls("closePullRequest")).toEqual([])
+    expect(open.state).toBe("open")
   })
 
   it("tries the close again after the forge refused it", async () => {
-    const { repo, open } = await opened()
+    const { repo, open, now } = await opened()
     pushed(repo, "topic-1")
     const { closePullRequest } = fakes.forge
     fakes.forge.closePullRequest = async () => ({
@@ -240,19 +317,108 @@ describe("a pull request into another branch", () => {
     })
     expect((await read(repo)).items).toMatchObject([{ number: 1 }])
     expect(fakes.forge.comments).toEqual([])
+    // Not fixed while it is open.
+    expect(await now()).toMatchObject({
+      issue: { status: "fix_running" },
+      run: { state: "pr_for_human" },
+    })
     fakes.forge.closePullRequest = closePullRequest
     await read(repo)
+    expect((await now()).issue.closeReason).toBe("fixed")
     expect(open.state).toBe("closed")
     expect(fakes.forge.comments).toHaveLength(1)
   })
 
+  it("counts it also where a pass sees it closed first", async () => {
+    const { repo, now } = await opened({}, { state: "pr_open" })
+    pushed(repo, "topic-1")
+    const { closePullRequest } = fakes.forge
+    fakes.forge.closePullRequest = async (name, number) => {
+      const closed = await closePullRequest(name, number)
+      await bench.pass(15)
+      expect((await now()).run.state).toBe("cancelled")
+      return closed
+    }
+    await read(repo)
+    expect(await now()).toMatchObject({
+      issue: { status: "closed", closeReason: "fixed" },
+      run: { state: "merged" },
+    })
+  })
+
+  it.each([
+    ["pr_for_human", "pr_for_human", "open"],
+    ["pr_open", "pr_open", "fix_running"],
+    ["waiting_ci", "branch_pushed", "fix_running"],
+    ["paused", "branch_pushed", "fix_running"],
+  ] as const)(
+    "takes a run at %s back once it is opened again",
+    async (state, back, status) => {
+      const { repo, open, now } = await opened({}, { state })
+      await test.db.fixRun.updateMany({ data: { outcome: "Look at it." } })
+      pushed(repo, "topic-1")
+      await read(repo)
+      expect((await now()).issue.status).toBe("closed")
+      Object.assign(open, { state: "open", reopened: true })
+      await read(repo)
+      expect(await now()).toMatchObject({
+        issue: { status, closeReason: null, closedAt: null },
+        run: {
+          state: back,
+          outcome: back === "branch_pushed" ? null : "Look at it.",
+        },
+      })
+      // It is left open, and a merge counts again.
+      await read(repo)
+      expect(open.state).toBe("open")
+      await pullRequestMerged(test.db, { repoId: repo.id, prNumber: 1 })
+      expect((await now()).issue).toMatchObject({
+        status: "closed",
+        closeReason: "fixed",
+      })
+    },
+  )
+
+  it("is on the list again after that, its merge over", async () => {
+    const { repo, open } = await opened({ checks: [ciCheck("pending")] })
+    await press(repo)
+    await bench.pass()
+    pushed(repo, "topic-1")
+    await read(repo)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    Object.assign(open, { state: "open", reopened: true })
+    await read(repo)
+    expect((await bench.run(repo.id)).state).toBe("cancelled")
+    const { items } = await listOpenPulls(test.db, repo.orgId)
+    expect(items).toMatchObject([{ number: 1, merged: false }])
+  })
+
+  it("leaves an issue closed that was closed before", async () => {
+    const { repo, open, now } = await opened()
+    await test.db.issue.updateMany({
+      data: { status: "closed", closeReason: "fixed" },
+    })
+    pushed(repo, "topic-1")
+    await read(repo)
+    Object.assign(open, { state: "open", reopened: true })
+    await read(repo)
+    expect(await now()).toMatchObject({
+      issue: { status: "closed" },
+      run: { state: "pr_for_human" },
+    })
+  })
+
   it("is not looked up again until main or its head moves", async () => {
     const { repo } = await opened()
+    const looked = () =>
+      bench
+        .calls("commitsSince")
+        .filter(({ args }) => args[1] === "sha:topic-1")
     await read(repo)
-    expect(bench.calls("commitsSince")).toHaveLength(1)
+    expect(looked()).toHaveLength(1)
     pushed(repo, "topic-1", 1)
     await read(repo)
-    expect(bench.calls("commitsSince")).toHaveLength(2)
+    expect(looked()).toHaveLength(2)
   })
 })
 
