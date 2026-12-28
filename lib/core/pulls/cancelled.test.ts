@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { RESTARTS_AT_ONCE } from "@/lib/core/fix/restart"
 import { timelineOf } from "@/lib/core/fix/store"
 import { PULL_RUN } from "@/lib/strings/pulls"
 import { createTestDb, type TestDb } from "@/test/db"
 import { resetOverrides, useFakes } from "@/test/fakes"
-import { ciCheck, pullBench } from "@/test/pulls"
+import { ciCheck, MINUTE, pullBench } from "@/test/pulls"
 
 import { startPullCare } from "./care"
 import { requestMerge } from "./merge"
@@ -35,15 +36,23 @@ const cancelled = {
   cancelled: true,
   stopped: true,
 }
-const press = (repo: Repo, fix = false) =>
+const press = (
+  repo: Repo,
+  fix = false,
+  {
+    number = 1,
+    acceptMissing,
+  }: { number?: number; acceptMissing?: string[] } = {},
+) =>
   requestMerge(test.db, {
     orgId: repo.orgId,
     repoId: repo.id,
-    number: 1,
-    head: "sha:topic-1",
+    number,
+    head: `sha:topic-${number}`,
     base: "main",
     fix,
     acceptNoChecks: false,
+    acceptMissing,
     by: "Kim",
     mcp: false,
     now: bench.now(),
@@ -111,6 +120,123 @@ describe("a pull request whose checks were cancelled", () => {
     fakes.forge.commits.set(`${repo.fullName}:${run.headSha}...main`, [])
     for (let i = 0; i < 3; i++) await bench.pass(11)
     expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  /** One whose earlier run gave up on "test", which ran before the fixer. */
+  async function withoutTest() {
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1, { checks: [cancelled] })
+    fakes.forge.checks.set("sha:before", [
+      ciCheck("failed"),
+      ciCheck("passed", "e2e"),
+    ])
+    const earlier = new Date(+bench.now() - 60 * MINUTE)
+    await test.db.pullRun.create({
+      data: {
+        orgId: repo.orgId,
+        repoId: repo.id,
+        prNumber: 1,
+        title: "Change 1",
+        headRef: "topic-1",
+        baseRef: "main",
+        state: "stopped",
+        trigger: "merge",
+        startSha: "sha:before",
+        headSha: "sha:topic-1",
+        missingChecks: ["test"],
+        createdAt: earlier,
+        updatedAt: earlier,
+      },
+    })
+    expect(await press(repo)).toMatchObject({ ok: false })
+    expect(await press(repo, false, { acceptMissing: ["test"] })).toMatchObject(
+      { ok: true },
+    )
+    return repo
+  }
+
+  it("still merges without the checks a person said to merge without", async () => {
+    const repo = await withoutTest()
+    await bench.pass(3)
+    await checks(repo, cancelled)
+    await bench.pass(3)
+    expect(pushes()).toBe(2)
+    await checks(repo, ciCheck("passed", "e2e"))
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("merged")
+  })
+
+  it("asks for them again where more than that commit was added", async () => {
+    const repo = await withoutTest()
+    await bench.pass(3)
+    expect(pushes()).toBe(1)
+    // As after the base branch was brought in.
+    const { id } = await bench.run(repo.id)
+    await test.db.pullRun.update({
+      where: { id },
+      data: { headSha: "sha:other" },
+    })
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:other")
+    await checks(repo, ciCheck("passed", "e2e"))
+    await bench.pass(61)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      missingChecks: ["test"],
+    })
+  })
+
+  describe("many at once", () => {
+    const ALL = [1, 2, 3, 4, 5, 6, 7, 8]
+
+    async function pressed(data: Parameters<typeof bench.repo>[0] = {}) {
+      const repo = await bench.repo(data)
+      for (const number of ALL) {
+        bench.open(repo.fullName, number, { checks: [cancelled] })
+        expect(await press(repo, false, { number })).toMatchObject({ ok: true })
+      }
+      return repo
+    }
+    /** Of those whose checks were started again, on their newest commit. */
+    async function restarted(repo: Repo, row: ReturnType<typeof ciCheck>) {
+      const runs = await test.db.pullRun.findMany({
+        where: { repoId: repo.id, state: "checking", blockedOn: null },
+      })
+      for (const { headSha } of runs) {
+        if (headSha.startsWith("empty:")) fakes.forge.checks.set(headSha, [row])
+      }
+    }
+
+    it("starts a few, and the next ones as those are done", async () => {
+      const repo = await pressed()
+      await bench.pass(3)
+      expect(pushes()).toBe(RESTARTS_AT_ONCE)
+      await bench.pass(3)
+      expect(pushes()).toBe(RESTARTS_AT_ONCE)
+      for (let i = 0; i < 8; i++) {
+        await restarted(repo, ciCheck("passed", "e2e"))
+        const before = pushes()
+        await bench.pass(3)
+        expect(pushes() - before).toBeLessThanOrEqual(RESTARTS_AT_ONCE)
+      }
+      expect(pushes()).toBe(ALL.length)
+      expect(await test.db.pullRun.count({ where: { state: "merged" } })).toBe(
+        ALL.length,
+      )
+    })
+
+    it("lets the next ones go where something keeps cancelling the first", async () => {
+      const repo = await pressed()
+      for (let i = 0; i < 20; i++) {
+        await bench.pass(3)
+        await restarted(repo, cancelled)
+      }
+      expect(pushes()).toBe(2 * ALL.length)
+      expect(
+        await test.db.pullRun.count({
+          where: { blockedOn: PULL_RUN.keepsCancelled(true) },
+        }),
+      ).toBe(ALL.length)
+    })
   })
 
   it("pushes to no fork, and to no branch that others go into", async () => {

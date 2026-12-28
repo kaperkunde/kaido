@@ -517,11 +517,17 @@ export function githubAdapter({
       if (!found.ok) return found
       const isStopped = (run: Run) =>
         run.conclusion === "cancelled" && found.stopped.has(run.node_id ?? "")
-      // A newer event on the same commit cancels a job and starts it anew.
+      // A newer event on the same commit cancels a job and starts it anew. One
+      // that was skipped did not run in its place.
       const counted = checks.rows.filter(
         (run) =>
           !isStopped(run) ||
-          !checks.rows.some((one) => one.name === run.name && !isStopped(one)),
+          !checks.rows.some(
+            (one) =>
+              one.name === run.name &&
+              !isStopped(one) &&
+              one.conclusion !== "skipped",
+          ),
       )
       const runs: ForgeCheckRun[] = [
         ...counted.map((run) => ({

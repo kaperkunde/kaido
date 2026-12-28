@@ -640,13 +640,18 @@ wizard does not take it for the user's own first app.
   `getChecks` gives it as `pending` with `stopped`. GitHub also says "cancelled"
   of a job that ran into its own time limit. Only the note on the job tells that
   apart (`forge/github/stopped.ts`), and that one stays failed. The list does not
-  read the notes, so its `cancelled` can be either.
+  read the notes, so its `cancelled` can be either. Another check of the same name
+  on that commit takes its place, unless that one was skipped.
 - Once nothing else runs, Kaido starts them again by a commit without changes
   (`pushEmpty`), as the App may not run a job again. A fix run does so on its own
   branch, a pull request run after a press of Merge or where the rule took it up
   (`care.ts`). No session starts for it. Twice at most (`lib/core/fix/restart.ts`),
   never on a fork or on a branch that others go into, and not with fixing off:
   then a person is told, and it goes on by itself once they pass.
+- Without batching, pull request runs do so on three pull requests of a
+  repository at a time (`RESTARTS_AT_ONCE`). The others wait and need nobody.
+- That commit changes nothing, so what a person accepted at the press still holds
+  on it, and "fix, then merge" is still to be fixed (`isAsItBegan`).
 - A session that waits for checks (`KAIDO-WAIT: checks`) runs them again itself.
 - With batching the slow checks of a pull request are its batch's to run,
   whatever became of them on its own commit: `ownListed` leaves them out of the

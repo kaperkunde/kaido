@@ -567,6 +567,21 @@ describe("the GitHub adapter", () => {
       expect(read.ok && read.runs).toHaveLength(1)
     })
 
+    it("still counts beside one of the same name that was skipped", async () => {
+      const read = await checks(
+        [
+          cancelled("e2e", "a"),
+          { ...cancelled("e2e", "b"), conclusion: "skipped" },
+        ],
+        { body: { data: { nodes: [notes("a")] } } },
+      )
+      expect(read).toMatchObject({ ok: true, state: "pending" })
+      expect(read.ok && read.runs).toMatchObject([
+        { state: "pending", stopped: true },
+        { state: "passed", skipped: true },
+      ])
+    })
+
     it("is a failure where GitHub may not tell, and is asked for again where it does not answer", async () => {
       const rows = [cancelled("e2e", "a")]
       expect(await checks(rows, { status: 403 })).toMatchObject({

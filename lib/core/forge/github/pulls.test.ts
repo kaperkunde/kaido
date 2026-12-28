@@ -259,6 +259,8 @@ describe("GitHub's open pull requests", () => {
         node(3, checks(run("test", null), cancelled)),
         // Cancelled for a newer one on the same commit.
         node(4, checks(run("e2e", "SUCCESS"), cancelled)),
+        // One that was skipped did not run in its place.
+        node(5, checks(run("e2e", "SKIPPED"), cancelled)),
       ]),
     })
     const result = await list()
@@ -267,6 +269,7 @@ describe("GitHub's open pull requests", () => {
       { checks: "failed", failed: ["test"], cancelled: ["e2e"] },
       { checks: "running", failed: [], cancelled: ["e2e"] },
       { checks: "passed", failed: [], cancelled: [] },
+      { checks: "cancelled", failed: [], cancelled: ["e2e"] },
     ])
   })
 

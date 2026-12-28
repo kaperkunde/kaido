@@ -23,6 +23,8 @@ export type TimelineFacts = {
   permission?: { wants: string | null; why: string | null }
   /** An answer that waits until fixing is on again (`answerHeld`). */
   held?: true
+  /** Kaido's own commit without changes, and the one it is on top of. */
+  restarted?: { from: string; to: string }
   /** Where the run and its issue were before this (`pulls/in-main.ts`). */
   was?: { state: FixState; outcome: string | null; issueClosed: boolean }
 }

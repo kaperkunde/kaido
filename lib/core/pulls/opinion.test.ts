@@ -222,6 +222,32 @@ describe("Kaido's opinion on a pull request", () => {
     })
   })
 
+  it("does not take a commit that starts cancelled checks again for a change", async () => {
+    const repo = await setUp()
+    gives = { verdict: "fix", summary: "It drops a call." }
+    await look(repo)
+    await press(repo, { fix: true, fixFirst: true })
+    await bench.pass()
+    fakes.fixer.set((await bench.run(repo.id)).sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text: "KAIDO-NOTE\nChecked: nothing calls it." },
+    })
+    fakes.forge.checks.set("sha:topic-1", [
+      { ...ciCheck("pending"), cancelled: true, stopped: true },
+    ])
+    await bench.pass()
+    await bench.pass(3)
+    expect(bench.calls("pushEmpty")).toHaveLength(1)
+    const { headSha } = await bench.run(repo.id)
+    fakes.forge.checks.set(headSha, [ciCheck("passed")])
+    await bench.pass(3)
+    expect(merges()).toEqual([])
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      outcome: expect.stringContaining("changed nothing"),
+    })
+  })
+
   describe("by fixed rules, without the model", () => {
     const decided = async (repo: Repo) => {
       const { opinion } = await look(repo)
