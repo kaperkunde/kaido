@@ -21,6 +21,8 @@ export type NavItem = {
   icon: LucideIcon
   /** Shows how many of these wait for you. */
   counts?: keyof Waiting
+  /** Lists just those. */
+  countHref?: string
 }
 
 /** How many of each wait for you. */
@@ -44,6 +46,7 @@ const ITEMS = {
     label: "Pull requests",
     icon: GitPullRequest,
     counts: "pulls",
+    countHref: paths.pullsNeedingYou(),
   },
   apps: { href: paths.apps(), label: "Apps", icon: Package },
   repositories: {
