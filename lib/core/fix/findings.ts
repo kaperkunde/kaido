@@ -49,6 +49,13 @@ const BODY_MAX = 2500
 export const FIXER_REPORTER = "kaido:fixer"
 export const SETTINGS_ID = "install"
 
+/** What the report of a finding is known by, so that it is filed once. */
+export const sendKeys = {
+  filed: (findingId: string) => `finding:${findingId}`,
+  refiled: (issueId: string, findingId: string) =>
+    `refile:${issueId}:${findingId}`,
+}
+
 export type Told = {
   target: FindingTarget
   title: string
@@ -356,7 +363,7 @@ async function file(
     confidential,
     filedBy: FINDING.created(name, by),
     // A pass that stopped half-way files it once all the same.
-    sendKey: `finding:${finding.id}`,
+    sendKey: sendKeys.filed(finding.id),
     now,
   })
   if (!filed.ok) return filed

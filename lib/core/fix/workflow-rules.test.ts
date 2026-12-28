@@ -93,11 +93,6 @@ describe("what a model may be asked about", () => {
     ["the workflow's name", "name: ci\n", "name: checks\n"],
     ["a step's name", "name: Unit tests", "name: All tests"],
     ["a job's name", "  lint:\n", "  lint:\n    name: style\n"],
-    [
-      "cancelling outdated runs",
-      "jobs:\n",
-      "concurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n",
-    ],
     ["a job's group", "  lint:\n", "  lint:\n    concurrency: lint\n"],
     ["a time limit", "timeout-minutes: 20", "timeout-minutes: 30"],
     [
@@ -120,6 +115,15 @@ describe("what a model may be asked about", () => {
     ],
   ])("%s", (_, was, is) => {
     expect(judge(edit(was, is))).toBeNull()
+  })
+
+  it("cancelling outdated runs, where nothing is delivered", () => {
+    const checks = BEFORE.slice(0, BEFORE.indexOf("  ship:\n"))
+    const cancels = checks.replace(
+      "jobs:\n",
+      "concurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n",
+    )
+    expect(judge(cancels, checks)).toBeNull()
   })
 
   it("the order that jobs are written in", () => {
@@ -299,6 +303,63 @@ ${more}`
     expect(
       byRule([{ path: CI, patch }], [{ ...text(BEFORE), complete: false }]),
     ).toBe(WORKFLOW_JUDGE.unread)
+  })
+
+  it.each<[string, string]>([
+    ["a bare carriage return", "\r"],
+    ["a next line", "\u0085"],
+    ["a line separator", "\u2028"],
+    ["a paragraph separator", "\u2029"],
+    ["a zero", "\0"],
+    ["a form feed", "\f"],
+    ["an escape", "\u001b"],
+    ["a delete", "\u007f"],
+    ["a byte order mark inside", "\ufeff"],
+    ["half a character", "\ud800"],
+  ])("a workflow with %s in it", (_, odd) => {
+    const commented = edit(
+      "      - run: pnpm lint\n",
+      `      - run: pnpm lint\n      # Checks.${odd}      - run: echo b\n`,
+    )
+    expect(judge(commented)).toBe(WORKFLOW_JUDGE.unreadable)
+    // Also where the change only adds to it, takes it out, or is elsewhere.
+    expect(judge(commented.replace("20", "30"), commented)).toBe(
+      WORKFLOW_JUDGE.unreadable,
+    )
+    expect(judge(BEFORE, commented)).toBe(WORKFLOW_JUDGE.unreadable)
+    const other = text(commented, commented, ".github/workflows/b.yml")
+    const longer = edit("timeout-minutes: 20", "timeout-minutes: 30")
+    expect(judge(longer, BEFORE, [other])).toBe(WORKFLOW_JUDGE.unreadable)
+  })
+
+  it("but not one with the line ends of Windows or other letters", () => {
+    const windows = (one: string) =>
+      `\ufeff# Prüft 🙂\n${one}`.replaceAll("\n", "\r\n")
+    const longer = edit("timeout-minutes: 20", "timeout-minutes: 30")
+    expect(judge(windows(longer), windows(BEFORE))).toBeNull()
+  })
+
+  it.each<[string, string]>([
+    ["has an environment", "    environment: live\n"],
+    ["is called so", "    name: Deploy\n"],
+    ["may write packages", "    permissions: { packages: write }\n"],
+    ["may write all", "    permissions: write-all\n"],
+    ["calls another workflow", "    uses: ./.github/workflows/b.yml\n"],
+  ])("what cuts off a workflow with a job that %s", (_, job) => {
+    const of = (more = "", inJob = "") =>
+      `on: push\n${more}jobs:\n  a:\n${inJob}    steps: [{ run: a }]\n  b:\n${job}    needs: a\n`
+    const block = (cancel: string, pad = "") =>
+      `${pad}concurrency:\n${pad}  group: one\n${pad}  cancel-in-progress: ${cancel}\n`
+    const WHY = WORKFLOW_JUDGE.cancels
+    expect(judge(of(block("true")), of())).toBe(WHY)
+    expect(judge(of("", block("true", "    ")), of())).toBe(WHY)
+    expect(judge(of(block("false")), of(block("true")))).toBe(WHY)
+    expect(judge(of(), of(block("true")))).toBe(WHY)
+    expect(
+      judge(of(block("true").replace("one", "two")), of(block("true"))),
+    ).toBe(WHY)
+    // A group alone cuts nothing off that runs.
+    expect(judge(of("concurrency: one\n"), of())).toBeNull()
   })
 
   it("the one of several changes that is not routine", () => {

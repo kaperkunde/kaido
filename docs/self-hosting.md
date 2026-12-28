@@ -122,9 +122,19 @@ it does not merge issues that already exist.
   with the reason, and so does whatever could not be judged. A model can be
   wrong, and a merged workflow runs with the repository's secrets.
 
+  When a workflow that can publish or deploy is cut off (`cancel-in-progress`)
+  always asks you, and so does a workflow with characters in it that programs
+  read differently, such as a carriage return alone.
+
   With this on, a fix to a script also asks you where a workflow runs that
   script to publish, deploy or use secrets. Kaido finds scripts that a step
-  names, also through the root `package.json`, but not what those run in turn.
+  names, also through the root `package.json`, and what those run in turn, up to
+  four files deep. It reads shell, JavaScript and TypeScript, Makefiles, the
+  `RUN` lines of a Dockerfile and the repository's own actions. Where it cannot
+  follow a script, such as one in Python or a name that is put together, every
+  changed file that could be run asks you if that step can publish, deploy or
+  use secrets, or if the file looks as if it does. The scripts of other
+  `package.json` files are not followed.
 
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.

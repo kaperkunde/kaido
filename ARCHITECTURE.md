@@ -206,14 +206,18 @@ webhook. Never put it on the forge or in the public API's answer.
   name the few kinds that may be routine: names, comments, concurrency, time
   limits, jobs that wait for fewer others, GitHub's own machines, and the
   version or cache of a tool that is set up. All else is a person's,
-  unasked. Then the reviewer's model can still say no, once for each change
+  unasked, also `cancel-in-progress` in a workflow that can publish or deploy,
+  and a file with characters that YAML parsers read differently. Then the
+  reviewer's model can still say no, once for each change
   (`WorkflowJudgement`). No answer is not routine. Why it asks is in `outcome`
   and `protectedWhy`, and a press of Merge is the approval. What others open,
   and a merge by the team's rule, stay a person's.
 - With that switch on, what the fixer changes in a file that a workflow runs
   (`workflow-scripts.ts`) is a person's too where the file or its step
   publishes, deploys or has secrets, whoever wanted the work. Found are files a
-  step names, also through the root `package.json`; what those run is not.
+  step names, also through the root `package.json`, and what those run in turn
+  (`workflow-follow.ts`, four files deep). What cannot be followed is `open`:
+  any changed file that can be run may then be meant.
 - Any other pull request that changes `.github/**` merges only by a person's
   press, and none does where `Repo.mergeWorkflows` is off: then on GitHub. The
   press, or a routine change, uses `workflowToken`
@@ -882,7 +886,8 @@ wizard does not take it for the user's own first app.
   that is not trusted, an app that asks before every fix, or a run whose start
   is not known (a pull request that is not Kaido's, or that others can comment
   on) leaves it to a person. Every other reason to wait still holds, and the
-  report is trusted no more than before.
+  report is trusted no more than before. All this is looked at again when the fix
+  starts, as it may have waited in line.
 - The same title for the same app joins the issue while that is unsolved. After
   that it is a new issue, never a reply to a closed one.
 - What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin

@@ -33,11 +33,20 @@ export const listOf = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : value === undefined ? [] : [value]
 
 /**
+ * What YAML does not allow, and what parsers do not all take for the end of a
+ * line, or for the same one: a carriage return alone, U+0085, U+2028, U+2029
+ * and a byte order mark that is not at the start.
+ */
+const ODD =
+  /\r(?!\n)|[\u2028\u2029]|(?<!^)\ufeff|[^\t\n\r\x20-\x7e\u00a0-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u
+
+/**
  * Every value stays the text it was written as, so that 20.1 is not 20.10.
  * Aliases are filled in; a merge key is a key like any other, which nothing
  * here lets change. Null: it cannot be read for sure.
  */
 export function parseWorkflow(text: string): Fields | null {
+  if (ODD.test(text)) return null
   // A directive could change how the rest is read.
   if (/^%/m.test(text)) return null
   try {
@@ -111,6 +120,30 @@ function isConcurrency(value: unknown): boolean {
       ["group", "cancel-in-progress"].includes(key) && isHarmless(one),
   )
 }
+
+/** A right with which a job can publish or deploy. */
+const MAY_DELIVER =
+  /write-all|"(?:contents|packages|deployments|pages|id-token)":"write"/
+
+/** Whether a workflow publishes or deploys, or may, as far as Kaido can tell. */
+const delivers = (path: string, workflow: Fields) =>
+  DELIVERS.test(JSON.stringify([path, workflow])) ||
+  MAY_DELIVER.test(JSON.stringify(workflow)) ||
+  Object.values(fieldsOf(workflow.jobs))
+    .map(fieldsOf)
+    // What another workflow does cannot be told from here.
+    .some((job) => job.environment !== undefined || job.uses !== undefined)
+
+/** Every place that says what is cut off, with the group it holds for. */
+const cancelsIn = (workflow: Fields) =>
+  [["", workflow] as const, ...Object.entries(fieldsOf(workflow.jobs))].flatMap(
+    ([id, of]) => {
+      const { concurrency } = fieldsOf(of)
+      return "cancel-in-progress" in fieldsOf(concurrency)
+        ? [[id, concurrency]]
+        : []
+    },
+  )
 
 const isMinutes = (value: unknown) =>
   value === undefined ||
@@ -288,6 +321,16 @@ function jobsWhy(path: string, before: Fields, after: Fields, all: All): Why {
 }
 
 function fileWhy(path: string, before: Fields, after: Fields, all: All): Why {
+  const why = fieldsWhy(path, before, after, all)
+  if (why) return why
+  // Cut off half-way, what it delivers may be left broken.
+  return [before, after].some((one) => delivers(path, one)) &&
+    !isDeepStrictEqual(cancelsIn(before), cancelsIn(after))
+    ? WORKFLOW_JUDGE.cancels
+    : null
+}
+
+function fieldsWhy(path: string, before: Fields, after: Fields, all: All): Why {
   for (const key of changedKeys(before, after)) {
     if (key === "name" && isName(after.name)) {
       // Others can start when a workflow of this name is done.
@@ -318,6 +361,11 @@ export function byRule(
   changes: ForgeFileChange[],
   texts: ForgeFileText[],
 ): Why {
+  const odd = texts.some(
+    ({ path, before, after }) =>
+      WORKFLOW.test(path) && [before, after].some((one) => ODD.test(one ?? "")),
+  )
+  if (odd) return WORKFLOW_JUDGE.unreadable
   const all = texts.flatMap(({ path, before }) => {
     const parsed = before === null ? null : parseWorkflow(before)
     return parsed ? [{ path, before: parsed }] : []
