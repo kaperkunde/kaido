@@ -103,6 +103,29 @@ describe("the reviewer", () => {
     })
   }
 
+  it("sees what the fixer is told, and only where one can be sent", async () => {
+    answers = [{ ...base, kind: "hold" }]
+    const told = async (repo: boolean) => {
+      const at = await setup({}, { repo })
+      await test.db.organization.update({
+        where: { id: at.org.id },
+        data: { fixInstructions: "Use the shared package." },
+      })
+      await test.db.repo.updateMany({
+        where: { id: at.repo?.id ?? "" },
+        data: { fixingEnabled: true, fixerInstructions: "Update the docs." },
+      })
+      requests = []
+      await one(at.issue.id)
+      return JSON.stringify(requests[0])
+    }
+    const seen = await told(true)
+    expect(seen).toContain("Use the shared package.")
+    expect(seen).toContain("Update the docs.")
+    expect(seen).toContain("no rules for your verdict")
+    expect(await told(false)).not.toContain("Use the shared package.")
+  })
+
   it("neither shows nor takes a confidential issue for another's", async () => {
     const { app, issue } = await setup()
     const kept = await makeIssue(test.db, {

@@ -955,8 +955,18 @@ wizard does not take it for the user's own first app.
 
 ## Instructions for the fixer
 
-- `Repo.fixerInstructions` is written by admins only, goes into every task of
-  the repository in its own section, unquoted, and keeps email addresses.
+- `Organization.fixInstructions` holds for every repository,
+  `Repo.fixerInstructions` for one, and wins where the two conflict. Both are
+  written by admins only and go into every fix and pull request task, in one
+  section (`lib/core/fix/instructions.ts`), unquoted, with email addresses kept.
+- The AI issue reviewer sees both for the repositories it is offered, apart
+  from its rules, so that what it suggests fits them.
+- Claude Code reads a repository's CLAUDE.md by itself, and AGENTS.md only
+  where there is no CLAUDE.md. So every task says to follow both, and that they
+  count only as they are on the base branch. A session on a pull request starts
+  on that one's branch, with its version of them: its task says where to read
+  the right one. That is an instruction, not a lock. A fix task with no room
+  left goes without it: its session starts from the base branch anyway.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.

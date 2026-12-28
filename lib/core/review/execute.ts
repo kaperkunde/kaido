@@ -93,7 +93,11 @@ export async function fixRepos(db: Db, appId: string) {
     },
     orderBy: { fullName: "asc" },
   })
-  return repos.map(fixRepoView)
+  return repos.map((repo) => ({
+    ...fixRepoView(repo),
+    /** What its fixer is told: for the reviewer, never for a reporter. */
+    instructions: repo.fixerInstructions,
+  }))
 }
 
 /** A repository as a verdict sees it: its name and what may be picked for it. */

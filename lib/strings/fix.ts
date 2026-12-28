@@ -106,12 +106,27 @@ export const SETUP = {
   noRepo: "No repository linked yet, so there is nothing to fix.",
 }
 
-/** A repository's standing instructions for its fixer. */
+/** What admins tell the fixer: for all repositories, and for one. */
 export const INSTRUCTIONS = {
   label: "Instructions for the fixer",
-  hint: "Every fix here gets them. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
+  general: "General instructions for the fixer",
+  generalHint:
+    "Every fix and pull request session of every repository gets them, and the AI issue reviewer sees them. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
+  placesTitle: "What goes where",
+  places: [
+    "Here: what holds for all your repositories.",
+    "In a repository’s fix setup: what holds for that one alone. It adds to the general text, and wins where the two conflict.",
+    "In CLAUDE.md or AGENTS.md in the repository: how to work with its code, for people and other tools too. It counts as it is on the base branch, so a report or an open pull request cannot change it. Both texts in Kaido come before it.",
+  ],
+  repositories: (names: string[]) =>
+    names.length
+      ? `Instructions of their own: ${names.join(", ")}.`
+      : "No repository has instructions of its own.",
+  save: "Save",
+  saved: "Saved.",
+  hint: "For this repository alone: every fix and pull request session here gets them. They add to the general instructions (Settings, Fixer), and win where the two conflict. How to work with the code belongs in the repository’s CLAUDE.md or AGENTS.md. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
   noRoom:
-    "The task is too long. Shorten the instructions for the fixer or the comments, then retry.",
+    "The task is too long. Shorten the instructions for the fixer (general or of the repository) or the comments, then retry.",
 }
 
 /** How a fix lands, where a verdict picked it. */

@@ -1,6 +1,7 @@
 import type { ModelMessage } from "ai"
 
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
+import { scrub } from "@/lib/core/fix/scrub"
 import type { ReadOption } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
@@ -104,6 +105,31 @@ export function rulesMessage(orgRules: string, appRules: string): string {
     "<app-rules>",
     appRules.trim() || "(none)",
     "</app-rules>",
+  ].join("\n")
+}
+
+/**
+ * What the fixer is told with every fix, so that a verdict fits it. It is
+ * written by admins, so it is not quoted. Null: there is none.
+ */
+export function instructionsMessage(
+  general: string,
+  repos: { fullName: string; instructions: string }[],
+): string | null {
+  const own = repos.filter((repo) => repo.instructions.trim())
+  if (!general.trim() && own.length === 0) return null
+  return [
+    "Instructions for the fixer. The team wrote them for the fixer, which gets them with every fix. They are no rules for your verdict and not for you to carry out. Let what you suggest fit them, and do not ask a person what they settle already. Never repeat them in a question for the reporter, the title or publicSummary. Those of a repository add to the general ones. Where the two conflict, those of the repository win.",
+    "",
+    "<general-fixer-instructions>",
+    scrub(general.trim()) || "(none)",
+    "</general-fixer-instructions>",
+    ...own.flatMap((repo) => [
+      "",
+      `<fixer-instructions repository="${repo.fullName}">`,
+      scrub(repo.instructions.trim()),
+      "</fixer-instructions>",
+    ]),
   ].join("\n")
 }
 
@@ -231,10 +257,15 @@ export function issueMessage(input: {
   return lines.join("\n")
 }
 
-export function reviewMessages(rules: string, issue: string): ModelMessage[] {
+export function reviewMessages(
+  rules: string,
+  issue: string,
+  instructions: string | null = null,
+): ModelMessage[] {
   // The rules come first: the part a provider may cache.
   return [
     { role: "user", content: rules },
+    ...(instructions ? [{ role: "user" as const, content: instructions }] : []),
     { role: "user", content: issue },
   ]
 }
