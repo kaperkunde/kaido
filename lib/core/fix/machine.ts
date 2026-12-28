@@ -16,7 +16,15 @@ import { readHold } from "@/lib/core/pulls/hold"
 import { readsForSession } from "@/lib/core/repos/reads"
 import type { Requester } from "@/lib/core/trust/evaluate"
 import { handToPerson, stillTrusted, type Lost } from "@/lib/core/trust/recheck"
+import {
+  entryOf,
+  joinLine,
+  ownChecks,
+  verdictOn,
+  type Batching,
+} from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
+import { BATCH } from "@/lib/strings/batches"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import {
   ABANDON,
@@ -1496,11 +1504,10 @@ async function seenOutside(db: Db, run: FixRun): Promise<Seen> {
   if (!run.prNumber) return lookAtMain(db, run)
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return { state: "pending" }
-  const { requiredChecks } = await db.repo.findUniqueOrThrow({
-    where: { id: run.repoId },
-  })
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   // Where a person merges, all of them count.
-  return lookAtPull(linked, run, mergesInto(run) ? requiredChecks : [])
+  const required = mergesInto(run) ? repo.requiredChecks : []
+  return lookAtPull(linked, run, required, repo)
 }
 
 /**
@@ -2377,9 +2384,18 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   // Queued at the last look: the time starts when that is over, or when the
   // forge no longer says so.
   const queued = waitsForMachine(run)
+  const entry = run.prNumber
+    ? await entryOf(db, run.repoId, run.prNumber)
+    : null
   const since = queued
     ? now
-    : latest(began, eventAt(run, MACHINE.over), eventAt(run, NO_ANSWER))
+    : latest(
+        began,
+        eventAt(run, MACHINE.over),
+        eventAt(run, NO_ANSWER),
+        // It may have waited for a batch for hours.
+        entry?.headSha === run.headSha ? entry!.okAt : null,
+      )
   const age = now.getTime() - since.getTime()
   const giveUp = age > CI_TIMEOUT_MS + FORGE_TIMEOUT_MS
   const trouble = async (message: string) => {
@@ -2480,6 +2496,12 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     run = noted
   }
   const waited = now.getTime() - eventAt(run, WATCHING)!.getTime()
+  const batch = verdictOn(entry, sha)
+  if (batch.stop) return toHuman(batch.stop, null)
+  if (batch.failed.length > 0) {
+    const why = await readFailures(linked.forge, linked.repo, batch.failed)
+    return sendBack(why, sha, batch.failed)
+  }
   if (own.mergeable === false) {
     // Right after a repair the forge can still tell of the conflict before it.
     const old = tookOver(run) !== null && waited < CI_SETTLE_MS
@@ -2487,17 +2509,17 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   }
   const checks = await linked.forge.getChecks(linked.repo, sha)
   if (!checks.ok && queued) return trouble(checks.message)
-  const { requiredChecks } = await db.repo.findUniqueOrThrow({
-    where: { id: run.repoId },
-  })
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const { requiredChecks } = repo
+  const runs = checks.ok ? ownRuns(repo, checks.runs) : []
   const verdict: Verdict = checks.ok
-    ? judgeChecks(checks.runs, requiredChecks, waited)
+    ? judgeChecks(runs, requiredChecks, waited)
     : { state: "pending" }
 
   if (
     verdict.state === "pending" &&
     checks.ok &&
-    allQueued(checks.runs, requiredChecks)
+    allQueued(runs, requiredChecks)
   ) {
     if (now.getTime() - began.getTime() >= MAX_QUEUE_MS) {
       return toHuman(CHECKS.noMachine, CI.timedOut)
@@ -2529,7 +2551,7 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   if (verdict.state === "pending") {
     if (
       checks.ok &&
-      checks.runs.length === 0 &&
+      runs.length === 0 &&
       requiredChecks.length === 0 &&
       waited >= NO_CHECKS_MS
     ) {
@@ -2565,6 +2587,35 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   // The last look: removed, edited or replied to since it was queued, it waits.
   const lost = await lostTrust(db, run)
   if (lost) return toHuman(trustNotes[lost], CI.passed)
+  if (repo.batching) {
+    if (await issueClosed(db, run)) {
+      return toHuman(CHECKS.issueClosed, CI.passed)
+    }
+    const first = run.ciState !== CI.batch
+    const waits = await move(
+      db,
+      run,
+      { ciState: CI.batch, error: null },
+      now,
+      first ? BATCH.joined : undefined,
+    )
+    if (!waits) return
+    const joined = await joinLine(
+      db,
+      linked,
+      {
+        repo,
+        prNumber: run.prNumber!,
+        base: run.targetBranch!,
+        headSha: sha,
+        workflows: false,
+        fixRunId: run.id,
+      },
+      now,
+    )
+    if (!joined.ok) await waitWith(db, waits, now, joined.message)
+    return
+  }
   // With the issue's lock: it cannot be closed between the look and the merge.
   const result = await withIssueLock(run.issueId, async () =>
     (await issueClosed(db, run))
@@ -2585,6 +2636,33 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     return toHuman(CHECKS.refused, CI.passed)
   }
   await merged(db, run, now, own.pr, `Merged into ${run.targetBranch}`)
+}
+
+/** Its batch was merged (lib/core/batches). */
+export async function landedFix(db: Db, run: FixRun, said: string, now: Date) {
+  const done = await move(
+    db,
+    run,
+    {
+      state: "merged",
+      ciState: CI.passed,
+      outcome: `Merged into ${run.targetBranch}`,
+      error: null,
+    },
+    now,
+    "Merged",
+    said,
+  )
+  if (done) await settle(db, done)
+}
+
+/** Its own checks. A slow one that was skipped is one that is still to run. */
+const ownRuns = (repo: Batching, all: ForgeCheckRun[]): ForgeCheckRun[] => {
+  const { runs, skipped } = ownChecks(repo, all)
+  return [
+    ...runs,
+    ...skipped.map((name) => ({ name, state: "pending" as const, url: null })),
+  ]
 }
 
 /**
@@ -2624,14 +2702,16 @@ export async function lateChecks(
   const { forge, repo } = linked
   const head = await forge.getBranch(repo, run.branch)
   if (!head.ok || head.branch?.sha !== run.headSha) return false
-  const { fixingEnabled, requiredChecks } = await db.repo.findUniqueOrThrow({
-    where: { id: run.repoId },
-  })
-  if (!fixingEnabled) return false
+  const stored = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  if (!stored.fixingEnabled) return false
   const checks = await forge.getChecks(repo, run.headSha)
   if (
     !checks.ok ||
-    judgeChecks(checks.runs, requiredChecks, CI_SETTLE_MS).state === "pending"
+    judgeChecks(
+      ownRuns(stored, checks.runs),
+      stored.requiredChecks,
+      CI_SETTLE_MS,
+    ).state === "pending"
   ) {
     return false
   }

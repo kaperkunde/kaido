@@ -36,8 +36,14 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   parallelFixes: form.has("parallelFixes")
     ? Number(form.get("parallelFixes"))
     : undefined,
+  batching: form.has("batchMax") ? form.get("batching") === "on" : undefined,
+  batchMax: form.has("batchMax") ? Number(form.get("batchMax")) : undefined,
+  slowChecks: form.has("slowChecks")
+    ? lines(form.get("slowChecks"), /[,\n]/)
+    : undefined,
 }))
 
+export const tryBatchingAction = callAction(fix.startBatchTrial)
 export const getFixSetupAction = callAction(fix.getFixSetup)
 export const listFixRunsAction = callAction(fix.listFixRuns)
 export const getFixRunAction = callAction(fix.getFixRun)

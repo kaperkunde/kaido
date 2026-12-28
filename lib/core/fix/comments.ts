@@ -189,7 +189,7 @@ async function resumeWith(
       OR: [
         { state: { in: ["pr_open", "pr_for_human", "waiting_outside"] } },
         { state: "queued", waitingForIssueId: { not: null } },
-        { state: "waiting_ci", ciState: CI.queued },
+        { state: "waiting_ci", ciState: { in: [CI.queued, CI.batch] } },
         { id: asking?.id ?? "" },
       ],
       sessionId: { not: null },

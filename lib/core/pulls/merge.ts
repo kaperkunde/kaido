@@ -9,6 +9,7 @@ import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { getFixer } from "@/lib/core/fix/fixer"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import { wakeRepo } from "@/lib/core/fix/queue"
+import { ownChecks } from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
 import { HOLD, MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
@@ -213,6 +214,12 @@ async function request(
     if (!input.fix) return confirm(MERGE.confirmWorking)
     const refused = stuck ? null : untold()
     if (refused) return refused
+    if (stuck) {
+      // What a batch found is tested again too.
+      await db.mergeEntry.deleteMany({
+        where: { repoId: repo.id, prNumber: input.number, batchId: null },
+      })
+    }
     const attached = await movePull(
       db,
       existing,
@@ -247,8 +254,9 @@ async function request(
     return answer(attached)
   }
 
-  const checks = await linked.forge.getChecks(linked.repo, sha)
-  if (!checks.ok) return checks
+  const read = await linked.forge.getChecks(linked.repo, sha)
+  if (!read.ok) return read
+  const checks = ownChecks(repo, read.runs)
   if (claimed && !input.fix) return confirm(MERGE.confirmWorking)
   // What is wrong with it is the fix run's until that is done.
   const red =
@@ -259,6 +267,7 @@ async function request(
   const running =
     claimed !== null ||
     pr.mergeable === null ||
+    checks.skipped.length > 0 ||
     checks.runs.some((check) => check.state === "pending") ||
     repo.requiredChecks.some(
       (name) => !checks.runs.some((check) => check.name === name),

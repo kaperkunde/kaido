@@ -26,6 +26,8 @@ vi.mock("@/lib/actions/forge", () => ({
 }))
 vi.mock("@/lib/actions/pulls", () => ({
   stopPullRunAction: vi.fn(),
+  takeOutOfBatchAction: vi.fn(),
+  stopBatchAction: vi.fn(),
   mergePullAction: vi.fn(),
   cancelPullMergeAction: vi.fn(),
   closePullAction: vi.fn(),
@@ -35,6 +37,7 @@ vi.mock("@/lib/actions/pulls", () => ({
 const pull: PullRow = {
   ask: null,
   block: null,
+  batch: null,
   onGithub: false,
   repoId: "r",
   repo: "acme/web",
@@ -118,6 +121,27 @@ describe("the button on a pull request", () => {
     ["Merge without checks", { checks: "none", conflicts: null }],
   ])("says %s", (label, change) => {
     expect(buttons(change)).toEqual([label])
+  })
+
+  it("takes one out of its batch, or stops that", () => {
+    const batch = {
+      id: "b",
+      state: "testing" as const,
+      members: [1, 2],
+      says: "Being tested together with #2. Then it merges",
+    }
+    const change = {
+      batch,
+      ready: false,
+      needsYou: false,
+      waitsFor: batch.says,
+      fixer: { ...fixer, state: "checking" as const, merge: true },
+    }
+    expect(buttons(change)).toEqual(["Take out of the batch", "Stop the batch"])
+    expect(html(change)).toContain("Being tested together with #2")
+    expect(
+      buttons({ ...change, batch: { ...batch, id: null, state: "waiting" } }),
+    ).toEqual(["Take out of the batch"])
   })
 
   it("names the checks that never ran beside it", () => {

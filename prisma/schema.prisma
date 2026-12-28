@@ -589,6 +589,14 @@ model Repo {
   fixerInstructions   String          @default("")
   /// How many sessions, fixes and pull request runs together, work at once.
   parallelFixes       Int             @default(3)
+  /// Merges are tested together on a branch of their own (lib/core/batches).
+  batching            Boolean         @default(false)
+  batchMax            Int             @default(4)
+  /// The checks that run on a batch and not on each pull request. One that was
+  /// skipped never counts as passed, also with batching off.
+  slowChecks          String[]        @default([])
+  /// Of those, the ones a trial saw run on a batch's branch.
+  batchProven         String[]        @default([])
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @default(now()) @updatedAt
 
@@ -603,6 +611,8 @@ model Repo {
   mainBranchChecks    MainBranchCheck[]
   pullRuns            PullRun[]
   pullOpinions        PullOpinion[]
+  mergeBatches        MergeBatch[]
+  mergeEntries        MergeEntry[]
 
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
@@ -788,13 +798,116 @@ model PullRun {
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @default(now()) @updatedAt
 
-  findings FixerFinding[]
-  askKey   AskKey?
+  findings     FixerFinding[]
+  askKey       AskKey?
+  mergeEntries MergeEntry[]
 
   @@index([orgId, createdAt])
   @@index([repoId, prNumber, createdAt])
   @@index([state])
   @@index([waitingForIssueId])
+}
+
+enum MergeBatchState {
+  /// Half of one that failed: its turn is still to come.
+  waiting
+  building
+  testing
+  landing
+  landed
+  split
+  failed
+  stopped
+  /// A trial that saw the slow checks run.
+  proven
+}
+
+/// Merges into one branch that are tested together (lib/core/batches).
+model MergeBatch {
+  id         String          @id @default(cuid())
+  repoId     String
+  repo       Repo            @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  /// The branch it goes into.
+  base       String
+  /// "<repo id>:<base>" while it is under way: one at a time.
+  activeKey  String?         @unique
+  state      MergeBatchState
+  /// Merges nothing: do the slow checks run on such a branch?
+  trial      Boolean         @default(false)
+  /// The one it is half of, and which half.
+  parentId   String?
+  half       Int             @default(0)
+  /// Tests the base branch alone, to know whose failure `failing` is.
+  control    Boolean         @default(false)
+  /// How often the same failure was tested again.
+  tries      Int             @default(0)
+  /// The slow checks it has to pass. Names of checks are untrusted.
+  checks     String[]        @default([])
+  /// What was merged into it, in this order: [{ number, head }].
+  members    Json            @default("[]")
+  branch     String
+  /// The base branch's commit it is built on, and its own.
+  baseSha    String?
+  sha        String?
+  failing    Json?
+  testingAt  DateTime?
+  /// Its checks take their time from here: not while they are queued.
+  runningAt  DateTime?
+  /// When a check was last seen that was not finished.
+  busyAt     DateTime?
+  queued     Boolean         @default(false)
+  outcome    String?
+  error      String?
+  /// Its branches are gone from the forge.
+  cleaned    Boolean         @default(false)
+  timeline   Json            @default("[]")
+  /// Every write adds one, so a stale reader writes nothing.
+  version    Int             @default(0)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @default(now()) @updatedAt
+  finishedAt DateTime?
+
+  entries MergeEntry[]
+
+  @@index([repoId, base, createdAt])
+}
+
+/// A pull request that is ready but for the slow checks: in line for a batch,
+/// or in one. Of a fix run or of a pull request run.
+model MergeEntry {
+  id        String      @id @default(cuid())
+  repoId    String
+  repo      Repo        @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber  Int
+  base      String
+  headSha   String
+  pullRunId String?
+  pullRun   PullRun?    @relation(fields: [pullRunId], references: [id], onDelete: Cascade)
+  fixRunId  String?
+  fixRun    FixRun?     @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  /// What it changes. Untrusted.
+  files     String[]    @default([])
+  /// Never tested together with another one.
+  alone     Boolean     @default(false)
+  /// It changes workflow files, and a person asked for the merge.
+  workflows Boolean     @default(false)
+  batchId   String?
+  batch     MergeBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  position  Int         @default(0)
+  readyAt   DateTime
+  /// The last look that found it ready.
+  okAt      DateTime
+  /// It could not be tested on this commit of the base branch: not again there.
+  redBase   String?
+  redAt     DateTime?
+  /// How its batch went for it, until its run has taken that over
+  /// (`lib/core/batches/line.ts`). Untrusted words.
+  verdict   Json?
+
+  @@unique([repoId, prNumber])
+  @@index([batchId])
+  @@index([pullRunId])
+  @@index([fixRunId])
 }
 
 /// `fix`: get it green first, then merge. `person`: leave it for a person.
@@ -1617,10 +1730,11 @@ model FixRun {
   updatedAt          DateTime       @default(now()) @updatedAt
   finishedAt         DateTime?
 
-  activity   ActivityEntry[]
-  deliveries FixerDelivery[]
-  findings   FixerFinding[]
-  askKey     AskKey?
+  activity     ActivityEntry[]
+  deliveries   FixerDelivery[]
+  findings     FixerFinding[]
+  askKey       AskKey?
+  mergeEntries MergeEntry[]
 
   @@unique([orgId, number])
   @@index([orgId, trustedPerson, createdAt])
@@ -1633,21 +1747,21 @@ model FixRun {
 /// What the session of a run may ask a person with, and nothing else
 /// (`lib/core/fix/ask-call.ts`). It is deleted when the run ends.
 model AskKey {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   /// SHA-256 hex of the whole key. The key itself is never stored.
-  keyHash   String   @unique
+  keyHash   String    @unique
   /// One of the two.
-  fixRunId  String?  @unique
-  fixRun    FixRun?  @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
-  pullRunId String?  @unique
-  pullRun   PullRun? @relation(fields: [pullRunId], references: [id], onDelete: Cascade)
+  fixRunId  String?   @unique
+  fixRun    FixRun?   @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  pullRunId String?   @unique
+  pullRun   PullRun?  @relation(fields: [pullRunId], references: [id], onDelete: Cascade)
   /// Calls since the session was last started or sent on.
-  calls     Int      @default(0)
+  calls     Int       @default(0)
   /// The checked form it sent (`lib/core/contracts/ask.ts`). Untrusted.
   asked     Json?
   /// When it was sent. Null: before this was kept.
   askedAt   DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 }
 
 enum FindingTarget {
