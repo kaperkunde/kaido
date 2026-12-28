@@ -25,6 +25,12 @@ export const SECRET =
 export const DELIVERS =
   /publish|deploy|releas|docker\s+push|\bpush["']?\s*:\s*["']?true/i
 
+/** What a step gets at secrets by, the run's own token too. */
+export const GIVES_SECRETS = /\bsecrets\b|github\.token/i
+/** Tools that change another system. */
+const REACHES_OUT =
+  /\b(?:kubectl|kubernetes|k8s|kustomize|helm|helmfile|argocd|skaffold|eksctl|nomad|ssh|scp|sftp|rsync|terraform|terragrunt|tofu|pulumi|ansible|cdk|serverless|aws|gcloud|gsutil|az|doctl|fly|flyctl|heroku|vercel|netlify|wrangler|firebase|twine|git\s+push)\b/i
+
 const isFields = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 export const fieldsOf = (value: unknown): Fields =>
@@ -121,6 +127,10 @@ function isConcurrency(value: unknown): boolean {
   )
 }
 
+/** With the ends of lines as spaces, so that a word there is one of its own. */
+const reachesOut = (value: unknown) =>
+  REACHES_OUT.test(JSON.stringify(value).replace(/\\[nrt]/g, " "))
+
 /** A right with which a job can publish or deploy. */
 const MAY_DELIVER =
   /write-all|"(?:contents|packages|deployments|pages|id-token)":"write"/
@@ -129,6 +139,8 @@ const MAY_DELIVER =
 const delivers = (path: string, workflow: Fields) =>
   DELIVERS.test(JSON.stringify([path, workflow])) ||
   MAY_DELIVER.test(JSON.stringify(workflow)) ||
+  GIVES_SECRETS.test(JSON.stringify(workflow)) ||
+  reachesOut(workflow) ||
   Object.values(fieldsOf(workflow.jobs))
     .map(fieldsOf)
     // What another workflow does cannot be told from here.
@@ -249,6 +261,7 @@ function countsOn(id: string, job: Fields): boolean {
     "permissions" in job ||
     "environment" in job ||
     DELIVERS.test(text) ||
+    reachesOut(job) ||
     SECRET.test(text) ||
     /\bneeds\s*[.[]/.test(text) ||
     usesIn(listOf(job.steps)).length === 0

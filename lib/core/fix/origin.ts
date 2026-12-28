@@ -4,14 +4,14 @@ import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 
-import { approvedAhead, changeAskedOf } from "./companion"
+import { approvedAhead, asksForChange } from "./companion"
 import { fromFixer, sendKeys } from "./findings"
 
 /**
  * Why a person approves a fix that the AI issue reviewer wants, or null: the
  * fixer filed the issue, or a part of it, and gives itself no work, unless the
- * organization lets it, or an admin approved such changes in `repoId` ahead,
- * and it all began with somebody trusted.
+ * organization lets it and it all began with somebody trusted. For a change in
+ * another repository only an admin's approval ahead for `repoId` lets it.
  */
 export async function findingNeedsPerson(
   db: Db,
@@ -19,14 +19,18 @@ export async function findingNeedsPerson(
   repoId: string,
 ): Promise<string | null> {
   if (!(await fromFixer(db, issueId))) return null
+  if (await asksForChange(db, issueId)) {
+    return (await approvedAhead(db, issueId, repoId)) &&
+      (await fromTrusted(db, issueId))
+      ? null
+      : FINDING.changeApproval
+  }
   const { org } = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
     select: { org: { select: { fixFindings: true } } },
   })
-  const allowed = org.fixFindings || (await approvedAhead(db, issueId, repoId))
-  if (allowed && (await fromTrusted(db, issueId))) return null
-  if (await changeAskedOf(db, issueId)) return FINDING.changeApproval
-  return org.fixFindings ? FINDING.origin : FINDING.approval
+  if (!org.fixFindings) return FINDING.approval
+  return (await fromTrusted(db, issueId)) ? null : FINDING.origin
 }
 
 /**

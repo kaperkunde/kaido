@@ -114,7 +114,7 @@ export const UI = {
   onArrival: "Fix new issues as they come in",
   onArrivalHint: `The ${REVIEWER} looks at each new issue within about a minute, and what it wants fixed goes straight to the fixer. Your rules and "${ALWAYS}" still hold. Off: new issues wait for the schedule.`,
   fixFindings: "Fix what the fixer files itself",
-  fixFindingsHint: `When the ${REVIEWER} wants such an issue fixed, the fix starts by itself if the fixer was working on a trusted report or one an app sent with its key. Your rules and "${ALWAYS}" still hold. Off: each one waits for your approval.`,
+  fixFindingsHint: `When the ${REVIEWER} wants such an issue fixed, the fix starts by itself if the fixer was working on a trusted report or one an app sent with its key. Your rules and "${ALWAYS}" still hold, and a change in another repository starts only where the fix setup lists that one. Off: each one waits for your approval.`,
   every: {
     manual: "Runs when you ask.",
     hourly: "Runs every hour",

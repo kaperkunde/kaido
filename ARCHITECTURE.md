@@ -206,7 +206,8 @@ webhook. Never put it on the forge or in the public API's answer.
   name the few kinds that may be routine: names, comments, concurrency, time
   limits, jobs that wait for fewer others, GitHub's own machines, and the
   version or cache of a tool that is set up. All else is a person's,
-  unasked, also `cancel-in-progress` in a workflow that can publish or deploy,
+  unasked, also `cancel-in-progress` in a workflow that can publish or deploy, has
+  secrets or uses a tool that changes another system (`kubectl`, `ssh`),
   and a file with characters that YAML parsers read differently. Then the
   reviewer's model can still say no, once for each change
   (`WorkflowJudgement`). No answer is not routine. Why it asks is in `outcome`
@@ -954,8 +955,10 @@ wizard does not take it for the user's own first app.
 - A person approves it, whatever the session says. `Repo.companions` approves
   ahead: for changes asked for by fixes in that one repository, in the ones
   listed, not the other way round. Like `fixFindings` it needs a start with
-  somebody trusted, and the target app's "always ask" goes before it. It lifts no
-  hold: what a repository that may be private asks of an app others can see waits
+  somebody trusted, and the target app's "always ask" goes before it.
+  `fixFindings` never stands in for it: a repository not listed waits for a
+  person. Where the repository asked for can no longer be fixed, the reviewer is
+  offered none, and a person hears why. It lifts no hold: what a repository that may be private asks of an app others can see waits
   for a person who reads it.
 - Order: with `Wait: yes` the first run waits until the other change is in, and
   goes on by itself. Without it, the first is delivered, and the task of the
@@ -1006,7 +1009,9 @@ wizard does not take it for the user's own first app.
 - A session that pushed ends with `KAIDO-NOTE` and a note for whoever merges
   (`lib/core/fix/note.ts`, `FixRun.mergeNote`). Secrets are taken out before it
   is stored. In the pull request it stands in a code block, capped, with
-  mentions, references and addresses broken up. It has no effect and is never
+  mentions, references and addresses broken up. Where the pull request may be
+  public and the note names a repository that may be private (`namesPrivate`),
+  it says only where the note is. It has no effect and is never
   put in a prompt. Without the mark there is no section. The session also puts
   the note in its commit message, which Kaido does not clean.
 
@@ -1286,6 +1291,13 @@ what is easy to undo. An approval must apply to what the person saw.
 - Embeddings are `vector(1024)`, stored with their model and dimensions;
   shorter vectors are zero-padded. Write and query them through
   `lib/core/vectors.ts` and `$queryRaw`.
+- A migration leaves what the version before it reads: that one still runs while
+  the new one starts, and a person may go back to it. So a column or table that
+  is no longer used stays for a release, with `@ignore` in the schema, and is
+  dropped in a later one. Renaming is adding, copying and dropping later. A
+  migration that drops or renames one says
+  `-- Unused by the release before: Table.column, Table`, and
+  `test/migrations.test.ts` fails without that line.
 - Prisma cannot express the two HNSW indexes. `prisma migrate dev` proposes
   `DROP INDEX "..._embedding_idx"`: delete those lines from a new migration.
 - The job queue (`@kaperkunde/jobs`) is SQL in its own `queue` schema, outside

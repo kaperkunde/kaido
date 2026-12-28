@@ -12,7 +12,7 @@ import {
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
-import { INSTRUCTIONS, KEYLESS } from "@/lib/strings/fix"
+import { INSTRUCTIONS, KEYLESS, RUNS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
@@ -246,6 +246,56 @@ describe("the note for the person who merges", () => {
     expect(run.mergeNote).toContain("Checked: a test")
     expect(run.mergeNote).not.toContain("abc123")
     expect(run.taskText).not.toContain("a test with two files")
+  })
+
+  it.each<[string, boolean | null, boolean | null, string, boolean]>([
+    ["a private one by its full name", false, true, "FULL", false],
+    [
+      "a private one it asked a change of, in short",
+      false,
+      true,
+      "SHORT",
+      false,
+    ],
+    ["one that may be private", false, null, "FULL", false],
+    ["a private one, where it may be public itself", null, true, "FULL", false],
+    ["a public one", false, false, "FULL", true],
+    ["a private one, in a private one", true, true, "FULL", true],
+    ["none", false, true, "nothing else", true],
+  ])("names %s", async (_, own, other, name, shown) => {
+    const at = await setUp({ private: own })
+    const docs = await makeRepo(test.db, {
+      orgId: at.repo.orgId,
+      private: other,
+    })
+    const id = await queue(at)
+    await pass()
+    if (name === "SHORT") {
+      await test.db.fixerFinding.create({
+        data: {
+          orgId: at.repo.orgId,
+          fixRunId: id,
+          target: "app",
+          repository: docs.fullName,
+          title: "Describe it",
+          body: "So.",
+          key: "describe it",
+        },
+      })
+    }
+    const words = { FULL: docs.fullName, SHORT: docs.fullName.split("/")[1]! }
+    const said = words[name as "FULL"] ?? name
+    const { repo } = await push(
+      id,
+      undefined,
+      `KAIDO-NOTE\nWhat: times are right.\nCould break: ${said} belongs to it.`,
+    )
+    await pass()
+    const { body } = prsOf(repo)[0]!
+    expect(body.includes("times are right")).toBe(shown)
+    expect(body.includes(said)).toBe(shown)
+    expect(body.includes(RUNS.noteKept((await read(id)).number))).toBe(!shown)
+    expect((await read(id)).mergeNote).toContain(said)
   })
 
   it("leaves no section when there is no note", async () => {

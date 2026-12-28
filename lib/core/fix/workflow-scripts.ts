@@ -19,6 +19,7 @@ import {
 import {
   DELIVERS,
   fieldsOf,
+  GIVES_SECRETS,
   listOf,
   parseWorkflow,
   SECRET,
@@ -45,8 +46,6 @@ type Step = {
   /** What it runs. Null: it cannot be told. */
   pieces: Piece[] | null
 }
-
-const GIVES_SECRETS = /\bsecrets\b|github\.token/i
 
 function stepsOf(text: string): Step[] {
   const workflow = parseWorkflow(text)

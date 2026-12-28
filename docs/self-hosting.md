@@ -122,9 +122,10 @@ it does not merge issues that already exist.
   with the reason, and so does whatever could not be judged. A model can be
   wrong, and a merged workflow runs with the repository's secrets.
 
-  When a workflow that can publish or deploy is cut off (`cancel-in-progress`)
-  always asks you, and so does a workflow with characters in it that programs
-  read differently, such as a carriage return alone.
+  When a workflow that can publish or deploy, has secrets or uses a tool such as
+  `kubectl`, `ssh` or `terraform` is cut off (`cancel-in-progress`) always asks
+  you, and so does a workflow with characters in it that programs read
+  differently, such as a carriage return alone.
 
   With this on, a fix to a script also asks you where a workflow runs that
   script to publish, deploy or use secrets. Kaido finds scripts that a step
@@ -340,7 +341,8 @@ to you.
 The fixer can file an issue for a problem outside its task: a permission or tool
 it lacks, a separate bug, or something wrong with Kaido. It is marked as filed by
 the fixer, and a fix for it needs your approval, unless you turn on "Fix what the
-fixer files itself" under **Rules**. The AI issue reviewer still looks first.
+fixer files itself" under **Rules**. A change in another repository needs that
+one on the list above. The AI issue reviewer still looks first.
 Choose under **Settings, Fixer** which app gets the problems with Kaido itself;
 without one they stay on the run.
 
