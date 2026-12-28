@@ -58,6 +58,19 @@ export async function isBeingReviewed(
   return runs > 0
 }
 
+/** The issues a run has in hand, a review of one issue too. */
+export async function issuesInHand(
+  db: Db,
+  orgId: string,
+  now: Date,
+): Promise<Set<string>> {
+  const runs = await db.reviewRun.findMany({
+    where: unfinishedRuns(orgId, now),
+    select: { pending: true },
+  })
+  return new Set(runs.flatMap((run) => run.pending))
+}
+
 /** A run for issues that came in is under way: the scheduled one waits. */
 export async function arrivalRunGoesOn(
   db: Db,

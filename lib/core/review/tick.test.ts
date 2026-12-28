@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import {
   getReviewSchedule,
+  runReviewer,
   setNextReview,
   setReviewOnArrival,
 } from "@/lib/core/actions/review"
@@ -167,6 +168,58 @@ describe("new issues as they come in", () => {
 
     expect(await pass(new Date(now.getTime() + 16 * MINUTE))).toBe("1 started")
     expect(await statusOf(issue.id)).toBe("open")
+  })
+
+  it("can be reviewed by hand meanwhile, with the switch left on", async () => {
+    const { orgId, appId } = await setup()
+    const issue = await arrive(appId)
+    const up = useLlmEnv(`${llm.baseURL}/gone`)
+    await pass()
+    up()
+    expect(await pass()).toBe("idle")
+
+    const ctx = {
+      db: test.db,
+      admin: await makeAdmin(test.db),
+      orgId,
+      now: new Date(),
+    }
+    expect(await executeAction(runReviewer, ctx, {})).toMatchObject({
+      queued: 1,
+    })
+    await reviewsIdle()
+    expect(await statusOf(issue.id)).toBe("open")
+    expect(await executeAction(getReviewSchedule, ctx, {})).toMatchObject({
+      onArrival: true,
+    })
+
+    // The model works again: what comes in next does not wait.
+    const next = await arrive(appId)
+    expect(await pass()).toBe("1 started")
+    expect(await statusOf(next.id)).toBe("open")
+    expect(await triggers()).toEqual(["arrival", "manual", "arrival"])
+  })
+
+  it("are not taken twice when a person has one reviewed", async () => {
+    const { orgId, appId } = await setup()
+    const issue = await arrive(appId)
+    const single = await test.db.reviewRun.create({
+      data: { orgId, trigger: "single", pending: [issue.id] },
+    })
+    expect(await pass()).toBe("idle")
+    const other = await arrive(appId)
+    expect(await pass()).toBe("1 started")
+    expect(await statusOf(other.id)).toBe("open")
+    expect(await statusOf(issue.id)).toBe("new")
+
+    // That review failed: the next look takes it.
+    await test.db.reviewRun.update({
+      where: { id: single.id },
+      data: { finishedAt: new Date(), error: "The review failed." },
+    })
+    expect(await pass()).toBe("1 started")
+    expect(await statusOf(issue.id)).toBe("open")
+    expect(asked).toBe(2)
   })
 
   it("do not cost the scheduled run its turn", async () => {

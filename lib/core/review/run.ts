@@ -44,7 +44,7 @@ import {
   rulesMessage,
   type PromptCandidate,
 } from "./prompt"
-import { isBeingReviewed, STALE_MS } from "./progress"
+import { isBeingReviewed, issuesInHand, STALE_MS } from "./progress"
 import { issuesToReview } from "./select"
 
 const CANDIDATES = 8
@@ -506,6 +506,13 @@ function modelOf(
   }
 }
 
+/** What a run takes: not an issue a person is having reviewed right now. */
+export async function issuesForRun(db: Db, orgId: string, onlyNew: boolean) {
+  const inHand = await issuesInHand(db, orgId, new Date())
+  const issues = await issuesToReview(db, orgId, onlyNew)
+  return issues.filter((issue) => !inHand.has(issue.id))
+}
+
 /**
  * Starts a run over an organization's open issues, or on arrival only the new
  * ones, and returns at once.
@@ -535,7 +542,7 @@ export async function startReviewRun(
       },
     })
     if (unfinished > 0) return busy()
-    const issues = await issuesToReview(db, org.id, input.trigger === "arrival")
+    const issues = await issuesForRun(db, org.id, input.trigger === "arrival")
     const model = modelOf(db, config, org.model, input.trigger === "manual")
     const run = await db.reviewRun.create({
       data: {

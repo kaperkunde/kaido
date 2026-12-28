@@ -18,8 +18,8 @@ const BUSY_MS = 5_000
 const QUIET_MS = 30_000
 
 /**
- * What the AI issue reviewer is doing with a new issue. Only where nothing is
- * under way, a button that starts it.
+ * What the AI issue reviewer is doing with a new issue, and a button that
+ * starts it where no run has the issue in hand yet.
  */
 export function ReviewProgress({
   number,
@@ -51,7 +51,8 @@ export function ReviewProgress({
           PROGRESS[review.state]
         )}
       </span>
-      {(review.state === "scheduled" || review.state === "unscheduled") && (
+      {/* Also for "soon": it can wait there for as long as another run takes. */}
+      {review.state !== "off" && (
         // Above the link that covers a card in a list.
         <Button
           variant="outline"

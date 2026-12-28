@@ -5,9 +5,8 @@ import type { Db } from "@/lib/db"
 import type { Organization } from "@/lib/generated/prisma/client"
 
 import { arrivalRetry, arrivalRunGoesOn, claimName } from "./progress"
-import { startReviewRun } from "./run"
+import { issuesForRun, startReviewRun } from "./run"
 import { dueKey } from "./schedule"
-import { issuesToReview } from "./select"
 
 /** Reviews what came in since the last look. False: nothing to do now. */
 async function reviewArrivals(
@@ -15,7 +14,7 @@ async function reviewArrivals(
   orgId: string,
   now: Date,
 ): Promise<boolean> {
-  if ((await issuesToReview(db, orgId, true)).length === 0) return false
+  if ((await issuesForRun(db, orgId, true)).length === 0) return false
   if (await outOfBudgetUntil(db)) return false
   if (await arrivalRetry(db, orgId, now)) return false
   // Refused while another run goes on: a later tick takes what is left.
