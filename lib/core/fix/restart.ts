@@ -10,6 +10,11 @@ import { timelineOf } from "./store"
 
 /** Then a person is told that something keeps cancelling them. */
 export const RESTARTS_MAX = 2
+/**
+ * On how many pull requests of a repository they run again at the same time:
+ * each is a full test run, and machines that are gone take many at once.
+ */
+export const RESTARTS_AT_ONCE = 3
 
 /** Whether it still runs, or will by itself. */
 export const isUnderWay = ({ state, stopped }: ForgeCheckRun): boolean =>

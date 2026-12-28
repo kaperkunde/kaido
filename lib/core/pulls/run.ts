@@ -74,6 +74,7 @@ import {
 import {
   isUnderWay,
   onlyStopped,
+  RESTARTS_AT_ONCE,
   RESTARTS_MAX,
   restartsOf,
 } from "@/lib/core/fix/restart"
@@ -215,9 +216,20 @@ const FROM_THE_START = {
 
 type Linked = { forge: ForgeAdapter; repo: RepoName }
 
+/**
+ * Whether its change is still the one it began with: nothing was added since,
+ * or only Kaido's own commits without changes (`rerunChecks`).
+ */
+function isAsItBegan(run: PullRun): boolean {
+  let head = run.startSha
+  for (const { restarted } of timelineOf(run)) {
+    if (restarted?.from === head) head = restarted.to
+  }
+  return head === run.headSha
+}
+
 /** The press was "fix, then merge", and nothing was fixed so far. */
-const isUnfixed = (run: PullRun) =>
-  run.toFix !== null && run.headSha === run.startSha
+const isUnfixed = (run: PullRun) => run.toFix !== null && isAsItBegan(run)
 
 const DAY = 24 * 60 * MINUTE
 
@@ -2321,6 +2333,28 @@ async function isNewest(
 }
 
 /**
+ * Whether the checks of as many others as may be are running again after a
+ * commit of Kaido's. One that waits for a person or a session holds up nobody.
+ */
+async function restartsAreFull(db: Db, run: PullRun): Promise<boolean> {
+  const others = await db.pullRun.findMany({
+    where: {
+      repoId: run.repoId,
+      id: { not: run.id },
+      state: "checking",
+      blockedOn: null,
+      outsideAt: null,
+      heldById: null,
+    },
+    select: { headSha: true, timeline: true },
+  })
+  const again = others.filter((other) =>
+    timelineOf(other).some(({ restarted }) => restarted?.to === other.headSha),
+  )
+  return again.length >= RESTARTS_AT_ONCE
+}
+
+/**
  * Its checks were cancelled, which is nobody's failure: a commit without
  * changes starts them again. The App may not run a job again by itself.
  */
@@ -2347,6 +2381,12 @@ async function rerunChecks(
     restartsOf(run, PULL_RUN.restarted, since) >= RESTARTS_MAX
   ) {
     return givesUp(run)
+  }
+  // With batching the slow ones run on a batch, and one in line is done here.
+  if (!repo.batching && (await restartsAreFull(db, run))) {
+    // Written at each look, so that others get their turn (`watchPullChecks`).
+    await movePull(db, run, { error: null }, now)
+    return
   }
   const listed = await linked.forge.listOpenPullRequests(linked.repo)
   if (!listed.ok) return forgeTrouble(db, run, now, listed.message)
@@ -2379,6 +2419,7 @@ async function rerunChecks(
     now,
     PULL_RUN.restarted,
     pushed.sha.slice(0, 7),
+    { restarted: { from: run.headSha, to: pushed.sha } },
   )
 }
 
@@ -2428,9 +2469,9 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   }
   const before = await checksBefore(db, linked, run)
   if (!before.ok) return forgeTrouble(db, run, now, before.message)
-  // What a person accepted holds for the head they saw, not the fixer's.
+  // What a person accepted holds for the change they saw, not the fixer's.
   const own = run.headSha === run.startSha
-  const accepted = own ? run.acceptedChecks : []
+  const accepted = isAsItBegan(run) ? run.acceptedChecks : []
   let usual: string[] | null = []
   if (
     !own &&

@@ -104,18 +104,20 @@ function namesOf(contexts: Context[]) {
           pending: row.status !== "COMPLETED",
           passed: PASSED.has(row.conclusion ?? ""),
           cancelled: row.conclusion === "CANCELLED",
+          skipped: row.conclusion === "SKIPPED",
         }
       : {
           name: row.context,
           pending: row.state === "PENDING" || row.state === "EXPECTED",
           passed: row.state === "SUCCESS",
           cancelled: false,
+          skipped: false,
         },
   )
   const unique = (of: typeof rows) => [...new Set(of.map((row) => row.name))]
-  // One that runs again, or ran, is there twice.
+  // One that runs again, or ran, is there twice. One that was skipped did not.
   const others = new Set(
-    rows.filter((row) => !row.cancelled).map((row) => row.name),
+    rows.filter((row) => !row.cancelled && !row.skipped).map((row) => row.name),
   )
   return {
     ran: unique(rows),
