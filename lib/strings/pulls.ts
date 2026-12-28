@@ -95,8 +95,8 @@ export const PULLS = {
   ended: "That run has ended.",
   busy: "It is being merged now.",
   run: "Run the fixer",
-  capReached:
-    "The rule has started its 10 runs for these 24 hours. It starts more later. Run the fixer and Merge still work.",
+  capReached: (used: number, limit: number, next: string | null) =>
+    `The rule has started ${used} of ${limit} runs in the last 24 hours.${next ? ` Another slot opens at ${new Date(next).toUTCString()}.` : ""} Run the fixer and Merge still work.`,
   running: "Looking…",
   started: (count: number) =>
     count === 0
@@ -349,6 +349,12 @@ export const PULL_RULE = {
   label: "Rule",
   hint: "Kaido picks ones with failing checks or conflicts, or all where it may merge and close: not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
   when: "Runs with the scheduled review, or from Pull requests. It adds commits and never merges unless you turn that on. It closes one only where nothing useful is left in it, or by the rule once that is on.",
+  scheduledLimit: "Daily scheduled pull-fixer runs",
+  scheduledHint:
+    "1–1,000 runs per rolling 24 hours (default: 10). Higher numbers may consume more fixer capacity. Manual Run the fixer or Merge requests do not count.",
+  scheduledUsed: (used: number, limit: number) =>
+    `${used} / ${limit} started in the last 24 hours.`,
+  scheduledNext: (next: string) => `Next slot: ${new Date(next).toUTCString()}`,
   judge: "May merge and close by itself",
   judgeHint:
     "The fixer then judges each open pull request by the rule: merge it, get it green and merge it, close it as out of date, or leave it for you. Forks, protected files, missing reviews and failing checks always stay with you.",

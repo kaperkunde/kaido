@@ -25,15 +25,53 @@ export const MAX_TRIES = 2
  * fixer": a push that looks like a person's starts the two tries again.
  */
 export const MAX_RULE_RUNS = 6
-/** Runs the rule starts for one organization in 24 hours. */
-export const RULE_RUNS_PER_DAY = 10
+/** Maximum configurable rolling cap; the organization defaults to ten. */
+export const MAX_PULL_RUNS_PER_DAY = 1000
+const DAY_MS = 24 * 60 * 60_000
 
-export async function ruleCapReached(db: Db, orgId: string, now: Date) {
-  const since = new Date(now.getTime() - 24 * 60 * 60_000)
-  const count = await db.pullRun.count({
-    where: { orgId, trigger: "schedule", createdAt: { gt: since } },
-  })
-  return count >= RULE_RUNS_PER_DAY
+const scheduledWindow = (orgId: string, now: Date) => ({
+  orgId,
+  trigger: "schedule" as const,
+  createdAt: { gt: new Date(now.getTime() - DAY_MS) },
+})
+
+export async function ruleCapReached(
+  db: Db,
+  orgId: string,
+  now: Date,
+  limit: number,
+) {
+  return (
+    (await db.pullRun.count({ where: scheduledWindow(orgId, now) })) >= limit
+  )
+}
+
+/** When another slot opens, including if a lowered limit is already exceeded. */
+export async function ruleCapView(
+  db: Db,
+  orgId: string,
+  now: Date,
+  limit: number,
+) {
+  const where = scheduledWindow(orgId, now)
+  const used = await db.pullRun.count({ where })
+  const capReached = used >= limit
+  const last = capReached
+    ? await db.pullRun.findFirst({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: limit - 1,
+        select: { createdAt: true },
+      })
+    : null
+  return {
+    scheduledRunsPerDay: limit,
+    scheduledRunsUsed: used,
+    capReached,
+    nextScheduledSlotAt: last
+      ? new Date(last.createdAt.getTime() + DAY_MS).toISOString()
+      : null,
+  }
 }
 
 export type CareOutcome = {
@@ -156,6 +194,7 @@ async function careForRepo(
     now: Date
     /** Kaido may merge and close by the rule. */
     judge: boolean
+    scheduledRunsPerDay: number
   },
   outcome: CareOutcome,
 ) {
@@ -189,7 +228,15 @@ async function careForRepo(
       outcome.atLimit++
       continue
     }
-    if (byRule && (await ruleCapReached(db, repo.orgId, input.now))) {
+    if (
+      byRule &&
+      (await ruleCapReached(
+        db,
+        repo.orgId,
+        input.now,
+        input.scheduledRunsPerDay,
+      ))
+    ) {
       outcome.capped = true
       break
     }
@@ -242,7 +289,7 @@ export async function startPullCare(
 ): Promise<Result<CareOutcome>> {
   const org = await db.organization.findUniqueOrThrow({
     where: { id: input.orgId },
-    select: { pullCare: true, pullJudge: true },
+    select: { pullCare: true, pullJudge: true, pullRunsPerDay: true },
   })
   if (!org.pullCare) return fail("CONFLICT", PULLS.careOff)
   const repos = await db.repo.findMany({
@@ -261,7 +308,16 @@ export async function startPullCare(
   }
   for (const repo of repos) {
     try {
-      await careForRepo(db, repo, { ...input, judge: org.pullJudge }, outcome)
+      await careForRepo(
+        db,
+        repo,
+        {
+          ...input,
+          judge: org.pullJudge,
+          scheduledRunsPerDay: org.pullRunsPerDay,
+        },
+        outcome,
+      )
     } catch (error) {
       // Only the class of error: a message may carry a title.
       console.error(

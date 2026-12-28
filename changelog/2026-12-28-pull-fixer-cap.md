@@ -1,0 +1,1 @@
+- The scheduled pull request fixer limit is now configurable per organization through Fixer settings and MCP. The default stays 10 in a rolling 24 hours; the UI and API show usage and when the next slot opens. Manual runs and per-PR limits are unchanged.
