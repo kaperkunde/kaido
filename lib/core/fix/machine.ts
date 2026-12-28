@@ -87,6 +87,7 @@ import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
 import { solvedFor, waitForIssue, waitForNamed } from "./issue-wait"
+import { leftOutOf, noteLeftOut } from "./keyless"
 import {
   endedOnLimit,
   limitInError,
@@ -350,12 +351,13 @@ async function waitEnded(
 
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const without = await leftOutOf(db, run)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     include: {
       app: { select: { name: true } },
       reports: {
-        where: { pendingEmail: false },
+        where: { pendingEmail: false, NOT: without },
         orderBy: { createdAt: "asc" },
         select: { id: true, text: true },
         take: 200,
@@ -497,6 +499,10 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       : []),
   )
   if (!starting) return
+  // A trusted run never gets anybody else's.
+  if (!trusted) {
+    await noteLeftOut(db, run, await db.report.count({ where: without }), now)
+  }
   const names = extra.reads.map((read) => read.repo)
   await claimForTask(db, run.id, commentIds)
 

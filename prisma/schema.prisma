@@ -987,7 +987,9 @@ model PullOpinion {
   tries     Int          @default(0)
   /// Not asked again before this.
   retryAt   DateTime?
-  /// The model's usage was out: nobody is asked before `retryAt`.
+  /// The model's usage was out: nobody is asked before `retryAt`. With
+  /// `pending` false: given up while the model was stopped, and asked again
+  /// once it works.
   limited   Boolean      @default(false)
   createdAt DateTime     @default(now())
 

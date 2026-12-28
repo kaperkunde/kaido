@@ -1,4 +1,5 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
+import { leftOutOf } from "@/lib/core/fix/keyless"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
@@ -64,12 +65,17 @@ async function unreadComment(db: Db, run: FixRun): Promise<boolean> {
 }
 
 /**
- * Whether a report with something new came in after the session was given its
- * task.
+ * Whether the session never had a report: one with something new came in after
+ * it was given its task, or was left out of that.
  */
 async function unreadReport(db: Db, run: FixRun): Promise<boolean> {
   const since = sessionStart(run)
-  return since ? hasNews(db, run.issueId, since) : false
+  if (!since) return false
+  return (
+    (await hasNews(db, run.issueId, since)) ||
+    (!run.trustedPerson &&
+      (await db.report.count({ where: await leftOutOf(db, run) })) > 0)
+  )
 }
 
 /** Whose trusted request this is or was; null for an ordinary one. */

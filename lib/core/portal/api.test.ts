@@ -139,6 +139,27 @@ describe("the limits on reports of people nobody knows", () => {
     ).toMatchObject({ ok: true, kind: "sent" })
   })
 
+  it("leave the portal's form its own share", async () => {
+    const at = (i: number) => from(`198.51.100.${i}`)
+    const app = await portalApp()
+    expect(
+      await sent(APP_LIMIT + 1, (i) => post(app, { text: TEXT }, at(i))),
+    ).toBe(APP_LIMIT)
+    for (let n = 0; n < 3; n++) {
+      const other = await portalApp()
+      await sent(APP_LIMIT, (i) => post(other, { text: TEXT }, at(50 + i)))
+    }
+    expect((await post(await portalApp(), { text: TEXT }, at(99))).status).toBe(
+      429,
+    )
+    // The form has the same limit, for itself.
+    let stored = 0
+    for (let i = 1; i <= APP_LIMIT + 1; i++) {
+      if ((await byForm(app, `203.0.113.${i}`)).ok) stored++
+    }
+    expect(stored).toBe(APP_LIMIT)
+  })
+
   it("on mails and per app outlast a flood of other requests", async () => {
     const app = await portalApp()
     const mailMe = (i: number) =>

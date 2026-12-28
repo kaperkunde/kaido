@@ -57,7 +57,10 @@ reason.
   a switch of its own (`App.portalKeyless`) besides the portal's. Until such a
   report's address is confirmed, a fix waits for a person (`Report.keyless`,
   `review/execute.ts`), and the answer is the same for every address, listed or
-  blocked.
+  blocked. One that joins after the fix was decided stays out of the session's
+  task until then, or until a person decides on a fix again
+  (`fix/keyless.ts`); the issue says so. The form and these reports have the
+  same limits, each counted apart.
 - Limits a flood must not reset have a key ending in `:*`
   (`lib/core/portal/shared.ts`): the store never drops those, so there may only
   be a few thousand.
@@ -258,6 +261,8 @@ wizard does not take it for the user's own first app.
   a time. A bot's rebase with the same added and removed lines (`diffKey`) takes
   the old one over. Three tries ten minutes apart, then it is `failed`, and what
   was said before is dropped (`dropOld`). Only an old step goes on holding.
+  Those given up while the model counted as stopped get two more tries once it
+  works, within the same ten a minute.
 - Usage that is out (`ModelError.noRoom`) is no try: nobody is asked for 15 minutes,
   and the rows say `paused`. Those count as ready again, so that a model without
   credit does not hide them from the badge; `looking` ones do not count.
@@ -496,8 +501,8 @@ wizard does not take it for the user's own first app.
 - There is one model, so one row (`ModelState`, `lib/core/model/state.ts`). It
   counts as stopped at once without budget or with a wrong key, else after three
   failures in a row for one reason. Then Issues shows a line and each admin gets
-  one mail, and none for the same reason within a day. Any call that works
-  clears it.
+  one mail: none for the same reason within a day, and while it lasts at most
+  one a day, also where the reason changes. Any call that works clears it.
 - While stopped, one small call an hour looks again (`model/look.ts`, its own
   scheduler area). Without budget nothing else is sent, but for what a person
   presses. Cards then come in Kaido's own words, and an issue's app is asked of

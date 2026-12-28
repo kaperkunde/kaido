@@ -21,6 +21,7 @@ import {
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
 import { fromFixer } from "@/lib/core/fix/findings"
+import { FROM_NOBODY } from "@/lib/core/fix/keyless"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { endPaused } from "@/lib/core/fix/settle"
 import {
@@ -314,7 +315,7 @@ async function moveWatchers(
 async function fromKeyless(db: Db, issueId: string): Promise<boolean> {
   return (
     (await db.report.count({
-      where: { issueId, keyless: true, confirmedAt: null },
+      where: { issueId, ...FROM_NOBODY },
     })) > 0
   )
 }
