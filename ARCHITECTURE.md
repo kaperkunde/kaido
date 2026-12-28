@@ -486,6 +486,12 @@ wizard does not take it for the user's own first app.
   unless a fix run opened it, a branch that others go into, and one that
   somebody opened again. The same read keeps which branches of the fix setup are
   all in the default branch while that has changes they lack (`overtaken`).
+- A pass also reads the pull request of a session still at work (`watchPull`),
+  after it read the session, so that words that end it are kept. Merged or closed
+  by somebody else, the session is stopped and the run ends: as `merged` where a
+  merge was asked for, else `cancelled` or `stopped`. The webhook only wakes the
+  repository's pass, so it never cuts into a close by Kaido. An answer the forge
+  does not give changes nothing.
 - What Kaido writes on a pull request it closes is fixed text: the session's
   sentence is only shown in Kaido.
 
