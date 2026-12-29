@@ -6,7 +6,9 @@ import type {
 import { liveRun } from "@/lib/core/fix/live"
 import { askToTryAgain, lastFix } from "@/lib/core/review/try-again"
 import { addFixerComment, COMMENTS_MAX } from "@/lib/core/fix/comments"
+import { PUSHED } from "@/lib/core/fix/returns"
 import { LISTENING } from "@/lib/core/fix/states"
+import { timelineOf } from "@/lib/core/fix/store"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { issueOfPull } from "@/lib/core/issues/hold"
 import { notifyWatchers } from "@/lib/core/notify"
@@ -17,12 +19,14 @@ import { textHash, TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import type { Db } from "@/lib/db"
 import type {
   App,
+  FixRun,
   ForgeProvider,
   Issue,
   Prisma,
   Report,
   Repo,
 } from "@/lib/generated/prisma/client"
+import { RESUME } from "@/lib/strings/fix"
 import { forgeActivity, forgeNames, forgeStateLines } from "@/lib/strings/forge"
 
 import { withLock } from "./lock"
@@ -495,6 +499,25 @@ const SESSION_APP = "claude"
 const SESSION_LINK = /claude\.ai\/code\/(?:session|cse)_(\w+)/g
 
 /**
+ * Whether the session was at work when the forge stored the comment, for one
+ * that arrives after its run moved on: it had begun, and the next thing the run
+ * noted is that its turn ended with a push or without. Not known: no.
+ */
+function writtenAtWork(
+  run: Pick<FixRun, "startedAt" | "timeline">,
+  { createdAt }: ForgeComment,
+): boolean {
+  if (!run.startedAt || createdAt < run.startedAt) return false
+  const entries = timelineOf(run)
+  const next = entries.find(({ at }) => new Date(at) > createdAt)?.at
+  // One pass can note several things at once.
+  return entries.some(
+    ({ at, event }) =>
+      at === next && (event === PUSHED || event === RESUME.noCommits),
+  )
+}
+
+/**
  * The fix run of this issue whose session posted a comment, or null: through
  * that app, under a trusted requester's account, while a session works on this
  * very issue, and with a link to no other session.
@@ -508,15 +531,23 @@ async function postedBySession(
   const run = await db.fixRun.findFirst({
     where: {
       issueId: issue.id,
-      state: { in: ["starting", ...LISTENING] },
       sessionId: { not: null },
     },
     orderBy: { number: "desc" },
-    select: { id: true, sessionId: true },
+    select: {
+      id: true,
+      sessionId: true,
+      state: true,
+      startedAt: true,
+      timeline: true,
+    },
   })
-  const own = run?.sessionId?.replace(/^(?:session|cse)_/, "")
+  if (!run) return null
+  const atWork = run.state === "starting" || LISTENING.includes(run.state)
+  if (!atWork && !writtenAtWork(run, comment)) return null
+  const own = run.sessionId?.replace(/^(?:session|cse)_/, "")
   const linked = [...comment.body.matchAll(SESSION_LINK)]
-  return run && linked.every(([, id]) => id === own) ? run.id : null
+  return linked.every(([, id]) => id === own) ? run.id : null
 }
 
 /**

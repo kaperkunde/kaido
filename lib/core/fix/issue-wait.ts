@@ -1,3 +1,4 @@
+import { askingOnce } from "@/lib/core/repos/npm"
 import type { Db } from "@/lib/db"
 import type { FixRun, Issue } from "@/lib/generated/prisma/client"
 import { FINDING, RELEASE } from "@/lib/strings/findings"
@@ -99,8 +100,12 @@ async function issueNamed(
   })
   const issue = named && (await standingOf(db, named.id))?.issue
   if (!issue) return null
-  // Again only for its release, which the first wait knew nothing of.
-  if (before.includes(issue.id) && !(name && !run.waitPackage)) return null
+  // Again only for its release, which the first wait knew nothing of, or for the
+  // next version where the one that came out lacks the change.
+  const again =
+    name !== null &&
+    (run.waitPackage === null || releasedFor(run)?.package === name)
+  if (before.includes(issue.id) && !again) return null
   // Its own issue, or one that waits for it: that would never end.
   return (await leadsTo(db, issue.id, run.issueId)) ? null : issue
 }
@@ -181,6 +186,7 @@ export async function endIssueWaits(
     orderBy: [{ createdAt: "asc" }, { number: "asc" }],
     include: { issue: { select: { status: true } } },
   })
+  const ask = askingOnce()
   for (const { issue, ...row } of runs) {
     let run: FixRun = row
     if (issue.status === "closed") {
@@ -205,7 +211,7 @@ export async function endIssueWaits(
     const found = await standingOf(db, run.waitingForIssueId!)
     const release =
       found?.standing === "live"
-        ? await releaseFor(db, run, found.issue, now)
+        ? await releaseFor(db, run, found.issue, now, ask)
         : null
     if (release) run = release.run
     // Opened again: what is merged next counts.

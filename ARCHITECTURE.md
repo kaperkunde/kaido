@@ -126,7 +126,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - What an issue's own fix session posts on the forge is neither the team's nor
   somebody else's word (`postedBySession` in `forge/inlet.ts`, kept as
   `Message.fixRunId`). It has to come through Claude's GitHub App, under the
-  account of a trusted requester, while that session is at work.
+  account of a trusted requester, while that session is at work. One that
+  arrives later counts by the time the forge gives it, if the next thing the run
+  noted is the end of that turn (`writtenAtWork`).
 - A stranger's report that joins a trusted request neither stops its fix nor
   reaches the fixer. With the setting on, only the requester's own words answer a question on it
   or have it triaged again (`heardOn`), and only those reach a fixer that goes on
@@ -1126,7 +1128,12 @@ wizard does not take it for the user's own first app.
   same 14 days, and the session is told the version. A name goes to the registry
   only where a public repository that the change went into has it in a
   `package.json`; without one the wait ends with the issue. An issue that was
-  waited for without a name can be waited for once more with one. Where an open
+  waited for without a name can be waited for once more with one, and so can one
+  whose version lacks the change, as its publish was under way at the merge: the
+  version that the session was told of does not count again. Where a person
+  solved the issue, a version counts from when it was closed or the wait began,
+  whichever came first. In a pass Kaido asks once for each package, and stops
+  asking after the first silence. Where an open
   pull request from a release branch needs a person, the card links to it
   (`lib/core/cards/release.ts`), and the question is on that one alone.
 - A person who files what stayed on a paused run has answered it, if its session

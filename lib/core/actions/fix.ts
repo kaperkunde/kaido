@@ -298,6 +298,11 @@ const summary = z.object({
 })
 
 const detail = summary.extend({
+  issueClosed: z
+    .boolean()
+    .describe(
+      "Its issue is closed. A run that is still at work all the same can be stopped with stop_fix_run.",
+    ),
   baseBranch: z.string(),
   targetBranch: z.string().nullable(),
   testResult: z.enum(["reproduced", "not_reproduced"]).nullable(),

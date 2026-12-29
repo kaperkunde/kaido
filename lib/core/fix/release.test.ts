@@ -362,6 +362,101 @@ describe("the wait for its version", () => {
     expect((await card(at)).state.reason).toBe("package")
   })
 
+  it("can wait once more where the version lacks the change", async () => {
+    const at = await setUp()
+    const issueId = await waiting(at)
+    await solve(at, issueId)
+    // Its publish was under way at the merge.
+    latest = { version: "1.0.1", at: now }
+    await pass()
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    const { number } = await test.db.issue.findUniqueOrThrow({
+      where: { id: issueId },
+    })
+    await say(at.id, `KAIDO-WAIT: ${number} live in ${KIT}\nNot in 1.0.1.`)
+    for (let i = 0; i < 3; i++) await pass(6)
+    expect(await read(at.id)).toMatchObject({
+      state: "queued",
+      waitingForIssueId: issueId,
+    })
+    latest = { version: "1.1.0", at: now }
+    await pass(6)
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    expect(await lastTold(at.id)).toContain("1.1.0")
+  })
+
+  it("takes a version from before the wait where a person had solved it", async () => {
+    const at = await setUp()
+    const { number } = await makeIssue(test.db, {
+      appId: at.other.id,
+      status: "closed",
+      closeReason: "fixed",
+      closedAt: now,
+    })
+    latest = { version: "1.1.0", at: new Date(+now + 2 * MINUTE) }
+    now = new Date(+now + 10 * MINUTE)
+    await say(at.id, `KAIDO-WAIT: ${number} live in ${KIT}\nI need it.`)
+    await pass()
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    expect(await lastTold(at.id)).toContain("1.1.0")
+  })
+
+  it("takes the package that is named only when the change is told again", async () => {
+    const at = await setUp()
+    // Without its form, the question goes back to the session.
+    await say(
+      at.id,
+      `KAIDO-ABANDON: needs_person\nIt lacks an option.\nKAIDO-CHANGE: ${at.kit.fullName}\nTitle: Add the option\nNeeded: the page.`,
+    )
+    expect(await test.db.fixerFinding.findFirstOrThrow()).toMatchObject({
+      package: null,
+    })
+    await solve(at, await waiting(at))
+    await pass()
+    expect(await test.db.fixerFinding.count()).toBe(1)
+    expect((await card(at)).state.reason).toBe("package")
+  })
+
+  it("asks a silent registry once in a pass, and for the rest in the next", async () => {
+    const at = await setUp()
+    const issueId = await waiting(at)
+    await solve(at, issueId)
+    const waits = async (waitPackage: string) => {
+      const issue = await makeIssue(test.db, {
+        appId: at.issue.appId,
+        status: "fix_running",
+      })
+      await makeFixRun(test.db, {
+        issueId: issue.id,
+        repoId: at.repo.id,
+        state: "queued",
+        waitingForIssueId: issueId,
+        waitPackage,
+        waitingSince: now,
+        updatedAt: now,
+      })
+    }
+    await waits(KIT)
+    await waits("@acme/more")
+    fakes.forge.inFiles.set('"name": "@acme/more"', [
+      { path: "packages/more/package.json", lines: '"name": "@acme/more",' },
+    ])
+    overrides.npm = async (url) => {
+      asked.push(String(url))
+      throw new TypeError("silent")
+    }
+    await pass()
+    expect(asked).toHaveLength(1)
+    asked = []
+    await pass(6)
+    expect(asked).toHaveLength(1)
+    await pass()
+    expect(new Set(asked).size).toBe(2)
+  })
+
   it("shows the release that waits for a person, and asks nothing itself", async () => {
     const at = await setUp()
     await solve(at, await waiting(at))

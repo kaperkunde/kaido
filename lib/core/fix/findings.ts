@@ -561,6 +561,12 @@ export async function keepFindings(
             createdAt: now,
           },
         })
+      } else if (asked.package && asked.package !== finding.package) {
+        // Named only now, or put right.
+        finding = await db.fixerFinding.update({
+          where: { id: finding.id },
+          data: { package: asked.package },
+        })
       }
       if (!finding.issueId && !finding.held) {
         finding = await settleOne(db, run, finding, now)

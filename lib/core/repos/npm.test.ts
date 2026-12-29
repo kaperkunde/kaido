@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest"
 
 import { overrides, resetOverrides } from "@/lib/core/overrides"
 
-import { latestVersion, readPackageName } from "./npm"
+import { askingOnce, latestVersion, readPackageName } from "./npm"
 
 afterEach(resetOverrides)
 
@@ -62,5 +62,24 @@ it("knows of no version where the registry says nothing usable", async () => {
   overrides.npm = async () => {
     throw new TypeError("offline")
   }
-  expect(await latestVersion("kit")).toBeNull()
+  expect(await latestVersion("kit")).toBe("silent")
+})
+
+it("asks once for each package in a pass, and for none after a silence", async () => {
+  const at = "2026-12-29T10:00:00.000Z"
+  const npm = answers(packument("2.1.0", { "2.1.0": at }))
+  const ask = askingOnce()
+  expect(await ask("kit")).toMatchObject({ version: "2.1.0" })
+  expect(await ask("kit")).toMatchObject({ version: "2.1.0" })
+  expect(npm).toHaveBeenCalledTimes(1)
+
+  const silent = vi.fn<typeof fetch>(async () => {
+    throw new TypeError("offline")
+  })
+  overrides.npm = silent
+  expect(await ask("slow")).toBeNull()
+  expect(await ask("slow")).toBeNull()
+  expect(await ask("other")).toBe("later")
+  expect(await ask("kit")).toMatchObject({ version: "2.1.0" })
+  expect(silent).toHaveBeenCalledTimes(1)
 })
