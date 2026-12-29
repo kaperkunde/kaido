@@ -124,6 +124,7 @@ import type { Db } from "@/lib/db"
 import { BATCH } from "@/lib/strings/batches"
 import {
   Prisma,
+  type Message,
   type PullRun,
   type PullRunState,
   type PullVerdict,
@@ -151,6 +152,7 @@ import {
   PULLS,
 } from "@/lib/strings/pulls"
 
+import { queueAgain } from "./ask-fix"
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
 import { fixClaim } from "./claims"
@@ -181,6 +183,7 @@ import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { changedOtherwise, onBothSides, readRebase, sameTitle } from "./rebase"
+import { FROM_THE_START } from "./restart"
 import { appRules, effectiveRule } from "./rule"
 import { archive } from "./stop"
 import {
@@ -191,6 +194,13 @@ import {
   waitsForTurn,
   waitsOutside,
 } from "./store"
+import {
+  leaveUnheard,
+  markHeard,
+  tellUnheard,
+  unheardOf,
+  unheardWords,
+} from "./unheard"
 import { buildPullTask, readClose, readLeft, readStep } from "./task"
 
 /**
@@ -209,18 +219,6 @@ const COMMITS_ADDED = "Commits added"
 const REFUSED_EVERY_MS = 60 * MINUTE
 /** Once one check failed: how long the others may take to show theirs too. */
 const ALL_CHECKS_MS = 15 * MINUTE
-/** Queued for a new session, as if none had been there. */
-const FROM_THE_START = {
-  state: "queued",
-  attempts: 0,
-  checkingAt: null,
-  limitedAt: null,
-  heardAt: null,
-  blockedOn: null,
-  error: null,
-  ...NOT_OUTSIDE,
-} as const
-
 type Linked = { forge: ForgeAdapter; repo: RepoName }
 
 /**
@@ -304,6 +302,7 @@ async function end(
   )
   if (done) {
     await archive(done)
+    await leaveUnheard(db, done, now)
     await wakeRepo(db, done.repoId, "pull request run over")
   }
   return done
@@ -708,6 +707,7 @@ async function goOnWords(
   run: PullRun,
   wrong: FailedCheck[],
   confidential: boolean,
+  unheard: Message[],
 ) {
   const why = run.outsideSince && wokenFor(run)
   const repo = await onGithub(db, run.repoId)
@@ -716,6 +716,7 @@ async function goOnWords(
       ? [OUTSIDE.words[why], currentFailure({ checks: wrong })]
       : [LIMIT.words]),
     ...(confidential ? [CONFIDENTIAL_WORDS] : []),
+    ...unheardWords(unheard),
     RESUME.goOn,
     ...(repo ? [`${OUTSIDE.rules}\n${outsideRules(repo)}`] : []),
   ].join("\n\n")
@@ -766,10 +767,15 @@ async function goOn(
   if (!starting) return
   const untold =
     !alone && !run.toldConfidentialAt && (await confidentialPull(db, run))
+  // One that went on by itself gets them in the next pass.
+  const unheard = alone ? [] : await unheardOf(db, run.id)
   if (!alone) {
     await mayAskAgain(db, { pullRunId: run.id }, run.limitedAt !== null)
     const sent = there.ok
-      ? await fixer.send(sessionId, await goOnWords(db, run, wrong, untold))
+      ? await fixer.send(
+          sessionId,
+          await goOnWords(db, run, wrong, untold, unheard),
+        )
       : there
     if (!sent.ok) {
       const limit = limitInError(sent.message, now)
@@ -779,6 +785,7 @@ async function goOn(
       }
       return startAgain(db, starting, now, sent.message)
     }
+    await markHeard(db, unheard, now)
   }
   const last = poll.ok ? new Date(poll.lastMessage?.at ?? NaN) : null
   const running = await movePull(
@@ -949,6 +956,9 @@ async function start(
       },
     },
   })
+  const unheard = await unheardOf(db, run.id)
+  // A person waits for this in the chat.
+  const asked = unheard.length > 0
   // One under way is finished; one not started yet is dropped.
   if (run.attempts === 0) {
     if (!repo.fixingEnabled) {
@@ -956,7 +966,7 @@ async function start(
       return
     }
     // A merge by the rule goes with it. One that a person pressed for stays.
-    if (run.mergeBy === null && !repo.org.pullCare) {
+    if (run.mergeBy === null && !repo.org.pullCare && !asked) {
       await end(db, run, now, "cancelled", PULL_RUN.careOff)
       return
     }
@@ -990,7 +1000,7 @@ async function start(
   // After a person's press there is nothing left to judge.
   let judging = run.judging && !run.merge
   const inChat = askedInChat(run)
-  const unfixed = (run.merge || inChat) && isUnfixed(run)
+  const unfixed = asked || ((run.merge || inChat) && isUnfixed(run))
   if (fine) {
     // The forge has not said yet whether it conflicts: the next pass asks.
     if (pr.mergeable === null) return forgeAnswered(db, run, now)
@@ -1175,6 +1185,7 @@ async function start(
     )
     return
   }
+  await markHeard(db, unheard, now)
   // A person may have written to the run while it started.
   let current: PullRun | null = starting
   for (let tried = 0; current?.state === "starting" && tried < 3; tried++) {
@@ -1320,6 +1331,14 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const overdue =
     run.startedAt !== null &&
     now.getTime() - run.startedAt.getTime() > SESSION_TIMEOUT_MS
+  // It goes on with them, whatever it said before.
+  const taken = overdue ? null : await tellUnheard(db, run, now)
+  if (taken) return
+  if (taken === false) {
+    // What it said counts, then. The run was written to meanwhile.
+    run = await db.pullRun.findUniqueOrThrow({ where: { id: run.id } })
+    if (run.sessionId !== current.sessionId || isOver(run.state)) return
+  }
   if (!run.sessionId) {
     await sessionFailed(db, run, now, PULL_RUN.lost)
     return
@@ -2522,6 +2541,14 @@ async function rerunChecks(
 /** After a push, or while a press waits: did it get green? */
 async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   let run = current
+  // Written while its session ended: that comes before the merge.
+  const [unheard] = await unheardOf(db, run.id)
+  if (unheard && run.state === "checking") {
+    const by = unheard.authorName ?? run.askedBy ?? ""
+    const queued = await queueAgain(db, run, by, now)
+    if (queued.ok) await wakeRepo(db, run.repoId, "asked in the chat")
+    return
+  }
   const seen = await look(db, run)
   if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
   const { pr, linked, sha } = seen

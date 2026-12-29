@@ -19,7 +19,7 @@ import {
   sameRepo,
 } from "@/lib/core/repos/reads"
 import { fromLines } from "@/lib/core/trust/describe"
-import { onlyTrustedReports, trustedReports } from "@/lib/core/trust/evaluate"
+import { onlyTrustedWords, trustedReports } from "@/lib/core/trust/evaluate"
 import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
 import { endHold } from "@/lib/core/issues/hold"
 import { withIssueLock } from "@/lib/core/issues/lock"
@@ -365,9 +365,15 @@ async function reviewOne(
   const repoIds = repos.map((repo) => repo.id)
   const canChooseDelivery = repos.some((repo) => repo.delivery)
   const options = (await readOptions(db, issue.orgId))(issue.appId)
+  // Read before trust is judged: a comment that comes in between is not in it.
+  const talked = await saidBefore(
+    db,
+    { orgId: issue.orgId, issueId: issue.id },
+    { persons: false },
+  )
   // A report could get what is shown here said back to its writer: other apps'
   // repositories are only for a request that trusted people alone wrote.
-  const trusted = await onlyTrustedReports(db, issue)
+  const trusted = await onlyTrustedWords(db, issue)
   // One repository to fix is not also one to read.
   const moves = trusted && !asked ? await movesFor(db, issue) : []
   const reads = options
@@ -437,11 +443,7 @@ async function reviewOne(
         notes: issue.activity.map((entry) =>
           entry.type === "fixer_comment" ? scrub(entry.body) : entry.body,
         ),
-        said: await saidBefore(
-          db,
-          { orgId: issue.orgId, issueId: issue.id },
-          { persons: false },
-        ),
+        said: talked,
         earlier,
       },
     }),

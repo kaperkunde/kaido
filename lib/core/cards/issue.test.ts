@@ -136,7 +136,7 @@ describe("the buttons of an issue", () => {
       card(
         state("needs_you", "question"),
         { ask: ask(), recommended: { kind: "fix", repoId: "r2" } },
-        { move: { repoId: "r2", app: "Kit" } },
+        { move: { repoId: "r2", app: "Kit", warning: null } },
       ),
     ],
     [

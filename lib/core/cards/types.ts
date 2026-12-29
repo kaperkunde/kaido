@@ -26,7 +26,7 @@ export type Act =
   | { do: "hold"; number: number }
   | { do: "resume"; number: number }
   | { do: "app"; number: number; app: string }
-  | { do: "move"; number: number; repoId: string }
+  | { do: "move"; number: number; repoId: string; acceptPublic?: true }
   | { do: "without"; runId: string }
   | { do: "stop"; runId: string; pull: boolean }
   | { do: "tool"; callId: string; always: boolean }

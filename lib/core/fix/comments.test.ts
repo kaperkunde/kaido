@@ -139,9 +139,12 @@ describe("a comment for the fixer", () => {
       sentTo: [number],
       failed: [],
       taken: true,
+      repeated: false,
     })
     // A double click.
-    await comment(at.issue.id, "Look at token=abc123def456")
+    expect(
+      await comment(at.issue.id, "Look at token=abc123def456"),
+    ).toMatchObject({ repeated: true })
     await pass()
     await pass()
     const { messages } = await session(id)
@@ -205,6 +208,7 @@ describe("a comment for the fixer", () => {
       sentTo: [],
       failed: [number],
       taken: false,
+      repeated: false,
     })
     fakes.fixer.refuseSend = false
     await pass()

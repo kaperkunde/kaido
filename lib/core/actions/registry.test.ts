@@ -106,6 +106,7 @@ describe("the action registry", () => {
     ).toEqual([
       "add_comment",
       "disconnect_pcp",
+      "post_comment_again",
       "remove_admin",
       "remove_app",
       "remove_logo",

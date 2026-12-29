@@ -157,6 +157,7 @@ export const COMMENT_BOX = {
   onlyHere: "It stays in Kaido.",
   saved: "Comment saved.",
   waits: (forge: string) => `${forge} did not take it yet. Kaido tries again.`,
+  failed: (forge: string) => `${forge} refused it. You can post it again.`,
   sent: (to: Owner) =>
     to === "fixer" ? "Sent to the fixer." : "Sent to triage.",
 }

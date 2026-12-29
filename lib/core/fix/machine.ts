@@ -15,6 +15,7 @@ import type {
 } from "@/lib/core/contracts/forge"
 import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
+import { fromPrivateRepo, hiddenFrom } from "@/lib/core/issues/private-words"
 import { onlyOurs } from "@/lib/core/pulls/authors"
 import { whatFails } from "@/lib/core/pulls/failures"
 import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
@@ -498,6 +499,13 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     trusted: Boolean(trusted),
     mainBranch: issue.mainBranch,
     confidential: issue.confidential,
+    privateWords:
+      (await hiddenFrom(
+        db,
+        used.map(({ id }) => id),
+        repo,
+      )) ||
+      (repo.private !== true && (await fromPrivateRepo(db, issue.id, repo.id))),
     wanted: verdict?.source === "human",
     neededBy: await goingOnWithout(db, issue.id),
     comments: comments.shown.map(({ body }) => body),
@@ -2211,9 +2219,16 @@ async function words(db: Db, run: FixRun) {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
   })
+  const { private: isPrivate } = await db.repo.findUniqueOrThrow({
+    where: { id: run.repoId },
+    select: { private: true },
+  })
+  // What it says was written for the readers of another repository.
+  const kept =
+    isPrivate !== true && (await fromPrivateRepo(db, issue.id, run.repoId))
   // The reviewer wrote the title after reading every report.
   const title =
-    issue.title && !run.trustedPerson && !issue.confidential
+    issue.title && !run.trustedPerson && !issue.confidential && !kept
       ? inert(oneLine(scrub(issue.title), 150))
       : ""
   // It says what was wrong: the team reads it on the run.
@@ -2226,7 +2241,7 @@ async function words(db: Db, run: FixRun) {
     body: `Kaido fix run ${run.number} for Kaido issue ${issue.number}. The change was written by a coding agent from ${run.trustedPerson ? "a trusted request" : "reports"}: review it as such.`,
     note:
       note &&
-      ((await namesPrivate(db, run, note))
+      (kept || (await namesPrivate(db, run, note))
         ? RUNS.noteKept(run.number)
         : noteSection(note)),
   }

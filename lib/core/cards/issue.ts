@@ -62,7 +62,7 @@ export type IssueCardFacts = {
   /** A fix would have nothing to go on with now. */
   busy: boolean
   /** The app that a suggested repository belongs to, where it is another. */
-  move: { repoId: string; app: string } | null
+  move: { repoId: string; app: string; warning: string | null } | null
   /** A model is set up, and nobody has the issue in hand. */
   mayTriage: boolean
   /** Its first fix has yet to start, and reads every comment then. */
@@ -358,11 +358,19 @@ function suggested(facts: IssueCardFacts): {
       if (move) {
         return {
           question: QUESTION.move(move.app),
-          button: actButton("answer", BUTTON.move(move.app), {
-            do: "move",
-            number,
-            repoId: move.repoId,
-          }),
+          button: actButton(
+            "answer",
+            BUTTON.move(move.app),
+            {
+              do: "move",
+              number,
+              repoId: move.repoId,
+              ...(move.warning ? { acceptPublic: true } : {}),
+            },
+            move.warning
+              ? { text: move.warning, yes: BUTTON.move(move.app) }
+              : undefined,
+          ),
           covers: [],
         }
       }
