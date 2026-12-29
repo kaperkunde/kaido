@@ -69,6 +69,7 @@ import {
   NOT_PUSHED,
   pushedSince,
   withAsked,
+  withSaid,
   withoutKey,
 } from "./ask-call"
 import { oneLine } from "./claude-sessions"
@@ -1208,22 +1209,32 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       ? giveUp(db, run, now, polled.message)
       : waitWith(db, run, now, polled.message)
   }
-  const { poll: heardFrom, told } = apart(polled)
-  const fresh = heard(run, heardFrom)
+  const fresh = heard(run, apart(polled).poll)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { fixRunId: run.id })
+  const toldAt = await lastSent(db, run.id)
+  const isEnd = (text: string) =>
+    Boolean(
+      readAbandon(text) ||
+      readNote(text) ||
+      readWait(text) ||
+      readOutside(text),
+    )
+  const wentOn = async () =>
+    fresh ? pushedMore(db, run, polled, asked!.at, overdue) : NOT_PUSHED
+  const whole = await withSaid(polled, asked, {
+    isEnd,
+    pushed: wentOn,
+    toldAt,
+    now,
+  })
+  if (!whole.ok) return waitWith(db, run, now, whole.message)
+  const { poll: heardFrom, told } = apart(whole.poll)
   const joined = await withAsked(heardFrom, asked, {
     allowed: ISSUE_ASKS,
-    isEnd: (text) =>
-      Boolean(
-        readAbandon(text) ||
-        readNote(text) ||
-        readWait(text) ||
-        readOutside(text),
-      ),
+    isEnd,
     completing: completing(run),
-    pushed: async () =>
-      fresh ? pushedMore(db, run, heardFrom, asked!.at, overdue) : NOT_PUSHED,
+    pushed: wentOn,
     now,
   })
   if (!joined.ok) return waitWith(db, run, now, joined.message)
@@ -1242,7 +1253,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const poll = readQuiet(
     reported,
     finished && fresh,
-    [await lastSent(db, run.id), eventAt(run, LIMIT.stopped)],
+    [toldAt, eventAt(run, LIMIT.stopped)],
     now,
   )
   const summary = poll.summary ? oneLine(scrub(poll.summary), 500) : run.summary
@@ -1346,7 +1357,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (lost && again) return hold(db, run, now, again)
     // It only had to say its question better: that one stands.
     if (lost && completing(run)) {
-      const form = asked && `${ASK_MARK} ${JSON.stringify(asked.ask)}`
+      const form = asked?.ask && `${ASK_MARK} ${JSON.stringify(asked.ask)}`
       const again = form ? askedAgain(run, form) : null
       return pause(db, run, now, again ?? askedFirst(run), poll)
     }

@@ -164,6 +164,26 @@ Kaido's host to the allowed domains. If it cannot be reached, nothing is lost: t
 session puts the question in its last message instead. Each session has a key of
 its own that can only ask for its run and ends with it.
 
+Sessions can also end through tools with a schema instead of a message in an
+exact form, so that Kaido tells them at once what is wrong. Commit this as
+`.mcp.json` in the root of each repository that Kaido fixes, with your own address:
+
+```json
+{
+  "mcpServers": {
+    "kaido-session": {
+      "type": "http",
+      "url": "https://support.example.org/mcp/session"
+    }
+  }
+}
+```
+
+It holds no secret: each session uses the key from its own task. Everybody who
+opens the repository in Claude Code is offered that server too, and it is of no use
+to them. A session that has several repositories does not load the file. Without
+these tools, sessions end in words as before.
+
 A session can also stop because Claude's safety check wants a person to allow a
 command. Kaido never allows one. It declines it and the session goes on without;
 if the same kind comes back a third time, the run asks you. To allow the command,
