@@ -10,6 +10,7 @@ import type { StoredPull } from "./snapshot"
 import {
   isOver,
   isStuck,
+  restsUntil,
   waitsForIssue,
   waitsForTurn,
   waitsOutside,
@@ -113,6 +114,9 @@ function merging(
   if (isStuck(run)) return you(block ?? WAITS.you)
   // What is stored is about another commit than the one that waits.
   if (pull.headSha !== run.headSha) return others(WAITS.thenMerge([]))
+  if (pull.checks !== "failed" && restsUntil(run, now)) {
+    return others(asks ? WAITS.thenPress : WAITS.heldThenMerge)
+  }
   // The next look sends it to the fixer.
   if (pull.checks === "failed" || pull.conflicts) return others(fixer)
   if (asks) return others(WAITS.thenPress)

@@ -284,6 +284,9 @@ wizard does not take it for the user's own first app.
   `Issue.status` and `FixRun.state` stay what they were, but no screen shows them:
   the lists and pages of runs ask `runs.ts`, which says what the issue or pull
   request says as long as that one waits for the run, and else how it ended.
+- "In line" is only for a run that is queued, or that the next minute starts.
+  Conflicts left for later (`leftTo` in `lib/core/pulls/care.ts`, the day's
+  limit) are Waiting.
 - The states are Triage, Needs you, Fixing, Waiting, On hold and Done. Waiting
   goes on by itself, On hold only by a person.
 - Triage has an issue until a fix run for it starts (`Issue.fixerSince`), then
@@ -624,8 +627,15 @@ wizard does not take it for the user's own first app.
 - A merge that GitHub keeps refusing is tried once an hour, without a new entry.
   Where the session says to leave it alone (`KAIDO-LEFT:`), the merge ends.
 - What Renovate says about its own commits (`saidByBot`) is not expected on
-  another one. What it still waited for there (`checksBefore().held`) ends the
-  run, with the names in `missingChecks` for the next press to accept. Statuses
+  another one. What it still waited for there (`checksBefore().held`) is worked
+  out by `lib/core/pulls/age.ts` where it is the update's age: a day, or longer
+  where the repository's own Renovate settings say so, from the newest release
+  that `pnpm-lock.yaml` names (npm is asked only for public repositories), else
+  from the bot's last commit. What the settings extend is not read. The merge
+  waits in `checking` until then (`restsUntil`), its conflicts too, and a press
+  with `acceptMissing` skips the wait on that commit. Where no time can be told,
+  or it is about something else, the
+  run ends, with the names in `missingChecks` for the next press to accept. Statuses
   of other apps stay expected: a CI outside GitHub Actions reports by status
   too, and nothing tells the two apart. `PullRun.awaits` is what the last look
   missed, for the card.

@@ -146,6 +146,8 @@ export const CONFIRM = {
     `The fix merges into ${branch} once its checks pass. Nobody looks at it before that.`,
   noChecks: "No checks ran on this pull request.",
   neverRan: (names: string[]) => `These checks never ran: ${names.join(", ")}.`,
+  tooYoung:
+    "The update is not old enough for Renovate yet. That wait is there because a bad release is often found in its first days.",
   closePull: "It is closed without a merge. The branch stays.",
   always:
     "Then this tool runs with any arguments and without asking, for every fix of this app.",
@@ -181,4 +183,10 @@ export const COMMENT_BOX = {
   failed: (forge: string) => `${forge} refused it. You can post it again.`,
   sent: (to: Owner) =>
     to === "fixer" ? "Sent to the fixer." : "Sent to triage.",
+}
+
+/** Before the time at which a pull request goes on by itself. */
+export const CARD_UNTIL = {
+  update: "It has to wait until",
+  fixer: "If they are still there, the fixer solves them from",
 }

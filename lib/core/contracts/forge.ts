@@ -144,6 +144,8 @@ export type ForgeCommit = {
   committer: string | null
   verified: boolean
   message: string
+  /** When it was committed. Left out where the forge does not say. */
+  at?: Date
 }
 
 export type ForgeFileChange = {

@@ -3,7 +3,7 @@ import { overrides } from "@/lib/core/overrides"
 /**
  * The public npm registry: which version of a package is the newest, and since
  * when. No account and no token. Only names found in a public repository are
- * asked for (`fix/release.ts`).
+ * asked for (`fix/release.ts`, `pulls/age.ts`).
  */
 
 const REGISTRY = "https://registry.npmjs.org"
@@ -31,6 +31,34 @@ export type NpmVersion = { version: string; publishedAt: Date }
 export async function latestVersion(
   name: string,
 ): Promise<NpmVersion | "silent" | null> {
+  const data = await packument(name)
+  if (data === null || data === "silent") return data
+  const version = data["dist-tags"]?.latest
+  if (typeof version !== "string" || !VERSION.test(version)) return null
+  const publishedAt = timeOf(data, version)
+  return publishedAt && { version, publishedAt }
+}
+
+/** When this version came out. Null: the registry did not say. */
+export async function publishedAt(
+  name: string,
+  version: string,
+): Promise<Date | null> {
+  const data = await packument(name)
+  return data === null || data === "silent" ? null : timeOf(data, version)
+}
+
+type Packument = {
+  "dist-tags"?: { latest?: unknown }
+  time?: Record<string, unknown>
+}
+
+function timeOf(data: Packument, version: string): Date | null {
+  const at = new Date(String(data.time?.[version]))
+  return Number.isNaN(+at) ? null : at
+}
+
+async function packument(name: string): Promise<Packument | "silent" | null> {
   try {
     const response = await (overrides.npm ?? fetch)(
       `${REGISTRY}/${name.replace("/", "%2f")}`,
@@ -41,14 +69,7 @@ export async function latestVersion(
       },
     )
     if (!response.ok) return null
-    const data = Object(await response.json()) as {
-      "dist-tags"?: { latest?: unknown }
-      time?: Record<string, unknown>
-    }
-    const version = data["dist-tags"]?.latest
-    if (typeof version !== "string" || !VERSION.test(version)) return null
-    const publishedAt = new Date(String(data.time?.[version]))
-    return Number.isNaN(+publishedAt) ? null : { version, publishedAt }
+    return Object(await response.json()) as Packument
   } catch {
     return "silent"
   }

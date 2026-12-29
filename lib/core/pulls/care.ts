@@ -153,31 +153,47 @@ export const onlyConflicts = (pull: Parameters<typeof needsWork>[0]) =>
 const BOT_MS = DAY_MS
 const UPDATE_BOT = /^(renovate(-bot)?|dependabot)(\[bot\])?$/i
 
-export const waitsForItsBot = (
-  pull: Pick<StoredPull, "isBot" | "author" | "conflictsSince">,
-  now: Date,
+/** Its newest commit is one that the fixer added. */
+const lastByFixer = (
+  pull: Pick<StoredPull, "headSha">,
+  runs: Pick<PullRun, "startSha" | "headSha">[],
 ): boolean =>
-  pull.isBot &&
-  UPDATE_BOT.test(pull.author) &&
-  +now - +new Date(pull.conflictsSince ?? now) < BOT_MS
+  runs.some(
+    (run) => run.headSha === pull.headSha && run.startSha !== run.headSha,
+  )
 
 /** How long nobody has pushed before the fixer adds commits unasked. */
 const QUIET_MS = 60 * 60_000
 
 /**
- * A person, or a session of theirs, may still be at work on it: a commit of the
- * fixer's would have their next push refused. `runs`: all of the fixer's on it.
+ * For whom the fixer leaves the conflicts alone for now, and until when. An
+ * update bot may rebase its own. A person, or a session of theirs, may still be
+ * at work: a commit of the fixer's would have their next push refused. Neither
+ * where the last push was the fixer's. `runs`: all of the fixer's on it.
  */
-export const mayBeAtWork = (
-  pull: Pick<StoredPull, "headSha" | "headSince">,
+export function leftTo(
+  pull: Pick<
+    StoredPull,
+    "isBot" | "author" | "conflictsSince" | "headSha" | "headSince"
+  >,
+  byPerson: boolean,
   runs: Pick<PullRun, "startSha" | "headSha">[],
   now: Date,
-): boolean =>
-  +now - +new Date(pull.headSince ?? now) < QUIET_MS &&
-  // Not where the last push was the fixer's.
-  !runs.some(
-    (run) => run.headSha === pull.headSha && run.startSha !== run.headSha,
-  )
+): { who: "update_bot" | "author"; until: Date } | null {
+  if (lastByFixer(pull, runs)) return null
+  const after = (since: string | null, ms: number) =>
+    new Date(+new Date(since ?? now) + ms)
+  const left =
+    pull.isBot && UPDATE_BOT.test(pull.author)
+      ? {
+          who: "update_bot" as const,
+          until: after(pull.conflictsSince, BOT_MS),
+        }
+      : byPerson
+        ? { who: "author" as const, until: after(pull.headSince, QUIET_MS) }
+        : null
+  return left && left.until > now ? left : null
+}
 
 /** A run that ended so says nothing about the conflicts. */
 const NOT_TRIED: (string | null)[] = [

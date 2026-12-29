@@ -100,7 +100,7 @@ import {
   type MetLimit,
 } from "@/lib/core/fix/usage"
 import { pullRequestMerged } from "@/lib/core/fix/hooks"
-import { saidByBot } from "@/lib/core/forge/bots"
+import { onlyHeld, saidByBot } from "@/lib/core/forge/bots"
 import {
   apart,
   issueToWaitFor,
@@ -157,6 +157,7 @@ import {
   PULLS,
 } from "@/lib/strings/pulls"
 
+import { oldEnoughAt } from "./age"
 import { queueAgain } from "./ask-fix"
 import { onlyOurs } from "./authors"
 import { sharedHead } from "./care"
@@ -196,6 +197,7 @@ import {
   isOver,
   isStuck,
   movePull,
+  restsUntil,
   waitsForTurn,
   waitsOutside,
 } from "./store"
@@ -2671,7 +2673,12 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   if (!before.ok) return forgeTrouble(db, run, now, before.message)
   // What a person accepted holds for the change they saw, not the fixer's.
   const own = run.headSha === run.startSha
-  const accepted = isAsItBegan(run) ? run.acceptedChecks : []
+  const accepted = [
+    ...(isAsItBegan(run) ? run.acceptedChecks : []),
+    ...timelineOf(run).flatMap(({ without }) =>
+      without?.head === run.headSha ? without.names : [],
+    ),
+  ]
   let usual: string[] | null = []
   if (
     !own &&
@@ -2698,7 +2705,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   ].filter((name) => !accepted.includes(name))
   const absent = (names: string[]) =>
     names.filter((name) => !checks.runs.some((row) => row.name === name))
-  const held = absent(before.held).filter((name) => !accepted.includes(name))
+  let held = absent(before.held).filter((name) => !accepted.includes(name))
   let verdict = judge(checks.runs, expected, waited)
   // The forge needs a moment after a push to work out the conflicts.
   if (pr.mergeable === false && waited >= CI_SETTLE_MS) verdict = "failed"
@@ -2725,6 +2732,51 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     (held.length > 0 || waited < CI_SETTLE_MS)
   ) {
     verdict = "pending"
+  }
+
+  // The update has to get older, and nothing else is left to wait for.
+  const open = checks.runs.filter(({ state }) => state === "pending")
+  const says = open.map(({ name }) => name)
+  const rests = onlyHeld(says) ? says : onBots || open.length > 0 ? [] : held
+  let until: Date | null = null
+  if (
+    run.merge &&
+    rests.length > 0 &&
+    checks.failing.length === 0 &&
+    absent(expected).length === 0 &&
+    waited >= CI_SETTLE_MS &&
+    !waitsOutside(run) &&
+    (!stuck || stuck.code === "late")
+  ) {
+    until = restsUntil(run, now)
+    if (!until) {
+      const age = await oldEnoughAt(db, linked, { repo, run, pr, waits: rests })
+      if (!age.ok) return forgeTrouble(db, run, now, age.message)
+      until = age.until
+    }
+    if (until && until > now) {
+      // Conflicts are left for then: the base branch moves on until that.
+      const first = restsUntil(run, now) === null
+      await movePull(
+        db,
+        run,
+        {
+          error: null,
+          blockedOn: null,
+          stuck: Prisma.DbNull,
+          awaits: {
+            head: run.headSha,
+            names: held,
+            until: until.toISOString(),
+          },
+        },
+        now,
+        ...(first ? [PULL_RUN.rests, PULL_RUN.restsUntil(until)] : []),
+      )
+      return
+    }
+    // It is over. Where the bot can still say so itself, that is waited for.
+    if (until) held = []
   }
 
   if (
@@ -2796,7 +2848,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   const limitMs = repo.checkMinutes * MINUTE
   const time = checkTime(checks.runs, {
     // Queued at the last look: the time starts when that is over.
-    since: queued ? now : latest(timedFrom(run), checks.readyAt),
+    since: queued ? now : latest(timedFrom(run), checks.readyAt, until),
     now,
     limitMs,
   })

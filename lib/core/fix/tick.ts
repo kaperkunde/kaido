@@ -2,7 +2,7 @@ import { passBatches } from "@/lib/core/batches/run"
 import { withdrawCancelled } from "@/lib/core/pcp/calls"
 import { solveConflicts } from "@/lib/core/pulls/conflicts"
 import { advancePull, endPullWaits } from "@/lib/core/pulls/run"
-import { PULL_BUSY, PULL_WAITING } from "@/lib/core/pulls/store"
+import { PULL_BUSY, PULL_WAITING, restsUntil } from "@/lib/core/pulls/store"
 import { takeUpStopped } from "@/lib/core/pulls/take-up"
 import type { Db } from "@/lib/db"
 
@@ -80,9 +80,12 @@ async function watchPullChecks(db: Db, now: Date): Promise<void> {
       ],
     },
     orderBy: { updatedAt: "asc" },
-    take: 20,
   })
-  for (const run of runs) {
+  // One whose update has to get older is looked at now and then.
+  const due = runs.filter(
+    (run) => !restsUntil(run, now) || +now - +run.updatedAt >= PR_EVERY_MS,
+  )
+  for (const run of due.slice(0, 20)) {
     try {
       await advancePull(db, run, now)
     } catch (error) {

@@ -227,6 +227,9 @@ describe("conflicts of one that nobody approved yet", () => {
     await seen()
     await seen()
     expect(await runs()).toBe(1)
+    const { items } = await listOpenPulls(test.db, repo.orgId, {}, bench.now())
+    expect(items.map(({ state }) => state.reason)).toContain("day_limit")
+    expect(items.map(({ state }) => state.reason)).not.toContain("in_line")
     await test.db.organization.updateMany({ data: { pullRunsPerDay: 3 } })
     await seen()
     expect(await runs()).toBe(2)
@@ -254,7 +257,11 @@ describe("conflicts of one that nobody approved yet", () => {
     const { repo } = await setUp()
     await seen(50)
     expect(await runs()).toBe(0)
-    expect((await card(repo)).needsYou).toBe(false)
+    expect(await card(repo)).toMatchObject({
+      needsYou: false,
+      state: { state: "waiting", reason: "author" },
+      goesOnAt: expect.any(String),
+    })
     // One more push, and the hour starts again.
     fakes.forge.heads.set(`${repo.fullName}:topic-1`, "sha:more")
     fakes.forge.checks.set("sha:more", GREEN)
@@ -292,9 +299,36 @@ describe("conflicts of one that nobody approved yet", () => {
     await seen()
     await seen()
     expect(await runs()).toBe(0)
-    expect((await card(repo)).needsYou).toBe(false)
+    const left = await card(repo)
+    expect(left).toMatchObject({
+      needsYou: false,
+      state: { state: "waiting", reason: "update_bot" },
+    })
+    expect(+new Date(left.goesOnAt!)).toBeGreaterThan(+bench.now())
     await seen(24 * 60)
     expect(await runs()).toBe(1)
+  })
+
+  it("are not left to Renovate once the fixer pushed to it", async () => {
+    const { repo, open } = await setUp({
+      author: "renovate[bot]",
+      isBot: true,
+      mergeable: true,
+      checks: [
+        ciCheck("failed"),
+        ciCheck("pending", "renovate/stability-days"),
+      ],
+    })
+    await press(repo, { fix: true })
+    await bench.pass()
+    await solves(repo, open)
+    // Nothing says when the bot committed, so the merge ended.
+    expect((await bench.run(repo.id)).state).toBe("stopped")
+    open.mergeable = false
+    await readPulls(test.db, new Date(+bench.now() + 6 * 60_000))
+    expect((await card(repo)).state.reason).toBe("in_line")
+    await seen(6)
+    expect(await runs()).toBe(2)
   })
 })
 

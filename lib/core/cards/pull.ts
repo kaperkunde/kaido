@@ -2,7 +2,13 @@ import type { AskOption } from "@/lib/core/contracts/ask"
 import type { PullRow } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
-import { BUTTON, CONFIRM, QUESTION, SUMMARY } from "@/lib/strings/cards"
+import {
+  BUTTON,
+  CARD_UNTIL,
+  CONFIRM,
+  QUESTION,
+  SUMMARY,
+} from "@/lib/strings/cards"
 import { PULL_ASK, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
 import { actButton, elsewhere, permissionQuestion, type Asked } from "./issue"
@@ -66,8 +72,14 @@ function mergeOf(pull: PullRow): Merge | null {
     }
   }
   if (fixer?.merge && !isOver(fixer.state)) {
-    // It is wanted already. Once more, where the fixer's change asks for it.
-    return fixer.asks && !fixer.stuck ? act({ fix: true }) : null
+    // It is wanted already. Once more, where the fixer's change asks for it, or
+    // without waiting until the update is older.
+    if (fixer.asks && !fixer.stuck) return act({ fix: true })
+    return pull.at.reason === "update_age" &&
+      fixer.missing.length > 0 &&
+      !pull.conflicts
+      ? act({ fix: true, acceptMissing: fixer.missing })
+      : null
   }
   if (working(pull)) return pull.onGithub ? null : act({ fix: true })
   if (pull.checks === "failed" || pull.conflicts) return null
@@ -95,7 +107,11 @@ function mergeConfirm(
     !act.acceptHold && !answered && pull.opinion?.verdict === "close"
       ? pull.opinion.summary
       : null,
-    act.acceptMissing.length > 0 ? CONFIRM.neverRan(act.acceptMissing) : null,
+    act.acceptMissing.length === 0
+      ? null
+      : pull.at.reason === "update_age"
+        ? CONFIRM.tooYoung
+        : CONFIRM.neverRan(act.acceptMissing),
     act.acceptNoChecks ? CONFIRM.noChecks : null,
     pull.protectedChange,
   ].filter((one) => one !== null)
@@ -386,6 +402,13 @@ export function pullCard(facts: PullCardFacts): CardView {
     title: pull.issue?.title ?? pull.title,
     state: pull.state,
     summary: asked.summary,
+    until: pull.goesOnAt
+      ? {
+          words:
+            at.reason === "update_age" ? CARD_UNTIL.update : CARD_UNTIL.fixer,
+          at: pull.goesOnAt,
+        }
+      : null,
     question: asked.question,
     answers: asked.answers,
     actions: over

@@ -35,12 +35,13 @@ import {
 import { pullAsk } from "./ask"
 import { blockOf, githubPullUrl } from "./block"
 import {
+  conflictCapReached,
   leftConflicts,
-  mayBeAtWork,
+  leftTo,
   onlyConflicts,
+  ruleCapReached,
   sharedHead,
   triesOf,
-  waitsForItsBot,
 } from "./care"
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
@@ -60,6 +61,8 @@ import { storedPulls, type StoredPull } from "./snapshot"
 import {
   isOver,
   isStuck,
+  restsOn,
+  restsUntil,
   waitsForIssue,
   waitsForTurn,
   waitsOutside,
@@ -132,6 +135,7 @@ function brief(
   head: string,
   closed: boolean,
   permission: PermissionAsk | null,
+  now: Date,
 ) {
   // Opened again: what is left of it is what the fixer said.
   const reopened = run?.state === "closed" && !closed
@@ -152,7 +156,12 @@ function brief(
         stuck: run.merge && asks,
         asks:
           run.merge && run.headSha === head && run.protectedFiles.length > 0,
-        missing: run.headSha === head ? run.missingChecks : [],
+        missing:
+          run.headSha !== head
+            ? []
+            : restsUntil(run, now)
+              ? restsOn(run)
+              : run.missingChecks,
         outcome: reopened ? run.closeWhy : (run.outcome ?? run.blockedOn),
         note: run.note,
         permission,
@@ -205,7 +214,7 @@ export async function listOpenPulls(
   const [org, repos, app] = await Promise.all([
     db.organization.findUnique({
       where: { id: orgId },
-      select: { pullCare: true, pullJudge: true },
+      select: { pullCare: true, pullJudge: true, pullRunsPerDay: true },
     }),
     db.repo.findMany({
       where: { orgId },
@@ -388,6 +397,12 @@ export async function listOpenPulls(
     ).map((row) => [`${row.repoId}#${row.prNumber}`, row] as const),
   )
 
+  // Then the fixer takes up no more conflicts by itself.
+  const spent =
+    org?.pullCare === true &&
+    found.some(onlyConflicts) &&
+    ((await ruleCapReached(db, orgId, now, org.pullRunsPerDay)) ||
+      (await conflictCapReached(db, orgId, now, org.pullRunsPerDay)))
   const toSolve: { repoId: string; number: number; head: string }[] = []
   const all = found.map((pull) => {
     const byApp =
@@ -576,11 +591,8 @@ export async function listOpenPulls(
             run: pullRun,
             now,
           })
-    if (
-      alone &&
-      !waitsForItsBot(pull, now) &&
-      !(opener === "people" && mayBeAtWork(pull, ownRuns, now))
-    ) {
+    const left = alone ? leftTo(pull, opener === "people", ownRuns, now) : null
+    if (alone && !left) {
       const { repoId, number, headSha: head } = pull
       toSolve.push({ repoId, number, head })
     }
@@ -645,6 +657,7 @@ export async function listOpenPulls(
         : own
           ? { by: own.byName, at: own.at }
           : null
+    const rests = pullRun ? restsUntil(pullRun, now) : null
     const state = pullState(
       {
         merged,
@@ -664,6 +677,7 @@ export async function listOpenPulls(
               turn: waitsForTurn(pullRun),
               outside: waitsOutside(pullRun),
               machine: pullWaitsForMachine(pullRun),
+              rests: rests !== null,
               since: pullRun.updatedAt,
             }
           : null,
@@ -679,12 +693,18 @@ export async function listOpenPulls(
         blocked: block !== null,
         draft: pull.draft,
         testing: ["running", "unknown", "cancelled"].includes(pull.checks),
-        solves: Boolean(alone),
+        solves: alone ? (left?.who ?? (spent ? "day_limit" : "now")) : null,
         looking: opinion?.state === "looking",
         createdAt: new Date(pull.createdAt),
       },
       fixer,
     )
+    const goesOnAt =
+      state.reason === "update_age"
+        ? rests
+        : state.state === "waiting" && state.reason === left?.who
+          ? left.until
+          : null
     return {
       at: state,
       state: stateView(state),
@@ -732,6 +752,8 @@ export async function listOpenPulls(
       ready: !merged && !closed && waitsFor === null,
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor,
+      /** When it goes on by itself, where that is known. */
+      goesOnAt: goesOnAt?.toISOString() ?? null,
       // One answer for the list, the counts and the card.
       needsYou: state.state === "needs_you",
       hold,
@@ -772,7 +794,7 @@ export async function listOpenPulls(
       ownBranch: pull.ownBranch,
       fixing: pull.fixing,
       github,
-      fixer: brief(pullRun, pull.headSha, closed, permission),
+      fixer: brief(pullRun, pull.headSha, closed, permission, now),
     }
   })
   all.sort(
