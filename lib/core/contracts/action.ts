@@ -48,8 +48,43 @@ export type Action<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyAction = Action<any, any>
 
-export function defineAction<I extends z.ZodObject, O extends z.ZodObject>(
-  spec: ActionSpec<I, O>,
+type KeyOf<T> = T extends unknown ? keyof T : never
+type At<T, K> = T extends unknown ? (K extends keyof T ? T[K] : never) : never
+type Item<T> = T extends readonly (infer I)[] ? I : never
+
+/** The keys of `Got`, at any depth, that `Want` has no place for. */
+type Extra<Got, Want> = Got extends readonly (infer I)[]
+  ? Extra<I, Item<Want>>
+  : Got extends object
+    ? {
+        [K in keyof Got & string]: K extends KeyOf<Extract<Want, object>>
+          ? Extra<Got[K], At<Extract<Want, object>, K>>
+          : K
+      }[keyof Got & string]
+    : never
+
+/**
+ * TypeScript lets an object have more keys than its type says, and an answer
+ * over MCP may not: `run` therefore may not return a key `output` does not
+ * name. The error lists the keys.
+ */
+export function defineAction<
+  I extends z.ZodObject,
+  O extends z.ZodObject,
+  R extends Result<z.output<O>>,
+>(
+  spec: Omit<ActionSpec<I, O>, "run"> & {
+    run(ctx: ActionCtx, input: z.output<I>): Promise<R>
+  } & ([Extra<Extract<R, { ok: true }>, z.output<O> & { ok: true }>] extends [
+      never,
+    ]
+      ? unknown
+      : {
+          notInOutput: Extra<
+            Extract<R, { ok: true }>,
+            z.output<O> & { ok: true }
+          >
+        }),
 ): Action<I, O> {
   if (!/^[a-z][a-z0-9_]*$/.test(spec.name)) {
     throw new Error(`Action ${spec.name}: the name is not snake_case`)

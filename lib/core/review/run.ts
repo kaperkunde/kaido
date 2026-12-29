@@ -39,7 +39,7 @@ import {
   verdictToolSchema,
   type Answer,
 } from "./answer"
-import { applyDecision, duplicateTarget, fixRepos } from "./execute"
+import { applyDecision, duplicateTarget, fixReposToReview } from "./execute"
 import { llmConfig, reviewRunner, type ReviewModel } from "./llm"
 import {
   instructionsMessage,
@@ -256,7 +256,7 @@ async function reviewOne(
   // Without rules nobody asked for a delivery, so none is offered.
   const hasRules = Boolean(issue.org.rules.trim() || issue.app.rules.trim())
   const asked = await changeAskedOf(db, issue.id)
-  const all = (await fixRepos(db, issue.appId)).map((repo) =>
+  const all = (await fixReposToReview(db, issue.appId)).map((repo) =>
     hasRules ? repo : { ...repo, delivery: null },
   )
   // A change asked for in one repository is made there.

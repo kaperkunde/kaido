@@ -12,6 +12,7 @@ import { z } from "zod"
 
 import { registry } from "@/lib/core/actions/registry"
 import type { ActionCtx, AnyAction } from "@/lib/core/contracts/action"
+import { mended } from "@/lib/core/mending"
 
 /** The MCP server, built from the action registry. */
 
@@ -35,7 +36,7 @@ async function orgFor(
 }
 
 export function toolFor(action: AnyAction): Tool<McpCaller> {
-  return defineTool<z.ZodObject, McpCaller>({
+  const tool: Tool<McpCaller> = defineTool<z.ZodObject, McpCaller>({
     name: action.name,
     title: action.title,
     description: action.description,
@@ -64,9 +65,14 @@ export function toolFor(action: AnyAction): Tool<McpCaller> {
         return toolError(result.message, { code: result.code.toLowerCase() })
       }
       const { ok: _ok, ...data } = result
-      return ok(data)
+      return ok(
+        process.env.NODE_ENV === "production"
+          ? mended(action.name, tool.outputSchema(), data)
+          : data,
+      )
     },
   })
+  return tool
 }
 
 /** What a client reads about the server before it knows any tool. */
