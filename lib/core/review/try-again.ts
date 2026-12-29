@@ -10,6 +10,7 @@ import { CARD } from "@/lib/strings/review"
 import { TRY_AGAIN } from "@/lib/strings/state"
 
 import { aboutIssue } from "./card"
+import { putQuestion } from "./put-question"
 
 /**
  * A fix that ended without solving its issue is a question to a person, never
@@ -49,10 +50,6 @@ export async function askToTryAgain(
   const repo =
     repoId &&
     (await db.repo.findFirst({ where: { id: repoId, fixingEnabled: true } }))
-  await db.verdict.updateMany({
-    where: { issueId, state: "awaiting_review" },
-    data: { state: "replaced" },
-  })
   const reads =
     run && FINAL_STATES.includes(run.state) ? readsOf(run.reads) : []
   const issue = await db.issue.findUniqueOrThrow({
@@ -68,31 +65,21 @@ export async function askToTryAgain(
     recommended: { action: repo ? "fix" : "hold" },
     options: [],
   })
-  await db.verdict.create({
-    data: {
-      issueId,
-      source: "ai",
-      kind: "human_review",
-      recommended: repo
-        ? {
-            kind: "fix",
-            repoId: repo.id,
-            // A trusted request never merges by itself after a person's yes.
-            ...(run?.trustedName || run?.strategy === "pr"
-              ? { delivery: "pr" as const }
-              : {}),
-            ...(reads.length > 0 ? { reads: asReads(reads) } : {}),
-          }
-        : { kind: "hold" },
-      reasoning: why,
-      ask,
-      trustedName: run?.trustedName ?? null,
-      state: "awaiting_review",
-      createdAt: now,
-    },
-  })
-  await db.issue.update({
-    where: { id: issueId },
-    data: { status: "waiting_review" },
+  await putQuestion(db, issueId, {
+    recommended: repo
+      ? {
+          kind: "fix",
+          repoId: repo.id,
+          // A trusted request never merges by itself after a person's yes.
+          ...(run?.trustedName || run?.strategy === "pr"
+            ? { delivery: "pr" as const }
+            : {}),
+          ...(reads.length > 0 ? { reads: asReads(reads) } : {}),
+        }
+      : { kind: "hold" },
+    reasoning: why,
+    ask,
+    trustedName: run?.trustedName ?? null,
+    createdAt: now,
   })
 }

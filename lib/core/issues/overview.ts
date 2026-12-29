@@ -13,6 +13,7 @@ import type { FixState, Prisma } from "@/lib/generated/prisma/client"
 
 import { issueTitle, readRecommended, labelOfDecision } from "./labels"
 import { appChoiceOf } from "./app-choice"
+import { oldStatus } from "./old-status"
 import { issueRow, repoNames, rowInclude } from "./query"
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -38,7 +39,11 @@ export async function itemsOf(
   rows: Row[],
   states: ReadonlyMap<string, IssueState>,
 ) {
-  const [names, readsOfApp, repos] = await Promise.all([
+  const [statusOf, names, readsOfApp, repos] = await Promise.all([
+    oldStatus(
+      db,
+      rows.map((row) => row.id),
+    ),
     repoNames(db, orgId),
     readOptions(db, orgId),
     db.repo.findMany({
@@ -62,7 +67,7 @@ export async function itemsOf(
       const recommended = readRecommended(waiting?.recommended)
       const readRepos = row.appUndecided ? [] : readsOfApp(row.appId)
       return {
-        ...issueRow(row, names, null, states.get(row.id)),
+        ...issueRow(row, names, null, states.get(row.id), statusOf),
         appChoice: row.appUndecided ? await appChoiceOf(db, row) : null,
         question: open !== null,
         askedBy: open?.run ?? null,

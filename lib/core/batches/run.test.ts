@@ -426,6 +426,20 @@ describe("a batch", () => {
     expect(inside).not.toContain("sha:other")
   })
 
+  it("lands the others where one is put on hold", async () => {
+    const repo = await setUp([1, 2, 3])
+    e2e = () => [ciCheck("pending", "e2e")]
+    await bench.pass(2)
+    await test.db.pullHold.create({
+      data: { repoId: repo.id, prNumber: 2, byName: "Kim" },
+    })
+    e2e = () => [ciCheck("passed", "e2e")]
+    await over(repo, 1, 3)
+    expect(await states(repo, 1, 3)).toEqual(["merged", "merged"])
+    expect((await bench.run(repo.id, 2)).state).not.toBe("merged")
+    expect(fakes.forge.contents.get(mainOf(repo)!)).not.toContain("sha:topic-2")
+  })
+
   it("leaves one out that clashes with another, for a later batch", async () => {
     const repo = await setUp([1, 2, 3])
     fakes.forge.clashing.push(["sha:topic-1", "sha:topic-2"])
@@ -1142,6 +1156,36 @@ describe("a fix of Kaido's own", () => {
     expect(["queued", "session_running"]).toContain(run.state)
     expect(JSON.stringify(run)).toContain("e2e")
   })
+
+  it.each(["issue", "pull request"])(
+    "leaves the batch once its %s is on hold, and the others land",
+    async (what) => {
+      const at = await fix()
+      e2e = () => [ciCheck("pending", "e2e")]
+      await until(async () => (await at.read()).ciState === "in a batch")
+      const { issueId, prNumber } = await at.read()
+      // However it got there: nothing but the hold itself is stored.
+      if (what === "issue") {
+        await test.db.issue.update({
+          where: { id: issueId },
+          data: { heldAt: bench.now(), heldByName: "Kim" },
+        })
+      } else {
+        await test.db.pullHold.create({
+          data: { repoId: at.repo.id, prNumber: prNumber!, byName: "Kim" },
+        })
+      }
+      e2e = () => [ciCheck("passed", "e2e")]
+      for (let i = 0; i < 10; i++) await bench.pass()
+      expect(await entries(at.repo)).toEqual([])
+      expect(
+        (await batches(at.repo)).filter(({ state }) =>
+          ["building", "testing", "landing"].includes(state),
+        ),
+      ).toEqual([])
+      expect((await at.read()).state).not.toBe("merged")
+    },
+  )
 
   it("goes to a person once it is taken out", async () => {
     const at = await fix()

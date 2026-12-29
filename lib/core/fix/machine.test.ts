@@ -19,6 +19,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
 import { retryFixRun, stopFixRun } from "./control"
+import { endRuns } from "./end"
 import { pullRequestMerged } from "./hooks"
 import { judgeChecks, NO_CHECKS_MS } from "./machine"
 import { queueFixRun } from "./queue"
@@ -144,6 +145,52 @@ describe("the pr strategy", () => {
       "Pull request opened",
       "Merged",
     ])
+  })
+
+  describe("closed while its pull request is being opened", () => {
+    async function closeMeanwhile(repo: Parameters<typeof setUp>[0] = {}) {
+      const at = await setUp(repo)
+      const id = await queue(at)
+      await pass()
+      await push(id)
+      const { openPullRequest } = fakes.forge
+      fakes.forge.openPullRequest = async (...args) => {
+        const opened = await openPullRequest(...args)
+        const { issueId } = await read(id)
+        await test.db.issue.update({
+          where: { id: issueId },
+          data: { status: "closed", closeReason: "wont_fix" },
+        })
+        await endRuns(test.db, issueId, now)
+        return opened
+      }
+      return { id, repo: at.repo.fullName }
+    }
+
+    it.each([
+      ["that it opens itself", {}],
+      ["for a person", { protectedPaths: ["src/**"] }],
+    ])("closes the one %s", async (_, settings) => {
+      const { id, repo } = await closeMeanwhile(settings)
+      await pass()
+      await pass()
+      expect(prsOf(repo)).toMatchObject([{ state: "closed" }])
+      expect(await read(id)).toMatchObject({ state: "cancelled" })
+    })
+
+    it("keeps its number where the forge does not close it", async () => {
+      const { id, repo } = await closeMeanwhile()
+      fakes.forge.closePullRequest = async () => fail("UNAVAILABLE", "No.")
+      await pass()
+      await pass()
+      const [pr] = prsOf(repo)
+      expect(pr).toMatchObject({ state: "open" })
+      expect(await read(id)).toMatchObject({
+        state: "cancelled",
+        prNumber: pr!.number,
+        prUrl: pr!.url,
+      })
+    })
   })
 
   it("notices a merge or a close that no webhook told of", async () => {

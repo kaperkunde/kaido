@@ -67,3 +67,50 @@ it("lists as unfinished what is under way or waits for a person", async () => {
     asked[0]!.id,
   )
 })
+
+it("keeps `status` as it was where a pull request waits for a person", async () => {
+  const app = await makeApp(test.db)
+  const repo = await makeRepo(test.db, { appId: app.id })
+  const admin = await makeAdmin(test.db)
+  const with_ = async (...states: FixState[]) => {
+    const issue = await makeIssue(test.db, {
+      appId: app.id,
+      status: "fix_running",
+    })
+    for (const state of states) {
+      await makeFixRun(test.db, { issueId: issue.id, repoId: repo.id, state })
+    }
+    return issue.number
+  }
+  const waits = await with_("failed", "pr_for_human")
+  const works = await with_("session_running")
+  const { slug: organization } = await test.db.organization.findUniqueOrThrow({
+    where: { id: app.orgId },
+  })
+  const call = async <T>(name: string, args: object) =>
+    (await mcpCall({ db: test.db, admin }, name, { organization, ...args }))
+      .structuredContent as T
+  type Row = { number: number; status: string }
+  const list = async (args: object) =>
+    (await call<{ issues: Row[] }>("list_issues", args)).issues.map(
+      ({ number, status }) => [number, status],
+    )
+
+  expect((await list({})).sort()).toEqual([
+    [waits, "open"],
+    [works, "fix_running"],
+  ])
+  expect(await list({ status: "fix_running" })).toEqual([
+    [works, "fix_running"],
+  ])
+  expect(await list({ status: "open" })).toContainEqual([waits, "open"])
+  expect(await call("get_issue", { number: waits })).toMatchObject({
+    issue: { status: "open" },
+  })
+  expect(await call("get_issue", { number: works })).toMatchObject({
+    issue: { status: "fix_running" },
+  })
+  const { csv } = await call<{ csv: string }>("export_issues_csv", {})
+  const row = csv.split("\n").find((line) => line.startsWith(`${waits},`))
+  expect(row).not.toContain("fix_running")
+})

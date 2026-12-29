@@ -1388,6 +1388,9 @@ model Issue {
   heldAt     DateTime?
   heldById   String?
   heldByName String?
+  /// When it was last opened again, or moved to another app. A fix from before
+  /// says nothing about it any more, nor does a branch that was merged by then.
+  openedAt   DateTime?
   /// When the reporter last answered a question. Later than the last review:
   /// triage looks at it at once.
   answeredAt DateTime?

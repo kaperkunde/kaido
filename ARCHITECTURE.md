@@ -268,18 +268,27 @@ wizard does not take it for the user's own first app.
 - An issue with an open pull request is at what that one is at (`IssueState.pull`).
   A bot's pull request is the fixer's from the start; a person's is triage's
   until the fixer worked on it.
+- `Issue.openedAt` says when an issue was last opened again or moved. A fix that
+  ended before a move asks nothing any more, and a branch that was merged before
+  the issue was opened again does not close it.
 - One live run an issue (`lib/core/fix/live.ts`). One whose pull request is with
   a person is live, so Fix goes on with that run, its branch and pull request.
 - A run that ends without solving its issue becomes a question
-  (`lib/core/review/try-again.ts`).
+  (`lib/core/review/try-again.ts`). A question and the status that says so are
+  one write (`lib/core/review/put-question.ts`).
 - A person's hold (`Issue.heldAt`, `PullHold`, `lib/core/issues/hold.ts`) lies
   over what is there and changes none of it, so its end puts everything back. A
   hold behind another issue is a `Verdict` that waits, and no such hold.
+  Whatever starts a session looks for a hold once more after it wrote that it
+  starts, and a merge batch leaves out what is held each time it looks.
 - Closing ends every run (`lib/core/fix/end.ts`), but one whose pull request is
   with a person.
 - `lib/core/fix/repair.ts` looks once a minute for an issue whose status does
   not follow its runs, as settling a run can fail half-way. It also ends branches
-  that were merged by hand, and sends on what a reporter answered the fixer.
+  that were merged by hand, and sends on what a reporter answered the fixer. What
+  goes on by itself does so before anybody is asked.
+- `status` over MCP keeps what it said before there was a state: `open` where a
+  pull request waits for a person (`lib/core/issues/old-status.ts`).
 
 ## The card
 

@@ -56,7 +56,7 @@ import {
 import { PULL_RUN } from "@/lib/strings/pulls"
 import { FINDING, HANDOVER } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
-import { TRY_AGAIN } from "@/lib/strings/state"
+import { HOLD_WORDS, TRY_AGAIN } from "@/lib/strings/state"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import {
@@ -581,7 +581,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       ? [READS.leftOut, READS.leftOutWhy(extra.left)]
       : []),
   )
-  if (!starting) return
+  if (!starting || (await heldMeanwhile(db, starting, run, now))) return
   // A trusted run never gets anybody else's.
   if (!trusted) {
     await noteLeftOut(db, run, await db.report.count({ where: without }), now)
@@ -705,6 +705,38 @@ async function notTaken(db: Db, run: FixRun, before: FixRun, now: Date) {
     said ? undefined : LIMIT.refused,
     LIMIT.refusedDetail,
   )
+}
+
+/**
+ * A person pressed Hold while this run was on its way out of the queue. The
+ * hold is stored before it looks for runs to stop, so one of the two always
+ * sees the other. The run is back where it was, and has not used up a try.
+ */
+async function heldMeanwhile(
+  db: Db,
+  run: FixRun,
+  before: FixRun,
+  now: Date,
+): Promise<boolean> {
+  if (!(await isHeld(db, run.issueId))) return false
+  await move(
+    db,
+    run,
+    {
+      state: "queued",
+      attempts: before.attempts,
+      branch: before.branch,
+      limitedAt: before.limitedAt,
+      heardAt: before.heardAt,
+      buildsOnId: before.buildsOnId,
+      buildsOnSha: before.buildsOnSha,
+      blockedOn: null,
+      error: null,
+    },
+    now,
+    HOLD_WORDS.run,
+  )
+  return true
 }
 
 /**
@@ -896,7 +928,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!poll.ok) return notResumed(db, run, now, poll.message)
   // It went on by itself when the limit reset: nothing to tell it.
   if (run.limitedAt && wentOnAlone(poll, run.limitedAt)) {
-    await move(
+    const works = await move(
       db,
       run,
       {
@@ -909,6 +941,9 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
       now,
       LIMIT.resumed,
     )
+    if (works && (await heldMeanwhile(db, works, run, now))) {
+      await fixer.stop(run.sessionId!)
+    }
     return
   }
   if (!there.ok) {
@@ -943,7 +978,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     },
     now,
   )
-  if (!starting) return
+  if (!starting || (await heldMeanwhile(db, starting, run, now))) return
   // What it asked before the usage limit still stands.
   await mayAskAgain(db, { fixRunId: run.id }, run.limitedAt !== null)
   const outside = await outsideWords(db, starting)
@@ -1321,7 +1356,6 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     isEnd,
     pushed: wentOn,
     toldAt,
-    now,
   })
   if (!whole.ok) return waitWith(db, run, now, whole.message)
   const { poll: heardFrom, told } = apart(whole.poll)
@@ -1330,7 +1364,6 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     isEnd,
     completing: completing(run),
     pushed: wentOn,
-    now,
   })
   if (!joined.ok) return waitWith(db, run, now, joined.message)
   const reported = joined.poll
@@ -2264,7 +2297,8 @@ async function pullRequestInto(
   base: string,
   extra?: { note: string; labels: string[] },
 ): Promise<
-  { ok: true; pr: ForgePullRequest } | { ok: false; message: string }
+  | { ok: true; pr: ForgePullRequest; isNew: boolean }
+  | { ok: false; message: string }
 > {
   const own = run.prNumber ? await ownPull(run, { forge, repo }) : null
   if (own && !own.ok) return own
@@ -2287,7 +2321,7 @@ async function pullRequestInto(
       )
       if (!labelled.ok) return { ok: false, message: labelled.message }
     }
-    return { ok: true, pr: existing }
+    return { ok: true, pr: existing, isNew: false }
   }
   const { title, body, note } = await words(db, run)
   const opened = await forge.openPullRequest(repo, {
@@ -2299,8 +2333,29 @@ async function pullRequestInto(
     labels: extra?.labels,
   })
   return opened.ok
-    ? { ok: true, pr: opened.pullRequest }
+    ? { ok: true, pr: opened.pullRequest, isNew: true }
     : { ok: false, message: opened.message }
+}
+
+/**
+ * The run ended while its pull request was being opened: the issue was closed,
+ * or a person stopped it. What was opened just now is closed again. Where that
+ * fails, or it was there before, the run keeps its number, so that Kaido still
+ * knows whose it is.
+ */
+async function endedMeanwhile(
+  db: Db,
+  run: FixRun,
+  { forge, repo }: Forge,
+  { pr, isNew }: { pr: ForgePullRequest; isNew: boolean },
+) {
+  const current = await db.fixRun.findUnique({ where: { id: run.id } })
+  if (current?.state !== "cancelled" || current.prNumber === pr.number) return
+  if (isNew && (await forge.closePullRequest(repo, pr.number)).ok) return
+  await db.fixRun.updateMany({
+    where: { id: run.id, prNumber: null },
+    data: { prNumber: pr.number, prUrl: pr.url },
+  })
 }
 
 /** The protected files a person looks at, and what Kaido says about them. */
@@ -2334,7 +2389,7 @@ async function forHuman(
     return { ok: true }
   }
   const opened = closed
-    ? await ownPull(run, linked)
+    ? { isNew: false, ...(await ownPull(run, linked)) }
     : await pullRequestInto(
         db,
         run,
@@ -2372,6 +2427,7 @@ async function forHuman(
     "Pull request for a person",
     failing[0]?.url ? `${reason} ${failing[0].url}` : reason,
   )
+  if (!done) await endedMeanwhile(db, run, linked, opened)
   if (done) {
     await settle(db, done)
     // Written while the checks ran, when no session was listening.
@@ -2663,7 +2719,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     run.prNumber ? RESUME.rechecked : "Pull request opened",
     `#${pr.number} into ${base}`,
   )
-  if (!next) return
+  if (!next) return endedMeanwhile(db, run, linked, opened)
   // The session is kept: failed checks or a comment can send it on. But nothing
   // more is asked of it while the checks judge what is there.
   if (toTarget) return

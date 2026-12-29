@@ -141,6 +141,7 @@ export async function reopenIssue(
               : "open",
         closeReason: null,
         closedAt: null,
+        openedAt: now,
         duplicateOfId: null,
         heldAt: null,
         heldById: null,

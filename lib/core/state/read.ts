@@ -133,6 +133,7 @@ export function runFacts(
     answerHeld: facts ? answerHeld(facts as never) : false,
     fixingOn: run.repo.fixingEnabled,
     repo: shortRepo(run.repo.fullName),
+    createdAt: run.createdAt,
     since: said
       ? new Date(said)
       : (run.finishedAt ?? latestOf([run.createdAt, run.startedAt])),
@@ -154,6 +155,7 @@ const ISSUE = {
   lastReviewedAt: true,
   answeredAt: true,
   createdAt: true,
+  openedAt: true,
   closedAt: true,
   duplicateOf: NAMED,
   verdicts: {

@@ -5,7 +5,7 @@ import { stillWaits } from "@/lib/core/review/hold"
 import { askToTryAgain, lastFix } from "@/lib/core/review/try-again"
 import { issueStates } from "@/lib/core/state/read"
 import type { Db } from "@/lib/db"
-import type { FixRun, FixState } from "@/lib/generated/prisma/client"
+import type { FixRun, FixState, Prisma } from "@/lib/generated/prisma/client"
 
 import { answered } from "./answered"
 import { endRuns } from "./end"
@@ -25,6 +25,7 @@ import { move } from "./store"
 /** Its status is written a moment after its run's. */
 const SETTLED_MS = 2 * 60_000
 const LOOK_EVERY_MS = 10 * 60_000
+const BRANCHES_MAX = 20
 const OVER: FixState[] = FINAL_STATES.filter(
   (state) => state !== "pr_for_human",
 )
@@ -81,6 +82,39 @@ async function unasked(db: Db) {
     select: { id: true },
   })
   await each("asking again", runs, ({ id }) => fixRunSettled(db, id))
+}
+
+const UNSAID = {
+  status: "waiting_review",
+  appUndecided: false,
+  verdicts: { none: { state: "awaiting_review" } },
+  fixRuns: { some: { reproduceOnly: false } },
+} satisfies Prisma.IssueWhereInput
+
+/** They wait for a person's answer, and nothing says to what. */
+async function unsaid(db: Db, now: Date) {
+  const rows = await db.issue.findMany({
+    where: UNSAID,
+    select: { id: true },
+  })
+  await each("saying what is asked", rows, async ({ id }) => {
+    const over = await withIssueLock(id, async () => {
+      const waits = await db.issue.count({ where: { id, ...UNSAID } })
+      if (waits === 0) return null
+      const run = (await liveRun(db, id)) ?? (await lastFix(db, id))!
+      if (run.state === "merged") {
+        await askToTryAgain(db, id, run, now)
+        return null
+      }
+      // The fixer's again, and what its run ended with is settled anew.
+      await db.issue.update({
+        where: { id },
+        data: { status: "fix_running" },
+      })
+      return run.state === "paused" || OVER.includes(run.state) ? run : null
+    })
+    if (over) await fixRunSettled(db, over.id)
+  })
 }
 
 /** Closed in whatever way: nothing goes on for it. */
@@ -183,51 +217,84 @@ async function goesOn(db: Db, now: Date) {
   })
 }
 
-/** A person merged the branch of a run that opened no pull request. */
+/**
+ * A person merged the branch of a run that opened no pull request. Only an
+ * issue's newest run says that it is solved, and only with a branch that was
+ * merged since the issue was last opened. `updatedAt` of such a run is when its
+ * branch was last known not to be merged.
+ */
 async function mergedBranches(db: Db, now: Date) {
-  const runs = await db.fixRun.findMany({
+  const issues = await db.issue.findMany({
     where: {
-      state: "branch_only",
-      branch: { not: null },
-      reproduceOnly: false,
-      issue: { status: { not: "closed" } },
-      updatedAt: { lte: new Date(now.getTime() - LOOK_EVERY_MS) },
+      status: { not: "closed" },
+      fixRuns: { some: { state: "branch_only", reproduceOnly: false } },
     },
-    orderBy: { updatedAt: "asc" },
-    take: 20,
+    select: {
+      openedAt: true,
+      fixRuns: {
+        where: { reproduceOnly: false },
+        orderBy: { number: "desc" },
+        take: 1,
+      },
+    },
   })
-  await each("looking at a branch", runs, async (run) => {
+  const due = issues
+    .flatMap(({ openedAt, fixRuns: [run] }) =>
+      run?.state === "branch_only" &&
+      run.branch !== null &&
+      now.getTime() - run.updatedAt.getTime() >= LOOK_EVERY_MS
+        ? [{ id: run.id, run, openedAt }]
+        : [],
+    )
+    .sort((a, b) => a.run.updatedAt.getTime() - b.run.updatedAt.getTime())
+    .slice(0, BRANCHES_MAX)
+  await each("looking at a branch", due, async ({ run, openedAt }) => {
     const how = await mergedAs(db, run)
-    if (!how) {
-      // Looked at: not again for a while.
-      await db.fixRun.updateMany({
-        where: { id: run.id, state: "branch_only" },
-        data: { updatedAt: now },
-      })
+    const since = !openedAt || run.updatedAt >= openedAt
+    if (how === "unknown") {
+      // Else "not merged when it was opened" would be what nobody has seen.
+      if (since) await lookedAt(db, run, now)
       return
     }
-    const merged = await move(
-      db,
-      run,
-      { state: "merged", outcome: "Branch merged", ...how },
-      now,
-      "Merged",
-      run.branch!,
-    )
-    if (merged) await settle(db, merged)
+    if (how === null) return lookedAt(db, run, now)
+    const merged = await withIssueLock(run.issueId, async () => {
+      // A newer one can have begun, or the issue was closed meanwhile.
+      const issue = await db.issue.findUnique({ where: { id: run.issueId } })
+      const newest = await lastFix(db, run.issueId)
+      if (issue?.status === "closed" || newest?.id !== run.id) return null
+      if (issue?.openedAt?.getTime() !== openedAt?.getTime()) return null
+      return move(
+        db,
+        run,
+        { state: "merged", outcome: "Branch merged", ...how },
+        now,
+        "Merged",
+        run.branch!,
+      )
+    })
+    // Merged before that did not solve it: the issue stays as it is.
+    if (merged && since) await settle(db, merged)
   })
 }
 
+const lookedAt = (db: Db, run: FixRun, now: Date) =>
+  db.fixRun.updateMany({
+    where: { id: run.id, state: "branch_only" },
+    data: { updatedAt: now },
+  })
+
+/** Null: it is not merged, as far as can be seen. */
 async function mergedAs(
   db: Db,
   run: FixRun,
-): Promise<{ prNumber?: number; prUrl?: string } | null> {
+): Promise<{ prNumber?: number; prUrl?: string } | "unknown" | null> {
   const linked = await forgeFor(db, run.repoId)
-  if (!linked.ok) return null
+  if (!linked.ok) return "unknown"
   const { forge, repo } = linked
   const branch = run.branch!
   const found = await forge.findPullRequest(repo, branch)
-  if (found.ok && found.pullRequest?.merged) {
+  if (!found.ok) return "unknown"
+  if (found.pullRequest?.merged) {
     return { prNumber: found.pullRequest.number, prUrl: found.pullRequest.url }
   }
   // Merged by hand: all of it is in the base branch. Without the commit it was
@@ -235,15 +302,24 @@ async function mergedAs(
   const head = run.headSha
   if (!head) return null
   const left = await forge.compare(repo, run.baseBranch, head)
-  const had = left.ok && left.files.length === 0
-  return had ? {} : null
+  if (!left.ok) {
+    return left.code === "UNAVAILABLE" || left.code === "RATE_LIMITED"
+      ? "unknown"
+      : null
+  }
+  return left.files.length === 0 ? {} : null
 }
 
+/**
+ * What goes on by itself does so before anybody is asked: else a wait that is
+ * over, or an answer that came while no tick ran, would become a question.
+ */
 export async function repairIssues(db: Db, now: Date): Promise<void> {
   await unsettled(db, now)
-  await unasked(db)
   await closed(db, now)
   await mergedBranches(db, now)
-  await ownerless(db, now)
   await goesOn(db, now)
+  await unsaid(db, now)
+  await unasked(db)
+  await ownerless(db, now)
 }

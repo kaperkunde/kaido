@@ -236,7 +236,7 @@ async function place(
           appUndecided: false,
           appRouting: false,
           // Triage has it again, with this app's rules.
-          ...(moving ? { fixerSince: null } : {}),
+          ...(moving ? { fixerSince: null, openedAt: now } : {}),
           appSuggestedId: null,
           appReason: null,
           maybeDuplicateOfId: maybe,

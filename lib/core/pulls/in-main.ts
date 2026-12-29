@@ -427,6 +427,7 @@ async function reopen(db: Db, issueId: string, now: Date): Promise<void> {
         status: "fix_running",
         closeReason: null,
         closedAt: null,
+        openedAt: now,
       },
     })
     if (count === 0) return

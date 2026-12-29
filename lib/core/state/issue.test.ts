@@ -33,6 +33,7 @@ const RUN: RunFacts = {
   fixingOn: true,
   repo: "shop",
   batch: null,
+  createdAt: at(4),
   since: at(5),
 }
 
@@ -48,6 +49,7 @@ const ISSUE: IssueFacts = {
   lastReviewedAt: null,
   answeredAt: null,
   createdAt: at(1),
+  openedAt: null,
   closedAt: null,
   reviewing: false,
   planned: "soon",

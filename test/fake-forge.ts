@@ -586,7 +586,11 @@ export function fakeForge(): FakeForge {
     },
     async closePullRequest(repo, number) {
       record("closePullRequest", repo, number)
-      const pull = forge.openPulls.get(`${repo}#${number}`)
+      const pull =
+        forge.openPulls.get(`${repo}#${number}`) ??
+        forge.pullRequests.find(
+          (row) => row.repo === repo && row.number === number,
+        )
       if (!pull) return fail("NOT_FOUND", "No such pull request.")
       pull.state = "closed"
       return ok()

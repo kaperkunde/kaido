@@ -29,6 +29,7 @@ import { TRY_AGAIN } from "@/lib/strings/state"
 
 import { giveCard, wouldClose } from "./card"
 import { apply } from "./execute"
+import { putQuestion } from "./put-question"
 import { askToTryAgain } from "./try-again"
 
 const ENDED: Partial<Record<FixState, string>> = {
@@ -139,10 +140,6 @@ async function abandoned(
           : approved
             ? ABANDON.review.approved
             : null
-  await db.verdict.updateMany({
-    where: { issueId: issue.id, state: "awaiting_review" },
-    data: { state: "replaced" },
-  })
 
   if (why === null && reason !== "needs_person") {
     // The session did not judge what it never had: the reviewer looks again.
@@ -152,6 +149,10 @@ async function abandoned(
       return askAboutNews(db, run, trusted)
     }
     const closeReason = reason === "already_fixed" ? "fixed" : "not_a_bug"
+    await db.verdict.updateMany({
+      where: { issueId: issue.id, state: "awaiting_review" },
+      data: { state: "replaced" },
+    })
     await db.issue.update({
       where: { id: issue.id },
       data: { status: "closed", closeReason, closedAt: new Date() },
@@ -173,10 +174,6 @@ async function abandoned(
     return
   }
 
-  await db.issue.update({
-    where: { id: issue.id },
-    data: { status: "waiting_review" },
-  })
   const next = await readsAfter(db, issue.orgId, run.repo, run)
   // There may be something to fix after all, so nothing is suggested.
   const news = reason !== "needs_person" && (await unreadReport(db, run))
@@ -199,37 +196,31 @@ async function abandoned(
         : undefined
   const move = await wantsMove(db, run)
   const { draft } = readSaid(run.abandonNote)
-  const verdict = await db.verdict.create({
-    data: {
-      issueId: issue.id,
-      source: "ai",
-      kind: "human_review",
-      reads: next.reads,
-      // A person moves it, and the fix there never merges by itself.
-      recommended: move
-        ? { kind: "fix", repoId: move.repoId, delivery: "pr" }
-        : recommended,
-      ...(move
-        ? {
-            ask: {
-              summary: summaryOr(
-                draft.summary ?? "",
-                issue.publicSummary ?? issueTitle(issue.title, undefined),
-              ),
-              question: QUESTION.move(move.app),
-              recommended: { action: "fix" },
-              options: [],
-            } satisfies Ask,
-          }
-        : {}),
-      reasoning: next.notSeen ? `${why} ${READS.askedNotSeen}` : why!,
-      fixerNote: run.abandonNote,
-      fixerNoteStep: run.step,
-      trustedName: trusted,
-      state: "awaiting_review",
-    },
+  const id = await putQuestion(db, issue.id, {
+    reads: next.reads,
+    // A person moves it, and the fix there never merges by itself.
+    recommended: move
+      ? { kind: "fix", repoId: move.repoId, delivery: "pr" }
+      : recommended,
+    ...(move
+      ? {
+          ask: {
+            summary: summaryOr(
+              draft.summary ?? "",
+              issue.publicSummary ?? issueTitle(issue.title, undefined),
+            ),
+            question: QUESTION.move(move.app),
+            recommended: { action: "fix" },
+            options: [],
+          } satisfies Ask,
+        }
+      : {}),
+    reasoning: next.notSeen ? `${why} ${READS.askedNotSeen}` : why!,
+    fixerNote: run.abandonNote,
+    fixerNoteStep: run.step,
+    trustedName: trusted,
   })
-  await giveCard(db, verdict.id)
+  if (id) await giveCard(db, id)
 }
 
 /** It ended without a change, and a report it never had is there. */
@@ -238,29 +229,19 @@ async function askAboutNews(
   run: FixRun & { repo: Repo },
   trusted: string | null,
 ): Promise<void> {
-  await db.issue.update({
-    where: { id: run.issueId },
-    data: { status: "waiting_review" },
-  })
-  const verdict = await db.verdict.create({
-    data: {
-      issueId: run.issueId,
-      source: "ai",
-      kind: "human_review",
-      recommended: {
-        kind: "fix",
-        repoId: run.repoId,
-        ...(trusted ? { delivery: "pr" } : {}),
-        ...suggestReads(readsOf(run.reads)),
-      },
-      reasoning: TRY_AGAIN.news,
-      fixerNote: run.abandonNote,
-      fixerNoteStep: run.step,
-      trustedName: trusted,
-      state: "awaiting_review",
+  const id = await putQuestion(db, run.issueId, {
+    recommended: {
+      kind: "fix",
+      repoId: run.repoId,
+      ...(trusted ? { delivery: "pr" } : {}),
+      ...suggestReads(readsOf(run.reads)),
     },
+    reasoning: TRY_AGAIN.news,
+    fixerNote: run.abandonNote,
+    fixerNoteStep: run.step,
+    trustedName: trusted,
   })
-  await giveCard(db, verdict.id)
+  if (id) await giveCard(db, id)
 }
 
 /**
@@ -297,38 +278,24 @@ async function notReproduced(
   issue: Issue,
 ): Promise<void> {
   const trusted = await trustedRequest(db, run, issue)
-  await db.verdict.updateMany({
-    where: { issueId: issue.id, state: "awaiting_review" },
-    data: { state: "replaced" },
-  })
-  await db.issue.update({
-    where: { id: issue.id },
-    data: { status: "waiting_review" },
-  })
-  const verdict = await db.verdict.create({
-    data: {
-      issueId: issue.id,
-      source: "ai",
-      kind: "human_review",
-      recommended: {
-        kind: "fix",
-        repoId: run.repoId,
-        ...suggestReads(readsOf(run.reads)),
-        // As this run would have landed; never a merge for a trusted request.
-        ...(trusted || (run.strategy === "pr" && run.repo.strategy !== "pr")
-          ? { delivery: "pr" }
-          : run.deliveryByRules
-            ? { delivery: run.strategy }
-            : {}),
-      },
-      reasoning: run.error ? REPRODUCE.unused : REPRODUCE.review,
-      fixerNote: run.testNote,
-      fixerNoteStep: "reproduce",
-      trustedName: trusted,
-      state: "awaiting_review",
+  const id = await putQuestion(db, issue.id, {
+    recommended: {
+      kind: "fix",
+      repoId: run.repoId,
+      ...suggestReads(readsOf(run.reads)),
+      // As this run would have landed; never a merge for a trusted request.
+      ...(trusted || (run.strategy === "pr" && run.repo.strategy !== "pr")
+        ? { delivery: "pr" }
+        : run.deliveryByRules
+          ? { delivery: run.strategy }
+          : {}),
     },
+    reasoning: run.error ? REPRODUCE.unused : REPRODUCE.review,
+    fixerNote: run.testNote,
+    fixerNoteStep: "reproduce",
+    trustedName: trusted,
   })
-  await giveCard(db, verdict.id)
+  if (id) await giveCard(db, id)
 }
 
 /** A fix run ended (merged, a PR for a person, failed, cancelled) or paused. */

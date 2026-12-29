@@ -794,9 +794,10 @@ async function goOn(
     RESUME.resumed,
   )
   if (!running) {
-    // Stopped, or written to, while the message went in.
+    // Stopped, put on hold, or written to, while the message went in.
     const current = await db.pullRun.findUnique({ where: { id: run.id } })
-    if (current && !isOver(current.state)) return
+    const works = current && !isOver(current.state)
+    if (works && current.sessionId === sessionId) return
     await fixer.stop(sessionId)
     await fixer.archive(sessionId)
   }
@@ -1347,7 +1348,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     )
   const wentOn = async () =>
     fresh ? pushedMore(db, current, polled, asked!.at, overdue) : NOT_PUSHED
-  const whole = await withSaid(polled, asked, { isEnd, pushed: wentOn, now })
+  const whole = await withSaid(polled, asked, { isEnd, pushed: wentOn })
   if (!whole.ok) {
     await movePull(db, run, { error: whole.message }, now)
     return
@@ -1357,7 +1358,6 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     allowed: PULL_ASKS,
     isEnd,
     pushed: wentOn,
-    now,
   })
   if (!joined.ok) {
     await movePull(db, run, { error: joined.message }, now)

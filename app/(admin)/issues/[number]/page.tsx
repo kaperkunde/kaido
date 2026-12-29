@@ -23,7 +23,9 @@ import { RelativeTime } from "@/components/shared/relative-time"
 import { TrustChip } from "@/components/shared/trust-chip"
 import { getIssue } from "@/lib/core/actions/review"
 import { forgeNames } from "@/lib/strings/forge"
+import { WITH_PERSON } from "@/lib/core/issues/old-status"
 import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { FINDING } from "@/lib/strings/findings"
@@ -47,7 +49,12 @@ export default async function IssuePage({
   const { issue, awaiting, fixRepos, watchers, appChoice } = detail
   const provider = issue.provider ?? issue.forgeProvider ?? undefined
   const closed = issue.status === "closed"
-  const busy = closed || issue.status === "fix_running"
+  const busy =
+    closed ||
+    issue.status === "fix_running" ||
+    // Its pull request waits: `status` calls that open, and `state` says what
+    // that one asks.
+    (await getDb().issue.count({ where: { id: issue.id, ...WITH_PERSON } })) > 0
 
   const reports = (
     <>
