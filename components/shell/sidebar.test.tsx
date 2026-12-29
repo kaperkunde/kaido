@@ -19,6 +19,10 @@ const shown = (pulls: number) =>
     />,
   )
 
+it("leads to the form for a problem with Kaido", () => {
+  expect(shown(0)).toContain('href="/issues/new/kaido"')
+})
+
 it("leads from the number of pull requests to just those", () => {
   const html = shown(25)
   expect(html).toContain('href="/pull-requests"')

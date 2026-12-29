@@ -1,40 +1,41 @@
 import { describe, expect, it } from "vitest"
 
 import { askSchema } from "@/lib/core/contracts/ask"
-import { HOLD, PULL_ASK } from "@/lib/strings/pulls"
+import { PULL_ASK } from "@/lib/strings/pulls"
 
 import { pullAsk } from "./ask"
+import type { Step } from "./hold"
 
 const pull: Parameters<typeof pullAsk>[0] = {
   title: "Pin the runner",
   form: null,
-  opinion: null,
-  hold: null,
-  close: null,
+  change: null,
+  know: [],
+  verdict: null,
+  step: null,
+  close: false,
   red: false,
   green: true,
-  onGithub: false,
   toFix: false,
   dropped: false,
   fixable: true,
   stuck: false,
   fixerAsks: false,
-  waitsFor: null,
 }
-const opinion = (verdict: string) => ({ verdict, summary: "It pins Node 24." })
+const step: Step = { text: "Move the data.", question: null, more: null }
 
 describe("what is asked about a pull request", () => {
   it.each<[string, Partial<typeof pull>, string]>([
     ["green", {}, "merge"],
     ["red", { red: true }, "fix"],
     ["red, where nobody may fix it", { red: true, fixable: false }, "hold"],
-    ["one to close", { opinion: opinion("close") }, "close_pull_request"],
-    ["closed by the fixer's word", { close: "x" }, "close_pull_request"],
-    ["a step first", { opinion: opinion("step") }, "hold"],
-    ["on hold", { hold: "Move the data." }, "hold"],
+    ["one to close", { verdict: "close" }, "close_pull_request"],
+    ["closed by the fixer's word", { close: true }, "close_pull_request"],
+    ["a step first", { verdict: "step", step }, "hold"],
+    ["a step without an opinion", { step }, "hold"],
     ["stuck", { stuck: true }, "fix"],
     ["a fixer that asks", { fixerAsks: true }, "hold"],
-    ["to put right", { opinion: opinion("fix"), toFix: true }, "fix"],
+    ["to put right", { verdict: "fix", toFix: true }, "fix"],
   ])("is always whole: %s", (_, change, action) => {
     const ask = pullAsk({ ...pull, ...change })
     expect(askSchema.safeParse(ask).success).toBe(true)
@@ -53,8 +54,8 @@ describe("what is asked about a pull request", () => {
   ])("cuts each text that is too long, whole %s only", (_, one) => {
     const ask = pullAsk({
       ...pull,
-      opinion: { verdict: "merge", summary: one.repeat(420) },
-      waitsFor: `Waits. ${one.repeat(420)}!`,
+      change: one.repeat(420),
+      know: ["Waits.", `${one.repeat(420)}!`],
     })
     expect(ask.summary).toBe(`${one.repeat(399)}…`)
     expect([...ask.why!]).toHaveLength(400)
@@ -71,22 +72,26 @@ describe("what is asked about a pull request", () => {
     expect(askSchema.shape.summary.safeParse(`${summary}!`).success).toBe(false)
   })
 
-  it("gives the reason to close once", () => {
-    const long = "Nothing uses it. ".repeat(30).trim()
-    const cut = pullAsk({
-      ...pull,
-      opinion: { verdict: "close", summary: long },
-      waitsFor: HOLD.close(long),
+  it("asks whether the step is done, not whether to merge", () => {
+    const asked = (over: Partial<Step>, form: unknown = null) =>
+      pullAsk({ ...pull, form, verdict: "step", step: { ...step, ...over } })
+    // In the words of whoever named the step.
+    const question = "Is the new privacy notice online?"
+    expect(asked({ question })).toMatchObject({
+      question,
+      recommended: { action: "hold" },
+      options: [{ action: "merge" }, { action: "close_pull_request" }],
     })
-    expect(cut).not.toHaveProperty("why")
-    const summary = "Nothing uses it."
-    const ask = pullAsk({
-      ...pull,
-      opinion: { verdict: "close", summary },
-      waitsFor: HOLD.close(summary),
+    expect(
+      asked({}, { question, recommended: { action: "merge" } }).question,
+    ).toBe(question)
+    // Else about the step itself, never "Can you see to it?".
+    expect(asked({}).question).toBe("Is this done: “Move the data”?")
+    const long = "Move the data. ".repeat(20).trim()
+    expect(asked({ text: long })).toMatchObject({
+      question: PULL_ASK.thatStep,
+      why: expect.stringContaining("Move the data."),
     })
-    expect(ask).toMatchObject({ summary })
-    expect(ask).not.toHaveProperty("why")
   })
 
   it("takes the session's words, and adds what is missing", () => {
@@ -94,7 +99,9 @@ describe("what is asked about a pull request", () => {
       question: "Is the key renewed?",
       recommended: { action: "merge", then: "It is merged." },
     }
-    expect(pullAsk({ ...pull, form, opinion: opinion("step") })).toMatchObject({
+    expect(
+      pullAsk({ ...pull, form, change: "It pins Node 24." }),
+    ).toMatchObject({
       ...form,
       summary: "It pins Node 24.",
     })
@@ -112,7 +119,7 @@ describe("what is asked about a pull request", () => {
   it.each<[string, string, Partial<typeof pull>, string, string]>([
     ["merge", "checks fail", { red: true }, "fix", "fix"],
     ["merge", "a fork is red", { red: true, fixable: false }, "hold", "hold"],
-    ["fix", "a step comes first", { red: true, hold: "x" }, "hold", "hold"],
+    ["fix", "a step comes first", { red: true, step }, "hold", "hold"],
     ["merge", "it is stuck", { stuck: true }, "fix", "retry"],
     ["merge", "a fix run asks", { fixerAsks: true }, "hold", "fixer"],
     ["fix", "nothing is wrong", {}, "merge", "merge"],
@@ -121,7 +128,9 @@ describe("what is asked about a pull request", () => {
     (action, _, change, recommended, question) => {
       const ask = pullAsk({ ...pull, ...change, form: says(action) })
       expect(ask.question).toBe(
-        PULL_ASK.question[question as keyof typeof PULL_ASK.question],
+        change.step
+          ? PULL_ASK.step(change.step.text)
+          : PULL_ASK.question[question as keyof typeof PULL_ASK.question],
       )
       expect(ask.recommended.action).toBe(recommended)
     },

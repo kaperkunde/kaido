@@ -1,32 +1,19 @@
 import { CardList } from "@/components/shared/card-list"
-import { FixStateBadge } from "@/components/shared/status-badge"
-import type { QuestionState } from "@/lib/core/fix/question"
+import { StateLine } from "@/components/cards/state-line"
+import type { StateView } from "@/lib/core/state/types"
 import { paths } from "@/lib/core/urls"
-import type {
-  FixState,
-  FixStep,
-  FixStrategy,
-} from "@/lib/generated/prisma/enums"
+import type { FixStrategy } from "@/lib/generated/prisma/enums"
 import { REPRODUCE, RUNS, STRATEGY } from "@/lib/strings/fix"
 
 export type FixRunRow = {
   id: string
   number: number
-  state: FixState
   strategy: FixStrategy
-  step: FixStep
   reproduceOnly: boolean
   issueNumber: number
   repo: string
-  question?: QuestionState | null
-  outOfUsage?: boolean
-  waitingFor?: { issueNumber: number } | null
-  waitingForIssue?: { number: number; organization: string | null } | null
-  waitingForPull?: { number: number } | null
-  waitingForTools?: object | null
-  waitsForMachine?: object | null
-  waitsForTurn?: boolean
-  waitsForPermission?: boolean
+  /** In the same words as the card of its issue. */
+  view: StateView
 }
 
 export function FixRunList({ runs }: { runs: FixRunRow[] }) {
@@ -48,21 +35,7 @@ export function FixRunList({ runs }: { runs: FixRunRow[] }) {
         },
         {
           header: RUNS.state,
-          cell: (run) => (
-            <FixStateBadge
-              state={run.state}
-              step={run.step}
-              question={run.question}
-              outOfUsage={run.outOfUsage}
-              waitingFor={run.waitingFor}
-              waitingForIssue={run.waitingForIssue}
-              waitingForPull={run.waitingForPull}
-              waitingForTools={run.waitingForTools}
-              waitsForMachine={run.waitsForMachine}
-              waitsForTurn={run.waitsForTurn}
-              waitsForPermission={run.waitsForPermission}
-            />
-          ),
+          cell: (run) => <StateLine state={run.view} />,
         },
       ]}
     />

@@ -1,46 +1,39 @@
 import { renderToStaticMarkup } from "react-dom/server"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 
-import { FixRunList, type FixRunRow } from "./fix-run-list"
+import { stateView } from "@/lib/core/state/issue"
+import type { State } from "@/lib/core/state/types"
 
-const shown = (row: Partial<FixRunRow>) =>
+import { FixRunList } from "./fix-run-list"
+
+const shown = (state: Pick<State, "state" | "reason">) =>
   renderToStaticMarkup(
     <FixRunList
       runs={[
         {
           id: "run4",
           number: 4,
-          state: "abandoned",
           strategy: "pr",
-          step: "fix",
           reproduceOnly: false,
           issueNumber: 1,
           repo: "acme/study",
-          ...row,
+          view: stateView({
+            ...state,
+            owner: "fixer",
+            next: "you",
+            what: null,
+            since: null,
+          }),
         },
       ]}
     />,
   )
 
-describe("a run that asked something, in a list", () => {
-  it.each(["paused", "abandoned"] as const)(
-    "%s: waits only while it does",
-    (state) => {
-      expect(shown({ state, question: "waiting" })).toContain(
-        "Waiting for your answer",
-      )
-      for (const [question, word] of [
-        ["answered", "Answered"],
-        ["ended", "Ended"],
-      ] as const) {
-        const html = shown({ state, question })
-        expect(html).toContain(word)
-        expect(html).not.toMatch(/waiting/i)
-      }
-    },
+it("says what a run is at in the words of the card", () => {
+  expect(shown({ state: "needs_you", reason: "question" })).toContain(
+    "Fixer needs you",
   )
-
-  it("shows a run without a question as it ended", () => {
-    expect(shown({ question: null })).toContain("Ended without a change")
-  })
+  const ended = shown({ state: "done", reason: "no_change" })
+  expect(ended).toContain("Done")
+  expect(ended).toContain("nothing to change")
 })

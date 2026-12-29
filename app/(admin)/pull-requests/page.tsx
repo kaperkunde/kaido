@@ -28,6 +28,7 @@ import {
 } from "@/lib/core/actions/pulls"
 import { listPullCards } from "@/lib/core/cards/read"
 import { isOver } from "@/lib/core/pulls/store"
+import { pullRunViews } from "@/lib/core/state/runs"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
@@ -58,6 +59,8 @@ export default async function PullRequestsPage({
       repoId,
       openedBy,
       needsYou,
+      // What an issue's card asks is counted there.
+      apart: true,
       hideMerged,
       offset: (page - 1) * PER_PAGE,
       limit: PER_PAGE,
@@ -87,6 +90,11 @@ export default async function PullRequestsPage({
           )
           .slice(0, 5)
       : []
+  const views = await pullRunViews(
+    getDb(),
+    org.id,
+    merges.map(({ id }) => id),
+  )
 
   const chosen = {
     ...(repoId ? { repo: repoId } : {}),
@@ -221,7 +229,15 @@ export default async function PullRequestsPage({
         empty && <EmptyState title={empty} />
       )}
 
-      {merges.length > 0 && <PullRunList runs={merges} title={MERGE.recent} />}
+      {merges.length > 0 && (
+        <PullRunList
+          runs={merges.flatMap((run) => {
+            const view = views.get(run.id)?.state
+            return view ? [{ ...run, view }] : []
+          })}
+          title={MERGE.recent}
+        />
+      )}
 
       {(page > 1 || total > PER_PAGE) && (
         <nav className="flex flex-wrap items-center justify-between gap-2">

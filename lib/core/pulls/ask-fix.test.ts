@@ -81,6 +81,12 @@ describe("the chat of a pull request", () => {
       { pull: { repoId: at.repo.id, number: 1 }, ...input },
     )
   const say = (at: At, text: string) => act(at, "chat", { text })
+  const pressFix = (at: At) =>
+    act(at, "fix_pull_request", {
+      pull: undefined,
+      repoId: at.repo.id,
+      number: 1,
+    })
   const stored = (at: At) =>
     messagesOf(test.db, {
       orgId: at.repo.orgId,
@@ -254,6 +260,36 @@ describe("the chat of a pull request", () => {
       from: "kaido",
       body: expect.stringContaining("before it could read this"),
     })
+  })
+
+  it("goes back with a press of Fix, also where the rule is off", async () => {
+    const at = await setUp()
+    await test.db.organization.update({
+      where: { id: at.repo.orgId },
+      data: { pullCare: false },
+    })
+    const fix = () => pressFix(at)
+    expect(await fix()).toMatchObject({ ok: true })
+    await bench.pass()
+    const run = await bench.run(at.repo.id)
+    expect(run).toMatchObject({ state: "running", merge: false })
+    expect(fakes.fixer.sessions.get(run.sessionId!)!.run.task).toContain(
+      "sent this pull request back to the fixer",
+    )
+    // Once more, while it is at work: nothing new, and nothing in the chat.
+    expect(await fix()).toMatchObject({ ok: true })
+    expect(await test.db.pullRun.count()).toBe(1)
+    expect(await stored(at)).toEqual([])
+  })
+
+  it("does not go back with a press while a merge is wanted", async () => {
+    const at = await setUp({ checks: [ciCheck("pending")] })
+    await press(at)
+    expect(await pressFix(at)).toMatchObject({
+      ok: false,
+      code: "CONFLICT",
+    })
+    expect(await bench.run(at.repo.id)).toMatchObject({ merge: true })
   })
 
   it("gets words from triage for a comment, and presses nothing", async () => {

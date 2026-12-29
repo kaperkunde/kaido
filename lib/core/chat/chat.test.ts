@@ -341,6 +341,46 @@ describe("the chat", () => {
     ).toBe(1)
   })
 
+  it("answers about a bot's pull request, and starts no session", async () => {
+    const at = await asked()
+    await test.db.pullRequestSnapshot.create({
+      data: {
+        repoId: at.repo.id,
+        items: [
+          {
+            number: 50,
+            title: "Update the chart library",
+            author: "renovate",
+            isBot: true,
+            draft: false,
+            base: "main",
+            head: "renovate/chart",
+            ownBranch: true,
+            headSha: "h50",
+            headByPerson: false,
+            labels: [],
+            checks: "failed",
+            conflicts: false,
+            createdAt: now.toISOString(),
+          },
+        ],
+        readAt: now,
+        triedAt: now,
+      },
+    })
+    const said = await act(at, "chat", {
+      number: undefined,
+      pull: { repoId: at.repo.id, number: 50 },
+      text: "Why does it fail?",
+    })
+    expect(said).toMatchObject({
+      ok: true,
+      state: { owner: "fixer" },
+      messages: [{ from: "triage" }],
+    })
+    expect(await test.db.pullRun.count()).toBe(0)
+  })
+
   it("keeps the text of an issue on hold, and nobody answers", async () => {
     const at = await withFixer()
     await act(at, "set_verdict", { decision: { kind: "hold" } })

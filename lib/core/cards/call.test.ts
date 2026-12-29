@@ -42,6 +42,7 @@ const ACTS: { [Do in Act["do"]]: Extract<Act, { do: Do }> } = {
     pull: { ...pull, head: "abc1234" },
     anyway: false,
   },
+  fix_pull: { do: "fix_pull", pull },
   hold_pull: { do: "hold_pull", pull },
   resume_pull: { do: "resume_pull", pull },
   recheck: { do: "recheck", repoId: "r1" },

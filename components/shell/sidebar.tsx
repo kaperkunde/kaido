@@ -2,11 +2,14 @@
 
 import { cn } from "@kaperkunde/ui/cn"
 import { CountBadge } from "@kaperkunde/ui/badge"
+import { MessageSquareWarning } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 import { signOut } from "@/lib/actions/session"
+import { paths } from "@/lib/core/urls"
+import { kaidoCopy } from "@/lib/strings/trust"
 
 import {
   isActive,
@@ -81,6 +84,13 @@ export function Sidebar(props: ShellProps) {
         ))}
       </nav>
       <div className="mt-auto flex flex-col gap-2">
+        <Link
+          href={paths.reportKaido()}
+          className="hover:bg-sidebar-accent flex items-center gap-2.5 rounded-lg px-2.5 py-2 font-medium"
+        >
+          <MessageSquareWarning aria-hidden className="size-4" />
+          {kaidoCopy.button}
+        </Link>
         <Item item={SETTINGS_ITEM} />
         <form action={signOut}>
           <button

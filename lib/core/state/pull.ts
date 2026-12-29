@@ -1,6 +1,6 @@
 import type { PullRunState } from "@/lib/generated/prisma/enums"
 
-import type { FixerFacts } from "./issue"
+import { batchState, type BatchFacts, type FixerFacts } from "./issue"
 import type { Next, Owner, Reason, State, StateName } from "./types"
 
 /**
@@ -33,7 +33,9 @@ export type PullFacts = {
   run: PullRunFacts | null
   /** Of the fix run it came from, unless that is over. */
   fix: State | null
-  batch: string | null
+  /** A person opened it: triage has it until the fixer works on it. */
+  byPerson: boolean
+  batch: BatchFacts | null
   needsYou: boolean
   /** The answer to what is asked would merge it. */
   asksMerge: boolean
@@ -50,7 +52,8 @@ export type PullFacts = {
 
 export function pullState(pull: PullFacts, fixer: FixerFacts): State {
   const { run, fix } = pull
-  const owner: Owner = fix || run?.worked ? "fixer" : "triage"
+  // What a bot or the fixer itself opened is the fixer's from the start.
+  const owner: Owner = !pull.byPerson || fix || run?.worked ? "fixer" : "triage"
   const at = (
     state: StateName,
     reason: Reason,
@@ -64,13 +67,17 @@ export function pullState(pull: PullFacts, fixer: FixerFacts): State {
   if (pull.held) {
     return at("on_hold", "held", "you", pull.held.at, pull.held.by)
   }
-  const working = run && pullRunState(run, fixer)
+  const working = run && pullRunState(run, pull, fixer)
   // A merge that waits for the fix run says what that one is at.
   const waitsForFix = fix && fix.reason !== "merge" && run?.state === "checking"
   if (working && !waitsForFix) return working
   if (fix && fix.reason !== "merge") return fix
   if (pull.batch) {
-    return at("fixing", "batch", "fixer", undefined, pull.batch)
+    return batchState(
+      pull.batch,
+      owner,
+      run?.since ?? fix?.since ?? pull.createdAt,
+    )
   }
   if (pull.needsYou) {
     return at(
@@ -80,7 +87,9 @@ export function pullState(pull: PullFacts, fixer: FixerFacts): State {
     )
   }
   if (pull.draft) return at("waiting", "author", "nobody")
-  if (pull.looking) return at("triage", "reading", "triage")
+  if (pull.looking) {
+    return { ...at("triage", "reading", "triage"), owner: "triage" }
+  }
   if (pull.solves) return at("fixing", "in_line", "fixer")
   if (pull.testing) return at("fixing", "tests", "nobody")
   if (fix) return fix
@@ -88,10 +97,14 @@ export function pullState(pull: PullFacts, fixer: FixerFacts): State {
 }
 
 /** Of a run that is not over, else null. */
-function pullRunState(run: PullRunFacts, fixer: FixerFacts): State | null {
+function pullRunState(
+  run: PullRunFacts,
+  { byPerson, batch }: Pick<PullFacts, "byPerson" | "batch">,
+  fixer: FixerFacts,
+): State | null {
   // A merge alone is no fixer's: only its session makes the pull request so.
   const owner: Owner =
-    run.worked || !["checking", "merging"].includes(run.state)
+    !byPerson || run.worked || !["checking", "merging"].includes(run.state)
       ? "fixer"
       : "triage"
   const at = (
@@ -125,6 +138,7 @@ function pullRunState(run: PullRunFacts, fixer: FixerFacts): State | null {
         return at("waiting", "issue", "nobody", run.waitsForIssue)
       }
       if (run.turn) return at("fixing", "in_line", "fixer")
+      if (batch && !run.stuck) return batchState(batch, owner, run.since)
       if (run.stuck) {
         return at("needs_you", run.blocked ? "blocked_merge" : "failed", "you")
       }
