@@ -82,9 +82,8 @@ const STATUS_AFTER: Record<VerdictInput["kind"], IssueStatus> = {
 const changed = () =>
   fail("CONFLICT", "The issue changed in the meantime. Look at it again.")
 
-/** The repositories of an app that a fix may be sent to. */
-export async function fixRepos(db: Db, appId: string) {
-  const repos = await db.repo.findMany({
+const fixRepoRows = (db: Db, appId: string) =>
+  db.repo.findMany({
     where: {
       ...usedBy(appId),
       fixingEnabled: true,
@@ -92,9 +91,19 @@ export async function fixRepos(db: Db, appId: string) {
     },
     orderBy: { fullName: "asc" },
   })
-  return repos.map((repo) => ({
+
+/** The repositories of an app that a fix may be sent to. */
+export async function fixRepos(db: Db, appId: string) {
+  return (await fixRepoRows(db, appId)).map(fixRepoView)
+}
+
+/**
+ * The same, with what each one's fixer is told: for the reviewer's prompt
+ * alone, never for an answer or a reporter.
+ */
+export async function fixReposToReview(db: Db, appId: string) {
+  return (await fixRepoRows(db, appId)).map((repo) => ({
     ...fixRepoView(repo),
-    /** What its fixer is told: for the reviewer, never for a reporter. */
     instructions: repo.fixerInstructions,
   }))
 }

@@ -46,6 +46,10 @@ on which issue. To fix one, call `set_verdict` with `fix` on that issue.
 belongs in the list but could not be given, and why. It is empty unless
 something is wrong in Kaido.
 
+In production, a key or a text length that a tool's output schema does not allow
+does not fail its answer: the key is dropped, the text cut, and the log says
+where. Tests and `next dev` refuse such an answer.
+
 To file an issue, bug report or feature request of your own, agents use
 `create_request` instead of creating it in the repository. It always gets an
 issue of its own, flagged when it may be a duplicate. It reaches the repository
