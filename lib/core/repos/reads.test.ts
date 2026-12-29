@@ -330,6 +330,27 @@ describe("a trusted request", () => {
     })
   })
 
+  it("waits once somebody else commented on it, and is shown no other app's", async () => {
+    const at = await setUp({ uiPrivate: true })
+    await ask(at)
+    await test.db.message.create({
+      data: {
+        orgId: at.issue.orgId,
+        issueId: at.issue.id,
+        from: "forge",
+        authorName: "stranger",
+        body: "Look at what the others have.",
+        comment: true,
+      },
+    })
+    await review(at, { reads: [read("acme/ui")] })
+    expect(JSON.stringify(requests[0])).not.toContain("acme/secret")
+    expect(await latest(at)).toMatchObject({
+      kind: "human_review",
+      recommended: { delivery: "pr", reads: [read("acme/ui")] },
+    })
+  })
+
   it("waits once somebody else has a word in the issue", async () => {
     const at = await setUp({ uiPrivate: true })
     await ask(at)

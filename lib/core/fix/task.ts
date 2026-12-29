@@ -19,7 +19,7 @@ import {
   REPRODUCER_ABANDON_RULES,
   SHORT_ABANDON_RULES,
 } from "./abandon"
-import { CONFIDENTIAL_RULE } from "./confidential"
+import { CONFIDENTIAL_RULE, PRIVATE_WORDS_RULE } from "./confidential"
 import { CHANGE_RULES, originRule } from "./companion"
 import { findingRules } from "./findings"
 import type { OtherWork } from "./inflight"
@@ -68,6 +68,8 @@ export type TaskInput = Instructions & {
   comments?: string[]
   /** How to answer what the team wrote in the chat. */
   replyRule?: string | null
+  /** Its reports were written out of sight of who can read the repository. */
+  privateWords?: boolean
   /** What triage, the fixer and people on the forge said. Quoted already. */
   said?: string | null
   /** How many older ones are left out. */
@@ -424,7 +426,11 @@ function assemble(input: TaskInput, short: boolean) {
     ...protectedRules(input),
     "- Do not put secrets in the code, in commits or in a workflow.",
     ...(short ? [] : [SCRATCH_RULE, SAVED_OUTPUT_RULE]),
-    input.confidential ? CONFIDENTIAL_RULE : null,
+    input.confidential
+      ? CONFIDENTIAL_RULE
+      : input.privateWords
+        ? PRIVATE_WORDS_RULE
+        : null,
     input.trusted
       ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
       : null,

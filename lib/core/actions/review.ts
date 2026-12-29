@@ -688,6 +688,12 @@ export const approveSuggestion = defineAction({
       .describe(
         "list_review_queue's recommendation for the suggestion the person saw. If it is no longer that one, nothing is done and changed says what it is now.",
       ),
+    acceptPublic: z
+      .boolean()
+      .default(false)
+      .describe(
+        "For a suggestion that moves the issue to another app: as in move_issue.",
+      ),
   }),
   output: decided.extend({
     changed: z
@@ -729,6 +735,7 @@ export const approveSuggestion = defineAction({
         moveIssue(ctx.db, {
           issueId: issue.id,
           repoId: suggested.repoId,
+          acceptPublic: input.acceptPublic,
           by: decider(ctx),
           now: ctx.now ?? new Date(),
         }),

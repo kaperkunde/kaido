@@ -1188,13 +1188,30 @@ describe("the requester replies", () => {
     await toPerson(row.id)
   })
 
-  it("somebody else's comment changes nothing", async () => {
+  it("somebody else's comment after the review changes nothing", async () => {
     const at = await setUp()
     const { forge, row } = await opened(at)
-    await comment(at, forge, KIM)
     await review(row.id)
+    await comment(at, forge, KIM)
     await finish(at, row.id)
     expect((await latestRun(row.id)).state).toBe("merged")
+  })
+
+  it("with somebody else's comment in the review: a person merges", async () => {
+    const at = await setUp({ rulesChooseDelivery: true })
+    const { forge, row } = await opened(at)
+    await comment(at, forge, KIM, "Take the other repository for this.")
+    answer = { kind: "fix", repoId: at.repo.id, delivery: "merge_dev" }
+    await review(row.id)
+    expect(JSON.stringify(requests.at(-1))).toContain("the other repository")
+    expect(await latestVerdict(row.id)).toMatchObject({
+      kind: "fix",
+      delivery: "pr",
+      deliveryByRules: false,
+    })
+    await finish(at, row.id)
+    expect((await latestRun(row.id)).state).toBe("pr_open")
+    expect(merges()).toEqual([])
   })
 })
 

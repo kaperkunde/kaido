@@ -42,6 +42,8 @@ export const CHAT = {
   noFixer: (why: string) =>
     `The fixer cannot answer now: ${why} Your text is saved.`,
   fixerGone: "nothing of its work can go on.",
+  merging: "the pull request is being merged.",
+  ended: "it was done before it could read this. Write again to go on.",
   timedOut: "No answer came. Your text is saved.",
   whichIssue: "Which issue should it wait for? Write its number.",
   whatToAsk: "What should the reporter be asked?",
@@ -51,6 +53,12 @@ export const CHAT = {
 export const COMMENT_SAID = {
   /** Before a comment is posted: it would tell what a reporter wrote. */
   quotes:
-    "This repeats what a reporter wrote in private, so it stays in Kaido and is not posted.",
+    "This repeats what was written in private, so it stays in Kaido and is not posted.",
   confidential: "The issue is confidential, so it stays in Kaido.",
+  notPosted: (forge: string) => `Not posted on ${forge}`,
+  notPostedWhy: (forge: string) =>
+    `${forge} did not take this comment, and Kaido has stopped trying.`,
+  postAgain: "Post it again",
+  postingAgain: "Posting…",
+  noPost: "That comment does not exist.",
 }

@@ -475,13 +475,19 @@ describe("a run", () => {
         expect(await starts(at, one.issueId!)).toBe(true)
       })
 
-      it.each<[string, Data, boolean, boolean]>([
-        ["an app's own report", KEYED, false, false],
-        ["an admin's own request", { channel: "admin" }, false, true],
+      it.each<[string, Data, "report" | "comment" | null, boolean]>([
+        ["an app's own report", KEYED, null, false],
+        ["an admin's own request", { channel: "admin" }, null, true],
         [
           "one that a stranger's report joined",
           { channel: "admin" },
-          true,
+          "report",
+          false,
+        ],
+        [
+          "one that a stranger commented on",
+          { channel: "admin" },
+          "comment",
           false,
         ],
       ])(
@@ -498,8 +504,19 @@ describe("a run", () => {
             await reported(at, { ...report, adminId: mine ? admin.id : null }),
             mine ? undefined : "person",
           )
-          if (joined) {
+          if (joined === "report") {
             await makeReport(test.db, { ...KEYED, issueId: issueId! })
+          } else if (joined) {
+            await test.db.message.create({
+              data: {
+                orgId: at.orgId,
+                issueId,
+                from: "forge",
+                authorName: "stranger",
+                body: "Do more.",
+                comment: true,
+              },
+            })
           }
           expect(await starts(at, issueId!)).toBe(own)
         },

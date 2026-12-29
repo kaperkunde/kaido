@@ -124,6 +124,9 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
     where: { id: issueId },
     include: {
       org: { select: { askUntrusted: true } },
+      _count: {
+        select: { messages: { where: { from: "forge", activityId: null } } },
+      },
       reports: {
         include: {
           reporter: { select: { blockedAt: true } },
@@ -134,6 +137,8 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
     },
   })
   if (issue.reports.length === 0) return null
+  // A comment from the forge that is not one of the team's.
+  if (issue.org.askUntrusted && issue._count.messages > 0) return null
   const trusted = await trustedReports(db, issue)
   // As for their own fix: a person reads what they added first.
   if (trusted.some((row) => row.replied)) return null

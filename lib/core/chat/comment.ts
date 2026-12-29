@@ -2,13 +2,16 @@ import { ok, type Result } from "@kaperkunde/next-kit"
 
 import type { Copy } from "@/lib/core/cards/types"
 import type { Decider } from "@/lib/core/contracts/seams"
-import { addFixerComment } from "@/lib/core/fix/comments"
+import { addFixerComment, REPEAT_MS } from "@/lib/core/fix/comments"
+import { withLock } from "@/lib/core/forge/lock"
 import { queuePost, sendPost } from "@/lib/core/forge/post"
+import { isHidden, sharesWordsWith } from "@/lib/core/issues/private-words"
 import type { Db } from "@/lib/db"
+import type { ForgePost, Message } from "@/lib/generated/prisma/client"
 import { COMMENT_SAID } from "@/lib/strings/chat"
 import { forgeNames } from "@/lib/strings/forge"
 
-import { addMessage, type About } from "./messages"
+import { addMessage, whereOf, type About } from "./messages"
 import { aboutOf, type Target } from "./talk"
 
 /**
@@ -62,52 +65,131 @@ const QUOTE_WORDS = 8
 const wordsOf = (text: string) =>
   text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
-/** Whether it repeats words of a report that is not on the forge already. */
-async function quotesReport(db: Db, about: About, text: string) {
-  if (!("issueId" in about)) return false
-  const reports = await db.report.findMany({
-    where: { issueId: about.issueId, channel: { not: "forge" } },
-    select: { text: true },
+/**
+ * What was written out of sight of who reads this place: every report that did
+ * not come from the forge, and what came from a private repository that is not
+ * the place itself. Of a pull request, that of every issue it was made for.
+ */
+async function hiddenWords(
+  db: Db,
+  issueId: string | null,
+  place: Place,
+): Promise<string[]> {
+  const runs = await db.fixRun.findMany({
+    where: { repoId: place.repoId, prNumber: place.number },
+    distinct: ["issueId"],
+    select: { issueId: true },
   })
+  const issues = {
+    issueId: {
+      in: await sharesWordsWith(db, [
+        ...new Set([
+          ...runs.map((run) => run.issueId),
+          ...(issueId ? [issueId] : []),
+        ]),
+      ]),
+    },
+  }
+  const [reports, comments] = await Promise.all([
+    db.report.findMany({
+      where: issues,
+      select: {
+        text: true,
+        channel: true,
+        repoId: true,
+        repo: { select: { private: true } },
+      },
+    }),
+    db.message.findMany({
+      where: { ...issues, from: "forge" },
+      select: { body: true, forgeRef: true },
+    }),
+  ])
+  const from = comments.map(({ body, forgeRef }) => ({
+    text: body,
+    channel: "forge" as const,
+    repoId: forgeRef?.split(":")[0] ?? null,
+  }))
+  const repos = await db.repo.findMany({
+    where: { id: { in: from.flatMap(({ repoId }) => repoId ?? []) } },
+    select: { id: true, private: true },
+  })
+  return [
+    ...reports,
+    ...from.map((one) => ({
+      ...one,
+      repo: repos.find(({ id }) => id === one.repoId) ?? null,
+    })),
+  ]
+    .filter((one) => isHidden(one, place.repoId))
+    .map(({ text }) => text)
+}
+
+/** Whether it repeats words that this place does not have already. */
+async function quotesHidden(
+  db: Db,
+  issueId: string | null,
+  place: Place,
+  text: string,
+) {
   const words = wordsOf(text)
   const runs = new Set<string>()
   for (let at = 0; at + QUOTE_WORDS <= words.length; at++) {
     runs.add(words.slice(at, at + QUOTE_WORDS).join(" "))
   }
   if (runs.size === 0) return false
-  return reports.some((report) => {
-    const theirs = ` ${wordsOf(report.text).join(" ")} `
+  return (await hiddenWords(db, issueId, place)).some((hidden) => {
+    const theirs = ` ${wordsOf(hidden).join(" ")} `
     return [...runs].some((run) => theirs.includes(` ${run} `))
   })
 }
 
+export type Commented = {
+  about: About
+  /** The message that holds it: a pull request without an issue has no other. */
+  message: Message | null
+  /** Where it also went, or goes when the forge answers again. */
+  posted: "sent" | "waits" | "failed" | null
+  /** Why it stayed in Kaido though there is a copy. */
+  kept: string | null
+}
+
+type CommentInput = {
+  orgId: string
+  target: Target
+  text: string
+  by: Decider
+  now: Date
+}
+
 export async function comment(
   db: Db,
-  input: {
-    orgId: string
-    target: Target
-    text: string
-    by: Decider
-    now: Date
-  },
-): Promise<
-  Result<{
-    about: About
-    /** Where it also went, or goes when the forge answers again. */
-    posted: "sent" | "waits" | null
-    /** Why it stayed in Kaido though there is a copy. */
-    kept: string | null
-  }>
-> {
-  const { orgId, target, text, by, now } = input
-  const found = await aboutOf(db, orgId, target)
+  input: CommentInput,
+): Promise<Result<Commented>> {
+  const found = await aboutOf(db, input.orgId, input.target)
   if (!found.ok) return found
   const { about } = found
+  const key =
+    "issueId" in about
+      ? about.issueId
+      : `${about.pull.repoId}#${about.pull.number}`
+  // One after the other: the second of a double click finds the first's post.
+  return withLock(`comment:${key}`, () => save(db, about, input))
+}
+
+async function save(
+  db: Db,
+  about: About,
+  { orgId, target, text, by, now }: CommentInput,
+): Promise<Result<Commented>> {
   const issueId = "issueId" in about ? about.issueId : null
   // About a pull request that is an issue's: on that one, as asked.
   const place = await placeOf(db, about).then((own) =>
     "repoId" in target && issueId ? placeOfPull(db, issueId, target) : own,
   )
+  const since = new Date(now.getTime() - REPEAT_MS)
+  let message: Message | null = null
+  let repeated: boolean
   if (issueId) {
     const saved = await addFixerComment(db, {
       issueId,
@@ -117,35 +199,60 @@ export async function comment(
       saveOnly: true,
     })
     if (!saved.ok) return saved
+    repeated = saved.repeated
   } else {
-    await addMessage(db, about, {
-      from: "person",
-      authorId: by.userId,
-      authorName: by.name,
-      body: text,
-      comment: true,
-      now,
+    const before = await db.message.findFirst({
+      where: {
+        ...whereOf(about),
+        from: "person",
+        comment: true,
+        authorId: by.userId,
+        body: text,
+        createdAt: { gt: since },
+      },
+      orderBy: { createdAt: "desc" },
     })
+    repeated = before !== null
+    message =
+      before ??
+      (await addMessage(db, about, {
+        from: "person",
+        authorId: by.userId,
+        authorName: by.name,
+        body: text,
+        comment: true,
+        now,
+      }))
   }
-  if (!place) return ok({ about, posted: null, kept: null })
-  if (await quotesReport(db, about, text)) {
-    return ok({ about, posted: null, kept: COMMENT_SAID.quotes })
+  const done = { about, message, posted: null, kept: null }
+  if (!place) return ok(done)
+  if (await quotesHidden(db, issueId, place, text)) {
+    return ok({ ...done, kept: COMMENT_SAID.quotes })
   }
-  const post = await queuePost(db, {
-    orgId,
-    issueId,
-    repoId: place.repoId,
-    number: place.number,
-    body: text,
-    now,
-  })
-  const sent = await sendPost(db, post, now)
-  return ok({
-    about,
-    posted: sent?.state === "sent" ? "sent" : "waits",
-    kept: null,
-  })
+  const { repoId, number } = place
+  const before = repeated
+    ? await db.forgePost.findFirst({
+        where: {
+          issueId,
+          repoId,
+          number,
+          body: text,
+          createdAt: { gt: since },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    : null
+  const post =
+    before ??
+    (await queuePost(db, { orgId, issueId, repoId, number, body: text, now }))
+  const sent = before ?? (await sendPost(db, post, now))
+  return ok({ ...done, posted: postedAs(sent) })
 }
+
+export const postedAs = (
+  post: ForgePost | null,
+): "sent" | "waits" | "failed" =>
+  post?.state === "sent" || post?.state === "failed" ? post.state : "waits"
 
 async function placeOfPull(
   db: Db,

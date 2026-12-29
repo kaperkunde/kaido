@@ -104,6 +104,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   person decides, before the review, the session and the merge. The same holds
   when anybody but Kaido closes the issue. A comment handled before its issue
   is stored pulls the issue in first, as a poll would.
+- Somebody else's report or comment is no reason to wait, but the reviewer reads
+  it (`onlyTrustedWords`). The issue then gets no repository that needs a
+  person's yes, and its fix ends in a pull request that a person merges.
 - What Kaido suggests to a person about a trusted request is a pull request,
   so approving it cannot merge. A fix a person picks for it is a pull request
   too, unless they name a merge.
@@ -309,7 +312,13 @@ wizard does not take it for the user's own first app.
 - Work that belongs in another repository has "Move to X" as its answer
   (`lib/core/issues/move.ts`). The issue goes to the app that uses it, with
   what an admin wrote. Where users of this app sent reports, those stay: a new
-  issue is filed there, and this one waits for it.
+  issue is filed there, and this one waits for it. The fix there is always a pull
+  request that a person merges. Where private work goes to a repository that is
+  not known to be private, the person is told first (`acceptPublic`).
+- `lib/core/issues/private-words.ts` says whether what an issue holds was written
+  out of sight of who reads a repository. Then the session is told to copy none
+  of it, and a pull request does not get the issue's title or the fixer's note
+  where that came from another private repository.
 - The words are checked in code (`words.ts`): what a session or triage wrote is
   sent back once, then Kaido's own words take its place.
 
@@ -326,14 +335,24 @@ wizard does not take it for the user's own first app.
   there, or the fixer's session, which gets it as a comment and replies with
   `answer_chat` or `KAIDO-REPLY:` (`session.ts`).
 - Later runs of triage and the fixer read what was said (`saidBefore`). Only a
-  person's words count as the team's.
+  person's words count as the team's. They take their room first and are never
+  cut.
+- What a person asks on a pull request without an issue belongs to its run
+  (`Message.pullRunId`) until a session had it (`sentAt`). Until then the run
+  gives it to its session, or starts one, before it ends or merges
+  (`lib/core/pulls/unheard.ts`). A run that ends without it says so in the chat.
+- `add_comment` with `send` presses nothing. Triage or the fixer goes on, and on
+  a pull request that no fixer has, triage answers in words.
 - A comment starts nothing. It goes to the forge as a `ForgePost` row, which is
   sent until it is there. Each has a mark that is looked for before a second try,
-  so none is posted twice. It stays in Kaido for a confidential issue, looked at
-  again right before sending, and where it repeats a report from outside the
-  forge.
+  so none is posted twice. After its last try it is shown in the conversation,
+  where a person can post it again. It stays in Kaido for a confidential issue,
+  looked at again right before sending, and where it repeats what was written in
+  private: a report from outside the forge, or words from another repository that
+  is not public.
 - What people write on the forge comes in as a `Message` too, as information.
-  Only a trusted requester's is a comment of the team.
+  Only what a trusted requester wrote themselves, not an app under their name, is
+  a comment of the team. Nothing comes in from somebody the app has blocked.
 
 ## Open pull requests
 

@@ -50,7 +50,7 @@ import {
   type ReadRepo,
 } from "@/lib/core/repos/reads"
 import { recordSpam } from "@/lib/core/reporters/spam"
-import { onlyTrustedReports } from "@/lib/core/trust/evaluate"
+import { onlyTrustedWords } from "@/lib/core/trust/evaluate"
 import { trustedVerdict, type Trusted } from "@/lib/core/trust/verdict"
 import type { Db } from "@/lib/db"
 import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
@@ -308,7 +308,7 @@ async function settleReads(
     settled.kind !== "fix" ||
     needsPerson(checked, (await readOptions(db, issue.orgId))(issue.appId))
       .length === 0 ||
-    (trusted && (await onlyTrustedReports(db, issue)))
+    (trusted && (await onlyTrustedWords(db, issue)))
   ) {
     return ok({ decision: settled, reads })
   }
@@ -396,6 +396,8 @@ export async function apply(
 
   let trusted: Trusted | null = null
   let held: string | null = null
+  /** Its fix is one that a person merges, whatever the rules picked. */
+  let asPullRequest = false
   /** The fixer's run that is not over: one for each issue. */
   const live = await liveRun(db, issue.id)
   if (input.source === "ai") {
@@ -427,6 +429,11 @@ export async function apply(
     // Trust goes before "always ask before fixing".
     if (trusted) {
       decision = trusted.decision
+      // The reviewer read what others wrote as well.
+      if (decision.kind === "fix" && !(await onlyTrustedWords(db, issue))) {
+        decision = { ...decision, delivery: "pr" }
+        asPullRequest = true
+      }
     } else if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
@@ -561,6 +568,7 @@ export async function apply(
         delivery = keptDelivery(repo, decision.delivery)
         deliveryByRules =
           delivery !== null &&
+          !asPullRequest &&
           (input.source === "ai" ||
             (await suggested(db, issue.id, decision.repoId)) === delivery)
       }
