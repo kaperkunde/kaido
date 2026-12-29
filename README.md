@@ -2,9 +2,9 @@
 
 Kaido (改道, "the way of change") is self-hosted support for small dev teams.
 Reports come in from your app, a public portal or a forge's issues. Duplicates
-are merged, an AI issue reviewer decides what happens next (or asks you), fixes
-run as coding-agent sessions that open pull requests, and the people who
-reported hear about it.
+are merged, triage decides what happens with each issue
+(or asks you), a fixer works on what was chosen and opens pull requests, and the
+people who reported hear about it.
 
 - **In:** `POST /api/v1/reports`, portal pages, GitHub and Forgejo issues,
   outages from Uptime Kuma.

@@ -64,7 +64,7 @@ export const createOrganization = defineAction({
       .string()
       .max(20_000)
       .optional()
-      .describe("Plain prose the AI issue reviewer reads."),
+      .describe("In plain words, how triage should decide."),
   }),
   output: z.object({ organization: organizationView }),
   async run({ db }, input) {

@@ -16,7 +16,7 @@ import { useId, useState } from "react"
 import { setVerdictAction } from "@/lib/actions/review"
 import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
 import type { ReadOption } from "@/lib/core/repos/reads"
-import { UI } from "@/lib/strings/review"
+import { UI, VERDICT } from "@/lib/strings/review"
 
 import { announce } from "@/components/shared/announcer"
 
@@ -95,15 +95,15 @@ export function VerdictPicker({
   const options = [
     ...fixRepos.map((repo) => ({
       key: `fix:${repo.id}`,
-      label: `fix → ${repo.fullName.split("/")[1]}`,
+      label: VERDICT.fix(repo.fullName.split("/")[1]),
     })),
-    { key: "ask", label: UI.askLabel },
+    { key: "ask", label: VERDICT.ask },
     ...CLOSE.map((reason) => ({
       key: `close:${reason}`,
-      label: `close · ${reason}`,
+      label: VERDICT.close[reason],
     })),
     { key: "duplicate", label: UI.duplicateOf },
-    { key: "hold", label: "hold" },
+    { key: "hold", label: VERDICT.hold },
   ]
 
   function decision(): Decision | null {

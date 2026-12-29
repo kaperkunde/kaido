@@ -74,7 +74,7 @@ export const setReadRepository = defineAction({
   name: "set_read_repository",
   title: "Let fixes read a repository",
   description:
-    "Use this when a person wants an app's fixes to be able to read a repository, or wants to change what is said about it. The AI issue reviewer may then give it to a fix by itself, unless it is private and the fix may be public: that waits for a person.",
+    "Use this when a person wants an app's fixes to be able to read a repository, or wants to change what is said about it. Triage may then give it to a fix by itself, unless it is private and the fix may be public: that waits for a person.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -87,7 +87,7 @@ export const setReadRepository = defineAction({
       .string()
       .trim()
       .max(300)
-      .describe("What it holds, in a sentence: the reviewer chooses by it."),
+      .describe("What it holds, in a sentence: triage chooses by it."),
   }),
   output: z.object({ fullName: z.string(), private: z.boolean() }),
   async run(ctx, input) {

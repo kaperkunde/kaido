@@ -118,13 +118,13 @@ describe("the button on a pull request", () => {
     ["Merge", {}],
     ["Fix, then merge", { checks: "failed" }],
     ["Fix, then merge", { conflicts: true }],
-    ["Merge when green", { checks: "running" }],
-    ["Merge when green", { checks: "held" }],
-    ["Merge when green", { checks: "unknown" }],
-    ["Merge when green", { conflicts: null }],
-    ["Merge when green", { notStarted: ["test"] }],
-    ["Merge when green", { fixer, checks: "failed" }],
-    ["Merge when green", { fixRun, checks: "failed" }],
+    ["Merge when checks pass", { checks: "running" }],
+    ["Merge when checks pass", { checks: "held" }],
+    ["Merge when checks pass", { checks: "unknown" }],
+    ["Merge when checks pass", { conflicts: null }],
+    ["Merge when checks pass", { notStarted: ["test"] }],
+    ["Merge when checks pass", { fixer, checks: "failed" }],
+    ["Merge when checks pass", { fixRun, checks: "failed" }],
     ["Merge without checks", { checks: "none" }],
     ["Merge without checks", { checks: "none", conflicts: null }],
   ])("says %s", (label, change) => {
@@ -575,7 +575,7 @@ describe("the button on a pull request", () => {
       fixer: { ...fixer, merge: true, asks: true },
     }
     expect(html(change)).toContain("a.yml (protected): it pins Node 24.")
-    expect(buttons(change)).toEqual(["Merge when green", "Cancel merge"])
+    expect(buttons(change)).toEqual(["Merge when checks pass", "Cancel merge"])
   })
 
   describe("what only a person can do", () => {

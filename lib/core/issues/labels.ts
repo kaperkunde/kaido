@@ -6,10 +6,11 @@ import type {
   VerdictKind,
 } from "@/lib/generated/prisma/enums"
 import { DELIVERY } from "@/lib/strings/fix"
+import { VERDICT } from "@/lib/strings/review"
 
 const TITLE_MAX = 90
 
-/** The reviewer's title, else the first line of the first report. */
+/** The title triage gave it, else the first line of the first report. */
 export function issueTitle(
   title: string | null,
   firstReport: string | null | undefined,
@@ -24,7 +25,7 @@ export function shortRepo(fullName: string): string {
   return fullName.slice(fullName.indexOf("/") + 1)
 }
 
-/** "fix → web", "close · spam", "duplicate of #7". */
+/** "fix → web", "close as spam", "duplicate of #7". */
 export function decisionLabel(input: {
   kind: VerdictKind
   repo?: string | null
@@ -35,21 +36,19 @@ export function decisionLabel(input: {
 }): string {
   switch (input.kind) {
     case "fix": {
-      const fix = input.repo ? `fix → ${input.repo}` : "fix"
+      const fix = VERDICT.fix(input.repo)
       if (!input.delivery) return fix
       const by = input.byRules ? `, ${DELIVERY.byRules}` : ""
       return `${fix} · ${DELIVERY.label[input.delivery]}${by}`
     }
     case "close":
-      return input.closeReason ? `close · ${input.closeReason}` : "close"
+      return input.closeReason
+        ? VERDICT.close[input.closeReason]
+        : VERDICT.closeAlone
     case "duplicate":
-      return input.duplicateOf
-        ? `duplicate of #${input.duplicateOf}`
-        : "duplicate"
-    case "human_review":
-      return "human review"
+      return VERDICT.duplicate(input.duplicateOf)
     default:
-      return input.kind
+      return VERDICT[input.kind]
   }
 }
 

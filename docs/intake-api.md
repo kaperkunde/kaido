@@ -32,7 +32,7 @@ updates.
 
 **Trusted accounts.** `"reporterTrusted": true` says that the signed-in account
 is one your team trusts, such as your own. Its report is then handled like a
-trusted requester's issue: it is always fixed, whatever the reviewer would have
+trusted requester's issue: it is always fixed, whatever triage would have
 refused, also without an `email`. It counts only
 
 - with a key that an admin allowed to say so, in the browser, on the app's API
@@ -69,12 +69,12 @@ What a server that sends reports should do:
   signed-in person's confirmed address, never for one typed into a form.
 - **Leave out** passwords, tokens and keys, query strings, and other people's
   names, addresses and messages. Kaido shows the text and the metadata to the
-  team and to the AI issue reviewer.
+  team and to the AI model that does triage.
 - **Limit people yourself.** All your reports share the limits of one key.
 
 **Reports by software.** For an AI agent, or a server that notices a problem
 itself, use a fixed `reporter` such as `agent:<name>` and the metadata
-`"source": "agent"`, which the reviewer sees. Without an `email` these are
+`"source": "agent"`, which triage sees. Without an `email` these are
 anonymous, so the app has to accept that level. That opens its portal to
 anonymous reports too, if the portal is on.
 

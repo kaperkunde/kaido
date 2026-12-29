@@ -102,6 +102,16 @@ describe("the card of what waits", () => {
     ],
   }
 
+  it("says whether triage or the fixer asks", () => {
+    const stage = (over: Partial<QueueItem>) =>
+      Object.values(CARD.stage).filter((name) =>
+        shown(["worker"], over).includes(`>${name}</span>`),
+      )
+    expect(stage({ fixerNoteStep: null })).toEqual([CARD.stage.triage])
+    expect(stage({ fixerNoteStep: "fix" })).toEqual([CARD.stage.fixing])
+    expect(stage({ fixerNoteStep: "reproduce" })).toEqual([CARD.stage.fixing])
+  })
+
   it("says what it is about, what is asked, and has every answer in one row", () => {
     const html = shown(["worker"], { ask, fixerNote: "A long story." })
     const order = [

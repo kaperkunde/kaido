@@ -1,35 +1,59 @@
-/** The words of the review area: overview, issues, rules, notifications. */
+/**
+ * The words of triage: overview, issues, rules, notifications. Triage decides
+ * what happens with an issue; what the fixer does then has its words in fix.ts.
+ */
 
-export const REVIEWER = "AI issue reviewer"
+export const TRIAGE_STAGE = "Triage"
 
-const ALWAYS = "Always ask for review before fixing"
+const ALWAYS = "Always ask before fixing"
 
-/** The fixed verdict set, as screen 07 lists it. */
+/** A decision, where a person reads it. */
+export const VERDICT = {
+  fix: (repo?: string | null) => (repo ? `fix → ${repo}` : "fix"),
+  ask: "ask the reporter",
+  close: {
+    fixed: "close as fixed",
+    wont_fix: "close as won’t change",
+    not_a_bug: "close as not a bug",
+    spam: "close as spam",
+    duplicate: "close as a duplicate",
+    recovered: "close as recovered",
+  },
+  closeAlone: "close",
+  duplicate: (number?: number | null) =>
+    number ? `duplicate of #${number}` : "duplicate",
+  human_review: "needs a decision",
+  hold: "hold",
+}
+
+/** What triage can decide, as screen 07 lists it. */
 export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
   {
-    verdict: "fix",
-    meaning:
-      "Queue a fix run on a named repository. Offered only where fixing is set up",
+    verdict: VERDICT.fix(),
+    meaning: "Hand it to the fixer. Only where fixing is set up",
   },
-  { verdict: "ask", meaning: "Ask the reporter for more information" },
-  { verdict: "close · fixed", meaning: "Already fixed" },
-  { verdict: "close · wont_fix", meaning: "Valid, but we will not do it" },
-  { verdict: "close · not_a_bug", meaning: "Works as designed" },
-  { verdict: "close · spam", meaning: "Counts against the reporter" },
-  { verdict: "duplicate", meaning: "Close it and point to another issue" },
+  { verdict: VERDICT.ask, meaning: "Ask for more information" },
+  { verdict: VERDICT.close.fixed, meaning: "Already fixed" },
+  { verdict: VERDICT.close.wont_fix, meaning: "Valid, but you will not do it" },
+  { verdict: VERDICT.close.not_a_bug, meaning: "Works as it should" },
+  { verdict: VERDICT.close.spam, meaning: "Counts against the reporter" },
   {
-    verdict: "human review",
-    meaning:
-      "Suggest any verdict above and wait for you. You approve it or choose another",
+    verdict: VERDICT.duplicate(),
+    meaning: "Close it and point to another issue",
   },
-  { verdict: "hold", meaning: "Leave open, look again next run" },
+  {
+    verdict: VERDICT.human_review,
+    meaning: "Suggest one of these and leave the choice to you",
+  },
+  { verdict: VERDICT.hold, meaning: "Leave it open and look again next time" },
 ]
 
 export const KEYLESS_APPROVAL =
-  "A report here came without a key and from no confirmed address, so a fix needs your approval."
+  "Nobody has confirmed who sent one of these reports, so a fix needs your approval."
 
-/** Why an issue waits when the reviewer's answers could not be used. */
-export const UNANSWERED = `The ${REVIEWER} gave no answer that Kaido could use. Decide yourself, or have it reviewed again.`
+/** Why an issue waits when the model's answers could not be used. */
+export const UNANSWERED =
+  "Triage came to no usable answer. Decide yourself, or run triage on it again."
 
 export const NOTICES = {
   merged: (number: number) => `We added your report to issue #${number}.`,
@@ -86,51 +110,53 @@ export const UI = {
   sendTest: "Send test report",
   nothingWaits: "Nothing waits for you.",
   choose: "Choose another",
-  chooseTitle: "Choose another verdict",
-  setVerdict: "Set verdict",
-  apply: "Apply verdict",
+  chooseTitle: "Decide what happens",
+  setVerdict: "Decide",
+  apply: "Apply decision",
   applying: "Applying…",
-  applied: "Verdict applied.",
-  applyHint: `Runs as if the ${REVIEWER} had decided it`,
-  askLabel: "ask the reporter",
+  applied: "Decision applied.",
+  applyHint:
+    "This replaces what triage decided or suggests, and takes effect at once.",
   question: "Question for the reporter",
   otherNumber: "Issue number",
-  duplicateOf: "duplicate of #…",
+  duplicateOf: "duplicate of another issue",
   counters: {
     newIssues: "New issues since yesterday",
-    maybeDuplicates: "Maybe-duplicates",
+    maybeDuplicates: "Possible duplicates",
     fixRuns: "Fix runs in progress",
-    nextReview: "Next AI review",
+    nextReview: "Next triage",
     onDemand: "on demand",
     onArrival: "as issues come in",
   },
   runNow: "Run now",
-  runReviewer: `Run ${REVIEWER} now`,
-  rerun: "Re-run AI review on this",
+  runReviewer: "Run triage now",
+  rerun: "Triage again",
   reviewing: (count: number) =>
     count === 0
-      ? "Nothing to review."
-      : `Reviewing ${count} ${count === 1 ? "issue" : "issues"}…`,
+      ? "Nothing to triage."
+      : `Triaging ${count} ${count === 1 ? "issue" : "issues"}…`,
   queued: (count: number) =>
-    `${count} ${count === 1 ? "issue is" : "issues are"} queued.`,
+    `${count} ${count === 1 ? "issue waits" : "issues wait"} for triage.`,
   editSchedule: "Edit schedule",
-  onArrival: "Fix new issues as they come in",
-  onArrivalHint: `The ${REVIEWER} looks at each new issue within about a minute, and what it wants fixed goes straight to the fixer. Your rules and "${ALWAYS}" still hold. Off: new issues wait for the schedule.`,
+  onArrival: "Triage new issues as they come in",
+  onArrivalNow: "New issues are triaged as they come in.",
+  onArrivalHint: `Each new issue is triaged within about a minute. If triage decides on a fix, the fixer starts, unless your rules or “${ALWAYS}” say otherwise. Off: new issues wait for the schedule.`,
   fixFindings: "Fix what the fixer files itself",
-  fixFindingsHint: `When the ${REVIEWER} wants such an issue fixed, the fix starts by itself if the fixer was working on a trusted report or one an app sent with its key. Your rules and "${ALWAYS}" still hold, and a change in another repository starts only where the fix setup lists that one. Off: each one waits for your approval.`,
+  fixFindingsHint: `If triage decides to fix such an issue, the fix starts by itself, but only if the fixer was working on a trusted report or one an app sent with its key. Your rules and “${ALWAYS}” still hold. A change in another repository starts only if the fix setup lists that repository. Off: each fix waits for your approval.`,
   every: {
-    manual: "Runs when you ask.",
+    manual: "Runs when you ask",
     hourly: "Runs every hour",
     daily: "Runs nightly",
     weekly: "Runs weekly",
   },
-  noModel: "No model is set up. Set KAIDO_LLM_PROVIDER, _API_KEY and _MODEL.",
+  noModel:
+    "Triage is off: no AI model is set up. Set KAIDO_LLM_PROVIDER, KAIDO_LLM_API_KEY and KAIDO_LLM_MODEL.",
   allApps: "All apps",
   total: (total: number, open: number) => `${total} issues · ${open} open`,
   showing: (shown: number, matching: number) =>
     `Showing ${shown} of ${matching}`,
   exportCsv: "Export CSV",
-  waitingChip: (count: number) => `Waiting for review · ${count}`,
+  waitingChip: (count: number) => `Waiting for you · ${count}`,
   search: "Search issues",
   filter: "Filter",
   moreFilters: (on: number) =>
@@ -146,9 +172,9 @@ export const UI = {
     number: "#",
     channel: "Channel",
     status: "Status",
-    verdict: "Latest verdict",
+    verdict: "Triage",
   },
-  notDecided: "not decided",
+  notDecided: "not triaged",
   reports: (count: number) => `${count} ${count === 1 ? "report" : "reports"}`,
   watchers: (count: number) =>
     `${count} ${count === 1 ? "watcher" : "watchers"}`,
@@ -156,7 +182,8 @@ export const UI = {
   closeIssue: "Close issue",
   more: "More",
   reopen: "Reopen",
-  verdict: "Verdict",
+  verdict: "Triage",
+  anyVerdict: "Triage: any",
   duplicate: (number: number) => `Duplicate of #${number}`,
   reportsTitle: "Reports",
   activity: "Activity",
@@ -183,11 +210,13 @@ export const UI = {
         ]
           .filter(Boolean)
           .join(", ")}.`,
-  autoMerged: (similarity: number) => `auto-merged at ${similarity.toFixed(2)}`,
-  maybe: (similarity: number) => `maybe, ${similarity.toFixed(2)}`,
+  autoMerged: (similarity: number) =>
+    `added automatically, similarity ${similarity.toFixed(2)}`,
+  maybe: (similarity: number) =>
+    `possible duplicate, similarity ${similarity.toFixed(2)}`,
   reply: "Reply",
   note: "Note",
-  aiReview: "AI review",
+  aiReview: TRIAGE_STAGE,
   noteSwitch: "Team note",
   replySwitch: "Reply to watchers",
   writeNote: "Write a note",
@@ -204,15 +233,15 @@ export const UI = {
   appRules: (name: string) => `App rules · ${name}`,
   appRulesHint: "Added to the organization’s rules",
   rulesHint:
-    "Plain prose. Both sets apply. Where they conflict, the app’s rules win.",
+    "Say in your own words how triage should decide. Both sets apply. Where they conflict, the app’s rules win.",
   save: "Save",
   saved: "Saved",
   always: ALWAYS,
   alwaysHint: "Every fix waits for your approval",
-  verdicts: `Verdicts the ${REVIEWER} can give`,
-  verdictsHint: "Fixed set. Cannot be changed",
+  verdicts: "What triage can decide",
+  verdictsHint: "Your rules choose among these",
   meaning: "Meaning",
-  schedule: `${REVIEWER} schedule`,
+  schedule: "Triage schedule",
   run: "Run",
   frequencies: {
     manual: "Only when asked",
@@ -239,7 +268,7 @@ export const UI = {
   lastRun: "Last run",
   stillRunning: "Running…",
   decided: (count: number) => `${count} decided`,
-  seeVerdicts: "See all verdicts",
+  seeVerdicts: "See all issues",
   rulesLink: "Organization rules and schedule",
 }
 
@@ -257,7 +286,7 @@ function inTime(at: Date, now: Date): string {
     : words.format(Math.round(hours / 24), "day")
 }
 
-/** Running the reviewer from the Issues screen, and planning one run. */
+/** Running triage from the Issues screen, and planning one run. */
 export const NEXT = {
   /** Short, beside each other on a phone. The title says it in full. */
   arrival: "On arrival",
@@ -265,14 +294,14 @@ export const NEXT = {
   queued: (count: number) => `${count} queued`,
   next: "Next",
   none: "not planned",
-  title: "Plan the next run",
-  hint: `The ${REVIEWER} runs once at this time, on your own clock. Its schedule waits until then and goes on afterwards.`,
-  onArrival: "New issues are still looked at as they come in.",
+  title: "Plan the next triage",
+  hint: "Triage runs once at this time, in your time zone. Its schedule waits until then and goes on afterwards.",
+  onArrival: "New issues are still triaged as they come in.",
   at: "Start at",
-  save: "Plan run",
+  save: "Plan triage",
   clear: "Clear",
   edit: "Edit schedule",
-  planned: "Next run planned.",
+  planned: "Next triage planned.",
   cleared: "Back to the schedule.",
   once: (at: Date, zone: string) =>
     `${new Intl.DateTimeFormat("en-GB", {
@@ -290,12 +319,12 @@ export const NEXT = {
 
 /** What happens with a new issue. */
 export const PROGRESS = {
-  running: "Being reviewed",
-  soon: "Review about to start",
-  scheduled: (at: Date, now: Date) => `Review ${inTime(at, now)}`,
-  unscheduled: "Reviewed only when asked",
-  off: "No review: no language model is set up",
-  now: "Review now",
+  running: "Being triaged",
+  soon: "Triage is about to start",
+  scheduled: (at: Date, now: Date) => `Triage ${inTime(at, now)}`,
+  unscheduled: "Triaged only when you ask",
+  off: "No triage: no AI model is set up",
+  now: "Triage now",
 }
 
 /** What kind of issue it is and, for a bug, how bad. */
@@ -317,7 +346,7 @@ export const TRIAGE = {
   kind: "Kind",
   severity: "Severity",
   unrated: "Not rated",
-  fromReview: "From the review",
+  fromReview: "From triage",
   byHand: "Set by hand",
   save: "Save rating",
   bugOnly: "Only a bug has a severity.",
@@ -325,9 +354,10 @@ export const TRIAGE = {
   anySeverity: "Severity: any",
 }
 
-/** Working through what waits for a person, without leaving the list. */
 /** Kaido's own words on a card, where nobody else wrote them. */
 export const CARD = {
+  /** Which of the two needs the person. */
+  stage: { triage: TRIAGE_STAGE, fixing: "Fixing" },
   question: {
     fix: "May the fixer work on this?",
     hold: "What should happen with this?",
@@ -350,7 +380,7 @@ export const CARD = {
       then: "The fixer goes on with the choice it would make itself.",
     },
   },
-  preparing: "Kaido is writing down what it needs from you. One moment.",
+  preparing: "Kaido is preparing the question.",
   /** The button of an action, where a screen has nothing better. */
   action: {
     comment: "Answer",
@@ -369,13 +399,14 @@ export const CARD = {
   detailsHere: "Reasoning and notes",
   /** Where the reasoning stands above. */
   notes: "Notes and reports",
-  notesHere: "Notes and new review",
+  notesHere: "Notes",
   reasoning: "Why Kaido asks",
   other: "Another answer",
   send: "Send answer",
   image: (alt: string) => `[image${alt ? `: ${alt}` : ""}]`,
 }
 
+/** Working through what waits for a person, without leaving the list. */
 export const QUEUE = {
   title: "Waiting for you",
   open: (count: number) => `Decide ${count} waiting`,
@@ -415,9 +446,8 @@ export const QUEUE = {
   fixingOff: (app: string) => `Fixing is off for every repository of ${app}.`,
   fixSetup: "Fix setup",
   saveOnly: "Save only",
-  sendReview: "Send back for a new review",
-  commentHint:
-    "The AI issue reviewer and the fixer read it. Reporters never see it.",
+  sendReview: "Triage again",
+  commentHint: "Used for triage and by the fixer. Reporters never see it.",
   save: "Save comment",
   repo: "Repository",
   chooseRepo: "Choose a repository",
@@ -425,7 +455,7 @@ export const QUEUE = {
   askedGone: "Fixing is off where it asked. Choose where to fix.",
   changed: "The suggestion changed. Look again before you approve.",
   saved: "Comment saved.",
-  reviewed: "Reviewed again",
+  reviewed: "Triaged again",
   done: {
     fix: "Fix queued",
     answer: "Answered",
@@ -436,5 +466,5 @@ export const QUEUE = {
     other: "Decided",
   },
   reopen: "Reopen",
-  reopened: "Reopened. The next review looks at it.",
+  reopened: "Reopened. It waits for the next triage.",
 }

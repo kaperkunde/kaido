@@ -21,7 +21,7 @@ import { Pill, type Tone } from "./pill"
 const ISSUE: Record<IssueStatus, [string, Tone]> = {
   new: ["New", "primary"],
   open: ["Open", "neutral"],
-  waiting_review: ["Waiting for review", "warning"],
+  waiting_review: ["Waiting for you", "warning"],
   waiting_reporter: ["Waiting for reporter", "warning"],
   fix_running: ["Fix running", "primary"],
   closed: ["Closed", "success"],
@@ -37,7 +37,7 @@ export function StatusBadge({
   maybeDuplicateOf?: number | null
 }) {
   if (maybeDuplicateOf && status !== "closed") {
-    return <Pill tone="warning">Maybe duplicate of #{maybeDuplicateOf}</Pill>
+    return <Pill tone="warning">Possible duplicate of #{maybeDuplicateOf}</Pill>
   }
   const [label, tone] = ISSUE[status]
   return <Pill tone={tone}>{label}</Pill>
@@ -46,17 +46,17 @@ export function StatusBadge({
 const FIX: Record<FixState, [string, Tone]> = {
   queued: ["Queued", "neutral"],
   starting: ["Starting", "primary"],
-  session_running: ["Session running", "primary"],
+  session_running: ["Fixing", "primary"],
   blocked: ["Needs you", "warning"],
   branch_pushed: ["Branch pushed", "primary"],
-  pr_open: ["PR opened", "primary"],
-  waiting_ci: ["Waiting for CI", "warning"],
+  pr_open: ["Pull request opened", "primary"],
+  waiting_ci: ["Checks running", "warning"],
   merged: ["Merged", "success"],
-  pr_for_human: ["PR for human", "warning"],
+  pr_for_human: ["Pull request for you", "warning"],
   branch_only: ["Branch pushed", "success"],
   failed: ["Failed", "danger"],
   cancelled: ["Cancelled", "neutral"],
-  abandoned: ["Abandoned", "neutral"],
+  abandoned: ["Ended without a change", "neutral"],
   paused: ["Paused", "warning"],
   reproduced: ["Reproduced", "success"],
   not_reproduced: ["Not reproduced", "warning"],

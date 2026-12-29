@@ -15,19 +15,19 @@ export const MODEL = {
     refused:
       "The AI model turned the request down: check KAIDO_LLM_MODEL and KAIDO_LLM_BASE_URL.",
   } satisfies Record<ModelTrouble, string>,
-  stopped: "AI reviews have stopped.",
+  stopped: "Triage has stopped.",
   since: "Since",
   works: "No problem is known.",
   mail: {
-    subject: "Kaido’s AI reviews have stopped",
+    subject: "Kaido’s triage has stopped",
     waits:
-      "New issues wait until the model can be asked again. You get this message once, not for each issue.",
+      "New issues wait until the AI model answers again. You get this message once, not for each issue.",
     open: "Open issues",
     reason: "You are an admin of this Kaido.",
   },
   tab: "AI model",
   title: "AI model",
-  lead: "What Kaido asked the model for this month, on all organizations together. The fixer runs on its own account and is not counted here.",
+  lead: "Used for triage and for opinions on pull requests, in all organizations together. The fixer runs on your Claude account and is not counted here.",
   state: "State",
   month: (month: string) =>
     `Used in ${new Intl.DateTimeFormat("en-GB", {
@@ -43,10 +43,10 @@ export const MODEL = {
     output: "Tokens out",
   },
   purposes: {
-    review: "Issue review",
+    review: "Triage",
     "pull-opinion": "Pull request opinions",
     workflow: "Judging workflow changes",
-    card: "Card texts",
+    card: "Preparing questions for you",
     route: "Choosing an issue’s app",
     check: "Checking whether the model works",
   } satisfies Record<ModelPurpose, string>,

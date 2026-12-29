@@ -112,7 +112,7 @@ export const BATCH_SETUP = {
   max: "Largest batch",
   slow: "Slow checks",
   slowHint:
-    "Comma separated, as GitHub shows them. They run on a batch and not on each pull request. One that was skipped is never counted as passed, also with batching off.",
+    "Comma separated, as GitHub shows them. They run on a batch and not on each pull request. One that was skipped never counts as passed, even when this is off.",
   steps:
     "Before you turn it on: save the names, add these lines to the workflows with the slow and the required checks, merge that, and run the trial.",
   trial: "Run the trial",

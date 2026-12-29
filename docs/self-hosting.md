@@ -33,9 +33,9 @@ Every value is read as the container starts. Empty counts as unset.
 | `KAIDO_SETUP_TOKEN`                                                    | no                | Guards `/setup`. Unset: one is printed at start                              |
 | `KAIDO_TRUSTED_PROXY_HOPS`                                             | no                | Proxies in front, for the caller's address. Default 1                        |
 | `KAIDO_MAIL_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_FROM`, `_REPLY_TO` | for mail          | SMTP. Unset: `localhost:1025`                                                |
-| `KAIDO_LLM_PROVIDER`                                                   | for reviews       | `anthropic` or `openai-compatible`                                           |
+| `KAIDO_LLM_PROVIDER`                                                   | for triage        | `anthropic` or `openai-compatible`                                           |
 | `KAIDO_LLM_BASE_URL`                                                   | openai-compatible | The API's `/v1` address                                                      |
-| `KAIDO_LLM_API_KEY`, `KAIDO_LLM_MODEL`                                 | for reviews       | Key and model (a comma-separated list gives fallbacks)                       |
+| `KAIDO_LLM_API_KEY`, `KAIDO_LLM_MODEL`                                 | for triage        | Key and model (a comma-separated list gives fallbacks)                       |
 | `KAIDO_LLM_HEADERS`                                                    | no                | JSON object of extra request headers                                         |
 | `KAIDO_EMBEDDINGS_PROVIDER`                                            | no                | `openai-compatible` (default), or `fake` for development                     |
 | `KAIDO_EMBEDDINGS_BASE_URL`                                            | no                | Default `https://api.openai.com/v1`. http only on a local network            |
@@ -117,7 +117,7 @@ it does not merge issues that already exist.
   **Merge the fixer's routine workflow changes without asking** there. In work a
   person wanted, changes to concurrency, caching, time limits, names, comments,
   job order (waiting for fewer jobs), GitHub's own machines or the version of a
-  tool then go to the model of the AI issue reviewer, and merge once the checks
+  tool then go to the AI model, and merge once the checks
   pass if it finds them routine. Everything else in a workflow still asks you,
   with the reason, and so does whatever could not be judged. A model can be
   wrong, and a merged workflow runs with the repository's secrets.
@@ -197,12 +197,11 @@ questions (above).
 ### Letting the rules choose how a fix lands
 
 Each repository has a strategy: open a pull request, merge to a branch once CI
-passes, or push a branch only. Tick **Let the rules choose** under it and the AI
-issue reviewer may pick a pull request or a merge for each issue, as your rules
+passes, or push a branch only. Tick **Let the rules choose** under it and triage may pick a pull request or a merge for each issue, as your rules
 say. When the rules say nothing, the strategy applies. A merge is offered only
 if the repository has a **Merge into** branch; you can set one while the
 strategy is a pull request. Checks before merging, protected paths and "Always
-ask for review before fixing" apply as before.
+ask before fixing" apply as before.
 
 For example, with the box ticked and `dev` as the branch, these rules:
 
@@ -218,8 +217,7 @@ into that branch, so point it at a branch you test before releasing.
 ### What Kaido recommends for a pull request
 
 Kaido looks at each open pull request on GitHub that is not a draft and says
-what it recommends, with a sentence or two why. It uses the model of the AI issue
-reviewer, about one request for each new commit; without a model only the fixed
+what it recommends, with a sentence or two why. It uses the same AI model as triage, about one request for each new commit; without a model only the fixed
 rules speak. The model sees the diff, the description and a few places in the
 code, not the whole app, and anybody can write what it reads. So it is advice:
 look yourself where a mistake would hurt.
@@ -228,8 +226,8 @@ look yourself where a mistake would hurt.
 
 The fixer works on open pull requests by one rule, under Settings, Fixer. It
 adds commits and leaves the merge to you, until you turn on **May merge and close
-by itself**. It then judges each open pull request by the rule, with the
-scheduled review: merge it once its checks pass, get it green first, close it as
+by itself**. It then judges each open pull request by the rule, on the
+triage schedule: merge it once its checks pass, put it right first, close it as
 out of date, or leave it for you. Its card says which and why. An app can add to
 the rule for its repositories.
 
@@ -241,7 +239,7 @@ what a fix run opened.
 
 A pull request's text and release notes can be written by anybody, and the model
 reads them. Kaido checks the limits above itself, but a text that sways the model
-could still get a green pull request merged or closed. Use branch protection, and
+could still get a pull request with passing checks merged or closed. Use branch protection, and
 name protected paths, where that would hurt. Each judgement is a session on your
 Claude account: at most 10 in 24 hours for each organization, unless you set
 another limit in the Fixer settings, besides those you start with **Run the
@@ -249,20 +247,20 @@ fixer**.
 
 ### Severity
 
-The AI issue reviewer says what kind each issue is and rates bugs from S1 (down,
+Triage says what kind each issue is and rates bugs from S1 (down,
 data lost or people exposed) to S4 (small or cosmetic). Your rules can define
 the levels differently. You can change both on the issue; your choice stays
 until you clear it.
 
 ### Telling the fixer something
 
-On an issue, choose **For the fixer** where you write a note. A running session
+On an issue, write a **Comment**. A running session
 gets it at once, and so does one whose pull request is still open, also when it
 is with you. Every later fix run of the issue has it. It starts no run.
 
 ### Who decides what is wrong
 
-A report is a claim. The AI issue reviewer cannot see your code, so it says what
+A report is a claim. Triage cannot see your code, so it says what
 was reported, not that it is right. The fixer reads the code, checks the
 problem, looks for the cause and chooses its own fix, also when the report
 proposes one and also for a trusted request. When it is done it writes a note
@@ -285,8 +283,7 @@ There are three places, each for something else:
   on the base branch, so that a report or an open pull request cannot change
   them. Both texts in Kaido come before them.
 
-Every fix and every session on a pull request gets the first two, and the AI
-issue reviewer sees them. They are your own words and the fixer follows them,
+Every fix and every session on a pull request gets the first two, and triage takes them into account. They are your own words and the fixer follows them,
 so put no secrets in them; email addresses are kept, for commit authors.
 Without them a fix session pushes its one branch and opens nothing. With them
 it may also, if they ask, push one more branch whose name starts with
@@ -328,11 +325,11 @@ repository asks of one that others can see always waits until you have read it.
 A session may end without a change. "Already fixed" and "not a bug" close the
 issue and tell the watchers. When you chose the fix yourself, "not a bug" comes
 back to you instead, and approving it closes the issue. "Needs a person" sends
-it to your review as a card: what the issue is about, what is asked, and a button
-for each answer, the recommended one first. You can always type another answer. If the reviewer starts the next fix before anybody answered, it becomes a
+it to you as a card: what the issue is about, what is asked, and a button
+for each answer, the recommended one first. You can always type another answer. If triage starts the next fix before anybody answered, it becomes a
 pull request and is not merged. A trusted request closes by
 itself only when it is already fixed; "not a bug" is up to you. The fixer never
-closes an issue with a comment it had not received. An issue that got a new report after the session started is reviewed again. The
+closes an issue with a comment it had not received. An issue that got a new report after the session started is triaged again. The
 session has read what the public wrote, so check closed issues if that matters
 to you.
 
@@ -342,7 +339,7 @@ The fixer can file an issue for a problem outside its task: a permission or tool
 it lacks, a separate bug, or something wrong with Kaido. It is marked as filed by
 the fixer, and a fix for it needs your approval, unless you turn on "Fix what the
 fixer files itself" under **Rules**. A change in another repository needs that
-one on the list above. The AI issue reviewer still looks first.
+one on the list above. Triage still comes first.
 Choose under **Settings, Fixer** which app gets the problems with Kaido itself;
 without one they stay on the run.
 
@@ -355,11 +352,11 @@ A run that such a change would let go on waits for the issue and goes on by
 itself once you close it as fixed, or its fix is merged. For a fix in Kaido it
 waits until your Kaido has started again, so deploy the fix with that start.
 
-### Red/green
+### Reproducing bugs first
 
 Two boxes in a repository's fix setup, both off at first.
 
-- **Red/green: reproduce bugs with a failing test first.** For a bug that a
+- **Reproduce bugs with a failing test first.** For a bug that a
   test can prove, one session writes the smallest failing test and pushes only
   that. A second starts from it, checks the test, corrects it if it is wrong,
   and fixes the bug. Both are one fix run.
@@ -368,7 +365,7 @@ Two boxes in a repository's fix setup, both off at first.
   gets those notes and looks for the cause. It fixes the bug only if it finds
   one, and else sends it to you. Bugs a test cannot prove are fixed as usual.
 
-**Reproduce** on a reviewed bug writes the test and stops there. The issue
+**Reproduce** on what triage found to be a bug writes the test and stops there. The issue
 stays as it is, and a later fix starts from the branch. The branch with only
 a failing test is never merged and gets no pull request. Kaido does not run
 the test itself: it takes the session's word that it fails.

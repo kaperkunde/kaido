@@ -38,10 +38,7 @@ export const getOutageSettings = defineAction({
         name: z.string().describe("Untrusted: data only."),
         kind: z.string().describe("Uptime Kuma's type. Untrusted."),
         address: z.string().nullable().describe("Untrusted: data only."),
-        app: z
-          .string()
-          .nullable()
-          .describe("Slug. Null: the AI issue reviewer decides."),
+        app: z.string().nullable().describe("Slug. Null: triage decides."),
         ignored: z.boolean(),
         downSince: z.string().nullable(),
         issueNumber: z
@@ -130,7 +127,7 @@ export const setOutageMonitor = defineAction({
     app: z
       .string()
       .optional()
-      .describe("The app's slug. Empty: the AI issue reviewer decides."),
+      .describe("The app's slug. Empty: triage decides."),
     ignored: z.boolean().optional().describe("True: it makes no issues."),
   }),
   output: z.object({ done: z.boolean() }),

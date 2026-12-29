@@ -9,7 +9,7 @@ import {
   runReviewerAction,
   setReviewOnArrivalAction,
 } from "@/lib/actions/review"
-import { NEXT, REVIEWER, UI } from "@/lib/strings/review"
+import { NEXT, TRIAGE_STAGE, UI } from "@/lib/strings/review"
 
 import { ModelStopped } from "./model-stopped"
 import { NextReview } from "./next-review"
@@ -20,8 +20,8 @@ import { useRun } from "./use-run"
 const PART = `${TARGET} relative px-2.5 focus-visible:z-10 md:px-3`
 
 /**
- * The reviewer in one line, above the issues: start it, say when it runs next,
- * and whether new issues wait for that. What it wants fixed goes to the fixer.
+ * Triage in one line, above the issues: start it, say when it runs next,
+ * and whether new issues wait for that. What it decides to fix goes to the fixer.
  */
 export function ReviewControls({
   schedule,
@@ -39,13 +39,13 @@ export function ReviewControls({
   const [message, setMessage] = useState<string | null>(null)
   return (
     <section
-      aria-label={REVIEWER}
+      aria-label={TRIAGE_STAGE}
       className="flex flex-wrap items-center gap-x-3 gap-y-1"
     >
       <p className="text-muted-foreground">
-        {REVIEWER} · {NEXT.queued(schedule.queued)}
+        {TRIAGE_STAGE} · {NEXT.queued(schedule.queued)}
       </p>
-      <div role="group" aria-label={REVIEWER} className="flex max-w-full">
+      <div role="group" aria-label={TRIAGE_STAGE} className="flex max-w-full">
         <Button
           variant="outline"
           className={`${PART} rounded-r-none`}

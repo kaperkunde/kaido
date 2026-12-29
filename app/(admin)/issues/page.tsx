@@ -27,6 +27,7 @@ import {
   listReviewQueue,
 } from "@/lib/core/actions/review"
 import { VERDICT_KINDS } from "@/lib/core/contracts/verdict"
+import { decisionLabel } from "@/lib/core/issues/labels"
 import { paths } from "@/lib/core/urls"
 import { Severity } from "@/lib/generated/prisma/enums"
 import { runQuery } from "@/lib/server/action"
@@ -76,7 +77,7 @@ export default async function IssuesPage({
   }
 
   // What waits is worked through on top, unless a search is under way. The
-  // "waiting for review" filter shows nothing else.
+  // "waiting for you" filter shows nothing else.
   const onlyWaiting = filter.status === "waiting_review"
   const triaging =
     page === 1 &&
@@ -182,7 +183,7 @@ export default async function IssuesPage({
               ["open", "Status: open"],
               ["all", "Status: all"],
               ["new", "New"],
-              ["waiting_review", "Waiting for review"],
+              ["waiting_review", "Waiting for you"],
               ["waiting_reporter", "Waiting for reporter"],
               ["fix_running", "Fix running"],
               ["closed", "Closed"],
@@ -205,11 +206,11 @@ export default async function IssuesPage({
               </summary>
               <div className="grid grid-cols-2 gap-2 pt-1 md:flex md:flex-wrap">
                 {select("verdict", UI.verdict, filter.verdict ?? "any", [
-                  ["any", "Verdict: any"],
+                  ["any", UI.anyVerdict],
                   ["none", UI.notDecided],
                   ...VERDICT_KINDS.map((kind): [string, string] => [
                     kind,
-                    kind.replace("_", " "),
+                    decisionLabel({ kind }),
                   ]),
                 ])}
                 {select(
@@ -219,7 +220,7 @@ export default async function IssuesPage({
                   [
                     ["any", "Channel: any"],
                     ["api", "API"],
-                    ["forge", "Forge"],
+                    ["forge", "GitHub or Forgejo"],
                     ["portal", "Portal"],
                     ["admin", "Admin"],
                     ["monitor", "Outage"],
@@ -247,11 +248,11 @@ export default async function IssuesPage({
                 ])}
                 {select(
                   "maybe",
-                  "Maybe-duplicate",
+                  "Possible duplicate",
                   filter.maybeDuplicate ? "1" : "",
                   [
-                    ["", "Maybe-duplicate: any"],
-                    ["1", "Maybe-duplicates only"],
+                    ["", "Possible duplicates: any"],
+                    ["1", "Possible duplicates only"],
                   ],
                 )}
               </div>

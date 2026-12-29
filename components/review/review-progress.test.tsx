@@ -27,7 +27,7 @@ describe("the review of a new issue", () => {
 
   it("says when it runs, and can be started before that", () => {
     const at = new Date(Date.now() + 5 * 60 * 60_000).toISOString()
-    expect(html("scheduled", at)).toContain("Review in 5 hours")
+    expect(html("scheduled", at)).toContain("Triage in 5 hours")
     expect(html("scheduled", at)).toContain(PROGRESS.now)
     expect(html("unscheduled")).toContain(PROGRESS.now)
     // New issues reviewed as they come in are always here.

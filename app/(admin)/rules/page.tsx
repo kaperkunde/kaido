@@ -19,14 +19,26 @@ import {
 } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
-import { REVIEWER, UI } from "@/lib/strings/review"
+import { TRIAGE_STAGE, UI, VERDICT } from "@/lib/strings/review"
+
+/** By the keys of a run's counts: a kind, or "close:" and the reason. */
+const labels: Record<string, string> = {
+  fix: VERDICT.fix(),
+  ask: VERDICT.ask,
+  duplicate: VERDICT.duplicate(),
+  human_review: VERDICT.human_review,
+  hold: VERDICT.hold,
+  ...Object.fromEntries(
+    Object.entries(VERDICT.close).map(([why, label]) => [
+      `close:${why}`,
+      label,
+    ]),
+  ),
+}
 
 function counted(counts: Record<string, number>): string {
   return Object.entries(counts)
-    .map(
-      ([kind, count]) =>
-        `${count} ${kind.replace("close:", "close · ").replace("human_review", "human review")}`,
-    )
+    .map(([kind, count]) => `${count} ${labels[kind] ?? kind}`)
     .join(", ")
 }
 
@@ -131,7 +143,7 @@ export default async function RulesPage({
               </span>
               {last.error && (
                 <span className="text-destructive block">
-                  {REVIEWER}: {last.error}
+                  {TRIAGE_STAGE}: {last.error}
                 </span>
               )}
             </p>

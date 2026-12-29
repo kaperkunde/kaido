@@ -11,6 +11,7 @@ import { CancelFix } from "@/components/fix/close-or-cancel"
 import { withWords } from "@/components/fix/fixer-ask"
 import { Markdown } from "@/components/fix/markdown"
 import { Words } from "@/components/pulls/words"
+import { Pill } from "@/components/shared/pill"
 import {
   approveReviewAction,
   commentToFixerAction,
@@ -286,7 +287,7 @@ export function DecisionCard({
     })
 
   /**
-   * A comment the AI issue reviewer and the fixer read. It answers nothing,
+   * A comment that triage and the fixer read. It answers nothing,
    * unless there is no other way to answer now.
    */
   const save = () =>
@@ -466,6 +467,7 @@ export function DecisionCard({
   // It stands above, whole or to be opened there.
   const below = reasoning && reasoning !== why ? reasoning : null
   const words = item.question ? CARD.other : QUEUE.comment
+  const stage = CARD.stage[item.fixerNoteStep ? "fixing" : "triage"]
 
   return (
     <article
@@ -476,6 +478,8 @@ export function DecisionCard({
         : { "aria-labelledby": `${id}-title` })}
       className={`bg-card rounded-card flex min-w-0 flex-col gap-3 border p-4 ${onPage ? "border-warning" : "border-border"}`}
     >
+      {/* Triage asks what should happen; the fixer asks while it works. */}
+      {onPage && <Pill className="self-start">{stage}</Pill>}
       {!onPage && (
         <div className="-mb-2">
           <h3 id={`${id}-title`} className="font-semibold break-words">
@@ -488,6 +492,7 @@ export function DecisionCard({
             </Link>
           </h3>
           <div className="text-muted-foreground -mt-3 flex flex-wrap items-center gap-x-2 text-xs md:mt-0">
+            <Pill>{stage}</Pill>
             <span>{item.appName}</span>
             <Rating
               number={number}

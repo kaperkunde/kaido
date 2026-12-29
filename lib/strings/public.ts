@@ -119,25 +119,25 @@ export const publicStrings = {
     "Your address is confirmed. We will keep you posted. Signed in with it, you find this under “My issues”.",
 
   aboutTitle: "About Kaido",
-  aboutTagline: "Feedback in, fixes out.",
+  aboutTagline: "Where your report goes, and what happens with it.",
   aboutIntro:
     "Kaido is open-source, self-hosted support for small teams. It runs this page.",
   aboutSteps: [
     [
       "Collect",
-      "API, forge issues or a public portal. All three land in one store.",
+      "Reports come from an app, a code repository or a page like this one.",
     ],
     [
       "Merge",
-      "Similar reports collapse into one issue, each reporter counted as a +1.",
+      "Reports about the same problem become one issue. Everybody who sent one is counted.",
     ],
     [
-      "Decide",
-      "An AI issue reviewer follows your rules, written in plain text.",
+      "Triage",
+      "AI sorts each issue by the team’s rules: fix it, ask for more, or close it. It can leave the choice to the team.",
     ],
     [
       "Fix",
-      "Claude Code opens a pull request, or merges when CI passes. Reporters hear back.",
+      "A coding agent works on what triage or the team chose to fix. Those who gave an address hear back.",
     ],
   ] as const,
   source: "Source code",

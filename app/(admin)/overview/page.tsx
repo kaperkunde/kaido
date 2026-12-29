@@ -13,7 +13,7 @@ import { getOverview, listReviewQueue } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
-import { NEXT, QUEUE, UI } from "@/lib/strings/review"
+import { NEXT, QUEUE, TRIAGE_STAGE, UI } from "@/lib/strings/review"
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
@@ -93,9 +93,9 @@ export default async function OverviewPage() {
           <RecentFixRuns orgId={org.id} limit={5} />
 
           <section className={`${CARD} flex flex-col gap-2`}>
-            <h2>AI issue reviewer</h2>
+            <h2>{TRIAGE_STAGE}</h2>
             <p>
-              {schedule.onArrival && `${UI.onArrival}. `}
+              {schedule.onArrival && `${UI.onArrivalNow} `}
               {UI.every[schedule.frequency]}
               {schedule.frequency !== "manual" &&
                 ` · ${schedule.time} (${schedule.timezone})`}

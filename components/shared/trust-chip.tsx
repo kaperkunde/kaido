@@ -6,7 +6,7 @@ const TRUST: Record<TrustLevel, [string, Tone]> = {
   verified_email: ["Verified email", "success"],
   unverified_email: ["Unverified email", "warning"],
   anonymous: ["Anonymous", "neutral"],
-  forge_account: ["Forge account", "primary"],
+  forge_account: ["GitHub or Forgejo account", "primary"],
 }
 
 export function TrustChip({
