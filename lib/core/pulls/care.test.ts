@@ -2,8 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { NOT_IN_COMMIT } from "@/lib/core/fix/note"
 import { timelineOf } from "@/lib/core/fix/store"
+import { tick } from "@/lib/core/fix/tick"
 import { setConfidential } from "@/lib/core/issues/confidential"
+import { holdPull, resumePull } from "@/lib/core/issues/hold"
 import { tick as reviewTick } from "@/lib/core/review/tick"
+import type { Db } from "@/lib/db"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeFixRun, makeIssue, makeOrg } from "@/test/factories"
 import { mcpCall } from "@/test/mcp"
@@ -722,4 +725,33 @@ describe("how much the rule may start", () => {
     })
     expect(await care(repo.orgId, "schedule")).toMatchObject({ started: 1 })
   })
+})
+
+it("does not start on a pull request that is put on hold that moment", async () => {
+  const repo = await bench.repo()
+  bench.open(repo.fullName, 1)
+  await care(repo.orgId, "schedule")
+  const by = { userId: (await makeAdmin(test.db)).id, name: "Kim" }
+  const at = { orgId: repo.orgId, repoId: repo.id, number: 1, by }
+  let pressed = false
+  const db = test.db.$extends({
+    query: {
+      pullRun: {
+        async updateMany({ args, query }) {
+          if (args.data.state === "starting" && !pressed) {
+            pressed = true
+            await holdPull(test.db, { ...at, now: bench.now() })
+          }
+          return query(args)
+        },
+      },
+    },
+  })
+  await tick(db as unknown as Db, new Date(+bench.now() + 60_000))
+  expect(pressed).toBe(true)
+  expect(bench.sessions().filter(({ stopped }) => !stopped)).toEqual([])
+  expect(await bench.run(repo.id)).toMatchObject({ state: "queued" })
+  await resumePull(test.db, { ...at, now: bench.now() })
+  await bench.pass(5)
+  expect(await bench.run(repo.id)).toMatchObject({ state: "running" })
 })

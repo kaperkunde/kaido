@@ -270,6 +270,7 @@ async function reopenFromForge(
             : "open",
       closeReason: null,
       closedAt: null,
+      openedAt: now,
     },
   })
   if (count === 0) return false

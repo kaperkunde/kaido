@@ -23,6 +23,7 @@ import {
   readRecommended,
   shortRepo,
 } from "./labels"
+import { oldStatus, WITH_PERSON } from "./old-status"
 import { waitingForYou } from "./waiting"
 
 /** What the lists show of an issue. */
@@ -92,6 +93,7 @@ export type IssueRow = {
   confidential: boolean
   /** Where its repository reports come from. */
   provider: ForgeProvider | null
+  /** As before there was a state (`oldStatus`). */
   status: IssueStatus
   /** What it is at, whose move it is, and why. */
   state: StateView
@@ -159,6 +161,8 @@ export function issueRow(
   progress: Awaited<ReturnType<typeof reviewProgress>> | null,
   /** From issueStates(). */
   state: State | undefined,
+  /** From oldStatus(). */
+  statusOf: Awaited<ReturnType<typeof oldStatus>>,
 ): IssueRow {
   const [verdict] = row.verdicts
   return {
@@ -175,7 +179,7 @@ export function issueRow(
     provider:
       row.reports.find((report) => report.repo)?.repo?.connection.provider ??
       null,
-    status: row.status,
+    status: statusOf(row),
     state: stateView(state!),
     kind: row.kind,
     severity: row.severity,
@@ -224,6 +228,8 @@ async function whereFor(
     (filter.state === "done" ? "closed" : filter.state ? "all" : "open")
   if (status === "open") and.push({ status: { not: "closed" } })
   else if (status !== "all") and.push({ status })
+  // Those are given as open.
+  if (status === "fix_running") and.push({ NOT: WITH_PERSON })
   if (filter.state) {
     const states = await issueStates(
       db,
@@ -306,15 +312,12 @@ export async function listIssueRows(
       repoNames(db, orgId),
       reviewProgress(db, orgId, now),
     ])
-  const states = await issueStates(
-    db,
-    orgId,
-    { id: { in: rows.map((row) => row.id) } },
-    now,
-  )
+  const ids = rows.map((row) => row.id)
+  const states = await issueStates(db, orgId, { id: { in: ids } }, now)
+  const statusOf = await oldStatus(db, ids)
   return {
     issues: rows.map((row) =>
-      issueRow(row, repos, progress, states.get(row.id)),
+      issueRow(row, repos, progress, states.get(row.id), statusOf),
     ),
     matching,
     total,

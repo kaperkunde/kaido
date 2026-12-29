@@ -463,12 +463,14 @@ const countTry = (db: Db, id: string) =>
  */
 export async function completeCards(db: Db, now: Date): Promise<number> {
   // Nothing says why these wait. They still have to be seen. Not at once: its
-  // status is written a moment before the verdict.
+  // status is written a moment before the verdict. What the fixer asked is put
+  // again as it was (`fix/repair.ts`).
   const bare = await db.issue.findMany({
     where: {
       ...incomplete,
       updatedAt: { lt: new Date(now.getTime() - SETTLED_MS) },
       verdicts: { none: { state: "awaiting_review" } },
+      fixRuns: { none: { reproduceOnly: false } },
     },
     select: { id: true },
   })

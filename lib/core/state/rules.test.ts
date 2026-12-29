@@ -11,6 +11,7 @@ import { issuesToReview } from "@/lib/core/review/select"
 import { tick as reviewTick } from "@/lib/core/review/tick"
 import { reviewsIdle } from "@/lib/core/review/run"
 import { resetEnv } from "@/lib/env"
+import type { Db } from "@/lib/db"
 import type { FixState } from "@/lib/generated/prisma/enums"
 import { ASK, withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -455,5 +456,242 @@ describe("one owner", () => {
     })
     await pass(5)
     expect(await said(live)).not.toMatch(/^triage/)
+  })
+
+  /** Its row was last written now, by the clock of the test. */
+  const written = (of: Of) =>
+    test.db.issue.update({
+      where: { id: of.issue.id },
+      data: { updatedAt: now },
+    })
+  const reopen = (of: Of) => on(of, "reopen_issue")
+  const inMain = (of: Of, sha: string) =>
+    fakes.forge.diffs.set(`${of.repo.fullName}:main...${sha}`, {
+      files: [],
+      additions: 0,
+      deletions: 0,
+    })
+  const onBranch = (data = {}) =>
+    with_("branch_only", {
+      branch: "claude/task-1",
+      baseBranch: "main",
+      strategy: "branch_only",
+      headSha: "sha1",
+      finishedAt: now,
+      ...data,
+    })
+
+  it("9: a branch merged before the issue was opened again solves nothing", async () => {
+    const of = await onBranch()
+    inMain(of, "sha1")
+    await pass(15)
+    expect(await said(of)).toMatch(/^done fixed/)
+
+    // As the version before left it: closed by hand, the run never looked at.
+    const old = await onBranch({ headSha: "sha2" })
+    await decide(old, { kind: "close", reason: "fixed" })
+    inMain(old, "sha2")
+    now = new Date(now.getTime() + 60_000)
+    await reopen(old)
+    fakes.mail.length = 0
+    for (let i = 0; i < 4; i++) await pass(15)
+    expect(await said(old)).toBe("needs_you question fixer")
+    expect((await card(old)).question).toBe("Try again?")
+    expect(fakes.mail).toEqual([])
+  })
+
+  it("9: one merged after the issue was opened again solves it", async () => {
+    const of = await onBranch()
+    await decide(of, { kind: "close", reason: "fixed" })
+    now = new Date(now.getTime() + 60_000)
+    await reopen(of)
+    await pass(15)
+    expect(await said(of)).toBe("needs_you question fixer")
+    inMain(of, "sha1")
+    await pass(15)
+    expect(await said(of)).toMatch(/^done fixed/)
+  })
+
+  it("9: the branch of an old run leaves the newer one at work", async () => {
+    const of = await onBranch()
+    await makeFixRun(test.db, {
+      issueId: of.issue.id,
+      repoId: of.repo.id,
+      state: "session_running",
+      sessionId: "session_9",
+      startedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    fakes.fixer.sessions.set("session_9", {
+      run: {} as never,
+      poll: { state: "working" },
+      stopped: false,
+      archived: false,
+      messages: [],
+      declined: [],
+    })
+    inMain(of, "sha1")
+    await pass(15)
+    await pass(15)
+    expect(await said(of)).toBe("fixing working fixer")
+    expect((await runs(of)).at(-1)!.state).toBe("session_running")
+  })
+
+  it("10: the fixer goes on by itself once the other issue is over", async () => {
+    const of = await with_("failed", { error: "Lost.", finishedAt: now })
+    const other = await reported(of)
+    await pass(5)
+    await decide(of, { kind: "hold", waitsFor: other.issue.number })
+    expect(await said(of)).toBe("waiting issue fixer")
+    await pass(5)
+    expect(await said(of)).toBe("waiting issue fixer")
+    await act(of, "close_issue", {
+      number: other.issue.number,
+      reason: "not_a_bug",
+    })
+    await written(of)
+    await pass(5)
+    expect(await said(of)).toMatch(/^fixing/)
+    expect(await runs(of)).toHaveLength(2)
+  })
+
+  it("10: a reporter's answer sends it on, however late the tick is", async () => {
+    const of = await working()
+    await says(of, ASKS)
+    await decide(of, { kind: "ask", question: "Which version?" })
+    expect(await said(of)).toBe("waiting reporter fixer")
+    now = new Date(now.getTime() + 60_000)
+    await ingestReport(test.db, {
+      appId: of.app.id,
+      channel: "api",
+      text: "Version 3.",
+      reporter: {
+        externalId: of.reporter.externalId,
+        email: "someone@example.org",
+      },
+      issueNumber: of.issue.number,
+      now,
+    })
+    await written(of)
+    await pass(10)
+    expect(await said(of)).toMatch(/^fixing/)
+    expect(await runs(of)).toMatchObject([{ state: "session_running" }])
+    expect((await session(of)).messages.at(-1)).toContain("Version 3.")
+  })
+
+  it("11: a question that settling did not write is asked again", async () => {
+    const failed = await with_("failed", { error: "Lost.", finishedAt: now })
+    const asks = await working()
+    await says(asks, ASKS)
+    // What is left where Kaido stopped between the status and the question.
+    for (const { issue } of [failed, asks]) {
+      await test.db.verdict.deleteMany({ where: { issueId: issue.id } })
+      await test.db.issue.update({
+        where: { id: issue.id },
+        data: { status: "waiting_review", updatedAt: now },
+      })
+    }
+    await pass(5)
+    expect((await card(failed)).question).toBe("Try again?")
+    expect((await card(asks)).question).toBe(ASK.question)
+    for (const of of [failed, asks]) {
+      expect(await said(of)).toBe("needs_you question fixer")
+    }
+  })
+
+  /** The database, where something happens right before a run starts. */
+  function whenStarting(press: () => Promise<unknown>) {
+    let pressed = false
+    const db = test.db.$extends({
+      query: {
+        fixRun: {
+          async updateMany({ args, query }) {
+            if (args.data.state === "starting" && !pressed) {
+              pressed = true
+              await press()
+            }
+            return query(args)
+          },
+        },
+      },
+    })
+    return { db: db as unknown as Db, pressed: () => pressed }
+  }
+
+  it("12: a hold pressed while a session goes on stops it", async () => {
+    const of = await working()
+    await says(of, ASKS)
+    await decide(of, { kind: "fix", repoId: of.repo.id })
+    const [before] = await runs(of)
+    expect(before!.state).toBe("queued")
+    const told = (await session(of)).messages.length
+    now = new Date(now.getTime() + 60_000)
+    const { db, pressed } = whenStarting(() => decide(of, { kind: "hold" }))
+    await tick(db, now)
+    expect(pressed()).toBe(true)
+    expect(await said(of)).toMatch(/^on_hold/)
+    expect((await session(of)).messages).toHaveLength(told)
+    const [after] = await runs(of)
+    expect(after).toMatchObject({ state: "queued", attempts: before!.attempts })
+    await on(of, "resume_issue")
+    await pass()
+    expect(await said(of)).toBe("fixing working fixer")
+    expect((await session(of)).messages).toHaveLength(told + 1)
+  })
+
+  it("12: a hold pressed while a session starts stops it", async () => {
+    const of = await reported(await setUp())
+    await decide(of, { kind: "fix", repoId: of.repo.id })
+    now = new Date(now.getTime() + 60_000)
+    const { db, pressed } = whenStarting(() => decide(of, { kind: "hold" }))
+    await tick(db, now)
+    expect(pressed()).toBe(true)
+    await pass()
+    expect(await said(of)).toMatch(/^on_hold/)
+    const atWork = () =>
+      [...fakes.fixer.sessions.values()].filter(({ stopped }) => !stopped)
+    expect(atWork()).toEqual([])
+    await on(of, "resume_issue")
+    await pass()
+    expect(await said(of)).toBe("fixing working fixer")
+    expect(atWork()).toHaveLength(1)
+    expect(await runs(of)).toHaveLength(1)
+  })
+
+  it("13: two presses of Try again at once make one run", async () => {
+    const of = await with_("failed", { error: "Lost.", finishedAt: now })
+    const { id } = (await runs(of))[0]!
+    await Promise.all(
+      [1, 2, 3].map(() => act(of, "retry_fix_run", { runId: id })),
+    )
+    expect(await runs(of)).toHaveLength(2)
+  })
+
+  it("14: one that is moved says Triage at once", async () => {
+    const of = await with_("failed", { error: "Lost.", finishedAt: now })
+    await pass(5)
+    expect((await card(of)).question).toBe("Try again?")
+    const kit = await makeApp(test.db, { name: "Kit", orgId: of.orgId })
+    // An outage may be any app's.
+    await test.db.issue.update({
+      where: { id: of.issue.id },
+      data: {
+        outage: true,
+        reports: { updateMany: { where: {}, data: { channel: "monitor" } } },
+      },
+    })
+    now = new Date(now.getTime() + 60_000)
+    expect(
+      await act(of, "set_issue_app", {
+        number: of.issue.number,
+        app: kit.slug,
+      }),
+    ).toMatchObject({ ok: true })
+    expect(await said(of)).toMatch(/^triage \w+ triage$/)
+    await written(of)
+    await pass(10)
+    expect(await said(of)).toMatch(/^triage \w+ triage$/)
+    expect((await card(of)).question).not.toBe("Try again?")
   })
 })

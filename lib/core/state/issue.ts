@@ -33,6 +33,7 @@ export type RunFacts = {
   answerHeld: boolean
   fixingOn: boolean
   repo: string
+  createdAt: Date
   since: Date | null
 }
 
@@ -54,6 +55,8 @@ export type IssueFacts = {
   lastReviewedAt: Date | null
   answeredAt: Date | null
   createdAt: Date
+  /** Opened again, or moved to another app. */
+  openedAt: Date | null
   closedAt: Date | null
   /** A review has it in hand now. */
   reviewing: boolean
@@ -210,9 +213,11 @@ export function issueState(issue: IssueFacts, fixer: FixerFacts): State {
   if (issue.fixerSince && answeredAt && (!since || answeredAt > since)) {
     return at("fixing", "in_line", "fixer", "fixer", answeredAt)
   }
-  // Over, and the issue is not: no review of a later time took it up.
+  // Over, and the issue is not: no review of a later time took it up, and it
+  // was not given back to triage since.
   const ended =
     run &&
+    !(issue.openedAt && run.createdAt <= issue.openedAt) &&
     !(answeredAt && run.since && answeredAt > run.since) &&
     (!issue.lastReviewedAt || !run.since || run.since >= issue.lastReviewedAt)
   if (issue.fixerSince || ended) {

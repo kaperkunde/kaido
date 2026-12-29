@@ -6,6 +6,7 @@ import type {
 import { MAX_QUEUE_MS } from "@/lib/core/fix/free-machine"
 import { isUnderWay } from "@/lib/core/fix/restart"
 import { advance, landedFix, NO_CHECKS_MS } from "@/lib/core/fix/machine"
+import { heldPulls } from "@/lib/core/fix/pause-held"
 import { forgeFor } from "@/lib/core/forge"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { advancePull, landedPull } from "@/lib/core/pulls/run"
@@ -101,13 +102,21 @@ async function step(
   }
 }
 
-/** Takes out what no run stands behind any more. */
+/** Takes out what no run stands behind any more, and what a person holds. */
 async function sweep(db: Db, where: Prisma.MergeEntryWhereInput) {
   const entries = await db.mergeEntry.findMany({
     where,
     include: { pullRun: true, fixRun: true },
   })
-  const gone = entries.filter((entry) => !inLine(entry))
+  const held = new Map<string, number[]>()
+  for (const repoId of new Set(entries.map((entry) => entry.repoId))) {
+    held.set(repoId, await heldPulls(db, repoId))
+  }
+  // It gets in again by itself after the hold (`takeOutOfLine`).
+  const gone = entries.filter(
+    (entry) =>
+      !inLine(entry) || held.get(entry.repoId)!.includes(entry.prNumber),
+  )
   await db.mergeEntry.deleteMany({
     where: { id: { in: gone.map(({ id }) => id) } },
   })
@@ -857,11 +866,14 @@ async function land(
   })
   const ids = issues.map(({ id }) => id)
   const result = await locked(ids, async () => {
-    const closed = await db.issue.count({
-      where: { id: { in: ids }, status: "closed" },
+    const stopped = await db.issue.count({
+      where: {
+        id: { in: ids },
+        OR: [{ status: "closed" }, { heldAt: { not: null } }],
+      },
     })
-    // The next look leaves it to a person.
-    if (closed > 0) return null
+    // The next look leaves it to a person, or takes it out.
+    if (stopped > 0) return null
     // Taken out or stopped since: nothing lands.
     const claimed = await moveBatch(db, batch, {}, now)
     if (!claimed) return null

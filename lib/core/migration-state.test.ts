@@ -61,6 +61,10 @@ const run = (
        .map((value) => `,${value}`)
        .join("")});`
 
+const activity = (id: string, body: string, days: number) =>
+  `INSERT INTO "ActivityEntry" ("id","issueId","type","body","createdAt")
+   VALUES ('act-${id}-${++number}','${id}','status','${body}',now() - interval '${days} days');`
+
 const verdict = (
   id: string,
   kind: string,
@@ -198,6 +202,26 @@ const ROWS: [id: string, sql: string[], state: string][] = [
     "needs_you question triage",
   ],
   [
+    "moved-app-open",
+    [
+      issue("moved-app-open", "open"),
+      run("moved-app-open", "cancelled", { repo: "repo2" }),
+      activity("moved-app-open", "Sam moved this from Kit to Shop", 2),
+    ],
+    "triage no_model triage",
+  ],
+  [
+    "reopened",
+    [
+      issue("reopened", "open"),
+      run("reopened", "failed"),
+      activity("reopened", "Reopened", 3),
+      activity("reopened", "Reopened on GitHub", 2),
+      activity("reopened", "Resumed", 1),
+    ],
+    "needs_you failed fixer",
+  ],
+  [
     "only-tested",
     [
       issue("only-tested", "open", { lastReviewedAt: "now()" }),
@@ -261,6 +285,20 @@ describe("issues from before there was one state", () => {
     expect(rows.filter((row) => row.heldById)).toEqual([
       { id: "held", heldByName: "Sam", heldById: "sam" },
       { id: "held-with-fixer", heldByName: "Sam", heldById: "sam" },
+    ])
+  })
+
+  it("know when they were opened again or moved", async () => {
+    const rows = await db.issue.findMany({
+      where: { openedAt: { not: null } },
+      orderBy: { number: "asc" },
+      select: { id: true, openedAt: true },
+    })
+    const daysAgo = (at: Date | null) =>
+      Math.round((Date.now() - +at!) / (24 * 60 * 60_000))
+    expect(rows.map(({ id, openedAt }) => [id, daysAgo(openedAt)])).toEqual([
+      ["moved-app-open", 2],
+      ["reopened", 2],
     ])
   })
 
