@@ -1385,6 +1385,8 @@ model Issue {
   watchers      Watcher[]
   verdicts      Verdict[]         @relation("verdictIssue")
   duplicateIn   Verdict[]         @relation("verdictDuplicateOf")
+  /// The holds that wait for it.
+  heldBy        Verdict[]         @relation("verdictWaitsFor")
   activity      ActivityEntry[]
   fixRuns       FixRun[]
   notifications Notification[]
@@ -1571,6 +1573,9 @@ model Verdict {
   closeReason        CloseReason?
   duplicateOfId      String?
   duplicateOf        Issue?        @relation("verdictDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  /// hold: the issue that has to be solved first (lib/core/review/hold.ts).
+  waitsForId         String?
+  waitsFor           Issue?        @relation("verdictWaitsFor", fields: [waitsForId], references: [id], onDelete: SetNull)
   question           String?
   reasoning          String        @default("")
   /// human_review: the Decision it recommends.
@@ -1610,13 +1615,14 @@ model Verdict {
 
   @@index([issueId, createdAt])
   @@index([state])
+  @@index([waitsForId])
 }
 
 enum ReviewTrigger {
   schedule
   manual
   single
-  /// New issues, as they came in.
+  /// New issues, as they came in, and those whose wait for another is over.
   arrival
 }
 
