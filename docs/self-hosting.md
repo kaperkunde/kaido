@@ -337,7 +337,8 @@ or after 14 days, it asks you how to go on.
 The other repository must be linked, with fixing on. To approve such changes
 ahead, list the repositories under **Changes in other repositories** in the fix
 setup of the one that asks. A change then starts without you only if the first
-fix came from a trusted report or one an app sent with its key. What a private
+fix came from a trusted report. With "Ask before fixing reports from people who
+aren't trusted" off, one an app sent with its key and an address counts too. What a private
 repository asks of one that others can see always waits until you have read it.
 
 If a session finds that the whole issue belongs in another repository of the same
@@ -357,6 +358,15 @@ itself only when it is already fixed; "not a bug" is up to you. The fixer never
 closes an issue with a comment it had not received. An issue that got a new report after the session started is triaged again. The
 session has read what the public wrote, so check closed issues if that matters
 to you.
+
+### Who can start a fix
+
+A fix starts by itself only for requests by admins, by the people under
+**Settings, Trusted requesters** and by accounts an app may vouch for. For
+everybody else's report triage recommends and you press Fix, whatever your rules
+say. To let triage start those too, turn off "Ask before fixing reports from
+people who aren't trusted" under **Rules**. "Always ask before fixing" is each
+app's own switch beside it.
 
 ### When something stood in the fixer's way
 

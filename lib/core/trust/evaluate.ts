@@ -11,6 +11,7 @@ import { textHash, TRUSTED_TEXT_MAX } from "./text"
 
 export type Requester = {
   reportId: string
+  reporterId: string
   /** The text as it was checked. A run is built from this and nothing else. */
   text: string
   /** The author has commented since: a person reads that first. */
@@ -140,6 +141,7 @@ export async function trustedReports(
   return reports.flatMap((report): Requester[] => {
     const base = {
       reportId: report.id,
+      reporterId: report.reporterId,
       repoId: report.repoId,
       text: report.text,
       replied: report.repliedAt !== null,
@@ -216,6 +218,25 @@ export async function trustedReports(
       },
     ]
   })
+}
+
+/**
+ * The reporters whose words may send a trusted request on: those it is trusted
+ * for, as nobody else may start or restart its fix. Null: anybody's do. It is
+ * no trusted request, or the organization does not ask about others
+ * (`Organization.askUntrusted`).
+ */
+export async function heardOn(
+  db: Db,
+  issue: IssueKey,
+): Promise<string[] | null> {
+  const org = await db.organization.findUniqueOrThrow({
+    where: { id: issue.orgId },
+    select: { askUntrusted: true },
+  })
+  if (!org.askUntrusted) return null
+  const trusted = await trustedReports(db, issue)
+  return trusted.length > 0 ? trusted.map((row) => row.reporterId) : null
 }
 
 /**

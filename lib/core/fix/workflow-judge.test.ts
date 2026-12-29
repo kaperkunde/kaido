@@ -11,7 +11,13 @@ import {
 import type { ForgeFileChange } from "@/lib/core/contracts/forge"
 import { WORKFLOW_JUDGE } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
+import {
+  makeOrg,
+  makeApp,
+  makeIssue,
+  makeRepo,
+  makeReport,
+} from "@/test/factories"
 import {
   createFakeLlm,
   resetOverrides,
@@ -116,7 +122,10 @@ describe("a workflow change of the fixer", () => {
     source: "human" | "ai" = "human",
     script?: string,
   ) {
-    const app = await makeApp(test.db)
+    const app = await makeApp(test.db, {
+      // A stranger's report starts a fix here.
+      orgId: (await makeOrg(test.db, { askUntrusted: false })).id,
+    })
     const repo = await makeRepo(test.db, {
       appId: app.id,
       strategy: "merge_dev",

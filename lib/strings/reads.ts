@@ -34,18 +34,9 @@ export const READS = {
     "It asks for a repository that Kaido’s GitHub App cannot see. Give the App access to it first.",
   approval:
     "The fix would read a repository that needs your approval for a report like this.",
-  /** What triage wrote for outside the team names a private repository. */
-  named: (where: ("question" | "title" | "publicSummary")[]) =>
-    [
-      where.includes("question")
-        ? "The question may name a private repository. Read it before you send it."
-        : null,
-      where.some((part) => part !== "question")
-        ? "The new title or summary may name a private repository, so it was not used."
-        : null,
-    ]
-      .filter(Boolean)
-      .join(" "),
+  /** What triage would ask the reporter names a private repository. */
+  named:
+    "The question may name a private repository. Read it before you send it.",
   leftOut: "Started without a repository",
   leftOutWhy: (names: string[]) =>
     `${list(names)}: no longer visible, or it needs a person’s approval now.`,

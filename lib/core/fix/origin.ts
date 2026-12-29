@@ -3,6 +3,7 @@ import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
+import { UNTRUSTED_APPROVAL } from "@/lib/strings/review"
 
 import { approvedAhead, asksForChange } from "./companion"
 import { fromFixer, sendKeys } from "./findings"
@@ -34,10 +35,37 @@ export async function findingNeedsPerson(
 }
 
 /**
- * Whether all that led to an issue a fixer filed goes back to people whose
- * reports start a fix without a person: an admin, a trusted requester, or an
- * app that sent the report with its key. It follows each run a fixer filed the
- * issue in to what that run worked on, and so on, whoever approved a fix on the
+ * Why a person approves a fix that the AI issue reviewer wants for an issue in
+ * which somebody who is not trusted has a word, or null: nobody such has, or
+ * the organization does not ask for that (`Organization.askUntrusted`).
+ */
+export async function untrustedNeedsPerson(
+  db: Db,
+  issueId: string,
+): Promise<string | null> {
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    select: {
+      outage: true,
+      mainBranch: true,
+      org: { select: { askUntrusted: true } },
+      _count: { select: { reports: { where: { kind: "reply" } } } },
+    },
+  })
+  if (!issue.org.askUntrusted) return null
+  // Kaido writes the report of these itself. Others can only reply.
+  if ((issue.outage || issue.mainBranch) && issue._count.reports === 0) {
+    return null
+  }
+  return (await fromTrusted(db, issueId)) ? null : UNTRUSTED_APPROVAL
+}
+
+/**
+ * Whether all that led to an issue goes back to people whose reports start a
+ * fix without a person: an admin, a trusted requester, or, where the
+ * organization does not ask about people who are not trusted, an app that sent
+ * the report with its key. For an issue a fixer filed it follows each run
+ * it was filed in to what that run worked on, and so on, whoever approved a fix on the
  * way. What cannot be told counts as no.
  */
 export const fromTrusted = (db: Db, issueId: string): Promise<boolean> =>
@@ -95,6 +123,10 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
     include: {
+      org: { select: { askUntrusted: true } },
+      _count: {
+        select: { messages: { where: { from: "forge", activityId: null } } },
+      },
       reports: {
         include: {
           reporter: { select: { blockedAt: true } },
@@ -105,6 +137,8 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
     },
   })
   if (issue.reports.length === 0) return null
+  // A comment from the forge that is not one of the team's.
+  if (issue.org.askUntrusted && issue._count.messages > 0) return null
   const trusted = await trustedReports(db, issue)
   // As for their own fix: a person reads what they added first.
   if (trusted.some((row) => row.replied)) return null
@@ -114,7 +148,8 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
   const allMayStart = others.every(
     (report) =>
       known.has(report.id) ||
-      (report.channel === "api" &&
+      (!issue.org.askUntrusted &&
+        report.channel === "api" &&
         report.trust !== "anonymous" &&
         !report.reporter.blockedAt &&
         !report.app.alwaysReviewFixes),

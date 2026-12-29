@@ -10,7 +10,7 @@ import {
 import { notifyWatchers } from "@/lib/core/notify"
 import { countCollapsed } from "@/lib/core/reporters/flood"
 import { hashToken } from "@/lib/core/security/tokens"
-import { addressOf, listedEntries } from "@/lib/core/trust/evaluate"
+import { addressOf, heardOn, listedEntries } from "@/lib/core/trust/evaluate"
 import { textHash, TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import {
   copyReportEmbedding,
@@ -584,6 +584,9 @@ export async function ingestReport(
       : {}),
   }
 
+  // Only who asked answers for a trusted request.
+  const heard = replyTo && (await heardOn(db, replyTo))
+
   const stored = await db.$transaction(async (tx) => {
     await lockApp(tx, app.id)
     if (forge) {
@@ -625,7 +628,9 @@ export async function ingestReport(
       })
       // The fixer met it again; that answers no question.
       const waited =
-        replyTo.status === "waiting_reporter" && input.channel !== "fixer"
+        replyTo.status === "waiting_reporter" &&
+        input.channel !== "fixer" &&
+        (!heard || heard.includes(reporter.id))
       const issue = await tx.issue.update({
         where: { id: replyTo.id },
         data: {

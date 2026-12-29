@@ -192,8 +192,12 @@ describe("the limits on reports of people nobody knows", () => {
   })
 })
 
-describe("a fix the AI issue reviewer wants", () => {
+describe("a fix the AI issue reviewer wants, where nobody is asked about strangers", () => {
   const decide = async (app: App) => {
+    await test.db.organization.update({
+      where: { id: app.orgId },
+      data: { askUntrusted: false },
+    })
     const repo = await makeRepo(test.db, { appId: app.id })
     const issue = await test.db.issue.findFirstOrThrow({
       where: { appId: app.id },

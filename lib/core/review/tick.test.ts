@@ -82,6 +82,7 @@ describe("new issues as they come in", () => {
     const { id: orgId } = await makeOrg(test.db, {
       reviewFrequency: "manual",
       reviewOnArrival: true,
+      askUntrusted: false,
       ...org,
     })
     const { id: appId } = await makeApp(test.db, { orgId, ...app })

@@ -82,7 +82,7 @@ async function setUp(
   repoData: RepoData = {},
   { rules = RULES, text = "Sync is broken", alwaysReviewFixes = false } = {},
 ) {
-  const org = await makeOrg(test.db, { rules })
+  const org = await makeOrg(test.db, { rules, askUntrusted: false })
   const app = await makeApp(test.db, { orgId: org.id, alwaysReviewFixes })
   const repo = await makeRepo(test.db, {
     appId: app.id,

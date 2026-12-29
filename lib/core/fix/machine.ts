@@ -145,7 +145,7 @@ import {
   type Seen,
 } from "./outside"
 import { handedOver, handoverNote, moveNote, readHandover } from "./handover"
-import { findingNeedsPerson } from "./origin"
+import { findingNeedsPerson, untrustedNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
 import { readQuiet } from "./quiet"
@@ -396,6 +396,14 @@ async function waitEnded(
 const triedAgain = (run: FixRun) =>
   timelineOf(run).some(({ event }) => event.startsWith(TRY_AGAIN.goesOn()))
 
+/** Whether triage's verdict alone starts it: its first run, before any work. */
+const startsAlone = async (db: Db, run: FixRun): Promise<boolean> =>
+  run.attempts === 0 &&
+  !triedAgain(run) &&
+  (await db.fixRun.count({
+    where: { verdictId: run.verdictId, id: { not: run.id } },
+  })) === 0
+
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
@@ -448,7 +456,14 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     run.attempts === 0 && verdict?.source === "ai"
       ? await handedOver(db, run.issueId, run.repoId, run.id)
       : null
-  const held = finding ?? handed?.needsPerson
+  // Not one a person had tried again: they said fix.
+  const untrusted =
+    run.trustedPerson === null &&
+    verdict?.source === "ai" &&
+    (await startsAlone(db, run))
+      ? await untrustedNeedsPerson(db, run.issueId)
+      : null
+  const held = finding ?? handed?.needsPerson ?? untrusted
   if (held) {
     await cancel(db, run, now, held)
     return handToPerson(db, run, now, {
