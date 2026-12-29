@@ -113,6 +113,12 @@ const problems = z
         .describe(
           "Only with ask_person: this change alone would let you go on, and you do so by yourself once it is there.",
         ),
+      whole: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Only with ask_person on an issue, and about repository: the whole issue belongs there, nothing is to change here and you pushed nothing. Kaido then hands the issue over, in place of wait.",
+        ),
     }),
   )
   .max(FINDINGS_MAX)
@@ -167,6 +173,7 @@ const problemText = ({
   title,
   details,
   wait,
+  whole,
 }: Problems[0]) =>
   [
     about === "repository"
@@ -174,7 +181,7 @@ const problemText = ({
       : `${FINDING_MARK} ${about}`,
     `Title: ${title}`,
     details,
-    ...(wait ? ["Wait: yes"] : []),
+    ...(whole ? ["Whole: yes"] : wait ? ["Wait: yes"] : []),
   ].join("\n")
 
 type End = {
@@ -213,6 +220,15 @@ async function end(
   }
   const written = write(row.pullRun)
   if ("problem" in written) return invalid(written.problem)
+  const misplaced = given.problems.findIndex(
+    ({ about, whole }) =>
+      whole && (about !== "repository" || !written.ask || row.pullRun),
+  )
+  if (misplaced !== -1) {
+    return invalid(
+      `problems.${misplaced}.whole: only with ask_person on an issue, and about repository.`,
+    )
+  }
   const said = [written.said, ...given.problems.map(problemText)].join("\n")
   const read = readFindings(said)
   if (read.told.length !== given.problems.length) {

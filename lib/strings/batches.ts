@@ -77,6 +77,8 @@ export const BATCH = {
   tested: "Test over",
   again: "Failed alone: tested once more",
   passedOnce: "Passed, but kept failing before: tested once more",
+  keptFailing: (names: string[]) =>
+    `Failed again and again before, and passed only once without it: ${named(names)}`,
   split: "Failed: each half is tested by itself",
   baseFails: (base: string) => `The same fails on ${base} alone`,
   blamed: (number: number) => `#${number} fails`,

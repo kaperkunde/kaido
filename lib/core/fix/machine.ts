@@ -1083,6 +1083,26 @@ async function othersBranch(db: Db, run: FixRun, branch: string) {
   return count > 0
 }
 
+/**
+ * The branch with commits that a run leaves behind without a pull request, or
+ * null. Where the forge cannot say, it is named: better once too often.
+ */
+async function leftBehind(db: Db, run: FixRun, polled: string | undefined) {
+  const branch = run.branch ?? usableBranch(polled, run)
+  if (!branch || (await othersBranch(db, run, branch))) return null
+  const linked = await forgeFor(db, run.repoId)
+  if (!linked.ok) return branch
+  const { forge, repo } = linked
+  const found = await forge.getBranch(repo, branch)
+  if (found.ok && !found.branch) return null
+  const from = run.buildsOnSha ?? run.testSha ?? run.baseBranch
+  const diff = await forge.compare(repo, from, branch)
+  // A failing test on its own is no work.
+  return diff.ok && diff.files.every((file) => run.testFiles.includes(file))
+    ? null
+    : branch
+}
+
 /** For the next failure, if there is one: what the session did about this one. */
 function saidOf(run: FixRun, text: string | undefined) {
   if (!text || returnsOf(run).length === 0) return undefined
@@ -1391,7 +1411,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   if (abandoned && handover.to) {
     const { at } = poll.lastMessage ?? {}
-    return abandon(db, run, now, abandoned, at, handover.to)
+    return abandon(db, run, now, abandoned, at, {
+      to: handover.to,
+      left: await leftBehind(db, run, poll.branch),
+    })
   }
   if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
     const kept = await keepPushed(db, run, now)
@@ -1921,8 +1944,11 @@ async function abandon(
   now: Date,
   { reason, note }: Abandoned,
   saidAt: string | undefined,
-  /** The repository its issue goes to instead. */
-  handTo: string | null = null,
+  /** The repository its issue goes to instead, and the branch it leaves. */
+  { to: handTo, left }: { to: string | null; left: string | null } = {
+    to: null,
+    left: null,
+  },
 ) {
   const label = handTo ?? ABANDON.reason[reason]
   const asked = reason === "needs_person"
@@ -1934,6 +1960,7 @@ async function abandon(
       abandonReason: reason,
       abandonNote: handTo ? handoverNote(handTo, note) : note,
       abandonSaidAt: timeOf(saidAt),
+      ...(left ? { branch: left } : {}),
       outcome: handTo
         ? HANDOVER.ended(handTo)
         : asked
@@ -1945,7 +1972,10 @@ async function abandon(
     now,
     handTo ? HANDOVER.event : ABANDON.timeline,
     // The note is shown whole beside the timeline: here a line of it will do.
-    `${label}: ${oneLine(note, 300)}`,
+    [
+      `${label}: ${oneLine(note, 300)}`,
+      ...(left ? [HANDOVER.left(left)] : []),
+    ].join("\n"),
   )
   if (done) await settle(db, done)
 }

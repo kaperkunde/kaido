@@ -106,6 +106,9 @@ export const HANDOVER = {
   /** In the run's timeline and the issue's activity. */
   event: "Handed the issue over",
   ended: (repo: string) => `Handed over to ${repo}`,
+  /** In the timeline, where it had pushed commits. */
+  left: (branch: string) =>
+    `What it pushed here stays on the branch ${branch}, without a pull request.`,
   /** Why a fix is suggested there. The rest is the session's words. */
   reason: (repo: string, words: string) =>
     `The fixer found that this belongs in ${repo}. It wrote: ${words}`,

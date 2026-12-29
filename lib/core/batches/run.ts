@@ -432,6 +432,48 @@ async function repeating(
 }
 
 /**
+ * What repeats with a change, though its last test does not say so, goes back
+ * to it. A test that fails now and then can have passed once without the change
+ * by chance: then the base branch is tested by itself first.
+ */
+async function blameRepeating(
+  place: Place,
+  batch: MergeBatch,
+  entries: MergeEntry[],
+  again: SeenRun[],
+): Promise<boolean> {
+  if (batch.control || !again.some(({ onePass }) => onePass)) {
+    return blame(place, batch, entries, again)
+  }
+  const names = BATCH.keptFailing(again.map(({ name }) => name))
+  return testBase(place, batch, again, names)
+}
+
+/** The base branch by itself, before `failing` counts against the change. */
+async function testBase(
+  { db, now }: Place,
+  batch: MergeBatch,
+  failing: ForgeCheckRun[],
+  event: string,
+): Promise<boolean> {
+  const failed = failing.map(({ name, url, suiteId }) => ({
+    name,
+    url,
+    suiteId: suiteId ?? null,
+    state: "failed",
+  }))
+  return Boolean(
+    await moveBatch(
+      db,
+      batch,
+      { state: "building", sha: null, control: true, failing: failed },
+      now,
+      event,
+    ),
+  )
+}
+
+/**
  * Whether one that kept failing in a batch before has passed only once in this
  * one: a single pass can be chance, also where it was tested with others.
  */
@@ -575,7 +617,7 @@ async function test(
       if (kept.control) return blame(place, kept, entries, failingOf(kept))
       // Passing once does not undo that it fails again and again with this one.
       const again = await repeating(place, kept, entries)
-      if (again.length > 0) return blame(place, kept, entries, again)
+      if (again.length > 0) return blameRepeating(place, kept, entries, again)
       if (await passedOnce(place, kept, entries)) {
         return Boolean(
           await rebuild(place, kept, BATCH.passedOnce, { tries: 1 }),
@@ -680,12 +722,12 @@ async function red(
   runs: ForgeCheckRun[],
   { failing, timedOut }: { failing: ForgeCheckRun[]; timedOut: boolean },
 ): Promise<boolean> {
-  const { db, linked, now } = place
+  const { linked } = place
   /** The last test says nothing of it. The ones before may. */
   const onBase = async (batch: MergeBatch) => {
     const again = await repeating(place, batch, entries)
     return again.length > 0
-      ? blame(place, batch, entries, again)
+      ? blameRepeating(place, batch, entries, again)
       : baseFails(place, batch)
   }
   if (current.control) {
@@ -718,21 +760,7 @@ async function red(
     !timedOut &&
     own.some(({ name }) => standsAt(base.runs, name) === "unknown")
   ) {
-    const failed = own.map(({ name, url, suiteId }) => ({
-      name,
-      url,
-      suiteId: suiteId ?? null,
-      state: "failed",
-    }))
-    return Boolean(
-      await moveBatch(
-        db,
-        batch,
-        { state: "building", sha: null, control: true, failing: failed },
-        now,
-        names,
-      ),
-    )
+    return testBase(place, batch, own, names)
   }
   return blame(place, batch, entries, own, timedOut)
 }

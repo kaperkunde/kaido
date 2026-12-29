@@ -13,6 +13,7 @@ import { requestMerge } from "@/lib/core/pulls/merge"
 import { FIX_END_TOOLS } from "@/lib/core/fix/task"
 import { PULL_END_TOOLS } from "@/lib/core/pulls/task"
 import { resetEnv } from "@/lib/env"
+import { HANDOVER } from "@/lib/strings/findings"
 import { ASK, askLine } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo } from "@/test/factories"
@@ -185,6 +186,31 @@ describe("the tools", () => {
       },
       "repository",
     ],
+    [
+      "hand_over_change",
+      {
+        ...NOTE,
+        problems: [
+          {
+            about: "repository",
+            repository: "acme/kit",
+            title: "x",
+            details: "y",
+            whole: true,
+          },
+        ],
+      },
+      "whole: only with ask_person",
+    ],
+    [
+      "ask_person",
+      {
+        found: "x",
+        form: ASK,
+        problems: [{ about: "app", title: "x", details: "y", whole: true }],
+      },
+      "whole: only with ask_person",
+    ],
   ])("%s says what is wrong, and keeps nothing", async (name, args, wrong) => {
     const { id, key } = await running()
     const answer = await call(name, { key, ...args })
@@ -254,6 +280,37 @@ describe("a fix", () => {
       where: { fixRunId: id },
     })
     expect(found.map((row) => row.title)).toEqual(["The import is slow"])
+  })
+
+  it("gives its whole issue to another repository", async () => {
+    const { id, key, issue, repo } = await running()
+    const kit = await makeRepo(test.db, {
+      orgId: repo.orgId,
+      appId: issue.appId,
+    })
+    const { failed, text } = await call("ask_person", {
+      key,
+      found: "Nothing here draws the button.",
+      form: ASK,
+      problems: [
+        {
+          about: "repository",
+          repository: kit.fullName,
+          title: "Draw the button",
+          details: "It comes from there.",
+          whole: true,
+        },
+      ],
+    })
+    expect({ failed, text }).toMatchObject({ failed: false })
+    await say(id)
+    expect(await read(id)).toMatchObject({
+      state: "abandoned",
+      outcome: HANDOVER.ended(kit.fullName),
+    })
+    expect(await test.db.fixerFinding.count({ where: { fixRunId: id } })).toBe(
+      0,
+    )
   })
 
   it("waits for a pull request", async () => {

@@ -750,17 +750,50 @@ describe("one that fails in another way at its last test", () => {
     await over(repo, 1, 2)
     expect(await states(repo, 2)).toEqual(["merged"])
     expect((await bench.run(repo.id, 1)).state).not.toBe("merged")
+    // Once is not enough, so the target branch was tested by itself too.
     expect(await seenOf(repo, 1)).toMatchObject([
       {
         name: HANG,
         seen: {
           with: { failed: 2, ran: 3 },
-          without: { failed: 0, ran: 1 },
+          without: { failed: 0, ran: 2 },
           repeats: true,
         },
       },
     ])
   })
+
+  it.each([
+    ["passes", []],
+    ["fails in another way", [DOWNLOAD]],
+  ])(
+    "is not blamed where the last test %s and the target branch fails too",
+    async (_, last) => {
+      const repo = await setUp([1, 2], slow)
+      fakes.forge.checks.set("sha:main", [
+        ciCheck("passed", HANG),
+        ciCheck(last.length > 0 ? "failed" : "passed", DOWNLOAD),
+      ])
+      script("sha:topic-1", [HANG], [HANG], last)
+      const checks = e2e
+      // It fails now and then: its one pass there was chance.
+      e2e = (inside, sha) =>
+        inside.some((one) => one.startsWith("sha:topic"))
+          ? checks(inside, sha)
+          : jobs.map((name) => ciCheck("failed", name))
+      await until(async () =>
+        (await batches(repo)).some(
+          ({ outcome }) => outcome === BATCH.baseFails("main"),
+        ),
+      )
+      expect((await bench.run(repo.id, 1)).failures).toEqual([])
+      expect(await states(repo, 1)).toEqual(["checking"])
+      // Once the target branch is another one, it is tested again and lands.
+      moveMain(repo, "sha:repaired")
+      await over(repo, 1)
+      expect(await states(repo, 1)).toEqual(["merged"])
+    },
+  )
 
   it("lands where the check never ran without it", async () => {
     const repo = await setUp([1, 2], slow)
