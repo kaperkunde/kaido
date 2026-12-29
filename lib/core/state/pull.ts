@@ -23,6 +23,8 @@ export type PullRunFacts = {
   turn: boolean
   outside: boolean
   machine: boolean
+  /** The update has to get older first. */
+  rests: boolean
   since: Date
 }
 
@@ -43,8 +45,8 @@ export type PullFacts = {
   draft: boolean
   /** Its checks run. */
   testing: boolean
-  /** The fixer takes it up by itself. */
-  solves: boolean
+  /** The fixer takes it up by itself: now, or what it leaves it for. */
+  solves: "now" | "update_bot" | "author" | "day_limit" | null
   /** Triage is still reading it. */
   looking: boolean
   createdAt: Date
@@ -90,7 +92,8 @@ export function pullState(pull: PullFacts, fixer: FixerFacts): State {
   if (pull.looking) {
     return { ...at("triage", "reading", "triage"), owner: "triage" }
   }
-  if (pull.solves) return at("fixing", "in_line", "fixer")
+  if (pull.solves === "now") return at("fixing", "in_line", "fixer")
+  if (pull.solves) return at("waiting", pull.solves, "nobody")
   if (pull.testing) return at("fixing", "tests", "nobody")
   if (fix) return fix
   return at("waiting", "forge", "nobody")
@@ -137,6 +140,7 @@ function pullRunState(
       if (run.waitsForIssue) {
         return at("waiting", "issue", "nobody", run.waitsForIssue)
       }
+      if (run.rests) return at("waiting", "update_age", "nobody")
       if (run.turn) return at("fixing", "in_line", "fixer")
       if (batch && !run.stuck) return batchState(batch, owner, run.since)
       if (run.stuck) {

@@ -40,7 +40,7 @@ export const sameTitle = (
 ) => pr.title.slice(0, 300) === run.title
 
 /** Signed by the bot, or by the forge for it: a name alone proves nothing. */
-const byBot = (commit: ForgeCommit, bot: string) =>
+export const byBot = (commit: ForgeCommit, bot: string) =>
   commit.verified &&
   commit.author === bot &&
   (commit.committer === bot || commit.committer === FORGE_ACCOUNT)

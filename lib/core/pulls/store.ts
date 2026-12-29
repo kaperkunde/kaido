@@ -43,6 +43,27 @@ export function waitsForTurn(
   return isStuck(run) && head === run.headSha && turn === true
 }
 
+/**
+ * Until when an update has to get older before it merges, as the last look at
+ * this commit worked it out. Null: it does not wait for that now.
+ */
+export function restsUntil(
+  run: Pick<PullRun, "state" | "blockedOn" | "awaits" | "headSha">,
+  now: Date,
+): Date | null {
+  const { head, until } = Object(run.awaits) as Record<string, unknown>
+  if (run.state !== "checking" || run.blockedOn !== null) return null
+  if (head !== run.headSha || typeof until !== "string") return null
+  const at = new Date(until)
+  return at > now ? at : null
+}
+
+/** The checks that a wait like that is about, where only a person can end it. */
+export function restsOn(run: Pick<PullRun, "awaits">): string[] {
+  const { names } = Object(run.awaits) as Record<string, unknown>
+  return Array.isArray(names) ? names.map(String) : []
+}
+
 /** Its session waits for checks that fail for a reason outside the code. */
 export const waitsOutside = (run: Pick<PullRun, "state" | "outsideAt">) =>
   run.state === "checking" && run.outsideAt !== null

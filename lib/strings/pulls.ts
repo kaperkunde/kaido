@@ -178,6 +178,8 @@ export const WAITS = {
   running: (names: string[]) =>
     names.length ? `Waits for ${named(names)}` : "Waits for its checks",
   held: "Waits until the update is old enough for Renovate",
+  heldThenMerge:
+    "Once the update is old enough for Renovate, it merges by itself",
   /** `again`: Kaido starts them by itself, else once Merge is pressed. */
   cancelled: (names: string[], again: boolean) =>
     `${names.length ? `Cancelled before they were done: ${named(names)}` : "Its checks were cancelled before they were done"}. ${again ? "Kaido runs them again." : "Press Merge and Kaido runs them again."}`,
@@ -219,6 +221,14 @@ export const WAITS = {
   passedSoFar: (minutes: number) =>
     `Checks passed. Merges ${within(minutes)} unless another one starts.`,
 }
+
+const utcDay = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "UTC",
+})
 
 /** One run of the fixer on a pull request. */
 export const PULL_RUN = {
@@ -287,6 +297,10 @@ export const PULL_RUN = {
   noChecksMerge:
     "No checks ran, so Kaido did not merge. Press Merge to decide.",
   asked: "Merge asked",
+  /** The update has to get older first. */
+  rests: "Waits until the update is old enough for Renovate",
+  restsUntil: (until: Date) => `Until ${utcDay.format(until)} UTC`,
+  notRested: "To be merged before the update is old enough",
   cancelledMerge: "Merge cancelled",
   cancelledBy: (name: string) => `Merge cancelled by ${name}.`,
   by: (name: string, mcp: boolean) => `by ${name}${mcp ? ", through MCP" : ""}`,

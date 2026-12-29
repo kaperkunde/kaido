@@ -1,7 +1,7 @@
 import { usedBy } from "@/lib/core/repos/links"
 import { forgeFor } from "@/lib/core/forge"
 import type { AskRegistry, NpmVersion } from "@/lib/core/repos/npm"
-import { lookUp } from "@/lib/core/repos/reads"
+import { isPublicNow } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixRun, Issue, Repo } from "@/lib/generated/prisma/client"
 import { RELEASE } from "@/lib/strings/findings"
@@ -30,11 +30,8 @@ async function hasPackage(
   repo: Repo,
   name: string,
 ): Promise<boolean | null> {
-  if (repo.private !== false) return false
-  // It may have been made private since.
-  const now = await lookUp(db, repo.orgId, [repo.fullName])
-  if (!now.ok) return null
-  if (now.seen.get(repo.fullName.toLowerCase())?.private !== false) return false
+  const open = await isPublicNow(db, repo)
+  if (!open) return open
   const linked = await forgeFor(db, repo.id)
   if (!linked.ok) return null
   const read = await linked.forge.searchFiles(linked.repo, {

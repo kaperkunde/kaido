@@ -7,7 +7,7 @@ import type { Reads } from "@/lib/core/contracts/verdict"
 import { adapterFor } from "@/lib/core/forge/adapters"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import type { Db } from "@/lib/db"
-import type { FixRun } from "@/lib/generated/prisma/client"
+import type { FixRun, Repo } from "@/lib/generated/prisma/client"
 
 /**
  * The repositories a fix session gets to read beside the one it fixes. A report
@@ -135,6 +135,17 @@ export async function knownRepos(
     known.set(key, { ...row, private: before?.private ?? row.private })
   }
   return [...known.values()]
+}
+
+/** It may have been made private since it was stored. Null: ask again later. */
+export async function isPublicNow(
+  db: Db,
+  repo: Pick<Repo, "orgId" | "fullName" | "private">,
+): Promise<boolean | null> {
+  if (repo.private !== false) return false
+  const now = await lookUp(db, repo.orgId, [repo.fullName])
+  if (!now.ok) return null
+  return now.seen.get(repo.fullName.toLowerCase())?.private === false
 }
 
 type Seen = { fullName: string; private: boolean }

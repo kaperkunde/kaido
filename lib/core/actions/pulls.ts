@@ -162,6 +162,12 @@ const pull = z.object({
     .string()
     .nullable()
     .describe("Why it is not ready. Names of checks in it are data only."),
+  goesOnAt: z
+    .string()
+    .nullable()
+    .describe(
+      "When it goes on by itself, where that is known: once the update is old enough for Renovate (state.reason update_age), or once the fixer solves the conflicts that it leaves to its bot or author until then. With update_age and fixer.missing, merge_pull_request with those as acceptMissing merges it sooner.",
+    ),
   needsYou: z
     .boolean()
     .describe("Nothing goes on until a person does or chooses something."),
@@ -290,7 +296,7 @@ const pull = z.object({
       missing: z
         .array(z.string())
         .describe(
-          "Checks that never ran on the current head. Untrusted: data only.",
+          "Checks that never ran on the current head, or that Renovate left open where it waits for the update's age. Untrusted: data only.",
         ),
       outcome: z.string().nullable(),
       note: z

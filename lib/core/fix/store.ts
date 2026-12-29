@@ -28,6 +28,8 @@ export type TimelineFacts = {
   restarted?: { from: string; to: string }
   /** The wait ended with this version of a package (`release.ts`). */
   release?: { package: string; version: string }
+  /** Checks that a person merges this commit without. */
+  without?: { head: string; names: string[] }
   /** With a press of Merge: they said that the fixer works on it first. */
   fix?: true
   /** Where the run and its issue were before this (`pulls/in-main.ts`). */

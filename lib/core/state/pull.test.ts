@@ -19,6 +19,7 @@ const RUN: PullRunFacts = {
   turn: false,
   outside: false,
   machine: false,
+  rests: false,
   since: at(5),
 }
 
@@ -35,7 +36,7 @@ const PULL: PullFacts = {
   blocked: false,
   draft: false,
   testing: false,
-  solves: false,
+  solves: null,
   looking: false,
   createdAt: at(1),
 }
@@ -124,7 +125,11 @@ const CASES: Case[] = [
   ],
   ["a draft", "waiting author", { draft: true }],
   ["being read", "triage reading", { looking: true }],
-  ["what the fixer takes up", "fixing in_line", { solves: true }],
+  ["what the fixer takes up", "fixing in_line", { solves: "now" }],
+  ["left to its bot", "waiting update_bot", { solves: "update_bot" }],
+  ["left to its author", "waiting author", { solves: "author" }],
+  ["no runs left today", "waiting day_limit", { solves: "day_limit" }],
+  ["too young", "waiting update_age", {}, { state: "checking", rests: true }],
   ["nothing yet", "waiting forge", {}],
   [
     "its fix at work",

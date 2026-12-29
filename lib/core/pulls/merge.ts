@@ -12,7 +12,11 @@ import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { ownChecks } from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
-import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
+import {
+  Prisma,
+  type PullRun,
+  type PullRunState,
+} from "@/lib/generated/prisma/client"
 import { HOLD, MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 import { STATE_ERRORS } from "@/lib/strings/state"
 
@@ -25,7 +29,14 @@ import { look } from "./look"
 import { saysToFix } from "./opinion"
 import { markPullsStale } from "./read"
 import { advancePull, checksBefore, finishMerge } from "./run"
-import { activeKey, isOver, isStuck, movePull } from "./store"
+import {
+  activeKey,
+  isOver,
+  isStuck,
+  movePull,
+  restsOn,
+  restsUntil,
+} from "./store"
 
 /**
  * A person presses Merge. What they approve is the head commit they saw, and
@@ -159,6 +170,24 @@ async function request(
   const seenNow =
     existing?.headSha === sha && existing.protectedFiles.length > 0
   if (existing?.merge && !stuck && !seenNow) {
+    // The person does not want to wait until the update is older.
+    const rests = restsUntil(existing, input.now) ? restsOn(existing) : []
+    if (
+      existing.headSha === sha &&
+      rests.length > 0 &&
+      rests.every((name) => input.acceptMissing?.includes(name))
+    ) {
+      const goesOn = await movePull(
+        db,
+        existing,
+        { acceptedHold, awaits: Prisma.DbNull },
+        input.now,
+        PULL_RUN.notRested,
+        PULL_RUN.by(input.by, input.mcp),
+        { without: { head: sha, names: rests } },
+      )
+      return goesOn ? answer(goesOn, true) : fail("CONFLICT", MERGE.again)
+    }
     if (existing.acceptedHold === acceptedHold) return answer(existing, true)
     const told = await movePull(db, existing, { acceptedHold }, input.now)
     return told ? answer(told, true) : fail("CONFLICT", MERGE.again)

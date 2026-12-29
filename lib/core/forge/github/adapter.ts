@@ -406,7 +406,11 @@ export function githubAdapter({
         sha: string
         author: { login?: string } | null
         committer: { login?: string } | null
-        commit: { message: string; verification?: { verified: boolean } }
+        commit: {
+          message: string
+          committer?: { date?: string } | null
+          verification?: { verified: boolean }
+        }
       }
       const result = await list<Commit>(
         repo,
@@ -424,6 +428,9 @@ export function githubAdapter({
           committer: row.committer?.login ?? null,
           verified: row.commit.verification?.verified ?? false,
           message: row.commit.message,
+          ...(row.commit.committer?.date
+            ? { at: new Date(row.commit.committer.date) }
+            : {}),
         })),
       })
     },

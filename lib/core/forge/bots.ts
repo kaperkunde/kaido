@@ -17,6 +17,9 @@ export const isUpdateBot = (login: string) =>
  */
 export const saidByBot = (check: string) => check.startsWith("renovate/")
 
+/** Pending until every release in an update is old enough. */
+export const AGE_CHECK = "renovate/stability-days"
+
 /**
  * Renovate keeps a status of its own pending until an update is old enough,
  * for days. Nothing runs then.

@@ -11,6 +11,7 @@ import {
 
 import type { ForgeCheckRun, ForgeCommit } from "@/lib/core/contracts/forge"
 import { timelineOf } from "@/lib/core/fix/store"
+import { overrides } from "@/lib/core/overrides"
 import { setPause } from "@/lib/core/fix/usage"
 import { tick as readPulls } from "@/lib/core/pulls/read"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -1173,6 +1174,165 @@ describe("what Renovate says about its own commits", () => {
     await bench.pass()
     await bench.pass(3)
     expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+  })
+
+  describe("while the update is not old enough", () => {
+    const HOUR = 60
+    const bot = (at: Date): ForgeCommit => ({
+      sha: "sha:topic-1",
+      author: "renovate[bot]",
+      committer: "web-flow",
+      verified: true,
+      message: "Update",
+      at,
+    })
+    /** The bot committed two hours ago, and then the fixer. */
+    async function young(data: Parameters<typeof bench.repo>[0] = {}) {
+      const { repo, open } = await setUp(
+        {
+          author: "renovate[bot]",
+          isBot: true,
+          title: "Update kit",
+          checks: [ciCheck("failed", "checks"), ciCheck("pending", age)],
+        },
+        data,
+      )
+      const pushed = new Date(+bench.now() - 2 * HOUR * MINUTE)
+      await press(repo, { fix: true })
+      await bench.pass()
+      const { sha } = await bench.push(repo.id, { checks: passed })
+      fakes.forge.commits.set(`${repo.fullName}:main...${sha}`, [
+        bot(pushed),
+        { ...bot(bench.now()), sha, author: "claude", committer: "claude" },
+      ])
+      await bench.pass()
+      return { repo, open, sha, pushed }
+    }
+
+    it("waits a day from the bot's commit, then merges", async () => {
+      const { repo, sha, pushed } = await young()
+      await bench.pass(3)
+      expect(await card(repo)).toMatchObject({
+        needsYou: false,
+        state: { state: "waiting", reason: "update_age" },
+        goesOnAt: new Date(+pushed + 24 * HOUR * MINUTE).toISOString(),
+        fixer: { state: "checking", missing: [age] },
+      })
+      await bench.pass(21 * HOUR)
+      expect(merges()).toEqual([])
+      await bench.pass(HOUR)
+      expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
+
+    it("counts from the newest release where the lock file names it", async () => {
+      const { repo } = await setUp()
+      await test.db.pullRun.deleteMany()
+      fakes.forge.openPulls.clear()
+      const name = repo.fullName
+      await test.db.repo.update({
+        where: { id: repo.id },
+        data: { private: false },
+      })
+      fakes.forge.repositories = [
+        { fullName: name, private: false, archived: false },
+      ]
+      bench.open(name, 1, {
+        author: "renovate[bot]",
+        checks: [ciCheck("failed", "checks"), ciCheck("pending", age)],
+      })
+      fakes.forge.diffs.set(`${name}:main...topic-1`, {
+        files: ["pnpm-lock.yaml"],
+        changes: [
+          { path: "pnpm-lock.yaml", patch: "@@ -1 +1 @@\n+  kit@2.0.0:" },
+        ],
+        additions: 1,
+        deletions: 0,
+      })
+      const released = new Date(+bench.now() - 23 * HOUR * MINUTE)
+      overrides.npm = async () =>
+        Response.json({ time: { "2.0.0": released.toISOString() } })
+      await press(repo, { fix: true })
+      await bench.pass()
+      const { sha } = await bench.push(repo.id, { checks: passed })
+      fakes.forge.commits.set(`${name}:main...${sha}`, [bot(bench.now())])
+      await bench.pass()
+      await bench.pass(3)
+      expect((await card(repo))?.goesOnAt).toBe(
+        new Date(+released + 24 * HOUR * MINUTE).toISOString(),
+      )
+      await bench.pass(HOUR)
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
+
+    it("waits as long as the repository's settings say", async () => {
+      const { repo, pushed } = await young()
+      fakes.forge.texts.set(`${repo.fullName}:renovate.json`, {
+        before: null,
+        after: '{ "minimumReleaseAge": "3 days" }',
+      })
+      await bench.pass(3)
+      expect((await card(repo))?.goesOnAt).toBe(
+        new Date(+pushed + 72 * HOUR * MINUTE).toISOString(),
+      )
+    })
+
+    it("asks at once where they are not understood", async () => {
+      const { repo } = await young()
+      fakes.forge.texts.set(`${repo.fullName}:renovate.json`, {
+        before: null,
+        after: '{ "minimumReleaseAge": "a while" }',
+      })
+      await bench.pass(3)
+      expect(await card(repo)).toMatchObject({
+        state: { state: "needs_you", reason: "merge" },
+        ask: { recommended: { action: "merge" } },
+        fixer: { state: "stopped", missing: [age] },
+      })
+    })
+
+    it("leaves conflicts for when the wait is over", async () => {
+      const { repo, open } = await young()
+      await bench.pass(3)
+      open.mergeable = false
+      await bench.pass(20)
+      expect(bench.sessions()).toHaveLength(1)
+      expect((await card(repo))?.state.reason).toBe("update_age")
+      await bench.pass(23 * HOUR)
+      await bench.pass()
+      expect(bench.sessions()).toHaveLength(2)
+    })
+
+    it("merges sooner where a person says so for this commit", async () => {
+      const { repo, sha } = await young()
+      await bench.pass(3)
+      await press(repo, { head: sha, fix: true })
+      await bench.pass()
+      expect(merges()).toEqual([])
+      const now = { head: sha, fix: true, acceptMissing: [age] }
+      expect(await press(repo, now)).toMatchObject({ ok: true })
+      await bench.pass()
+      expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+    })
+
+    it("does not call the bot's own open check late", async () => {
+      const { repo } = await setUp({
+        author: "renovate[bot]",
+        checks: [...passed, ciCheck("pending", age)],
+      })
+      fakes.forge.commits.set(`${repo.fullName}:main...sha:topic-1`, [
+        bot(bench.now()),
+      ])
+      await press(repo, { fix: true })
+      await bench.pass(5)
+      await bench.pass(5 * HOUR)
+      expect(await card(repo)).toMatchObject({
+        state: { state: "waiting", reason: "update_age" },
+      })
+      fakes.forge.checks.set("sha:topic-1", [...passed, ciCheck("passed", age)])
+      await bench.pass(11)
+      expect((await bench.run(repo.id)).state).toBe("merged")
+    })
   })
 
   it("still counts on its own commit", async () => {

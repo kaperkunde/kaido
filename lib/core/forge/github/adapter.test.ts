@@ -226,7 +226,11 @@ describe("the GitHub adapter", () => {
       sha,
       author: login && { login },
       committer: login && { login },
-      commit: { message: "Fix it", verification: { verified } },
+      commit: {
+        message: "Fix it",
+        ...(login ? { committer: { date: "2026-12-20T10:00:00Z" } } : {}),
+        verification: { verified },
+      },
     })
     let more = false
     route = (request, base) => ({
@@ -247,6 +251,7 @@ describe("the GitHub adapter", () => {
           committer: "claude",
           verified: true,
           message: "Fix it",
+          at: new Date("2026-12-20T10:00:00Z"),
         },
         {
           sha: "b",
