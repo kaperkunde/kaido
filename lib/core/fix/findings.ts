@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
+import { heldFor } from "@/lib/core/issues/held"
 import { overrides } from "@/lib/core/overrides"
 import { readsForPull, readsOf, sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
@@ -307,8 +308,9 @@ export async function standingOf(
 }
 
 /**
- * Whether issue `from` waits for issue `to`, by way of the runs for it. Only
- * waits for issues count: nobody waits for a run that waits (`wait.ts`).
+ * Whether issue `from` waits for issue `to`, by way of the runs for it or of a
+ * hold. Only waits for issues count: nobody waits for a run that waits
+ * (`wait.ts`).
  */
 export async function leadsTo(
   db: Db,
@@ -324,8 +326,12 @@ export async function leadsTo(
       where: { issueId: { in: next }, waitingForIssueId: { not: null } },
       select: { waitingForIssueId: true },
     })
+    const held = await heldFor(db, { id: { in: next } })
     const found = await Promise.all(
-      runs.map((run) => standingOf(db, run.waitingForIssueId!)),
+      [
+        ...runs.map((run) => run.waitingForIssueId!),
+        ...held.map((issue) => issue.waitsForId),
+      ].map((id) => standingOf(db, id)),
     )
     next = found.flatMap((row) =>
       row && !seen.has(row.issue.id) ? [row.issue.id] : [],

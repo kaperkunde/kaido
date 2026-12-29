@@ -369,7 +369,13 @@ export function DecisionCard({
           opens,
         }
       case "hold":
-        return { label: QUEUE.approve.hold, effect: then }
+        return {
+          label:
+            recommended?.kind === "hold" && recommended.waitsFor
+              ? QUEUE.approve.holdFor(recommended.waitsFor)
+              : QUEUE.approve.hold,
+          effect: then,
+        }
       case "ask_reporter":
         return recommended?.kind === "ask"
           ? {

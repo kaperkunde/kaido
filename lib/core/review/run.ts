@@ -6,6 +6,7 @@ import { jsonSchema, tool, type ModelMessage } from "ai"
 import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
 import { changeAskedOf } from "@/lib/core/fix/companion"
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
+import { standingOf } from "@/lib/core/fix/findings"
 import { scrub } from "@/lib/core/fix/scrub"
 import { syncIssueToForge } from "@/lib/core/forge"
 import {
@@ -40,6 +41,7 @@ import {
   type Answer,
 } from "./answer"
 import { applyDecision, duplicateTarget, fixReposToReview } from "./execute"
+import { holdTarget } from "./hold"
 import { llmConfig, reviewRunner, type ReviewModel } from "./llm"
 import {
   instructionsMessage,
@@ -48,9 +50,10 @@ import {
   reviewMessages,
   rulesMessage,
   type PromptCandidate,
+  type PromptNamed,
 } from "./prompt"
 import { isBeingReviewed, issuesInHand } from "./progress"
-import { issuesToReview } from "./select"
+import { issuesFreed, issuesToReview } from "./select"
 
 const CANDIDATES = 8
 /** The app's own come first, so those are never the ones left out. */
@@ -136,6 +139,82 @@ async function candidates(
   })
 }
 
+const NAMED = 10
+/** "#12" or "issue 12", but not the "owner/repo#12" of a forge. */
+const NAMES = /(?:(?<![\w/&-])#|\bissue #?)(\d{1,9})\b/gi
+
+const numbersIn = (texts: string[]) =>
+  texts.flatMap((text) =>
+    [...text.matchAll(NAMES)].map((match) => Number(match[1])),
+  )
+
+/**
+ * The issues that are named and not listed already: this one may depend on one
+ * of them. A report names only its own app's, unless trusted people wrote all.
+ */
+async function namedIssues(
+  db: Db,
+  issue: Pick<Issue, "id" | "orgId" | "appId" | "confidential">,
+  said: { byTeam: number[]; inReports: number[] },
+  trusted: boolean,
+  listed: PromptCandidate[],
+): Promise<PromptNamed[]> {
+  const anywhere = trusted ? [...said.byTeam, ...said.inReports] : said.byTeam
+  const rows = await db.issue.findMany({
+    where: {
+      orgId: issue.orgId,
+      id: { not: issue.id },
+      NOT: { number: { in: listed.map((other) => other.number) } },
+      ...(issue.confidential ? {} : { confidential: false }),
+      OR: [
+        { number: { in: anywhere } },
+        {
+          number: { in: said.inReports },
+          appId: issue.appId,
+          appUndecided: false,
+        },
+      ],
+    },
+    orderBy: { number: "desc" },
+    take: NAMED,
+    include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
+  })
+  return rows.map((row) => {
+    const first = row.reports[0]?.text
+    return {
+      number: row.number,
+      status: row.status,
+      text:
+        row.appId === issue.appId && !row.appUndecided
+          ? `${issueTitle(row.title, first)}\n${first ?? ""}`
+          : null,
+    }
+  })
+}
+
+/** What an earlier hold waited for. Null: it waited for no issue. */
+async function waitedFor(
+  db: Db,
+  issue: Pick<Issue, "confidential">,
+  waitsForId: string | null,
+) {
+  const found = waitsForId ? await standingOf(db, waitsForId) : null
+  if (!found) return null
+  return {
+    number:
+      found.issue.confidential && !issue.confidential
+        ? null
+        : found.issue.number,
+    now: WAITED[found.standing],
+  }
+}
+
+const WAITED = {
+  waiting: "still unsolved",
+  live: "solved",
+  closed: "closed without a change",
+}
+
 async function ask(
   runModel: ReviewModel,
   input: {
@@ -173,9 +252,11 @@ async function ask(
 /** What the schema cannot say: the repository and the other issue exist. */
 async function unusable(
   db: Db,
-  issue: Pick<Issue, "id" | "orgId" | "appId" | "confidential">,
+  issue: Issue,
   decision: VerdictInput,
   repoIds: string[],
+  /** The numbers of the issues it was shown. */
+  shown: number[],
 ): Promise<string | null> {
   const effect =
     decision.kind === "human_review" ? decision.recommended : decision
@@ -188,6 +269,17 @@ async function unusable(
     // Its reporters would follow that one from then on: a person's choice.
     if (target.target.confidential && !issue.confidential) {
       return "duplicateOf is not one of the issues offered"
+    }
+  }
+  if (effect.kind === "hold" && effect.waitsFor) {
+    if (!shown.includes(effect.waitsFor)) {
+      return "waitsFor is not one of the issues offered"
+    }
+    const target = await holdTarget(db, issue, effect.waitsFor)
+    if (!target.ok) return target.message
+    // What it was closed into.
+    if (target.target.confidential && !issue.confidential) {
+      return "waitsFor is not one of the issues offered"
     }
   }
   return null
@@ -287,13 +379,35 @@ async function reviewOne(
     !issue.outage &&
     !issue.confidential
   const requesters = await trustedReports(db, issue)
+  const earlier = await Promise.all(
+    issue.verdicts.reverse().map(async (verdict) => ({
+      ...verdict,
+      waited: await waitedFor(db, issue, verdict.waitsForId),
+    })),
+  )
+  const alike = await candidates(db, issue, now)
+  const named = await namedIssues(
+    db,
+    issue,
+    {
+      byTeam: [
+        ...numbersIn(issue.activity.map((entry) => entry.body)),
+        ...earlier.flatMap(({ waited }) => waited?.number ?? []),
+      ],
+      inReports: numbersIn(issue.reports.map((report) => report.text)),
+    },
+    trusted,
+    alike,
+  )
+  const shown = [...alike, ...named].map((other) => other.number)
   const messages = reviewMessages(
     rulesMessage(issue.org.rules, issue.app.rules),
     issueMessage({
       repos,
       notThere,
       reads,
-      candidates: await candidates(db, issue, now),
+      candidates: alike,
+      named,
       issue: {
         number: issue.number,
         status: issue.status,
@@ -314,7 +428,7 @@ async function reviewOne(
         notes: issue.activity.map((entry) =>
           entry.type === "fixer_comment" ? scrub(entry.body) : entry.body,
         ),
-        earlier: issue.verdicts.reverse(),
+        earlier,
       },
     }),
     // Without a repository to fix there is no fixer to tell.
@@ -351,7 +465,13 @@ async function reviewOne(
       problem = read.problem
       continue
     }
-    const wrong = await unusable(db, issue, read.answer.decision, repoIds)
+    const wrong = await unusable(
+      db,
+      issue,
+      read.answer.decision,
+      repoIds,
+      shown,
+    )
     if (wrong) {
       problem = wrong
       continue
@@ -535,15 +655,27 @@ function modelOf(
 }
 
 /** What a run takes: not an issue a person is having reviewed right now. */
-export async function issuesForRun(db: Db, orgId: string, onlyNew: boolean) {
+export async function issuesForRun(
+  db: Db,
+  orgId: string,
+  trigger: ReviewTrigger,
+  /** Organization.reviewOnArrival: new issues do not wait for the schedule. */
+  onArrival: boolean,
+) {
   const inHand = await issuesInHand(db, orgId, new Date())
-  const issues = await issuesToReview(db, orgId, onlyNew)
+  const issues =
+    trigger === "arrival"
+      ? [
+          ...(onArrival ? await issuesToReview(db, orgId, true) : []),
+          ...(await issuesFreed(db, orgId)),
+        ]
+      : await issuesToReview(db, orgId)
   return issues.filter((issue) => !inHand.has(issue.id))
 }
 
 /**
- * Starts a run over an organization's open issues, or on arrival only the new
- * ones, and returns at once.
+ * Starts a run over an organization's open issues, or on arrival only over the
+ * new ones and those that waited for another issue, and returns at once.
  */
 export async function startReviewRun(
   db: Db,
@@ -561,7 +693,12 @@ export async function startReviewRun(
   running.add(org.id)
   let started = false
   try {
-    const issues = await issuesForRun(db, org.id, input.trigger === "arrival")
+    const issues = await issuesForRun(
+      db,
+      org.id,
+      input.trigger,
+      org.reviewOnArrival,
+    )
     const model = modelOf(db, config, org.model, input.trigger === "manual")
     const run = await db.$transaction(async (tx) => {
       // `running` knows this process alone: another container may start one too.

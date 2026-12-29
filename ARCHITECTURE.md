@@ -97,7 +97,8 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   address an admin gives, there or with `add_watcher`, is mailed unconfirmed.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
-- The reviewer may ask or point to a duplicate. Anything else becomes a fix.
+- The reviewer may ask, point to a duplicate, or hold it for an issue that will be
+  worked on. Anything else becomes a fix.
 - A comment or portal reply by the requester after opening is not trusted and not ignored: a
   person decides, before the review, the session and the merge. The same holds
   when anybody but Kaido closes the issue. A comment handled before its issue
@@ -1005,6 +1006,17 @@ wizard does not take it for the user's own first app.
   scheduled run that is due meanwhile starts after it.
   A person can start a run or review one issue meanwhile. A run leaves out an
   issue that a person is having reviewed (`issuesForRun`).
+- A hold can wait for another issue of the organization (`Verdict.waitsForId`,
+  `lib/core/review/hold.ts`), set by the reviewer or a person; a fixer has a wait
+  of its own (`KAIDO-WAIT`). Such an issue is not due until `stillWaits` says
+  no: the other is solved and live, closed otherwise, or its app is archived.
+  Then the tick has it reviewed at once, as an `arrival` run, whatever the
+  schedule. The same function decides what may be waited for, so a wait never
+  ends as it begins, and circles are refused by way of runs too (`leadsTo`). It
+  has no time limit, and nobody is asked. News on the issue still makes it due.
+  The reviewer may name only an issue it was shown; of another app it sees the
+  number and status alone. A trusted request waits only for one that will be
+  worked on.
 - `Organization.reviewNextAt` is one scheduled run at a time a person chose.
   The schedule waits for it: only that time is due until the tick has taken it
   and cleared it. A period of the schedule that is due then counts as done.

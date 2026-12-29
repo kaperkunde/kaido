@@ -8,13 +8,18 @@ import { arrivalRetry, arrivalRunGoesOn, claimName } from "./progress"
 import { issuesForRun, startReviewRun } from "./run"
 import { dueKey } from "./schedule"
 
-/** Reviews what came in since the last look. False: nothing to do now. */
+/**
+ * Reviews what does not wait for the schedule: what was held for an issue that
+ * is solved by now, and where the switch is on what came in since the last
+ * look. False: nothing to do now.
+ */
 async function reviewArrivals(
   db: Db,
-  orgId: string,
+  { id: orgId, reviewOnArrival }: Organization,
   now: Date,
 ): Promise<boolean> {
-  if ((await issuesForRun(db, orgId, true)).length === 0) return false
+  const issues = await issuesForRun(db, orgId, "arrival", reviewOnArrival)
+  if (issues.length === 0) return false
   if (await outOfBudgetUntil(db)) return false
   if (await arrivalRetry(db, orgId, now)) return false
   // Refused while another run goes on: a later tick takes what is left.
@@ -62,8 +67,9 @@ async function backToSchedule(db: Db, org: Organization, now: Date) {
 
 /**
  * Once a minute: start the AI issue reviewer where its schedule is due, or
- * where new issues came in and are not to wait for that. The run goes on in the
- * background, so the other areas' ticks are not held up.
+ * where new issues came in, or a wait for another issue ended, and that is not
+ * to wait for it. The run goes on in the background, so the other areas' ticks
+ * are not held up.
  */
 export async function tick(db: Db, now: Date): Promise<string> {
   const orgs = await db.organization.findMany({
@@ -73,6 +79,14 @@ export async function tick(db: Db, now: Date): Promise<string> {
         { reviewOnArrival: true },
         { reviewNextAt: { not: null } },
         { reviewRuns: { some: { cutOff: true } } },
+        {
+          issues: {
+            some: {
+              status: "open",
+              verdicts: { some: { waitsForId: { not: null } } },
+            },
+          },
+        },
       ],
     },
   })
@@ -89,7 +103,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
     if (!claim) {
       if (
         (await goOnReviewing(db, org.id, now)) ||
-        (org.reviewOnArrival && (await reviewArrivals(db, org.id, now)))
+        (await reviewArrivals(db, org, now))
       ) {
         started++
       }
