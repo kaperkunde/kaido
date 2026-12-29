@@ -2,8 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { approveSuggestion } from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import { applyDecision } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { HANDOVER } from "@/lib/strings/findings"
+import { ABANDON } from "@/lib/strings/fix"
 import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -112,10 +114,11 @@ describe("an issue that belongs in another repository", () => {
       },
     })
 
-  async function say(id: string, text: string) {
+  async function say(id: string, text: string, branch?: string) {
     now = new Date(now.getTime() + 1000)
     fakes.fixer.set((await read(id)).sessionId!, {
       state: "turn_ended",
+      branch,
       lastMessage: { text, at: now.toISOString() },
     })
     await pass()
@@ -252,6 +255,71 @@ describe("an issue that belongs in another repository", () => {
       status: "waiting_review",
       fixRuns: [{}, {}],
     })
+  })
+
+  describe("where fixes merge by themselves", () => {
+    const merging = async () => {
+      const at = await setUp(true)
+      await test.db.repo.updateMany({
+        where: { id: { in: [at.repo.id, at.kit.id] } },
+        data: { strategy: "merge_dev", targetBranch: "dev" },
+      })
+      return at
+    }
+
+    it("merges there too, as nobody was asked anything", async () => {
+      const at = await merging()
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+      const second = (await issueOf(run.issue.id)).fixRuns[1]!
+      expect(second).toMatchObject({ repoId: at.kit.id, strategy: "merge_dev" })
+      expect(JSON.stringify(second.timeline)).not.toContain(ABANDON.unanswered)
+    })
+
+    it("asks for a look where a question before it has no answer", async () => {
+      const at = await merging()
+      const run = await fix(at)
+      await say(run.id, ASKS)
+      expect((await read(run.id)).state).toBe("paused")
+      const again = await applyDecision(
+        test.db,
+        {
+          issueId: run.issue.id,
+          source: "ai",
+          decision: { kind: "fix", repoId: at.repo.id, reasoning: "" },
+          now,
+        },
+        { replaceAwaiting: true },
+      )
+      if (!again.ok) throw new Error(again.message)
+      await pass()
+      const second = (await issueOf(run.issue.id)).fixRuns.at(-1)!
+      expect(second.id).not.toBe(run.id)
+      await say(second.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+      expect((await issueOf(run.issue.id)).fixRuns.at(-1)).toMatchObject({
+        repoId: at.kit.id,
+        strategy: "pr",
+      })
+    })
+  })
+
+  it.each([
+    ["names the branch it pushed to", true],
+    ["names no branch that is not there", false],
+  ])("%s", async (_, pushed) => {
+    const at = await setUp(true)
+    const run = await fix(at)
+    const branch = "claude/half"
+    if (pushed) fakes.forge.branches.add(`${at.repo.fullName}:${branch}`)
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`, branch)
+    const ended = await read(run.id)
+    expect(ended).toMatchObject({
+      state: "abandoned",
+      branch: pushed ? branch : null,
+    })
+    expect(JSON.stringify(ended.timeline).includes(HANDOVER.left(branch))).toBe(
+      pushed,
+    )
   })
 
   it("becomes an issue there, and waits, where only another app uses it", async () => {

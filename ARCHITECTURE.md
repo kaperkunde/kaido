@@ -728,7 +728,9 @@ wizard does not take it for the user's own first app.
   that failed twice, once alone, and without the change passed at least once and
   never failed repeats: it comes first, it alone is compared with the next
   failure (`failureKey`), and one test that passes does not land the change. The
-  base commit's own checks count as a run without it. Tests on an older base
+  base commit's own checks count as a run without it. Where only one run without
+  it passed, and the change's last test did not fail the same way, the base
+  branch is tested by itself before the change is blamed. Tests on an older base
   branch count for this only where the batch's own parts moved it.
 - All batches that the same commit was in count, whoever asked for another. One
   that repeated in a batch before lands after two tests that pass, alone or with
@@ -994,7 +996,9 @@ wizard does not take it for the user's own first app.
   repository, it began with somebody trusted, and the session read nothing
   private that others could see there. The same is looked at when that fix
   starts. A repository that had a fix run for the issue does not get it back: a
-  person is asked. Where only another app uses the repository, it is a change
+  person is asked. The run that starts there lands as usual: a handover is no
+  question that nobody answered. Commits already pushed here stay, and the run
+  names their branch. Where only another app uses the repository, it is a change
   with `Wait: yes`, as what one app's users sent stays with that app.
 
 ## Who judges a report

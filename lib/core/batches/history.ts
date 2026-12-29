@@ -24,7 +24,11 @@ export type Tested = {
   basePassed?: string[]
 }
 
-export type SeenRun = ForgeCheckRun & { seen?: SeenInBatch }
+export type SeenRun = ForgeCheckRun & {
+  seen?: SeenInBatch
+  /** It repeats, but a single pass without the change is all that says so. */
+  onePass?: boolean
+}
 
 type Entry = { at: string; tested?: Tested }
 
@@ -134,7 +138,8 @@ function nearIn(tests: Tested[], member: Member): Tested[] {
  * repeats when it failed at least twice, once with the change alone, and
  * passed without it at least once and never failed. For that only tests on the
  * same code are compared (`nearIn`), and what the base's own commit said
- * counts as one. Without a run to compare with, chance explains it as well.
+ * counts as one. Without a run to compare with, chance explains it as well, and
+ * a single one can have passed by chance (`onePass`).
  */
 export function failedWith(batches: Tested[][], member: Member): SeenRun[] {
   const isIn = isWith(member)
@@ -161,6 +166,11 @@ export function failedWith(batches: Tested[][], member: Member): SeenRun[] {
         [...near.filter((test) => !isIn(test)), ...basesOf(near)],
         name,
       )
+      const repeats =
+        failures.length >= 2 &&
+        failures.some(({ members }) => members.length === 1) &&
+        compared.failed === 0 &&
+        compared.ran > 0
       const links = runs.flatMap(({ url }) => url ?? [])
       return {
         name,
@@ -170,13 +180,10 @@ export function failedWith(batches: Tested[][], member: Member): SeenRun[] {
         seen: {
           with: count(having, name),
           without: count(without, name),
-          repeats:
-            failures.length >= 2 &&
-            failures.some(({ members }) => members.length === 1) &&
-            compared.failed === 0 &&
-            compared.ran > 0,
+          repeats,
           links: [...new Set(links)].filter((url) => url !== newest.url),
         },
+        onePass: repeats && compared.ran === 1,
       }
     })
     .sort(

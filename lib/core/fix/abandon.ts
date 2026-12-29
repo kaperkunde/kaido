@@ -242,10 +242,15 @@ export async function openQuestion(db: Db, issueId: string) {
 
 /**
  * Whether the fixer stopped for a person and nobody on the team commented
- * since. The next session then decides for itself.
+ * since. The next session then decides for itself. `except`: a run that asked
+ * nothing, as it gave the issue away.
  */
-export async function unanswered(db: Db, issueId: string): Promise<boolean> {
-  const found = await stopped(db, issueId)
+export async function unanswered(
+  db: Db,
+  issueId: string,
+  except?: string,
+): Promise<boolean> {
+  const found = await stopped(db, issueId, except)
   if (!found) return false
   const since =
     eventAt(found, ABANDON.asked) ??

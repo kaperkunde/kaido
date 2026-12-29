@@ -110,14 +110,15 @@ export async function givenTo(
  * approves a fix there. The session has read public text, so as for any change
  * in another repository only an admin's approval ahead (`Repo.companions`)
  * lets it start alone, where it all began with somebody trusted and nothing
- * private can come along. `except`: the run that is about to start there.
+ * private can come along. `except`: the run that is about to start there. `by`:
+ * the run that gave it.
  */
 export async function handedOver(
   db: Db,
   issueId: string,
   repoId: string,
   except?: string,
-): Promise<{ needsPerson: string | null } | null> {
+): Promise<{ by: string; needsPerson: string | null } | null> {
   const run = await latest(db, issueId, except)
   const read = run && readNoteOf(run)
   if (!read) return null
@@ -127,5 +128,5 @@ export async function handedOver(
     run.repo.companions.some((name) => sameRepo(name, target.fullName)) &&
     (target.private === true || (await readsPublic(db, { fix: run }))) &&
     (await fromTrusted(db, issueId))
-  return { needsPerson: free ? null : HANDOVER.approval }
+  return { by: run.id, needsPerson: free ? null : HANDOVER.approval }
 }

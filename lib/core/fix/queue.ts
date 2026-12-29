@@ -25,6 +25,7 @@ import { trustActivity } from "@/lib/strings/trust"
 
 import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
+import { handedOver } from "./handover"
 import { latestTest } from "./reproduce"
 import { archiveSession, endPaused } from "./settle"
 import { ACTIVE_STATES, CI } from "./states"
@@ -243,7 +244,11 @@ export async function queueFixRun(
     !reproduceOnly &&
     strategy === "merge_dev" &&
     verdict?.source !== "human" &&
-    (await unanswered(db, issue.id))
+    (await unanswered(
+      db,
+      issue.id,
+      (await handedOver(db, issue.id, repo.id))?.by,
+    ))
   const deliveryByRules = Boolean(
     verdict?.deliveryByRules && picked === strategy && !undecided,
   )
