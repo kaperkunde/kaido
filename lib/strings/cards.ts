@@ -25,6 +25,8 @@ export const BUTTON = {
   chat: "Chat",
   closeChat: "Close chat",
   comment: "Comment",
+  postIt: "Post it",
+  keepIt: "Keep it in Kaido",
   reply: "Send",
   commentAndSend: (to: Owner) =>
     to === "fixer" ? "Comment and send to fixer" : "Comment and send to triage",

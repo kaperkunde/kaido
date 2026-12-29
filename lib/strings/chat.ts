@@ -54,6 +54,10 @@ export const COMMENT_SAID = {
   /** Before a comment is posted: it would tell what a reporter wrote. */
   quotes:
     "This repeats what was written in private, so it stays in Kaido and is not posted.",
+  /** Too short to be surely a quote: the person decides. */
+  repeats: (forge: string) =>
+    `This repeats words from a private report. Anyone can read it on ${forge}. Post it, or keep it in Kaido?`,
+  asChosen: "It stays in Kaido and is not posted.",
   confidential: "The issue is confidential, so it stays in Kaido.",
   notPosted: (forge: string) => `Not posted on ${forge}`,
   notPostedWhy: (forge: string) =>

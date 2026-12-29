@@ -1,4 +1,4 @@
-import { ok, type Result } from "@kaperkunde/next-kit"
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { Copy } from "@/lib/core/cards/types"
 import type { Decider } from "@/lib/core/contracts/seams"
@@ -61,6 +61,10 @@ export async function placeOf(db: Db, about: About): Promise<Place | null> {
 
 /** So many words in a row are a quote. */
 const QUOTE_WORDS = 8
+/** So many can be one, or an everyday phrase: a person says which. */
+const PHRASE_WORDS = 4
+/** A private text shorter than a phrase counts whole, from so many words on. */
+const SHORT_TEXT_WORDS = 3
 
 const wordsOf = (text: string) =>
   text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
@@ -125,23 +129,34 @@ async function hiddenWords(
     .map(({ text }) => text)
 }
 
-/** Whether it repeats words that this place does not have already. */
-async function quotesHidden(
+/** Whether so many words in a row are in both. */
+function sharesRun(words: string[], theirs: string[], length: number) {
+  const all = ` ${theirs.join(" ")} `
+  for (let at = 0; at + length <= words.length; at++) {
+    if (all.includes(` ${words.slice(at, at + length).join(" ")} `)) return true
+  }
+  return false
+}
+
+/** How much it repeats of what this place does not have already. */
+async function repeatsHidden(
   db: Db,
   issueId: string | null,
   place: Place,
   text: string,
-) {
+): Promise<"quote" | "phrase" | null> {
   const words = wordsOf(text)
-  const runs = new Set<string>()
-  for (let at = 0; at + QUOTE_WORDS <= words.length; at++) {
-    runs.add(words.slice(at, at + QUOTE_WORDS).join(" "))
+  if (words.length < SHORT_TEXT_WORDS) return null
+  const hidden = (await hiddenWords(db, issueId, place)).map(wordsOf)
+  if (hidden.some((theirs) => sharesRun(words, theirs, QUOTE_WORDS))) {
+    return "quote"
   }
-  if (runs.size === 0) return false
-  return (await hiddenWords(db, issueId, place)).some((hidden) => {
-    const theirs = ` ${wordsOf(hidden).join(" ")} `
-    return [...runs].some((run) => theirs.includes(` ${run} `))
-  })
+  const phrase = hidden.some(
+    (theirs) =>
+      theirs.length >= SHORT_TEXT_WORDS &&
+      sharesRun(words, theirs, Math.min(theirs.length, PHRASE_WORDS)),
+  )
+  return phrase ? "phrase" : null
 }
 
 export type Commented = {
@@ -158,6 +173,8 @@ type CommentInput = {
   orgId: string
   target: Target
   text: string
+  /** What the person chose where it repeats a few words from a private report. */
+  repeats?: "post" | "keep"
   by: Decider
   now: Date
 }
@@ -180,16 +197,23 @@ export async function comment(
 async function save(
   db: Db,
   about: About,
-  { orgId, target, text, by, now }: CommentInput,
+  { orgId, target, text, repeats, by, now }: CommentInput,
 ): Promise<Result<Commented>> {
   const issueId = "issueId" in about ? about.issueId : null
   // About a pull request that is an issue's: on that one, as asked.
   const place = await placeOf(db, about).then((own) =>
     "repoId" in target && issueId ? placeOfPull(db, issueId, target) : own,
   )
+  const repeated = place && (await repeatsHidden(db, issueId, place, text))
+  // Asked before anything is saved: the answer comes with the same comment.
+  if (repeated === "phrase" && place?.public && !repeats) {
+    return fail("CONFLICT", COMMENT_SAID.repeats(place.forge), {
+      field: "repeats",
+    })
+  }
   const since = new Date(now.getTime() - REPEAT_MS)
   let message: Message | null = null
-  let repeated: boolean
+  let again: boolean
   if (issueId) {
     const saved = await addFixerComment(db, {
       issueId,
@@ -199,7 +223,7 @@ async function save(
       saveOnly: true,
     })
     if (!saved.ok) return saved
-    repeated = saved.repeated
+    again = saved.repeated
   } else {
     const before = await db.message.findFirst({
       where: {
@@ -212,7 +236,7 @@ async function save(
       },
       orderBy: { createdAt: "desc" },
     })
-    repeated = before !== null
+    again = before !== null
     message =
       before ??
       (await addMessage(db, about, {
@@ -226,11 +250,14 @@ async function save(
   }
   const done = { about, message, posted: null, kept: null }
   if (!place) return ok(done)
-  if (await quotesHidden(db, issueId, place, text)) {
+  if (repeated === "quote") {
     return ok({ ...done, kept: COMMENT_SAID.quotes })
   }
+  if (repeated === "phrase" && repeats === "keep") {
+    return ok({ ...done, kept: COMMENT_SAID.asChosen })
+  }
   const { repoId, number } = place
-  const before = repeated
+  const before = again
     ? await db.forgePost.findFirst({
         where: {
           issueId,

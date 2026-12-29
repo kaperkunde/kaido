@@ -45,6 +45,8 @@ export function CommentBox({
   const id = useId()
   const router = useRouter()
   const [text, setText] = useState("")
+  /** It repeats a private report: post it? With what was pressed before. */
+  const [asks, setAsks] = useState<{ send: boolean } | null>(null)
   const [reader, setReader] = useState<Reader>("comment")
   const { pending, error, run } = useRun()
   const readers = readersOf(of, copy)
@@ -54,7 +56,7 @@ export function CommentBox({
     router.refresh()
   }
 
-  const add = (send: boolean) => {
+  const add = (send: boolean, repeats?: "post" | "keep") => {
     if (reader !== "comment" && "number" in about && !("repoId" in about)) {
       const input = { number: about.number, text }
       return reader === "note"
@@ -68,7 +70,12 @@ export function CommentBox({
           )
     }
     return run(
-      () => addCommentAction({ ...about, text, send }),
+      async () => {
+        const state = await addCommentAction({ ...about, text, send, repeats })
+        const isAsked = state.status === "error" && state.field === "repeats"
+        setAsks(isAsked ? { send } : null)
+        return state
+      },
       ({ kept, posted, notSent }) => {
         finish(
           [
@@ -105,14 +112,20 @@ export function CommentBox({
         maxLength={4000}
         className="h-auto"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value)
+          setAsks(null)
+        }}
       />
       {readers.length > 0 && (
         <SegmentedControl
           legend={COMMENT_BOX.who}
           options={readers}
           value={reader}
-          onValueChange={setReader}
+          onValueChange={(value) => {
+            setReader(value)
+            setAsks(null)
+          }}
           className="self-start [&_label]:min-h-11 md:[&_label]:min-h-0"
         />
       )}
@@ -129,10 +142,30 @@ export function CommentBox({
       </p>
       <FormError error={error} />
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Button type="submit" className={TALL} disabled={pending}>
-          {reader === "watchers" ? BUTTON.reply : BUTTON.comment}
-        </Button>
-        {sends && reader === "comment" && (
+        {asks ? (
+          <>
+            <Button
+              className={TALL}
+              disabled={pending}
+              onClick={() => add(asks.send, "post")}
+            >
+              {BUTTON.postIt}
+            </Button>
+            <Button
+              variant="outline"
+              className={TALL}
+              disabled={pending}
+              onClick={() => add(asks.send, "keep")}
+            >
+              {BUTTON.keepIt}
+            </Button>
+          </>
+        ) : (
+          <Button type="submit" className={TALL} disabled={pending}>
+            {reader === "watchers" ? BUTTON.reply : BUTTON.comment}
+          </Button>
+        )}
+        {sends && !asks && reader === "comment" && (
           <Button
             variant="outline"
             className={TALL}

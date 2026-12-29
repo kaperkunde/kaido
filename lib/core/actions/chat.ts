@@ -219,7 +219,7 @@ export const addComment = defineAction({
   name: "add_comment",
   title: "Comment on an issue or a pull request",
   description:
-    "Use this when a person wants to leave a comment that is also posted on GitHub or Forgejo, where the issue has a copy there or on the pull request. It starts nothing: whoever has the issue reads it on their next turn. With send it is also given to triage or the fixer, which goes on with it at once. Anyone can read it where the repository is public (public in the answer), so show the person the text first. Never for words from a report. A confidential issue's comment stays in Kaido.",
+    "Use this when a person wants to leave a comment that is also posted on GitHub or Forgejo, where the issue has a copy there or on the pull request. It starts nothing: whoever has the issue reads it on their next turn. With send it is also given to triage or the fixer, which goes on with it at once. Anyone can read it where the repository is public (public in the answer), so show the person the text first. Never for words from a report. A confidential issue's comment stays in Kaido. Where it repeats a few words from a private report, nothing is saved yet and the answer is a warning: show it to the person, and call again with repeats as they choose.",
   kind: "write",
   destructive: true,
   openWorld: true,
@@ -235,6 +235,12 @@ export const addComment = defineAction({
       .boolean()
       .default(false)
       .describe("Also give it to triage or the fixer now."),
+    repeats: z
+      .enum(["post", "keep"])
+      .optional()
+      .describe(
+        "Only after the answer that it repeats words from a private report, and as the person then chose. post: post it all the same. keep: only save it in Kaido.",
+      ),
   }),
   output: z.object({
     posted: postedOut.nullable().describe(`${POSTED} Null: it stays in Kaido.`),
@@ -256,6 +262,7 @@ export const addComment = defineAction({
       orgId: org.orgId,
       target: at,
       text: input.text,
+      repeats: input.repeats,
       by: by(ctx),
       now: ctx.now,
     })

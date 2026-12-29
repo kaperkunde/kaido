@@ -103,7 +103,9 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - A comment or portal reply by the requester after opening is not trusted and not ignored: a
   person decides, before the review, the session and the merge. The same holds
   when anybody but Kaido closes the issue. A comment handled before its issue
-  is stored pulls the issue in first, as a poll would.
+  is stored pulls the issue in first, as a poll would. What an app posts under
+  their name is not their comment: it answers no question and is read as somebody
+  else's.
 - Somebody else's report or comment is no reason to wait, but the reviewer reads
   it (`onlyTrustedWords`). The issue then gets no repository that needs a
   person's yes, and its fix ends in a pull request that a person merges.
@@ -346,7 +348,8 @@ wizard does not take it for the user's own first app.
 - What a person asks on a pull request without an issue belongs to its run
   (`Message.pullRunId`) until a session had it (`sentAt`). Until then the run
   gives it to its session, or starts one, before it ends or merges
-  (`lib/core/pulls/unheard.ts`). A run that ends without it says so in the chat.
+  (`lib/core/pulls/unheard.ts`). While a merge waits for a fix run on its branch,
+  so do these words. A run that ends without it says so in the chat.
 - `add_comment` with `send` presses nothing. Triage or the fixer goes on, and on
   a pull request that no fixer has, triage answers in words.
 - A comment starts nothing. It goes to the forge as a `ForgePost` row, which is
@@ -355,7 +358,9 @@ wizard does not take it for the user's own first app.
   where a person can post it again. It stays in Kaido for a confidential issue,
   looked at again right before sending, and where it repeats what was written in
   private: a report from outside the forge, or words from another repository that
-  is not public.
+  is not public. Eight words in a row count as a quote. Four, or a whole private
+  text of three, can be an everyday phrase: where anyone can read the comment,
+  the person is asked first (`repeats`), before anything is saved.
 - What people write on the forge comes in as a `Message` too, as information.
   Only what a trusted requester wrote themselves, not an app under their name, is
   a comment of the team. Nothing comes in from somebody the app has blocked.

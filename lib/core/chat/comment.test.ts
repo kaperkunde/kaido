@@ -161,6 +161,91 @@ describe("a comment", () => {
     expect(posted()[0]).not.toMatch(/(^|\s)@everybody/)
   })
 
+  describe("that repeats a few words from a private report", () => {
+    const setUp = async (repo: object = {}) => {
+      const at = await issueWith({}, repo)
+      await makeReport(test.db, {
+        issueId: at.issue.id,
+        text: "Since Monday the invoice for Anna Meier shows a wrong address, please look.",
+      })
+      return at
+    }
+    const words = "Seen too: the invoice for Anna Meier is wrong."
+
+    it("asks before anything is saved", async () => {
+      const at = await setUp()
+      expect(await comment(at, words, { send: true })).toMatchObject({
+        ok: false,
+        code: "CONFLICT",
+        field: "repeats",
+        message: expect.stringContaining(
+          "This repeats words from a private report",
+        ),
+      })
+      expect(posted()).toEqual([])
+      expect(await test.db.message.count()).toBe(0)
+      expect(await test.db.activityEntry.count()).toBe(0)
+    })
+
+    it("is posted, or stays in Kaido, as the person chooses", async () => {
+      const at = await setUp()
+      expect(await comment(at, words, { repeats: "keep" })).toMatchObject({
+        ok: true,
+        posted: null,
+        kept: expect.any(String),
+      })
+      expect(posted()).toEqual([])
+      expect(
+        await test.db.activityEntry.findMany({
+          where: { issueId: at.issue.id, type: "fixer_comment" },
+        }),
+      ).toMatchObject([{ body: words }])
+      expect(await comment(at, words, { repeats: "post" })).toMatchObject({
+        ok: true,
+        posted: "sent",
+        kept: null,
+      })
+      expect(posted()).toHaveLength(1)
+    })
+
+    it("asks for a whole report that is shorter than that", async () => {
+      const at = await issueWith()
+      const report = await makeReport(test.db, {
+        issueId: at.issue.id,
+        text: "Anna Meier: locked out",
+      })
+      const said = "Is Anna Meier locked out again?"
+      expect(await comment(at, said)).toMatchObject({ field: "repeats" })
+      await test.db.report.update({
+        where: { id: report.id },
+        data: { text: "Login broken" },
+      })
+      expect(await comment(at, "Login broken here")).toMatchObject({
+        posted: "sent",
+      })
+    })
+
+    it("asks nothing for fewer words, or where not anyone can read it", async () => {
+      const at = await setUp()
+      expect(await comment(at, "It shows a wrong date.")).toMatchObject({
+        posted: "sent",
+      })
+      const inside = await setUp({ private: true })
+      expect(await comment(inside, words)).toMatchObject({ posted: "sent" })
+    })
+
+    it("cannot be chosen for a long quote", async () => {
+      const at = await setUp()
+      const quote =
+        "Since Monday the invoice for Anna Meier shows a wrong address"
+      expect(await comment(at, quote, { repeats: "post" })).toMatchObject({
+        posted: null,
+        kept: expect.any(String),
+      })
+      expect(posted()).toEqual([])
+    })
+  })
+
   it("tells nothing that another, private repository has", async () => {
     const at = await issueWith()
     const words = "the clinic in the north sees the wrong name on every invoice"
@@ -431,6 +516,71 @@ describe("a comment", () => {
       ["Words of app", null],
       ["Words of own", team[0]!.id],
     ])
+  })
+
+  it("answers a question only where the person wrote it themselves", async () => {
+    const at = await issueWith({ status: "waiting_reporter" })
+    const reporter = await makeReporter(test.db, {
+      appId: at.app.id,
+      externalId: "forge:stranger",
+      forgeLogin: "stranger",
+    })
+    const { id } = await makeReport(test.db, {
+      issueId: at.issue.id,
+      channel: "forge",
+      repoId: at.repo.id,
+      forgeRef: "issue:7",
+      reporterId: reporter.id,
+      authorId: "9",
+    })
+    const repo = (await test.db.repo.findUniqueOrThrow({
+      where: { id: at.repo.id },
+      include: { connection: true },
+    })) as never
+    const say = (name: string, more: object) =>
+      handleForgeComment(
+        test.db,
+        repo,
+        7,
+        { ...theirs(name, `Words of ${name}`), ...more } as never,
+        now,
+      )
+    const stands = async () => {
+      const issue = await test.db.issue.findUniqueOrThrow({
+        where: { id: at.issue.id },
+      })
+      const report = await test.db.report.findUniqueOrThrow({ where: { id } })
+      return {
+        status: issue.status,
+        answered: issue.answeredAt !== null,
+        replied: report.repliedAt !== null,
+      }
+    }
+    expect(await say("app", { viaApp: "some-app" })).toBe("commented")
+    expect(await stands()).toEqual({
+      status: "waiting_reporter",
+      answered: false,
+      replied: false,
+    })
+    expect(
+      await messagesOf(test.db, { orgId: at.orgId, issueId: at.issue.id }),
+    ).toMatchObject([{ from: "forge", body: "Words of app" }])
+    const answered = { status: "open", answered: true, replied: true }
+    expect(await say("own", {})).toBe("replied")
+    expect(await stands()).toEqual(answered)
+
+    // A bot that opened the issue always writes through its app.
+    await test.db.issue.update({
+      where: { id: at.issue.id },
+      data: { status: "waiting_reporter", answeredAt: null },
+    })
+    await test.db.report.update({ where: { id }, data: { repliedAt: null } })
+    const bots = { ...(repo as object), pullBotIssues: true } as never
+    const said = { ...theirs("bot", "Done."), viaApp: "ci", isBot: true }
+    expect(await handleForgeComment(test.db, bots, 7, said as never, now)).toBe(
+      "replied",
+    )
+    expect(await stands()).toEqual(answered)
   })
 
   it("does not come in from somebody the app has blocked", async () => {
