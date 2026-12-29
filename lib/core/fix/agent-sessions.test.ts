@@ -120,3 +120,42 @@ describe("an agent sessions provider", () => {
     expect(await fixer.poll(id)).toMatchObject({ limited: true })
   })
 })
+
+describe("a provider that clones fewer repositories than a fix reads", () => {
+  it("starts with those that fit and names the rest in the task", async () => {
+    const harness = fakeHarness()
+    const given: { repos: string[]; task: string }[] = []
+    const start = harness.backend.start.bind(harness.backend)
+    const fixer = fixerFor({
+      ...coreOf(harness.backend),
+      limits: { extra_repos: 0 },
+      start: async (spec) => {
+        given.push({
+          repos: spec.repos.map((one) => one.repo),
+          task: spec.task,
+        })
+        return start(spec)
+      },
+    })
+    const started = await fixer.start({
+      repo: "acme/app",
+      baseBranch: "main",
+      readRepos: ["acme/ui", "acme/api"],
+      task: "Fix it",
+      title: "Kaido fix",
+    })
+    expect(started).toMatchObject({
+      ok: true,
+      readsLeft: ["acme/ui", "acme/api"],
+    })
+    expect(given).toEqual([
+      {
+        repos: ["acme/app"],
+        task: expect.stringContaining(
+          "- acme/api: read-only, clone it yourself if needed.",
+        ),
+      },
+    ])
+    expect(given[0]!.task).toMatch(/^Fix it\n\n/)
+  })
+})
