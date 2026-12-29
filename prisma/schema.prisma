@@ -1653,6 +1653,9 @@ model Verdict {
   /// fix: what its session also gets to read. human_review with a fixer's
   /// question: what that run had, and what it asks for (lib/core/repos/reads.ts).
   reads              Json?
+  /// fix: the tools of the connected PCP that triage says it will need.
+  /// Untrusted, and it allows none (lib/core/pcp/access.ts).
+  tools              Json?
   state              VerdictState  @default(executed)
   /// A trusted request: the list entry that applied (null for an admin's own),
   /// who that is, and what the AI issue reviewer had said.
@@ -2022,8 +2025,8 @@ model FixRun {
   waitingForPull     Int?
   /// Those it has waited for.
   waitedForPulls     Int[]          @default([])
-  /// `queued`: it waits until its tool calls are answered (`toolCalls`). It
-  /// holds no place meanwhile.
+  /// `queued`: it waits until its tool calls (`toolCalls`) and what else it
+  /// asked for (`accessRequests`) are answered. It holds no place meanwhile.
   waitingForTools    Boolean        @default(false)
   /// The run whose open pull request its work contains, and the commit of it.
   buildsOnId         String?
@@ -2066,13 +2069,14 @@ model FixRun {
   updatedAt          DateTime       @default(now()) @updatedAt
   finishedAt         DateTime?
 
-  activity     ActivityEntry[]
-  deliveries   FixerDelivery[]
-  findings     FixerFinding[]
-  askKey       AskKey?
-  toolKey      ToolKey?
-  toolCalls    ToolCall[]
-  mergeEntries MergeEntry[]
+  activity       ActivityEntry[]
+  deliveries     FixerDelivery[]
+  findings       FixerFinding[]
+  askKey         AskKey?
+  toolKey        ToolKey?
+  toolCalls      ToolCall[]
+  accessRequests AccessRequest[]
+  mergeEntries   MergeEntry[]
 
   @@unique([orgId, number])
   @@index([orgId, trustedPerson, createdAt])
@@ -2160,6 +2164,49 @@ model ToolCall {
   finishedAt  DateTime?
 
   @@index([fixRunId, createdAt])
+  @@index([orgId, state])
+}
+
+enum AccessKind {
+  repository
+  tool
+}
+
+enum AccessState {
+  /// For a person's answer.
+  waiting
+  granted
+  declined
+  /// Its run went on or ended first, or the tool can no longer be had.
+  cancelled
+}
+
+/// A repository to read, or a tool, that a fix run asks for beside what it has
+/// (lib/core/fix/access.ts). One row for each, however often it is asked for.
+model AccessRequest {
+  id          String      @id @default(cuid())
+  orgId       String
+  fixRunId    String
+  fixRun      FixRun      @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  kind        AccessKind
+  /// "owner/name" as the forge spells it, or "server/tool".
+  name        String
+  /// Why, in the session's or triage's words. Untrusted.
+  why         String
+  state       AccessState @default(waiting)
+  /// repository: as the forge said. Null: not known.
+  private     Boolean?
+  /// tool: what it did and took when it was asked for, as in ToolCall.
+  tier        String?
+  inputSchema String?
+  /// repository: the session has it.
+  inSession   Boolean     @default(false)
+  /// Null where the app's list covers it: nobody was asked.
+  decidedBy   String?
+  decidedAt   DateTime?
+  createdAt   DateTime    @default(now())
+
+  @@unique([fixRunId, kind, name])
   @@index([orgId, state])
 }
 

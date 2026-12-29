@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { READS_MAX } from "./reads"
+import { READS_MAX, TOOLS_MAX } from "./reads"
 
 /**
  * The fixed verdict set, shared by the AI issue reviewer (its forced tool),
@@ -36,10 +36,26 @@ const reads = z
     z.object({
       repo: z.string().trim().min(3).max(201).describe('"owner/name".'),
       why: z.string().trim().max(300).optional().describe("What for."),
+      changes: z
+        .boolean()
+        .optional()
+        .describe(
+          "The fix needs a change there too. It is still read only: that change gets an issue and a session of its own.",
+        ),
     }),
   )
   .max(READS_MAX)
 export type Reads = z.infer<typeof reads>
+
+export const neededToolsSchema = z
+  .array(
+    z.object({
+      tool: z.string().trim().min(3).max(265).describe('"server/tool".'),
+      why: z.string().trim().max(300).optional().describe("What for."),
+    }),
+  )
+  .max(TOOLS_MAX)
+export type NeededTools = z.infer<typeof neededToolsSchema>
 
 const fix = z.object({
   kind: z.literal("fix").describe("Queue a fix run."),
@@ -53,6 +69,11 @@ const fix = z.object({
     .optional()
     .describe(
       "Repositories its session also gets, to read only: ones that get_issue lists in readRepos, or any other the GitHub App can see. Only what the fix cannot do without. Think twice about a private one for a fix in a public repository. Left out: those the run that asked a question had, else none.",
+    ),
+  tools: neededToolsSchema
+    .optional()
+    .describe(
+      "Tools of the connected PCP that its session will need. It allows none: one that is not on the app's list is asked of a person, in the browser. Nothing where no PCP is connected.",
     ),
 })
 const ask = z.object({
