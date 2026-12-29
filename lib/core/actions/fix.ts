@@ -352,7 +352,7 @@ const summary = z.object({
     .object({ since: z.string() })
     .nullable()
     .describe(
-      "It waits for a person's answer about a tool of the connected PCP that its session asked to use (list_tool_calls). It goes on by itself with the answer.",
+      "It waits for a person's answer about a tool that its session asked to use. It goes on by itself with the answer.",
     ),
   waitsOutside: outsideWait,
   waitsForMachine: machineWait,

@@ -219,7 +219,8 @@ with the tool `answer_permission`; without it, the run asks you after a few minu
 A fix sometimes needs something the repositories do not have, such as an entry in
 an error tracker. If you run a [PCP](https://github.com/kaperkunde/pcp), connect it
 under Settings > PCP: you sign in there and choose which servers Kaido may reach.
-Then switch it on for an app, on its Fix setup page. All of it is optional.
+Then switch it on for an app, on its Fix setup page. All of it is optional:
+without a PCP, Kaido works in full and names it nowhere else.
 
 - A fixer starts with no tool allowed. Each call it asks for waits on the issue,
   with the tool, the arguments and the reason. Allow it once, always for this app,
@@ -233,7 +234,8 @@ Then switch it on for an app, on its Fix setup page. All of it is optional.
 - The fixer never gets the token. But what a tool answers goes to its session,
   which works on what others report and may push to a public repository. Allow
   only what may be read there.
-- To end it, disconnect under Settings > PCP, or delete the token in PCP.
+- To end it, disconnect under Settings > PCP. If you delete the token in PCP
+  instead, Kaido says that the connection is lost until you disconnect here too.
 
 `KAIDO_URL` has to be https, and the sessions have to reach it, as for their
 questions (above).
