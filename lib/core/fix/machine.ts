@@ -1,3 +1,7 @@
+import { NOT_OUTSIDE } from "@/lib/core/fix/waits"
+import { wordProblems } from "@/lib/core/cards/words"
+import { saidBefore } from "@/lib/core/chat/messages"
+import { heardReply } from "@/lib/core/chat/session"
 import type { Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
@@ -52,6 +56,7 @@ import {
 import { PULL_RUN } from "@/lib/strings/pulls"
 import { FINDING, HANDOVER } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
+import { TRY_AGAIN } from "@/lib/strings/state"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
 import {
@@ -78,11 +83,11 @@ import {
   claimForTask,
   deliverWaiting,
   forgetDelivery,
-  issueComments,
   lastSent,
   markFailed,
   markSent,
   sendWaiting,
+  taskComments,
   unsentComments,
 } from "./comments"
 import {
@@ -128,7 +133,6 @@ import {
   LOOK_EVERY_MS,
   lookAtMain,
   lookAtPull,
-  NOT_OUTSIDE,
   outsideRules,
   outsideUrl,
   readOutside,
@@ -137,7 +141,7 @@ import {
   startWait,
   type Seen,
 } from "./outside"
-import { handedOver, handoverNote, readHandover } from "./handover"
+import { handedOver, handoverNote, moveNote, readHandover } from "./handover"
 import { findingNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
@@ -156,6 +160,8 @@ import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED } from "./states"
 import { eventAt, move, timelineOf } from "./store"
+import { isHeld } from "./pause-held"
+import { repliesFor } from "./answered"
 import {
   buildTask,
   EXTRA_BRANCH_PREFIX,
@@ -383,6 +389,10 @@ async function waitEnded(
   }
 }
 
+/** A person had it go on after it ended: what it pushed is its own. */
+const triedAgain = (run: FixRun) =>
+  timelineOf(run).some(({ event }) => event.startsWith(TRY_AGAIN.goesOn()))
+
 async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
@@ -401,11 +411,10 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       },
     },
   })
-  // A run already under way is finished; one not started yet is dropped.
-  if (run.attempts === 0 && !repo.fixingEnabled) {
-    return cancel(db, run, now, "Fixing was turned off")
-  }
-  if (run.attempts === 0 && issue.status === "closed") {
+  // A run already under way is finished; one not started yet waits for it to be
+  // switched on again (`runner.ts` leaves it in the queue).
+  if (run.attempts === 0 && !repo.fixingEnabled) return
+  if (issue.status === "closed") {
     return cancel(db, run, now, "The issue was closed")
   }
   // A retry reads the reports afresh, so only the person has to hold. What an
@@ -469,7 +478,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const used = trusted
     ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
     : issue.reports
-  const comments = await issueComments(db, issue.id)
+  const comments = await taskComments(db, issue.id)
   // One that only reproduces has nothing to ask.
   const askCall =
     run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
@@ -491,7 +500,14 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     confidential: issue.confidential,
     wanted: verdict?.source === "human",
     neededBy: await goingOnWithout(db, issue.id),
-    comments: comments.map((comment) => comment.body),
+    comments: comments.shown.map(({ body }) => body),
+    olderComments: comments.older.length,
+    replyRule: comments.rule,
+    said: await saidBefore(
+      db,
+      { orgId: run.orgId, issueId: issue.id },
+      { persons: false, trusted: trusted !== null },
+    ),
     step: run.step,
     ...(run.step === "fix" && run.testBranch
       ? { test: { branch: run.testBranch } }
@@ -508,7 +524,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       (await askedBefore(db, run, trusted?.map((row) => row.reportId) ?? null)),
     // Nor one that holds another fix's code: this session starts without it.
     pushed:
-      run.abandonNote && run.branch !== run.testBranch && !run.buildsOnSha
+      (run.abandonNote || triedAgain(run)) &&
+      run.branch !== run.testBranch &&
+      !run.buildsOnSha
         ? run.branch
         : null,
     waited: ended && {
@@ -532,8 +550,12 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!input) return fail(db, run, now, INSTRUCTIONS.noRoom)
   const task = buildTask(input)
   const inTask = input.comments.length
-  const commentIds = comments.slice(0, inTask).map((comment) => comment.id)
-  const restIds = comments.slice(inTask).map((comment) => comment.id)
+  const [first, rest] = [
+    comments.shown.slice(0, inTask),
+    comments.shown.slice(inTask),
+  ]
+  const commentIds = [...comments.older, ...first.map(({ id }) => id)]
+  const restIds = rest.map(({ id }) => id)
   // Stored before the call: a crash during it still counts as a try.
   const starting = await move(
     db,
@@ -621,6 +643,13 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     await fixer.stop(session.externalId)
     await fixer.archive(session.externalId)
     return
+  }
+  if (!run.reproduceOnly) {
+    // From now on the issue is the fixer's, and triage leaves it alone.
+    await db.issue.updateMany({
+      where: { id: run.issueId, fixerSince: null },
+      data: { fixerSince: now },
+    })
   }
   await markSent(db, run.id, commentIds, now)
 }
@@ -780,6 +809,7 @@ function resumeMessage(
   waited: WaitEnded | null,
   outside: Outside,
   confidential: boolean,
+  replies: string | null = null,
 ): string {
   const back = untold(run)
   const before = back && earlierFailures(back.before)
@@ -801,10 +831,11 @@ function resumeMessage(
     ...outside.words,
     ...(comments.length > 0
       ? [RESUME.words, RETRY]
-      : run.limitedAt || waited || back || outside.enough
+      : run.limitedAt || waited || back || outside.enough || replies
         ? []
         : [RESUME.noWords]),
     ...comments,
+    ...(replies ? [replies] : []),
     ...(confidential ? [CONFIDENTIAL_WORDS] : []),
     RESUME.goOn,
     ...outside.rules,
@@ -917,8 +948,9 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   await mayAskAgain(db, { fixRunId: run.id }, run.limitedAt !== null)
   const outside = await outsideWords(db, starting)
   const untoldYet = issue.confidential && !run.toldConfidentialAt
+  const replies = await repliesFor(db, starting)
   const sent = await sendWaiting(db, starting, (comments) =>
-    resumeMessage(starting, comments, waited, outside, untoldYet),
+    resumeMessage(starting, comments, waited, outside, untoldYet, replies),
   )
   const limit = sent.ok ? null : limitInError(sent.message, now)
   if (limit) {
@@ -1206,7 +1238,8 @@ async function sendBack(
   { note }: Abandoned,
   poll: FixerPoll,
 ): Promise<boolean> {
-  const { problems } = readSaid(note)
+  const { ask, problems: missing } = readSaid(note)
+  const problems = [...missing, ...(ask ? wordProblems(ask) : [])]
   if (problems.length === 0 || completing(run)) return false
   // Stored before the call: after a crash during it, nothing is sent twice.
   const sent = await move(
@@ -1264,12 +1297,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     now.getTime() - run.startedAt.getTime() > SESSION_TIMEOUT_MS
   if (!run.sessionId) return retryOrFail(db, run, now, "The session was lost.")
 
-  const polled = await fixer.poll(run.sessionId)
-  if (!polled.ok) {
+  const answer = await fixer.poll(run.sessionId)
+  if (!answer.ok) {
     return overdue
-      ? giveUp(db, run, now, polled.message)
-      : waitWith(db, run, now, polled.message)
+      ? giveUp(db, run, now, answer.message)
+      : waitWith(db, run, now, answer.message)
   }
+  const polled = await heardReply(db, { fix: run }, answer, now)
   const fresh = heard(run, apart(polled).poll)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { fixRunId: run.id })
@@ -1460,6 +1494,11 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
     const kept = await keepPushed(db, run, now)
     if (!kept) return
+    if (handover.move) {
+      // Kaido asks it in its own words, so nothing is sent back.
+      const note = moveNote(handover.move, abandoned.note)
+      return pause(db, kept, now, { ...abandoned, note }, poll)
+    }
     const issue = await issueToWaitFor(db, { fix: kept }, findings, now)
     if (!issue) {
       if (await sendBack(db, kept, now, abandoned, poll)) return
@@ -2288,17 +2327,25 @@ async function forHuman(
   const why = (await isConfidential(db, run))
     ? "Needs a person."
     : `Needs a person: ${inert(reason)}`
-  const opened = await pullRequestInto(
-    db,
-    run,
-    linked,
-    run.branch!,
-    tookOver(run) ?? run.baseBranch,
-    {
-      note: [why, links].filter(Boolean).join("\n"),
-      labels: [NEEDS_HUMAN_LABEL],
-    },
-  )
+  // Nothing is opened for a closed issue: what is there stays for a person.
+  const closed = await issueClosed(db, run)
+  if (closed && run.prNumber === null) {
+    await cancel(db, run, now, RESUME.closed)
+    return { ok: true }
+  }
+  const opened = closed
+    ? await ownPull(run, linked)
+    : await pullRequestInto(
+        db,
+        run,
+        linked,
+        run.branch!,
+        tookOver(run) ?? run.baseBranch,
+        {
+          note: [why, links].filter(Boolean).join("\n"),
+          labels: [NEEDS_HUMAN_LABEL],
+        },
+      )
   if (!opened.ok) return opened
   // The one into the target branch must not be merged either.
   if (run.prNumber && run.prNumber !== opened.pr.number) {
@@ -2512,6 +2559,10 @@ async function bringLast(
 async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   // Its last event is what brought it here.
   const { event } = timelineOf(run).at(-1)!
+  // Nothing is opened for an issue that was closed meanwhile.
+  if (run.prNumber === null && (await issueClosed(db, run))) {
+    return cancel(db, run, now, RESUME.closed)
+  }
   const giveUp = stuck(run, event, now, FORGE_TIMEOUT_MS)
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, giveUp)
@@ -3201,6 +3252,7 @@ const isConfidential = async (db: Db, run: FixRun) =>
 
 /** Moves one run one step. */
 export async function advance(db: Db, run: FixRun, now: Date): Promise<void> {
+  if (await isHeld(db, run.issueId)) return
   if (run.step === "reproduce" && (await isConfidential(db, run))) {
     return endReproducing(db, run, now)
   }

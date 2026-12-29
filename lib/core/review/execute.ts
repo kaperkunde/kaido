@@ -1,3 +1,4 @@
+import { movesTo } from "@/lib/core/issues/move"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { Ask } from "@/lib/core/contracts/ask"
@@ -24,8 +25,12 @@ import {
 import { handedOver } from "@/lib/core/fix/handover"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
 import { findingNeedsPerson } from "@/lib/core/fix/origin"
+import { endRuns } from "@/lib/core/fix/end"
+import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
+import { holdRunFor } from "@/lib/core/fix/person-wait"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { endPaused } from "@/lib/core/fix/settle"
+import { endHold, hold } from "@/lib/core/issues/hold"
 import {
   decisionLabel,
   readRecommended,
@@ -68,6 +73,8 @@ export type ApplyOptions = {
    * Only for what a person sent there (`fix/refile.ts`).
    */
   acrossApps?: boolean
+  /** The fixer itself gives the issue to another repository of its app. */
+  byFixer?: boolean
   /** What the reviewer would ask a person, should one have to look. */
   card?: { ask: Ask | null; summary: string | null }
 }
@@ -386,7 +393,13 @@ export async function apply(
   }
 
   let trusted: Trusted | null = null
+  /** The fixer's run that is not over: one for each issue. */
+  const live = await liveRun(db, issue.id)
   if (input.source === "ai") {
+    // Triage never decides over the fixer, nor over a person's hold.
+    if (issue.heldAt || (issue.fixerSince && !options.byFixer)) {
+      return changed()
+    }
     if (issue.status === "closed" || issue.status === "fix_running") {
       return changed()
     }
@@ -430,12 +443,32 @@ export async function apply(
         decision = heldBack(decision, confidentialCopy.intoOpen, trusted)
       }
     }
+    // One that ends with nothing but a person is that person's to begin.
+    if (decision.kind === "hold" && !decision.waitsFor) {
+      const { reasoning, ...recommended } = decision
+      decision = { kind: "human_review", recommended, reasoning }
+    }
   } else {
+    if (decision.kind === "hold" && !decision.waitsFor) {
+      const held = await hold(db, {
+        issueId: issue.id,
+        by: input.by ?? { userId: "", name: "" },
+        now,
+        reasoning: decision.reasoning,
+      })
+      return held.ok ? ok({ verdict: held.verdict }) : held
+    }
     const latest = await db.verdict.findFirst({
       where: { issueId: issue.id, state: { not: "replaced" } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     })
-    if (latest && (await isSame(db, issue, latest, decision))) {
+    // Fix goes on with a run that waits, also where a person said it before.
+    const rests = live !== null && goesOnWithFix(live)
+    if (
+      latest &&
+      !(rests && decision.kind === "fix") &&
+      (await isSame(db, issue, latest, decision))
+    ) {
       return ok({ verdict: latest })
     }
     if (issue.status === "closed") {
@@ -443,8 +476,11 @@ export async function apply(
     }
     if (
       issue.status === "fix_running" &&
+      live !== null &&
+      !(rests && (decision.kind === "fix" || decision.kind === "ask")) &&
       decision.kind !== "close" &&
-      decision.kind !== "duplicate"
+      decision.kind !== "duplicate" &&
+      decision.kind !== "hold"
     ) {
       return fail("CONFLICT", "A fix is running for this issue.")
     }
@@ -487,27 +523,34 @@ export async function apply(
         connection: { provider: "github" },
       },
     })
-    if (!repo) {
+    // Suggested only: the issue would move to the app that uses that one.
+    const move =
+      !repo && decision.kind === "human_review" && input.source === "ai"
+        ? await movesTo(db, issue, effect.repoId)
+        : null
+    if (!repo && !move) {
       return fail("INVALID", "Fixing is not set up for that repository.", {
         field: "repoId",
       })
     }
-    repoName = shortRepo(repo.fullName)
-    if (recommended?.kind === "fix") {
-      const kept = keptDelivery(repo, recommended.delivery)
-      recommended = {
-        kind: "fix",
-        repoId: recommended.repoId,
-        ...(kept ? { delivery: kept } : {}),
-        ...(recommended.reads ? { reads: recommended.reads } : {}),
+    if (repo) {
+      repoName = shortRepo(repo.fullName)
+      if (recommended?.kind === "fix") {
+        const kept = keptDelivery(repo, recommended.delivery)
+        recommended = {
+          kind: "fix",
+          repoId: recommended.repoId,
+          ...(kept ? { delivery: kept } : {}),
+          ...(recommended.reads ? { reads: recommended.reads } : {}),
+        }
       }
-    }
-    if (decision.kind === "fix") {
-      delivery = keptDelivery(repo, decision.delivery)
-      deliveryByRules =
-        delivery !== null &&
-        (input.source === "ai" ||
-          (await suggested(db, issue.id, decision.repoId)) === delivery)
+      if (decision.kind === "fix") {
+        delivery = keptDelivery(repo, decision.delivery)
+        deliveryByRules =
+          delivery !== null &&
+          (input.source === "ai" ||
+            (await suggested(db, issue.id, decision.repoId)) === delivery)
+      }
     }
   }
   let target: Issue | null = null
@@ -526,6 +569,11 @@ export async function apply(
     const found = await holdTarget(db, issue, effect.waitsFor)
     if (!found.ok) return found
     waitsFor = found.target
+  }
+
+  // A person decides something else: that is what ends their hold.
+  if (input.source === "human" && input.by) {
+    await endHold(db, { issueId: issue.id, by: input.by, now })
   }
 
   // Its own question only where its own suggestion stands.
@@ -580,6 +628,7 @@ export async function apply(
       mustBeTrusted: trusted !== null,
       triage: input.triage,
       by: input.by?.name,
+      goOn: input.source === "human",
     })
     if (!queued.ok) {
       await db.verdict.delete({ where: { id: verdict.id } })
@@ -597,13 +646,23 @@ export async function apply(
   })
 
   const closing = STATUS_AFTER[decision.kind] === "closed"
-  // Decided otherwise: an answer has its run back in the queue by now.
-  await endPaused(db, { issueId: issue.id }, now, closing)
+  let status = STATUS_AFTER[decision.kind]
+  if (closing) await endRuns(db, issue.id, now)
+  else if (waitsFor && live) {
+    // The fixer keeps its session, its branch and its pull request meanwhile.
+    if (await holdRunFor(db, live, waitsFor, now, input.by?.name)) {
+      status = "fix_running"
+    }
+  } else if (decision.kind !== "ask" || !issue.fixerSince) {
+    // Decided otherwise: an answer has its run back in the queue by now. What
+    // the fixer has the reporter asked, it goes on with itself.
+    await endPaused(db, { issueId: issue.id }, now)
+  }
 
   await db.issue.update({
     where: { id: issue.id },
     data: {
-      status: STATUS_AFTER[decision.kind],
+      status,
       lastReviewedAt: now,
       ...(input.triage
         ? {
@@ -614,6 +673,9 @@ export async function apply(
       ...(closing
         ? {
             closedAt: now,
+            heldAt: null,
+            heldById: null,
+            heldByName: null,
             closeReason:
               decision.kind === "close" ? decision.reason : "duplicate",
           }
@@ -769,6 +831,12 @@ export async function approveReview(
       const waits = await holdTarget(db, issue, recommended.waitsFor)
       // Solved since it was suggested: the next review looks at it.
       if (!waits.ok) recommended = { kind: "hold" }
+    }
+    if (recommended.kind === "hold" && !recommended.waitsFor) {
+      // What it asks stands behind the hold, for when that ends.
+      const { issueId, by } = input
+      const held = await hold(db, { issueId, by, now })
+      return held.ok ? ok({ already: held.already }) : held
     }
     await db.verdict.update({
       where: { id: awaiting.id },

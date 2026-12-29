@@ -29,7 +29,8 @@ export function parseForgejoEvent(
     headers.get("x-forgejo-delivery") ?? headers.get("x-gitea-delivery")
   const event = headers.get("x-forgejo-event") ?? headers.get("x-gitea-event")
   if (!repo || !deliveryId || !payload.issue) return null
-  if (payload.is_pull || payload.issue.pull_request) return null
+  const pull = Boolean(payload.is_pull || payload.issue.pull_request)
+  if (pull && event !== "issue_comment") return null
   const base = { repo, deliveryId }
 
   if (event === "issues") {
@@ -43,6 +44,7 @@ export function parseForgejoEvent(
       ...base,
       type: "issue_comment",
       issueNumber: payload.issue.number,
+      ...(pull ? { pull } : {}),
       comment: toComment(payload.comment),
     }
   }

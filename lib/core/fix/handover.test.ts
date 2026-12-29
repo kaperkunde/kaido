@@ -1,3 +1,6 @@
+import { cardOfIssue } from "@/lib/core/cards/read"
+import { moveToRepository } from "@/lib/core/actions/chat"
+import { BUTTON, QUESTION } from "@/lib/strings/cards"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { approveSuggestion } from "@/lib/core/actions/review"
@@ -281,6 +284,11 @@ describe("an issue that belongs in another repository", () => {
       const run = await fix(at)
       await say(run.id, ASKS)
       expect((await read(run.id)).state).toBe("paused")
+      // Triage has no say after the fixer: an issue from before it was so.
+      await test.db.issue.update({
+        where: { id: run.issue.id },
+        data: { fixerSince: null },
+      })
       const again = await applyDecision(
         test.db,
         {
@@ -322,18 +330,50 @@ describe("an issue that belongs in another repository", () => {
     )
   })
 
-  it("becomes an issue there, and waits, where only another app uses it", async () => {
+  it("moves there after a yes, where only another app uses it", async () => {
     const at = await setUp(true)
     const run = await fix(at)
+    await test.db.issue.update({
+      where: { id: run.issue.id },
+      data: { title: "The button has the wrong colour" },
+    })
     await say(run.id, `${ASKS}\n${gives(at.far.fullName)}`)
-    const found = await test.db.fixerFinding.findFirstOrThrow({
-      include: { issue: true },
+    expect(await test.db.fixerFinding.count()).toBe(0)
+    expect((await read(run.id)).state).toBe("paused")
+    const held = await issueOf(run.issue.id)
+    expect(held).toMatchObject({
+      status: "waiting_review",
+      verdicts: [{ recommended: { kind: "fix", repoId: at.far.id } }],
     })
-    expect(found.issue!.appId).toBe(at.other.id)
-    expect(await read(run.id)).toMatchObject({
-      state: "queued",
-      waitingForIssueId: found.issueId,
+    const { name } = await test.db.app.findUniqueOrThrow({
+      where: { id: at.other.id },
     })
+    const card = await cardOfIssue(test.db, at.orgId, run.issue.number, now)
+    expect(card).toMatchObject({
+      question: QUESTION.move(name),
+      answers: [{ label: BUTTON.move(name), act: { do: "move" } }],
+    })
+
+    const yes = await executeAction(
+      moveToRepository,
+      { db: test.db, admin, orgId: at.orgId, now },
+      { number: run.issue.number, repoId: at.far.id },
+    )
+    // Its reporter is this app's: what they wrote stays, and it waits.
+    expect(yes).toMatchObject({ ok: true, app: name, copied: true })
+    await pass()
+    expect((await read(run.id)).state).toBe("cancelled")
+    const there = await test.db.issue.findFirstOrThrow({
+      where: { appId: at.other.id },
+      include: { fixRuns: true, reports: true },
+    })
+    expect(there).toMatchObject({
+      status: "fix_running",
+      fixRuns: [{ repoId: at.far.id }],
+      reports: [{ text: "The button has the wrong colour" }],
+    })
+    const waits = await cardOfIssue(test.db, at.orgId, run.issue.number, now)
+    expect(waits).toMatchObject({ state: { state: "waiting" }, question: null })
   })
 
   it("starts for a trusted request, as it was not tried there", async () => {

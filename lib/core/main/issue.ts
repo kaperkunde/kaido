@@ -209,6 +209,8 @@ async function handOver(
 ): Promise<void> {
   // Its app is chosen first.
   if (issue.appUndecided || issue.status === "fix_running") return
+  // It stays a person's until they press Resume.
+  if (issue.heldAt) return
   const uses = await db.appRepo.count({
     where: { appId: issue.appId, repoId: repo.id },
   })

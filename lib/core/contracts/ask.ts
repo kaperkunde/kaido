@@ -52,10 +52,12 @@ export const askOptionSchema = z
       ),
     answer: words(ASK_MAX.answer)
       .optional()
-      .describe("For comment: the answer, ready to send. It is on the button."),
+      .describe(
+        "For comment: the answer, ready to send. It is the button: at most four words.",
+      ),
     then: words(ASK_MAX.then)
       .optional()
-      .describe("What happens with this choice, in one sentence."),
+      .describe("Leave it out: nothing explains a button."),
   })
   .superRefine(({ action, answer }, ctx) => {
     if (action === "comment" && !answer) {
@@ -70,17 +72,15 @@ export type AskOption = z.infer<typeof askOptionSchema>
 
 export const askSchema = z.object({
   summary: words(ASK_MAX.text).describe(
-    "What this is about, in one or two sentences, for somebody who does not remember it.",
+    'What is wrong or wanted, and what the person needs to know to decide, in one to three sentences. Plain words, no names of files, no "I".',
   ),
   question: words(ASK_MAX.text).describe(
-    "What the person should do or answer, in one sentence.",
+    "One short sentence that ends in a question mark and asks exactly for what the recommended button does.",
   ),
   why: words(ASK_MAX.text)
     .optional()
-    .describe("Why it cannot go on without the person, in one sentence."),
-  done: words(ASK_MAX.text)
-    .optional()
-    .describe("What was finished and checked already, in one sentence."),
+    .describe("Leave it out: what is needed to decide is in summary."),
+  done: words(ASK_MAX.text).optional().describe("Leave it out."),
   recommended: askOptionSchema.describe("The choice you would make."),
   options: z
     .array(askOptionSchema)

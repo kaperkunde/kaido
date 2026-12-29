@@ -407,31 +407,24 @@ export async function takeBackOpened(
       const outcome = `${IN_MAIN.openedAgain}.`
       await movePull(db, pressed, { state: "cancelled", outcome }, now, outcome)
     }
-    if (!was.issueClosed) await reopen(db, run.issueId, isFinal(state), now)
+    if (!was.issueClosed) await reopen(db, run.issueId, now)
     await wakeRepo(db, repoId, "pull request opened again")
   }
 }
 
-/** `waits`: nothing works on it, as its pull request is with a person. */
-async function reopen(
-  db: Db,
-  issueId: string,
-  waits: boolean,
-  now: Date,
-): Promise<void> {
+/** Its run is not over, also where the pull request is with a person. */
+async function reopen(db: Db, issueId: string, now: Date): Promise<void> {
   await withIssueLock(issueId, async () => {
-    if (!waits) {
-      // A person opened the issue again first: it is at work now.
-      await db.issue.updateMany({
-        where: { id: issueId, status: "open" },
-        data: { status: "fix_running" },
-      })
-    }
+    // A person opened the issue again first.
+    await db.issue.updateMany({
+      where: { id: issueId, status: "open" },
+      data: { status: "fix_running" },
+    })
     const { count } = await db.issue.updateMany({
       // Not one that a person decided otherwise since.
       where: { id: issueId, status: "closed", closeReason: "fixed" },
       data: {
-        status: waits ? "open" : "fix_running",
+        status: "fix_running",
         closeReason: null,
         closedAt: null,
       },

@@ -127,7 +127,7 @@ describe("removing an app", () => {
       review: (await issuesToReview(test.db, ctx.orgId!)).some(
         (row) => row.id === issue.id,
       ),
-      waiting: await test.db.issue.count({ where: waitingForYou(ctx.orgId!) }),
+      waiting: (await waitingForYou(test.db, ctx.orgId!)).length,
     })
     const live = {
       listed: true,
@@ -215,10 +215,8 @@ describe("removing an app", () => {
       status: "waiting_review",
     })
     await run(appActions.removeApp, { app: holder.slug })
-    const waiting = await test.db.issue.findMany({
-      where: waitingForYou(ctx.orgId!),
-    })
-    expect(waiting.map((row) => row.id)).toContain(issue.id)
+    const waiting = await waitingForYou(test.db, ctx.orgId!)
+    expect(waiting).toContain(issue.id)
   })
 
   it("asks to bring Kaido's own app back before taking a report", async () => {

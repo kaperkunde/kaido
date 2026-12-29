@@ -8,7 +8,7 @@ import { useRun } from "@/components/review/use-run"
 import { stopBatchAction, takeOutOfBatchAction } from "@/lib/actions/pulls"
 import { BATCH } from "@/lib/strings/batches"
 
-import type { PullRow } from "./pull-cards"
+import type { PullRow } from "@/lib/core/pulls/list"
 
 /** A merge that is tested in a batch, or waits for one, can be taken back. */
 export function BatchActions({

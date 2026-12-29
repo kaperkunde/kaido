@@ -340,7 +340,7 @@ describe("reproduce, then fix", () => {
     expect((await read(id)).step).toBe("reproduce")
     await end(id, YES)
     expect((await read(id)).state).toBe("failed")
-    expect((await issueOf(at.issue.id)).status).toBe("open")
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
   })
 
   it("does not use a test that changes protected files", async () => {
@@ -705,6 +705,8 @@ describe("trusted requests", () => {
     await stopFixRun(test.db, first.id, by.name, now)
     const again = await retryFixRun(test.db, first.id)
     if (!again.ok) throw new Error(again.message)
+    // Its session cannot be gone back to: a new one would read the test.
+    fakes.fixer.set((await read(again.runId)).sessionId!, { state: "gone" })
     fakes.fixer.signedIn = false
     await pass()
     expect(await read(again.runId)).toMatchObject({
@@ -766,7 +768,7 @@ describe("stopping", () => {
       testResult: null,
       testBranch: null,
     })
-    expect((await issueOf(at.issue.id)).status).toBe("open")
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
     expect(fakes.forge.pullRequests).toEqual([])
     // The repository is free for the next one.
     expect((await read(next)).state).toBe("session_running")
@@ -871,7 +873,7 @@ describe("a forge that refuses", () => {
       expect(["queued", "starting"]).toContain((await read(id)).state)
       for (let hour = 0; hour < 3; hour++) await pass(60)
       expect((await read(id)).state).toBe("failed")
-      expect((await issueOf(at.issue.id)).status).toBe("open")
+      expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
     },
   )
 })
@@ -898,7 +900,7 @@ describe("a branch that is not this run's work", () => {
     await makeFixRun(test.db, {
       issueId: at.issue.id,
       repoId: at.repo.id,
-      state: "pr_for_human",
+      state: "merged",
       branch: "claude/fix",
     })
     const id = await queue(at)
@@ -945,7 +947,7 @@ it("does not close an issue over a test that was pushed", async () => {
   expect((await issueOf(at.issue.id)).status).toBe("fix_running")
   await end(id, text, "claude/test")
   expect((await read(id)).state).toBe("failed")
-  expect((await issueOf(at.issue.id)).status).toBe("open")
+  expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
 })
 
 it("does not merge what a person wanted as a pull request", async () => {

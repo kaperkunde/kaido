@@ -1,0 +1,188 @@
+"use client"
+
+import { Button } from "@kaperkunde/ui/button"
+import { cn } from "@kaperkunde/ui/cn"
+import Link from "next/link"
+import { useState } from "react"
+
+import { ClockTime } from "@/components/fix/pause-button"
+import type { Badge, CardView } from "@/lib/core/cards/types"
+import type { Severity } from "@/lib/generated/prisma/enums"
+import { BADGE, BUTTON } from "@/lib/strings/cards"
+import { TRIAGE } from "@/lib/strings/review"
+
+import { CardButtons } from "./card-buttons"
+import { ChatPanel } from "./chat-panel"
+import { CommentBox } from "./comment-box"
+import { StateLine } from "./state-line"
+
+const SEVERITY: Record<Severity, string> = {
+  S1: "bg-destructive text-white",
+  S2: "bg-warning-soft text-warning",
+  S3: "bg-accent text-primary",
+  S4: "bg-muted text-secondary-foreground",
+}
+
+/** The only thing on a card that looks like a badge. */
+export function CardBadge({ badge }: { badge: Badge }) {
+  const chip =
+    "mr-2 inline-block rounded-[5px] px-2 align-[2px] text-sm leading-6 font-bold"
+  return "severity" in badge ? (
+    <span
+      className={cn(chip, SEVERITY[badge.severity])}
+      title={TRIAGE.severities[badge.severity]}
+    >
+      {badge.severity}
+    </span>
+  ) : (
+    <span className={cn(chip, "border-input border bg-white leading-[22px]")}>
+      {BADGE[badge.kind]}
+    </span>
+  )
+}
+
+const ChatIcon = () => (
+  <svg aria-hidden viewBox="0 0 20 20" className="size-5" fill="none">
+    <path
+      d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 16 14H9l-4 3v-3H4a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 4 3.5Z"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
+const LinesIcon = () => (
+  <svg aria-hidden viewBox="0 0 20 20" className="size-5" fill="none">
+    <path
+      d="M3.5 5h13M3.5 10h13M3.5 15h8"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+    />
+  </svg>
+)
+
+/**
+ * The one card of an issue or a pull request, on every screen. All words are
+ * plain text: many come from reports, sessions and the forge.
+ */
+export function WorkCard({
+  card,
+  /** On its own page: its heading is the page's. */
+  page = false,
+}: {
+  card: CardView
+  page?: boolean
+}) {
+  const [open, setOpen] = useState<"chat" | "comment" | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  const Heading = page ? "h1" : "h3"
+  const name = "text-primary font-bold"
+  const talk =
+    "h-auto min-h-11 flex-1 gap-2 px-4 py-2 text-[15px] font-semibold sm:flex-none"
+  const toggle = (what: "chat" | "comment") => {
+    setSaid(null)
+    setOpen(open === what ? null : what)
+  }
+  return (
+    <article
+      aria-label={card.name}
+      className={cn(
+        "border-border bg-card grid min-w-0 rounded-xl border",
+        open === "chat" && "lg:grid-cols-[minmax(0,1fr)_27.5rem]",
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-3 p-4 sm:px-6 sm:py-[22px]">
+        <div className="flex flex-col gap-1 sm:flex-row-reverse sm:items-baseline sm:justify-between sm:gap-6">
+          <StateLine
+            state={card.state}
+            className="sm:max-w-[45%] sm:flex-none"
+          />
+          <Heading className="min-w-0 font-sans text-lg leading-snug font-semibold tracking-normal wrap-anywhere sm:text-[19px]">
+            {card.badge && <CardBadge badge={card.badge} />}
+            {page ? (
+              <span className={name}>{card.name}</span>
+            ) : (
+              <Link
+                href={card.href}
+                className={cn(name, "py-3 hover:underline sm:py-0")}
+              >
+                {card.name}
+              </Link>
+            )}{" "}
+            <bdi className="max-sm:block">{card.title}</bdi>
+          </Heading>
+        </div>
+        {card.summary && (
+          <p className="text-secondary-foreground max-w-[860px] text-[15px] leading-normal wrap-anywhere">
+            {card.summary}
+          </p>
+        )}
+        {card.until && (
+          <p className="text-secondary-foreground text-[15px]">
+            {card.until.words} <ClockTime at={card.until.at} />.
+          </p>
+        )}
+        {card.question && (
+          <p className="text-[17px] leading-snug font-bold wrap-anywhere">
+            {card.question}
+          </p>
+        )}
+        <CardButtons answers={card.answers} actions={card.actions}>
+          {card.talk && (
+            <div className="flex w-full sm:ml-auto sm:w-auto" role="group">
+              <Button
+                variant="outline"
+                className={cn(talk, "rounded-r-none")}
+                aria-expanded={open === "chat"}
+                onClick={() => toggle("chat")}
+              >
+                <ChatIcon />
+                {BUTTON.chat}
+              </Button>
+              <Button
+                variant="outline"
+                className={cn(talk, "-ml-px rounded-l-none")}
+                aria-expanded={open === "comment"}
+                onClick={() => toggle("comment")}
+              >
+                <LinesIcon />
+                {BUTTON.comment}
+              </Button>
+            </div>
+          )}
+        </CardButtons>
+        {open === "comment" && card.talk && (
+          <CommentBox
+            of={card.of}
+            talk={card.talk}
+            onDone={(words) => {
+              setSaid(words)
+              setOpen(null)
+            }}
+            onCancel={() => setOpen(null)}
+          />
+        )}
+        <p role="status" className="text-muted-foreground text-sm empty:hidden">
+          {said}
+        </p>
+      </div>
+      {open === "chat" && card.talk && (
+        <ChatPanel card={card} talk={card.talk} onClose={() => setOpen(null)} />
+      )}
+    </article>
+  )
+}
+
+export function WorkCards({ cards }: { cards: CardView[] }) {
+  return (
+    <ul className="flex flex-col gap-3">
+      {cards.map((card) => (
+        // A question that arrives later starts afresh.
+        <li key={card.key} className="min-w-0">
+          <WorkCard card={card} />
+        </li>
+      ))}
+    </ul>
+  )
+}

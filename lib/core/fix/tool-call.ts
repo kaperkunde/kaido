@@ -1,3 +1,5 @@
+import { WHY_MAX } from "@/lib/core/pcp/limits"
+import { WAIT_MARK } from "@/lib/core/fix/waits"
 import {
   bearerToken,
   clientIpFromHeaders,
@@ -17,7 +19,6 @@ import {
   callForSession,
   isOpen,
   mayUseTools,
-  WHY_MAX,
 } from "@/lib/core/pcp/calls"
 import { describeTool, searchTools, TOOL_NAME } from "@/lib/core/pcp/client"
 import { quoteUntrusted } from "@/lib/core/security/quote"
@@ -31,8 +32,6 @@ import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 import type { FixRun, ToolCall } from "@/lib/generated/prisma/client"
 import { pcpErrors } from "@/lib/strings/pcp"
-
-import { WAIT_MARK } from "./wait"
 
 /**
  * `POST /api/v1/tools`: a fix session at work uses the tools of the connected

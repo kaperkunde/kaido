@@ -15,8 +15,6 @@ import { isOver } from "./store"
  * code decides first and last what is a person's whatever the verdict says.
  */
 
-export const VERDICT_MARK = "KAIDO-VERDICT:"
-
 const FIRST_LINE = /^KAIDO-VERDICT: (merge|fix|close|person)[ \t]*$/
 
 export type Said = {

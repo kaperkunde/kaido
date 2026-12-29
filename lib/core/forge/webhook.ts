@@ -17,6 +17,7 @@ import { refreshGrant } from "./grant"
 import {
   handleForgeComment,
   handleForgeIssue,
+  handlePullComment,
   knowsForgeIssue,
   type InletRepo,
 } from "./inlet"
@@ -101,6 +102,10 @@ async function apply(
     // A comment can be handled before its issue is stored, and what it says
     // about a reply must not be lost. Read it as a poll would, so every rule
     // on what is pulled in holds; "opened" may still arrive and vouch.
+    if (event.pull) {
+      await handlePullComment(db, repo, event.issueNumber, event.comment, now)
+      return
+    }
     if (
       event.issue &&
       !(await knowsForgeIssue(db, repo.id, event.issueNumber))

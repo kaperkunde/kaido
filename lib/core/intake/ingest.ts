@@ -628,7 +628,10 @@ export async function ingestReport(
         replyTo.status === "waiting_reporter" && input.channel !== "fixer"
       const issue = await tx.issue.update({
         where: { id: replyTo.id },
-        data: { lastReportAt: now, ...(waited ? { status: "open" } : {}) },
+        data: {
+          lastReportAt: now,
+          ...(waited ? { status: "open", answeredAt: now } : {}),
+        },
       })
       if (waited) {
         await tx.activityEntry.create({

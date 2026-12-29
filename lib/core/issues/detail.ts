@@ -8,6 +8,7 @@ import { MAIN_REPORTER } from "@/lib/core/main/checks"
 import { OUTAGE_REPORTER } from "@/lib/core/outages/issue"
 import { reviewProgress } from "@/lib/core/review/progress"
 import { readOptions, readsShown } from "@/lib/core/repos/reads"
+import { stateOfIssue } from "@/lib/core/state/read"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Verdict } from "@/lib/generated/prisma/client"
@@ -149,7 +150,12 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
   return {
     appChoice: await appChoiceOf(db, row),
     issue: {
-      ...issueRow(row, names, await reviewProgress(db, row.orgId, now)),
+      ...issueRow(
+        row,
+        names,
+        await reviewProgress(db, row.orgId, now),
+        await stateOfIssue(db, row, now),
+      ),
       id: row.id,
       appId: row.appId,
       publicSummary: full.publicSummary,

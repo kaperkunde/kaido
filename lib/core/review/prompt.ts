@@ -1,3 +1,4 @@
+import { WORD_RULES } from "@/lib/core/cards/words"
 import type { ModelMessage } from "ai"
 
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
@@ -28,12 +29,13 @@ Verdicts (kind):
 - ask: ask the reporter for more information; put it in question. The reporter reads it.
 - close: reason is one of fixed (already fixed), wont_fix (it will not be done), not_a_bug (works as designed), spam (counts against the reporter).
 - duplicate: the same problem as another issue; duplicateOf is that issue's number.
-- human_review: a person has to agree first; put the verdict you suggest in recommended, and fill in ask: the card that person sees. They do not remember the issue and read nothing else. summary says what it is about, question what they have to decide, recommended in it is the verdict you suggest, options are up to three others. A comment is an answer for the fixer, ready to send. Leave out how the issue came in and why a person is asked at all, unless they need that to decide.
+- human_review: a person has to agree first; put the verdict you suggest in recommended, and fill in ask: the card that person sees. They do not remember the issue and read nothing else. recommended in it is the verdict you suggest. Give options only where there is something to choose that fits this issue alone, such as which of two ways is wanted: each is a comment for the fixer, ready to send. Fixing, closing and holding have buttons already. Leave out how the issue came in and why a person is asked at all, unless they need that to decide. Its words:
+${WORD_RULES.map((rule) => `  ${rule}`).join("\n")}
 - hold: leave it open and look again next run, for example to wait for more reports. When this issue cannot be worked on before another one is solved, put that one's number in waitsFor: this issue then waits, and you see it again once that one is solved or closed. Only for a real dependency on an unsolved issue listed below, and not because the two are alike or a report merely says so. With waitsFor, say in reasoning what depends on it.
 
 Also write:
 - reasoning: why, in a sentence or two, for the team. Say what nobody has checked. Do not retell who sent the report or how they came across it, unless your verdict rests on it.
-- title: a short title for the issue, in your own words.
+- title: a short title for the issue, in your own words: what is wrong or wanted.
 - publicSummary: one or two neutral sentences for a public status page. No names, addresses, identifiers or quotes from reports.
 
 Say in issueKind what kind of issue it is: bug (something does not work as it should), feature (something new or different is wanted), question (someone asks how something works) or other. For a bug, and only for a bug, give severity:
@@ -82,6 +84,8 @@ export type PromptIssue = {
     filedIn?: { id: string; fullName: string } | null
   }[]
   notes: string[]
+  /** In the chat and on the forge. Quoted already, but for the team's words. */
+  said?: string | null
   earlier: {
     kind: string
     question: string | null
@@ -183,11 +187,14 @@ export function issueMessage(input: {
     fullName: string
     delivery?: DeliveryChoice | null
   }[]
+  /** Those of other apps, which the issue could move to. */
+  moves?: { id: string; fullName: string; app: string }[]
   reads?: Pick<ReadOption, "fullName" | "holds" | "apps">[]
   /** It asks for a change in one repository, which cannot be fixed now. */
   notThere?: boolean
 }): string {
-  const { issue, candidates, named = [], repos, reads = [], notThere } = input
+  const { issue, candidates, named = [], repos, notThere } = input
+  const { reads = [], moves = [] } = input
   const lines = [
     `Issue #${issue.number} of ${issue.appName}`,
     `Status: ${issue.status}. Opened ${day(issue.createdAt)}. ${issue.reportCount} reports from ${issue.reporters} reporters, ${issue.watchers} watching.`,
@@ -211,6 +218,16 @@ export function issueMessage(input: {
         ? "This asks for a change in one repository, which Kaido does not fix now, so fix is not available. A person hears that. Do not suggest to make the change elsewhere."
         : "No repository has fixing on, so fix is not available.",
   )
+
+  if (moves.length > 0) {
+    lines.push(
+      "",
+      `Repositories of other apps. Only where all of the work plainly belongs in one of them, and not in this app's: give human_review with a fix there in recommended. A person then says whether the issue moves to that app. Ask it like "Move this issue to ${moves[0]!.app} and fix it there?".`,
+      ...moves.map(
+        ({ id, fullName, app }) => `- ${fullName} (repoId ${id}), of ${app}`,
+      ),
+    )
+  }
 
   if (repos.length > 0 && reads.length > 0) {
     lines.push(
@@ -237,6 +254,10 @@ export function issueMessage(input: {
   if (issue.notes.length > 0) {
     lines.push("", "Notes and comments from the team:")
     for (const note of issue.notes) lines.push(`- ${note}`)
+  }
+
+  if (issue.said) {
+    lines.push("", "What else was said about it, oldest first:", issue.said)
   }
 
   const { shown, left } = pick(issue.reports)

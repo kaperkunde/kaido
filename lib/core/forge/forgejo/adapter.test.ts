@@ -180,6 +180,6 @@ describe("the Forgejo adapter", () => {
     })
     expect(
       forge.parseWebhook(headers, { ...payload, is_pull: true }),
-    ).toBeNull()
+    ).toMatchObject({ type: "issue_comment", issueNumber: 2, pull: true })
   })
 })

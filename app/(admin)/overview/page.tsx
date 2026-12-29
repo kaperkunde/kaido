@@ -1,6 +1,8 @@
 import { ButtonLink } from "@kaperkunde/ui/button"
+import Link from "next/link"
 
-import { FixerPause } from "@/components/fix/fixer-pause"
+import { FixerCard } from "@/components/cards/show"
+import { WorkCards } from "@/components/cards/work-card"
 import { RecentFixRuns } from "@/components/fix/recent-fix-runs"
 import { TestReportCard } from "@/components/intake/test-report-card"
 import { NoApp, NoOrganization } from "@/components/issues/parts"
@@ -9,21 +11,26 @@ import { OverviewPulls } from "@/components/pulls/overview-pulls"
 import { RunButton } from "@/components/review/run-button"
 import { TARGET } from "@/components/review/target"
 import { PageHeader } from "@/components/shared/page-header"
-import { getOverview, listReviewQueue } from "@/lib/core/actions/review"
+import { getOverview } from "@/lib/core/actions/review"
+import { issueCardsForYou } from "@/lib/core/cards/read"
 import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { NEXT, QUEUE, TRIAGE_STAGE, UI } from "@/lib/strings/review"
+
+/** The oldest ones. The list has the others. */
+const SHOWN = 5
 
 const CARD = "border-border bg-card rounded-card border p-4"
 
 export default async function OverviewPage() {
   const org = await currentOrg(await requireAdmin())
-  const [summary, queue] = await Promise.all([
+  const [summary, waiting] = await Promise.all([
     runQuery(getOverview, {}),
-    runQuery(listReviewQueue, {}),
+    org ? issueCardsForYou(getDb(), org.id, SHOWN) : null,
   ])
-  if (!org || !summary.ok || !queue.ok) {
+  if (!org || !summary.ok || !waiting) {
     return (
       <>
         <PageHeader title={UI.overview} />
@@ -68,14 +75,19 @@ export default async function OverviewPage() {
         </>
       ) : (
         <>
-          {queue.total > 0 ? (
-            <ButtonLink
-              href={paths.issues()}
-              size="lg"
-              className="min-h-11 self-start"
-            >
-              {QUEUE.open(queue.total)}
-            </ButtonLink>
+          {waiting.total > 0 ? (
+            <section className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <h2>{QUEUE.count(waiting.total)}</h2>
+                <Link
+                  href={paths.issues()}
+                  className="text-primary inline-flex min-h-11 items-center text-sm font-medium hover:underline"
+                >
+                  {QUEUE.all}
+                </Link>
+              </div>
+              <WorkCards cards={waiting.cards} />
+            </section>
           ) : (
             <p className="text-muted-foreground">{UI.nothingWaits}</p>
           )}
@@ -85,7 +97,7 @@ export default async function OverviewPage() {
             {counters.map(([value, label]) => `${label}: ${value}`).join(" · ")}
           </p>
 
-          <FixerPause />
+          <FixerCard />
 
           <OverviewMain />
           <OverviewPulls />

@@ -1,10 +1,10 @@
+import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 import { MACHINE } from "@/lib/strings/fix"
 
 import { CI } from "./states"
 import { eventAt } from "./store"
-import { MAX_WAIT_MS } from "./wait"
 
 /**
  * Checks that are queued behind others for a machine. That says nothing about

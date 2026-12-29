@@ -1,3 +1,4 @@
+import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
 import {
   afterAll,
   beforeAll,
@@ -32,7 +33,7 @@ import { NEEDS_HUMAN_LABEL } from "./machine"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
-import { MAX_WAIT_MS, readWait, waitTarget } from "./wait"
+import { readWait, waitTarget } from "./wait"
 
 /** Several fixes at once in one repository, and one that waits for another. */
 
@@ -285,9 +286,7 @@ describe("a fix that waits for another", () => {
       "session_running",
     ])
     expect((await session(b.id)).archived).toBe(false)
-    expect(await test.db.issue.count({ where: waitingForYou(at.orgId) })).toBe(
-      0,
-    )
+    expect((await waitingForYou(test.db, at.orgId)).length).toBe(0)
     const shown = await executeAction(getFixRun, ctx(at), { runId: b.id })
     expect(shown).toMatchObject({
       run: {

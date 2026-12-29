@@ -1,3 +1,4 @@
+import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
 import { callWords, passCalls } from "@/lib/core/pcp/calls"
 import { cancelCalls, OPEN_CALLS } from "@/lib/core/pcp/open"
 import type { Db } from "@/lib/db"
@@ -9,7 +10,7 @@ import { oneLine } from "./cut"
 import { lastWaitEvent } from "./issue-wait"
 import { settle } from "./settle"
 import { move } from "./store"
-import { MAX_WAIT_MS, type ToolWait } from "./wait"
+import { type ToolWait } from "./wait"
 
 /**
  * A run whose session asked for tool calls that a person has to answer. It is

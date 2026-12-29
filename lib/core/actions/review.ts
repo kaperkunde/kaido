@@ -38,13 +38,20 @@ import {
   type IssueFilter,
 } from "@/lib/core/issues/query"
 import { setTriage } from "@/lib/core/issues/triage"
-import { applyDecision, approveReview } from "@/lib/core/review/execute"
+import { moveIssue, movesTo } from "@/lib/core/issues/move"
+import {
+  applyDecision,
+  approveReview,
+  currentId,
+} from "@/lib/core/review/execute"
 import { llmConfig } from "@/lib/core/review/llm"
 import { PROGRESS_STATES } from "@/lib/core/review/progress"
 import { reviewIssue, startReviewRun } from "@/lib/core/review/run"
 import { isTimeZone, scheduleView } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
 
+import { stateSchema } from "@/lib/core/state/schema"
+import { STATES } from "@/lib/core/state/types"
 import { env } from "@/lib/env"
 import { Channel, FixState } from "@/lib/generated/prisma/enums"
 import { COMMENTS } from "@/lib/strings/fix"
@@ -150,6 +157,7 @@ const verdictSummary = z.object({
 
 const issueRow = z.object({
   number: z.number().int(),
+  state: stateSchema,
   title: z.string(),
   app: z.string(),
   appName: z.string(),
@@ -186,6 +194,7 @@ const issueRow = z.object({
 })
 
 const filter = {
+  state: z.enum(STATES).optional().describe("What they are at now."),
   status: z
     .enum(["open", "all", ...status.options])
     .optional()
@@ -690,13 +699,44 @@ export const approveSuggestion = defineAction({
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
-    if (input.notes) {
-      const waiting = await ctx.db.verdict.findFirst({
-        where: { issueId: issue.id, state: "awaiting_review" },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    const waiting = await ctx.db.verdict.findFirst({
+      where: { issueId: issue.id, state: "awaiting_review" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    })
+    const suggested = waiting && readRecommended(waiting.recommended)
+    if (input.notes && waiting && suggested?.kind !== "fix") {
+      return notesNeedFix()
+    }
+    const row = await ctx.db.issue.findUniqueOrThrow({
+      where: { id: issue.id },
+    })
+    if (
+      waiting &&
+      suggested?.kind === "fix" &&
+      (await movesTo(ctx.db, row, suggested.repoId))
+    ) {
+      // The fix belongs to another app: the issue goes there with it.
+      const recommendation = await currentId(ctx.db, waiting)
+      if (input.recommendation && input.recommendation !== recommendation) {
+        return ok({
+          ...(await outcomeOf(ctx, issue.id)),
+          already: false,
+          changed: { recommendation },
+        })
+      }
+      const moved = await withNotes(ctx, issue.id, input.notes, () =>
+        moveIssue(ctx.db, {
+          issueId: issue.id,
+          repoId: suggested.repoId,
+          by: decider(ctx),
+          now: ctx.now ?? new Date(),
+        }),
+      )
+      if (!moved.ok) return moved
+      return ok({
+        ...(await outcomeOf(ctx, issue.id)),
+        already: moved.already,
       })
-      const suggested = waiting && readRecommended(waiting.recommended)
-      if (waiting && suggested?.kind !== "fix") return notesNeedFix()
     }
     const approved = await withNotes(ctx, issue.id, input.notes, () =>
       approveReview(ctx.db, {
@@ -1042,13 +1082,14 @@ export const commentToFixer = defineAction({
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
-    return addFixerComment(ctx.db, {
+    const added = await addFixerComment(ctx.db, {
       issueId: issue.id,
       body: input.text,
       saveOnly: input.saveOnly,
       by: decider(ctx),
       now: ctx.now,
     })
+    return added.ok ? ok({ sentTo: added.sentTo, failed: added.failed }) : added
   },
 })
 
@@ -1133,7 +1174,7 @@ export const reviewOneIssue = defineAction({
   name: "review_issue",
   title: "Triage one issue again",
   description:
-    "Use this when one issue should be triaged now. Its verdict takes effect and replaces a suggestion that waits.",
+    "Use this when one issue should be triaged now. Its verdict takes effect and replaces a suggestion that waits, and a hold ends. Not for an issue that the fixer has.",
   kind: "write",
   openWorld: true,
   input: z.object({ number }),
@@ -1141,7 +1182,10 @@ export const reviewOneIssue = defineAction({
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
-    const reviewed = await reviewIssue(ctx.db, { issueId: issue.id })
+    const reviewed = await reviewIssue(ctx.db, {
+      issueId: issue.id,
+      by: { userId: ctx.admin.id, name: ctx.admin.name },
+    })
     if (!reviewed.ok) return reviewed
     return ok({
       status: await statusOf(ctx, issue.id),

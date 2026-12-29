@@ -45,10 +45,14 @@ export async function handToPerson(
 ) {
   await withIssueLock(run.issueId, async () => {
     const { count } = await db.issue.updateMany({
-      where: { id: run.issueId, status: { in: ["open", "fix_running"] } },
+      where: { id: run.issueId, status: { not: "closed" } },
       data: { status: "waiting_review" },
     })
     if (count === 0) return
+    await db.verdict.updateMany({
+      where: { issueId: run.issueId, state: "awaiting_review" },
+      data: { state: "replaced" },
+    })
     const verdict = await db.verdict.create({
       data: {
         issueId: run.issueId,

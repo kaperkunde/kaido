@@ -111,9 +111,56 @@ export async function appChoiceOf(
   }
 }
 
-export async function setIssueApp(
+/** From the first app's own users, whatever repository it is about. */
+const ownUsers = (
+  issue: {
+    reports: { channel: string; repoId: string | null }[]
+    watchers: { channel: string }[]
+  },
+  repoId: string | null,
+  /** A person moves the work: what the team itself asked for goes with it. */
+  moves: boolean,
+) =>
+  issue.reports.some(
+    (report) =>
+      report.channel !== "monitor" &&
+      !(moves && report.channel === "admin") &&
+      (report.channel !== "forge" || report.repoId !== repoId),
+  ) ||
+  issue.watchers.some(
+    (watcher) => watcher.channel === "email" || watcher.channel === "webhook",
+  )
+
+/** Whether an issue holds what must not go to another app. */
+export async function staysWithApp(db: Db, issueId: string): Promise<boolean> {
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    include: { reports: true, watchers: true },
+  })
+  return (
+    issue.appUndecided ||
+    issue.outage ||
+    issue.mainBranch ||
+    ownUsers(issue, await repoOf(db, issue), true)
+  )
+}
+
+export const setIssueApp = (
   db: Db,
   input: { issueId: string; appId: string; by: Decider; now: Date },
+) => place(db, input, false)
+
+/** Also to an app that does not use the repository it came from. */
+export const moveToApp = (
+  db: Db,
+  input: { issueId: string; appId: string; by: Decider; now: Date },
+) => place(db, input, true)
+
+async function place(
+  db: Db,
+  input: { issueId: string; appId: string; by: Decider; now: Date },
+  /** A person moves the work, so the app need not use its repository. */
+  anywhere: boolean,
 ): Promise<Result<{ already: boolean }>> {
   const { issueId, appId, by, now } = input
   return withIssueLock(issueId, async () => {
@@ -140,23 +187,14 @@ export async function setIssueApp(
       where: { ...LIVE, id: appId, orgId: issue.orgId },
     })
     const fits =
-      issue.outage || (repoId !== null && (await appUses(db, appId, repoId)))
+      anywhere ||
+      issue.outage ||
+      (repoId !== null && (await appUses(db, appId, repoId)))
     if (!app || !fits) {
       return fail("INVALID", forgeErrors.noOtherApp, { field: "app" })
     }
     // What the first app's own users sent must not travel along.
-    if (
-      moving &&
-      (issue.reports.some(
-        (report) =>
-          report.channel !== "monitor" &&
-          (report.channel !== "forge" || report.repoId !== repoId),
-      ) ||
-        issue.watchers.some(
-          (watcher) =>
-            watcher.channel === "email" || watcher.channel === "webhook",
-        ))
-    ) {
+    if (moving && ownUsers(issue, repoId, anywhere)) {
       return fail("CONFLICT", forgeErrors.otherReports)
     }
 
@@ -200,6 +238,8 @@ export async function setIssueApp(
           appId,
           appUndecided: false,
           appRouting: false,
+          // Triage has it again, with this app's rules.
+          ...(moving ? { fixerSince: null } : {}),
           appSuggestedId: null,
           appReason: null,
           maybeDuplicateOfId: maybe,

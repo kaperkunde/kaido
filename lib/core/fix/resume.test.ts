@@ -10,6 +10,7 @@ import {
   reopenClosedIssue,
   setVerdict,
 } from "@/lib/core/actions/review"
+import { resumeHeld } from "@/lib/core/actions/chat"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import type { ForgeCommit } from "@/lib/core/contracts/forge"
 import { issueDetail } from "@/lib/core/issues/detail"
@@ -19,6 +20,7 @@ import { applyDecision } from "@/lib/core/review/execute"
 import { createRequest } from "@/lib/core/trust/request"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { ABANDON, CHECKS, COMMENTS, RESUME } from "@/lib/strings/fix"
+import { TRY_AGAIN } from "@/lib/strings/state"
 import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -163,8 +165,8 @@ describe("a fixer that needs a person", () => {
       askedBy: { repoId: at.repo.id, resumes: true },
     })
     // Counted once, wherever what waits is counted.
-    const waits = () =>
-      test.db.issue.count({ where: waitingForYou(at.app.orgId) })
+    const waits = async () =>
+      (await waitingForYou(test.db, at.app.orgId)).length
     const queue = () => executeAction(listReviewQueue, ctx(at), {})
     expect(await waits()).toBe(1)
     expect(await queue()).toMatchObject({
@@ -530,19 +532,36 @@ describe("a fixer that needs a person", () => {
     expect((await session(at.id)).messages).toHaveLength(1)
   })
 
-  it.each([
-    ["closed", { kind: "close", reason: "wont_fix" } as const],
-    ["put on hold", { kind: "hold" } as const],
-  ])("ends when the issue is %s", async (_what, decision) => {
+  it("ends when the issue is closed", async () => {
     const at = await setUp()
     await asked(at)
     await executeAction(setVerdict, ctx(at), {
       number: at.issue.number,
-      decision,
+      decision: { kind: "close", reason: "wont_fix" },
     })
     expect((await read(at.id)).state).toBe("cancelled")
     expect((await session(at.id)).archived).toBe(true)
     expect((await read(at.id)).finishedAt).not.toBeNull()
+  })
+
+  it("keeps its question while the issue is on hold", async () => {
+    const at = await setUp()
+    await asked(at)
+    const { number } = at.issue
+    await executeAction(setVerdict, ctx(at), {
+      number,
+      decision: { kind: "hold" },
+    })
+    await pass(60)
+    expect((await read(at.id)).state).toBe("paused")
+    await executeAction(resumeHeld, ctx(at), { number })
+    expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
+      askedBy: { resumes: true },
+    })
+    await answer(at, "Done")
+    await pass()
+    expect((await read(at.id)).state).toBe("session_running")
+    expect((await session(at.id)).messages.at(-1)).toContain("Done")
   })
 
   it("ends when the issue is closed from outside", async () => {
@@ -572,7 +591,7 @@ describe("a fixer that needs a person", () => {
     expect((await session(at.id)).messages).toEqual([])
   })
 
-  it("makes room for a new run when the reviewer says fix again", async () => {
+  it("keeps its session when the reviewer says fix", async () => {
     const at = await setUp()
     await asked(at)
     const decided = await applyDecision(
@@ -585,32 +604,29 @@ describe("a fixer that needs a person", () => {
       },
       { replaceAwaiting: true },
     )
-    expect(decided.ok).toBe(true)
-    expect((await read(at.id)).state).toBe("cancelled")
-    await pass()
-    const runs = await test.db.fixRun.findMany({ orderBy: { number: "desc" } })
-    expect(runs).toHaveLength(2)
-    expect(runs[0]!.taskText).toContain(QUESTION)
+    expect(decided).toMatchObject({ ok: false, code: "CONFLICT" })
+    expect((await read(at.id)).state).toBe("paused")
+    expect(await test.db.fixRun.count()).toBe(1)
   })
 
-  it("can be cancelled: the issue stays open and asks nothing", async () => {
+  it("can be cancelled: the issue asks whether to try again", async () => {
     const at = await setUp()
     await asked(at)
     expect(await cancel(at)).toMatchObject({ ok: true })
     expect(await read(at.id)).toMatchObject({ state: "cancelled" })
     expect((await session(at.id)).archived).toBe(true)
-    expect(await statusOf(at)).toBe("open")
-    expect((await issueDetail(test.db, at.issue.id)).awaiting).toBeNull()
-    expect(await executeAction(listReviewQueue, ctx(at), {})).toMatchObject({
-      total: 0,
+    expect(await statusOf(at)).toBe("waiting_review")
+    expect((await issueDetail(test.db, at.issue.id)).awaiting).toMatchObject({
+      question: false,
+      ask: { question: TRY_AGAIN.question, recommended: { action: "fix" } },
     })
     expect(await cancel(at)).toMatchObject({ ok: false, code: "CONFLICT" })
-    // A later fix still knows what was asked.
+    // Trying again is the same run, in the session that asked.
     await answer(at, "Done")
     await pass()
-    const runs = await test.db.fixRun.findMany({ orderBy: { number: "desc" } })
-    expect(runs).toHaveLength(2)
-    expect(runs[0]!.taskText).toContain(QUESTION)
+    expect(await test.db.fixRun.count()).toBe(1)
+    expect((await read(at.id)).state).toBe("session_running")
+    expect((await session(at.id)).messages.at(-1)).toContain("Done")
   })
 })
 
@@ -666,7 +682,7 @@ describe("a fixer that would close the issue", () => {
     expect((await session(at.id)).archived).toBe(true)
     // Undone by reopening.
     await executeAction(reopenClosedIssue, ctx(at), { number: at.issue.number })
-    expect(await statusOf(at)).toBe("open")
+    expect(await statusOf(at)).toBe("waiting_review")
   })
 
   it("can be answered instead", async () => {
@@ -771,7 +787,7 @@ describe("a run that asked before sessions were kept", () => {
     const at = await old()
     expect(await cancel(at)).toMatchObject({ ok: true })
     expect((await read(at.id)).state).toBe("cancelled")
-    expect(await statusOf(at)).toBe("open")
+    expect(await statusOf(at)).toBe("waiting_review")
   })
 
   it("else starts a new session, with the question and the answer", async () => {
@@ -845,14 +861,11 @@ describe("a run that asked before sessions were kept", () => {
     })
   })
 
-  it.each([
-    ["closed", { kind: "close", reason: "wont_fix" } as const],
-    ["put on hold", { kind: "hold" } as const],
-  ])("reads ended when its issue is %s", async (_what, decision) => {
+  it("reads ended when its issue is closed", async () => {
     const at = await old()
     await executeAction(setVerdict, ctx(at), {
       number: at.issue.number,
-      decision,
+      decision: { kind: "close", reason: "wont_fix" },
     })
     const now = await shown(at)
     expect(now.row.question).toBe("ended")
@@ -1181,8 +1194,8 @@ describe("failed checks before Kaido merges", () => {
     await pass()
     await pass(5)
     expect(await read(at.id)).toMatchObject({
-      state: "pr_for_human",
-      outcome: CHECKS.issueClosed,
+      state: "cancelled",
+      outcome: RESUME.closed,
     })
     expect(fakes.forge.pullRequests.some((pr) => pr.merged)).toBe(false)
   })
@@ -1197,7 +1210,7 @@ describe("failed checks before Kaido merges", () => {
     const before = messages.length
     await stands(at, "queued")
     await pass()
-    expect((await read(at.id)).state).toBe("pr_for_human")
+    expect((await read(at.id)).state).toBe("cancelled")
     expect(messages).toHaveLength(before)
   })
 
@@ -1239,7 +1252,7 @@ describe("failed checks before Kaido merges", () => {
     })
     checksAre("one", "failed")
     await pass()
-    expect((await read(at.id)).state).toBe("pr_for_human")
+    expect((await read(at.id)).state).toBe("cancelled")
     expect((await session(at.id)).messages).toEqual([])
   })
 
@@ -1573,7 +1586,7 @@ describe("a comment on a pull request that is with a person", () => {
     await pass()
     expect((await read(at.id)).state).toBe("pr_for_human")
     expect((await session(at.id)).archived).toBe(false)
-    expect(await statusOf(at)).toBe("open")
+    expect(await statusOf(at)).toBe("fix_running")
     return at
   }
 
@@ -1596,14 +1609,14 @@ describe("a comment on a pull request that is with a person", () => {
     ])
   })
 
-  it("gives the issue back when it is handed over again", async () => {
+  it("waits for a person again when it is handed over again", async () => {
     const at = await handed({})
     await comment(at, "Rename the option")
     await pass()
     await push(at, at.id, "two", ["infra/a.tf"])
     await pass()
     expect((await read(at.id)).state).toBe("pr_for_human")
-    expect(await statusOf(at)).toBe("open")
+    expect(await statusOf(at)).toBe("fix_running")
     expect((await session(at.id)).messages).toHaveLength(1)
   })
 
@@ -1650,7 +1663,7 @@ describe("a comment on a pull request that is with a person", () => {
     await pass()
     expect((await read(at.id)).state).toBe("cancelled")
     expect(await session(at.id)).toMatchObject({ archived: true, messages: [] })
-    expect(await statusOf(at)).toBe("open")
+    expect(await statusOf(at)).toBe("waiting_review")
   })
 
   it("puts the session away when it is closed or merged", async () => {
@@ -1663,11 +1676,17 @@ describe("a comment on a pull request that is with a person", () => {
     expect((await session(at.id)).archived).toBe(true)
   })
 
-  it("leaves an earlier run alone once a later one took its place", async () => {
+  it("goes on with the same run and pull request after Fix", async () => {
     const at = await handed({})
-    await answer(at)
-    await comment(at, "Rename the option")
-    expect((await read(at.id)).state).toBe("pr_for_human")
+    expect(await answer(at, "Rename the option")).toMatchObject({ ok: true })
+    await pass()
+    expect(await test.db.fixRun.count()).toBe(1)
+    expect(await read(at.id)).toMatchObject({
+      state: "session_running",
+      branch: "claude/work",
+      prNumber: 1,
+    })
+    expect((await session(at.id)).messages.at(-1)).toContain("Rename")
   })
 })
 

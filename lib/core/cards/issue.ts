@@ -1,0 +1,726 @@
+import type { AskOption } from "@/lib/core/contracts/ask"
+import type { Decision } from "@/lib/core/contracts/verdict"
+import { landing, type DeliveryRepo } from "@/lib/core/fix/delivery"
+import type { QueueItem } from "@/lib/core/issues/overview"
+import { shortRepo } from "@/lib/core/issues/labels"
+import { stateView } from "@/lib/core/state/issue"
+import type { IssueState } from "@/lib/core/state/read"
+import { paths } from "@/lib/core/urls"
+import {
+  APP_DIALOG,
+  BUTTON,
+  CLOSE_DIALOG,
+  CONFIRM,
+  OLD_QUESTIONS,
+  QUESTION,
+  REPO_DIALOG,
+  SUMMARY,
+} from "@/lib/strings/cards"
+import { PCP } from "@/lib/strings/pcp"
+import { READS } from "@/lib/strings/reads"
+import { TRY_AGAIN } from "@/lib/strings/state"
+
+import type { Act, CardButton, CardView, Choice, Confirm, Copy } from "./types"
+import {
+  countWords,
+  firstSentences,
+  joined,
+  questionProblem,
+  shortLabel,
+  summaryOr,
+} from "./words"
+
+/** The card of an issue, from what is stored: no reading, no writing. */
+
+export type ToolAsk = {
+  id: string
+  tool: string
+  args: string
+  why: string
+  pcpUrl: string | null
+  eachTime: keyof typeof PCP.eachTime | null
+  private: boolean | null
+}
+
+export type PermissionAsked = {
+  runId: string
+  wants: string | null
+  why: string | null
+  sessionUrl: string | null
+}
+
+export type IssueCardFacts = {
+  item: QueueItem
+  state: IssueState
+  /** In triage's words, else the start of the first report. */
+  about: string
+  deliveries: Record<string, DeliveryRepo>
+  tool: ToolAsk | null
+  permission: PermissionAsked | null
+  /** Where the fixer has worked on it. */
+  fixedIn: string | null
+  /** A fix would have nothing to go on with now. */
+  busy: boolean
+  /** The app that a suggested repository belongs to, where it is another. */
+  move: { repoId: string; app: string } | null
+  /** A model is set up, and nobody has the issue in hand. */
+  mayTriage: boolean
+  /** Its first fix has yet to start, and reads every comment then. */
+  inLine: boolean
+  copy: Copy | null
+  /** Of its pull request, where that is what waits. */
+  pull: CardView | null
+}
+
+export const actButton = (
+  kind: CardButton["kind"],
+  label: string,
+  act: Act,
+  confirm?: Confirm,
+): CardButton => ({ kind, label, act, ...(confirm ? { confirm } : {}) })
+
+/** Longer than this, a call is shown whole before it is allowed. */
+const ARGS_ON_CARD = 160
+
+const https = (url: string | null | undefined) =>
+  url?.startsWith("https://") ? url : null
+
+/** Of a tool call. A person says yes to exactly what is sent. */
+export function toolQuestion(call: ToolAsk) {
+  const short =
+    call.args.length <= ARGS_ON_CARD && !call.args.trim().includes("\n")
+  const page = https(call.pcpUrl)
+  const whole = short
+    ? undefined
+    : { text: CONFIRM.wholeCall, whole: call.args }
+  const allow = (always: boolean) => ({
+    do: "tool" as const,
+    callId: call.id,
+    always,
+  })
+  return {
+    summary: joined([
+      call.why,
+      SUMMARY.call(call.tool, short ? call.args.trim() : null),
+      call.private === true
+        ? null
+        : call.private === false
+          ? PCP.publicRepo
+          : PCP.maybePublicRepo,
+    ]),
+    question: QUESTION.tool,
+    answers: page
+      ? [actButton("answer", BUTTON.openPcp, { do: "open", url: page })]
+      : [
+          actButton(
+            "answer",
+            BUTTON.allowOnce,
+            allow(false),
+            whole && { ...whole, yes: BUTTON.allowOnce },
+          ),
+          ...(call.eachTime
+            ? []
+            : [
+                actButton("answer", BUTTON.allowAlways, allow(true), {
+                  text: CONFIRM.always,
+                  yes: BUTTON.allowAlways,
+                  ...(whole ? { whole: call.args } : {}),
+                }),
+              ]),
+          actButton("answer", BUTTON.dontAllow, {
+            do: "decline",
+            callId: call.id,
+          }),
+        ],
+  }
+}
+
+export function permissionQuestion(asked: PermissionAsked, pull: boolean) {
+  const session = https(asked.sessionUrl)
+  return {
+    summary: joined([SUMMARY.permission(asked.wants), asked.why]),
+    question: QUESTION.permission,
+    answers: [
+      actButton("answer", BUTTON.without, {
+        do: "without",
+        runId: asked.runId,
+      }),
+      ...(session
+        ? [
+            actButton("answer", BUTTON.openSession, {
+              do: "open",
+              url: session,
+            }),
+          ]
+        : []),
+      actButton("answer", BUTTON.stop, {
+        do: "stop",
+        runId: asked.runId,
+        pull,
+      }),
+    ],
+  }
+}
+
+type Asked = {
+  summary: string
+  question: string | null
+  answers: CardButton[]
+  /** Of the row, what these answers do already. */
+  covers: CardButton["kind"][]
+}
+
+const CLOSES = {
+  close_fixed: "fixed",
+  close_wont_fix: "wont_fix",
+  close_not_a_bug: "not_a_bug",
+  close_spam: "spam",
+} as const
+
+const isClose = (action: string): action is keyof typeof CLOSES =>
+  action in CLOSES
+
+type Read = { repo: string; private: boolean | null }
+
+/** What is private may leak into a fix that is not. Not known counts as may. */
+function leakConfirm(
+  { item }: IssueCardFacts,
+  repoId: string,
+  reads: Read[],
+  before?: Confirm,
+): { confirm?: Confirm } {
+  const repo = item.fixRepos.find(({ id }) => id === repoId)
+  const leaks = reads.filter((read) => read.private !== false)
+  if (!repo || repo.private === true || leaks.length === 0) {
+    return before ? { confirm: before } : {}
+  }
+  const warning = READS.warning(
+    leaks.map((read) => read.repo),
+    repo.fullName,
+  )
+  return {
+    confirm: {
+      ...before,
+      text: [before?.text, warning].filter(Boolean).join("\n\n"),
+      yes: before?.yes ?? BUTTON.fix,
+    },
+  }
+}
+
+/** How a fix in this repository goes: its act, and what is asked before. */
+function fixIn(facts: IssueCardFacts, repoId: string): Omit<Choice, "label"> {
+  const { item, deliveries } = facts
+  const { number, recommended, askedBy } = item
+  const suggested =
+    recommended?.kind === "fix" && recommended.repoId === repoId
+      ? recommended
+      : null
+  const asked = askedBy?.repoId === repoId ? askedBy : null
+  const setup = deliveries[repoId] ?? {
+    strategy: "pr" as const,
+    targetBranch: null,
+    rulesChooseDelivery: false,
+  }
+  // A suggestion's delivery first: a trusted request's never merges.
+  const lands = landing(
+    setup,
+    suggested?.delivery ??
+      (asked && asked.strategy !== "branch_only" ? asked.strategy : undefined),
+  )
+  const choosable = item.fixRepos.find((repo) => repo.id === repoId)?.delivery
+  const delivery = lands === "branch_only" ? undefined : lands
+  // Not again for a run that goes on.
+  const goesOn = facts.fixedIn === repoId || asked?.resumes === true
+  const merges =
+    lands === "merge_dev" && !goesOn
+      ? {
+          text: CONFIRM.mergeInto(setup.targetBranch ?? "dev"),
+          yes: BUTTON.fix,
+        }
+      : undefined
+  const confirm = leakConfirm(
+    facts,
+    repoId,
+    suggested ? item.reads : [],
+    merges,
+  )
+  return {
+    act:
+      suggested && !item.question && facts.state.reason === "question"
+        ? {
+            do: "approve",
+            number,
+            recommendation: item.recommendation,
+            ...(choosable && delivery ? { delivery } : {}),
+          }
+        : {
+            do: "decide",
+            number,
+            decision: {
+              kind: "fix",
+              repoId,
+              ...(delivery ? { delivery } : {}),
+            },
+          },
+    ...confirm,
+  }
+}
+
+const repoName = (facts: IssueCardFacts, id: string) =>
+  shortRepo(facts.item.fixRepos.find((repo) => repo.id === id)?.fullName ?? "")
+
+/** Fix, or one of the repositories where nothing says which. */
+function fixButton(
+  facts: IssueCardFacts,
+  kind: "fix" | "answer",
+  /** An answer that goes with it. */
+  answer?: { label: string; notes: string },
+): CardButton | null {
+  const { item, fixedIn } = facts
+  const label = answer?.label ?? BUTTON.fix
+  const { recommended, askedBy, fixRepos } = item
+  if (item.appUndecided || fixRepos.length === 0) return null
+  const wanted = [
+    item.question ? askedBy?.repoId : null,
+    recommended?.kind === "fix" ? recommended.repoId : null,
+    fixedIn,
+  ].find((id) => fixRepos.some((repo) => repo.id === id))
+  const one = wanted ?? (fixRepos.length === 1 ? fixRepos[0]!.id : null)
+  const choice = (repoId: string): Omit<Choice, "label"> => {
+    const how = fixIn(facts, repoId)
+    return answer && how.act.do === "decide"
+      ? { ...how, act: { ...how.act, notes: answer.notes } }
+      : how
+  }
+  if (one) return { kind, label, ...choice(one) }
+  return {
+    kind,
+    label,
+    choose: {
+      title: REPO_DIALOG.title,
+      options: fixRepos.map((repo) => ({
+        label: repoName(facts, repo.id),
+        ...choice(repo.id),
+      })),
+    },
+  }
+}
+
+const closeButton = ({ item }: IssueCardFacts): CardButton => {
+  const { number } = item
+  const as = (reason: "wont_fix" | "not_a_bug" | "fixed" | "spam"): Choice => ({
+    label: CLOSE_DIALOG[reason],
+    act: { do: "decide", number, decision: { kind: "close", reason } },
+  })
+  return {
+    kind: "close",
+    label: BUTTON.close,
+    choose: {
+      title: CLOSE_DIALOG.title,
+      options: [
+        as("wont_fix"),
+        as("not_a_bug"),
+        as("fixed"),
+        as("spam"),
+        {
+          label: CLOSE_DIALOG.duplicate,
+          act: {
+            do: "decide",
+            number,
+            // The number goes in when it is pressed.
+            decision: {
+              kind: "duplicate",
+              duplicateOf: item.maybeDuplicateOf ?? 1,
+            },
+          },
+          number: {
+            label: CLOSE_DIALOG.number,
+            value: item.maybeDuplicateOf,
+          },
+        },
+      ],
+    },
+  }
+}
+
+/** Kaido's question for what it suggests, with the button that answers it. */
+function suggested(facts: IssueCardFacts): {
+  question: string
+  button: CardButton
+  covers: CardButton["kind"][]
+} | null {
+  const { item, move } = facts
+  const { number, recommended, recommendation } = item
+  const approve = (label: string): CardButton =>
+    actButton("answer", label, { do: "approve", number, recommendation })
+  switch (recommended?.kind) {
+    case "fix": {
+      if (move) {
+        return {
+          question: QUESTION.move(move.app),
+          button: actButton("answer", BUTTON.move(move.app), {
+            do: "move",
+            number,
+            repoId: move.repoId,
+          }),
+          covers: [],
+        }
+      }
+      const button = fixButton(facts, "answer")
+      return (
+        button && {
+          question:
+            item.ask?.question === TRY_AGAIN.question
+              ? QUESTION.tryAgain
+              : QUESTION.fix,
+          button,
+          covers: ["fix"],
+        }
+      )
+    }
+    case "close": {
+      const action = `close_${recommended.reason}` as keyof typeof CLOSES
+      return {
+        question: QUESTION[action],
+        button: approve(BUTTON.closeAs[recommended.reason]),
+        covers: ["close"],
+      }
+    }
+    case "ask":
+      return {
+        question: QUESTION.ask_reporter,
+        button: approve(BUTTON.askReporter),
+        covers: [],
+      }
+    case "duplicate":
+      return {
+        question: QUESTION.duplicate(recommended.duplicateOf),
+        button: approve(BUTTON.sameAs(recommended.duplicateOf)),
+        covers: [],
+      }
+    case "hold":
+      return recommended.waitsFor
+        ? {
+            question: QUESTION.waitFor(recommended.waitsFor),
+            button: approve(BUTTON.waitFor(recommended.waitsFor)),
+            covers: [],
+          }
+        : {
+            question: QUESTION.hold,
+            button: actButton("answer", BUTTON.hold, { do: "hold", number }),
+            covers: ["hold"],
+          }
+    default:
+      return null
+  }
+}
+
+/** The button of an answer that a session or triage wrote. */
+function answerButton(
+  facts: IssueCardFacts,
+  { action, answer }: AskOption,
+): CardButton | null {
+  const { item } = facts
+  const { number } = item
+  const decide = (label: string, decision: Decision) =>
+    actButton("answer", label, { do: "decide", number, decision })
+  if (isClose(action)) {
+    const reason = CLOSES[action]
+    return decide(BUTTON.closeAs[reason], { kind: "close", reason })
+  }
+  if (action !== "comment" || !answer) return null
+  const label = shortLabel(answer)
+  const button =
+    fixButton(facts, "answer", { label, notes: answer }) ??
+    actButton("answer", label, { do: "say", number, text: answer })
+  // What is sent is always seen first.
+  if (label === answer || button.choose) return button
+  const { confirm } = button
+  return {
+    ...button,
+    confirm: {
+      text: joined([answer, confirm?.text]),
+      yes: confirm?.yes ?? BUTTON.send,
+    },
+  }
+}
+
+/** What a verdict that waits asks. */
+function questioned(facts: IssueCardFacts): Asked {
+  const { item, about, move } = facts
+  const { ask, recommended, asks, reads } = item
+  const own = suggested(facts)
+  const names = (rows: { repo: string }[]) => rows.map(({ repo }) => repo)
+  // A question that does not fit is told, and Kaido asks for the first answer.
+  const unfit = item.question && ask !== null && questionProblem(ask.question)
+  const summary = joined([
+    ask ? summaryOr(ask.summary, about) : about,
+    unfit ? ask.question : null,
+    // A session's reason, or Kaido's own notes. Triage's own is on the page.
+    ask?.why && countWords(ask.why) <= 40 ? firstSentences(ask.why, 2) : null,
+    recommended?.kind === "ask"
+      ? SUMMARY.toReporter(recommended.question)
+      : null,
+    !item.question && recommended?.kind === "fix" && reads.length > 0
+      ? SUMMARY.reads(names(reads))
+      : null,
+    item.question && asks.length > 0 ? SUMMARY.asksToRead(names(asks)) : null,
+    item.fixRepos.length === 0 && !item.appUndecided
+      ? SUMMARY.fixingOff(item.appName)
+      : null,
+  ])
+  if (!ask) return { summary, question: null, answers: [], covers: [] }
+
+  if (!item.question) {
+    // Its words count while the button still answers them.
+    const written =
+      own &&
+      !move &&
+      !questionProblem(ask.question) &&
+      !OLD_QUESTIONS.includes(ask.question)
+        ? ask.question
+        : null
+    return {
+      summary,
+      question: own && (written ?? own.question),
+      answers: [
+        ...(own ? [own.button] : []),
+        ...ask.options.flatMap((option) =>
+          option.action === "comment"
+            ? (answerButton(facts, option) ?? [])
+            : [],
+        ),
+      ],
+      covers: own?.covers ?? [],
+    }
+  }
+
+  const given = asks.length > 0 ? names(asks) : null
+  const gives =
+    given && item.fixRepos.length > 0
+      ? withReads(
+          facts,
+          fixButton(facts, "answer", {
+            label: BUTTON.giveRead,
+            notes: READS.given(given),
+          }),
+          [...reads, ...asks],
+        )
+      : null
+  const options = [ask.recommended, ...ask.options]
+  const [first] = options
+  const answers = options.flatMap((option) => answerButton(facts, option) ?? [])
+  // To put it on hold is in the row, unless it is the answer.
+  const holds = first?.action === "hold"
+  if (own && move) {
+    // The fixer found that all of it belongs there.
+    return {
+      summary,
+      question: own.question,
+      answers: [own.button],
+      covers: [],
+    }
+  }
+  return {
+    summary,
+    question: !unfit
+      ? ask.question
+      : first && first.action !== "comment" && first.action in QUESTION
+        ? (QUESTION[first.action as "hold" | keyof typeof CLOSES] as string)
+        : QUESTION.unclear,
+    answers: [
+      ...(gives ? [gives] : []),
+      ...(holds
+        ? [
+            actButton("answer", BUTTON.hold, {
+              do: "hold",
+              number: item.number,
+            }),
+          ]
+        : []),
+      ...answers,
+    ],
+    covers: holds ? ["hold"] : isClose(first?.action ?? "") ? ["close"] : [],
+  }
+}
+
+function withReads(
+  facts: IssueCardFacts,
+  button: CardButton | null,
+  reads: (Read & { why: string | null })[],
+): CardButton | null {
+  const given = [
+    ...new Map(reads.map((read) => [read.repo, read])).values(),
+  ].map(({ repo, why }) => ({ repo, ...(why ? { why } : {}) }))
+  const add = <T extends { act: Act; confirm?: Confirm }>(one: T): T =>
+    one.act.do === "decide" && one.act.decision.kind === "fix"
+      ? {
+          ...one,
+          ...leakConfirm(facts, one.act.decision.repoId, reads, one.confirm),
+          act: { ...one.act, decision: { ...one.act.decision, reads: given } },
+        }
+      : one
+  if (!button) return null
+  return button.choose
+    ? {
+        ...button,
+        choose: { ...button.choose, options: button.choose.options.map(add) },
+      }
+    : add(button)
+}
+
+/** Which app: the suggested one first. */
+function appQuestion({ item }: IssueCardFacts): Asked {
+  const { appChoice, number } = item
+  const apps = appChoice?.apps ?? []
+  const sorted = [
+    ...apps.filter(({ slug }) => slug === appChoice?.suggested),
+    ...apps.filter(({ slug }) => slug !== appChoice?.suggested),
+  ]
+  const choice = ({ slug, name }: { slug: string; name: string }): Choice => ({
+    label: name,
+    act: { do: "app", number, app: slug },
+  })
+  const shown = sorted.length > 4 ? sorted.slice(0, 3) : sorted
+  return {
+    summary: joined([appChoice?.reason]),
+    question: QUESTION.app,
+    answers: [
+      ...shown.map((app): CardButton => ({ kind: "answer", ...choice(app) })),
+      ...(shown.length < sorted.length
+        ? [
+            {
+              kind: "answer" as const,
+              label: BUTTON.otherApp,
+              choose: {
+                title: APP_DIALOG.title,
+                options: sorted.slice(shown.length).map(choice),
+              },
+            },
+          ]
+        : []),
+    ],
+    covers: [],
+  }
+}
+
+function askedOf(facts: IssueCardFacts): Asked {
+  const { state, about, item } = facts
+  const none = { question: null, answers: [], covers: [] }
+  if (state.state !== "needs_you") return { summary: about, ...none }
+  switch (state.reason) {
+    case "app":
+      return appQuestion(facts)
+    case "permission":
+      return facts.permission
+        ? { ...permissionQuestion(facts.permission, false), covers: [] }
+        : { summary: about, ...none }
+    case "tool":
+      return facts.tool
+        ? { ...toolQuestion(facts.tool), covers: [] }
+        : { summary: about, ...none }
+    case "question":
+      return questioned(facts)
+    case "failed":
+    case "stopped":
+    case "no_pull_request":
+    case "reopened": {
+      const button = fixButton(facts, "answer")
+      return button
+        ? {
+            summary: about,
+            question: QUESTION.tryAgain,
+            answers: [button],
+            covers: ["fix"],
+          }
+        : {
+            summary: joined([about, SUMMARY.fixingOff(item.appName)]),
+            question: QUESTION.hold,
+            answers: [
+              actButton("answer", BUTTON.hold, {
+                do: "hold",
+                number: item.number,
+              }),
+            ],
+            covers: ["hold"],
+          }
+    }
+    default:
+      return { summary: about, ...none }
+  }
+}
+
+export function issueCard(facts: IssueCardFacts): CardView {
+  const { item, state, pull } = facts
+  const { number } = item
+  // Its pull request waits: what that one asks is what the issue asks.
+  const from = state.pull && state.state !== "on_hold" ? pull : null
+  const asked: Asked =
+    from?.question && state.state === "needs_you"
+      ? {
+          summary: from.summary,
+          question: from.question,
+          answers: from.answers,
+          covers: [],
+        }
+      : askedOf(facts)
+  const covers = new Set(asked.covers)
+  const button = (
+    kind: CardButton["kind"],
+    make: () => CardButton | null | undefined,
+  ): CardButton[] => {
+    const made = covers.has(kind) ? null : make()
+    return made ? [made] : []
+  }
+  const done = state.state === "done"
+  const actions: CardButton[] = done
+    ? [actButton("reopen", BUTTON.reopen, { do: "reopen", number })]
+    : [
+        ...button("merge", () =>
+          from?.actions.find(({ kind }) => kind === "merge"),
+        ),
+        ...button("triage", () =>
+          facts.mayTriage && !item.appUndecided && state.state !== "triage"
+            ? actButton("triage", BUTTON.triage, { do: "triage", number })
+            : null,
+        ),
+        ...button("fix", () => {
+          if (state.state === "fixing" || facts.busy) return null
+          // The pull request's own Fix knows what is to be put right.
+          const own = from?.actions.find(({ kind }) => kind === "fix")
+          const answered = from?.answers.some(
+            ({ act }) => act?.do === "merge" && act.fix,
+          )
+          return answered ? null : (own ?? fixButton(facts, "fix"))
+        }),
+        ...button("close", () => closeButton(facts)),
+        ...button("hold", () =>
+          state.state === "on_hold"
+            ? actButton("resume", BUTTON.resume, { do: "resume", number })
+            : actButton("hold", BUTTON.hold, { do: "hold", number }),
+        ),
+      ]
+  return {
+    of: "issue",
+    key: `issue-${number}`,
+    name: item.appUndecided ? `#${number}` : `${item.appName} #${number}`,
+    href: paths.issue(number),
+    badge: item.severity
+      ? { severity: item.severity }
+      : item.kind
+        ? { kind: item.kind }
+        : null,
+    title: item.title,
+    state: stateView(state),
+    summary: asked.summary,
+    question: asked.question,
+    answers: asked.answers,
+    actions,
+    talk: {
+      owner: state.owner,
+      about: { number },
+      copy: facts.copy,
+      sends: !done && !facts.inLine,
+    },
+  }
+}

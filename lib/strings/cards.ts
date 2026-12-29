@@ -1,0 +1,162 @@
+/** The one card of an issue or a pull request: its buttons and Kaido's words. */
+
+import type { Owner } from "@/lib/core/state/types"
+
+/** The badge where there is no severity. */
+export const BADGE = {
+  bug: "Bug",
+  feature: "Feature",
+  question: "Question",
+  other: "Other",
+  update: "Update",
+}
+
+export const BUTTON = {
+  merge: "Merge",
+  mergeAnyway: "Merge anyway",
+  mergeAfterStep: "Yes, merge",
+  notYet: "Not yet",
+  triage: "Triage",
+  fix: "Fix",
+  close: "Close",
+  hold: "Hold",
+  resume: "Resume",
+  reopen: "Reopen",
+  chat: "Chat",
+  closeChat: "Close chat",
+  comment: "Comment",
+  commentAndSend: (to: Owner) =>
+    to === "fixer" ? "Comment and send to fixer" : "Comment and send to triage",
+  cancel: "Cancel",
+  send: "Send",
+  move: (app: string) => `Move to ${app}`,
+  askReporter: "Ask the reporter",
+  sameAs: (number: number) => `Same as #${number}`,
+  waitFor: (number: number) => `Wait for #${number}`,
+  closeAs: {
+    fixed: "Close as fixed",
+    wont_fix: "Close as won’t change",
+    not_a_bug: "Close, no bug",
+    spam: "Close as spam",
+  },
+  allowOnce: "Allow once",
+  allowAlways: "Always allow",
+  dontAllow: "Don’t allow",
+  openPcp: "Answer in PCP",
+  openSession: "Open its session",
+  without: "Go on without it",
+  stop: "Stop the fix",
+  giveRead: "Let it read",
+  onGithub: "Merge on GitHub",
+  appSettings: "Open App settings",
+  checkAgain: "Check again",
+  tryNow: "Try now",
+  otherApp: "Another app",
+}
+
+/** The question that a button of Kaido's answers. */
+export const QUESTION = {
+  fix: "Fix this?",
+  tryAgain: "Try again?",
+  hold: "Put this on hold?",
+  close_fixed: "Close this as fixed?",
+  close_wont_fix: "Close this without a change?",
+  close_not_a_bug: "Close this, as it works as it should?",
+  close_spam: "Close this as spam?",
+  ask_reporter: "Ask the reporter this?",
+  duplicate: (number: number) => `Is this the same as #${number}?`,
+  waitFor: (number: number) => `Wait until #${number} is done?`,
+  move: (app: string) => `Move this issue to ${app} and fix it there?`,
+  app: "Which app is this about?",
+  tool: "May the fixer use this tool?",
+  permission: "Go on without this step?",
+  merge: (branch: string) => `Merge into ${branch}?`,
+  sendBack: "Send it back to the fixer?",
+  close_pull_request: "Close this without merging?",
+  step: "Is that done?",
+  onGithub: "Merge this one on GitHub?",
+  workflows: "Give Kaido this permission on GitHub?",
+  unclear: "Go on with what the fixer thinks best?",
+}
+
+/** Stored on cards from before: the button says it better. */
+export const OLD_QUESTIONS = [
+  "May the fixer work on this?",
+  "What should happen with this?",
+  "Is this fixed, so that it can be closed?",
+  "May this be closed without a change?",
+  "Does this work as it should, so that it can be closed?",
+  "Is this spam?",
+  "May this question go to the reporter?",
+  "Is this the same as the other issue?",
+  "What should the fixer do?",
+  "May this be merged?",
+  "May this be closed without a merge?",
+]
+
+export const SUMMARY = {
+  toReporter: (question: string) => `The question: “${question}”`,
+  reads: (repos: string[]) => `The fixer also reads ${repos.join(", ")}.`,
+  asksToRead: (repos: string[]) => `It asks to read ${repos.join(", ")}.`,
+  call: (tool: string, args: string | null) =>
+    args === null ? `The tool is ${tool}.` : `It runs ${tool} with ${args}.`,
+  permission: (wants: string | null) =>
+    wants
+      ? `A step needs a person’s permission: ${wants}`
+      : "A step needs a person’s permission. The session shows which.",
+  fixingOff: (app: string) => `Fixing is off for every repository of ${app}.`,
+  github: (said: string) => `GitHub says: ${said}`,
+}
+
+/** On the page of an issue: what stands behind its question. */
+export const BACKGROUND = "Why this is asked"
+
+/** The fixer, while no new fix starts. */
+export const FIXER_CARD = {
+  name: "Fixer",
+  title: "New fixes are paused",
+  byPerson: "New fixes wait in line. Sessions at work go on.",
+  reached: "Claude’s usage limit is reached. Fixes go on by themselves.",
+  near: (percent: number) =>
+    `${percent}% of Claude’s usage limit is used. The rest is for fixes at work.`,
+  goesOn: "They go on at",
+  triesAgain: "Kaido tries again at",
+}
+
+/** A press that is asked about once more, as it protects something. */
+export const CONFIRM = {
+  title: "Are you sure?",
+  mergeInto: (branch: string) =>
+    `The fix merges into ${branch} once its checks pass. Nobody looks at it before that.`,
+  noChecks: "No checks ran on this pull request.",
+  neverRan: (names: string[]) => `These checks never ran: ${names.join(", ")}.`,
+  closePull: "It is closed without a merge. The branch stays.",
+  always:
+    "Then this tool runs with any arguments and without asking, for every fix of this app.",
+  wholeCall: "This is the whole call:",
+}
+
+export const CLOSE_DIALOG = {
+  title: "Why is it closed?",
+  wont_fix: "Won’t change",
+  not_a_bug: "Not a bug",
+  fixed: "Fixed already",
+  spam: "Spam",
+  duplicate: "Duplicate",
+  number: "Number of the other issue",
+}
+export const REPO_DIALOG = { title: "Fix it in which repository?" }
+export const APP_DIALOG = { title: QUESTION.app }
+
+export const COMMENT_BOX = {
+  label: "Comment",
+  everyone: "Everyone who can open this issue can read it.",
+  everyonePull: "Everyone who can open this pull request in Kaido can read it.",
+  posted: (forge: string, open: boolean) =>
+    `It is also posted on ${forge}.${open ? " Anyone can read it there." : ""}`,
+  onlyHere: "It stays in Kaido.",
+  saved: "Comment saved.",
+  waits: (forge: string) => `${forge} did not take it yet. Kaido tries again.`,
+  sent: (to: Owner) =>
+    to === "fixer" ? "Sent to the fixer." : "Sent to triage.",
+}

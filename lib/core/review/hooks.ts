@@ -1,10 +1,14 @@
+import { readSaid } from "@/lib/core/fix/abandon"
+import { summaryOr } from "@/lib/core/cards/words"
+import type { Ask } from "@/lib/core/contracts/ask"
+import { QUESTION } from "@/lib/strings/cards"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
-import { givenTo } from "@/lib/core/fix/handover"
+import { givenTo, wantsMove } from "@/lib/core/fix/handover"
 import { leftOutOf } from "@/lib/core/fix/keyless"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
-import { shortRepo } from "@/lib/core/issues/labels"
+import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { readsAfter, readsOf, suggestReads } from "@/lib/core/repos/reads"
@@ -21,9 +25,11 @@ import { HANDOVER } from "@/lib/strings/findings"
 import { ABANDON, REPRODUCE } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
+import { TRY_AGAIN } from "@/lib/strings/state"
 
 import { giveCard, wouldClose } from "./card"
 import { apply } from "./execute"
+import { askToTryAgain } from "./try-again"
 
 const ENDED: Partial<Record<FixState, string>> = {
   merged: "Merged",
@@ -141,11 +147,9 @@ async function abandoned(
   if (why === null && reason !== "needs_person") {
     // The session did not judge what it never had: the reviewer looks again.
     if (await unreadReport(db, run)) {
-      await db.issue.update({
-        where: { id: issue.id },
-        data: { status: "open" },
-      })
-      return
+      // The fixer has the issue, so triage does not. A report alone starts no
+      // session again: a person says so.
+      return askAboutNews(db, run, trusted)
     }
     const closeReason = reason === "already_fixed" ? "fixed" : "not_a_bug"
     await db.issue.update({
@@ -193,14 +197,63 @@ async function abandoned(
             ...suggestReads(next.reads),
           }
         : undefined
+  const move = await wantsMove(db, run)
+  const { draft } = readSaid(run.abandonNote)
   const verdict = await db.verdict.create({
     data: {
       issueId: issue.id,
       source: "ai",
       kind: "human_review",
       reads: next.reads,
-      recommended,
+      // A person moves it, and the fix there never merges by itself.
+      recommended: move
+        ? { kind: "fix", repoId: move.repoId, delivery: "pr" }
+        : recommended,
+      ...(move
+        ? {
+            ask: {
+              summary: summaryOr(
+                draft.summary ?? "",
+                issue.publicSummary ?? issueTitle(issue.title, undefined),
+              ),
+              question: QUESTION.move(move.app),
+              recommended: { action: "fix" },
+              options: [],
+            } satisfies Ask,
+          }
+        : {}),
       reasoning: next.notSeen ? `${why} ${READS.askedNotSeen}` : why!,
+      fixerNote: run.abandonNote,
+      fixerNoteStep: run.step,
+      trustedName: trusted,
+      state: "awaiting_review",
+    },
+  })
+  await giveCard(db, verdict.id)
+}
+
+/** It ended without a change, and a report it never had is there. */
+async function askAboutNews(
+  db: Db,
+  run: FixRun & { repo: Repo },
+  trusted: string | null,
+): Promise<void> {
+  await db.issue.update({
+    where: { id: run.issueId },
+    data: { status: "waiting_review" },
+  })
+  const verdict = await db.verdict.create({
+    data: {
+      issueId: run.issueId,
+      source: "ai",
+      kind: "human_review",
+      recommended: {
+        kind: "fix",
+        repoId: run.repoId,
+        ...(trusted ? { delivery: "pr" } : {}),
+        ...suggestReads(readsOf(run.reads)),
+      },
+      reasoning: TRY_AGAIN.news,
       fixerNote: run.abandonNote,
       fixerNoteStep: run.step,
       trustedName: trusted,
@@ -232,7 +285,7 @@ async function handOver(
         reasoning: HANDOVER.reason(repo.fullName, oneLine(words, 600)),
       },
     },
-    {},
+    { byFixer: true },
   )
   return applied.ok
 }
@@ -305,11 +358,13 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
     })
-    // A run can ask, or reach a person, more than once: the second time finds
+    // The same run goes on after it ended or asked, and ends again: that finds
     // the issue at work. A merge can be taken back, and come again.
     const again =
-      ((run.state === "paused" || run.state === "pr_for_human") &&
-        issue.status === "fix_running") ||
+      (!run.reproduceOnly &&
+        issue.status === "fix_running" &&
+        // Its pull request waits, and the issue stays the fixer's: said once.
+        run.state !== "pr_for_human") ||
       (run.state === "merged" && issue.status !== "closed")
     if (seen && !again) return
     await db.activityEntry.create({
@@ -335,8 +390,18 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       })
       return
     }
-    // Not fixed yet: back to open, unless something else holds the issue.
-    if (issue.status !== "fix_running") return
+    // What the fixer asks now goes before anything asked earlier. How a run
+    // ended does not: it can end after the issue was given to a person.
+    const asks = run.state === "paused" || run.state === "abandoned"
+    if (
+      issue.status === "closed" ||
+      (issue.status === "waiting_reporter" && !asks) ||
+      (issue.status === "waiting_review" &&
+        run.state === "abandoned" &&
+        seen !== null)
+    ) {
+      return
+    }
     const others = await db.fixRun.count({
       where: {
         issueId: issue.id,
@@ -351,9 +416,14 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       return abandoned(db, run, issue)
     }
     if (run.state === "not_reproduced") return notReproduced(db, run, issue)
-    await db.issue.update({
-      where: { id: issue.id },
-      data: { status: "open" },
-    })
+    if (run.state === "pr_for_human") {
+      // Nobody else has it: a person merges it, or says to go on.
+      await db.issue.updateMany({
+        where: { id: issue.id, status: "open" },
+        data: { status: "fix_running" },
+      })
+      return
+    }
+    await askToTryAgain(db, issue.id, run)
   })
 }

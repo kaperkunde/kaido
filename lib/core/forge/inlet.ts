@@ -3,15 +3,21 @@ import type {
   ForgeDeliveryFacts,
   ForgeIssue,
 } from "@/lib/core/contracts/forge"
+import { liveRun } from "@/lib/core/fix/live"
+import { askToTryAgain, lastFix } from "@/lib/core/review/try-again"
+import { addFixerComment, COMMENTS_MAX } from "@/lib/core/fix/comments"
 import { ingestReport } from "@/lib/core/intake/ingest"
+import { issueOfPull } from "@/lib/core/issues/hold"
 import { notifyWatchers } from "@/lib/core/notify"
 import { appsUsing } from "@/lib/core/repos/links"
 import { foundBy } from "@/lib/core/review/card"
+import { listedEntries } from "@/lib/core/trust/evaluate"
 import { textHash, TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import type { Db } from "@/lib/db"
 import type {
   App,
   ForgeProvider,
+  Issue,
   Prisma,
   Report,
   Repo,
@@ -29,7 +35,13 @@ export type InletRepo = Repo & { connection: { provider: ForgeProvider } }
 export type InletAction = "opened" | "edited" | "reopened" | "closed" | "polled"
 
 export type InletResult =
-  "ingested" | "replied" | "updated" | "closed" | "reopened" | "ignored"
+  | "ingested"
+  | "replied"
+  | "updated"
+  | "closed"
+  | "reopened"
+  | "commented"
+  | "ignored"
 
 const TEXT_MAX = TRUSTED_TEXT_MAX
 
@@ -197,10 +209,27 @@ async function closeFromForge(
   name: (typeof forgeNames)[ForgeProvider],
   now: Date,
 ): Promise<boolean> {
-  // A running fix closes the issue itself when its pull request lands.
+  // A running fix closes the issue itself when its pull request lands. One that
+  // waits for a person to merge it does not: they may have closed this.
+  const run = await liveRun(db, issueId)
   const { count } = await db.issue.updateMany({
-    where: { id: issueId, status: { notIn: ["closed", "fix_running"] } },
-    data: { status: "closed", closeReason: "fixed", closedAt: now },
+    where: {
+      id: issueId,
+      status: {
+        notIn:
+          run?.state === "pr_for_human"
+            ? ["closed"]
+            : ["closed", "fix_running"],
+      },
+    },
+    data: {
+      status: "closed",
+      closeReason: "fixed",
+      closedAt: now,
+      heldAt: null,
+      heldById: null,
+      heldByName: null,
+    },
   })
   if (count === 0) return false
   await db.activityEntry.create({
@@ -227,15 +256,18 @@ async function reopenFromForge(
 ): Promise<boolean> {
   const issue = await db.issue.findUnique({ where: { id: issueId } })
   if (!issue) return false
+  // As in `reopenIssue`: back to whoever had it.
+  const live = issue.fixerSince ? await liveRun(db, issueId) : null
   const { count } = await db.issue.updateMany({
     where: { id: issueId, status: "closed" },
     data: {
-      // One whose app is not chosen goes back to whoever was choosing.
-      status: issue.appRouting
-        ? "new"
-        : issue.appUndecided
-          ? "waiting_review"
-          : "open",
+      status: live
+        ? "fix_running"
+        : issue.appRouting
+          ? "new"
+          : issue.appUndecided
+            ? "waiting_review"
+            : "open",
       closeReason: null,
       closedAt: null,
     },
@@ -249,6 +281,9 @@ async function reopenFromForge(
       createdAt: now,
     },
   })
+  if (issue.fixerSince && !live && !issue.mainBranch) {
+    await askToTryAgain(db, issueId, await lastFix(db, issueId), now, true)
+  }
   return true
 }
 
@@ -441,6 +476,69 @@ async function foundNothing(db: Db, issueId: string): Promise<boolean> {
 }
 
 /**
+ * What a person wrote on the forge, as a comment on the issue or the pull
+ * request. It is information: triage and the fixer get it quoted. Only a
+ * trusted requester's counts as the team's, for the account that signed for the
+ * delivery wrote it. It starts nothing.
+ */
+async function addComment(
+  db: Db,
+  repo: InletRepo,
+  to: { issue: Issue } | { number: number },
+  comment: ForgeComment,
+  now: Date,
+): Promise<InletResult> {
+  const forgeRef = `${repo.id}:comment:${comment.id}`
+  const body = comment.body.replaceAll("\u0000", "").trim().slice(0, TEXT_MAX)
+  const issue = "issue" in to ? to.issue : null
+  const [entry] =
+    issue && comment.authorId && repo.connection.provider === "github"
+      ? await listedEntries(db, issue, { githubIds: [comment.authorId] })
+      : []
+  const { count } = await db.message.createMany({
+    skipDuplicates: true,
+    data: {
+      orgId: repo.orgId,
+      issueId: issue?.id ?? null,
+      ...("number" in to ? { repoId: repo.id, prNumber: to.number } : {}),
+      from: "forge",
+      authorName: comment.author,
+      body,
+      comment: true,
+      forgeRef,
+      createdAt: now,
+    },
+  })
+  if (count === 0) return "ignored"
+  if (issue && entry) {
+    await addFixerComment(db, {
+      issueId: issue.id,
+      body: body.slice(0, COMMENTS_MAX),
+      by: { userId: null, name: entry.login ?? comment.author },
+      now,
+      saveOnly: true,
+    })
+  }
+  return "commented"
+}
+
+/** A comment on a pull request: on its issue, where one is open for it. */
+export async function handlePullComment(
+  db: Db,
+  repo: InletRepo,
+  number: number,
+  comment: ForgeComment,
+  now: Date = new Date(),
+): Promise<InletResult> {
+  if (isKaidos(comment.body) || !comment.body.trim()) return "ignored"
+  if (comment.isBot || (await isOwnLogin(db, comment.author))) return "ignored"
+  const issueId = await issueOfPull(db, { repoId: repo.id, number })
+  const issue =
+    issueId && (await db.issue.findUnique({ where: { id: issueId } }))
+  return addComment(db, repo, issue ? { issue } : { number }, comment, now)
+}
+
+/**
  * A comment by the reporter on an issue Kaido asked about is their reply; so is
  * one that comes while its app is being chosen, or after a run found nothing to
  * fix in a trusted request: the reviewer has to read what they say to that.
@@ -461,13 +559,13 @@ export async function handleForgeComment(
     if (await isOwnLogin(db, comment.author)) return "ignored"
 
     const { issue } = await findLinked(db, repo.id, number)
+    if (!issue || issue.status === "closed") return "ignored"
     if (
-      !issue ||
-      (issue.status !== "waiting_reporter" &&
-        !issue.appRouting &&
-        !(await foundNothing(db, issue.id)))
+      issue.status !== "waiting_reporter" &&
+      !issue.appRouting &&
+      !(await foundNothing(db, issue.id))
     ) {
-      return "ignored"
+      return addComment(db, repo, { issue }, comment, now)
     }
     const theirs = await db.report.findFirst({
       where: {
@@ -476,7 +574,7 @@ export async function handleForgeComment(
         reporter: { forgeLogin: comment.author },
       },
     })
-    if (!theirs) return "ignored"
+    if (!theirs) return addComment(db, repo, { issue }, comment, now)
     const ref = `comment:${comment.id}`
     const seen = await db.report.findUnique({
       where: { repoId_forgeRef: { repoId: repo.id, forgeRef: ref } },

@@ -1,3 +1,4 @@
+import { TRIED } from "@/lib/core/pulls/tried"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
@@ -215,21 +216,6 @@ const canBeJudged = (pull: Found) =>
   !droppedByRenovate(pull) &&
   Boolean(pull.headSha) &&
   (pull.checks === "passed" || pull.checks === "running")
-
-/** What is known of the runs on a pull request, to count its tries. */
-export const TRIED = {
-  state: true,
-  trigger: true,
-  attempts: true,
-  worked: true,
-  fresh: true,
-  startSha: true,
-  headSha: true,
-  closeWhy: true,
-  holdWhy: true,
-  waitingForIssueId: true,
-  createdAt: true,
-} as const
 
 type Tried = Pick<PullRun, keyof typeof TRIED>
 

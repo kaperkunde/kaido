@@ -1,3 +1,4 @@
+import { fittingWords, wordProblems } from "@/lib/core/cards/words"
 import type { JSONSchema7 } from "ai"
 import { z } from "zod"
 
@@ -230,6 +231,18 @@ function withoutNulls(value: unknown): unknown {
 function readCard(given: unknown, recommended: Decision) {
   const { ask, problems } = readForm(given, ASKS)
   if (!ask) return { ask, askProblem: `ask: ${problems.join("; ")}` }
+  const wrong = wordProblems(ask)
+  if (wrong.length > 0) {
+    // Its question may still do. What else is missing Kaido says itself.
+    const { summary, question } = fittingWords(ask)
+    return {
+      ask:
+        summary && question && ask.recommended.action === actionOf(recommended)
+          ? { summary, question, recommended: ask.recommended, options: [] }
+          : null,
+      askProblem: `ask: ${wrong.join("; ")}`,
+    }
+  }
   const action = actionOf(recommended)
   return ask.recommended.action === action
     ? {

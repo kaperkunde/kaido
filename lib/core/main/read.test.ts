@@ -1,3 +1,4 @@
+import { resumeIssue } from "@/lib/core/issues/hold"
 import { fail } from "@kaperkunde/next-kit"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
@@ -374,7 +375,7 @@ describe("main branches", () => {
       ])
     })
 
-    it("asks again only at the next failure after a hold", async () => {
+    it("asks nothing while a person holds it, and again after Resume", async () => {
       const issue = await broken()
       await applyDecision(test.db, {
         issueId: issue.id,
@@ -384,10 +385,16 @@ describe("main branches", () => {
         now: at(11),
       })
       await pass(12)
-      expect((await only()).status).toBe("open")
+      expect((await only()).heldAt).not.toBeNull()
       shows(run(0, "failed"), run(13, "failed"))
       await pass(14)
-      expect((await only()).status).toBe("waiting_review")
+      expect((await only()).heldAt).not.toBeNull()
+      await resumeIssue(test.db, { issueId: issue.id, by, now: at(15) })
+      await pass(16)
+      expect(await only()).toMatchObject({
+        status: "waiting_review",
+        heldAt: null,
+      })
     })
 
     it("says so where fixing is off, and suggests it once it is on", async () => {
@@ -573,9 +580,7 @@ describe("main branches", () => {
       await fixRunSettled(test.db, fix.id)
       await pass(12)
       expect(await shown()).toMatchObject([{ fix: "asked" }])
-      expect(
-        await test.db.issue.count({ where: waitingForYou(repo.orgId) }),
-      ).toBe(1)
+      expect((await waitingForYou(test.db, repo.orgId)).length).toBe(1)
       expect(
         await test.db.verdict.count({
           where: { issueId: issue.id, state: "awaiting_review" },

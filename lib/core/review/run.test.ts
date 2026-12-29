@@ -341,23 +341,26 @@ describe("the reviewer", () => {
     expect(told.map((row) => row.kind)).toEqual(["merged"])
   })
 
-  it("holds, and looks again on the next run", async () => {
+  it("has nobody hold an issue but a person, and asks once", async () => {
     const { org, issue } = await setup()
     answers = [{ ...base, kind: "hold" }]
-    for (let i = 0; i < 2; i++) {
+    for (const [reviewed, counts] of [
+      [1, { human_review: 1 }],
+      [0, {}],
+    ] as const) {
       const started = await startReviewRun(test.db, {
         orgId: org.id,
         trigger: "manual",
       })
       if (!started.ok) throw new Error(started.message)
       const run = await started.done
-      expect(run.issuesReviewed).toBe(1)
-      expect(run.counts).toEqual({ hold: 1 })
+      expect(run.issuesReviewed).toBe(reviewed)
+      expect(run.counts).toEqual(counts)
     }
     const after = await test.db.issue.findUniqueOrThrow({
       where: { id: issue.id },
     })
-    expect(after.status).toBe("open")
+    expect(after.status).toBe("waiting_review")
   })
 
   it("leaves a suggestion for a person", async () => {
@@ -446,7 +449,7 @@ describe("the reviewer", () => {
       summary: base.publicSummary,
       question: CARD.question.fix,
       recommended: { action: "fix" },
-      options: [{ action: "close_wont_fix" }, { action: "hold" }],
+      options: [],
     })
   })
 
@@ -543,7 +546,7 @@ describe("the reviewer", () => {
 
     // Listed too, although the model fills in no card either.
     for (let i = 0; i < 3; i++) await completeCards(test.db, new Date())
-    expect(await test.db.issue.count({ where: waitingForYou(org.id) })).toBe(1)
+    expect((await waitingForYou(test.db, org.id)).length).toBe(1)
   })
 
   it("leaves a trusted request to a person too, and never merges it unasked", async () => {

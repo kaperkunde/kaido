@@ -15,6 +15,11 @@ fix. The names of the triage tools still say `review` (`run_reviewer`,
 `review_issue`, `approve_review`), so that what you built on them keeps working.
 `triage_pull_requests` is something else: it sorts open pull requests.
 
+`state` in the answers about issues and pull requests says what one is at, why,
+who has it and who acts next: `triage`, `needs_you`, `fixing`, `waiting`,
+`on_hold` or `done`. It is what the screens show. `status` and the other older
+fields stay beside it.
+
 `<KAIDO_URL>/mcp/session` is another server, for the sessions that Kaido starts
 ([The fixer](self-hosting.md#the-fixer)).
 
@@ -28,6 +33,7 @@ To wire up an app from its own repository, ask your agent to call
 - **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `untrust_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
 - **issues and triage:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `set_fix_findings`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `get_overview`
+- **chat and comments:** `chat`, `get_chat`, `add_comment`, `move_issue`, `resume_issue`, `hold_pull_request`, `resume_pull_request`
 - **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
@@ -74,11 +80,28 @@ Kaido does not delete. Taking it off lets the text get out, so ask the person
 first. `confidential` in
 `list_issues` and `get_issue` says which ones are.
 
+## Chat, comments and holds
+
+`chat` takes what a person says about an issue (`number`) or pull request
+(`pull`) and gives it to whoever has it: triage, or the fixer once it has begun.
+It can also move it, as the buttons do. It merges nothing: `button` then says
+what is left to press or call. The fixer answers later, in `get_chat`. Send it
+only what the person wrote.
+
+`add_comment` starts nothing unless `send` is set. Where the issue has a copy on
+GitHub or Forgejo, or on a pull request, it is posted there too. `add_note` and
+`add_fixer_comment` stay in Kaido.
+
+`set_verdict` with `hold` puts an issue on hold until `resume_issue`. With
+`waitsFor` it waits for that issue instead and goes on by itself. Triage cannot
+run on an issue that the fixer has: `review_issue` refuses it, and
+`set_verdict` with `fix` goes on with the run that is there.
+
 ## Destructive tools
 
 A tool's `destructiveHint` is set only when its effect cannot be got back: data
 deleted, a secret or token revoked or rotated, or a message a person asked to
-send. These are `disconnect_pcp`, `remove_admin`, `remove_app`
+send. These are `add_comment`, `disconnect_pcp`, `remove_admin`, `remove_app`
 (only one without issues or reports is deleted), `remove_logo`, `remove_repository` (its fix
 runs go with it), `reply_to_watchers`, `reset_branding` (the logo goes),
 `revoke_admin_invite`, `revoke_admin_token`, `revoke_api_key`, `revoke_outage_key`

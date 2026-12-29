@@ -2,25 +2,19 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
-import { CloseOrCancel } from "@/components/fix/close-or-cancel"
+import { FixerCard, IssueCard } from "@/components/cards/show"
 import { WaitsForMachine, WaitsOutside } from "@/components/fix/waits-outside"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
-import { FixerPause } from "@/components/fix/fixer-pause"
 import { FixerAsk } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
-import { PermissionCard } from "@/components/fix/permission-card"
 import { TestResult } from "@/components/fix/test-result"
 import { RunActions } from "@/components/fix/run-actions"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
-import { landingsOf } from "@/components/review/landings"
-import { WaitingDecision } from "@/components/review/waiting-decision"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
-import { ToolsAsked } from "@/components/pcp/tools-asked"
 import { FixStateBadge } from "@/components/shared/status-badge"
-import { getFixRun, getFixSetup } from "@/lib/core/actions/fix"
-import { getIssue } from "@/lib/core/actions/review"
+import { getFixRun } from "@/lib/core/actions/fix"
 import { isFinal } from "@/lib/core/fix/states"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
@@ -96,13 +90,6 @@ export default async function FixRunPage({
   const result = await runQuery(getFixRun, { runId: (await params).id })
   if (!result.ok) notFound()
   const { run } = result
-  // Its question is answered here too, as on the issue.
-  const issue =
-    run.ask && run.question === "waiting"
-      ? await runQuery(getIssue, { number: run.issueNumber })
-      : null
-  const asking =
-    issue?.ok && issue.awaiting?.askedBy?.runId === run.id ? issue : null
   const note = run.blockedOn ?? run.error
   // startedAt moves on a retry or a resume: count from the first session.
   const began =
@@ -143,7 +130,7 @@ export default async function FixRunPage({
         !run.waitingFor &&
         !run.waitingForIssue &&
         !run.waitingForPull &&
-        !run.waitingForTools && <FixerPause />}
+        !run.waitingForTools && <FixerCard />}
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
           <FixStateBadge
@@ -180,22 +167,8 @@ export default async function FixRunPage({
         )}
       </div>
 
-      {run.permission && (
-        <PermissionCard
-          runId={run.id}
-          asked={run.permission}
-          sessionUrl={run.sessionUrl}
-        />
-      )}
-
-      <ToolsAsked fixRunId={run.id} />
-
-      {asking && (
-        <WaitingDecision
-          detail={asking}
-          repos={landingsOf(await runQuery(getFixSetup, {}))}
-        />
-      )}
+      {/* Its question is answered here too, as on the issue. */}
+      {!isFinal(run.state) && <IssueCard number={run.issueNumber} />}
 
       {run.waitingFor && (
         <Card>
@@ -240,15 +213,7 @@ export default async function FixRunPage({
 
       {run.waitsForMachine && <WaitsForMachine wait={run.waitsForMachine} />}
 
-      {run.waitsOutside && (
-        <WaitsOutside wait={run.waitsOutside}>
-          <CloseOrCancel
-            number={run.issueNumber}
-            runId={run.id}
-            advice={null}
-          />
-        </WaitsOutside>
-      )}
+      {run.waitsOutside && <WaitsOutside wait={run.waitsOutside} />}
 
       <Findings
         title={FINDING.title}
@@ -301,7 +266,7 @@ export default async function FixRunPage({
               note={run.testNote}
             />
           )}
-          {run.abandonReason && !asking && (
+          {run.abandonReason && (
             <div>
               {run.question ? (
                 <p className="font-semibold">
@@ -326,15 +291,6 @@ export default async function FixRunPage({
                 question={run.question === "waiting"}
                 folded={run.ask !== null}
               />
-              {run.question === "waiting" && !run.reproduceOnly && (
-                <div className="mt-2">
-                  <CloseOrCancel
-                    number={run.issueNumber}
-                    runId={run.id}
-                    advice={run.closeAdvice}
-                  />
-                </div>
-              )}
             </div>
           )}
           {run.waitNote &&

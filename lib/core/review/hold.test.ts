@@ -200,9 +200,9 @@ describe("an issue that depends on another", () => {
     await hold(third, second.number)
     expect(await leadsTo(test.db, third.id, first.id)).toBe(true)
     expect(await hold(first, third.number)).toMatchObject(no)
-    // One that no longer waits is no part of a circle.
+    // A person's own hold does not end what it waits for.
     await hold(second)
-    expect(await hold(first, third.number)).toMatchObject({ ok: true })
+    expect(await hold(first, third.number)).toMatchObject(no)
     await close(second, "fixed")
     expect(await hold(first, second.number)).toMatchObject(no)
   })

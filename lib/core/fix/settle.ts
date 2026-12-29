@@ -18,6 +18,7 @@ export async function archiveSession(run: Pick<FixRun, "sessionId">) {
  */
 export async function settle(db: Db, run: FixRun): Promise<void> {
   if (run.state !== "paused" && run.state !== "pr_for_human") {
+    // It is taken out of the archive again where a person says to go on.
     await archiveSession(run)
   }
   try {

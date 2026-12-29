@@ -10,37 +10,6 @@ import { appChoiceCopy } from "@/lib/strings/forge"
 import { TARGET } from "./target"
 import { useRun } from "./use-run"
 
-export type AppChoiceProps = {
-  number: number
-  suggested: string | null
-  apps: { slug: string; name: string }[]
-}
-
-/** The app of an issue from a shared repository, one button each. */
-export function AppChoice({ number, suggested, apps }: AppChoiceProps) {
-  const { pending, error, run } = useRun()
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap gap-2">
-        {apps.map((app) => (
-          <Button
-            key={app.slug}
-            variant={app.slug === suggested ? "default" : "outline"}
-            className={TARGET}
-            disabled={pending}
-            onClick={() =>
-              run(() => setIssueAppAction({ number, app: app.slug }))
-            }
-          >
-            {appChoiceCopy.choose(app.name)}
-          </Button>
-        ))}
-      </div>
-      <FormError error={error} />
-    </div>
-  )
-}
-
 /** For an issue that went to the wrong app. */
 export function MoveToApp({
   number,

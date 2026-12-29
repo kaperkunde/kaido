@@ -912,7 +912,7 @@ describe("the GitHub adapter", () => {
         comment: { id: 1, created_at: "2026-12-01T00:00:00Z" },
         repository,
       }),
-    ).toBeNull()
+    ).toMatchObject({ type: "issue_comment", issueNumber: 1, pull: true })
     expect(
       forge.parseWebhook(headers("pull_request"), {
         action: "closed",

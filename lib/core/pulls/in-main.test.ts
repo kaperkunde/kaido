@@ -347,7 +347,7 @@ describe("a pull request into another branch", () => {
   })
 
   it.each([
-    ["pr_for_human", "pr_for_human", "open"],
+    ["pr_for_human", "pr_for_human", "fix_running"],
     ["pr_open", "pr_open", "fix_running"],
     ["waiting_ci", "branch_pushed", "fix_running"],
     ["paused", "branch_pushed", "fix_running"],

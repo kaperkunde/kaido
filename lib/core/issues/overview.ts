@@ -6,13 +6,14 @@ import { recommendationId } from "@/lib/core/review/recommendation"
 import { scheduleView } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
 import { readOptions, readsShown } from "@/lib/core/repos/reads"
+import { issuesIn, type IssueState } from "@/lib/core/state/read"
+import type { Reason } from "@/lib/core/state/types"
 import type { Db } from "@/lib/db"
-import type { FixState } from "@/lib/generated/prisma/client"
+import type { FixState, Prisma } from "@/lib/generated/prisma/client"
 
 import { issueTitle, readRecommended, labelOfDecision } from "./labels"
 import { appChoiceOf } from "./app-choice"
 import { issueRow, repoNames, rowInclude } from "./query"
-import { beingPrepared, waitingForYou } from "./waiting"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const QUEUE_SHOWN = 20
@@ -28,17 +29,16 @@ const RUNNING: FixState[] = [
   "waiting_outside",
 ]
 
-/** Issues that wait for a person, oldest first. */
-export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
-  const where = waitingForYou(orgId)
-  const [rows, total, names, readsOfApp, repos, preparing] = await Promise.all([
-    db.issue.findMany({
-      where,
-      include: rowInclude,
-      orderBy: { number: "asc" },
-      take,
-    }),
-    db.issue.count({ where }),
+type Row = Prisma.IssueGetPayload<{ include: typeof rowInclude }>
+
+/** All that a card of one of these issues needs of its suggestion. */
+export async function itemsOf(
+  db: Db,
+  orgId: string,
+  rows: Row[],
+  states: ReadonlyMap<string, IssueState>,
+) {
+  const [names, readsOfApp, repos] = await Promise.all([
     repoNames(db, orgId),
     readOptions(db, orgId),
     db.repo.findMany({
@@ -50,8 +50,75 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
       orderBy: { fullName: "asc" },
       include: { apps: { select: { appId: true } } },
     }),
+  ])
+  return Promise.all(
+    rows.map(async (row) => {
+      const asked = await openQuestion(db, row.id)
+      const waiting =
+        row.verdicts[0]?.state === "awaiting_review" ? row.verdicts[0] : null
+      // Only while the suggestion on screen is the one that asks.
+      const open = asked && asked.note === waiting?.fixerNote ? asked : null
+      const said = readSaid(waiting?.fixerNote ?? null)
+      const recommended = readRecommended(waiting?.recommended)
+      const readRepos = row.appUndecided ? [] : readsOfApp(row.appId)
+      return {
+        ...issueRow(row, names, null, states.get(row.id)),
+        appChoice: row.appUndecided ? await appChoiceOf(db, row) : null,
+        question: open !== null,
+        askedBy: open?.run ?? null,
+        fixerNote: said.note,
+        ask: readStored(waiting?.ask),
+        closeAdvice: open && said.advice,
+        fixerNoteStep: waiting?.fixerNoteStep ?? null,
+        ...readsShown(waiting ?? undefined, recommended, readRepos),
+        readRepos,
+        recommended,
+        recommendation: waiting
+          ? recommendationId(
+              waiting.id,
+              recommended,
+              recommended?.kind === "fix"
+                ? (repos.find((repo) => repo.id === recommended.repoId) ?? null)
+                : null,
+            )
+          : null,
+        suggestion: recommended ? labelOfDecision(recommended, names) : null,
+        fixRepos: repos
+          .filter(
+            (repo) =>
+              !row.appUndecided &&
+              repo.apps.some((link) => link.appId === row.appId),
+          )
+          .map(fixRepoView),
+      }
+    }),
+  )
+}
+
+export type QueueItem = Awaited<ReturnType<typeof itemsOf>>[number]
+
+/** Issues that wait for a person's decision or answer, oldest first. */
+export async function reviewQueue(
+  db: Db,
+  orgId: string,
+  take = QUEUE_SHOWN,
+  now = new Date(),
+) {
+  const states = await issuesIn(db, orgId, ["needs_you", "triage"], now)
+  const ids = (reasons: Reason[]) =>
+    [...states]
+      .filter(([, { reason }]) => reasons.includes(reason))
+      .map(([id]) => id)
+  const waiting = ids(["question", "app"])
+  const [rows, preparing] = await Promise.all([
     db.issue.findMany({
-      where: beingPrepared(orgId),
+      where: { id: { in: waiting } },
+      include: rowInclude,
+      orderBy: { number: "asc" },
+      take,
+    }),
+    db.issue.findMany({
+      where: { id: { in: ids(["writing"]) } },
       orderBy: { number: "asc" },
       select: {
         number: true,
@@ -64,67 +131,13 @@ export async function reviewQueue(db: Db, orgId: string, take = QUEUE_SHOWN) {
       },
     }),
   ])
-  const choices = new Map(
-    await Promise.all(
-      rows
-        .filter((row) => row.appUndecided)
-        .map(async (row) => [row.id, await appChoiceOf(db, row)] as const),
-    ),
-  )
-  const questions = new Map(
-    await Promise.all(
-      rows.map(
-        async (row) => [row.id, await openQuestion(db, row.id)] as const,
-      ),
-    ),
-  )
   return {
-    total,
+    total: waiting.length,
     preparing: preparing.map(({ number, title, reports }) => ({
       number,
       title: issueTitle(title, reports[0]?.text),
     })),
-    items: rows.map((row) => {
-      const asked = questions.get(row.id)
-      // Only while the suggestion on screen is the one that asks.
-      const open =
-        asked && asked.note === row.verdicts[0]?.fixerNote ? asked : null
-      const said = readSaid(row.verdicts[0]?.fixerNote ?? null)
-      const recommended = readRecommended(row.verdicts[0]?.recommended)
-      const readRepos = row.appUndecided ? [] : readsOfApp(row.appId)
-      return {
-        ...issueRow(row, names, null),
-        appChoice: choices.get(row.id) ?? null,
-        question: open !== null,
-        askedBy: open?.run ?? null,
-        fixerNote: said.note,
-        ask: readStored(row.verdicts[0]?.ask),
-        closeAdvice: open && said.advice,
-        fixerNoteStep: row.verdicts[0]?.fixerNoteStep ?? null,
-        ...readsShown(row.verdicts[0], recommended, readRepos),
-        readRepos,
-        recommended,
-        recommendation:
-          row.verdicts[0]?.state === "awaiting_review"
-            ? recommendationId(
-                row.verdicts[0].id,
-                recommended,
-                recommended?.kind === "fix"
-                  ? (repos.find((repo) => repo.id === recommended.repoId) ??
-                      null)
-                  : null,
-              )
-            : null,
-        suggestion: recommended ? labelOfDecision(recommended, names) : null,
-        fixRepos: repos
-          .filter(
-            (repo) =>
-              !row.appUndecided &&
-              repo.apps.some((link) => link.appId === row.appId),
-          )
-          .map(fixRepoView),
-      }
-    }),
+    items: await itemsOf(db, orgId, rows, states),
   }
 }
 

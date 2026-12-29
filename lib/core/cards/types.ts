@@ -1,0 +1,119 @@
+import type { Decision } from "@/lib/core/contracts/verdict"
+import type { Owner, StateView } from "@/lib/core/state/types"
+import type { Severity } from "@/lib/generated/prisma/enums"
+
+/**
+ * The one card of an issue or a pull request, as every screen shows it: what
+ * it is, one question where there is one, and one row of buttons. All words in
+ * it are plain text, as many come from reports, sessions and the forge.
+ */
+
+export type PullRef = { repoId: string; number: number }
+
+/** What a button does. Each is one action of the registry. */
+export type Act =
+  | {
+      do: "approve"
+      number: number
+      recommendation: string | null
+      delivery?: "pr" | "merge_dev"
+    }
+  | { do: "decide"; number: number; decision: Decision; notes?: string }
+  /** An answer that waits until fixing is on again. */
+  | { do: "say"; number: number; text: string }
+  | { do: "triage"; number: number }
+  | { do: "reopen"; number: number }
+  | { do: "hold"; number: number }
+  | { do: "resume"; number: number }
+  | { do: "app"; number: number; app: string }
+  | { do: "move"; number: number; repoId: string }
+  | { do: "without"; runId: string }
+  | { do: "stop"; runId: string; pull: boolean }
+  | { do: "tool"; callId: string; always: boolean }
+  | { do: "decline"; callId: string }
+  | {
+      do: "merge"
+      pull: PullRef & { head: string; base: string }
+      fix: boolean
+      fixFirst: boolean
+      acceptNoChecks: boolean
+      acceptMissing: string[]
+      acceptHold?: string
+    }
+  | { do: "opinion"; pull: PullRef }
+  | { do: "close_pull"; pull: PullRef & { head: string }; anyway: boolean }
+  | { do: "hold_pull"; pull: PullRef }
+  | { do: "resume_pull"; pull: PullRef }
+  | { do: "recheck"; repoId: string }
+  | { do: "resume_fixer" }
+  /** Checked to be https, on a host that Kaido knows. */
+  | { do: "open"; url: string }
+
+/** What is asked once more before it happens. */
+export type Confirm = {
+  text: string
+  yes: string
+  /** As it is sent. */ whole?: string
+}
+
+export type Choice = {
+  label: string
+  act: Act
+  confirm?: Confirm
+  /** The number of an issue goes with it, for a duplicate. */
+  number?: { label: string; value: number | null }
+}
+
+export const GROUP = [
+  "merge",
+  "triage",
+  "fix",
+  "close",
+  "hold",
+  "resume",
+  "reopen",
+] as const
+export type ButtonKind = "answer" | (typeof GROUP)[number]
+
+export type CardButton = { kind: ButtonKind; label: string } & (
+  | { act: Act; confirm?: Confirm; choose?: undefined }
+  /** A small dialog with a button for each. */
+  | { choose: { title: string; options: Choice[] }; act?: undefined }
+)
+
+export type Badge =
+  | { severity: Severity }
+  | { kind: "bug" | "feature" | "question" | "other" | "update" }
+
+/** Where a comment goes besides Kaido. */
+export type Copy = { forge: string; public: boolean }
+
+export type CardView = {
+  of: "issue" | "pull" | "fixer"
+  key: string
+  /** "Shop #12" or "Shop PR 40". */
+  name: string
+  href: string
+  badge: Badge | null
+  title: string
+  state: StateView
+  summary: string
+  /** When it goes on by itself, on the reader's own clock. */
+  until?: { words: string; at: string } | null
+  question: string | null
+  /** To the question, the recommended one first. */
+  answers: CardButton[]
+  /** The others, in their fixed order. */
+  actions: CardButton[]
+  /** Chat and Comment: with whom, and where a comment goes. */
+  talk: Talk | null
+}
+
+export type Talk = {
+  owner: Owner
+  /** On a pull request, the chat is its issue's where that one is open. */
+  about: { number: number } | { pull: PullRef }
+  copy: Copy | null
+  /** Comment and send has somebody who goes on with it. */
+  sends: boolean
+}

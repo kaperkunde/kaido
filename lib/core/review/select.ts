@@ -18,6 +18,9 @@ const judged = (orgId: string) =>
     app: LIVE,
     appUndecided: false,
     mainBranch: false,
+    // The fixer keeps what it began on, and a person's hold is theirs to end.
+    fixerSince: null,
+    heldAt: null,
   }) satisfies Prisma.IssueWhereInput
 
 /** Those held for another issue that no longer have to wait for it. */
@@ -30,6 +33,23 @@ export async function issuesFreed(
     if (!(await stillWaits(db, id, waitsForId))) freed.push({ id, number })
   }
   return freed
+}
+
+/** Those whose reporter answered: they wait for no schedule. */
+export async function issuesAnswered(
+  db: Db,
+  orgId: string,
+): Promise<{ id: string; number: number }[]> {
+  const rows = await db.issue.findMany({
+    where: { ...judged(orgId), status: "open", answeredAt: { not: null } },
+    orderBy: [{ answeredAt: "asc" }, { number: "asc" }],
+    select: { id: true, number: true, answeredAt: true, lastReviewedAt: true },
+  })
+  return rows
+    .filter(
+      (row) => !row.lastReviewedAt || row.answeredAt! > row.lastReviewedAt,
+    )
+    .map(({ id, number }) => ({ id, number }))
 }
 
 export async function issuesToReview(

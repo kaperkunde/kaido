@@ -7,6 +7,7 @@ import {
   CompletedToggle,
   hidesCompleted,
 } from "@/components/fix/completed-toggle"
+import { WorkCards } from "@/components/cards/work-card"
 import { NoOrganization } from "@/components/issues/parts"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
 import {
@@ -14,7 +15,6 @@ import {
   NeedsYouToggle,
   onlyNeedsYou,
 } from "@/components/pulls/needs-you-toggle"
-import { PullCards } from "@/components/pulls/pull-cards"
 import { PullNotices } from "@/components/pulls/pull-notices"
 import { PullRunList } from "@/components/pulls/pull-run-list"
 import { RunFixerButton } from "@/components/pulls/run-fixer-button"
@@ -26,9 +26,12 @@ import {
   listPullRequests,
   listPullRuns,
 } from "@/lib/core/actions/pulls"
+import { listPullCards } from "@/lib/core/cards/read"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { MERGE, PULLS } from "@/lib/strings/pulls"
 
 type Params = Record<string, string | string[] | undefined>
@@ -48,15 +51,18 @@ export default async function PullRequestsPage({
   const needsYou = onlyNeedsYou(params)
   const hideMerged = hidesCompleted(params)
   const page = Math.min(Math.max(Math.trunc(Number(params.page)) || 1, 1), 200)
-  const result = await runQuery(listPullRequests, {
-    repoId,
-    openedBy,
-    needsYou,
-    hideMerged,
-    offset: (page - 1) * PER_PAGE,
-    limit: PER_PAGE,
-  })
-  if (!result.ok) {
+  const org = await currentOrg(await requireAdmin())
+  const result =
+    org &&
+    (await listPullCards(getDb(), org.id, {
+      repoId,
+      openedBy,
+      needsYou,
+      hideMerged,
+      offset: (page - 1) * PER_PAGE,
+      limit: PER_PAGE,
+    }))
+  if (!result) {
     return (
       <>
         <PageHeader title={PULLS.title} />
@@ -64,7 +70,7 @@ export default async function PullRequestsPage({
       </>
     )
   }
-  const { pullRequests, total, unreadable, notReadYet } = result
+  const { cards, total, unreadable, notReadYet } = result
   const from = (page - 1) * PER_PAGE
   // A merged one leaves the list: what became of each press stays in sight,
   // unless what is completed is hidden.
@@ -209,8 +215,8 @@ export default async function PullRequestsPage({
         truncated={result.truncated}
       />
 
-      {pullRequests.length > 0 ? (
-        <PullCards pulls={pullRequests} merge />
+      {cards.length > 0 ? (
+        <WorkCards cards={cards} />
       ) : (
         empty && <EmptyState title={empty} />
       )}
@@ -220,8 +226,8 @@ export default async function PullRequestsPage({
       {(page > 1 || total > PER_PAGE) && (
         <nav className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-muted-foreground">
-            {pullRequests.length > 0 &&
-              PULLS.showing(from + 1, from + pullRequests.length, total)}
+            {cards.length > 0 &&
+              PULLS.showing(from + 1, from + cards.length, total)}
           </p>
           <span className="flex gap-2">
             {page > 1 && (

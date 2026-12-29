@@ -168,7 +168,7 @@ export const UI = {
   noModel:
     "Triage is off: no AI model is set up. Set KAIDO_LLM_PROVIDER, KAIDO_LLM_API_KEY and KAIDO_LLM_MODEL.",
   allApps: "All apps",
-  total: (total: number, open: number) => `${total} issues · ${open} open`,
+  total: (total: number, open: number) => `${total} issues · ${open} not done`,
   showing: (shown: number, matching: number) =>
     `Showing ${shown} of ${matching}`,
   exportCsv: "Export CSV",
@@ -178,7 +178,10 @@ export const UI = {
   moreFilters: (on: number) =>
     on ? `More filters · ${on} on` : "More filters",
   allIssues: "All issues",
-  otherIssues: "Not waiting for you",
+  notDone: "State: not done",
+  anyState: "State: all",
+  maybeSame: (number: number) => `Possible duplicate of #${number}`,
+  otherIssues: "Other issues",
   newer: "← Newer",
   older: "Older →",
   noIssues: "No issues yet",
@@ -288,20 +291,6 @@ export const UI = {
   rulesLink: "Organization rules and schedule",
 }
 
-/** "in 5 hours". Never less than a minute. */
-function inTime(at: Date, now: Date): string {
-  const words = new Intl.RelativeTimeFormat("en-GB")
-  const minutes = Math.max(
-    1,
-    Math.ceil((at.getTime() - now.getTime()) / 60_000),
-  )
-  if (minutes < 60) return words.format(minutes, "minute")
-  const hours = Math.round(minutes / 60)
-  return hours < 48
-    ? words.format(hours, "hour")
-    : words.format(Math.round(hours / 24), "day")
-}
-
 /** Running triage from the Issues screen, and planning one run. */
 export const NEXT = {
   /** Short, beside each other on a phone. The title says it in full. */
@@ -331,16 +320,6 @@ export const NEXT = {
   past: "Choose a time that is still to come.",
   far: (days: number) => `Choose a time within ${days} days.`,
   off: "Scheduled work is off on this install (KAIDO_SCHEDULER).",
-}
-
-/** What happens with a new issue. */
-export const PROGRESS = {
-  running: "Being triaged",
-  soon: "Triage is about to start",
-  scheduled: (at: Date, now: Date) => `Triage ${inTime(at, now)}`,
-  unscheduled: "Triaged only when you ask",
-  off: "No triage: no AI model is set up",
-  now: "Triage now",
 }
 
 /** What kind of issue it is and, for a bug, how bad. */
@@ -375,26 +354,22 @@ export const CARD = {
   /** Which of the two needs the person. */
   stage: { triage: TRIAGE_STAGE, fixing: "Fixing" },
   question: {
-    fix: "May the fixer work on this?",
-    hold: "What should happen with this?",
-    close_fixed: "Is this fixed, so that it can be closed?",
-    close_wont_fix: "May this be closed without a change?",
-    close_not_a_bug: "Does this work as it should, so that it can be closed?",
-    close_spam: "Is this spam?",
-    ask_reporter: "May this question go to the reporter?",
+    fix: "Fix this?",
+    hold: "Put this on hold?",
+    close_fixed: "Close this as fixed?",
+    close_wont_fix: "Close this without a change?",
+    close_not_a_bug: "Close this, as it works as it should?",
+    close_spam: "Close this as spam?",
+    ask_reporter: "Ask the reporter this?",
     duplicate: "Is this the same as the other issue?",
-    comment: "What should the fixer do?",
-    merge: "May this be merged?",
-    close_pull_request: "May this be closed without a merge?",
+    comment: "Go on with what the fixer thinks best?",
+    merge: "Merge this?",
+    close_pull_request: "Close this without merging?",
   },
   /** The fixer asked something, and it could not be put in a form. */
   unclear: {
-    question:
-      "The fixer stopped with a question that is in its note. What should it do?",
-    answer: {
-      answer: "Do what you would recommend",
-      then: "The fixer goes on with the choice it would make itself.",
-    },
+    question: "Go on with what the fixer thinks best?",
+    answer: { answer: "Do what you recommend" },
   },
   preparing: "Kaido is preparing the question.",
   /** The button of an action, where a screen has nothing better. */
@@ -412,10 +387,8 @@ export const CARD = {
     close_pull_request: "Close the pull request",
   },
   details: "Reasoning, notes and reports",
-  detailsHere: "Reasoning and notes",
   /** Where the reasoning stands above. */
   notes: "Notes and reports",
-  notesHere: "Notes",
   reasoning: "Why Kaido asks",
   other: "Another answer",
   send: "Send answer",
@@ -424,7 +397,12 @@ export const CARD = {
 
 /** Working through what waits for a person, without leaving the list. */
 export const QUEUE = {
-  title: "Waiting for you",
+  title: "Needs you",
+  count: (total: number) =>
+    `${total} ${total === 1 ? "issue needs" : "issues need"} you`,
+  all: "All issues",
+  shown: (shown: number, total: number) =>
+    `The oldest ${shown} of ${total}. The others follow once these are decided.`,
   open: (count: number) => `Decide ${count} waiting`,
   loading: "Loading…",
   report: (from: string) => `Report from ${from}`,
@@ -456,20 +434,15 @@ export const QUEUE = {
   confirmMerge: (branch: string) => `Confirm: merge into ${branch}`,
   cancel: "Cancel",
   comment: "Comment",
-  otherDecision: "Other decision",
   more: "More",
   preparing: "Kaido is preparing the question.",
   unavailable: "Fixing is off for the suggested repository.",
   fixingOff: (app: string) => `Fixing is off for every repository of ${app}.`,
   fixSetup: "Fix setup",
   saveOnly: "Save only",
-  sendReview: "Triage again",
-  commentHint: "Used for triage and by the fixer. Reporters never see it.",
   save: "Save comment",
   repo: "Repository",
   chooseRepo: "Choose a repository",
-  askedIn: (repo: string) => `Asked while fixing ${repo}.`,
-  askedGone: "Fixing is off where it asked. Choose where to fix.",
   changed: "The suggestion changed. Look again before you approve.",
   saved: "Comment saved.",
   reviewed: "Triaged again",
@@ -484,4 +457,19 @@ export const QUEUE = {
   },
   reopen: "Reopen",
   reopened: "Reopened. It waits for the next triage.",
+}
+
+/** An issue that goes to another repository's app, with its fix. */
+export const MOVE = {
+  pullOpen:
+    "Its pull request is open. Merge or close that one before the issue moves.",
+  closed: "The issue is closed. Reopen it first.",
+  nowhere: "No other app with fixing on uses that repository.",
+  noWords:
+    "Reports of this app’s own users stay here, and Kaido has no words of its own for the other app yet. Press Triage first.",
+  from: (number: number, by: string) =>
+    `Moved here from issue #${number} by ${by}.`,
+  reason: (app: string) => `Moved from ${app}: it is fixed here.`,
+  waits: (number: number, app: string) =>
+    `The fix is made in ${app}, as #${number}.`,
 }

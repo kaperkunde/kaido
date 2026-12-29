@@ -65,7 +65,7 @@ export function ArchivedApp({ app }: { app: RemovableApp }) {
               {t.restore}
             </Button>
             <ButtonLink
-              href={`${paths.issues()}?app=${encodeURIComponent(app.slug)}&status=all`}
+              href={`${paths.issues()}?app=${encodeURIComponent(app.slug)}&state=all`}
               variant="outline"
               size="lg"
               className="min-h-11"

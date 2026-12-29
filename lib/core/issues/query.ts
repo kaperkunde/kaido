@@ -1,6 +1,9 @@
 import { OF_LIVE_APP } from "@/lib/core/apps/live"
 import type { Delivery } from "@/lib/core/contracts/verdict"
 import { reviewProgress, type ReviewProgress } from "@/lib/core/review/progress"
+import { stateView } from "@/lib/core/state/issue"
+import { issueStates } from "@/lib/core/state/read"
+import type { State, StateName, StateView } from "@/lib/core/state/types"
 import type { Db } from "@/lib/db"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type {
@@ -28,6 +31,7 @@ export const PAGE_SIZE = 25
 export const CSV_MAX = 5000
 
 export type IssueFilter = {
+  state?: StateName
   status?: "open" | "all" | IssueStatus
   verdict?: "any" | "none" | VerdictKind
   channel?: "any" | Channel
@@ -89,6 +93,8 @@ export type IssueRow = {
   /** Where its repository reports come from. */
   provider: ForgeProvider | null
   status: IssueStatus
+  /** What it is at, whose move it is, and why. */
+  state: StateView
   kind: IssueKind | null
   /** Bugs only. */
   severity: Severity | null
@@ -151,6 +157,8 @@ export function issueRow(
   repos: ReadonlyMap<string, string>,
   /** From reviewProgress(). Null where no issue can be new. */
   progress: Awaited<ReturnType<typeof reviewProgress>> | null,
+  /** From issueStates(). */
+  state: State | undefined,
 ): IssueRow {
   const [verdict] = row.verdicts
   return {
@@ -168,6 +176,7 @@ export function issueRow(
       row.reports.find((report) => report.repo)?.repo?.connection.provider ??
       null,
     status: row.status,
+    state: stateView(state!),
     kind: row.kind,
     severity: row.severity,
     kindByHand: row.kindByHand,
@@ -206,14 +215,39 @@ async function whereFor(
   db: Db,
   orgId: string,
   filter: IssueFilter,
+  now: Date,
 ): Promise<Prisma.IssueWhereInput> {
   const and: Prisma.IssueWhereInput[] = [{ orgId }]
-  const status = filter.status ?? "open"
+  // Every state but Done is one of an open issue.
+  const status =
+    filter.status ??
+    (filter.state === "done" ? "closed" : filter.state ? "all" : "open")
   if (status === "open") and.push({ status: { not: "closed" } })
   else if (status !== "all") and.push({ status })
+  if (filter.state) {
+    const states = await issueStates(
+      db,
+      orgId,
+      { status: filter.state === "done" ? "closed" : { not: "closed" } },
+      now,
+    )
+    and.push({
+      id: {
+        in: [...states]
+          .filter(([, { state }]) => state === filter.state)
+          .map(([id]) => id),
+      },
+    })
+  }
   if (filter.verdict === "none") and.push({ verdicts: { none: {} } })
   else if (filter.verdict && filter.verdict !== "any") {
-    and.push({ id: { in: await latestVerdictIs(db, orgId, filter.verdict) } })
+    const latest = await latestVerdictIs(db, orgId, filter.verdict)
+    // A person's hold lies over the verdict that it had.
+    and.push(
+      filter.verdict === "hold"
+        ? { OR: [{ id: { in: latest } }, { heldAt: { not: null } }] }
+        : { id: { in: latest } },
+    )
   }
   if (filter.channel && filter.channel !== "any") {
     and.push({ reports: { some: { channel: filter.channel } } })
@@ -253,7 +287,7 @@ export async function listIssueRows(
     now = new Date(),
   }: { page?: number; size?: number; now?: Date } = {},
 ) {
-  const where = await whereFor(db, orgId, filter)
+  const where = await whereFor(db, orgId, filter, now)
   const [rows, matching, total, open, waiting, repos, progress] =
     await Promise.all([
       db.issue.findMany({
@@ -268,16 +302,24 @@ export async function listIssueRows(
       db.issue.count({
         where: { ...OF_LIVE_APP, orgId, status: { not: "closed" } },
       }),
-      db.issue.count({ where: waitingForYou(orgId) }),
+      waitingForYou(db, orgId, now),
       repoNames(db, orgId),
       reviewProgress(db, orgId, now),
     ])
+  const states = await issueStates(
+    db,
+    orgId,
+    { id: { in: rows.map((row) => row.id) } },
+    now,
+  )
   return {
-    issues: rows.map((row) => issueRow(row, repos, progress)),
+    issues: rows.map((row) =>
+      issueRow(row, repos, progress, states.get(row.id)),
+    ),
     matching,
     total,
     open,
-    waiting,
+    waiting: waiting.length,
     page,
     pages: Math.max(1, Math.ceil(matching / size)),
   }
@@ -296,6 +338,8 @@ export function toCsv(rows: IssueRow[]): string {
     "title",
     "app",
     "status",
+    "state",
+    "reason",
     "kind",
     "severity",
     "close_reason",
@@ -313,6 +357,8 @@ export function toCsv(rows: IssueRow[]): string {
       row.title,
       row.app,
       row.status,
+      row.state.title,
+      row.state.says,
       row.kind,
       row.severity,
       row.closeReason,

@@ -1,3 +1,4 @@
+import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
@@ -8,7 +9,7 @@ import { lastWaitEvent } from "./issue-wait"
 import { LOOK_EVERY_MS } from "./outside"
 import { settle } from "./settle"
 import { move } from "./store"
-import { MAX_WAIT_MS, MAX_WAITS, type PullWait } from "./wait"
+import { MAX_WAITS, type PullWait } from "./wait"
 
 /**
  * A run that waits for a pull request of its repository, whoever opened it. It

@@ -1,6 +1,6 @@
-import { fail, ok, type Result } from "@kaperkunde/next-kit"
+import { ok, type Result } from "@kaperkunde/next-kit"
 
-import type { Decider } from "@/lib/core/contracts/seams"
+import { REPLY_RULE } from "@/lib/core/chat/reply-rule"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
@@ -24,6 +24,8 @@ import { eventAt, move } from "./store"
  * sent, so no session gets a comment twice.
  */
 
+type By = { userId: string | null; name: string }
+
 /**
  * Beside the longest trusted request these fit one task. Where instructions or
  * notes take that room, the newest go in a message (`fitComments`).
@@ -41,6 +43,36 @@ export function issueComments(db: Db, issueId: string) {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, body: true },
   })
+}
+
+/**
+ * What a task takes of them: the newest that fit, oldest first. The older ones
+ * count as handed over, so none is sent on its own later.
+ */
+export async function taskComments(db: Db, issueId: string) {
+  const all = await issueComments(db, issueId)
+  let used = 0
+  let from = all.length
+  while (from > 0) {
+    used += sizeOf(all[from - 1]!.body)
+    if (used > COMMENTS_MAX && from < all.length) break
+    from--
+  }
+  const ids = all.map(({ id }) => id)
+  return {
+    shown: all.slice(from),
+    older: ids.slice(0, from),
+    /** What a session answers in the chat, or null. */
+    rule: await replyRule(db, ids),
+  }
+}
+
+/** With these goes that a person waits for an answer in the chat. */
+async function replyRule(db: Db, ids: string[]): Promise<string | null> {
+  const waiting = await db.message.count({
+    where: { activityId: { in: ids }, from: "person", state: "waiting" },
+  })
+  return waiting > 0 ? REPLY_RULE : null
 }
 
 /** Notes which comments go into a run's task, before the session starts. */
@@ -88,9 +120,12 @@ async function send(
     skipDuplicates: true,
   })
   if (count === 0) return null
+  const rule = await replyRule(db, [comment.id])
   const sent = await getFixer().send(
     run.sessionId!,
-    `${COMMENTS.message}\n\n${scrub(comment.body)}`,
+    [COMMENTS.message, scrub(comment.body), ...(rule ? [rule] : [])].join(
+      "\n\n",
+    ),
   )
   // Refused, not lost: it goes in with the message that lets the session go on.
   if (!sent.ok && limitInError(sent.message, new Date())) {
@@ -159,9 +194,13 @@ export async function sendWaiting(
     const comments = await unsentComments(db, run)
     const ids = comments.map((comment) => comment.id)
     await claimForTask(db, run.id, ids)
+    const rule = await replyRule(db, ids)
     const sent = await getFixer().send(
       run.sessionId!,
-      message(comments.map((comment) => scrub(comment.body))),
+      [
+        message(comments.map((comment) => scrub(comment.body))),
+        ...(rule ? [rule] : []),
+      ].join("\n\n"),
     )
     if (sent.ok) await markSent(db, run.id, ids, new Date())
     else if (limitInError(sent.message, new Date())) {
@@ -190,11 +229,13 @@ async function resumeWith(
   db: Db,
   issueId: string,
   commentId: string,
-  by: Decider,
+  by: By,
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   const issue = await db.issue.findUniqueOrThrow({ where: { id: issueId } })
-  if (issue.status === "closed") return
+  // On hold nothing goes on: it is read once a person resumes it.
+  if (issue.status === "closed" || issue.heldAt) return false
+  let goesOn = false
   const asking = await waitingRun(db, issueId)
   const runs = await db.fixRun.findMany({
     where: {
@@ -232,19 +273,24 @@ async function resumeWith(
       if (later > 0) continue
     }
     if (run.state !== "paused" && run.state !== "abandoned") {
-      await resumeRun(db, run, RESUME.commented(by.name), now)
+      if (await resumeRun(db, run, RESUME.commented(by.name), now)) {
+        goesOn = true
+      }
       continue
     }
     // Moved on: a person chooses.
     if (issue.status !== "waiting_review") continue
     if (!fixable.includes(run.repoId)) {
       await holdAnswer(db, run, by, now)
+      goesOn = true
       continue
     }
     if (await resumeRun(db, run, RESUME.answered(by.name), now)) {
+      goesOn = true
       await questionSettled(db, issueId)
     }
   }
+  return goesOn
 }
 
 /** The run that asked goes on, so the issue asks nothing any more. */
@@ -263,7 +309,7 @@ export async function questionSettled(db: Db, issueId: string) {
  * Fixing is off where it asked: the run keeps that it was answered, and waits.
  * Only a paused run, as any other decision ends that one, and its answer.
  */
-async function holdAnswer(db: Db, run: FixRun, by: Decider, now: Date) {
+async function holdAnswer(db: Db, run: FixRun, by: By, now: Date) {
   if (run.state !== "paused" || answerHeld(run)) return
   const { fullName } = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
@@ -353,8 +399,11 @@ export async function addFixerComment(
   input: {
     issueId: string
     body: string
-    by: Decider
+    /** Null: somebody without an account here, whom the team trusts. */
+    by: { userId: string | null; name: string }
     now: Date
+    /** The chat's message with the same words: its answer goes there. */
+    messageId?: string
     /**
      * The same words from this person are not added again, however old, until
      * a run of the issue ends or asks: after that they answer something new.
@@ -363,8 +412,19 @@ export async function addFixerComment(
     /** Only kept: a session that waits does not go on with it. */
     saveOnly?: boolean
   },
-): Promise<Result<{ sentTo: number[]; failed: number[] }>> {
-  const { issueId, body, by, now, once, saveOnly } = input
+): Promise<
+  Result<{
+    sentTo: number[]
+    failed: number[]
+    /** A run has it, or takes it up in its turn. */
+    taken: boolean
+  }>
+> {
+  const { issueId, body, by, now, once, saveOnly, messageId } = input
+  const inChat = async (activityId: string) => {
+    if (!messageId) return
+    await db.message.update({ where: { id: messageId }, data: { activityId } })
+  }
   return withIssueLock(issueId, async () => {
     const since = once
       ? await lastStop(db, issueId)
@@ -382,21 +442,19 @@ export async function addFixerComment(
       },
     })
     if (before) {
-      if (!saveOnly) await resumeWith(db, issueId, before.id, by, now)
+      await inChat(before.id)
+      const goesOn = saveOnly
+        ? false
+        : await resumeWith(db, issueId, before.id, by, now)
       const numbers = (sent: boolean) =>
         before.deliveries
           .filter((row) => (sent ? row.sentAt !== null : row.failed))
           .map((row) => row.fixRun.number)
-      return ok({ sentTo: numbers(true), failed: numbers(false) })
-    }
-    // Every run gets all of them, so together they have to fit a task.
-    const used = (await issueComments(db, issueId)).reduce(
-      (total, row) => total + sizeOf(row.body),
-      0,
-    )
-    if (used + sizeOf(body) > COMMENTS_MAX) {
-      return fail("INVALID", COMMENTS.tooMuch(COMMENTS_MAX), {
-        field: "text",
+      const sentTo = numbers(true)
+      return ok({
+        sentTo,
+        failed: numbers(false),
+        taken: goesOn || sentTo.length > 0,
       })
     }
     const comment = await db.activityEntry.create({
@@ -409,6 +467,7 @@ export async function addFixerComment(
         createdAt: now,
       },
     })
+    await inChat(comment.id)
     const runs = await db.fixRun.findMany({
       where: {
         issueId,
@@ -423,7 +482,9 @@ export async function addFixerComment(
       const sent = await send(db, run, comment)
       if (sent !== null) (sent ? sentTo : failed).push(run.number)
     }
-    if (!saveOnly) await resumeWith(db, issueId, comment.id, by, now)
-    return ok({ sentTo, failed })
+    const goesOn = saveOnly
+      ? false
+      : await resumeWith(db, issueId, comment.id, by, now)
+    return ok({ sentTo, failed, taken: goesOn || sentTo.length > 0 })
   })
 }

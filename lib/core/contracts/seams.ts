@@ -141,6 +141,11 @@ export type QueueFixInput = {
   reproduceOnly?: boolean
   /** The person who decided it, by name. */
   by?: string
+  /**
+   * The run that waits, failed or was stopped goes on, with its branch and its
+   * pull request. A person said fix, or what they waited for is over.
+   */
+  goOn?: boolean
 }
 
 export type QueuedFix = { fixRun: FixRun }

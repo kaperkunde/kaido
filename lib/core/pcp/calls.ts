@@ -1,3 +1,4 @@
+import { WHY_MAX } from "@/lib/core/pcp/limits"
 import { sameJson } from "@kaperkunde/mcp"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
@@ -38,7 +39,6 @@ export const CALLS_MAX = 100
 /** Waiting for a person at once. */
 const ASKED_MAX = 10
 export const ARGS_MAX = 20_000
-export const WHY_MAX = 500
 const RESULT_MAX = 100_000
 /** A call that runs longer was cut off: its request ends well before. */
 const RUNNING_MS = 5 * 60_000

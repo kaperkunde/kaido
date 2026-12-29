@@ -83,7 +83,10 @@ export async function tick(db: Db, now: Date): Promise<string> {
           issues: {
             some: {
               status: "open",
-              verdicts: { some: { waitsForId: { not: null } } },
+              OR: [
+                { answeredAt: { not: null } },
+                { verdicts: { some: { waitsForId: { not: null } } } },
+              ],
             },
           },
         },

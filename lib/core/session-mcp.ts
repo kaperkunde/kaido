@@ -1,3 +1,5 @@
+import { VERDICT_MARK } from "@/lib/core/pulls/marks"
+import { WAIT_MARK } from "@/lib/core/fix/waits"
 import {
   annotationsFor,
   defineTool,
@@ -11,6 +13,8 @@ import { clientIpFromHeaders, type RateLimit } from "@kaperkunde/security"
 import { McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 
+import { REPLY_MAX } from "@/lib/core/chat/reply-rule"
+import { keepReply } from "@/lib/core/chat/session"
 import { askSchema, type Ask } from "@/lib/core/contracts/ask"
 import {
   ABANDON_MARK,
@@ -28,7 +32,7 @@ import {
 } from "@/lib/core/fix/findings"
 import { NOTE_MARK, NOTE_MAX, readNote } from "@/lib/core/fix/note"
 import { readOutside } from "@/lib/core/fix/outside"
-import { readWait, WAIT_MARK } from "@/lib/core/fix/wait"
+import { readWait } from "@/lib/core/fix/wait"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import {
   hashIp,
@@ -36,7 +40,7 @@ import {
   problemResponse,
   readBody,
 } from "@/lib/core/intake/api"
-import { readVerdict, VERDICT_MARK } from "@/lib/core/pulls/judge"
+import { readVerdict } from "@/lib/core/pulls/judge"
 import {
   CLOSE_SURE_MARK,
   LEFT_MARK,
@@ -259,7 +263,7 @@ const askPerson = defineTool({
   name: "ask_person",
   title: "End and ask a person",
   description:
-    "Use this when you end because only a person can go on, for a reason that your task gives (needs_person). First finish and push all that does not need it. The person sees only the form, on a phone, and does not remember the issue: plain words, one sentence each.",
+    "Use this when you end because only a person can go on, for a reason that your task gives (needs_person). First finish and push all that does not need it. The person sees only the form, on a phone, and does not remember the issue. The question asks for what the recommended button does; an answer is a button of at most four words.",
   input: z.object({
     key,
     found: words(3000, "What you checked and found, for the team."),
@@ -294,6 +298,29 @@ const askPerson = defineTool({
           readSaid(readAbandon(text)?.note ?? null, allowed).ask !== null,
       }
     }),
+})
+
+const answerChat = defineTool({
+  name: "answer_chat",
+  title: "Answer in the chat",
+  description:
+    "Use this when the team wrote to you in Kaido's chat and waits for your answer. It ends nothing: go on with your work afterwards. Plain text, a few sentences.",
+  input: z.object({ key, answer: words(REPLY_MAX, "What the team reads.") }),
+  output: z.object({
+    sent: z.boolean().describe("Whether it is in the chat."),
+  }),
+  annotations: annotationsFor({ write: true, idempotent: true }),
+  run: async ({ key: secret, answer }, { app }) => {
+    const { db } = app as App
+    const admitted = await admitCall(db, secret, { answer: true })
+    if (!("row" in admitted)) {
+      return toolError(admitted.message, { code: admitted.code.toLowerCase() })
+    }
+    const { fixRun, pullRun } = admitted.row
+    const run = fixRun ? { fix: fixRun } : { pull: pullRun! }
+    await keepReply(db, run, answer, new Date())
+    return ok({ sent: true })
+  },
 })
 
 const ONLY_ISSUE = {
@@ -526,6 +553,7 @@ export const SESSION_TOOLS = [
   waitFor,
   handOverChange,
   endPullRequestWork,
+  answerChat,
 ] as Tool<App>[]
 
 const serve = statelessMcp<App>({

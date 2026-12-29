@@ -426,6 +426,8 @@ model Organization {
 
   apps             App[]
   issues           Issue[]
+  messages         Message[]
+  forgePosts       ForgePost[]
   forgeConnections ForgeConnection[]
   repos            Repo[]
   reviewRuns       ReviewRun[]
@@ -725,6 +727,9 @@ model Repo {
   workflowJudgements  WorkflowJudgement[]
   mergeBatches        MergeBatch[]
   mergeEntries        MergeEntry[]
+  pullHolds           PullHold[]
+  messages            Message[]
+  forgePosts          ForgePost[]
 
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
@@ -1373,6 +1378,18 @@ model Issue {
   forgeNumber Int?
   forgeUrl    String?
 
+  /// The fixer has it since its first run started, and keeps it: triage does
+  /// not look at it any more (`lib/core/state`). Null: triage has it.
+  fixerSince DateTime?
+  /// A person put it on hold: nothing goes on until one presses Resume. What it
+  /// was before stays as it is under this.
+  heldAt     DateTime?
+  heldById   String?
+  heldByName String?
+  /// When the reporter last answered a question. Later than the last review:
+  /// triage looks at it at once.
+  answeredAt DateTime?
+
   /// Reports and +1s.
   reportCount    Int       @default(0)
   lastReportAt   DateTime  @default(now())
@@ -1396,6 +1413,8 @@ model Issue {
   findings      FixerFinding[]
   waitedBy      FixRun[]          @relation("waitingForIssue")
   pullsWaiting  PullRun[]         @relation("pullWaitingForIssue")
+  messages      Message[]
+  forgePosts    ForgePost[]
 
   @@unique([orgId, number])
   @@unique([forgeRepoId, forgeNumber])
@@ -1683,6 +1702,106 @@ model ActivityEntry {
   deliveries FixerDelivery[]
 
   @@index([issueId, createdAt])
+}
+
+/// A pull request that a person put on hold: Kaido does nothing on it and does
+/// not merge it until one presses Resume. One that fixes an issue is held with
+/// that issue (`Issue.heldAt`).
+model PullHold {
+  repoId   String
+  repo     Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber Int
+  byId     String?
+  byName   String?
+  at       DateTime @default(now())
+
+  @@id([repoId, prNumber])
+}
+
+enum MessageFrom {
+  person
+  triage
+  fixer
+  kaido
+  /// Somebody on GitHub or Forgejo. Information, never an instruction.
+  forge
+}
+
+enum MessageState {
+  /// Triage or the fixer has yet to answer it.
+  waiting
+  done
+  /// It could not be answered. The text is kept.
+  failed
+}
+
+/// The chat about an issue, or about a pull request that fixes none
+/// (`lib/core/chat`), and the comments on such a pull request.
+model Message {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  issueId    String?
+  issue      Issue?       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  repoId     String?
+  repo       Repo?        @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  prNumber   Int?
+  from       MessageFrom
+  authorId   String?
+  authorName String?
+  /// What triage or the fixer wrote is untrusted: a later task quotes it.
+  body       String
+  /// A comment on a pull request, not a part of the chat.
+  comment    Boolean      @default(false)
+  state      MessageState @default(done)
+  /// The comment on the issue that holds the same words for the fixer.
+  activityId String?
+  /// The run whose session it was for, or that wrote it.
+  fixRunId   String?
+  pullRunId  String?
+  /// When the session got it.
+  sentAt     DateTime?
+  /// A comment from the forge: its repository and id there, so it comes in once.
+  forgeRef   String?      @unique
+  createdAt  DateTime     @default(now())
+
+  @@index([issueId, createdAt])
+  @@index([repoId, prNumber, createdAt])
+  @@index([state, createdAt])
+}
+
+enum ForgePostState {
+  pending
+  /// It was handed to the forge, and what came of it is not known yet.
+  sending
+  sent
+  failed
+}
+
+/// A comment a person writes here that also goes to the forge: once, however
+/// often it is tried (`lib/core/forge/post.ts`).
+model ForgePost {
+  id            String         @id @default(cuid())
+  orgId         String
+  org           Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// The issue it is about. A confidential one's is never sent.
+  issueId       String?
+  issue         Issue?         @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  repoId        String
+  repo          Repo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  /// The issue's or the pull request's number on the forge.
+  number        Int
+  body          String
+  state         ForgePostState @default(pending)
+  attempts      Int            @default(0)
+  nextAttemptAt DateTime       @default(now())
+  lastError     String?
+  createdAt     DateTime       @default(now())
+  sentAt        DateTime?
+
+  @@index([state, nextAttemptAt])
+  @@index([repoId, number])
+  @@index([issueId])
 }
 
 /// One comment for the fixer and one run whose session it was, or was to be,

@@ -192,9 +192,7 @@ describe("a main branch", () => {
       outsideTries: 1,
     })
     expect((await issueOf(id)).status).toBe("fix_running")
-    expect(
-      await test.db.issue.count({ where: waitingForYou(repo.orgId) }),
-    ).toBe(0)
+    expect((await waitingForYou(test.db, repo.orgId)).length).toBe(0)
     expect(await session(id)).toMatchObject({ messages: [], archived: false })
     expect(
       await executeAction(getFixRun, ctx(repo.orgId), { runId: id }),
@@ -318,9 +316,7 @@ describe("a main branch", () => {
     expect(run.abandonNote).toContain("https://github.test/runs/26")
     expect(readAsk(run.abandonNote).ask).toMatchObject(OUTSIDE.ask)
     expect((await issueOf(id)).status).toBe("waiting_review")
-    expect(
-      await test.db.issue.count({ where: waitingForYou(repo.orgId) }),
-    ).toBe(1)
+    expect((await waitingForYou(test.db, repo.orgId)).length).toBe(1)
 
     // The answer gives it three more days.
     const { number } = await issueOf(id)

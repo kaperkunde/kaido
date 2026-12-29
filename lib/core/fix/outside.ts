@@ -1,3 +1,5 @@
+import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
+import { WAIT_MARK } from "@/lib/core/fix/waits"
 import { storedRun } from "@/lib/core/main/checks"
 import type { ForgeAdapter } from "@/lib/core/contracts/forge"
 import { ownChecks, type Batching } from "@/lib/core/batches/line"
@@ -11,7 +13,6 @@ import { failureKey, readFailures, type FailedCheck } from "./failures"
 import { isUnderWay } from "./restart"
 import { PUSHED, returnsOf } from "./returns"
 import { timelineOf } from "./store"
-import { MAX_WAIT_MS, WAIT_MARK } from "./wait"
 
 /**
  * A fix whose checks fail for a reason outside the code that passes by itself:
@@ -36,14 +37,6 @@ export const LOOK_EVERY_MS = 3 * MINUTE
 
 const gapAfter = (tries: number) =>
   GAPS_MS[Math.min(Math.max(tries, 1), GAPS_MS.length) - 1]!
-
-/** No longer waiting: what the next one starts from. */
-export const NOT_OUTSIDE = {
-  outsideSince: null,
-  outsideAt: null,
-  outsideTries: 0,
-  failureKey: null,
-}
 
 /** A fix run and a pull request run keep the same. */
 type Waiting = Pick<

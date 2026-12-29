@@ -256,8 +256,8 @@ describe("a person's verdict", () => {
 
   it.each([
     ["merged", "closed", ["fixed"]],
-    ["failed", "open", []],
-    ["pr_for_human", "open", []],
+    ["failed", "waiting_review", []],
+    ["pr_for_human", "fix_running", []],
   ] as const)("settles a %s fix run", async (ended, status, told) => {
     const { issue, repo } = await waiting()
     await test.db.issue.update({

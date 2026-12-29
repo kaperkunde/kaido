@@ -134,6 +134,14 @@ export async function trustedVerdict(
     repos.some((repo) => repo.id === id) ? id : null
   const suggested =
     decision.kind === "human_review" ? decision.recommended : null
+  if (suggested?.kind === "fix" && !offered(suggested.repoId)) {
+    // It belongs in another app's repository: only a person moves it there.
+    return as({
+      kind: "human_review",
+      recommended: { ...suggested, delivery: "pr" },
+      reasoning: decision.reasoning,
+    })
+  }
   const repoId =
     decision.kind === "fix"
       ? decision.repoId

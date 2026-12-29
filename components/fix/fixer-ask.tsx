@@ -2,10 +2,6 @@ import type { AskDraft } from "@/lib/core/contracts/ask"
 import { ABANDON } from "@/lib/strings/fix"
 import { CARD } from "@/lib/strings/review"
 
-/** The answer pressed, and what was typed beside it: no words are lost. */
-export const withWords = (answer: string, typed: string) =>
-  typed.trim() ? `${answer}\n\n${typed.trim()}` : answer
-
 /**
  * What a run asked, to read: its answers are buttons only on the card of the
  * issue. Untrusted: plain text only.

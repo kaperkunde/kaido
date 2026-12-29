@@ -149,7 +149,7 @@ export default async function RulesPage({
             </p>
           )}
           <ButtonLink
-            href={`${paths.issues()}?status=all`}
+            href={`${paths.issues()}?state=all`}
             variant="link"
             className={`${TARGET} self-start`}
           >

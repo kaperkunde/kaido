@@ -242,6 +242,14 @@ export function fakeForge(): FakeForge {
       forge.comments.push({ repo, number, body })
       return ok({ commentId: String(++id) })
     },
+    async hasComment(repo, number, mark) {
+      record("hasComment", repo, number, mark)
+      return ok({
+        found: forge.comments.some(
+          (one) => one.number === number && one.body.includes(mark),
+        ),
+      })
+    },
     async closeIssue(repo, number) {
       record("closeIssue", repo, number)
       const issue = issuesOf(repo).find((row) => row.number === number)

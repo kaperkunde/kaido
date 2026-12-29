@@ -50,6 +50,37 @@ export async function takeOut(
   return ok({ number })
 }
 
+/**
+ * For a hold: it leaves the line without a word against it, so that it gets in
+ * again by itself afterwards. Refused only while it is being merged.
+ */
+export async function takeOutOfLine(
+  db: Db,
+  {
+    repoId,
+    number,
+    by,
+    now,
+  }: { repoId: string; number: number; by: string; now: Date },
+): Promise<Result> {
+  const entry = await db.mergeEntry.findFirst({
+    where: { repoId, prNumber: number },
+    include: { batch: true },
+  })
+  if (!entry) return ok()
+  const { batch } = entry
+  if (batch?.state === "landing") return fail("CONFLICT", BATCH.landing)
+  if (
+    batch &&
+    UNDER_WAY.includes(batch.state) &&
+    !(await moveBatch(db, batch, {}, now, BATCH.takenOut(by)))
+  ) {
+    return fail("CONFLICT", BATCH.landing)
+  }
+  await db.mergeEntry.deleteMany({ where: { id: entry.id } })
+  return ok()
+}
+
 export async function stopBatch(
   db: Db,
   { orgId, by, now, batchId }: By & { batchId: string },

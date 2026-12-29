@@ -1,37 +1,30 @@
 import { Button, ButtonLink } from "@kaperkunde/ui/button"
 import { Input, Select } from "@kaperkunde/ui/input"
 
-import { PermissionsAsked } from "@/components/fix/permissions-asked"
-import { ToolsAsked } from "@/components/pcp/tools-asked"
 import { ExportButton } from "@/components/issues/export-button"
-import { NoOrganization, VerdictPill } from "@/components/issues/parts"
-import { landingsOf } from "@/components/review/landings"
+import { WorkCards } from "@/components/cards/work-card"
+import { NoOrganization } from "@/components/issues/parts"
 import { ReviewControls } from "@/components/review/review-controls"
-import {
-  ReviewProgress,
-  ReviewRefresh,
-} from "@/components/review/review-progress"
+import { ReviewRefresh } from "@/components/review/review-refresh"
 import { TARGET } from "@/components/review/target"
-import { TriageQueue } from "@/components/review/triage-queue"
-import { CardList } from "@/components/shared/card-list"
-import { ChannelChip } from "@/components/shared/channel-chip"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
-import { SeverityBadge } from "@/components/shared/severity-badge"
-import { StatusBadge } from "@/components/shared/status-badge"
-import { getFixSetup } from "@/lib/core/actions/fix"
 import {
   getReviewSchedule,
   getRules,
   listIssues,
-  listReviewQueue,
 } from "@/lib/core/actions/review"
+import { issueCards, issueCardsForYou } from "@/lib/core/cards/read"
 import { VERDICT_KINDS } from "@/lib/core/contracts/verdict"
 import { decisionLabel } from "@/lib/core/issues/labels"
+import { STATES } from "@/lib/core/state/types"
 import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { Severity } from "@/lib/generated/prisma/enums"
 import { runQuery } from "@/lib/server/action"
-import { TRIAGE, UI } from "@/lib/strings/review"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
+import { STATE } from "@/lib/strings/state"
+import { QUEUE, TRIAGE, UI } from "@/lib/strings/review"
 import { requestCopy } from "@/lib/strings/trust"
 
 type Params = Record<string, string | string[] | undefined>
@@ -40,7 +33,8 @@ type Params = Record<string, string | string[] | undefined>
 function filterFrom(params: Params) {
   const { shape } = listIssues.input
   return {
-    status: shape.status.safeParse(params.status || undefined).data,
+    status: params.state === "all" ? ("all" as const) : undefined,
+    state: shape.state.safeParse(params.state || undefined).data,
     verdict: shape.verdict.safeParse(params.verdict || undefined).data,
     channel: shape.channel.safeParse(params.channel || undefined).data,
     app: shape.app.safeParse(params.app || undefined).data,
@@ -60,14 +54,14 @@ export default async function IssuesPage({
   const params = await searchParams
   const filter = filterFrom(params)
   const page = Math.min(Math.max(Number(params.page) || 1, 1), 10_000)
-  const [result, rules, queue, setup, schedule] = await Promise.all([
+  const org = await currentOrg(await requireAdmin())
+  const [result, rules, waiting, schedule] = await Promise.all([
     runQuery(listIssues, { ...filter, page }),
     runQuery(getRules, {}),
-    runQuery(listReviewQueue, {}),
-    runQuery(getFixSetup, {}),
+    org ? issueCardsForYou(getDb(), org.id) : null,
     runQuery(getReviewSchedule, {}),
   ])
-  if (!result.ok || !rules.ok || !queue.ok || !setup.ok || !schedule.ok) {
+  if (!result.ok || !rules.ok || !waiting || !schedule.ok) {
     return (
       <>
         <PageHeader title={UI.issues} />
@@ -76,20 +70,27 @@ export default async function IssuesPage({
     )
   }
 
-  // What waits is worked through on top, unless a search is under way. The
-  // "waiting for you" filter shows nothing else.
-  const onlyWaiting = filter.status === "waiting_review"
-  const triaging =
+  // What needs a person is worked through on top, unless a search is under
+  // way. The filter for it shows nothing else.
+  const onlyWaiting = filter.state === "needs_you"
+  const plain =
     page === 1 &&
     Object.entries(filter).every(
       ([key, value]) =>
-        value === undefined ||
-        (key === "status" && (value === "waiting_review" || value === "open")),
+        value === undefined || (key === "state" && value === "needs_you"),
     )
-  const rows = triaging
-    ? result.issues.filter((issue) => issue.status !== "waiting_review")
-    : result.issues
-  const repos = landingsOf(setup)
+  const onTop = new Set(plain ? waiting.cards.map(({ href }) => href) : [])
+  const rows = result.issues.filter(
+    (issue) => !onTop.has(paths.issue(issue.number)),
+  )
+  const cards =
+    org && !(plain && onlyWaiting)
+      ? await issueCards(
+          getDb(),
+          org.id,
+          rows.map(({ number }) => number),
+        )
+      : []
 
   const more = [
     filter.verdict,
@@ -131,7 +132,7 @@ export default async function IssuesPage({
     <>
       <ReviewRefresh
         reviews={rows.map((row) => row.review)}
-        soon={queue.preparing.length > 0}
+        soon={rows.some(({ state }) => state.reason === "writing")}
       />
       <PageHeader
         title={UI.issues}
@@ -146,26 +147,27 @@ export default async function IssuesPage({
         }
       />
       <ReviewControls schedule={schedule} />
-      {triaging && <PermissionsAsked />}
-      {triaging && <ToolsAsked />}
-      {triaging && (
-        <TriageQueue
-          items={queue.items}
-          preparing={queue.preparing}
-          total={queue.total}
-          repos={repos}
-        />
+      {plain && waiting.total > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2>{QUEUE.count(waiting.total)}</h2>
+          {waiting.cards.length < waiting.total && (
+            <p className="text-muted-foreground text-sm">
+              {QUEUE.shown(waiting.cards.length, waiting.total)}
+            </p>
+          )}
+          <WorkCards cards={waiting.cards} />
+        </section>
       )}
-      {!triaging && result.waiting > 0 && (
+      {!plain && waiting.total > 0 && (
         <ButtonLink
-          href={`${paths.issues()}?status=waiting_review`}
+          href={`${paths.issues()}?state=needs_you`}
           variant="secondary"
           className={`${TARGET} self-start`}
         >
-          {UI.waitingChip(result.waiting)}
+          {UI.waitingChip(waiting.total)}
         </ButtonLink>
       )}
-      {triaging && onlyWaiting ? (
+      {plain && onlyWaiting ? (
         <ButtonLink
           href={paths.issues()}
           variant="link"
@@ -179,15 +181,19 @@ export default async function IssuesPage({
             action={paths.issues()}
             className="grid grid-cols-2 gap-2 md:flex md:flex-wrap"
           >
-            {select("status", "Status", filter.status ?? "open", [
-              ["open", "Status: open"],
-              ["all", "Status: all"],
-              ["new", "New"],
-              ["waiting_review", "Waiting for you"],
-              ["waiting_reporter", "Waiting for reporter"],
-              ["fix_running", "Fix running"],
-              ["closed", "Closed"],
-            ])}
+            {select(
+              "state",
+              UI.columns.status,
+              typeof params.state === "string" ? params.state : "",
+              [
+                ["", UI.notDone],
+                ...STATES.map((state): [string, string] => [
+                  state,
+                  STATE[state],
+                ]),
+                ["all", UI.anyState],
+              ],
+            )}
             <Input
               name="q"
               type="search"
@@ -259,68 +265,10 @@ export default async function IssuesPage({
             </details>
           </form>
 
-          {triaging &&
-            queue.total + queue.preparing.length > 0 &&
-            rows.length > 0 && <h2>{UI.otherIssues}</h2>}
-          {(rows.length > 0 || result.issues.length === 0) && (
-            <CardList
-              rows={rows}
-              rowKey={(row) => String(row.number)}
-              href={(row) => paths.issue(row.number)}
-              empty={
-                <EmptyState title={result.total ? UI.noMatches : UI.noIssues} />
-              }
-              columns={[
-                {
-                  header: UI.columns.issue,
-                  cell: (row) => (
-                    <span className="break-words">
-                      #{row.number} {row.title}{" "}
-                      <SeverityBadge severity={row.severity} />
-                      <span className="text-muted-foreground block text-xs font-normal">
-                        {row.appName} · {UI.reports(row.reports)},{" "}
-                        {UI.watchers(row.watchers)}
-                      </span>
-                    </span>
-                  ),
-                },
-                {
-                  header: UI.columns.channel,
-                  cell: (row) => (
-                    <span className="flex flex-wrap gap-1">
-                      {row.channels.map((channel) => (
-                        <ChannelChip
-                          key={channel}
-                          channel={channel}
-                          provider={row.provider ?? undefined}
-                        />
-                      ))}
-                    </span>
-                  ),
-                },
-                {
-                  header: UI.columns.status,
-                  cell: (row) => (
-                    <span className="flex flex-wrap items-center gap-2">
-                      <StatusBadge
-                        status={row.status}
-                        maybeDuplicateOf={row.maybeDuplicateOf}
-                      />
-                      {row.review && (
-                        <ReviewProgress
-                          number={row.number}
-                          review={row.review}
-                        />
-                      )}
-                    </span>
-                  ),
-                },
-                {
-                  header: UI.columns.verdict,
-                  cell: (row) => <VerdictPill verdict={row.verdict} />,
-                },
-              ]}
-            />
+          {onTop.size > 0 && rows.length > 0 && <h2>{UI.otherIssues}</h2>}
+          {cards.length > 0 && <WorkCards cards={cards} />}
+          {result.issues.length === 0 && (
+            <EmptyState title={result.total ? UI.noMatches : UI.noIssues} />
           )}
 
           <nav className="flex items-center justify-between gap-2">
