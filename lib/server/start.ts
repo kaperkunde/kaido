@@ -5,7 +5,7 @@ import cron from "node-cron"
 
 import { checkBoot } from "@/lib/core/boot"
 import { jobRunStore } from "@/lib/core/job-runs"
-import { tickJob } from "@/lib/core/scheduler"
+import { tickJobs } from "@/lib/core/scheduler"
 import { needsSetup, setupToken } from "@/lib/core/setup"
 import { absolute, paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
@@ -24,6 +24,6 @@ export async function start(): Promise<void> {
   }
 
   if (env().KAIDO_SCHEDULER !== "off") {
-    startScheduler([tickJob(db)], jobRunStore(db), cron)
+    startScheduler(tickJobs(db), jobRunStore(db), cron)
   }
 }

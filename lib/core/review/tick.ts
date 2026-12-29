@@ -22,7 +22,7 @@ async function reviewArrivals(
   if (issues.length === 0) return false
   if (await outOfBudgetUntil(db)) return false
   if (await arrivalRetry(db, orgId, now)) return false
-  // Refused while another run goes on: a later tick takes what is left.
+  // Refused while another one on arrival goes on: a later tick takes the rest.
   return (await startReviewRun(db, { orgId, trigger: "arrival" })).ok
 }
 
