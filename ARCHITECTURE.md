@@ -724,10 +724,14 @@ wizard does not take it for the user's own first app.
 - The batch's timeline keeps what each test said (`batches/history.ts`). The
   fixer gets every check that failed with its change while the batch was split,
   with its links and in how many runs it failed with and without the change. One
-  that failed twice, once alone, and never without the change repeats: it comes
-  first, it alone is compared with the next failure (`failureKey`), and one test
-  that passes does not land the change. Tests on an older base branch count for
-  this only where the batch's own parts moved it.
+  that failed twice, once alone, and without the change passed at least once and
+  never failed repeats: it comes first, it alone is compared with the next
+  failure (`failureKey`), and one test that passes does not land the change. The
+  base commit's own checks count as a run without it. Tests on an older base
+  branch count for this only where the batch's own parts moved it.
+- All batches that the same commit was in count, whoever asked for another. One
+  that repeated in a batch before lands after two tests that pass, alone or with
+  others, and goes back when it fails in the new batch too.
 - A session that ends with `KAIDO-WAIT: checks` uses the verdict up
   (`forgetVerdict`), and the change is tested in a batch anew. A fix run that
   stops for a failure in a batch has `ciState` "failed in its batch", and Kaido

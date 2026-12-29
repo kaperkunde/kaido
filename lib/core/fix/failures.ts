@@ -20,7 +20,7 @@ const counted = z.object({ failed: z.number(), ran: z.number() })
 export const seenInBatch = z.object({
   with: counted,
   without: counted,
-  /** It fails again and again with the change, and never without it. */
+  /** It fails again and again with the change, and only passed without it. */
   repeats: z.boolean(),
   /** Where it failed before. */
   links: z.array(z.string()),

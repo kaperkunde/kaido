@@ -6,8 +6,8 @@ import type { MergeBatch } from "@/lib/generated/prisma/client"
 import type { Member } from "./store"
 
 /**
- * What every test said while a batch was split down to one change. The last
- * test alone can fail by chance in another way than the change does.
+ * What every test said of a change, while its batch was split down to it and in
+ * the batches before. The last test alone can fail, or pass, by chance.
  */
 
 /** One test of one commit, as the batch's timeline keeps it. */
@@ -20,6 +20,8 @@ export type Tested = {
   /** Not those that fail on the base branch's own commit too. */
   failed: Pick<ForgeCheckRun, "name" | "url" | "suiteId">[]
   passed: string[]
+  /** What passed on `base` itself. Only read where something failed. */
+  basePassed?: string[]
 }
 
 export type SeenRun = ForgeCheckRun & { seen?: SeenInBatch }
@@ -39,12 +41,9 @@ export const passedOf = (runs: ForgeCheckRun[]): string[] => {
   )
 }
 
-/** The tests of the batch it came from and of all its parts, oldest first. */
-export async function testsAround(
-  db: Db,
-  batch: MergeBatch,
-): Promise<Tested[]> {
-  let first = await db.mergeBatch.findUniqueOrThrow({ where: { id: batch.id } })
+/** The batch that it and all the others were split from. */
+async function firstOf(db: Db, batch: MergeBatch): Promise<MergeBatch> {
+  let first = batch
   while (first.parentId) {
     const parent = await db.mergeBatch.findUnique({
       where: { id: first.parentId },
@@ -52,6 +51,11 @@ export async function testsAround(
     if (!parent) break
     first = parent
   }
+  return first
+}
+
+/** The tests of a batch and of all its parts, oldest first. */
+async function testsUnder(db: Db, first: MergeBatch): Promise<Tested[]> {
   const all: MergeBatch[] = []
   for (let level = [first]; level.length > 0;) {
     all.push(...level)
@@ -63,28 +67,82 @@ export async function testsAround(
 }
 
 /**
- * Every check that failed with this change, the one that repeats first. It
- * repeats when it failed at least twice, once with the change alone, and never
- * without it. For that only tests on the same code count: `base`, and what it
- * was before parts of this batch landed there.
+ * All tests of the batches that this commit was in, one list for each batch
+ * with its parts. The last list is that of `batch`. Those before count for as
+ * long as the commit is the same, whoever asked for another test.
  */
-export function failedWith(
-  tests: Tested[],
+export async function testsWith(
+  db: Db,
+  batch: MergeBatch,
   { number, head }: Member,
-  base: string,
-): SeenRun[] {
-  const bases = new Set([base])
+): Promise<Tested[][]> {
+  const { id } = await firstOf(db, batch)
+  const firsts = new Map<string, MergeBatch>()
+  const having = await db.mergeBatch.findMany({
+    where: {
+      repoId: batch.repoId,
+      base: batch.base,
+      members: { array_contains: [{ number, head }] },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  })
+  for (const one of having) {
+    const first = await firstOf(db, one)
+    firsts.set(first.id, first)
+  }
+  const before = [...firsts.values()].filter((first) => first.id !== id)
+  const now = await db.mergeBatch.findUniqueOrThrow({ where: { id } })
+  return Promise.all([...before, now].map((first) => testsUnder(db, first)))
+}
+
+/** What the commits said by themselves that these were built on, each once. */
+function basesOf(tests: Tested[]): Pick<Tested, "failed" | "passed">[] {
+  const own = new Map(
+    tests.flatMap(({ base, basePassed }) =>
+      // One that landed from here is among the tests.
+      basePassed && !tests.some(({ sha }) => sha === base)
+        ? [[base, basePassed] as const]
+        : [],
+    ),
+  )
+  return [...own.values()].map((passed) => ({ failed: [], passed }))
+}
+
+const isWith =
+  ({ number, head }: Member) =>
+  ({ members }: Tested) =>
+    members.some((one) => one.number === number && one.head === head)
+
+const failedIn = (name: string) => (test: Pick<Tested, "failed">) =>
+  test.failed.some((run) => run.name === name)
+
+/**
+ * The tests of one batch on the same code: the base that this change was last
+ * tested on there, and what it was before parts of the batch landed.
+ */
+function nearIn(tests: Tested[], member: Member): Tested[] {
+  const last = tests.findLast(isWith(member))
+  const bases = new Set(last && [last.base])
   for (const test of tests.toReversed()) {
     if (test.failed.length === 0 && bases.has(test.sha)) bases.add(test.base)
   }
-  const isIn = ({ members }: Tested) =>
-    members.some((one) => one.number === number && one.head === head)
+  return tests.filter(({ base }) => bases.has(base))
+}
+
+/**
+ * Every check that failed with this change, the one that repeats first. It
+ * repeats when it failed at least twice, once with the change alone, and
+ * passed without it at least once and never failed. For that only tests on the
+ * same code are compared (`nearIn`), and what the base's own commit said
+ * counts as one. Without a run to compare with, chance explains it as well.
+ */
+export function failedWith(batches: Tested[][], member: Member): SeenRun[] {
+  const isIn = isWith(member)
+  const tests = batches.flat()
+  const near = batches.flatMap((list) => nearIn(list, member))
   const having = tests.filter(isIn)
-  const without = tests.filter((test) => !isIn(test))
-  const near = (test: Tested) => bases.has(test.base)
-  const failedIn = (name: string) => (test: Tested) =>
-    test.failed.some((run) => run.name === name)
-  const count = (list: Tested[], name: string) => {
+  const without = [...tests.filter((test) => !isIn(test)), ...basesOf(tests)]
+  const count = (list: Pick<Tested, "failed" | "passed">[], name: string) => {
     const failed = list.filter(failedIn(name)).length
     const passed = list.filter((test) => test.passed.includes(name)).length
     return { failed, ran: failed + passed }
@@ -98,7 +156,11 @@ export function failedWith(
         .toReversed()
         .flatMap(({ failed }) => failed.filter((run) => run.name === name))
       const newest = runs[0]!
-      const failures = having.filter(near).filter(failedIn(name))
+      const failures = near.filter(isIn).filter(failedIn(name))
+      const compared = count(
+        [...near.filter((test) => !isIn(test)), ...basesOf(near)],
+        name,
+      )
       const links = runs.flatMap(({ url }) => url ?? [])
       return {
         name,
@@ -111,7 +173,8 @@ export function failedWith(
           repeats:
             failures.length >= 2 &&
             failures.some(({ members }) => members.length === 1) &&
-            !without.filter(near).some(failedIn(name)),
+            compared.failed === 0 &&
+            compared.ran > 0,
           links: [...new Set(links)].filter((url) => url !== newest.url),
         },
       }
