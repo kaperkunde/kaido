@@ -11,8 +11,11 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
 import { listFixRuns } from "@/lib/core/actions/fix"
 import { getReviewSchedule } from "@/lib/core/actions/review"
+import { fixRunViews, pullRunViews, type RunView } from "@/lib/core/state/runs"
 import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { listPullRuns } from "@/lib/core/actions/pulls"
 import { RUNS } from "@/lib/strings/fix"
 import { UI as REVIEW } from "@/lib/strings/review"
@@ -28,6 +31,23 @@ export default async function FixRunsPage({
   const result = await runQuery(listFixRuns, { active, limit: 100 })
   const runs = result.ok ? result.runs : []
   const pulls = await runQuery(listPullRuns, { active, limit: 20 })
+  const pullRuns = pulls.ok ? pulls.runs : []
+  const org = await currentOrg(await requireAdmin())
+  const ids = (rows: { id: string }[]) => rows.map(({ id }) => id)
+  const [views, pullViews] = org
+    ? await Promise.all([
+        fixRunViews(getDb(), org.id, ids(runs)),
+        pullRunViews(getDb(), org.id, ids(pullRuns)),
+      ])
+    : [new Map<string, RunView>(), new Map<string, RunView>()]
+  const shown = <T extends { id: string }>(
+    rows: T[],
+    from: Map<string, RunView>,
+  ) =>
+    rows.flatMap((row) => {
+      const view = from.get(row.id)?.state
+      return view ? [{ ...row, view }] : []
+    })
   const schedule = await runQuery(getReviewSchedule, {})
   return (
     <>
@@ -55,9 +75,9 @@ export default async function FixRunsPage({
           description={active ? undefined : RUNS.noneHint}
         />
       ) : (
-        <FixRunList runs={runs} />
+        <FixRunList runs={shown(runs, views)} />
       )}
-      {pulls.ok && pulls.runs.length > 0 && <PullRunList runs={pulls.runs} />}
+      {pullRuns.length > 0 && <PullRunList runs={shown(pullRuns, pullViews)} />}
     </>
   )
 }

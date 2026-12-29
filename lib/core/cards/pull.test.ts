@@ -45,6 +45,8 @@ const PULL = {
   protectedChange: null,
   inMain: null,
   waitsFor: null,
+  step: null,
+  change: null,
 }
 
 const card = (
@@ -85,12 +87,12 @@ describe("the buttons of a pull request", () => {
   it.each<[string, string, CardView]>([
     [
       "ready to merge",
-      "Merge into main? [Merge] | Triage, Close, Hold",
+      "Merge into main? [Merge] | Triage, Fix, Close, Hold",
       card("needs_you", "merge"),
     ],
     [
       "one of the fixer",
-      "Merge into main? [Merge] | Close, Hold",
+      "Merge into main? [Merge] | Fix, Close, Hold",
       card("needs_you", "merge", {}, "fixer"),
     ],
     [
@@ -108,16 +110,17 @@ describe("the buttons of a pull request", () => {
     ],
     [
       "a step before the merge",
-      "Is the new privacy notice online? [Yes, merge, Not yet] | Triage, Close",
+      "Is the new privacy notice online? [Yes, merge, Not yet] | Triage, Fix, Close",
       card("needs_you", "question", {
         hold: "The notice has to be online first.",
+        step: { text: "Put it online.", question: null, more: null },
         opinion: { ...PULL.opinion, verdict: "hold" },
         ask: ask("hold", "Is the new privacy notice online?"),
       }),
     ],
     [
       "one to close",
-      "Close this without merging? [Close] | Merge anyway, Triage, Hold",
+      "Close this without merging? [Close] | Merge anyway, Triage, Fix, Hold",
       card("needs_you", "question", {
         opinion: { ...PULL.opinion, verdict: "close" },
         ask: ask("close_pull_request"),
@@ -125,7 +128,7 @@ describe("the buttons of a pull request", () => {
     ],
     [
       "a merge that is blocked",
-      "Merge this one on GitHub? [Merge on GitHub, Check again] | Triage, Close, Hold",
+      "Merge this one on GitHub? [Merge on GitHub, Check again] | Triage, Fix, Close, Hold",
       card("needs_you", "blocked_merge", {
         ask: null,
         block: {
@@ -149,7 +152,7 @@ describe("the buttons of a pull request", () => {
     ],
     [
       "being read",
-      "[] | Merge, Close, Hold",
+      "[] | Merge, Fix, Close, Hold",
       card("triage", "reading", { ask: null, opinion: null }),
     ],
     [
@@ -161,6 +164,16 @@ describe("the buttons of a pull request", () => {
       "on hold",
       "[] | Triage, Close, Resume",
       card("on_hold", "held", { ask: null }),
+    ],
+    [
+      "one in line for the fixer",
+      "[] | Merge, Close, Hold",
+      card(
+        "fixing",
+        "in_line",
+        { ...RED, fixer: { state: "queued" } },
+        "fixer",
+      ),
     ],
     ["merged", "[] |", card("done", "merged", { merged: true })],
     ["closed", "[] |", card("done", "closed", { closed: true })],

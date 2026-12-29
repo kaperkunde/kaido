@@ -1,18 +1,16 @@
 "use client"
 
-import { buttonVariants } from "@kaperkunde/ui/button"
+import { Button } from "@kaperkunde/ui/button"
 import { FormError, FormNote } from "@kaperkunde/ui/form-status"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@kaperkunde/ui/menu"
 import { useState } from "react"
 
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
 import { setIssueConfidentialAction } from "@/lib/actions/review"
-import { UI } from "@/lib/strings/review"
 import { confidentialCopy } from "@/lib/strings/trust"
 
-/** What is seldom done to an issue. */
-export function MoreMenu({
+/** Keeps an issue inside the team, or ends that. */
+export function ConfidentialButton({
   number,
   confidential,
 }: {
@@ -47,19 +45,14 @@ export function MoreMenu({
 
   return (
     <div>
-      <Menu>
-        <MenuTrigger
-          className={`${buttonVariants({ variant: "outline" })} ${TARGET}`}
-          disabled={pending}
-        >
-          {UI.more}
-        </MenuTrigger>
-        <MenuContent align="end">
-          <MenuItem className="min-h-11 md:min-h-8" onClick={change}>
-            {confidential ? confidentialCopy.takeOff : confidentialCopy.make}
-          </MenuItem>
-        </MenuContent>
-      </Menu>
+      <Button
+        variant="plain"
+        className={`${TARGET} text-primary px-0 font-medium`}
+        disabled={pending}
+        onClick={change}
+      >
+        {confidential ? confidentialCopy.takeOff : confidentialCopy.make}
+      </Button>
       <FormNote message={note} />
       <FormError error={error ?? refused} />
     </div>

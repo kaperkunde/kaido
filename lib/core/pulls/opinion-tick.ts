@@ -85,7 +85,8 @@ async function lookAt(
       verdict,
       summary,
       step,
-    }: Pick<PullOpinion, "verdict" | "summary" | "step">,
+      question,
+    }: Pick<PullOpinion, "verdict" | "summary" | "step" | "question">,
     diff: string | null,
   ) =>
     db.pullOpinion.update({
@@ -94,6 +95,7 @@ async function lookAt(
         verdict,
         summary,
         step,
+        question,
         diff,
         madeAt: now,
         pending: false,

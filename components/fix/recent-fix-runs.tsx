@@ -2,6 +2,7 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import Link from "next/link"
 
 import { runInclude, runSummary } from "@/lib/core/fix/read"
+import { fixRunViews } from "@/lib/core/state/runs"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { requireAdmin } from "@/lib/server/session"
@@ -14,12 +15,18 @@ export type RecentFixRunsProps = { orgId: string; limit?: number }
 /** The latest runs, on the overview (screen 02). */
 export async function RecentFixRuns({ orgId, limit = 5 }: RecentFixRunsProps) {
   await requireAdmin()
-  const rows = await getDb().fixRun.findMany({
+  const db = getDb()
+  const rows = await db.fixRun.findMany({
     where: { orgId },
     orderBy: [{ createdAt: "desc" }, { number: "desc" }],
     take: limit,
     include: runInclude,
   })
+  const views = await fixRunViews(
+    db,
+    orgId,
+    rows.map(({ id }) => id),
+  )
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
@@ -40,7 +47,12 @@ export async function RecentFixRuns({ orgId, limit = 5 }: RecentFixRunsProps) {
           </CardContent>
         </Card>
       ) : (
-        <FixRunList runs={rows.map(runSummary)} />
+        <FixRunList
+          runs={rows.map((row) => ({
+            ...runSummary(row),
+            view: views.get(row.id)!.state,
+          }))}
+        />
       )}
     </section>
   )

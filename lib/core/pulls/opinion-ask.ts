@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { jsonSchema, tool } from "ai"
 import { z } from "zod"
 
+import { questionProblem } from "@/lib/core/cards/words"
 import type { ForgeFileChange } from "@/lib/core/contracts/forge"
 import { scrub } from "@/lib/core/fix/scrub"
 import { strictTools, type ReviewModel } from "@/lib/core/review/llm"
@@ -27,11 +28,11 @@ Verdicts:
 - merge: it does what it says, and nothing you read speaks against it.
 - fix: it is worth having, but something in the code has to be put right first, such as a use of something that the new version removed.
 - close: it has no use any more, because what it changes is not used, or because it undoes or repeats what is there.
-- step: something outside the code has to happen before it is merged and deployed, such as moving a database's data, or setting a new variable that the app does not start without. Name it in step. A step that can wait until after the merge does not count.
+- step: something outside the code has to happen before it is merged and deployed, such as moving a database's data, or setting a new variable that the app does not start without. Name it in step, and ask in question whether it is done. A step that can wait until after the merge does not count.
 
 For a dependency, read in the release notes what changes between the two versions, and compare that with how the app uses it. A breaking change in something the app does not use is no reason against a merge. You see only part of the code: where you cannot tell whether something breaks, say so in the summary, and do not claim that you checked it. Say that something is not used only where you are told that the app's files were read and do not have it. That it could not be checked is no reason for any verdict.
 
-Write summary for a busy person: one or two short, plain sentences. First what the change does for the people who use the app, then why you recommend this; with fix, what has to be put right. Write for somebody who does not know the code and reads only this, on a phone: no names of files or functions, no jargon where a plain word does, and never "I" or "we". No links, no names of people, no quotes, no secrets.`
+Write summary for a busy person: one or two short, plain sentences. First what the change does for the people who use the app, then why you recommend this; with fix, what has to be put right. With step, leave the step out of it. Write for somebody who does not know the code and reads only this, on a phone: no names of files or functions, no jargon where a plain word does, and never "I" or "we". No links, no names of people, no quotes, no secrets.`
 
 const DESCRIPTION_MAX = 16_000
 const FILE_MAX = 6000
@@ -173,9 +174,15 @@ const answer = z.object({
   verdict: z.enum(VERDICTS),
   summary: z.string(),
   step: z.string().nullish(),
+  question: z.string().nullish(),
 })
 
-export type Answer = { verdict: Advice; summary: string; step: string | null }
+export type Answer = {
+  verdict: Advice
+  summary: string
+  step: string | null
+  question: string | null
+}
 
 /**
  * What the model gave, cleaned, or what is wrong with it. `unchecked`: where a
@@ -198,11 +205,19 @@ export function readOpinion(
   }
   // First, as a card shows only the start of a long summary.
   const summary = unchecked ? `${OPINION.unchecked} ${words}` : words
-  if (verdict !== "step") return { verdict, summary, step: null }
+  if (verdict !== "step") {
+    return { verdict, summary, step: null, question: null }
+  }
   const step = plainWords(read.data.step ?? "", SUMMARY_MAX)
-  return step
-    ? { verdict, summary, step }
-    : { problem: "step has to say which step comes first" }
+  if (!step) return { problem: "step has to say which step comes first" }
+  const question = plainWords(read.data.question ?? "", SUMMARY_MAX)
+  // One that does not fit is no reason to have no opinion: Kaido asks then.
+  return {
+    verdict,
+    summary,
+    step,
+    question: question && !questionProblem(question) ? question : null,
+  }
 }
 
 /** Null: no usable answer in two goes. Throws what the model's side throws. */
@@ -247,6 +262,11 @@ export async function askOpinion(
                 type: "string",
                 description:
                   "Only with the verdict step: what has to happen first, in one plain sentence.",
+              },
+              question: {
+                type: "string",
+                description:
+                  'Only with the verdict step: asks a person whether that is done, in one short sentence with a question mark, as in "Is the new privacy notice online?".',
               },
             },
             required: ["verdict", "summary"],

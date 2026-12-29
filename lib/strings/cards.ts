@@ -25,6 +25,7 @@ export const BUTTON = {
   chat: "Chat",
   closeChat: "Close chat",
   comment: "Comment",
+  reply: "Send",
   commentAndSend: (to: Owner) =>
     to === "fixer" ? "Comment and send to fixer" : "Comment and send to triage",
   cancel: "Cancel",
@@ -44,14 +45,15 @@ export const BUTTON = {
   dontAllow: "Don’t allow",
   openPcp: "Answer in PCP",
   openSession: "Open its session",
+  openSettings: "Open its settings",
   without: "Go on without it",
   stop: "Stop the fix",
   giveRead: "Let it read",
   onGithub: "Merge on GitHub",
+  openPull: "Open pull request",
   appSettings: "Open App settings",
   checkAgain: "Check again",
   tryNow: "Try now",
-  otherApp: "Another app",
 }
 
 /** The question that a button of Kaido's answers. */
@@ -70,11 +72,13 @@ export const QUESTION = {
   app: "Which app is this about?",
   tool: "May the fixer use this tool?",
   permission: "Go on without this step?",
+  session: "Answer it in its session?",
+  signIn: "Sign the fixer in to Claude again?",
   merge: (branch: string) => `Merge into ${branch}?`,
   sendBack: "Send it back to the fixer?",
   close_pull_request: "Close this without merging?",
-  step: "Is that done?",
   onGithub: "Merge this one on GitHub?",
+  onForge: "Merge this one where it is?",
   workflows: "Give Kaido this permission on GitHub?",
   unclear: "Go on with what the fixer thinks best?",
 }
@@ -98,14 +102,22 @@ export const SUMMARY = {
   toReporter: (question: string) => `The question: “${question}”`,
   reads: (repos: string[]) => `The fixer also reads ${repos.join(", ")}.`,
   asksToRead: (repos: string[]) => `It asks to read ${repos.join(", ")}.`,
-  call: (tool: string, args: string | null) =>
-    args === null ? `The tool is ${tool}.` : `It runs ${tool} with ${args}.`,
+  /** What the tool can do there. */
+  call: {
+    read: "It only reads there, and can change nothing.",
+    write: "It can change something there.",
+    unknown: "It is not known whether it changes something there.",
+  },
   permission: (wants: string | null) =>
     wants
       ? `A step needs a person’s permission: ${wants}`
       : "A step needs a person’s permission. The session shows which.",
   fixingOff: (app: string) => `Fixing is off for every repository of ${app}.`,
   github: (said: string) => `GitHub says: ${said}`,
+  session: "The session waits for an answer that only it can take.",
+  signedOut: "No fix starts until the fixer is signed in to Claude again.",
+  blocked: "What it waits for cannot be answered here.",
+  noPull: "Its pull request is ready, and Kaido cannot merge it from here.",
 }
 
 /** On the page of an issue: what stands behind its question. */
@@ -133,7 +145,7 @@ export const CONFIRM = {
   closePull: "It is closed without a merge. The branch stays.",
   always:
     "Then this tool runs with any arguments and without asking, for every fix of this app.",
-  wholeCall: "This is the whole call:",
+  wholeCall: (tool: string) => `The tool is ${tool}. This is the whole call:`,
 }
 
 export const CLOSE_DIALOG = {
@@ -146,7 +158,6 @@ export const CLOSE_DIALOG = {
   number: "Number of the other issue",
 }
 export const REPO_DIALOG = { title: "Fix it in which repository?" }
-export const APP_DIALOG = { title: QUESTION.app }
 
 export const COMMENT_BOX = {
   label: "Comment",
@@ -155,6 +166,12 @@ export const COMMENT_BOX = {
   posted: (forge: string, open: boolean) =>
     `It is also posted on ${forge}.${open ? " Anyone can read it there." : ""}`,
   onlyHere: "It stays in Kaido.",
+  who: "Who sees it",
+  readers: { team: "Team only", watchers: "Watchers" },
+  note: "Only your team sees it. Triage reads it, the fixer does not.",
+  toWatchers: "Everyone watching gets this. It cannot be taken back.",
+  sentTo: (count: number) =>
+    count === 1 ? "Sent to 1 watcher." : `Sent to ${count} watchers.`,
   saved: "Comment saved.",
   waits: (forge: string) => `${forge} did not take it yet. Kaido tries again.`,
   failed: (forge: string) => `${forge} refused it. You can post it again.`,

@@ -259,7 +259,7 @@ describe("where workflow changes are merged on GitHub", () => {
     expect(await card(repo)).toMatchObject({
       block: null,
       onGithub: true,
-      ask: { question: "May the fixer put it right?" },
+      ask: { question: "Send it back to the fixer?" },
     })
     await press(repo, { fix: true })
     await bench.pass()

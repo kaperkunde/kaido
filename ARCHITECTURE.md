@@ -269,12 +269,17 @@ wizard does not take it for the user's own first app.
   (`pull.ts`) is at: state, reason, whose it is and who acts next. It is derived
   from what is stored on each read (`issueStates`), and nothing else decides it:
   lists, cards, counts, the badge, the pages and MCP all ask there. The stored
-  `Issue.status` and `FixRun.state` stay what they were, but no screen shows them.
+  `Issue.status` and `FixRun.state` stay what they were, but no screen shows them:
+  the lists and pages of runs ask `runs.ts`, which says what the issue or pull
+  request says as long as that one waits for the run, and else how it ended.
 - The states are Triage, Needs you, Fixing, Waiting, On hold and Done. Waiting
   goes on by itself, On hold only by a person.
 - Triage has an issue until a fix run for it starts (`Issue.fixerSince`), then
   the fixer keeps it, also once it is opened again. Moving it to another app
   gives it back. What picks issues for a review leaves the fixer's out.
+- An issue with an open pull request is at what that one is at (`IssueState.pull`).
+  A bot's pull request is the fixer's from the start; a person's is triage's
+  until the fixer worked on it.
 - `Issue.openedAt` says when an issue was last opened again or moved. A fix that
   ended before a move asks nothing any more, and a branch that was merged before
   the issue was opened again does not close it.
@@ -303,6 +308,16 @@ wizard does not take it for the user's own first app.
   its question, its answers and the fixed row of buttons in their order.
   `components/cards/work-card.tsx` draws it, on every screen. Neither has another
   way to show what waits.
+- One card for one piece of work. While an issue waits with its pull request, the
+  issue's card has that one's question and buttons, and links to it. The list of
+  pull requests that need you, its badge and the overview leave such a one out
+  (`apart` and `onIssue` in `listOpenPulls`); `list_pull_requests` has it, marked.
+- What waits for a person always has a question and an answer to it. Where
+  nobody wrote one, Kaido's own words do, last a link to where it is settled.
+- The summary (`threeOf`) has at most three sentences: what changes, then what is
+  needed to decide (`lib/core/pulls/know.ts`), such as why a fix failed.
+- A step before a merge is asked about itself. Who names the step writes the
+  question too (`Step` in `lib/core/pulls/hold.ts`).
 - A button is an `Act`. `callOf` (`call.ts`) says which registry action it is, so
   the card, the chat and MCP do the same. The few that only a person's browser
   may do have none.

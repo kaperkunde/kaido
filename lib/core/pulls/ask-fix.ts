@@ -2,11 +2,13 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { takeOutOfLine } from "@/lib/core/batches/control"
 import { getFixer } from "@/lib/core/fix/fixer"
+import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import { CHAT } from "@/lib/strings/chat"
 import { MERGE, PULL_RUN } from "@/lib/strings/pulls"
+import { STATE_ERRORS } from "@/lib/strings/state"
 
 import { fixClaim } from "./claims"
 import { startOver } from "./failures"
@@ -20,14 +22,15 @@ type Ask = {
   repoId: string
   number: number
   text: string
-  /** The chat's message with these words. */
-  messageId: string
+  /** The chat's message with these words. Null: a press of Fix. */
+  messageId: string | null
   by: string
   now: Date
 }
 
 /**
- * A person asks in the chat for a change of a pull request that is no issue's.
+ * A person asks for a change of a pull request that is no issue's, in the chat
+ * or with Fix where nothing is red.
  * Its session at work gets the words; else the fixer takes it up with them, also
  * where a run waits for checks or for a person. It begins no merge, and one that
  * was asked for before waits until this is done.
@@ -45,12 +48,17 @@ export async function fixPull(
   if (repo.connection.provider !== "github") {
     return fail("INVALID", MERGE.github)
   }
+  if (await pullIsHeld(db, { repoId, prNumber: number }))
+    return fail("CONFLICT", STATE_ERRORS.pullHeld)
   const key = activeKey(repoId, number)
   const running = await db.pullRun.findUnique({ where: { activeKey: key } })
   if (running && PULL_BUSY.includes(running.state)) {
-    return tell(db, running, messageId, now)
+    // A press says nothing that a session at work does not know.
+    return messageId ? tell(db, running, messageId, now) : ok({ sent: false })
   }
-  if (running?.state === "merging") return fail("CONFLICT", CHAT.merging)
+  // A press has no words to do before the merge.
+  if (running?.state === "merging" || (running?.merge && !messageId))
+    return fail("CONFLICT", CHAT.merging)
   if (!repo.fixingEnabled)
     return fail("CONFLICT", MERGE.fixingOff(repo.fullName))
   const seen = await look(db, { repoId, prNumber: number })
@@ -109,10 +117,11 @@ export async function fixPull(
     const run = await tx.pullRun.findUniqueOrThrow({
       where: { activeKey: key },
     })
-    await tx.message.update({
-      where: { id: messageId },
-      data: { pullRunId: run.id },
-    })
+    if (messageId)
+      await tx.message.update({
+        where: { id: messageId },
+        data: { pullRunId: run.id },
+      })
   })
   await wakeRepo(db, repoId, "asked in the chat")
   return ok({ sent: false })
@@ -139,8 +148,10 @@ async function takeUp(
   run: PullRun,
   { repoId, text, messageId, by, now }: Ask,
 ): Promise<Result<{ sent: boolean }>> {
-  const belongsTo = (pullRunId: string | null) =>
-    db.message.update({ where: { id: messageId }, data: { pullRunId } })
+  const belongsTo = async (pullRunId: string | null) => {
+    if (!messageId) return
+    await db.message.update({ where: { id: messageId }, data: { pullRunId } })
+  }
   // First: a pass that comes now takes it up as well.
   await belongsTo(run.id)
   const queued = await queueAgain(db, run, by, now, {

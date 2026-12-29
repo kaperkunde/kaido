@@ -25,6 +25,7 @@ const RUN: PullRunFacts = {
 const PULL: PullFacts = {
   merged: false,
   closed: false,
+  byPerson: false,
   held: null,
   run: null,
   fix: null,
@@ -111,7 +112,16 @@ const CASES: Case[] = [
     "needs_you blocked_merge",
     { needsYou: true, blocked: true },
   ],
-  ["a batch", "fixing batch Shop B2", { batch: "Shop B2", needsYou: true }],
+  [
+    "tests with others",
+    "fixing tests PR 45",
+    { batch: { id: "b1", queued: false, others: [45] }, needsYou: true },
+  ],
+  [
+    "tests that no machine has",
+    "waiting machine",
+    { batch: { id: "b1", queued: true, others: [45] }, needsYou: true },
+  ],
   ["a draft", "waiting author", { draft: true }],
   ["being read", "triage reading", { looking: true }],
   ["what the fixer takes up", "fixing in_line", { solves: true }],
@@ -144,17 +154,20 @@ describe("the state of a pull request", () => {
     expect([state, reason, ...(what ? [what] : [])].join(" ")).toBe(expected)
   })
 
-  it("is triage's until a fixer worked on it", () => {
+  it("is triage's only where a person opened it and no fixer worked on it", () => {
     const owner = (pull: Partial<PullFacts>) =>
       pullState({ ...PULL, ...pull }, { pause: null, signedOut: false }).owner
-    expect(owner({})).toBe("triage")
-    expect(owner({ run: { ...RUN, worked: false, state: "checking" } })).toBe(
+    const byPerson = true
+    const unworked = { ...RUN, worked: false }
+    expect(owner({})).toBe("fixer")
+    expect(owner({ byPerson })).toBe("triage")
+    expect(owner({ byPerson, run: { ...unworked, state: "checking" } })).toBe(
       "triage",
     )
-    expect(owner({ run: { ...RUN, worked: false, state: "queued" } })).toBe(
+    expect(owner({ byPerson, run: { ...unworked, state: "queued" } })).toBe(
       "fixer",
     )
-    expect(owner({ run: { ...RUN, state: "passed" } })).toBe("fixer")
+    expect(owner({ byPerson, run: { ...RUN, state: "passed" } })).toBe("fixer")
     expect(owner({ fix: fix("needs_you", "merge") })).toBe("fixer")
   })
 })

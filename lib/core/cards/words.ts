@@ -122,6 +122,17 @@ export function firstSentences(
   return cutShort(parts.join("").trim(), SUMMARY_MAX)
 }
 
+/**
+ * What it is about, then what has to be known to decide: together no more than
+ * a card has room for. The first sentence of each part goes first.
+ */
+export function threeOf(about: string, know: string): string {
+  const max = WORDS_MAX.sentences
+  const more = firstSentences(know, about ? max - 1 : max)
+  const left = max - countSentences(more)
+  return joined([left > 0 ? firstSentences(about, left) : null, more])
+}
+
 const ended = (text: string) => (/[.!?…:)”"]$/.test(text) ? text : `${text}.`)
 
 /** One after another, without what an earlier one says already. */

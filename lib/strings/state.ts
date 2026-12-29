@@ -47,8 +47,7 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
 
   in_line: () => "in line",
   working: () => null,
-  tests: () => "tests running",
-  batch: (what) => (what ? `in a batch, ${what}` : "in a batch"),
+  tests: (what) => (what ? `tests running, with ${what}` : "tests running"),
   merging: () => "merging",
 
   reporter: () => "for the reporter",
@@ -74,7 +73,19 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   recovered: () => "works again",
   merged: () => "merged",
   closed: () => "closed",
+  no_change: () => "nothing to change",
+  reproduced: () => "the problem is confirmed",
+  not_reproduced: () => "the problem did not show",
+  checks_passed: () => "checks passed",
 }
+
+/** What it is tested and merged with. */
+export const testedWith = (numbers: number[]): string | null =>
+  numbers.length === 0
+    ? null
+    : numbers.length > 2
+      ? `${numbers.length} others`
+      : `PR ${numbers.join(" and ")}`
 
 /** Said on a refusal. */
 export const STATE_ERRORS = {

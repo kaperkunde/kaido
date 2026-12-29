@@ -3,21 +3,24 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { FixerCard, IssueCard } from "@/components/cards/show"
+import { StateLine } from "@/components/cards/state-line"
 import { WaitsForMachine, WaitsOutside } from "@/components/fix/waits-outside"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerAsk } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
-import { RunActions } from "@/components/fix/run-actions"
+import { StopRun } from "@/components/fix/stop-run"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
-import { FixStateBadge } from "@/components/shared/status-badge"
 import { getFixRun } from "@/lib/core/actions/fix"
 import { isFinal } from "@/lib/core/fix/states"
+import { fixRunViews } from "@/lib/core/state/runs"
 import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { FINDING } from "@/lib/strings/findings"
 import {
   ABANDON,
@@ -87,9 +90,13 @@ export default async function FixRunPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  const result = await runQuery(getFixRun, { runId: (await params).id })
-  if (!result.ok) notFound()
+  const [result, org] = await Promise.all([
+    params.then(({ id }) => runQuery(getFixRun, { runId: id })),
+    requireAdmin().then(currentOrg),
+  ])
+  if (!result.ok || !org) notFound()
   const { run } = result
+  const view = (await fixRunViews(getDb(), org.id, [run.id])).get(run.id)
   const note = run.blockedOn ?? run.error
   // startedAt moves on a retry or a resume: count from the first session.
   const began =
@@ -105,24 +112,11 @@ export default async function FixRunPage({
         actions={
           <>
             <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
-            <RunActions
-              runId={run.id}
-              // One that asks or waits has its own, beside what it says.
-              canStop={
-                !isFinal(run.state) &&
-                run.question !== "waiting" &&
-                !run.permission &&
-                !run.waitsOutside
-              }
-              canRetry={run.state === "failed" || run.state === "cancelled"}
-              canStart={
-                run.state === "queued" &&
-                (run.waitingFor ??
-                  run.waitingForIssue ??
-                  run.waitingForPull ??
-                  run.waitingForTools) !== null
-              }
-            />
+            {/* One that asks or waits has its own, beside what it says. */}
+            {!isFinal(run.state) &&
+              run.question !== "waiting" &&
+              !run.permission &&
+              !run.waitsOutside && <StopRun runId={run.id} />}
           </>
         }
       />
@@ -133,19 +127,8 @@ export default async function FixRunPage({
         !run.waitingForTools && <FixerCard />}
       <div className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
-          <FixStateBadge
-            state={run.state}
-            step={run.step}
-            question={run.question}
-            outOfUsage={run.outOfUsage}
-            waitingFor={run.waitingFor}
-            waitingForIssue={run.waitingForIssue}
-            waitingForPull={run.waitingForPull}
-            waitingForTools={run.waitingForTools}
-            waitsForMachine={run.waitsForMachine}
-            waitsForTurn={run.waitsForTurn}
-            waitsForPermission={run.waitsForPermission}
-          />
+          {/* Said once: the card below has it where it is the same. */}
+          {view && !view.onCard && <StateLine state={view.state} />}
           {run.trustedBy && (
             <Pill tone="success">
               {trustCopy.chip}: {run.trustedBy}
@@ -168,7 +151,7 @@ export default async function FixRunPage({
       </div>
 
       {/* Its question is answered here too, as on the issue. */}
-      {!isFinal(run.state) && <IssueCard number={run.issueNumber} />}
+      {!run.reproduceOnly && <IssueCard number={run.issueNumber} />}
 
       {run.waitingFor && (
         <Card>
@@ -269,11 +252,11 @@ export default async function FixRunPage({
           {run.abandonReason && (
             <div>
               {run.question ? (
-                <p className="font-semibold">
-                  {run.question === "waiting"
-                    ? ABANDON.waitingTitle
-                    : ABANDON.question[run.question]}
-                </p>
+                run.question !== "waiting" && (
+                  <p className="font-semibold">
+                    {ABANDON.question[run.question]}
+                  </p>
+                )
               ) : (
                 <>
                   <p className="text-muted-foreground text-sm">
