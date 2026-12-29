@@ -1002,9 +1002,14 @@ wizard does not take it for the user's own first app.
   over the issues that are still `new`, whatever the schedule. It is the same
   review: rules, approvals and strategies hold, and nothing goes to the fixer
   unread. After a run with an error the next such run waits 15 minutes. A
-  scheduled run that is due meanwhile starts after it.
+  scheduled run that is due meanwhile starts after it. One that is under way
+  does not hold up new issues: the run on arrival goes on beside it, with what
+  that one does not have in hand.
   A person can start a run or review one issue meanwhile. A run leaves out an
   issue that a person is having reviewed (`issuesForRun`).
+- The scheduler has two jobs a minute (`lib/core/scheduler.ts`): the reviewer's
+  and everybody else's. A job at work misses its next minute, so a long pass of
+  the fixer must not share one with the reviewer.
 - `Organization.reviewNextAt` is one scheduled run at a time a person chose.
   The schedule waits for it: only that time is due until the tick has taken it
   and cleared it. A period of the schedule that is due then counts as done.

@@ -543,7 +543,8 @@ export async function issuesForRun(db: Db, orgId: string, onlyNew: boolean) {
 
 /**
  * Starts a run over an organization's open issues, or on arrival only the new
- * ones, and returns at once.
+ * ones, and returns at once. A run over all of them can take an hour: one on
+ * arrival goes on beside it, with what that one does not have in hand.
  */
 export async function startReviewRun(
   db: Db,
@@ -557,24 +558,31 @@ export async function startReviewRun(
   if (!org) return fail("NOT_FOUND", "That organization does not exist.")
 
   const busy = () => fail("CONFLICT", "A review is already running.")
-  if (running.has(org.id)) return busy()
-  running.add(org.id)
+  const arrival = input.trigger === "arrival"
+  const key = arrival ? `arrival:${org.id}` : org.id
+  if (running.has(key)) return busy()
+  running.add(key)
   let started = false
   try {
-    const issues = await issuesForRun(db, org.id, input.trigger === "arrival")
+    const found = await issuesForRun(db, org.id, arrival)
     const model = modelOf(db, config, org.model, input.trigger === "manual")
-    const run = await db.$transaction(async (tx) => {
+    const begun = await db.$transaction(async (tx) => {
       // `running` knows this process alone: another container may start one too.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`review:${org.id}`}, 0))`
       const now = new Date()
       await endDeadRuns(tx, org.id, now)
-      const others = await tx.reviewRun.count({
-        where: {
-          AND: [aliveRuns(org.id, now), { trigger: { not: "single" } }],
-        },
+      const others = await tx.reviewRun.findMany({
+        where: aliveRuns(org.id, now),
+        select: { trigger: true, pending: true },
       })
-      if (others > 0) return null
-      return tx.reviewRun.create({
+      const inTheWay = others.some(({ trigger }) =>
+        arrival ? trigger === "arrival" : trigger !== "single",
+      )
+      if (inTheWay) return null
+      // One of them may have begun since the issues were read.
+      const inHand = new Set(others.flatMap(({ pending }) => pending))
+      const issues = found.filter(({ id }) => !inHand.has(id))
+      const run = await tx.reviewRun.create({
         data: {
           orgId: org.id,
           trigger: input.trigger,
@@ -583,11 +591,13 @@ export async function startReviewRun(
           aliveAt: now,
         },
       })
+      return { run, issues }
     })
-    if (!run) return busy()
+    if (!begun) return busy()
+    const { run, issues } = begun
     const done = whileAlive(db, run.id, () =>
       carryOut(db, run, issues, model, input.now),
-    ).finally(() => running.delete(org.id))
+    ).finally(() => running.delete(key))
     started = true
     pending.add(done)
     void done
@@ -600,7 +610,7 @@ export async function startReviewRun(
       .finally(() => pending.delete(done))
     return ok({ runId: run.id, queued: issues.length, done })
   } finally {
-    if (!started) running.delete(org.id)
+    if (!started) running.delete(key)
   }
 }
 
