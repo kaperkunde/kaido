@@ -3,12 +3,14 @@
 import {
   fail,
   guarded,
+  ok,
   type ActionState,
   type Result,
 } from "@kaperkunde/next-kit"
 import { revalidatePath } from "next/cache"
 
 import * as fix from "@/lib/core/actions/fix"
+import { finishFixerLogin, startFixerLogin } from "@/lib/core/fix/connection"
 import { connectFixer, updateFixer } from "@/lib/core/fix/providers"
 import { kickJobs } from "@/lib/core/runner"
 import { getDb } from "@/lib/db"
@@ -89,8 +91,6 @@ export const retryFixRunAction = callAction(fix.retryRun)
 export const reproduceIssueAction = callAction(fix.reproduceBug)
 export const getFixerStatusAction = callAction(fix.getFixerStatus)
 export const setFixerPauseAction = callAction(fix.setFixerPause)
-export const startFixerLoginAction = callAction(fix.startLogin)
-export const finishFixerLoginAction = callAction(fix.finishLogin)
 export const updateFixerProviderAction = callAction(fix.updateProvider)
 export const setFixerChoiceAction = callAction(fix.setChoice)
 export const disconnectFixerProviderAction = callAction(fix.disconnectProvider)
@@ -132,6 +132,27 @@ export async function connectFixerProviderAction(input: {
       return fail("INVALID", "That is too long.")
     }
     return connectFixer(getDb(), { url, token }, new Date())
+  })
+}
+
+/** An address where the owner signs in to the provider and gets a code. */
+export async function startFixerLoginAction(input: { provider: string }) {
+  return byPerson<{ url: string }>(async () => {
+    const result = await startFixerLogin(getDb(), String(input.provider))
+    return result.ok ? ok({ url: result.url }) : result
+  })
+}
+
+/** It replaces the account that the fixer works on there. */
+export async function finishFixerLoginAction(input: {
+  provider: string
+  code: string
+}) {
+  return byPerson<{ state: string }>(async () => {
+    const code = String(input.code).trim()
+    if (!code) return fail("INVALID", "Paste the code.", { field: "code" })
+    if (code.length > 800) return fail("INVALID", "That is too long.")
+    return finishFixerLogin(getDb(), code, new Date(), String(input.provider))
   })
 }
 

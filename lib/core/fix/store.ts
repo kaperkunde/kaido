@@ -26,6 +26,8 @@ export type TimelineFacts = {
   held?: true
   /** Kaido's own commit without changes, and the one it is on top of. */
   restarted?: { from: string; to: string }
+  /** Commits that another run added to a pull request (`pulls/run.ts`). */
+  added?: true
   /** The wait ended with this version of a package (`release.ts`). */
   release?: { package: string; version: string }
   /** Checks that a person merges this commit without. */

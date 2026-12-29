@@ -3,6 +3,8 @@ import { expect, it, vi } from "vitest"
 import {
   allowFixerProviderAction,
   connectFixerProviderAction,
+  finishFixerLoginAction,
+  startFixerLoginAction,
   updateFixSetupAction,
 } from "./fix"
 
@@ -11,12 +13,24 @@ const core = vi.hoisted(() => ({
   connectFixer: vi.fn(async () => ({ ok: true, id: "p", name: "P" })),
   updateFixer: vi.fn(async () => ({ ok: true, provider: "p" })),
 }))
+const login = vi.hoisted(() => ({
+  startFixerLogin: vi.fn(async () => ({
+    ok: true,
+    url: "https://a.example/login",
+    expiresAt: new Date(0),
+  })),
+  finishFixerLogin: vi.fn(async () => ({ ok: true, state: "ready" })),
+}))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/db", () => ({ getDb: () => "db" }))
 vi.mock("@/lib/core/runner", () => ({ kickJobs: vi.fn() }))
 vi.mock("@/lib/core/fix/providers", async (original) => ({
   ...(await original<object>()),
   ...core,
+}))
+vi.mock("@/lib/core/fix/connection", async (original) => ({
+  ...(await original<object>()),
+  ...login,
 }))
 vi.mock("@/lib/server/request", () => ({ sameOrigin: async () => from.same }))
 vi.mock("@/lib/server/session", () => ({
@@ -79,4 +93,34 @@ it("gives a provider more only for an admin on Kaido's own pages", async () => {
   expect(core.updateFixer).toHaveBeenCalledWith("db", "p", {
     privateRepos: true,
   })
+})
+
+it("signs a provider in only for an admin on Kaido's own pages", async () => {
+  const start = () => startFixerLoginAction({ provider: "p" })
+  const finish = (code: string) =>
+    finishFixerLoginAction({ provider: "p", code })
+  for (const [same, admin] of [
+    [false, true],
+    [true, false],
+  ] as const) {
+    Object.assign(from, { same, admin })
+    expect(await start()).toMatchObject({ status: "error" })
+    expect(await finish("c")).toMatchObject({ status: "error" })
+  }
+  expect(login.startFixerLogin).not.toHaveBeenCalled()
+
+  Object.assign(from, { same: true, admin: true })
+  expect(await start()).toEqual({
+    status: "ok",
+    url: "https://a.example/login",
+  })
+  expect(await finish(" ")).toMatchObject({ status: "error" })
+  expect(login.finishFixerLogin).not.toHaveBeenCalled()
+  expect(await finish(" c ")).toMatchObject({ status: "ok", state: "ready" })
+  expect(login.finishFixerLogin).toHaveBeenCalledWith(
+    "db",
+    "c",
+    expect.any(Date),
+    "p",
+  )
 })

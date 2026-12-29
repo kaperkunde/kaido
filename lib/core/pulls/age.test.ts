@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 
-import { ageAsked, releasesIn } from "./age"
+import { ageAsked, releasesAdded, releasesIn } from "./age"
 
 const HOUR = 60 * 60_000
 
@@ -9,7 +9,7 @@ it.each([
   [['{ "minimumReleaseAge": "3 days" }'], 72],
   [["{ minimumReleaseAge: '1 week' }"], 168],
   [['{ "stabilityDays": 2 }'], 48],
-  // What it extends can say more.
+  // Never less than a day.
   [['{ "minimumReleaseAge": "1 hour" }'], 24],
   [
     [
@@ -50,6 +50,10 @@ it.each([
   ["no lock file", [{ path: "package.json", patch: '+"kit": "2.0.0"' }]],
   ["one that is not shown", [{ path: "pnpm-lock.yaml", patch: null }]],
   ["something else too", [lock("+  kit@2.0.0:"), { path: "a", patch: "" }]],
+  [
+    "one from an address",
+    [lock("+  kit@2.0.0:", "+  ui@https://a.example/ui:")],
+  ],
   ["no release", [lock("-  kit@2.0.0:")]],
   [
     "too many",
@@ -57,4 +61,39 @@ it.each([
   ],
 ])("does not guess with %s", (_, changes) => {
   expect(releasesIn(changes)).toBeNull()
+})
+
+const diff = (...changes: { path: string; patch: string | null }[]) => ({
+  files: changes.map(({ path }) => path),
+  changes,
+})
+const LOCK = "pnpm-lock.yaml"
+const bots = diff(lock("+  kit@2.0.0:"))
+const both = lock("+  kit@2.0.0:", "+  ui@1.0.0:")
+
+it.each([
+  ["code alone", ["src/a.ts"], diff(both, { path: "src/a.ts", patch: "" }), []],
+  ["what only came from the base", ["Dockerfile"], bots, []],
+  ["the same releases", [LOCK], bots, []],
+  ["one more", [LOCK], diff(both), [{ name: "ui", version: "1.0.0" }]],
+  [
+    "a manifest alone",
+    ["package.json"],
+    diff(both, { path: "package.json", patch: "" }),
+    null,
+  ],
+  [
+    "another file",
+    [LOCK, "Dockerfile"],
+    diff(both, { path: "Dockerfile", patch: "" }),
+    null,
+  ],
+  [
+    "a lock file that is not shown",
+    [LOCK],
+    diff({ path: LOCK, patch: null }),
+    null,
+  ],
+])("names what was added to an update: %s", (_, files, final, added) => {
+  expect(releasesAdded({ files }, bots, final)).toEqual(added)
 })

@@ -1255,7 +1255,10 @@ describe("what Renovate says about its own commits", () => {
       await press(repo, { fix: true })
       await bench.pass()
       const { sha } = await bench.push(repo.id, { checks: passed })
-      fakes.forge.commits.set(`${name}:main...${sha}`, [bot(bench.now())])
+      fakes.forge.commits.set(`${name}:main...${sha}`, [
+        bot(bench.now()),
+        { ...bot(bench.now()), sha, author: "claude", committer: "claude" },
+      ])
       await bench.pass()
       await bench.pass(3)
       expect((await card(repo))?.goesOnAt).toBe(
@@ -1276,6 +1279,76 @@ describe("what Renovate says about its own commits", () => {
         new Date(+pushed + 72 * HOUR * MINUTE).toISOString(),
       )
     })
+
+    it("waits as long as a preset says", async () => {
+      const { repo, pushed } = await young()
+      const { texts } = fakes.forge
+      const text = (after: string) => ({ before: null, after })
+      texts.set(
+        `${repo.fullName}:renovate.json`,
+        text('{ "extends": ["github>acme/presets"] }'),
+      )
+      texts.set(
+        "acme/presets:default.json",
+        text('{ "minimumReleaseAge": "14 days" }'),
+      )
+      await bench.pass(3)
+      expect((await card(repo))?.goesOnAt).toBe(
+        new Date(+pushed + 14 * 24 * HOUR * MINUTE).toISOString(),
+      )
+    })
+
+    it("asks at once where a preset cannot be read", async () => {
+      const { repo } = await young()
+      fakes.forge.texts.set(`${repo.fullName}:renovate.json`, {
+        before: null,
+        after: '{ "extends": ["gitlab>acme/presets"] }',
+      })
+      await bench.pass(3)
+      expect(merges()).toEqual([])
+      expect(await card(repo)).toMatchObject({
+        state: { state: "needs_you", reason: "merge" },
+      })
+    })
+
+    it.each([true, false])(
+      "counts what the fixer added (public: %s)",
+      async (isPublic) => {
+        const { repo, sha } = await young({ private: !isPublic })
+        const name = repo.fullName
+        fakes.forge.repositories = [
+          { fullName: name, private: !isPublic, archived: false },
+        ]
+        const added = bench.now()
+        const released = new Date(+added - 5 * MINUTE)
+        overrides.npm = async () =>
+          Response.json({ time: { "1.0.0": released.toISOString() } })
+        const branch = sha.replace("sha:", "")
+        for (const from of ["main", "topic-1"]) {
+          fakes.forge.diffs.set(`${name}:${from}...${branch}`, {
+            files: ["pnpm-lock.yaml"],
+            changes: [
+              { path: "pnpm-lock.yaml", patch: "@@ -1 +1 @@\n+  ui@1.0.0:" },
+            ],
+            additions: 1,
+            deletions: 0,
+          })
+        }
+        await bench.pass(3)
+        const { timeline } = await bench.run(repo.id)
+        const pushed = (timeline as { event: string; at: string }[]).find(
+          ({ event }) => event === "Commits added",
+        )!
+        const from = isPublic ? released : new Date(pushed.at)
+        expect((await card(repo))?.goesOnAt).toBe(
+          new Date(+from + 24 * HOUR * MINUTE).toISOString(),
+        )
+        await bench.pass(20 * HOUR)
+        expect(merges()).toEqual([])
+        await bench.pass(4 * HOUR)
+        expect(merges()).toMatchObject([{ args: [1, sha, {}] }])
+      },
+    )
 
     it("asks at once where they are not understood", async () => {
       const { repo } = await young()

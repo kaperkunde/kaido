@@ -222,6 +222,17 @@ const MINUTE = 60_000
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 const FORGE_WAIT = "Waiting for the forge"
 const COMMITS_ADDED = "Commits added"
+
+/**
+ * By when all that was added to the pull request was there. Kaido bringing the
+ * base branch in adds nothing, else a wait for an age would never end.
+ */
+function changedAt(run: PullRun): Date {
+  const last = timelineOf(run).findLast(
+    ({ event, added }) => event === COMMITS_ADDED || added,
+  )
+  return last ? new Date(last.at) : run.createdAt
+}
 /** How often a merge is tried that the forge refuses again and again. */
 const REFUSED_EVERY_MS = 60 * MINUTE
 /** Once one check failed: how long the others may take to show theirs too. */
@@ -2249,6 +2260,8 @@ async function takeOver(
     },
     now,
     fix ? PULL_RUN.heldDone(fix.number) : undefined,
+    undefined,
+    sha === run.headSha ? undefined : { added: true },
   )
 }
 
@@ -2750,7 +2763,13 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   ) {
     until = restsUntil(run, now)
     if (!until) {
-      const age = await oldEnoughAt(db, linked, { repo, run, pr, waits: rests })
+      const age = await oldEnoughAt(db, linked, {
+        repo,
+        run,
+        pr,
+        waits: rests,
+        changedAt: changedAt(run),
+      })
       if (!age.ok) return forgeTrouble(db, run, now, age.message)
       until = age.until
     }

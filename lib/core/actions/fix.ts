@@ -14,11 +14,9 @@ import { askDraftSchema } from "@/lib/core/contracts/ask"
 import { closeAdviceSchema } from "@/lib/core/contracts/verdict"
 import { fitting, leftOut } from "@/lib/core/fitting"
 import {
-  finishFixerLogin,
   fixerProviders,
   fixerStatus,
   overall,
-  startFixerLogin,
   type FixerStatusView,
   type ProviderView,
 } from "@/lib/core/fix/connection"
@@ -118,15 +116,6 @@ const providerView = fixerView.extend({
     .nullable()
     .describe("Out of usage, and when it is tried again."),
 })
-
-const loginProvider = z
-  .string()
-  .min(1)
-  .max(64)
-  .optional()
-  .describe(
-    "The session provider's id (get_fixer_status). Left out: the one that needs a sign-in.",
-  )
 
 const view = (status: FixerStatusView) => ({
   ...status,
@@ -1124,49 +1113,9 @@ export const setFixerPause = defineAction({
   },
 })
 
-export const startLogin = defineAction({
-  name: "start_fixer_login",
-  title: "Start the fixer's sign-in",
-  description:
-    "Use this when the fixer is not signed in: it returns an address where the owner signs in to the session provider and is shown a code.",
-  kind: "write",
-  openWorld: true,
-  input: z.object({ provider: loginProvider }),
-  output: z.object({ url: z.string(), expiresAt: z.string() }),
-  async run(ctx, { provider }) {
-    const result = await startFixerLogin(ctx.db, provider)
-    if (!result.ok) return result
-    return ok({ url: result.url, expiresAt: result.expiresAt.toISOString() })
-  },
-})
-
-export const finishLogin = defineAction({
-  name: "finish_fixer_login",
-  title: "Finish the fixer's sign-in",
-  description:
-    "Use this when the owner has the code from the sign-in page of a session provider. It replaces the account the fixer works on there. The code is a secret: it is better typed on Settings, Fixer.",
-  kind: "write",
-  openWorld: true,
-  input: z.object({
-    provider: loginProvider,
-    code: z
-      .string()
-      .trim()
-      .min(1, "Paste the code.")
-      .max(800)
-      .describe("The code the sign-in page showed."),
-  }),
-  output: z.object({
-    state: z.enum(["not_configured", "unreachable", "signed_out", "ready"]),
-  }),
-  async run(ctx, input) {
-    return finishFixerLogin(ctx.db, input.code, ctx.now, input.provider)
-  },
-})
-
 /**
- * Whatever gives a session provider more (connecting one, letting it have
- * private work or run without a limit) is a person's in the browser
+ * Whatever gives a session provider more (connecting one, signing in the
+ * account it works on, letting it have private work or run without a limit) is a person's in the browser
  * (lib/actions/fix): it is not an action here, so no agent can do it.
  */
 const byPerson = "Only a person turns that on, under Settings, Fixer."
@@ -1354,8 +1303,6 @@ export const actions: AnyAction[] = [
   reproduceBug,
   getFixerStatus,
   setFixerPause,
-  startLogin,
-  finishLogin,
   updateProvider,
   setChoice,
   disconnectProvider,

@@ -25,6 +25,7 @@ import { pullBench } from "@/test/pulls"
 
 import { accessAsked, decideAccess } from "./access"
 import { handleAccess } from "./access-call"
+import { cancelAccess } from "./access-open"
 import { startWaitingRun, stopFixRun } from "./control"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
@@ -427,6 +428,57 @@ describe("without a PCP", () => {
     expect(task).toContain("A change may be needed there too")
   })
 
+  it("gives a private one only to a session where it may be", async () => {
+    const at = await setUp({ fixedPrivate: false })
+    const allow = (id: string, privateRepos: boolean) =>
+      test.db.fixerConnection.upsert({
+        where: { id },
+        create: { id, privateRepos, enabled: true, uncapped: true },
+        update: { privateRepos },
+      })
+    const { id, key } = await fix(at)
+    await allow("install", false)
+    // No other session could have it either.
+    const asked = await send(key, wants("acme/secret"))
+    expect(asked.access[0]).toMatchObject({
+      state: "refused",
+      next: ACCESS_WORDS.publicOnly,
+    })
+    expect(await cards(at)).toEqual([])
+
+    await allow("other", true)
+    await send(key, wants("acme/secret"))
+    await decide(at, true)
+    const said = async () => (await send(key, {})).access[0]!.next
+    expect(await said()).toBe(ACCESS_WORDS.elsewhere)
+    // A new session still gets it.
+    await send(key, { cloned: ["acme/secret"] })
+    expect(await said()).toBe(ACCESS_WORDS.elsewhere)
+    await say(id, "KAIDO-WAIT: access\nThe rules.")
+    await bench.pass()
+    expect((await read(id)).sessionId).toBeNull()
+  })
+
+  it("lets a session clone a public one at any provider", async () => {
+    const at = await setUp({ fixedPrivate: false })
+    fakes.forge.repositories.push({
+      fullName: "acme/open",
+      private: false,
+      archived: false,
+    })
+    const { key } = await fix(at)
+    await test.db.fixerConnection.upsert({
+      where: { id: "install" },
+      create: { id: "install", privateRepos: false },
+      update: { privateRepos: false },
+    })
+    await send(key, wants("acme/open"))
+    await decide(at, true)
+    expect((await send(key, {})).access[0]!.next).toBe(ACCESS_WORDS.clone)
+    await send(key, { cloned: ["acme/open"] })
+    expect((await send(key, {})).access[0]!.next).toBe(ACCESS_WORDS.read)
+  })
+
   it("lets no action of the registry allow anything", () => {
     const names = registry.map(({ name }) => name)
     expect(names).toEqual(
@@ -489,6 +541,22 @@ describe("with a PCP", () => {
       schema: { type: "object", properties: { all: { type: "boolean" } } },
     })
     expect((await callTool(one.task, "shop/refund")).state).toBe("waiting")
+  })
+
+  it("takes a yes only for the request that the card showed", async () => {
+    const at = await setUp({ withPcp: true })
+    pcp.tools.set("shop/refund", { tier: "read" })
+    const { id, key, task } = await fix(at)
+    await send(key, wantsTool("shop/refund"))
+    const shown = await idsAsked(at)
+    await cancelAccess(test.db, id, bench.now())
+    pcp.tools.set("shop/refund", { tier: "write" })
+    await send(key, wantsTool("shop/refund"))
+    expect(await decide(at, true, shown)).toMatchObject({ ok: false })
+    expect((await cards(at))[0]!.asks).toMatchObject([{ tier: "write" }])
+    expect((await callTool(task, "shop/refund")).state).toBe("waiting")
+    expect(await decide(at, true)).toMatchObject({ ok: true })
+    expect((await callTool(task, "shop/refund")).state).toBe("done")
   })
 
   it("gives nothing in advance on a stranger's word", async () => {

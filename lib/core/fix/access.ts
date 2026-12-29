@@ -24,6 +24,7 @@ import { READS } from "@/lib/strings/reads"
 import { ACCESS_MAX, ACCESS_WHY_MAX } from "./access-limits"
 import { heldRun } from "./access-open"
 import { oneLine } from "./cut"
+import { fixerIdOf, fixerRows } from "./fixer"
 import { fromTrusted } from "./origin"
 import { wakeRepo } from "./queue"
 import { scrub } from "./scrub"
@@ -68,7 +69,28 @@ export const noteAccess = (
 
 export const whyOf = (why: string) => oneLine(scrub(why), ACCESS_WHY_MAX)
 
-export function answerOf(row: AccessRequest): AccessAnswer {
+/**
+ * Whether the provider of a run's session gets nothing private. An admin can
+ * turn that off while it runs, so it is asked each time.
+ */
+async function isPublicOnly(
+  db: Db,
+  run: Pick<FixRun, "fixerId">,
+): Promise<{ here: boolean; everywhere: boolean }> {
+  const rows = await fixerRows(db)
+  const at = rows.find((row) => row.id === fixerIdOf(run))
+  return {
+    here: at?.privateRepos !== true,
+    everywhere: !rows.some((row) => row.enabled && row.privateRepos),
+  }
+}
+
+/** Not known counts as private. */
+const isHidden = (row: Pick<AccessRequest, "kind" | "private">) =>
+  row.kind === "repository" && row.private !== false
+
+/** `publicOnly`: its session gets nothing private where it is. */
+export function answerOf(row: AccessRequest, publicOnly = false): AccessAnswer {
   const next =
     row.state !== "granted"
       ? ACCESS_WORDS[row.state]
@@ -76,7 +98,9 @@ export function answerOf(row: AccessRequest): AccessAnswer {
         ? ACCESS_WORDS.use
         : row.inSession
           ? ACCESS_WORDS.read
-          : ACCESS_WORDS.clone
+          : publicOnly && isHidden(row)
+            ? ACCESS_WORDS.elsewhere
+            : ACCESS_WORDS.clone
   return { name: row.name, state: row.state, next }
 }
 
@@ -117,13 +141,8 @@ export async function keepAccess(
     decidedBy: null,
     createdAt: now,
   }
-  if (before) {
-    const row = await tx.accessRequest.update({
-      where: { id: before.id },
-      data,
-    })
-    return ok({ row, fresh: true })
-  }
+  // A new id: an answer to what an old card showed is none to this.
+  if (before) await tx.accessRequest.delete({ where: { id: before.id } })
   const all = await tx.accessRequest.count({ where: { fixRunId: run.id } })
   if (all >= ACCESS_MAX) return fail("RATE_LIMITED", accessErrors.tooMany)
   const row = await tx.accessRequest.create({
@@ -170,6 +189,7 @@ export async function askForRepos(
   )
   // A stranger's words may have steered the session to it.
   const trusted = await fromTrusted(db, run.issueId)
+  const publicOnly = await isPublicOnly(db, run)
 
   const answers: AccessAnswer[] = []
   for (const { name } of needs) {
@@ -183,7 +203,13 @@ export async function askForRepos(
       continue
     }
     const asked = await db.$transaction((tx) =>
-      askForRepo(tx, run.id, read, trusted && !held.includes(read), now),
+      askForRepo(
+        tx,
+        run.id,
+        read,
+        { granted: trusted && !held.includes(read), publicOnly },
+        now,
+      ),
     )
     if (!asked.ok) return asked
     answers.push(asked.answer)
@@ -195,7 +221,10 @@ async function askForRepo(
   tx: Tx,
   runId: string,
   read: ReadRepo,
-  granted: boolean,
+  {
+    granted,
+    publicOnly,
+  }: { granted: boolean; publicOnly: { here: boolean; everywhere: boolean } },
   now: Date,
 ): Promise<Result<{ answer: AccessAnswer }>> {
   const run = await heldRun(tx, runId)
@@ -212,6 +241,10 @@ async function askForRepo(
     const no = (next: string) =>
       ok({ answer: { name, state: "refused" as const, next } })
     if (run.prNumber) return no(ACCESS_WORDS.pullOpen)
+    // Nobody is asked for what no session could get.
+    if (read.private !== false && publicOnly.everywhere) {
+      return no(ACCESS_WORDS.publicOnly)
+    }
     const waiting = await tx.accessRequest.count({
       where: { ...of, state: "waiting" },
     })
@@ -234,22 +267,46 @@ async function askForRepo(
     const words = ACCESS.activity[granted ? "covered" : "asks"]
     await noteAccess(tx, run, words(run.number, name, why), now)
   }
-  return ok({ answer: answerOf(kept.row) })
+  return ok({ answer: answerOf(kept.row, publicOnly.here) })
 }
 
 /** All that a run asked for, as its session hears of it. */
 export async function accessOf(db: Db, runId: string) {
+  const run = await db.fixRun.findUniqueOrThrow({
+    where: { id: runId },
+    select: { fixerId: true },
+  })
+  const { here } = await isPublicOnly(db, run)
   const rows = await db.accessRequest.findMany({
     where: { fixRunId: runId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   })
-  return rows.map(answerOf)
+  return rows.map((row) => answerOf(row, here))
+}
+
+/**
+ * Its session says that it cloned these. One that it was told not to clone it
+ * still gets in a new session.
+ */
+export async function noteCloned(
+  db: Db,
+  run: Pick<FixRun, "id" | "fixerId">,
+  names: string[],
+) {
+  const { here } = await isPublicOnly(db, run)
+  await noteInSession(db, run.id, names, here ? { private: false } : {})
 }
 
 /** The session has these: it starts with them, or could clone them itself. */
-export const noteInSession = (db: Db, runId: string, names: string[]) =>
+const noteInSession = (
+  db: Db,
+  runId: string,
+  names: string[],
+  only: { private?: false } = {},
+) =>
   db.accessRequest.updateMany({
     where: {
+      ...only,
       fixRunId: runId,
       kind: "repository",
       state: "granted",

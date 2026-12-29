@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { createTestDb, type TestDb } from "@/test/db"
+import { finishFixerLogin, startFixerLogin } from "@/lib/core/fix/connection"
 import {
   makeAdmin,
   makeApp,
@@ -13,11 +14,9 @@ import {
 import { resetOverrides, useFakes } from "@/test/fakes"
 
 import {
-  finishLogin,
   getFixerStatus,
   getFixSetup,
   reproduceBug,
-  startLogin,
   updateFixSetup,
 } from "./fix"
 
@@ -312,7 +311,7 @@ describe("the fixer sign-in", () => {
     expect(await executeAction(getFixerStatus, ctx, {})).toMatchObject({
       fixer: { state: "signed_out" },
     })
-    expect(await executeAction(startLogin, ctx, {})).toMatchObject({
+    expect(await startFixerLogin(test.db)).toMatchObject({
       ok: true,
       url: "https://fixer.example/login",
     })
@@ -320,11 +319,11 @@ describe("the fixer sign-in", () => {
       fixer: { loginUrl: "https://fixer.example/login" },
     })
     expect(
-      await executeAction(finishLogin, ctx, { code: "wrong-code" }),
+      await finishFixerLogin(test.db, "wrong-code", ctx.now),
     ).toMatchObject({ ok: false })
-    expect(
-      await executeAction(finishLogin, ctx, { code: "good-code" }),
-    ).toMatchObject({ ok: true, state: "ready" })
+    expect(await finishFixerLogin(test.db, "good-code", ctx.now)).toMatchObject(
+      { ok: true, state: "ready" },
+    )
     const row = await test.db.fixerConnection.findUniqueOrThrow({
       where: { id: "install" },
     })
