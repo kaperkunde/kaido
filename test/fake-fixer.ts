@@ -4,6 +4,7 @@ import type {
   Fixer,
   FixerPoll,
   FixerStart,
+  FixerStatus,
   FixerUsage,
 } from "@/lib/core/contracts/fixer"
 
@@ -28,6 +29,10 @@ export type FakeFixer = Fixer & {
   refuseSend: boolean
   /** While set, no session starts and none takes a message, with these words. */
   limit: string | null
+  /** While set, no session starts, for this reason. */
+  broken: string | null
+  /** What else it says of itself. */
+  about: Partial<FixerStatus>
   /** What it says of the plan. Null: it cannot say. */
   plan: FixerUsage | null
   /** While true, an archived session can be brought back. */
@@ -42,6 +47,8 @@ export function fakeFixer(): FakeFixer {
     down: false,
     refuseSend: false,
     limit: null,
+    broken: null,
+    about: {},
     plan: null,
     allowUnarchive: false,
     sessions: new Map(),
@@ -50,7 +57,8 @@ export function fakeFixer(): FakeFixer {
       if (session) session.poll = poll
     },
     async status() {
-      return fixer.down ? unavailable() : ok({ signedIn: fixer.signedIn })
+      if (fixer.down) return unavailable()
+      return ok({ ...fixer.about, signedIn: fixer.signedIn })
     },
     async usage() {
       return fixer.down || !fixer.plan ? unavailable() : ok(fixer.plan)
@@ -72,6 +80,7 @@ export function fakeFixer(): FakeFixer {
     async start(run) {
       if (fixer.down) return unavailable()
       if (fixer.limit) return fail("INVALID", fixer.limit)
+      if (fixer.broken) return fail("INVALID", fixer.broken)
       const externalId = `session_${fixer.sessions.size + 1}`
       fixer.sessions.set(externalId, {
         run,

@@ -9,6 +9,7 @@ export type SecretLabel =
   | `app-webhook:${string}`
   | `forge-token:${string}`
   | `forge-webhook:${string}`
+  | `fixer:${string}`
   | `pcp:${string}`
   | `github-app:${"client-secret" | "private-key" | "webhook-secret"}`
 

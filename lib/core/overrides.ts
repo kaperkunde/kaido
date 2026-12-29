@@ -11,6 +11,8 @@ import type { MailMessage } from "@/lib/core/contracts/seams"
 export type Overrides = {
   embeddings?: EmbeddingsProvider
   fixer?: Fixer
+  /** Those connected in the settings, by their id. */
+  fixers?: Record<string, Fixer>
   forge?: ForgeAdapter
   mail?: (message: MailMessage) => Promise<void>
   /** What answers for the connected PCP (`pcp/connection.ts`). */

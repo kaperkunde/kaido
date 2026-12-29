@@ -45,6 +45,8 @@ export type FixerPoll = {
   limitedUntil?: string
   /** Out of usage, and the record does not say until when. */
   limited?: boolean
+  /** What the session runs on, where the fixer says. */
+  model?: string
 }
 
 /** What the account's plan still allows. */
@@ -57,20 +59,39 @@ export type FixerUsage = {
   }[]
   /** Paid extra usage goes on where the plan stops. */
   extra: boolean
+  /** A budget for work that is paid by use, not a plan. */
+  budget?: boolean
+}
+
+export type FixerStatus = {
+  signedIn: boolean
+  detail?: string
+  /** The provider's name for people. */
+  name?: string
+  /** Whether an account is signed in there. Left out: yes. */
+  signsIn?: boolean
+  /** The most repositories to read a session gets there. Left out: any. */
+  readRepos?: number
 }
 
 export interface Fixer {
-  status(): Promise<Result<{ signedIn: boolean; detail?: string }>>
-  /** Not every fixer can say: a failure means nothing. */
+  status(): Promise<Result<FixerStatus>>
+  /**
+   * Not every fixer can say. NOT_FOUND: this one never shows a limit. Any other
+   * failure means nothing.
+   */
   usage(): Promise<Result<FixerUsage>>
   /** Begins a sign-in: the person signs in at `url` and is shown a code. */
   loginStart(): Promise<Result<{ url: string; expiresAt: Date }>>
   /** Takes that code. It is a secret: never stored or logged. */
   loginFinish(code: string): Promise<Result>
-  /** CONFLICT: a session may be at work all the same. Never start again. */
+  /**
+   * CONFLICT: a session may be at work all the same. Never start again.
+   * `model`: the one it was started on, where the fixer has a choice.
+   */
   start(
     run: FixerStart,
-  ): Promise<Result<{ externalId: string; url: string | null }>>
+  ): Promise<Result<{ externalId: string; url: string | null; model?: string }>>
   poll(externalId: string): Promise<Result<FixerPoll>>
   /**
    * Puts a message into a session, as if its owner typed it. A failure does

@@ -259,7 +259,7 @@ model OauthClientAssertion {
 
 /// One row, id "install": the install's branding and settings.
 model InstallSettings {
-  id                   String   @id @default("install")
+  id                   String      @id @default("install")
   brandingName         String?
   logo                 Bytes?
   logoType             String?
@@ -273,8 +273,17 @@ model InstallSettings {
   /// Where the fixer files what it finds wrong with Kaido itself. Null: that
   /// stays on its run.
   kaidoProblemsAppId   String?
-  kaidoProblemsApp     App?     @relation(fields: [kaidoProblemsAppId], references: [id], onDelete: SetNull)
-  updatedAt            DateTime @default(now()) @updatedAt
+  /// How a session provider is chosen for a new run (lib/core/fix/choose.ts).
+  fixerChoice          FixerChoice @default(automatic)
+  kaidoProblemsApp     App?        @relation(fields: [kaidoProblemsAppId], references: [id], onDelete: SetNull)
+  updatedAt            DateTime    @default(now()) @updatedAt
+}
+
+enum FixerChoice {
+  /// By what is left of each one's usage, and what the run needs.
+  automatic
+  /// The first in the order that has usage left.
+  order
 }
 
 /// An invitation to become an admin. Inviting the address again replaces it.
@@ -334,10 +343,31 @@ model ModelUsage {
   @@id([month, purpose])
 }
 
-/// The fixer's Claude sign-in as last seen, one row, id "install". The sign-in
-/// itself lives in the fixer's service; no token or code is stored here.
+/// A session provider of the fixer as last seen: its sign-in, its usage and why
+/// it takes no session now. The sign-in itself lives in the provider's service;
+/// no code is stored here. The row "install" also has a person's pause, which
+/// holds for all of them.
 model FixerConnection {
   id             String    @id @default("install")
+  /// Of one that was connected in the settings: its /mcp address and its token,
+  /// sealed. Null for the one from the environment, which has the id "install".
+  url            String?
+  tokenBox       String?
+  /// Its name for people, as it says itself.
+  name           String?
+  /// The order they are used in: the lowest first.
+  position       Int       @default(0)
+  /// Off: no new session starts there. Those it has go on.
+  enabled        Boolean   @default(true)
+  /// Whether it gets work that has something private in it.
+  privateRepos   Boolean   @default(true)
+  /// Whether it is used although it shows no limit: it may cost money.
+  uncapped       Boolean   @default(true)
+  /// Whether an account is signed in there, or it has a key of its own.
+  signsIn        Boolean   @default(true)
+  /// What it last said of its usage: { percent, resetsAt, extra }. Null: it
+  /// could not say.
+  usage          Json?
   signedIn       Boolean   @default(false)
   /// What the fixer says about the account, or why it is not ready.
   detail         String?
@@ -693,6 +723,8 @@ model Repo {
   /// any other (lib/core/fix/workflow-judge.ts).
   judgeWorkflows      Boolean         @default(false)
   fixerEnvironmentId  String?
+  /// The same for the providers connected in the settings, by their id.
+  fixerEnvironments   Json            @default("{}")
   /// A bug that can be tested gets a failing test before its fix.
   redGreen            Boolean         @default(false)
   /// With redGreen: a bug that was not reproduced goes to a person.
@@ -895,6 +927,14 @@ model PullRun {
   attempts           Int            @default(0)
   sessionId          String?
   sessionUrl         String?
+  /// The provider of its session. Null: the one from the environment.
+  fixerId            String?
+  /// As they were when the session started, and why it was that provider.
+  fixerName          String?
+  fixerModel         String?
+  fixerWhy           String?
+  /// Providers that did not start this session. The others go first.
+  failedFixers       String[]       @default([])
   /// In state checking: why the merge needs a person. It is still wanted.
   blockedOn          String?
   /// With blockedOn: the kind of reason, as a code, and what goes with it
@@ -1924,6 +1964,14 @@ model FixRun {
   testTaskText       String?
   sessionId          String?
   sessionUrl         String?
+  /// The provider of its session. Null: the one from the environment.
+  fixerId            String?
+  /// As they were when the session started, and why it was that provider.
+  fixerName          String?
+  fixerModel         String?
+  fixerWhy           String?
+  /// Providers that did not start this session. The others go first.
+  failedFixers       String[]       @default([])
   branch             String?
   /// The repositories its sessions get beside this one, to read only.
   reads              Json?
