@@ -40,6 +40,7 @@ To wire up an app from its own repository, ask your agent to call
 - **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `start_fixer_login`, `finish_fixer_login`, `update_fixer_provider`, `set_fixer_choice`, `disconnect_fixer_provider`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`. Connecting a session provider, and allowing one private work or use without a limit, is done by a person in the browser: there is no tool for it.
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
+- **what a fixer asks for:** `list_access_requests`, `decline_access`. Allowing it a repository or a tool while it works is done by a person in the browser: there is no tool for it.
 - **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
 - **AI model:** `get_model_usage`
 - **connected PCP:** `get_pcp`, `disconnect_pcp`, `list_tool_calls`, `decline_tool_call`, `get_fixer_tools`, `restrict_fixer_tools`. Connecting one, and allowing a fixer a tool or a call, is done by a person in the browser: there is no tool for it. These are listed only while an organization has one connected, or has lost the connection.
@@ -127,6 +128,7 @@ A fix may carry `reads`: repositories its session gets beside the one it fixes.
 `get_issue` and `list_review_queue` show the suggested ones, those a fixer asks
 for (`asks`) and all on offer (`readRepos`). `approve_review` takes `reads` to
 replace the suggested ones, `set_verdict` takes them in the decision.
+`list_access_requests` shows what fixers ask for while they work.
 `set_read_repository` says what an app's fixes may read and what it holds.
 
 ## Scheduled pull-fixer capacity

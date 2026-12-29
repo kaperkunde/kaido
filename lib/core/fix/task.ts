@@ -9,6 +9,8 @@ import {
   WAIT,
 } from "@/lib/strings/fix"
 
+import { accessRules } from "./access-call"
+import type { AccessAnswer } from "./access"
 import { inWords } from "./ask"
 import { askCallRules, endToolRules, type AskCall } from "./ask-call"
 import {
@@ -85,7 +87,13 @@ export type TaskInput = Instructions & {
   /** Where fixes of this repository are merged, if anywhere. */
   targetBranch?: string | null
   /** Repositories the session has beside `repo`, to read only. */
-  reads?: { repo: string; private: boolean | null; holds: string }[]
+  reads?: {
+    repo: string
+    private: boolean | null
+    holds: string
+    /** Triage expects a change there too. */
+    changes?: boolean
+  }[]
   /** Whether `repo` is private. Null: the forge did not say. */
   fixedPrivate?: boolean | null
   /** Why an earlier run stopped for a person. Untrusted. */
@@ -108,6 +116,10 @@ export type TaskInput = Instructions & {
   askCall?: AskCall | null
   /** How it uses the connected PCP's tools. Null: it may not. */
   toolCall?: ToolAccess | null
+  /** The tools that triage says it needs, and whether it may use them. */
+  toolsNamed?: AccessAnswer[]
+  /** How it asks for a repository or a tool it lacks. Null: by its last message. */
+  accessCall?: AskCall | null
 }
 
 /**
@@ -291,8 +303,8 @@ export function readRules(
   return [
     "- These repositories are here for you to read only:",
     ...reads.map(
-      ({ repo, private: hidden, holds }) =>
-        `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}`,
+      ({ repo, private: hidden, holds, changes }) =>
+        `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}${changes && !short ? ". A change may be needed there too: check that, and ask for it with KAIDO-CHANGE." : ""}`,
     ),
     `  Change, commit and push only in \`${input.repo}\`, which is ${
       // Not known counts as the one that could leak.
@@ -445,7 +457,14 @@ function assemble(input: TaskInput, short: boolean) {
           ...(input.askCall && !short
             ? [askCallRules(input.askCall), endToolRules(FIX_END_TOOLS)]
             : []),
-          ...(short ? [] : [CLOSE_RULE, NEEDS_REPO_RULE]),
+          ...(short
+            ? []
+            : [
+                CLOSE_RULE,
+                input.accessCall
+                  ? accessRules(input.accessCall, Boolean(input.toolCall))
+                  : NEEDS_REPO_RULE,
+              ]),
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]
             : []),
@@ -453,7 +472,9 @@ function assemble(input: TaskInput, short: boolean) {
             ? [originRule(input.neededBy)]
             : []),
           ...(short ? [] : [ISSUE_WAIT_RULES, PULL_WAIT_RULES]),
-          ...(input.toolCall && !short ? [toolRules(input.toolCall)] : []),
+          ...(input.toolCall && !short
+            ? [toolRules(input.toolCall, input.toolsNamed)]
+            : []),
           noteRules(input.confidential),
           ...(short ? [] : [findingRules(true), CHANGE_RULES]),
         ]),

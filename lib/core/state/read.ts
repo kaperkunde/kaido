@@ -71,6 +71,11 @@ const RUN = {
     select: { id: true },
     take: 1,
   },
+  accessRequests: {
+    where: { state: "waiting" },
+    select: { id: true },
+    take: 1,
+  },
   repo: { select: { fullName: true, fixingEnabled: true } },
 } satisfies Prisma.FixRunSelect
 
@@ -123,6 +128,7 @@ export function runFacts(
     started: run.attempts > 0 || run.sessionId !== null,
     limited: run.limitedAt !== null,
     permission: facts ? askedPermission(facts) !== null : false,
+    accessAsks: run.accessRequests.length > 0,
     toolAsks: run.toolCalls.length > 0,
     waitsForTools: run.waitingForTools,
     waitsForIssue: run.waitingForIssue

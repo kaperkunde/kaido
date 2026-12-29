@@ -89,7 +89,7 @@ export async function cardAbout(
 }
 
 /** These stay a press on the card: they allow something, or end in `main`. */
-const BY_HAND: Act["do"][] = ["merge", "tool", "open", "recheck"]
+const BY_HAND: Act["do"][] = ["merge", "tool", "access", "open", "recheck"]
 
 const stateOf = ({ state }: CardView) =>
   state.says ? `${state.title}, ${state.says}` : state.title

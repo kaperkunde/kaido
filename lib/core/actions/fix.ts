@@ -351,7 +351,7 @@ const summary = z.object({
     .object({ since: z.string() })
     .nullable()
     .describe(
-      "It waits for a person's answer about a tool that its session asked to use. It goes on by itself with the answer.",
+      "It waits for a person's answer about a repository (list_access_requests) or a tool that its session asked for. It goes on by itself with the answer.",
     ),
   waitsOutside: outsideWait,
   waitsForMachine: machineWait,

@@ -64,6 +64,7 @@ const card = (
       r1: { strategy: "pr", targetBranch: null, rulesChooseDelivery: false },
     },
     tool: null,
+    access: null,
     permission: null,
     fixedIn: at.owner === "fixer" ? "r1" : null,
     busy: false,

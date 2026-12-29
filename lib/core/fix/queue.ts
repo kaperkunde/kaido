@@ -8,7 +8,6 @@ import type {
 import { nextFixRunNumber } from "@/lib/core/counters"
 import { reviewedRating } from "@/lib/core/issues/triage"
 import { kaidoJobs } from "@/lib/core/jobs"
-import { cancelCalls } from "@/lib/core/pcp/open"
 import { usedBy } from "@/lib/core/repos/links"
 import { readsAdded } from "@/lib/core/repos/reads"
 import { lastFix } from "@/lib/core/review/try-again"
@@ -27,6 +26,7 @@ import { READS } from "@/lib/strings/reads"
 import { STATE_ERRORS, TRY_AGAIN } from "@/lib/strings/state"
 import { trustActivity } from "@/lib/strings/trust"
 
+import { cancelAsks } from "./access-open"
 import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
 import { handedOver } from "./handover"
@@ -168,7 +168,7 @@ async function goOnWaiting(
       WAIT.startedBy(by ?? "Kaido"),
     )
     if (started && run.waitingForTools) {
-      await cancelCalls(db, { fixRunId: run.id }, now)
+      await cancelAsks(db, run.id, now)
     }
     await wakeRepo(db, run.repoId, "started by a person")
     return ok({ fixRun: started ?? run })

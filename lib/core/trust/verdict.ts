@@ -178,17 +178,18 @@ export async function trustedVerdict(
       : suggested?.kind === "fix" && suggested.repoId === repoId
         ? suggested.delivery
         : undefined
-  const reads =
+  const { reads, tools } =
     decision.kind === "fix"
-      ? decision.reads
+      ? decision
       : suggested?.kind === "fix" && suggested.repoId === repoId
-        ? suggested.reads
-        : undefined
+        ? suggested
+        : {}
   const fix = {
     kind: "fix" as const,
     repoId,
     ...(picked ? { delivery: picked } : {}),
     ...(reads ? { reads } : {}),
+    ...(tools ? { tools } : {}),
   }
 
   if (disputed) {

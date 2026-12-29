@@ -36,6 +36,7 @@ export const REASONS = [
   "question",
   "permission",
   "session",
+  "access",
   "tool",
   "app",
   "failed",

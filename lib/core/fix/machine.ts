@@ -20,7 +20,8 @@ import { onlyOurs } from "@/lib/core/pulls/authors"
 import { whatFails } from "@/lib/core/pulls/failures"
 import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
-import { readsForSession } from "@/lib/core/repos/reads"
+import { askForTools } from "@/lib/core/pcp/access"
+import { readsForSession, type ReadRepo } from "@/lib/core/repos/reads"
 import { heardOn, type Requester } from "@/lib/core/trust/evaluate"
 import {
   handToPerson,
@@ -37,6 +38,7 @@ import {
   type Batching,
 } from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
+import { ACCESS } from "@/lib/strings/access"
 import { BATCH } from "@/lib/strings/batches"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import {
@@ -61,6 +63,14 @@ import { READS } from "@/lib/strings/reads"
 import { HOLD_WORDS, TRY_AGAIN } from "@/lib/strings/state"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
+import {
+  noteAccess,
+  noteStart,
+  readNeededTools,
+  type AccessAnswer,
+} from "./access"
+import { accessCall } from "./access-call"
+import { cancelAccess } from "./access-open"
 import {
   ABANDON_MARK,
   askedBefore,
@@ -286,6 +296,8 @@ async function lostTrust(db: Db, run: FixRun): Promise<Lost | null> {
   const checked = await stillTrusted(db, run)
   return "lost" in checked ? checked.lost : null
 }
+
+const STARTED = "Session started"
 
 /** The timeline event that says since when the test's branch cannot be read. */
 const NO_ANSWER = "Waiting for the forge"
@@ -516,6 +528,13 @@ async function start(
   }
   const extra = await readsForSession(db, run, repo)
   if (!extra.ok) return forgeSilent(db, run, now, extra.message)
+  // Before it is told what became of what it asked for.
+  await noteStart(
+    db,
+    run.id,
+    extra.reads.map((read) => read.repo),
+    now,
+  )
 
   const ended = run.waitNote ? await waitEnded(db, run, now) : null
   if (run.waitNote && !ended) return
@@ -535,9 +554,13 @@ async function start(
   const askCall =
     run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
   const toolCall = run.step === "fix" ? await newToolAccess(db, run) : null
+  const toolsNamed =
+    toolCall && verdict ? await namedTools(db, run, verdict.tools, now) : []
   const input = fitComments({
     askCall,
     toolCall,
+    toolsNamed,
+    accessCall: accessCall(askCall),
     repo: repo.fullName,
     appName: issue.app.name,
     issueNumber: issue.number,
@@ -705,7 +728,7 @@ async function start(
       waitingSince: null,
     },
     now,
-    "Session started",
+    STARTED,
     [
       FIXERS.ranOn(seat.name, modelOf(session.model)),
       seat.why.replace(/\.$/, ""),
@@ -719,6 +742,7 @@ async function start(
     await fixer.archive(session.externalId)
     return
   }
+  await noteReads(db, starting, extra.reads, now)
   if (!run.reproduceOnly) {
     // From now on the issue is the fixer's, and triage leaves it alone.
     await db.issue.updateMany({
@@ -727,6 +751,33 @@ async function start(
     })
   }
   await markSent(db, run.id, commentIds, now)
+}
+
+/** The tools that triage says the fix needs, asked for before it starts. */
+async function namedTools(
+  db: Db,
+  run: FixRun,
+  tools: unknown,
+  now: Date,
+): Promise<AccessAnswer[]> {
+  const needs = readNeededTools(tools)
+  if (needs.length === 0) return []
+  const asked = await askForTools(db, run, needs, now)
+  // The session can still ask by itself.
+  return asked.ok
+    ? asked.answers.filter(({ state }) => state !== "unknown")
+    : []
+}
+
+/** What the new session has to read, on the issue once for each run. */
+async function noteReads(db: Db, run: FixRun, reads: ReadRepo[], now: Date) {
+  if (reads.length === 0) return
+  if (timelineOf(run).some(({ event }) => event === STARTED)) return
+  const { starts, read } = ACCESS.activity
+  const lines = reads.map(({ repo, changes, why }) =>
+    read(repo, changes === true, oneLine(why ?? "", 300)),
+  )
+  await noteAccess(db, run, starts(run.number, lines), now)
 }
 
 /**
@@ -1619,6 +1670,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (await waitForTools(db, kept, asks, branch, now)) return
     run = kept
   }
+  // It ended its turn without what it asked for.
+  await cancelAccess(db, run.id, now)
   // The turn ended, or the session was archived. A question pauses the run,
   // whatever is on its branch by then.
   const abandoned = completing(run)

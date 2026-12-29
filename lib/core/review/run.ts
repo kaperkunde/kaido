@@ -3,7 +3,7 @@ import { movesFor } from "@/lib/core/issues/move"
 import { saidBefore } from "@/lib/core/chat/messages"
 import { modelFor } from "@kaperkunde/ai"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
-import { jsonSchema, tool, type ModelMessage } from "ai"
+import { jsonSchema, stepCountIs, tool, type ModelMessage } from "ai"
 
 import type { Decider } from "@/lib/core/contracts/seams"
 import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
@@ -34,6 +34,7 @@ import type {
 import { removalStrings } from "@/lib/strings/admin"
 import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
+import { PCP } from "@/lib/strings/pcp"
 import { READS } from "@/lib/strings/reads"
 import { UNANSWERED } from "@/lib/strings/review"
 import { STATE_ERRORS } from "@/lib/strings/state"
@@ -59,6 +60,7 @@ import {
 } from "./prompt"
 import { isBeingReviewed, issuesInHand } from "./progress"
 import { issuesAnswered, issuesFreed, issuesToReview } from "./select"
+import { LOOKUPS_MAX, toolLookup, type ToolLookup } from "./tools"
 
 const CANDIDATES = 8
 /** The app's own come first, so those are never the ones left out. */
@@ -228,9 +230,11 @@ async function ask(
     repoIds: string[]
     canChooseDelivery: boolean
     readNames: string[]
+    lookup: ToolLookup | null
     canSync: boolean
   },
 ): Promise<unknown> {
+  const canUseTools = input.lookup !== null
   const result = await runModel({
     context: null,
     purpose: "review",
@@ -238,14 +242,18 @@ async function ask(
     instructions: reviewerBrief(
       input.canChooseDelivery,
       input.readNames.length > 0,
+      canUseTools,
     ),
     messages: input.messages,
     tools: {
       [VERDICT_TOOL]: tool({
         description: "Gives your verdict on the issue.",
-        inputSchema: jsonSchema(verdictToolSchema(input)),
+        inputSchema: jsonSchema(verdictToolSchema({ ...input, canUseTools })),
       }),
+      ...input.lookup?.tools(),
     },
+    // Each look is a step, and the verdict ends it.
+    ...(canUseTools ? { stopWhen: stepCountIs(LOOKUPS_MAX + 2) } : {}),
     // Not "required": some models refuse a forced tool call. The brief asks
     // for it, and an answer without one is asked for again.
     toolChoice: "auto",
@@ -290,22 +298,25 @@ async function unusable(
   return null
 }
 
-/** Drops a delivery or repositories the reviewer was not offered. */
+/** Drops a delivery, repositories or tools the reviewer was not offered. */
 function offeredOnly(
   decision: VerdictInput,
   repos: { id: string; delivery: DeliveryChoice | null }[],
   readNames: string[],
+  toolNames: Set<string> | undefined,
 ): VerdictInput {
   const strip = (effect: Decision): Decision => {
     if (effect.kind !== "fix") return effect
-    const { delivery, reads = [], repoId } = effect
+    const { delivery, reads = [], tools = [], repoId } = effect
     const offered = repos.find((repo) => repo.id === repoId)?.delivery
     const kept = reads.filter((read) => readNames.includes(read.repo))
+    const named = tools.filter(({ tool }) => toolNames?.has(tool))
     return {
       kind: "fix",
       repoId,
       ...(delivery && offered ? { delivery } : {}),
       ...(kept.length > 0 ? { reads: kept } : {}),
+      ...(named.length > 0 ? { tools: named } : {}),
     }
   }
   if (decision.kind === "human_review") {
@@ -453,6 +464,7 @@ async function reviewOne(
       : null,
   )
 
+  const lookup = repos.length > 0 ? await toolLookup(db, issue) : null
   let answer: Answer | null = null
   /** A verdict whose card was not complete: better than none. */
   let bare: Answer | null = null
@@ -463,6 +475,7 @@ async function reviewOne(
       repoIds: [...repoIds, ...moves.map(({ id }) => id)],
       canChooseDelivery,
       readNames,
+      lookup,
       canSync,
       messages:
         attempt === 0
@@ -541,6 +554,10 @@ async function reviewOne(
     ],
   )
 
+  // Nor a tool that was looked up.
+  const namesTool = (text: string | null | undefined) =>
+    [...(lookup?.shown ?? [])].some((name) => text?.includes(name))
+
   const applied = await applyDecision(
     db,
     {
@@ -550,7 +567,7 @@ async function reviewOne(
       now,
       triage: answer?.triage,
       decision: answer
-        ? offeredOnly(answer.decision, repos, readNames)
+        ? offeredOnly(answer.decision, repos, readNames, lookup?.shown)
         : {
             kind: "human_review",
             recommended: { kind: "hold" },
@@ -565,7 +582,11 @@ async function reviewOne(
         ? { ask: answer.ask, summary: answer.publicSummary ?? null }
         : undefined,
       held: answer && notThere ? FINDING.notThere : undefined,
-      heldQuestion: naming.includes("question") ? READS.named : undefined,
+      heldQuestion: naming.includes("question")
+        ? READS.named
+        : effect?.kind === "ask" && namesTool(effect.question)
+          ? PCP.named
+          : undefined,
     },
   )
   if (!applied.ok) {
@@ -573,10 +594,14 @@ async function reviewOne(
   }
 
   const said = {
-    title: naming.includes("title") ? undefined : answer?.title,
-    publicSummary: naming.includes("publicSummary")
-      ? undefined
-      : answer?.publicSummary,
+    title:
+      naming.includes("title") || namesTool(answer?.title)
+        ? undefined
+        : answer?.title,
+    publicSummary:
+      naming.includes("publicSummary") || namesTool(answer?.publicSummary)
+        ? undefined
+        : answer?.publicSummary,
   }
   if (said.title || said.publicSummary) {
     await db.issue.update({ where: { id: issue.id }, data: said })

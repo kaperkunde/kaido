@@ -35,6 +35,7 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   question: () => null,
   permission: () => "permission",
   session: () => "its session waits",
+  access: () => "access",
   tool: () => "tool",
   app: () => "app",
   failed: () => "the fix failed",

@@ -1,4 +1,5 @@
 import type { AskOption } from "@/lib/core/contracts/ask"
+import type { AccessCard } from "@/lib/core/fix/access"
 import type { Decision } from "@/lib/core/contracts/verdict"
 import { landing, type DeliveryRepo } from "@/lib/core/fix/delivery"
 import type { QueueItem } from "@/lib/core/issues/overview"
@@ -16,6 +17,7 @@ import {
   REPO_DIALOG,
   SUMMARY,
 } from "@/lib/strings/cards"
+import { ACCESS } from "@/lib/strings/access"
 import { PCP } from "@/lib/strings/pcp"
 import { RELEASE } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
@@ -44,6 +46,16 @@ export type ToolAsk = {
   private: boolean | null
 }
 
+export type AccessAsk = Pick<
+  AccessCard,
+  "repo" | "repoPrivate" | "allPrivate"
+> & {
+  asks: Pick<
+    AccessCard["asks"][number],
+    "id" | "kind" | "name" | "why" | "private" | "tier"
+  >[]
+}
+
 export type PermissionAsked = {
   runId: string
   wants: string | null
@@ -58,6 +70,8 @@ export type IssueCardFacts = {
   about: string
   deliveries: Record<string, DeliveryRepo>
   tool: ToolAsk | null
+  /** All that its run asks for beside what it has. */
+  access: AccessAsk | null
   permission: PermissionAsked | null
   /** Where the fixer has worked on it. */
   fixedIn: string | null
@@ -143,6 +157,81 @@ export function toolQuestion(call: ToolAsk) {
             callId: call.id,
           }),
         ],
+  }
+}
+
+/** Of a repository or a tool: one question, however many it asks for. */
+export function accessQuestion(access: AccessAsk) {
+  type One = AccessAsk["asks"][number]
+  const names = (asks: One[], kind: One["kind"]) =>
+    asks.filter((one) => one.kind === kind).map(({ name }) => name)
+  const { asks } = access
+  const allow = (given: One[]) => ({
+    act: { do: "access" as const, ids: given.map(({ id }) => id) },
+    confirm: confirmed(given),
+  })
+  // What a person has to know of these before they say yes.
+  function confirmed(given: One[]): Confirm | undefined {
+    const tools = names(given, "tool")
+    const writes = given.filter((one) => one.tier && one.tier !== "read")
+    const hidden = given.filter(
+      (one) => one.kind === "repository" && one.private !== false,
+    )
+    const text = [
+      // The summary has no room for every reason.
+      given.length > 1
+        ? given.map(({ name, why }) => `${name}: ${why}`).join("\n")
+        : null,
+      hidden.length > 0 && access.repoPrivate !== true
+        ? READS.warning(names(hidden, "repository"), access.repo)
+        : null,
+      tools.length > 0 ? ACCESS.anyArguments(tools) : null,
+      writes.length > 0 ? ACCESS.changes(names(writes, "tool")) : null,
+      tools.length > 0 && access.allPrivate !== true
+        ? access.allPrivate === false
+          ? PCP.publicRepo
+          : PCP.maybePublicRepo
+        : null,
+    ].filter((line) => line !== null)
+    return text.length > 0
+      ? { text: text.join("\n\n"), yes: ACCESS.allow }
+      : undefined
+  }
+  const many = asks.length > 1
+  const all = allow(asks)
+  return {
+    summary: threeOf(
+      ACCESS.summary(names(asks, "repository"), names(asks, "tool")),
+      asks.map(({ why }) => why).join(" "),
+    ),
+    question: ACCESS.question(many),
+    answers: [
+      actButton(
+        "answer",
+        many ? ACCESS.allowAll : ACCESS.allow,
+        all.act,
+        all.confirm,
+      ),
+      ...(many
+        ? [
+            {
+              kind: "answer" as const,
+              label: ACCESS.oneByOne,
+              choose: {
+                title: ACCESS.which,
+                options: asks.map((one) => ({
+                  label: one.name,
+                  ...allow([one]),
+                })),
+              },
+            },
+          ]
+        : []),
+      actButton("answer", ACCESS.dontAllow, {
+        do: "no_access",
+        ids: asks.map(({ id }) => id),
+      }),
+    ],
   }
 }
 
@@ -692,6 +781,10 @@ function askedOf(facts: IssueCardFacts): Asked {
     case "permission":
       return facts.permission
         ? { ...permissionQuestion(facts.permission, false), covers: [] }
+        : other()
+    case "access":
+      return facts.access
+        ? { ...accessQuestion(facts.access), covers: [] }
         : other()
     case "tool":
       return facts.tool ? { ...toolQuestion(facts.tool), covers: [] } : other()

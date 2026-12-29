@@ -562,6 +562,7 @@ export async function apply(
           repoId: recommended.repoId,
           ...(kept ? { delivery: kept } : {}),
           ...(recommended.reads ? { reads: recommended.reads } : {}),
+          ...(recommended.tools ? { tools: recommended.tools } : {}),
         }
       }
       if (decision.kind === "fix") {
@@ -624,6 +625,7 @@ export async function apply(
         decision.kind === "fix" && settled.reads.length > 0
           ? settled.reads
           : undefined,
+      tools: decision.kind === "fix" ? decision.tools : undefined,
       closeReason: decision.kind === "close" ? decision.reason : null,
       duplicateOfId: decision.kind === "duplicate" ? target?.id : null,
       waitsForId: decision.kind === "hold" ? waitsFor?.id : null,

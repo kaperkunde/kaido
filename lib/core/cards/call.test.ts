@@ -27,6 +27,8 @@ const ACTS: { [Do in Act["do"]]: Extract<Act, { do: Do }> } = {
   stop: { do: "stop", runId: "run1", pull: true },
   tool: { do: "tool", callId: "t1", always: false },
   decline: { do: "decline", callId: "t1" },
+  access: { do: "access", ids: ["a1", "a2"] },
+  no_access: { do: "no_access", ids: ["a1"] },
   merge: {
     do: "merge",
     pull: { ...pull, head: "abc1234", base: "main" },
@@ -51,7 +53,7 @@ const ACTS: { [Do in Act["do"]]: Extract<Act, { do: Do }> } = {
 }
 
 /** Only a person's own browser may do these. */
-const IN_THE_BROWSER = ["tool", "recheck", "open"]
+const IN_THE_BROWSER = ["tool", "access", "recheck", "open"]
 
 describe("a button", () => {
   it.each(Object.values(ACTS))("$do is an action of the registry", (act) => {

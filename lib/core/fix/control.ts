@@ -2,11 +2,11 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
-import { cancelCalls } from "@/lib/core/pcp/open"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { OUTSIDE, REPRODUCE, WAIT } from "@/lib/strings/fix"
 
+import { cancelAsks } from "./access-open"
 import { openQuestion } from "./abandon"
 import { questionSettled } from "./comments"
 import { fixerOf } from "./fixer"
@@ -120,7 +120,7 @@ export async function startWaitingRun(
   )
   if (!started) return fail("CONFLICT", "The run changed. Try again.")
   // It goes on without an answer, so none is asked for any more.
-  if (run.waitingForTools) await cancelCalls(db, { fixRunId: runId }, now)
+  if (run.waitingForTools) await cancelAsks(db, runId, now)
   await wakeRepo(db, run.repoId, "started by a person")
   return ok({ runId })
 }

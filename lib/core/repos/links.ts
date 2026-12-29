@@ -31,3 +31,11 @@ export async function appUses(
 export const usedBy = (appId: string) => ({
   apps: { some: { appId, app: LIVE } },
 })
+
+/** Whether all of these are private. One that is public decides. */
+export const allPrivate = (repos: (boolean | null)[]): boolean | null =>
+  repos.includes(false)
+    ? false
+    : repos.length === 0 || repos.includes(null)
+      ? null
+      : true

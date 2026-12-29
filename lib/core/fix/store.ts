@@ -1,8 +1,8 @@
-import { cancelCalls } from "@/lib/core/pcp/open"
 import type { Db } from "@/lib/db"
 import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
 
+import { cancelAsks } from "./access-open"
 import type { FailedCheck } from "./failures"
 import { isFinal } from "./states"
 
@@ -107,7 +107,7 @@ export async function move(
     const ofRun = { fixRunId: run.id }
     await db.askKey.deleteMany({ where: ofRun })
     await db.toolKey.deleteMany({ where: ofRun })
-    await cancelCalls(db, ofRun, now)
+    await cancelAsks(db, run.id, now)
     // What its tools answered was for its session alone.
     await db.toolCall.updateMany({
       where: { ...ofRun, result: { not: null } },
