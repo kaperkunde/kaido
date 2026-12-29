@@ -19,7 +19,11 @@ import { ASK_KEY_PREFIX, hashToken, newToken } from "@/lib/core/security/tokens"
 import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
-import { Prisma } from "@/lib/generated/prisma/client"
+import {
+  Prisma,
+  type AskKey,
+  type PullRun,
+} from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
 
 import { ABANDON_MARK, readAbandon, readSaid } from "./abandon"
@@ -31,6 +35,7 @@ import {
   readStored,
   splitForm,
 } from "./ask"
+import { readFindings } from "./findings"
 import { recordedLimit, saysLimit } from "./limit"
 
 /**
@@ -39,6 +44,10 @@ import { recordedLimit, saysLimit } from "./limit"
  * when the turn ends, by the way a form in the last message takes, so the two
  * are one card. Whoever holds the key can do no more than put words on that
  * card: the call reads nothing and starts nothing.
+ *
+ * With the same key a session says how it ends through the tools of
+ * `lib/core/session-mcp.ts`, where it has those. That is kept and read the same
+ * way.
  */
 
 export type AskCall = { url: string; key: string }
@@ -76,21 +85,22 @@ export async function mayAskAgain(db: Db, of: Of, keep: boolean) {
     where: of,
     data: {
       calls: 0,
-      ...(keep ? {} : { asked: Prisma.DbNull, askedAt: null }),
+      ...(keep ? {} : { asked: Prisma.DbNull, said: null, askedAt: null }),
     },
   })
 }
 
-/** The question it sent, and when. */
-export type Asked = { ask: Ask; at: Date | null }
+/** The question it sent, or how it said by a tool that it ends, and when. */
+export type Asked = { ask: Ask | null; said: string | null; at: Date | null }
 
 export async function askedByCall(db: Db, of: Of): Promise<Asked | null> {
   const row = await db.askKey.findFirst({
     where: of,
-    select: { asked: true, askedAt: true },
+    select: { asked: true, said: true, askedAt: true },
   })
   const ask = readStored(row?.asked)
-  return ask && { ask, at: row?.askedAt ?? null }
+  const said = row?.said ?? null
+  return ask || said ? { ask, said, at: row?.askedAt ?? null } : null
 }
 
 export const NOT_PUSHED = ok({ pushed: false })
@@ -139,6 +149,13 @@ export const askCallRules = ({ url, key }: AskCall) =>
     "  The key is a secret of this session: never write it anywhere else.",
   ].join("\n")
 
+/** For a task, by the kind of run. What to call is in the tools themselves. */
+export const endToolRules = (names: readonly string[]) =>
+  [
+    `- If you have the tools ${names.join(", ")} of an MCP server of Kaido, end with one of them in place of a last message or a form that these rules ask for: what is wrong comes back at once. key is the key above. Then end your turn with one short sentence.`,
+    "  Without them, or if they keep failing, end as these rules say.",
+  ].join("\n")
+
 const FALLBACK = `Put the form after ${ASK_MARK} at the end of your last message instead.`
 
 /** Whether the form can be read back once it is part of a stored note. */
@@ -150,6 +167,76 @@ const survives = (ask: Ask, allowed: AskAction[]) =>
     allowed,
   ).ask !== null
 
+const workOf = (id: string) => ({
+  id,
+  OR: [
+    { fixRun: { state: { in: FIX_AT_WORK } } },
+    { pullRun: { state: { in: PULL_BUSY } } },
+  ],
+})
+
+type Refusal = {
+  status: 401 | 409 | 429
+  code: "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED"
+  message: string
+}
+const IDLE: Refusal = {
+  status: 409,
+  code: "CONFLICT",
+  message: "No session of this run is at work.",
+}
+
+/** The run a key speaks for, while its session is at work. Counts the call. */
+export async function admitCall(
+  db: Db,
+  key: string | null | undefined,
+): Promise<{ row: AskKey & { pullRun: PullRun | null } } | Refusal> {
+  const row = key?.startsWith(ASK_KEY_PREFIX)
+    ? await db.askKey.findUnique({
+        where: { keyHash: hashToken(key) },
+        include: { pullRun: true },
+      })
+    : null
+  if (!row) {
+    return {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "That key is not valid, or its run has ended.",
+    }
+  }
+  if ((await db.askKey.count({ where: workOf(row.id) })) === 0) return IDLE
+  // Counted in the database: a restart gives no new ones.
+  const counted = await db.askKey.updateMany({
+    where: { id: row.id, calls: { lt: ASK_CALLS_MAX } },
+    data: { calls: { increment: 1 } },
+  })
+  return counted.count === 0
+    ? { status: 429, code: "RATE_LIMITED", message: "Too many calls." }
+    : { row }
+}
+
+/** Keeps what it sent, in place of anything before. Null: it is kept. */
+export async function keepCall(
+  db: Db,
+  id: string,
+  { ask, said }: { ask: Ask | null; said: string | null },
+): Promise<Refusal | null> {
+  // The run may have ended or stopped meanwhile.
+  const { count } = await db.askKey.updateMany({
+    where: workOf(id),
+    data: { asked: ask ?? Prisma.DbNull, said, askedAt: new Date() },
+  })
+  return count === 0 ? IDLE : null
+}
+
+const refusal = ({ status, code, message }: Refusal) =>
+  problemResponse(
+    status,
+    code,
+    status === 409 ? message : `${message} ${FALLBACK}`,
+    status === 401 ? { headers: { "www-authenticate": "Bearer" } } : {},
+  )
+
 export async function handleAsk(db: Db, request: Request): Promise<Response> {
   const ip = hashIp(
     clientIpFromHeaders(request.headers, {
@@ -159,36 +246,12 @@ export async function handleAsk(db: Db, request: Request): Promise<Response> {
   const refused = limited(`ask:ip:${ip}`, IP_LIMIT)
   if (refused) return refused
 
-  const key = bearerToken(request.headers.get("authorization"))
-  const row = key?.startsWith(ASK_KEY_PREFIX)
-    ? await db.askKey.findUnique({ where: { keyHash: hashToken(key) } })
-    : null
-  if (!row) {
-    return problemResponse(
-      401,
-      "UNAUTHORIZED",
-      `That key is not valid, or its run has ended. ${FALLBACK}`,
-      { headers: { "www-authenticate": "Bearer" } },
-    )
-  }
-  const atWork = {
-    id: row.id,
-    OR: [
-      { fixRun: { state: { in: FIX_AT_WORK } } },
-      { pullRun: { state: { in: PULL_BUSY } } },
-    ],
-  }
-  const idle = () =>
-    problemResponse(409, "CONFLICT", "No session of this run is at work.")
-  if ((await db.askKey.count({ where: atWork })) === 0) return idle()
-  // Counted in the database: a restart gives no new ones.
-  const counted = await db.askKey.updateMany({
-    where: { id: row.id, calls: { lt: ASK_CALLS_MAX } },
-    data: { calls: { increment: 1 } },
-  })
-  if (counted.count === 0) {
-    return problemResponse(429, "RATE_LIMITED", `Too many calls. ${FALLBACK}`)
-  }
+  const admitted = await admitCall(
+    db,
+    bearerToken(request.headers.get("authorization")),
+  )
+  if (!("row" in admitted)) return refusal(admitted)
+  const { row } = admitted
 
   const raw = await readBody(request)
   if (raw === null) {
@@ -210,15 +273,66 @@ export async function handleAsk(db: Db, request: Request): Promise<Response> {
       "The form is too long, or holds what looks like a secret. Say it in fewer and plainer words.",
     )
   }
-  // The run may have ended or stopped meanwhile.
-  const { count } = await db.askKey.updateMany({
-    where: atWork,
-    data: { asked: ask, askedAt: new Date() },
-  })
-  if (count === 0) return idle()
+  const stopped = await keepCall(db, row.id, { ask, said: null })
+  if (stopped) return refusal(stopped)
   return Response.json({
     asked: true,
     next: `Now end your turn with ${ABANDON_MARK} needs_person and what you checked and found, without the form.`,
+  })
+}
+
+/**
+ * The poll with what the session said by a tool as its last message, before
+ * anything is taken out of that. Words of its own that are an end Kaido knows
+ * are newer and count instead, and so does a message it was sent after its call
+ * (`toldAt`). A question goes when it `pushed` more after it, as in
+ * `withAsked`. Fails only where `pushed` does.
+ */
+export async function withSaid<Poll extends FixerPoll>(
+  poll: Poll,
+  asked: Asked | null,
+  {
+    isEnd,
+    pushed,
+    toldAt = null,
+    now,
+  }: {
+    isEnd: (text: string) => boolean
+    pushed: () => Promise<Result<{ pushed: boolean }>>
+    toldAt?: Date | null
+    now: Date
+  },
+): Promise<Result<{ poll: Poll }>> {
+  const asIs = ok({ poll })
+  if (!asked?.said || poll.state === "blocked") return asIs
+  if (toldAt && asked.at && toldAt > asked.at) return asIs
+  const message = poll.lastMessage?.text ?? ""
+  const own = readFindings(message)
+  const text = own.text?.trim() ?? ""
+  if (isEnd(text) || splitForm(text)) return asIs
+  if (poll.state === "working") {
+    // Only words from after the call can be its last (`readQuiet`).
+    const at = Date.parse(poll.lastMessage?.at ?? "")
+    if (!asked.at || !(at > asked.at.getTime())) return asIs
+  } else {
+    // Stopped by the usage limit, it goes on later.
+    if (saysLimit(text) || recordedLimit(poll, now)) return asIs
+    if (asked.ask) {
+      const more = await pushed()
+      if (!more.ok) return more
+      if (more.pushed) return asIs
+    }
+  }
+  // A problem it told of in its own words stays told.
+  const told = own.told.length > 0 ? message.slice(own.text!.length).trim() : ""
+  return ok({
+    poll: {
+      ...poll,
+      lastMessage: {
+        ...poll.lastMessage,
+        text: [asked.said, told].filter(Boolean).join("\n"),
+      },
+    },
   })
 }
 
@@ -249,7 +363,7 @@ export async function withAsked<Poll extends FixerPoll>(
   },
 ): Promise<Result<{ poll: Poll }>> {
   const asIs = ok({ poll })
-  if (!asked) return asIs
+  if (!asked?.ask) return asIs
   const text = poll.lastMessage?.text.trim() ?? ""
   const [first = "", ...rest] = text.split(/\r\n?|\n/)
   const asks = NEEDS_PERSON.test(first)

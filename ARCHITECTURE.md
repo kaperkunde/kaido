@@ -5,17 +5,17 @@ process.
 
 ## Layout
 
-| Where                | What                                                        |
-| -------------------- | ----------------------------------------------------------- |
-| `app/(admin)`        | The admin's pages, in Kaido's look                          |
-| `app/(public)`       | Support home and portals, in the install's branding         |
-| `app/api`, `app/mcp` | Inbound API, forge webhooks, auth, health, the MCP endpoint |
-| `components`         | `shell`, `shared`, then one folder per area                 |
-| `lib/core`           | The domain. No Next or React: tests, MCP and cron drive it  |
-| `lib/actions`        | Server actions (`"use server"`)                             |
-| `lib/server`         | Sessions, the action binding, start-up                      |
-| `prisma`             | Schema and migrations                                       |
-| `test`               | PGlite database, factories, fakes                           |
+| Where                | What                                                       |
+| -------------------- | ---------------------------------------------------------- |
+| `app/(admin)`        | The admin's pages, in Kaido's look                         |
+| `app/(public)`       | Support home and portals, in the install's branding        |
+| `app/api`, `app/mcp` | Inbound API, forge webhooks, auth, health, MCP endpoints   |
+| `components`         | `shell`, `shared`, then one folder per area                |
+| `lib/core`           | The domain. No Next or React: tests, MCP and cron drive it |
+| `lib/actions`        | Server actions (`"use server"`)                            |
+| `lib/server`         | Sessions, the action binding, start-up                     |
+| `prisma`             | Schema and migrations                                      |
+| `test`               | PGlite database, factories, fakes                          |
 
 ## Actions: one definition, two doors
 
@@ -1195,9 +1195,8 @@ that fills a seam there must keep honouring its override.
 - `POST /api/v1/ask` (`lib/core/fix/ask-call.ts`) takes the form while the session
   works. What is wrong comes back at once, field by field (`checkForm`), so the
   session puts it right in the same turn.
-- It is HTTP and no MCP tool. `start_session` gives a session no MCP server of
-  its own: connectors are the owner's, and one set up in the cloud environment
-  is the same for every session, so it cannot hold a run's key.
+- It is HTTP, so that it needs no setup. Where a session has Kaido's tools, it
+  asks through those (below).
 - The call only keeps the form (`AskKey.asked`). Once the turn has ended,
   `withAsked` puts it into the last message as if it had been written there, so
   all that follows is one way and gives one card. A whole form in the message is
@@ -1214,6 +1213,19 @@ that fills a seam there must keep honouring its override.
   that the run waits for a person, or use up its calls. The key reads nothing and
   reaches no other run, and what comes in is untrusted like any words of a
   session. An answer still takes a person's press.
+- `/mcp/session` (`lib/core/session-mcp.ts`) has a tool for each way a fix or
+  pull request session ends: `ask_person`, `end_without_change`, `wait_for`,
+  `hand_over_change` and `end_pull_request_work`. `start_session` gives a session
+  no MCP server of its own, so a team adds it to the repository's `.mcp.json`.
+  That is the same for every session, so each call has the run's key as an
+  argument. Listing the tools takes none. It is not the admins' server.
+- A tool writes the last message that the task describes, checks it with what
+  reads such a message, and keeps it (`AskKey.said`). `withSaid` puts it in place
+  of the last message once the turn has ended, so an end means one thing however
+  it is said. An end in the message itself is newer and counts instead. A comment
+  that reached a fix session after its call undoes the call, but for a question.
+- A new way to end needs both: the words in the task, and a tool. A session that
+  only reproduces has no key and ends in words.
 - The last message stays the way where the call cannot be made: `KAIDO_URL` is not
   https (then no key is made), the session's network does not reach it, or a task
   has no room for the rule.

@@ -81,6 +81,8 @@ export const paths = {
   /** Where PCP sends the admin back. */
   pcpConnected: () => "/api/pcp/connected",
   mcp: () => "/mcp",
+  /** For the sessions Kaido starts, not for admins. */
+  sessionMcp: () => "/mcp/session",
   protectedResourceMetadata: () => "/.well-known/oauth-protected-resource/mcp",
 }
 

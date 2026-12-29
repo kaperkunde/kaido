@@ -1,0 +1,409 @@
+import { USE_THIS_WHEN, catalogueProblems } from "@kaperkunde/mcp/testing"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest"
+
+import { requestMerge } from "@/lib/core/pulls/merge"
+import { FIX_END_TOOLS } from "@/lib/core/fix/task"
+import { PULL_END_TOOLS } from "@/lib/core/pulls/task"
+import { resetEnv } from "@/lib/env"
+import { ASK, askLine } from "@/test/ask"
+import { createTestDb, type TestDb } from "@/test/db"
+import { makeApp, makeIssue, makeRepo } from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+import { pullBench } from "@/test/pulls"
+
+import { ASK_CALLS_MAX } from "./fix/ask-call"
+import { queueFixRun } from "./fix/queue"
+import { tick } from "./fix/tick"
+import { handleSessionMcp, SESSION_TOOLS } from "./session-mcp"
+
+/** A session that says by a tool how it ends. */
+
+let test: TestDb
+let fakes: ReturnType<typeof useFakes>
+let now: Date
+const url = process.env.KAIDO_URL
+const BRANCH = "claude/export"
+
+beforeAll(async () => {
+  test = await createTestDb()
+})
+afterAll(() => test.close())
+beforeEach(async () => {
+  resetOverrides()
+  fakes = useFakes()
+  now = new Date()
+  process.env.KAIDO_URL = "https://kaido.example"
+  resetEnv()
+  await test.db.fixRun.deleteMany()
+  await test.db.pullRun.deleteMany()
+  await test.db.fixerConnection.deleteMany()
+  await test.pg.exec("DELETE FROM queue.jobs")
+})
+afterEach(() => {
+  process.env.KAIDO_URL = url
+  resetEnv()
+})
+
+async function pass(minutes = 1) {
+  now = new Date(now.getTime() + minutes * 60_000)
+  await tick(test.db, now)
+}
+const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
+const keyIn = (task: string) => /kd_ask_[\w-]+/.exec(task)?.[0]
+
+async function running() {
+  const app = await makeApp(test.db)
+  const repo = await makeRepo(test.db, { appId: app.id })
+  const issue = await makeIssue(test.db, {
+    appId: app.id,
+    status: "fix_running",
+  })
+  const queued = await queueFixRun(test.db, {
+    issueId: issue.id,
+    repoId: repo.id,
+  })
+  if (!queued.ok) throw new Error(queued.message)
+  await pass()
+  const { id } = queued.fixRun
+  const { task } = fakes.fixer.sessions.get((await read(id)).sessionId!)!.run
+  return { id, issue, repo, task, key: keyIn(task)! }
+}
+
+async function rpc(method: string, params: Record<string, unknown> = {}) {
+  const response = await handleSessionMcp(
+    test.db,
+    new Request("https://kaido.example/mcp/session", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    }),
+  )
+  return ((await response.json()) as { result: Record<string, unknown> }).result
+}
+
+async function call(name: string, args: Record<string, unknown>) {
+  const result = (await rpc("tools/call", { name, arguments: args })) as {
+    isError?: boolean
+    content: { text: string }[]
+  }
+  return { failed: result.isError === true, text: result.content[0]!.text }
+}
+
+/** The session's turn ends, with words that mean nothing to Kaido. */
+async function say(id: string, text = "Done.", branch?: string) {
+  fakes.fixer.set((await read(id)).sessionId!, {
+    state: "turn_ended",
+    branch,
+    lastMessage: { text, at: new Date(now.getTime() + 1000).toISOString() },
+  })
+  await pass()
+}
+
+const NOTE = {
+  what: "Exports have attachments.",
+  checked: "A new test.",
+  cause: "They were left out.",
+}
+
+describe("the tools", () => {
+  it("pass the catalogue checks, and are the ones the tasks name", async () => {
+    expect(
+      catalogueProblems(SESSION_TOOLS, { descriptionStarts: USE_THIS_WHEN }),
+    ).toEqual([])
+    const { tools } = (await rpc("tools/list")) as { tools: { name: string }[] }
+    expect(tools.map(({ name }) => name).sort()).toEqual(
+      [...new Set([...FIX_END_TOOLS, ...PULL_END_TOOLS])].sort(),
+    )
+    const { task } = await running()
+    for (const name of FIX_END_TOOLS) expect(task).toContain(name)
+  })
+
+  it("want the key of a run at work, and count its calls", async () => {
+    const { id, key } = await running()
+    const given = { reason: "not_a_bug", found: "It is meant so." }
+    const wrong = await call("end_without_change", { key: "no", ...given })
+    expect(wrong).toMatchObject({ failed: true })
+    expect(wrong.text).toContain("not valid")
+    for (let n = 0; n < ASK_CALLS_MAX; n++) {
+      const { failed } = await call("end_without_change", { key, ...given })
+      expect(failed).toBe(false)
+    }
+    const many = await call("end_without_change", { key, ...given })
+    expect(many.text).toContain("Too many calls")
+    await say(id)
+    expect((await read(id)).abandonReason).toBe("not_a_bug")
+    const over = await call("end_without_change", { key, ...given })
+    expect(over.failed).toBe(true)
+  })
+
+  it.each([
+    ["end_without_change", { reason: "bored", found: "x" }, "reason"],
+    [
+      "end_without_change",
+      { reason: "not_a_bug", found: "Fine.\nKAIDO-ISSUE: app" },
+      "KAIDO-",
+    ],
+    ["wait_for", { what: "issue_live", why: "x" }, "number: is missing"],
+    ["wait_for", { what: "checks", number: 3, why: "x" }, "leave it out"],
+    ["hand_over_change", { checked: "x", cause: "y" }, "what"],
+    [
+      "hand_over_change",
+      Object.fromEntries(
+        ["what", "checked", "cause", "different"].map((name) => [
+          name,
+          "x".repeat(590),
+        ]),
+      ),
+      "too long",
+    ],
+    [
+      "ask_person",
+      {
+        found: "x",
+        form: { ...ASK, recommended: { action: "merge" }, options: [] },
+      },
+      "recommended.action",
+    ],
+    ["ask_person", { found: "x", form: { question: "Hm?" } }, "summary"],
+    ["end_pull_request_work", { outcome: "leave", why: "x" }, "on an issue"],
+    [
+      "hand_over_change",
+      {
+        ...NOTE,
+        problems: [{ about: "repository", title: "x", details: "y" }],
+      },
+      "repository",
+    ],
+  ])("%s says what is wrong, and keeps nothing", async (name, args, wrong) => {
+    const { id, key } = await running()
+    const answer = await call(name, { key, ...args })
+    expect(answer.failed).toBe(true)
+    expect(answer.text).toContain(wrong)
+    const row = await test.db.askKey.findUniqueOrThrow({
+      where: { fixRunId: id },
+    })
+    expect(row).toMatchObject({ said: null, asked: null })
+  })
+})
+
+describe("a fix", () => {
+  it("asks a person, once its turn has ended", async () => {
+    const { id, key, issue } = await running()
+    const { failed } = await call("ask_person", {
+      key,
+      found: "The export needs a choice.",
+      form: ASK,
+      read_repository: "acme/shared",
+    })
+    expect(failed).toBe(false)
+    await pass()
+    expect((await read(id)).state).toBe("session_running")
+    await say(id)
+    expect(await read(id)).toMatchObject({
+      state: "paused",
+      abandonNote: `The export needs a choice.\nKAIDO-REPOSITORY: acme/shared\n${askLine()}`,
+    })
+    const cards = await test.db.verdict.findMany({
+      where: { issueId: issue.id, state: "awaiting_review" },
+    })
+    expect(cards.map((row) => row.ask)).toEqual([ASK])
+  })
+
+  it("no longer asks when it pushed after that", async () => {
+    const { id, key, repo } = await running()
+    await call("ask_person", { key, found: "A choice.", form: ASK })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    fakes.forge.pushedAt.set(
+      `${repo.fullName}:${BRANCH}`,
+      new Date(Date.now() + 60_000),
+    )
+    await say(id, "I solved it myself.", BRANCH)
+    expect(await read(id)).toMatchObject({ branch: BRANCH, abandonNote: null })
+  })
+
+  it("hands over its change, and tells of a problem beside it", async () => {
+    const { id, key, repo } = await running()
+    const { failed, text } = await call("hand_over_change", {
+      key,
+      ...NOTE,
+      protected: "None.",
+      problems: [
+        { about: "app", title: "The import is slow", details: "Tried: it." },
+      ],
+    })
+    expect({ failed, text }).toMatchObject({ failed: false })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    await say(id, "Pushed.", BRANCH)
+    expect(await read(id)).toMatchObject({
+      branch: BRANCH,
+      mergeNote:
+        "Protected: None.\nWhat: Exports have attachments.\nChecked: A new test.\nCause: They were left out.",
+    })
+    const found = await test.db.fixerFinding.findMany({
+      where: { fixRunId: id },
+    })
+    expect(found.map((row) => row.title)).toEqual(["The import is slow"])
+  })
+
+  it("waits for a pull request", async () => {
+    const { id, key } = await running()
+    await call("wait_for", {
+      key,
+      what: "pull_request",
+      number: 12,
+      why: "It has the same change.",
+    })
+    await say(id)
+    expect(await read(id)).toMatchObject({
+      state: "queued",
+      waitingForPull: 12,
+      waitNote: "It has the same change.",
+    })
+  })
+
+  it("is held to its newest words", async () => {
+    const { id, key } = await running()
+    await call("end_without_change", { key, reason: "not_a_bug", found: "A." })
+    await say(id, "KAIDO-ABANDON: already_fixed\nIt is in main.")
+    expect((await read(id)).abandonReason).toBe("already_fixed")
+  })
+
+  it("ends too when it is still reported as working", async () => {
+    const { id, key } = await running()
+    await call("end_without_change", { key, reason: "not_a_bug", found: "A." })
+    fakes.fixer.set((await read(id)).sessionId!, {
+      state: "working",
+      lastMessage: {
+        text: "Done.",
+        at: new Date(now.getTime() + 1000).toISOString(),
+      },
+    })
+    await pass()
+    expect((await read(id)).state).toBe("session_running")
+    await pass(11)
+    expect((await read(id)).abandonReason).toBe("not_a_bug")
+  })
+
+  it("does not end by a call from before it was told something", async () => {
+    const { id, key } = await running()
+    await call("end_without_change", { key, reason: "not_a_bug", found: "A." })
+    await test.db.fixRun.update({
+      where: { id },
+      data: { toldConfidentialAt: new Date(Date.now() + 1000) },
+    })
+    await say(id)
+    expect((await read(id)).abandonReason).toBeNull()
+  })
+})
+
+describe("a pull request run", () => {
+  const bench = pullBench(
+    () => test,
+    () => fakes,
+  )
+
+  async function atWork() {
+    bench.reset()
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1)
+    await requestMerge(test.db, {
+      orgId: repo.orgId,
+      repoId: repo.id,
+      number: 1,
+      head: "sha:topic-1",
+      base: "main",
+      fix: true,
+      acceptNoChecks: false,
+      by: "Sam",
+      mcp: false,
+      now: bench.now(),
+    })
+    await bench.pass()
+    const run = await bench.run(repo.id)
+    const { task } = fakes.fixer.sessions.get(run.sessionId!)!.run
+    for (const name of PULL_END_TOOLS) expect(task).toContain(name)
+    const end = async () => {
+      fakes.fixer.set(run.sessionId!, {
+        state: "turn_ended",
+        lastMessage: { text: "Done." },
+      })
+      await bench.pass()
+      return bench.run(repo.id)
+    }
+    return { key: keyIn(task)!, end }
+  }
+
+  it("asks a person with its own choices", async () => {
+    const { key, end } = await atWork()
+    const form = {
+      summary: "The runner needs a new key.",
+      question: "Renew the key.",
+      recommended: { action: "fix" },
+      options: [],
+    }
+    const given = { key, found: "The key has expired." }
+    const wrong = await call("ask_person", { ...given, form: ASK })
+    expect(wrong.text).toContain("recommended.action")
+    expect((await call("ask_person", { ...given, form })).failed).toBe(false)
+    expect(await end()).toMatchObject({
+      blockedOn: "The key has expired.",
+      ask: form,
+    })
+  })
+
+  it("says why it should be closed", async () => {
+    const { key, end } = await atWork()
+    const verdict = { key, outcome: "verdict_close", why: "Out of date." }
+    const wrong = await call("end_pull_request_work", verdict)
+    expect(wrong.text).toContain("asks for no verdict")
+    const issueTool = await call("hand_over_change", { key, ...NOTE })
+    expect(issueTool.text).toContain("pull request")
+    const { failed } = await call("end_pull_request_work", {
+      key,
+      outcome: "close_ask",
+      why: "The base has the change.",
+    })
+    expect(failed).toBe(false)
+    expect((await end()).closeWhy).toBe("The base has the change.")
+  })
+
+  it.each([
+    ["pushed", { note: NOTE }],
+    ["leave", { why: "Not worth it." }],
+    ["close_sure", { why: "All of it is in the base." }],
+    ["step_first", { why: "Move the data first.", note: NOTE }],
+  ])("can end with %s", async (outcome, args) => {
+    const { key } = await atWork()
+    const answer = await call("end_pull_request_work", {
+      key,
+      outcome,
+      ...args,
+    })
+    expect(answer).toMatchObject({ failed: false })
+  })
+
+  it("gives a verdict where its task asks for one", async () => {
+    const { key } = await atWork()
+    await test.db.pullRun.updateMany({ data: { judging: true, merge: false } })
+    const given = { key, why: "The rule says so." }
+    const left = { ...given, outcome: "leave" }
+    expect((await call("end_pull_request_work", left)).text).toContain(
+      "asks for a verdict",
+    )
+    const merge = { ...given, outcome: "verdict_merge" }
+    expect((await call("end_pull_request_work", merge)).failed).toBe(false)
+    const row = await test.db.askKey.findFirstOrThrow()
+    expect(row.said).toBe("KAIDO-VERDICT: merge\nThe rule says so.")
+  })
+})
