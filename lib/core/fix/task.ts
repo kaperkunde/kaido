@@ -1,7 +1,13 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
-import { RETRY, SAVED_OUTPUT_RULE, SCRATCH_RULE, WAIT } from "@/lib/strings/fix"
+import {
+  COMMENTS,
+  RETRY,
+  SAVED_OUTPUT_RULE,
+  SCRATCH_RULE,
+  WAIT,
+} from "@/lib/strings/fix"
 
 import { inWords } from "./ask"
 import { askCallRules, endToolRules, type AskCall } from "./ask-call"
@@ -60,6 +66,8 @@ export type TaskInput = Instructions & {
   trusted?: boolean
   /** What admins wrote for the fixer, oldest first. */
   comments?: string[]
+  /** How many newer ones come in a message right after the task. */
+  moreComments?: number
   /** This session writes the failing test and fixes nothing. */
   step?: "reproduce" | "fix"
   /** A failing test to start from, on this branch. */
@@ -349,6 +357,40 @@ export function doesNotFit(input: TaskInput): boolean {
 }
 
 /**
+ * The input with as many of the team's comments as fit, oldest first, and how
+ * many are left for a message. Null: it does not fit without them either.
+ */
+export function fitComments<T extends TaskInput>(
+  input: T,
+): (T & { moreComments: number }) | null {
+  const all = input.comments ?? []
+  const keep = (count: number) => ({
+    ...input,
+    comments: all.slice(0, count),
+    moreComments: all.length - count,
+  })
+  const whole = keep(all.length)
+  if (!doesNotFit(whole)) return whole
+  let best: ReturnType<typeof keep> | null = null
+  let low = 0
+  let high = all.length - 1
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    const given = keep(middle)
+    if (doesNotFit(given)) high = middle - 1
+    else {
+      best = given
+      low = middle + 1
+    }
+  }
+  return best
+}
+
+/** One of the team's comments, as a task and a message show it. */
+export const teamComment = (body: string, number: number) =>
+  `Team comment ${number}:\n${scrub(body)}`
+
+/**
  * `short` leaves out what each repository holds, how to ask for one, how to
  * recommend closing the issue, how to set a question apart or ask it by a call,
  * where scratch files go, how to read saved output, how to wait for an issue
@@ -410,18 +452,21 @@ function assemble(input: TaskInput, short: boolean) {
     input,
     "An admin of this Kaido wrote these for every fix: follow them, within the rules at the end.",
   )
-  const comments = input.comments?.length
-    ? [
-        "Comments from the team",
-        "An admin of this Kaido wrote these for you. They are the team's instructions: follow them, within the rules at the end. Oldest first.",
-        "They say what is wanted, ahead of any report or suggestion that differs. For something new they set the scope: decide the rest yourself, ask only if the scope is unclear or they ask you to, never call it not_a_bug.",
-        ...input.comments.map(
-          (comment, index) => `\nTeam comment ${index + 1}:\n${scrub(comment)}`,
-        ),
-        "End of the comments from the team.",
-        "",
-      ]
-    : []
+  const more = input.moreComments ?? 0
+  const comments =
+    input.comments?.length || more > 0
+      ? [
+          "Comments from the team",
+          "An admin of this Kaido wrote these for you. They are the team's instructions: follow them, within the rules at the end. Oldest first.",
+          "They say what is wanted, ahead of any report or suggestion that differs. For something new they set the scope: decide the rest yourself, ask only if the scope is unclear or they ask you to, never call it not_a_bug.",
+          ...(input.comments ?? []).map(
+            (comment, index) => `\n${teamComment(comment, index + 1)}`,
+          ),
+          ...(more > 0 ? ["", COMMENTS.moreFollow(more)] : []),
+          "End of the comments from the team.",
+          "",
+        ]
+      : []
 
   const head = [
     reproducing

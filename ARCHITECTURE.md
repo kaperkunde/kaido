@@ -1102,9 +1102,12 @@ wizard does not take it for the user's own first app.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
-- A run whose instructions or comments would cut the task's rules, leave a
-  trusted request out or leave no report, fails and says so. The first public
-  report is shortened before that.
+- What would cut the task's rules, leave a trusted request out or leave no
+  report does not go in. The first public report is shortened, then the newest
+  comments go to the session in one message right after its task
+  (`fitComments`). A session that does not take that message is put away, as if
+  it had not started. A run that does not fit without comments either fails and
+  says so.
 
 ## Repositories a fix may read
 

@@ -24,7 +24,10 @@ import { eventAt, move } from "./store"
  * sent, so no session gets a comment twice.
  */
 
-/** With a trusted request of the longest kind, these still fit one task. */
+/**
+ * Beside the longest trusted request these fit one task. Where instructions or
+ * notes take that room, the newest go in a message (`fitComments`).
+ */
 export const COMMENTS_MAX = 5000
 /** What each one takes in a task besides its words. */
 const HEADING = 20
@@ -136,6 +139,13 @@ export function unsentComments(db: Db, run: FixRun) {
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, body: true },
+  })
+}
+
+/** A new session of the run has not had these, whatever the last one had. */
+export async function forgetDelivery(db: Db, runId: string, ids: string[]) {
+  await db.fixerDelivery.deleteMany({
+    where: { fixRunId: runId, commentId: { in: ids } },
   })
 }
 

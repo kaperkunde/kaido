@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest"
 
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
+import { COMMENTS } from "@/lib/strings/fix"
 
 import { COMMENTS_MAX } from "./comments"
-import { buildTask, doesNotFit, scrub, type TaskInput } from "./task"
+import {
+  buildTask,
+  doesNotFit,
+  fitComments,
+  scrub,
+  type TaskInput,
+} from "./task"
 
 const input: TaskInput = {
   repo: "acme/app",
@@ -283,6 +290,37 @@ describe("the fixer's task", () => {
     }
     expect(doesNotFit(old)).toBe(true)
     expect(doesNotFit({ ...old, comments: ["c".repeat(4700)] })).toBe(false)
+  })
+
+  it("keeps the longest request whole beside the longest instructions", () => {
+    const full = {
+      ...input,
+      trusted: true,
+      title: null,
+      summary: null,
+      reasoning: null,
+      reports: [`${"r ".repeat(3990)} the end`],
+      generalInstructions: "g ".repeat(1000),
+      instructions: "i ".repeat(2000),
+      comments: ["c ".repeat(2400), "d ".repeat(80)],
+    }
+    expect(doesNotFit(full)).toBe(true)
+    const given = fitComments(full)!
+    expect(given).toMatchObject({ comments: [], moreComments: 2 })
+    const task = buildTask(given)
+    expect(task).toContain("r  the end")
+    expect(task).toContain(COMMENTS.moreFollow(2))
+    expect(task).toContain("Not checked:")
+  })
+
+  it("leaves no comment for later where all fit, and says when none would do", () => {
+    const comments = ["One", "Two"]
+    expect(fitComments({ ...input, comments })).toMatchObject({
+      comments,
+      moreComments: 0,
+    })
+    const protectedPaths = ["p".repeat(FIXER_TASK_MAX)]
+    expect(fitComments({ ...input, comments, protectedPaths })).toBeNull()
   })
 
   describe("whose reports they are", () => {
