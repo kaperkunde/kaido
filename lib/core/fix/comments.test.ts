@@ -11,6 +11,8 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { COMMENTS } from "@/lib/strings/fix"
+
 import { addFixerComment, COMMENTS_MAX } from "./comments"
 import { queueFixRun } from "./queue"
 import { buildTask } from "./task"
@@ -223,6 +225,103 @@ describe("a comment for the fixer", () => {
     expect(await comment(at.issue.id, `${long}2`)).toMatchObject({
       ok: false,
       code: "INVALID",
+    })
+  })
+
+  describe("beside instructions that leave no room for all of them", () => {
+    const asked = [`First ${"a ".repeat(900)}`, `Then ${"b ".repeat(900)}`]
+    const answer = "Take B, not token=abc123def456"
+
+    async function full() {
+      const at = await setUp()
+      const repo = await test.db.repo.update({
+        where: { id: at.repo.id },
+        data: {
+          fixerInstructions: `${"i ".repeat(1990)}the end`,
+          // Rules that nothing else gives way for.
+          protectedPaths: Array.from(
+            { length: 42 },
+            (_, i) => `${i}${"p".repeat(190)}/**`,
+          ),
+        },
+      })
+      for (const body of [...asked, answer]) await comment(at.issue.id, body)
+      return { ...at, repo }
+    }
+
+    it("sends the newest in one message right after the task", async () => {
+      const at = await full()
+      const id = await queue(at)
+      await pass()
+      const run = await read(id)
+      expect(run).toMatchObject({ state: "session_running", attempts: 1 })
+      expect(run.taskText).toContain("Team comment 1:\nFirst a")
+      expect(run.taskText).not.toContain("Then b")
+      expect(run.taskText).toContain(COMMENTS.moreFollow(2))
+      expect(run.taskText).toContain("Not checked:")
+      await pass()
+      const { messages } = await session(id)
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain(COMMENTS.rest)
+      expect(messages[0]).toContain("Team comment 2:\nThen b")
+      expect(messages[0]).toContain(
+        "Team comment 3:\nTake B, not token=[redacted]",
+      )
+      expect((await shown(at.issue.id)).map((row) => row.sentTo)).toEqual(
+        Array(3).fill([run.number]),
+      )
+    })
+
+    it("puts away a session that does not take it, and tries once more", async () => {
+      const at = await full()
+      const id = await queue(at)
+      const send = fakes.fixer.send
+      let refused: string | null = null
+      fakes.fixer.send = async (sessionId, message) => {
+        if (refused) return send(sessionId, message)
+        refused = sessionId
+        return { ok: false, code: "UNAVAILABLE", message: "No answer." }
+      }
+      await pass()
+      const run = await read(id)
+      expect(run).toMatchObject({ state: "session_running", attempts: 2 })
+      expect(run.sessionId).not.toBe(refused)
+      expect(fakes.fixer.sessions.get(refused!)).toMatchObject({
+        stopped: true,
+        archived: true,
+      })
+      const { messages } = await session(id)
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain("Take B")
+    })
+
+    it("fails when it is refused again, and says who has not had it", async () => {
+      const at = await full()
+      const id = await queue(at)
+      fakes.fixer.refuseSend = true
+      await pass()
+      const run = await read(id)
+      expect(run.state).toBe("failed")
+      expect((await shown(at.issue.id)).at(-1)).toMatchObject({
+        sentTo: [],
+        failed: [run.number],
+      })
+    })
+
+    it("waits for the account's usage limit without using up a try", async () => {
+      const at = await full()
+      const id = await queue(at)
+      const send = fakes.fixer.send
+      fakes.fixer.send = async () => ({
+        ok: false,
+        code: "INVALID",
+        message: "The API answered 429 (You've hit your limit).",
+      })
+      await pass()
+      expect(await read(id)).toMatchObject({ state: "queued", attempts: 0 })
+      fakes.fixer.send = send
+      await pass(24 * 60)
+      expect((await session(id)).messages).toHaveLength(1)
     })
   })
 

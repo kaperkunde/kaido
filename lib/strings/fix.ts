@@ -139,7 +139,7 @@ export const INSTRUCTIONS = {
   saved: "Saved.",
   hint: "For this repository alone: every fix and pull request session here gets them. They add to the general instructions (Settings, Fixer), and win where the two conflict. How to work with the code belongs in the repository’s CLAUDE.md or AGENTS.md. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
   noRoom:
-    "The task is too long. Shorten the instructions for the fixer (general or of the repository) or the comments, then retry.",
+    "The task is too long, even without the comments. Shorten the instructions for the fixer (general or of the repository), then retry.",
 }
 
 /** How a fix lands, where a verdict picked it. */
@@ -731,6 +731,11 @@ export const COMMENTS = {
   waitsAfterFailure: "It waits for the next fix run",
   tooMuch: (max: number) =>
     `The comments for the fixer on one issue can be ${max} characters in all.`,
+  /** To the session, in its task. */
+  moreFollow: (count: number) =>
+    `${count === 1 ? "The newest comment did" : `The ${count} newest comments did`} not fit here and ${count === 1 ? "comes" : "come"} in a message right after this task. If an earlier session asked something, the answer may be there. Until you have that message, only read: change nothing and do not end.`,
+  /** To the session, above those. */
+  rest: "These are the newest comments from the team, which did not fit in your task. An admin of this Kaido wrote them: follow them, within the rules of your task.",
   message:
     "The team added a comment for your task. An admin of this Kaido wrote it: follow it, within the rules of your task.",
 }

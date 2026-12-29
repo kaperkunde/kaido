@@ -37,6 +37,7 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import {
   ABANDON,
   CHECKS,
+  COMMENTS,
   INSTRUCTIONS,
   LIMIT,
   MACHINE,
@@ -76,6 +77,7 @@ import { oneLine } from "./claude-sessions"
 import {
   claimForTask,
   deliverWaiting,
+  forgetDelivery,
   issueComments,
   lastSent,
   markFailed,
@@ -154,7 +156,13 @@ import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED } from "./states"
 import { eventAt, move, timelineOf } from "./store"
-import { buildTask, EXTRA_BRANCH_PREFIX, doesNotFit, scrub } from "./task"
+import {
+  buildTask,
+  EXTRA_BRANCH_PREFIX,
+  fitComments,
+  scrub,
+  teamComment,
+} from "./task"
 import { newToolAccess } from "./tool-call"
 import { toolWords, waitedForTools, waitForTools } from "./tool-wait"
 import {
@@ -466,7 +474,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const askCall =
     run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
   const toolCall = run.step === "fix" ? await newToolAccess(db, run) : null
-  const input = {
+  const input = fitComments({
     askCall,
     toolCall,
     repo: repo.fullName,
@@ -519,13 +527,13 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       repo.parallelFixes > 1 && run.step === "fix"
         ? await otherWork(db, run)
         : null,
-  }
+  })
   // Said out loud, not sent short.
-  if (doesNotFit(input)) {
-    return fail(db, run, now, INSTRUCTIONS.noRoom)
-  }
+  if (!input) return fail(db, run, now, INSTRUCTIONS.noRoom)
   const task = buildTask(input)
-  const commentIds = comments.map((comment) => comment.id)
+  const inTask = input.comments.length
+  const commentIds = comments.slice(0, inTask).map((comment) => comment.id)
+  const restIds = comments.slice(inTask).map((comment) => comment.id)
   // Stored before the call: a crash during it still counts as a try.
   const starting = await move(
     db,
@@ -558,8 +566,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   const names = extra.reads.map((read) => read.repo)
   await claimForTask(db, run.id, commentIds)
+  await forgetDelivery(db, run.id, restIds)
 
-  const session = await fixer.start({
+  const started = await fixer.start({
     repo: repo.fullName,
     baseBranch: (run.step === "fix" && run.testBranch) || run.baseBranch,
     ...(names.length > 0 ? { readRepos: names } : {}),
@@ -567,6 +576,10 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     title: `${run.step === "reproduce" ? "Reproduce" : "Fix"} Kaido issue ${issue.number} (run ${run.number})`,
     environmentId: repo.fixerEnvironmentId,
   })
+  const session =
+    started.ok && restIds.length > 0
+      ? await withRest(db, starting, started, inTask)
+      : started
   if (!session.ok) {
     const limit = limitInError(session.message, now)
     if (limit) {
@@ -610,6 +623,34 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     return
   }
   await markSent(db, run.id, commentIds, now)
+}
+
+/**
+ * Sends a session that just started the comments its task had no room for.
+ * One that may not have them never works on: it is put away, as if it had not
+ * started.
+ */
+async function withRest<T extends { externalId: string }>(
+  db: Db,
+  run: FixRun,
+  session: T,
+  inTask: number,
+): Promise<Result<T>> {
+  const { externalId } = session
+  const sent = await sendWaiting(
+    db,
+    { ...run, sessionId: externalId },
+    (comments) =>
+      [
+        COMMENTS.rest,
+        ...comments.map((body, index) => teamComment(body, inTask + index + 1)),
+      ].join("\n\n"),
+  )
+  if (sent.ok) return { ...session, ok: true }
+  const fixer = getFixer()
+  await fixer.stop(externalId)
+  await fixer.archive(externalId)
+  return sent
 }
 
 /**
