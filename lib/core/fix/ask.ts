@@ -12,6 +12,8 @@ import {
   type AskOption,
 } from "@/lib/core/contracts/ask"
 
+import { WORD_RULES, wordProblems } from "@/lib/core/cards/words"
+
 import { oneLine } from "./claude-sessions"
 import { cutShort } from "./cut"
 import { scrub } from "./scrub"
@@ -37,18 +39,22 @@ export const ISSUE_ASKS: AskAction[] = [
 /** And one on a pull request. */
 export const PULL_ASKS: AskAction[] = ["merge", "fix", "close_pull_request"]
 
-const FORM = `${ASK_MARK} {"summary": "<what this is about, in 1 or 2 sentences>", "question": "<what to do or answer>", "why": "<why you cannot>", "done": "<what you finished and checked>", "recommended": {"action": "...", "answer": "...", "then": "<what happens then>"}, "options": [<0 to ${OPTIONS_MAX} more, like recommended>]}`
+const FORM = `${ASK_MARK} {"summary": "<what is wrong or wanted, and what is needed to decide>", "question": "<one short question?>", "recommended": {"action": "...", "answer": "<the button>"}, "options": [<0 to ${OPTIONS_MAX} more, like recommended>]}`
+
+const HOW_TO_SAY = WORD_RULES.map((rule) => `  ${rule}`)
 
 export const ASK_RULES = [
-  "  Here, first finish and push all that does not need it. End the message with this form as JSON. The person sees only that, on a phone, and does not remember the issue: plain words, one sentence each.",
+  "  Here, first finish and push all that does not need it. End the message with this form as JSON. The person sees only that, on a phone, and does not remember the issue.",
   `  ${FORM}`,
-  '  Each choice is a button. action: comment (sends answer, a few words like "Yes, build it now" or "I did it", to this session), close_fixed, close_wont_fix, close_not_a_bug or hold. Only why, done, then and options may be left out, and answer where it is no comment.',
+  ...HOW_TO_SAY,
+  '  Each choice is a button. action: comment (sends answer, like "Yes, build it" or "It is done", to this session), close_fixed, close_wont_fix, close_not_a_bug or hold. Only options may be left out, and answer where it is no comment.',
 ]
 
 export const PULL_ASK_RULES = [
-  "Then end that message with this form as JSON, in plain words for somebody who sees only that, on a phone:",
+  "Then end that message with this form as JSON, for somebody who sees only that, on a phone:",
   FORM,
-  "Each choice is a button. action: fix (another session tries again), merge or close_pull_request. Leave out answer. Only why, done, then and options may be left out too.",
+  ...HOW_TO_SAY,
+  "Each choice is a button. action: fix (another session tries again), merge or close_pull_request. Leave out answer. Options may be left out too.",
 ]
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -124,7 +130,7 @@ export function readForm(given: unknown, allowed: AskAction[]): ReadForm {
 
 /**
  * The same check for who can still put it right: an option that `readForm`
- * leaves out is a problem here.
+ * leaves out is a problem here, and so are words that do not fit a card.
  */
 export function checkForm(
   given: unknown,
@@ -151,6 +157,7 @@ export function checkForm(
       }
     }
   }
+  if (ask && problems.length === 0) problems.push(...wordProblems(ask))
   return { ask: problems.length === 0 ? ask : null, problems }
 }
 

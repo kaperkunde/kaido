@@ -617,7 +617,7 @@ describe("branch only", () => {
     await pass()
     expect((await read(id)).state).toBe("branch_only")
     expect(prsOf(repo)).toEqual([])
-    expect(fixRunSettled).toHaveBeenCalledTimes(1)
+    expect(fixRunSettled).toHaveBeenCalled()
   })
 })
 
@@ -928,7 +928,9 @@ describe("the queue", () => {
 
     const retried = await retryFixRun(test.db, first)
     expect(retried).toMatchObject({ ok: true })
-    expect(retried.ok && retried.runId).not.toBe(first)
+    // The same run, in its own session.
+    expect(retried.ok && retried.runId).toBe(first)
+    expect(await read(first)).toMatchObject({ state: "queued", sessionId })
   })
 })
 

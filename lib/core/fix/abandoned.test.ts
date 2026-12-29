@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { issueDetail } from "@/lib/core/issues/detail"
+import { holdIssue, resumeIssue } from "@/lib/core/issues/hold"
 import { reviewQueue } from "@/lib/core/issues/overview"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { issuesToReview } from "@/lib/core/review/select"
@@ -232,7 +233,7 @@ describe("a fixer that abandons", () => {
     expect((await read(id)).state).toBe("session_running")
     await say(id, "Still nothing to push.")
     expect((await read(id)).state).toBe("failed")
-    expect((await issueOf(at.issue.id)).status).toBe("open")
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
   })
 
   it("lets a pushed branch win", async () => {
@@ -356,15 +357,18 @@ describe("a fixer that abandons", () => {
       createdAt: new Date(now.getTime() + 1000),
     })
     await say(id, abandon("not_a_bug"))
-    // Open with news: the reviewer looks at it again.
+    // There is news: a person says whether the fixer takes it.
     expect(await issueOf(at.issue.id)).toMatchObject({
-      status: "open",
+      status: "waiting_review",
       closeReason: null,
     })
     expect(await notices(at.issue.id)).toEqual([])
     expect(
       (await issuesToReview(test.db, at.app.orgId)).map((row) => row.id),
-    ).toEqual([at.issue.id])
+    ).toEqual([])
+    expect((await reviewQueue(test.db, at.app.orgId)).items).toMatchObject([
+      { recommended: { kind: "fix", repoId: at.repo.id } },
+    ])
   })
 
   it("does not close over a report that was left out of the task", async () => {
@@ -379,7 +383,7 @@ describe("a fixer that abandons", () => {
     const id = await running(at)
     expect((await read(id)).taskText).not.toContain("every file")
     await say(id, abandon("not_a_bug"))
-    expect((await issueOf(at.issue.id)).status).toBe("open")
+    expect((await issueOf(at.issue.id)).status).toBe("waiting_review")
   })
 
   it("does not close what was a trusted request before its trust went", async () => {
@@ -471,29 +475,25 @@ describe("a trusted request that is fixed already", () => {
     expect(await issueOf(issue.id)).toMatchObject({ closeReason: "fixed" })
   })
 
-  it("still recommends that after Hold and another review", async () => {
+  it("still recommends that after Hold and Resume", async () => {
     const { app, issue, id } = await trusted()
     const ask = { ...ASK, recommended: { action: "close_wont_fix" } }
     await say(id, withAsk("KAIDO-ABANDON: needs_person\nBetter not.", ask))
-    const decide = (
-      source: "human" | "ai",
-      decision: Parameters<typeof applyDecision>[1]["decision"],
-    ) =>
-      applyDecision(test.db, {
-        issueId: issue.id,
-        source,
-        by: source === "human" ? by : undefined,
-        decision,
-        now,
-      })
-    const held = await decide("human", { kind: "hold", reasoning: "" })
-    expect(held.ok).toBe(true)
-    const reviewed = await decide("ai", { kind: "hold", reasoning: "So." })
-    expect(reviewed.ok).toBe(true)
+    const at = { issueId: issue.id, by, now }
+    expect(await holdIssue(test.db, at)).toMatchObject({ ok: true })
+    // Neither ends the hold, nor takes the question's place.
+    const reviewed = await applyDecision(test.db, {
+      issueId: issue.id,
+      source: "ai",
+      decision: { kind: "close", reason: "fixed", reasoning: "So." },
+      now,
+    })
+    expect(reviewed).toMatchObject({ ok: false, code: "CONFLICT" })
+    expect(await resumeIssue(test.db, at)).toMatchObject({ ok: true })
     const { items } = await reviewQueue(test.db, app.orgId)
     expect(items).toMatchObject([
       {
-        question: false,
+        question: true,
         recommended: { kind: "close", reason: "wont_fix" },
         ask: { recommended: { action: "close_wont_fix" } },
       },
@@ -755,8 +755,18 @@ describe("what the fixer asked", () => {
     )
   })
 
-  /** The reviewer says fix, where fixes merge once their checks pass. */
-  async function decidedByReviewer(at: Awaited<ReturnType<typeof setUp>>) {
+  const merging = async () => {
+    const at = await setUp()
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { strategy: "merge_dev", targetBranch: "dev" },
+    })
+    return at
+  }
+
+  it("is a person's to answer, never the reviewer's", async () => {
+    const at = await merging()
+    await asked(at)
     const decided = await applyDecision(
       test.db,
       {
@@ -767,56 +777,14 @@ describe("what the fixer asked", () => {
       },
       { replaceAwaiting: true },
     )
-    if (!decided.ok) throw new Error(decided.message)
-    return test.db.fixRun.findFirstOrThrow({
-      where: { issueId: at.issue.id },
-      orderBy: { number: "desc" },
-    })
-  }
-  const merging = async () => {
-    const at = await setUp()
-    await test.db.repo.update({
-      where: { id: at.repo.id },
-      data: { strategy: "merge_dev", targetBranch: "dev" },
-    })
-    return at
-  }
-
-  it("is not decided and merged with nobody looking", async () => {
-    const at = await merging()
-    await asked(at)
-    const run = await decidedByReviewer(at)
-    expect(run.strategy).toBe("pr")
-    expect(JSON.stringify(run.timeline)).toContain(ABANDON.unanswered)
+    expect(decided).toMatchObject({ ok: false, code: "CONFLICT" })
   })
 
-  it("merges as usual once the team answered, or a person said fix", async () => {
-    const answered = await merging()
-    await asked(answered)
-    await addFixerComment(test.db, {
-      issueId: answered.issue.id,
-      body: "Keep them.",
-      by,
-      now: new Date(now.getTime() + 1000),
-    })
-    expect((await decidedByReviewer(answered)).strategy).toBe("merge_dev")
-
+  it("merges as usual once a person said fix", async () => {
     const chosen = await merging()
     await asked(chosen)
     const id = await decidedByPerson(chosen)
     expect((await read(id)).strategy).toBe("merge_dev")
-  })
-
-  it("is not answered by a comment from before it", async () => {
-    const at = await merging()
-    await addFixerComment(test.db, {
-      issueId: at.issue.id,
-      body: "Mind the exports.",
-      by,
-      now,
-    })
-    await asked(at)
-    expect((await decidedByReviewer(at)).strategy).toBe("pr")
   })
 
   it("is gone once a fix was merged, or the fixer stopped for another reason", async () => {

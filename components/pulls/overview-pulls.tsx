@@ -1,12 +1,13 @@
 import Link from "next/link"
 
-import { listPullRequests } from "@/lib/core/actions/pulls"
+import { WorkCards } from "@/components/cards/work-card"
+import { listPullCards } from "@/lib/core/cards/read"
 import { paths } from "@/lib/core/urls"
-import { runQuery } from "@/lib/server/action"
+import { getDb } from "@/lib/db"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { PULLS } from "@/lib/strings/pulls"
 
 import { KeepFresh } from "./keep-fresh"
-import { PullCards } from "./pull-cards"
 import { PullNotices } from "./pull-notices"
 
 const SHOWN = 5
@@ -17,17 +18,19 @@ const SHOWN = 5
  * nothing is open.
  */
 export async function OverviewPulls() {
-  const result = await runQuery(listPullRequests, { limit: SHOWN })
-  if (!result.ok) return null
+  const org = await currentOrg(await requireAdmin())
+  if (!org) return null
+  const result = await listPullCards(getDb(), org.id, { limit: SHOWN })
   const { total, ready, counts, unreadable } = result
   // A repository that could not be read may well have some open.
-  if (result.pullRequests.length === 0 && unreadable.length === 0) {
+  if (result.cards.length === 0 && unreadable.length === 0) {
     return <KeepFresh />
   }
   // Bots' come last, so the first ones hold every other one there is room for.
-  const shown = result.pullRequests.filter(
-    (pull) => pull.ready || pull.merged || pull.openedBy !== "bots",
-  )
+  const shown = result.cards.filter((_, index) => {
+    const pull = result.rows[index]!
+    return pull.ready || pull.merged || pull.openedBy !== "bots"
+  })
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
@@ -49,7 +52,7 @@ export async function OverviewPulls() {
       <KeepFresh />
       {ready > 0 && <p className="text-success">{PULLS.readyCount(ready)}</p>}
       <PullNotices unreadable={unreadable} />
-      <PullCards pulls={shown} />
+      <WorkCards cards={shown} />
       {counts.bots > 0 && (
         <p className="text-muted-foreground">{PULLS.botsLine(counts.bots)}</p>
       )}

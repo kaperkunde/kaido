@@ -13,7 +13,6 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import { ciCheck, pullBench } from "@/test/pulls"
 
 import { queueFixRun } from "./queue"
-import { timelineOf } from "./store"
 import { readWait } from "./wait"
 
 /** A fix that waits for a pull request somebody opened before it. */
@@ -105,8 +104,7 @@ describe("a run that waits for a pull request", () => {
     })
     const pull = bench.open(repo.fullName, 207, { checks })
     const run = await fix(repo, appId)
-    const asked = () =>
-      test.db.issue.count({ where: waitingForYou(repo.orgId) })
+    const asked = async () => (await waitingForYou(test.db, repo.orgId)).length
     /** Its card, as it is read anew. */
     const listed = async () => {
       await test.db.pullRequestSnapshot.deleteMany()
@@ -145,6 +143,7 @@ describe("a run that waits for a pull request", () => {
     const other = await fix(repo, appId)
     expect((await read(other.id)).state).toBe("session_running")
     await test.db.fixRun.delete({ where: { id: other.id } })
+    await test.db.issue.delete({ where: { id: other.issueId } })
 
     await pass(10)
     expect((await read(run.id)).state).toBe("queued")
@@ -243,7 +242,10 @@ describe("a run that waits for a pull request", () => {
     })
     await pass()
     const ended = await read(next.id)
-    expect(ended).toMatchObject({ state: "cancelled", waitingForPull: null })
-    expect(timelineOf(ended).at(-1)!.detail).toBe(WAIT.issueClosed)
+    expect(ended).toMatchObject({
+      state: "cancelled",
+      waitingForPull: null,
+      outcome: WAIT.issueClosed,
+    })
   })
 })

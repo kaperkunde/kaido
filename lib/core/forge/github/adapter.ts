@@ -286,6 +286,18 @@ export function githubAdapter({
       return result.ok ? ok({ commentId: String(result.data.id) }) : result
     },
 
+    async hasComment(repo, number, mark, since) {
+      const query = new URLSearchParams({ since: since.toISOString() })
+      const result = await list<GithubComment>(
+        repo,
+        `/issues/${number}/comments?${query}`,
+      )
+      if (!result.ok) return result
+      return ok({
+        found: result.rows.some((row) => (row.body ?? "").includes(mark)),
+      })
+    },
+
     async closeIssue(repo, number) {
       const result = await call("PATCH", repo, `/issues/${number}`, {
         state: "closed",

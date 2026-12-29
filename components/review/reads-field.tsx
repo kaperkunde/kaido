@@ -1,6 +1,5 @@
 "use client"
 
-import { Button } from "@kaperkunde/ui/button"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { useState } from "react"
 
@@ -51,33 +50,6 @@ function Warning({
         fixed.fullName,
       )}
     </p>
-  )
-}
-
-/** Answers a fixer that asks for a repository, by giving it. */
-export function GiveButton({
-  asks,
-  fixed,
-  disabled,
-  onClick,
-}: {
-  asks: SuggestedRead[]
-  fixed?: Fixed
-  disabled: boolean
-  onClick: () => void
-}) {
-  return (
-    <div className="flex w-full flex-col items-start gap-1">
-      <Warning reads={asks} fixed={fixed} />
-      <Button
-        size="lg"
-        className="h-auto min-h-11 max-w-full px-3 text-sm break-words whitespace-normal"
-        disabled={disabled}
-        onClick={onClick}
-      >
-        {READS.give(asks.map((read) => read.repo))}
-      </Button>
-    </div>
   )
 }
 

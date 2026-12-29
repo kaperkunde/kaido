@@ -237,7 +237,7 @@ describe("the form", () => {
   it("is refused where it could not be kept whole", async () => {
     const { key } = await running()
     const long = "\\".repeat(400)
-    const ask = { ...ASK, summary: long, question: long, why: long, done: long }
+    const ask = { ...ASK, summary: long, why: long, done: long }
     const tooLong = {
       ...ask,
       options: [1, 2, 3].map((n) => ({
@@ -440,7 +440,7 @@ describe("a session on a pull request", () => {
   )
   const PULL = {
     summary: "The runner needs a new key.",
-    question: "Renew the key.",
+    question: "Renew the key?",
     recommended: { action: "fix" },
     options: [],
   }

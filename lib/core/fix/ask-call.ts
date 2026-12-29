@@ -22,6 +22,7 @@ import { env } from "@/lib/env"
 import {
   Prisma,
   type AskKey,
+  type FixRun,
   type PullRun,
 } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
@@ -186,15 +187,30 @@ const IDLE: Refusal = {
   message: "No session of this run is at work.",
 }
 
-/** The run a key speaks for, while its session is at work. Counts the call. */
+const TOO_MANY: Refusal = {
+  status: 429,
+  code: "RATE_LIMITED",
+  message: "Too many calls.",
+}
+
+/** So many answers in the chat a run may give. */
+const ANSWERS_MAX = 50
+
+/**
+ * The run a key speaks for, while its session is at work. Counts the call, but
+ * for an answer in the chat, which has a limit of its own.
+ */
 export async function admitCall(
   db: Db,
   key: string | null | undefined,
-): Promise<{ row: AskKey & { pullRun: PullRun | null } } | Refusal> {
+  { answer = false } = {},
+): Promise<
+  { row: AskKey & { fixRun: FixRun | null; pullRun: PullRun | null } } | Refusal
+> {
   const row = key?.startsWith(ASK_KEY_PREFIX)
     ? await db.askKey.findUnique({
         where: { keyHash: hashToken(key) },
-        include: { pullRun: true },
+        include: { fixRun: true, pullRun: true },
       })
     : null
   if (!row) {
@@ -205,14 +221,20 @@ export async function admitCall(
     }
   }
   if ((await db.askKey.count({ where: workOf(row.id) })) === 0) return IDLE
+  if (answer) {
+    const given = await db.message.count({
+      where: row.fixRunId
+        ? { fixRunId: row.fixRunId }
+        : { pullRunId: row.pullRunId },
+    })
+    return given < ANSWERS_MAX ? { row } : TOO_MANY
+  }
   // Counted in the database: a restart gives no new ones.
   const counted = await db.askKey.updateMany({
     where: { id: row.id, calls: { lt: ASK_CALLS_MAX } },
     data: { calls: { increment: 1 } },
   })
-  return counted.count === 0
-    ? { status: 429, code: "RATE_LIMITED", message: "Too many calls." }
-    : { row }
+  return counted.count === 0 ? TOO_MANY : { row }
 }
 
 /** Keeps what it sent, in place of anything before. Null: it is kept. */

@@ -1,8 +1,4 @@
-import type {
-  FixState,
-  FixStep,
-  IssueStatus,
-} from "@/lib/generated/prisma/enums"
+import type { FixState, FixStep } from "@/lib/generated/prisma/enums"
 
 import type { QuestionState } from "@/lib/core/fix/question"
 import { FINDING } from "@/lib/strings/findings"
@@ -17,31 +13,6 @@ import {
 import { PCP } from "@/lib/strings/pcp"
 
 import { Pill, type Tone } from "./pill"
-
-const ISSUE: Record<IssueStatus, [string, Tone]> = {
-  new: ["New", "primary"],
-  open: ["Open", "neutral"],
-  waiting_review: ["Waiting for you", "warning"],
-  waiting_reporter: ["Waiting for reporter", "warning"],
-  fix_running: ["Fix running", "primary"],
-  closed: ["Closed", "success"],
-}
-
-/** An issue's status. A maybe-duplicate says so instead. */
-export function StatusBadge({
-  status,
-  maybeDuplicateOf,
-}: {
-  status: IssueStatus
-  /** The other issue's number. */
-  maybeDuplicateOf?: number | null
-}) {
-  if (maybeDuplicateOf && status !== "closed") {
-    return <Pill tone="warning">Possible duplicate of #{maybeDuplicateOf}</Pill>
-  }
-  const [label, tone] = ISSUE[status]
-  return <Pill tone={tone}>{label}</Pill>
-}
 
 const FIX: Record<FixState, [string, Tone]> = {
   queued: ["Queued", "neutral"],

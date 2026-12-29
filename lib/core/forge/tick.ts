@@ -1,3 +1,4 @@
+import { endSilence } from "@/lib/core/chat/talk"
 import { IN_USE, LIVE } from "@/lib/core/apps/live"
 import { runJobs } from "@/lib/core/runner"
 import type { Db } from "@/lib/db"
@@ -6,6 +7,7 @@ import { forgeActivity, forgeNames, forgeStateLines } from "@/lib/strings/forge"
 import { forgeFor } from "./adapters"
 import { queuePendingImports } from "./import"
 import { syncIssueToForge } from "./outlet"
+import { sendPosts } from "./post"
 import { queueRouting } from "./route"
 import { syncRepo } from "./sync"
 
@@ -136,8 +138,10 @@ export async function tick(db: Db, now: Date): Promise<string> {
   const closed = await closeCopies(db, now)
   const pushed = await pushNew(db, now)
   const read = await poll(db, now)
+  const said = await sendPosts(db, now)
+  await endSilence(db, now)
   const worked = await runPending(db, now)
-  return closed + pushed + read + worked === 0
+  return closed + pushed + read + worked + said === 0
     ? "idle"
-    : `closed ${closed}, pushed ${pushed}, polled ${read}, jobs ${worked}`
+    : `closed ${closed}, pushed ${pushed}, polled ${read}, commented ${said}, jobs ${worked}`
 }

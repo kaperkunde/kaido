@@ -44,9 +44,6 @@ export const PCP = {
   remove: "Remove",
 
   card: "The fixer asks to use a tool",
-  cardPcp: "Your PCP asks about this tool too",
-  cardPcpHint:
-    "Kaido passes no answer on to PCP: you give it there. To be asked only here, set the tool to allowed for Kaido's token in PCP.",
   openPcp: "Answer in PCP",
   tool: "Tool",
   tier: {
@@ -58,8 +55,6 @@ export const PCP = {
   why: "Why, in the fixer's words",
   once: "Allow once",
   always: "Always allow for this app",
-  alwaysThen:
-    "Then this tool runs with any arguments and without asking, for every fix of this app, until it does or takes something else. Where an anonymous report is behind a fix, it still asks.",
   /** Why there is no "always". */
   eachTime: {
     destructive: "A tool that can delete or overwrite asks each time.",
@@ -72,7 +67,6 @@ export const PCP = {
   maybePublicRepo:
     "A repository of this app may be public. The fixer reads the answer, and part of it could end up there for anybody to read.",
   no: "No",
-  noThen: "The fixer goes on without it.",
 
   chip: "Asks for a tool",
   /** In a run's timeline. */

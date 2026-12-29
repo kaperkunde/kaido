@@ -33,7 +33,8 @@ action is missing from either door.
 Public forms (portal, sign-in, consent) are plain server actions in
 `lib/actions` and are not in the registry.
 
-So are two admin steps: adding a trusted requester
+So are three admin steps: letting a session's tool call through
+(`approveToolCallAction`), adding a trusted requester
 (`confirmTrustedRequesterAction`) and letting an API key vouch for reporters
 (`trustApiKeyAction`). They take an admin's browser, so they must not become MCP
 tools. An admin's own password (`changePasswordAction`) is left out for the same
@@ -250,6 +251,72 @@ wizard does not take it for the user's own first app.
 - It is refused while a fix is under way. A question that waits is kept, and
   asked again once the app is back.
 
+## One state, one owner
+
+- `lib/core/state` works out what an issue (`issue.ts`) or pull request
+  (`pull.ts`) is at: state, reason, whose it is and who acts next. It is derived
+  from what is stored on each read (`issueStates`), and nothing else decides it:
+  lists, cards, counts, the badge, the pages and MCP all ask there. The stored
+  `Issue.status` and `FixRun.state` stay what they were, but no screen shows them.
+- The states are Triage, Needs you, Fixing, Waiting, On hold and Done. Waiting
+  goes on by itself, On hold only by a person.
+- Triage has an issue until a fix run for it starts (`Issue.fixerSince`), then
+  the fixer keeps it, also once it is opened again. Moving it to another app
+  gives it back. What picks issues for a review leaves the fixer's out.
+- One live run an issue (`lib/core/fix/live.ts`). One whose pull request is with
+  a person is live, so Fix goes on with that run, its branch and pull request.
+- A run that ends without solving its issue becomes a question
+  (`lib/core/review/try-again.ts`).
+- A person's hold (`Issue.heldAt`, `PullHold`, `lib/core/issues/hold.ts`) lies
+  over what is there and changes none of it, so its end puts everything back. A
+  hold behind another issue is a `Verdict` that waits, and no such hold.
+- Closing ends every run (`lib/core/fix/end.ts`), but one whose pull request is
+  with a person.
+- `lib/core/fix/repair.ts` looks once a minute for an issue whose status does
+  not follow its runs, as settling a run can fail half-way. It also ends branches
+  that were merged by hand, and sends on what a reporter answered the fixer.
+
+## The card
+
+- `lib/core/cards` makes one `CardView` from an issue or a pull request, with
+  its question, its answers and the fixed row of buttons in their order.
+  `components/cards/work-card.tsx` draws it, on every screen. Neither has another
+  way to show what waits.
+- A button is an `Act`. `callOf` (`call.ts`) says which registry action it is, so
+  the card, the chat and MCP do the same. The few that only a person's browser
+  may do have none.
+- A button that would do nothing now is left out, and one that is the answer
+  already is not repeated. What protects something asks in a dialog after the
+  press, with the reason the server wants back.
+- Work that belongs in another repository has "Move to X" as its answer
+  (`lib/core/issues/move.ts`). The issue goes to the app that uses it, with
+  what an admin wrote. Where users of this app sent reports, those stay: a new
+  issue is filed there, and this one waits for it.
+- The words are checked in code (`words.ts`): what a session or triage wrote is
+  sent back once, then Kaido's own words take its place.
+
+## Chat and comments
+
+- A person's text about an issue or pull request is stored (`Message`) before
+  anything is done with it (`lib/core/chat/talk.ts`). One that fails keeps it.
+- The model that reads what the text asks for (`understand.ts`) gets that text,
+  the state and the labels of the buttons, and no report, session or forge text
+  but the open question, quoted. It picks one button or one of a few intents.
+  Kaido then runs the registry action in the person's name. Merging, tools and
+  whatever has a confirmation stay a press: the answer shows the button.
+- Else whoever has the issue answers: triage by the model, which has no tools
+  there, or the fixer's session, which gets it as a comment and replies with
+  `answer_chat` or `KAIDO-REPLY:` (`session.ts`).
+- Later runs of triage and the fixer read what was said (`saidBefore`). Only a
+  person's words count as the team's.
+- A comment starts nothing. It goes to the forge as a `ForgePost` row, which is
+  sent until it is there. Each has a mark that is looked for before a second try,
+  so none is posted twice. It stays in Kaido for a confidential issue, looked at
+  again right before sending, and where it repeats a report from outside the
+  forge.
+- What people write on the forge comes in as a `Message` too, as information.
+  Only a trusted requester's is a comment of the team.
+
 ## Open pull requests
 
 - The screens and `list_pull_requests` read only `PullRequestSnapshot`, one row
@@ -292,9 +359,6 @@ wizard does not take it for the user's own first app.
   the list alone: fixed rules first, on what is stored, then the `PullOpinion`
   of this head commit and base. A step or a close by the model counts over
   failing checks. Drafts, and what a fix run still works on, get none.
-- A card (`components/pulls/pull-cards.tsx`) starts with what a person is asked
-  ("What a person is asked"), else with one line on what is next and that nobody
-  has to act (`leadOf`). Then come why, the buttons, and the background.
 - For a fix run's own pull request the summary is the `What:` line of its note,
   or `Cause:` in an older one.
 - `opinion-tick.ts` (its own scheduler area, in the background) asks the
@@ -836,9 +900,9 @@ wizard does not take it for the user's own first app.
   person decides or answers is asked with a form, see "What a person is asked".
 - An answer is the session's words until a person presses it: the button sends
   exactly what is on it, as a team comment.
-- Closing the issue ends a paused run and archives its session, also with a pull
-  request open, which is left to a person. `stop_fix_run` ("Cancel fix") does
-  the same and leaves the issue open, with nothing waiting.
+- Closing the issue ends its run and archives the session, also one at work. A
+  pull request that is open is left to a person. `stop_fix_run` does the same
+  and leaves the issue open, with the question whether to try again.
 - An answer is a team comment. Where it allows what the task ruled out, a
   protected file say, the message tells the session so. Kaido's own checks stay:
   such a change ends as a pull request for a person.
@@ -847,9 +911,9 @@ wizard does not take it for the user's own first app.
   ends the run and archives the session (`endPaused`; the tick finds what no
   decision did).
 - A comment that answers while fixing is off for the repository is kept on the
-  paused run (`answerHeld`), which counts as answered. The issue stays under "Waiting for you"
-  and says so, as a person may still decide otherwise, which ends the run and
-  the answer. The tick sends the same run on once fixing is on (`resumeHeld`),
+  paused run (`answerHeld`), which counts as answered. The issue is Waiting and
+  says for what. A person may still decide otherwise, which ends the run and the
+  answer. The tick sends the same run on once fixing is on (`resumeHeld`),
   landing no riskier than the repository's rules then allow.
 - Whether a question still waits is derived from its issue and the runs after it
   (`questionOf`, `lib/core/fix/question.ts`), never read from the run alone. A
@@ -1047,8 +1111,8 @@ wizard does not take it for the user's own first app.
   also in a trusted request: trust says work may start, not that it is right.
 - It stops for a person only when it found no cause, when the cause is out of
   its reach, when a step is a person's to take, or over scope that nothing
-  settles. The run pauses, so a question never holds the repository. When a new
-  review says fix instead of a person, a new run starts. That run's task quotes the explanation as data (`askedBefore`),
+  settles. The run pauses, so a question never holds the repository. A later
+  run's task quotes the explanation as data (`askedBefore`),
   next to the team's comments, unless a fix has merged since or the fixer
   stopped again for another reason. A trusted run takes it only from a trusted
   run whose reports are all still trusted.
@@ -1195,6 +1259,7 @@ that fills a seam there must keep honouring its override.
   (`readForm`, `lib/core/fix/ask.ts`). An option is an action from a closed
   list, or `comment` with a ready answer; one outside it is dropped. It only
   offers a button: the usual permissions, merge rules and confirmations apply.
+  The card itself is in [The card](#the-card).
 - A fix or pull request session sends the form by a call, or puts it as JSON
   after `KAIDO-ASK:` at the end of its last message ("How a session asks"). Either
   way it ends up in the stored note, and `readSaid` takes it apart. The lines used before still read as a form
@@ -1211,9 +1276,8 @@ that fills a seam there must keep honouring its override.
   and no count does. One card that fails never stops the others.
 - Cut text with `upTo` or `oneLine` (`lib/core/fix/cut.ts`, `claude-sessions.ts`):
   Postgres refuses JSON with half an emoji in it.
-- Below the question is only what helps to answer it (`whyOf`,
-  `lib/core/review/card.ts`). For a fix the reviewer suggests, that is a note of
-  Kaido's from a short list; its reasoning is in the details.
+- What is needed to decide is in the summary. Reasoning, notes and reports are on
+  the page of the issue or pull request.
 - The button of a suggestion is always the stored decision, whatever a form
   says. For a question that recommends closing, that decision is stored with it.
   For a trusted request the last run's finding decides (`foundBy`): no fix is
@@ -1222,8 +1286,7 @@ that fills a seam there must keep honouring its override.
 - A pull request's card is put together when it is listed
   (`lib/core/pulls/ask.ts`): the session's form (`PullRun.ask`), then the
   opinion, then Kaido's words. The main button is the answer to the question. A
-  session's question whose answer cannot be done now gives way to Kaido's, and
-  for `hold` there is no main button. A fix is no answer while a step outside
+  session's question whose answer cannot be done now gives way to Kaido's. A fix is no answer while a step outside
   the code is due, since the fixer merges what it put right.
 - Its words are untrusted plain text. Notes and reports below it are markdown
   drawn by `components/fix/markdown.tsx`: no HTML, no images, and a link shows
@@ -1346,9 +1409,8 @@ that fills a seam there must keep honouring its override.
 
 A design goal: the common actions take few taps on a phone, and happen where
 the thing is listed, without a page change. What waits for a person is decided
-on the Issues screen (`components/review/decision-card.tsx`, the same card on
-the issue's page): one tap to approve or to pick an answer. What fits any issue
-(Hold, a comment, an answer of one's own, another decision) is behind "More".
+on its [card](#the-card), the same on every screen: one tap to approve or to
+pick an answer, and one row with all else that fits.
 Keep one clear confirmation before a merge, a publish or a delete, and none for
 what is easy to undo. An approval must apply to what the person saw.
 
@@ -1395,8 +1457,8 @@ Two stages, and the words never mix them:
 - **Fixing** is what the fixer does afterwards, in fix runs. Its words are in
   `strings/fix.ts`.
 
-A person can be asked in either. The card says which (`CARD.stage`, from
-`fixerNoteStep`). "Review" on a screen means people looking at a pull request.
+A person can be asked in either. The state on the card says which ("Triage needs
+you", "Fixer needs you"). "Review" on a screen means people looking at a pull request.
 `triage_pull_requests` is no part of this: it sorts pull requests over MCP.
 
 A timeline keeps its events as text, and some code compares them with today's

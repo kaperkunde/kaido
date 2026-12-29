@@ -1,0 +1,111 @@
+/** The six states of an issue or a pull request, and why it is in one. */
+
+import type { Owner, Reason, StateName } from "@/lib/core/state/types"
+
+export const STATE: Record<StateName, string> = {
+  triage: "Triage",
+  needs_you: "Needs you",
+  fixing: "Fixing",
+  waiting: "Waiting",
+  on_hold: "On hold",
+  done: "Done",
+}
+
+const NEEDS: Record<Owner, string> = {
+  triage: "Triage needs you",
+  fixer: "Fixer needs you",
+}
+
+/** The bold words: who asks belongs to them. */
+export const stateTitle = (state: StateName, owner: Owner) =>
+  state === "needs_you" ? NEEDS[owner] : STATE[state]
+
+/** What follows them. A name or a number comes with it. */
+export const REASON: Record<Reason, (what: string | null) => string | null> = {
+  new: () => "new",
+  soon: () => "starts soon",
+  scheduled: () => "at the next run",
+  unscheduled: () => "not started yet",
+  no_model: () => "no language model is set up",
+  answered: () => "the reporter answered",
+  reading: () => "reading",
+  writing: () => "writing the question",
+  choosing_app: () => "choosing the app",
+
+  question: () => null,
+  permission: () => "permission",
+  session: () => "its session waits",
+  tool: () => "tool",
+  app: () => "app",
+  failed: () => "the fix failed",
+  stopped: () => "the fix was stopped",
+  no_pull_request: () => "no pull request",
+  reopened: () => "opened again",
+  merge: () => "merge",
+  blocked_merge: () => "the merge is blocked",
+  signed_out: () => "not signed in",
+
+  in_line: () => "in line",
+  working: () => null,
+  tests: () => "tests running",
+  batch: (what) => (what ? `in a batch, ${what}` : "in a batch"),
+  merging: () => "merging",
+
+  reporter: () => "for the reporter",
+  issue: (what) => `for ${what ?? "another issue"}`,
+  pull_request: (what) => `for ${what ?? "another pull request"}`,
+  release: (what) => `for ${what ? `the release of ${what}` : "a release"}`,
+  machine: () => "for a free machine",
+  usage: () => "for Claude usage",
+  fixer_paused: (what) => `for the fixer, paused${what ? ` by ${what}` : ""}`,
+  fixing_off: (what) =>
+    `for fixing to be switched on${what ? ` for ${what}` : ""}`,
+  outside: () => "for something outside the code",
+  author: () => "for its author",
+  forge: () => "for the forge",
+
+  held: (what) => (what ? `by ${what}` : null),
+
+  fixed: () => "fixed",
+  wont_fix: () => "won’t change",
+  not_a_bug: () => "not a bug",
+  spam: () => "spam",
+  duplicate: (what) => (what ? `duplicate of ${what}` : "duplicate"),
+  recovered: () => "works again",
+  merged: () => "merged",
+  closed: () => "closed",
+}
+
+/** Said on a refusal. */
+export const STATE_ERRORS = {
+  withFixer:
+    "The fixer has this issue, so triage does not look at it any more. Press Fix, or write to the fixer.",
+  held: "The issue is on hold. Press Resume first.",
+  pullHeld: "The pull request is on hold. Press Resume first.",
+  closed: "The issue is closed. Reopen it first.",
+  otherRepository: ({ prNumber }: { prNumber: number | null }) =>
+    prNumber === null
+      ? "The fixer works on this issue in another repository. Stop it first."
+      : `This issue has pull request ${prNumber} in another repository. Merge or close that one first.`,
+}
+
+export const HOLD_WORDS = {
+  held: "Put on hold",
+  resumed: "Resumed",
+  run: "On hold",
+  runGoesOn: "Hold ended",
+}
+
+/** Where a fix ended and its issue is not solved. */
+export const TRY_AGAIN = {
+  question: "Try again?",
+  itsBranch: "its branch",
+  branch: (name: string) =>
+    `The fixer pushed ${name} and opened no pull request. Fix opens one.`,
+  ended: (failed: boolean, why: string) =>
+    `The fix ${failed ? "failed" : "was stopped"}${why ? `: ${why}` : "."}`,
+  reopened: "The issue was closed and is open again.",
+  news: "The fixer found nothing to fix, and a report that it had not read came in.",
+  /** In the timeline of a run that goes on. */
+  goesOn: (by?: string) => (by ? `Tried again by ${by}` : "Tried again"),
+}

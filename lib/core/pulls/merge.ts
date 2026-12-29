@@ -8,11 +8,13 @@ import type {
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { getFixer } from "@/lib/core/fix/fixer"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
+import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { ownChecks } from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
 import type { PullRun, PullRunState } from "@/lib/generated/prisma/client"
 import { HOLD, MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { STATE_ERRORS } from "@/lib/strings/state"
 
 import { blockOfRun, stuckOf, type MergeBlock } from "./block"
 import { sharedHead } from "./care"
@@ -91,6 +93,9 @@ async function request(
   if (!repo) return fail("NOT_FOUND", MERGE.noRepo)
   if (repo.connection.provider !== "github") {
     return fail("INVALID", MERGE.github)
+  }
+  if (await pullIsHeld(db, { repoId: repo.id, prNumber: input.number })) {
+    return fail("CONFLICT", STATE_ERRORS.pullHeld)
   }
   const seen = await look(db, { repoId: repo.id, prNumber: input.number })
   if (!seen.ok) return seen

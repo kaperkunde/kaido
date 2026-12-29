@@ -26,7 +26,7 @@ export default async function MainBranchesPage() {
       />
       <KeepFresh />
       {repositories.length > 0 ? (
-        <MainBranchCards repos={repositories} />
+        <MainBranchCards withCards repos={repositories} />
       ) : (
         <EmptyState title={MAIN.noRepos} />
       )}

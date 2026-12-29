@@ -1,8 +1,11 @@
 import type { LlmConfig } from "@kaperkunde/ai"
+import { movesFor } from "@/lib/core/issues/move"
+import { saidBefore } from "@/lib/core/chat/messages"
 import { modelFor } from "@kaperkunde/ai"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { jsonSchema, tool, type ModelMessage } from "ai"
 
+import type { Decider } from "@/lib/core/contracts/seams"
 import type { Decision, VerdictInput } from "@/lib/core/contracts/verdict"
 import { changeAskedOf } from "@/lib/core/fix/companion"
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
@@ -18,6 +21,7 @@ import {
 import { fromLines } from "@/lib/core/trust/describe"
 import { onlyTrustedReports, trustedReports } from "@/lib/core/trust/evaluate"
 import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
+import { endHold } from "@/lib/core/issues/hold"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { ModelError, safeWords } from "@/lib/core/model/failure"
 import { atOnce } from "@/lib/core/model/state"
@@ -32,6 +36,7 @@ import { FINDING } from "@/lib/strings/findings"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 import { UNANSWERED } from "@/lib/strings/review"
+import { STATE_ERRORS } from "@/lib/strings/state"
 
 import { aliveRuns, endDeadRuns, whileAlive } from "./alive"
 import {
@@ -53,7 +58,7 @@ import {
   type PromptNamed,
 } from "./prompt"
 import { isBeingReviewed, issuesInHand } from "./progress"
-import { issuesFreed, issuesToReview } from "./select"
+import { issuesAnswered, issuesFreed, issuesToReview } from "./select"
 
 const CANDIDATES = 8
 /** The app's own come first, so those are never the ones left out. */
@@ -344,6 +349,8 @@ async function reviewOne(
   })
   // Archived since the run began.
   if (!issue || issue.app.archivedAt) return ok({ skipped: true })
+  // The fixer began on it, or a person put it on hold, since then.
+  if (issue.fixerSince || issue.heldAt) return ok({ skipped: true })
 
   // Without rules nobody asked for a delivery, so none is offered.
   const hasRules = Boolean(issue.org.rules.trim() || issue.app.rules.trim())
@@ -362,6 +369,7 @@ async function reviewOne(
   // repositories are only for a request that trusted people alone wrote.
   const trusted = await onlyTrustedReports(db, issue)
   // One repository to fix is not also one to read.
+  const moves = trusted && !asked ? await movesFor(db, issue) : []
   const reads = options
     .filter(
       (option) =>
@@ -404,6 +412,7 @@ async function reviewOne(
     rulesMessage(issue.org.rules, issue.app.rules),
     issueMessage({
       repos,
+      moves,
       notThere,
       reads,
       candidates: alike,
@@ -428,6 +437,11 @@ async function reviewOne(
         notes: issue.activity.map((entry) =>
           entry.type === "fixer_comment" ? scrub(entry.body) : entry.body,
         ),
+        said: await saidBefore(
+          db,
+          { orgId: issue.orgId, issueId: issue.id },
+          { persons: false },
+        ),
         earlier,
       },
     }),
@@ -444,7 +458,7 @@ async function reviewOne(
   for (let attempt = 0; attempt < 2 && !answer; attempt++) {
     const given = await ask(runModel, {
       model,
-      repoIds,
+      repoIds: [...repoIds, ...moves.map(({ id }) => id)],
       canChooseDelivery,
       readNames,
       canSync,
@@ -465,11 +479,20 @@ async function reviewOne(
       problem = read.problem
       continue
     }
+    // To move an issue is a person's to say, also where they are trusted.
+    const { decision } = read.answer
+    if (
+      decision.kind === "fix" &&
+      moves.some(({ id }) => id === decision.repoId)
+    ) {
+      const { reasoning, ...recommended } = decision
+      read.answer.decision = { kind: "human_review", recommended, reasoning }
+    }
     const wrong = await unusable(
       db,
       issue,
       read.answer.decision,
-      repoIds,
+      [...repoIds, ...moves.map(({ id }) => id)],
       shown,
     )
     if (wrong) {
@@ -667,10 +690,13 @@ export async function issuesForRun(
     trigger === "arrival"
       ? [
           ...(onArrival ? await issuesToReview(db, orgId, true) : []),
+          ...(await issuesAnswered(db, orgId)),
           ...(await issuesFreed(db, orgId)),
         ]
       : await issuesToReview(db, orgId)
-  return issues.filter((issue) => !inHand.has(issue.id))
+  return [...new Map(issues.map((issue) => [issue.id, issue])).values()].filter(
+    (issue) => !inHand.has(issue.id),
+  )
 }
 
 /**
@@ -755,7 +781,12 @@ export async function startReviewRun(
 /** "Triage again": one issue, awaited. */
 export async function reviewIssue(
   db: Db,
-  input: { issueId: string; now?: Date },
+  input: {
+    issueId: string
+    now?: Date
+    /** Who pressed it. Their press ends a hold, as any other decision does. */
+    by?: Decider
+  },
 ): Promise<Result<Reviewed>> {
   const config = llmConfig()
   if (!config.enabled) return fail("UNAVAILABLE", OFF)
@@ -768,6 +799,9 @@ export async function reviewIssue(
     return fail("CONFLICT", removalStrings.archivedFirst(issue.app.name))
   }
   if (issue.appUndecided) return fail("CONFLICT", forgeErrors.chooseApp)
+  if (issue.fixerSince) return fail("CONFLICT", STATE_ERRORS.withFixer)
+  const { by } = input
+  if (issue.heldAt && !by) return fail("CONFLICT", STATE_ERRORS.held)
   if (issue.status === "closed" || issue.status === "fix_running") {
     return fail(
       "CONFLICT",
@@ -778,19 +812,22 @@ export async function reviewIssue(
   }
   const model = modelOf(db, config, issue.org.model, true)
   // Under the lock, so that a second press finds the first one's run.
-  const run = await withIssueLock(issue.id, async () =>
-    (await isBeingReviewed(db, issue, new Date()))
-      ? null
-      : db.reviewRun.create({
-          data: {
-            orgId: issue.orgId,
-            trigger: "single",
-            model: model.model,
-            pending: [issue.id],
-            aliveAt: new Date(),
-          },
-        }),
-  )
+  const run = await withIssueLock(issue.id, async () => {
+    if (await isBeingReviewed(db, issue, new Date())) return null
+    if (by) {
+      const now = input.now ?? new Date()
+      await endHold(db, { issueId: issue.id, by, now })
+    }
+    return db.reviewRun.create({
+      data: {
+        orgId: issue.orgId,
+        trigger: "single",
+        model: model.model,
+        pending: [issue.id],
+        aliveAt: new Date(),
+      },
+    })
+  })
   if (!run) return fail("CONFLICT", "This issue is being triaged already.")
   let result: Result<Reviewed>
   try {

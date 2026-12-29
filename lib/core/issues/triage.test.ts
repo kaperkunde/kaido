@@ -91,7 +91,7 @@ const read = (id: string) => test.db.issue.findUniqueOrThrow({ where: { id } })
 async function review(issueId: string, given: Record<string, unknown>) {
   rating = given
   const result = await reviewIssue(test.db, { issueId })
-  expect(result).toMatchObject({ ok: true, kind: "hold" })
+  expect(result).toMatchObject({ ok: true, kind: "human_review" })
   return read(issueId)
 }
 

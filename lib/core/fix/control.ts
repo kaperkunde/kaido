@@ -8,6 +8,7 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import { OUTSIDE, REPRODUCE, WAIT } from "@/lib/strings/fix"
 
 import { openQuestion } from "./abandon"
+import { questionSettled } from "./comments"
 import { getFixer } from "./fixer"
 import { queueFixRun, wakeRepo } from "./queue"
 import { settle } from "./settle"
@@ -20,34 +21,19 @@ import { move } from "./store"
 async function waitsForAnswer(db: Db, run: FixRun): Promise<boolean> {
   const asked = await openQuestion(db, run.issueId)
   if (asked?.run.runId !== run.id) return false
-  const shown = await db.verdict.count({ where: questionOn(run) })
+  const shown = await db.verdict.count({
+    where: {
+      issueId: run.issueId,
+      state: "awaiting_review",
+      fixerNote: run.abandonNote,
+    },
+  })
   return shown > 0
 }
 
-const questionOn = (run: FixRun) => ({
-  issueId: run.issueId,
-  state: "awaiting_review" as const,
-  fixerNote: run.abandonNote,
-})
-
-/** Nobody will answer it any more: the issue is open, and nothing waits. */
-async function dropQuestion(db: Db, run: FixRun) {
-  await withIssueLock(run.issueId, async () => {
-    const { count } = await db.verdict.updateMany({
-      where: questionOn(run),
-      data: { state: "replaced" },
-    })
-    if (count === 0) return
-    await db.issue.updateMany({
-      where: { id: run.issueId, status: "waiting_review" },
-      data: { status: "open" },
-    })
-  })
-}
-
 /**
- * Its session is put away and nothing of it is merged. The issue stays open,
- * also where the run waited for an answer.
+ * Its session is put away and nothing of it is merged. The issue asks a person
+ * whether to try again, also where the run waited for an answer.
  */
 export async function stopFixRun(
   db: Db,
@@ -77,7 +63,6 @@ export async function stopFixRun(
       await getFixer().stop(stopped.sessionId)
     }
     await settle(db, stopped)
-    if (asks) await dropQuestion(db, run)
     await wakeRepo(db, stopped.repoId, "run stopped")
     return ok({ runId })
   }
@@ -140,10 +125,14 @@ export async function startWaitingRun(
   return ok({ runId })
 }
 
-/** A new run for the same issue, with the repository's settings as they are. */
+/**
+ * The same run goes on, with its branch and its pull request. One that never
+ * began is a new run, with the repository's settings as they are.
+ */
 export async function retryFixRun(
   db: Db,
   runId: string,
+  by?: string,
 ): Promise<Result<{ runId: string; number: number }>> {
   const run = await db.fixRun.findUnique({
     where: { id: runId },
@@ -164,12 +153,11 @@ export async function retryFixRun(
     issueId: run.issueId,
     repoId: run.repoId,
     verdictId: run.verdictId,
+    by,
+    goOn: true,
   })
   if (!queued.ok) return queued
-  await db.issue.update({
-    where: { id: run.issueId },
-    data: { status: "fix_running" },
-  })
+  await questionSettled(db, run.issueId)
   return ok({ runId: queued.fixRun.id, number: queued.fixRun.number })
 }
 

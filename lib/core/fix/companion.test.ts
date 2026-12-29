@@ -408,8 +408,8 @@ describe("a change in another repository", () => {
       const run = await fix(at)
       await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
       const { id } = await finding(run.id)
-      const waiting = () =>
-        test.db.issue.count({ where: waitingForYou(at.orgId) })
+      const waiting = async () =>
+        (await waitingForYou(test.db, at.orgId)).length
       expect(await waiting()).toBe(1)
       const { sessionId } = await read(run.id)
       const filed = await executeAction(fileFixerFinding, ctx(at), {

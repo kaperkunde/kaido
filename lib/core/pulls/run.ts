@@ -1,3 +1,4 @@
+import { NOT_OUTSIDE } from "@/lib/core/fix/waits"
 import { isDeepStrictEqual } from "node:util"
 
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
@@ -12,6 +13,8 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
+import { pullTalk } from "@/lib/core/chat/messages"
+import { heardReply } from "@/lib/core/chat/session"
 import type { AskDraft } from "@/lib/core/contracts/ask"
 import { plain, readAbandon } from "@/lib/core/fix/abandon"
 import { PULL_ASKS, readAsk } from "@/lib/core/fix/ask"
@@ -57,7 +60,6 @@ import {
 import { readNote } from "@/lib/core/fix/note"
 import {
   afterLook,
-  NOT_OUTSIDE,
   onGithub,
   outsideRules,
   readOutside,
@@ -137,6 +139,7 @@ import {
   WORKFLOW_JUDGE,
 } from "@/lib/strings/fix"
 import { FINDING } from "@/lib/strings/findings"
+import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 import {
@@ -234,6 +237,10 @@ function isAsItBegan(run: PullRun): boolean {
 
 /** The press was "fix, then merge", and nothing was fixed so far. */
 const isUnfixed = (run: PullRun) => run.toFix !== null && isAsItBegan(run)
+
+/** A person asked for a change in the chat (./ask-fix). No merge goes with it. */
+const askedInChat = (run: PullRun) =>
+  run.toFix !== null && run.trigger === "button" && !run.merge
 
 const DAY = 24 * 60 * MINUTE
 
@@ -982,7 +989,8 @@ async function start(
   const fine = checks.failing.length === 0 && pr.mergeable !== false
   // After a person's press there is nothing left to judge.
   let judging = run.judging && !run.merge
-  const unfixed = run.merge && isUnfixed(run)
+  const inChat = askedInChat(run)
+  const unfixed = (run.merge || inChat) && isUnfixed(run)
   if (fine) {
     // The forge has not said yet whether it conflicts: the next pass asks.
     if (pr.mergeable === null) return forgeAnswered(db, run, now)
@@ -1089,8 +1097,10 @@ async function start(
     judge: judging,
     // One that merges by the rule has no press behind it.
     askedFor: run.merge && run.mergeBy !== null,
+    askedInChat: inChat,
     knownStep: run.merge ? run.acceptedHold : null,
-    toFix: unfixed ? run.toFix : null,
+    // The chat below has the words themselves.
+    toFix: unfixed && !inChat ? run.toFix : null,
     draft: pr.draft,
     running: checks.runs.some(isUnderWay),
     conflicts,
@@ -1105,6 +1115,7 @@ async function start(
       Math.floor((now.getTime() - pr.createdAt.getTime()) / DAY),
     ),
     protectedPaths: protectedFor(repo),
+    ...(await pullTalk(db, run)),
     generalInstructions: repo.org.fixInstructions,
     instructions: repo.fixerInstructions,
     reads: extra.reads,
@@ -1313,12 +1324,13 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     await sessionFailed(db, run, now, PULL_RUN.lost)
     return
   }
-  const polled = await fixer.poll(run.sessionId)
-  if (!polled.ok) {
-    if (overdue) await sessionFailed(db, run, now, polled.message)
-    else await movePull(db, run, { error: polled.message }, now)
+  const answer = await fixer.poll(run.sessionId)
+  if (!answer.ok) {
+    if (overdue) await sessionFailed(db, run, now, answer.message)
+    else await movePull(db, run, { error: answer.message }, now)
     return
   }
+  const polled = await heardReply(db, { pull: run }, answer, now)
   const fresh = heard(run, apart(polled).poll)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { pullRunId: run.id })
@@ -2903,7 +2915,7 @@ export async function advancePull(
   now: Date,
   { session = true }: { session?: boolean } = {},
 ): Promise<void> {
-  if (isOver(run.state)) return
+  if (isOver(run.state) || (await pullIsHeld(db, run))) return
   switch (run.state) {
     case "queued":
     case "starting":

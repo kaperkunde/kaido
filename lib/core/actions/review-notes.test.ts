@@ -7,7 +7,6 @@ import {
 } from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import type { Decision } from "@/lib/core/contracts/verdict"
-import { COMMENTS_MAX } from "@/lib/core/fix/comments"
 import { tick } from "@/lib/core/fix/tick"
 import { COMMENTS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -204,21 +203,20 @@ describe("notes sent with a fix", () => {
     expect(await comments(at.issue.id)).toEqual([])
   })
 
-  it("say so when the comments would not fit a task", async () => {
+  it("are kept and start the fix however much was said before", async () => {
     const at = await setUp()
     await executeAction(commentToFixer, at.ctx, {
       number: at.number,
       text: "a".repeat(3900),
     })
+    const notes = "b".repeat(2000)
     const sent = await executeAction(setVerdict, at.ctx, {
       number: at.number,
       decision: at.fix,
-      notes: "b".repeat(2000),
+      notes,
     })
-    expect(sent).toMatchObject({
-      ok: false,
-      message: COMMENTS.tooMuch(COMMENTS_MAX),
-    })
-    expect(await test.db.fixRun.count()).toBe(0)
+    expect(sent).toMatchObject({ ok: true })
+    expect(await test.db.fixRun.count()).toBe(1)
+    expect((await comments(at.issue.id)).join()).toContain(notes)
   })
 })

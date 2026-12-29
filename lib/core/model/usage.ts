@@ -7,6 +7,7 @@ export const MODEL_PURPOSES = [
   "pull-opinion",
   "workflow",
   "card",
+  "chat",
   "route",
   "check",
 ] as const

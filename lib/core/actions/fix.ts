@@ -935,7 +935,7 @@ export const retryRun = defineAction({
   input: z.object({ runId: id.describe("The run that ended.") }),
   output: z.object({ runId: z.string(), number: z.number().int() }),
   async run(ctx, input) {
-    return retryFixRun(ctx.db, input.runId)
+    return retryFixRun(ctx.db, input.runId, ctx.admin.name)
   },
 })
 

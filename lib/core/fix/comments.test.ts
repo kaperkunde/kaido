@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { issueDetail } from "@/lib/core/issues/detail"
+import { COMMENTS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -11,9 +12,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
-import { COMMENTS } from "@/lib/strings/fix"
-
-import { addFixerComment, COMMENTS_MAX } from "./comments"
+import { addFixerComment, COMMENTS_MAX, taskComments } from "./comments"
 import { queueFixRun } from "./queue"
 import { buildTask } from "./task"
 import { tick } from "./tick"
@@ -139,6 +138,7 @@ describe("a comment for the fixer", () => {
       ok: true,
       sentTo: [number],
       failed: [],
+      taken: true,
     })
     // A double click.
     await comment(at.issue.id, "Look at token=abc123def456")
@@ -204,6 +204,7 @@ describe("a comment for the fixer", () => {
       ok: true,
       sentTo: [],
       failed: [number],
+      taken: false,
     })
     fakes.fixer.refuseSend = false
     await pass()
@@ -218,14 +219,15 @@ describe("a comment for the fixer", () => {
     expect((await read(next)).taskText).toContain("Try this")
   })
 
-  it("has a limit for one issue, so that all of them fit a task", async () => {
+  it("keeps them all, and gives a task the newest that fit", async () => {
     const at = await setUp()
     const long = "a ".repeat(COMMENTS_MAX / 4)
     await comment(at.issue.id, `${long}1`)
-    expect(await comment(at.issue.id, `${long}2`)).toMatchObject({
-      ok: false,
-      code: "INVALID",
-    })
+    await comment(at.issue.id, `${long}2`)
+    expect(await shown(at.issue.id)).toHaveLength(2)
+    const { shown: taken, older } = await taskComments(test.db, at.issue.id)
+    expect(taken.map(({ body }) => body)).toEqual([`${long}2`])
+    expect(older).toHaveLength(1)
   })
 
   describe("beside instructions that leave no room for all of them", () => {
@@ -325,14 +327,19 @@ describe("a comment for the fixer", () => {
     })
   })
 
-  it("leaves room for a trusted request however short the comments are", async () => {
+  it("leaves room for a trusted request however many comments there are", async () => {
     const at = await setUp()
-    const written: string[] = []
-    for (;;) {
-      const body = `Look at file ${written.length} as well`
-      if (!(await comment(at.issue.id, body)).ok) break
-      written.push(body)
-    }
+    await test.db.activityEntry.createMany({
+      data: Array.from({ length: 400 }, (_, i) => ({
+        issueId: at.issue.id,
+        type: "fixer_comment" as const,
+        body: `Look at file ${i} as well`,
+        createdAt: new Date(now.getTime() + i),
+      })),
+    })
+    const { shown: taken } = await taskComments(test.db, at.issue.id)
+    const written = taken.map(({ body }) => body)
+    expect(written.length).toBeLessThan(400)
     const request = `${"a".repeat(7990)} the end`
     const task = buildTask({
       repo: at.repo.fullName,

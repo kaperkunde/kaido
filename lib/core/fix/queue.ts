@@ -8,8 +8,10 @@ import type {
 import { nextFixRunNumber } from "@/lib/core/counters"
 import { reviewedRating } from "@/lib/core/issues/triage"
 import { kaidoJobs } from "@/lib/core/jobs"
+import { cancelCalls } from "@/lib/core/pcp/open"
 import { usedBy } from "@/lib/core/repos/links"
 import { readsAdded } from "@/lib/core/repos/reads"
+import { lastFix } from "@/lib/core/review/try-again"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type {
@@ -17,18 +19,21 @@ import type {
   Issue,
   Prisma,
   Repo,
+  Verdict,
   VerdictSource,
 } from "@/lib/generated/prisma/client"
-import { ABANDON, REPRODUCE, RESUME } from "@/lib/strings/fix"
+import { ABANDON, REPRODUCE, RESUME, WAIT } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
+import { STATE_ERRORS, TRY_AGAIN } from "@/lib/strings/state"
 import { trustActivity } from "@/lib/strings/trust"
 
 import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
 import { handedOver } from "./handover"
+import { goesOnWithFix, liveRun, waits } from "./live"
 import { latestTest } from "./reproduce"
 import { archiveSession, endPaused } from "./settle"
-import { ACTIVE_STATES, CI } from "./states"
+import { ACTIVE_STATES, CI, CLOSED_UNMERGED, NOT_WAITING } from "./states"
 import { move, type TimelineFacts } from "./store"
 
 /** `ciState` of a run a person got for something its session can repair. */
@@ -95,6 +100,8 @@ export async function resumeRun(
       abandonReason: null,
       outcome: null,
       error: null,
+      limitedAt: null,
+      blockedOn: null,
       finishedAt: null,
     },
     now,
@@ -143,9 +150,102 @@ async function firstStep(
   return issue.confidential ? plain : { ...plain, step: "reproduce" as const }
 }
 
+/** Fix on a run that waits: for a person's merge, or for something else. */
+async function goOnWaiting(
+  db: Db,
+  run: FixRun,
+  verdict: Verdict | null,
+  by: string | undefined,
+  now: Date,
+): Promise<Result<QueuedFix>> {
+  if (run.state === "queued") {
+    if (!waits(run)) return ok({ fixRun: run })
+    const started = await move(
+      db,
+      run,
+      { ...NOT_WAITING },
+      now,
+      WAIT.startedBy(by ?? "Kaido"),
+    )
+    if (started && run.waitingForTools) {
+      await cancelCalls(db, { fixRunId: run.id }, now)
+    }
+    await wakeRepo(db, run.repoId, "started by a person")
+    return ok({ fixRun: started ?? run })
+  }
+  if (!goesOnWithFix(run) || !run.sessionId) return ok({ fixRun: run })
+  if (readsAdded(run.reads, verdict?.reads) && run.prNumber) {
+    return fail("CONFLICT", READS.pullOpen)
+  }
+  const resumed = await resumeRun(db, run, TRY_AGAIN.goesOn(by), now, {
+    ...(verdict ? { verdictId: verdict.id } : {}),
+  })
+  return ok({ fixRun: resumed ?? run })
+}
+
+/** Whether there is something of it to go on with. */
+const canGoOn = (run: FixRun): boolean =>
+  ["failed", "cancelled", "branch_only"].includes(run.state) &&
+  run.step === "fix" &&
+  run.outcome !== CLOSED_UNMERGED &&
+  (run.sessionId !== null || run.prNumber !== null || run.branch !== null)
+
 /**
- * Adds a run to a repository's queue. An issue that already has a run under
- * way on that repository gets that run back.
+ * A run that failed or was stopped goes on in its own session, with its branch
+ * and its pull request. One that only pushed a branch opens the pull request.
+ */
+async function tryAgain(
+  db: Db,
+  run: FixRun,
+  repo: Repo,
+  verdict: Verdict | null,
+  by: string | undefined,
+  now: Date,
+): Promise<Result<{ fixRun: FixRun | null }>> {
+  const event = TRY_AGAIN.goesOn(by)
+  const more = readsAdded(run.reads, verdict?.reads)
+  if (more && run.prNumber) return fail("CONFLICT", READS.pullOpen)
+  const verdictId = verdict ? { verdictId: verdict.id } : {}
+  if (run.state === "branch_only" && run.branch) {
+    const opens = await move(
+      db,
+      run,
+      {
+        ...verdictId,
+        state: "branch_pushed",
+        strategy: "pr",
+        deliveryByRules: false,
+        outcome: null,
+        finishedAt: null,
+      },
+      now,
+      event,
+    )
+    if (opens) await wakeRepo(db, run.repoId, "opens its pull request")
+    return ok({ fixRun: opens })
+  }
+  const named = verdict?.delivery ?? run.strategy
+  const lands = named === "branch_only" ? named : landing(repo, named)
+  const resumed = await resumeRun(db, run, event, now, {
+    ...verdictId,
+    attempts: 0,
+    // Too old, gone or never there: it starts anew, from its branch.
+    ...(more
+      ? { reads: verdict!.reads!, sessionId: null, sessionUrl: null }
+      : {}),
+    ...(run.prNumber
+      ? {}
+      : {
+          strategy: lands,
+          deliveryByRules: lands === named && run.deliveryByRules,
+        }),
+  })
+  return ok({ fixRun: resumed })
+}
+
+/**
+ * Adds a run to a repository's queue. An issue has one run at a time: one that
+ * is not over is given back, or goes on (`goOn`).
  */
 export async function queueFixRun(
   db: Db,
@@ -172,15 +272,15 @@ export async function queueFixRun(
   }
   // A fix does not wait on a run that only reproduces: it queues behind it.
   // A request to reproduce gets back any run under way.
-  const existing = await db.fixRun.findFirst({
-    where: {
-      issueId: issue.id,
-      repoId: repo.id,
-      state: { in: ACTIVE_STATES },
-      ...(reproduceOnly ? {} : { reproduceOnly: false }),
-    },
-  })
-  if (existing) return ok({ fixRun: existing })
+  const existing = reproduceOnly
+    ? await db.fixRun.findFirst({
+        where: {
+          issueId: issue.id,
+          repoId: repo.id,
+          state: { in: ACTIVE_STATES },
+        },
+      })
+    : await liveRun(db, issue.id)
 
   // What the verdict picked, held against the settings as they are now.
   const verdict = input.verdictId
@@ -194,6 +294,27 @@ export async function queueFixRun(
       })
     : null
   const now = new Date()
+  if (existing && existing.state !== "paused") {
+    if (existing.repoId === repo.id) {
+      const goesOn =
+        input.goOn && !reproduceOnly
+          ? await goOnWaiting(db, existing, verdict, input.by, now)
+          : ok({ fixRun: existing })
+      return goesOn
+    }
+    // One run for an issue: what is not under way yet makes room.
+    if (existing.state !== "queued" || existing.prNumber !== null) {
+      return fail("CONFLICT", STATE_ERRORS.otherRepository(existing))
+    }
+    await move(
+      db,
+      existing,
+      { state: "cancelled", outcome: RESUME.ended },
+      now,
+      RESUME.ended,
+    )
+    await archiveSession(existing)
+  }
   const asking = reproduceOnly ? null : await waitingRun(db, issue.id)
   const paused = asking?.repoId === repo.id ? asking : null
   if (paused && verdict?.source !== "ai") {
@@ -235,6 +356,13 @@ export async function queueFixRun(
     )
     if (resumed && more) await archiveSession(paused)
     if (resumed) return ok({ fixRun: resumed })
+  }
+  if (input.goOn && !reproduceOnly && !paused) {
+    const last = await lastFix(db, issue.id)
+    if (last?.repoId === repo.id && canGoOn(last)) {
+      const again = await tryAgain(db, last, repo, verdict, input.by, now)
+      if (!again.ok || again.fixRun) return again as Result<QueuedFix>
+    }
   }
   const picked = verdict?.delivery === "branch_only" ? null : verdict?.delivery
   const strategy = landing(repo, picked)

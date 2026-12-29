@@ -124,7 +124,7 @@ describe("the tools", () => {
     ).toEqual([])
     const { tools } = (await rpc("tools/list")) as { tools: { name: string }[] }
     expect(tools.map(({ name }) => name).sort()).toEqual(
-      [...new Set([...FIX_END_TOOLS, ...PULL_END_TOOLS])].sort(),
+      [...new Set([...FIX_END_TOOLS, ...PULL_END_TOOLS, "answer_chat"])].sort(),
     )
     const { task } = await running()
     for (const name of FIX_END_TOOLS) expect(task).toContain(name)
@@ -405,7 +405,7 @@ describe("a pull request run", () => {
     const { key, end } = await atWork()
     const form = {
       summary: "The runner needs a new key.",
-      question: "Renew the key.",
+      question: "Renew the key?",
       recommended: { action: "fix" },
       options: [],
     }

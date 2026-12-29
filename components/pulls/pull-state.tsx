@@ -1,9 +1,9 @@
 import { Pill, type Tone } from "@/components/shared/pill"
 import type { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { LIMIT } from "@/lib/strings/fix"
-import { JUDGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { JUDGE, OPINION, PULL_RUN } from "@/lib/strings/pulls"
 
-import type { PullRow } from "./pull-cards"
+import type { PullRow } from "@/lib/core/pulls/list"
 
 const TONES: Record<PullRunState, Tone> = {
   queued: "neutral",
@@ -26,33 +26,6 @@ const VERDICT_TONES: Record<PullVerdict, Tone> = {
   close: "neutral",
   person: "warning",
   step: "warning",
-}
-
-type Lead = { label: string | null; text: string }
-
-/**
- * The one line on what is next, and whose move it is, where nothing is asked
- * (./pull-cards has the question). Null for a closed one: why it was closed
- * says it all.
- */
-export function leadOf(pull: PullRow): Lead | null {
-  if (pull.closed) return null
-  if (pull.merged) return { label: null, text: PULL_RUN.state.merged }
-  return {
-    label: pull.needsYou ? PULL_RUN.needsYou : PULLS.noMove,
-    text: pull.waitsFor ?? PULLS.ready,
-  }
-}
-
-export function LeadLine({ label, text }: Lead) {
-  return (
-    <div className="mt-1">
-      {label && <p className="text-muted-foreground text-sm">{label}</p>}
-      <p className="font-semibold wrap-anywhere">
-        <bdi>{text}</bdi>
-      </p>
-    </div>
-  )
 }
 
 /** Why there is no opinion to show. */

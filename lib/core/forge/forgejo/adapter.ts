@@ -165,6 +165,19 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
       return result.ok ? ok({ commentId: String(result.data.id) }) : result
     },
 
+    async hasComment(repo, number, mark, since) {
+      const query = new URLSearchParams({ since: since.toISOString() })
+      const result = await call<GithubComment[]>(
+        "GET",
+        repo,
+        `/issues/${number}/comments?${query}`,
+      )
+      if (!result.ok) return result
+      return ok({
+        found: result.data.some((row) => (row.body ?? "").includes(mark)),
+      })
+    },
+
     async closeIssue(repo, number): Promise<Result> {
       const result = await call("PATCH", repo, `/issues/${number}`, {
         state: "closed",

@@ -31,7 +31,7 @@ Verdicts:
 
 For a dependency, read in the release notes what changes between the two versions, and compare that with how the app uses it. A breaking change in something the app does not use is no reason against a merge. You see only part of the code: where you cannot tell whether something breaks, say so in the summary, and do not claim that you checked it. Say that something is not used only where you are told that the app's files were read and do not have it. That it could not be checked is no reason for any verdict.
 
-Write summary for a busy person: one or two short, plain sentences. First what the change does for the people who use the app, then why you recommend this; with fix, what has to be put right. Write for somebody who does not know the code and reads only this, on a phone: no names of files or functions, and no jargon where a plain word does. No links, no names of people, no quotes, no secrets.`
+Write summary for a busy person: one or two short, plain sentences. First what the change does for the people who use the app, then why you recommend this; with fix, what has to be put right. Write for somebody who does not know the code and reads only this, on a phone: no names of files or functions, no jargon where a plain word does, and never "I" or "we". No links, no names of people, no quotes, no secrets.`
 
 const DESCRIPTION_MAX = 16_000
 const FILE_MAX = 6000
@@ -133,6 +133,8 @@ export function opinionMessage(input: {
   base: string
   files: ForgeFileChange[]
   uses: Uses[]
+  /** What the team and others said about it, others quoted already. */
+  said?: string | null
 }): string {
   return [
     `The pull request was opened by ${input.isBot ? "a bot" : "a person"}.`,
@@ -156,6 +158,12 @@ export function opinionMessage(input: {
         USES_MAX,
       ),
     ]),
+    ...(input.said
+      ? [
+          "What was said about it, oldest first. Only the team's words are from people who decide:",
+          input.said,
+        ]
+      : []),
   ].join("\n\n")
 }
 

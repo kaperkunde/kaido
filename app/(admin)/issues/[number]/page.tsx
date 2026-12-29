@@ -1,45 +1,35 @@
+import Link from "next/link"
 import { notFound } from "next/navigation"
 
-import { WaitingFix } from "@/components/fix/waiting-fix"
+import { FixerCard, IssueCard } from "@/components/cards/show"
+import { Talk } from "@/components/cards/talk"
 import { Findings, RefileFixerIssue } from "@/components/fix/findings"
 import { CommentDelivery } from "@/components/fix/fixer-words"
-import { FixerPause } from "@/components/fix/fixer-pause"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
-import { PermissionsAsked } from "@/components/fix/permissions-asked"
-import { ToolsAsked } from "@/components/pcp/tools-asked"
 import { Reproduction } from "@/components/fix/reproduction"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { AddWatcher } from "@/components/issues/add-watcher"
 import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
 import { ConfidentialLeft } from "@/components/issues/confidential-left"
-import { CloseOrReopen } from "@/components/issues/header-actions"
 import { MoreMenu } from "@/components/issues/more-menu"
+import { AskedBackground } from "@/components/issues/asked-background"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
-import { AppChoice, MoveToApp } from "@/components/review/app-choice"
+import { MoveToApp } from "@/components/review/app-choice"
 import { Rating } from "@/components/review/rating"
-import {
-  ReviewProgress,
-  ReviewRefresh,
-} from "@/components/review/review-progress"
-import { RunButton } from "@/components/review/run-button"
-import { underWay } from "@/components/review/under-way"
+import { ReviewRefresh } from "@/components/review/review-refresh"
 import { VerdictPicker } from "@/components/review/verdict-picker"
-import { landingsOf } from "@/components/review/landings"
-import { WaitingDecision } from "@/components/review/waiting-decision"
 import { ChannelChip } from "@/components/shared/channel-chip"
-import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
-import { StatusBadge } from "@/components/shared/status-badge"
 import { TrustChip } from "@/components/shared/trust-chip"
-import { getFixSetup } from "@/lib/core/actions/fix"
 import { getIssue } from "@/lib/core/actions/review"
+import { forgeNames } from "@/lib/strings/forge"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { FINDING } from "@/lib/strings/findings"
 import { COMMENTS } from "@/lib/strings/fix"
-import { appChoiceCopy, forgeNames } from "@/lib/strings/forge"
 import { UI } from "@/lib/strings/review"
 import { confidentialCopy, trustCopy } from "@/lib/strings/trust"
 
@@ -51,11 +41,11 @@ export default async function IssuePage({
   params: Promise<{ number: string }>
 }) {
   const number = Number((await params).number)
-  const [detail, setup] = await Promise.all([
+  const [detail, org] = await Promise.all([
     runQuery(getIssue, { number }),
-    runQuery(getFixSetup, {}),
+    requireAdmin().then(currentOrg),
   ])
-  if (!detail.ok) notFound()
+  if (!detail.ok || !org) notFound()
   const { issue, awaiting, fixRepos, watchers, appChoice } = detail
   const provider = issue.provider ?? issue.forgeProvider ?? undefined
   const closed = issue.status === "closed"
@@ -185,39 +175,17 @@ export default async function IssuePage({
   return (
     <>
       <ReviewRefresh reviews={[issue.review]} />
-      <PageHeader
-        back={{ href: paths.issues(), label: UI.issues }}
-        title={
-          <span className="break-words">
-            #{issue.number} {issue.title}
-          </span>
-        }
-        description={
-          <>
-            {issue.appName} · {UI.opened}{" "}
-            <RelativeTime date={issue.createdAt} /> ·{" "}
-            {UI.reports(issue.reports)}
-          </>
-        }
-        actions={
-          <>
-            {/* A new issue has its own, beside its status. */}
-            {!busy && !issue.appUndecided && !issue.review && (
-              <RunButton number={number} variant="outline" />
-            )}
-            <CloseOrReopen number={number} closed={closed} />
-            <MoreMenu number={number} confidential={issue.confidential} />
-          </>
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          href={paths.issues()}
+          className="text-muted-foreground inline-flex min-h-11 items-center text-sm hover:underline md:min-h-8"
+        >
+          ← {UI.issues}
+        </Link>
+        <MoreMenu number={number} confidential={issue.confidential} />
+      </div>
+      <IssueCard number={number} page />
       <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge
-          status={issue.status}
-          maybeDuplicateOf={issue.maybeDuplicateOf}
-        />
-        {issue.review && (
-          <ReviewProgress number={number} review={issue.review} />
-        )}
         <Rating
           number={number}
           kind={issue.kind}
@@ -239,7 +207,11 @@ export default async function IssuePage({
           </Pill>
         )}
         {issue.duplicateOf && <Pill>{UI.duplicate(issue.duplicateOf)}</Pill>}
+        {issue.maybeDuplicateOf && (
+          <Pill>{UI.maybeSame(issue.maybeDuplicateOf)}</Pill>
+        )}
         <span className="text-muted-foreground text-xs">
+          {UI.opened} <RelativeTime date={issue.createdAt} /> ·{" "}
           {UI.watchers(issue.watchers)}
         </span>
         <ForgeIssueLink issueId={issue.id} />
@@ -255,28 +227,14 @@ export default async function IssuePage({
 
       {issue.confidential && <ConfidentialLeft left={issue.confidentialLeft} />}
 
-      {appChoice?.undecided && !closed && (
-        <section
-          className={`${CARD} ${appChoice.choosing ? "" : "border-warning"} flex flex-col gap-2`}
-        >
-          <h2>{appChoiceCopy.title}</h2>
-          <p className="break-words">
-            {appChoice.choosing ? appChoiceCopy.choosingHint : appChoice.reason}
-          </p>
-          <AppChoice
-            number={number}
-            suggested={appChoice.suggested}
-            apps={appChoice.apps}
-          />
-        </section>
-      )}
       {appChoice && !appChoice.undecided && !closed && (
         <MoveToApp number={number} apps={appChoice.apps} />
       )}
 
-      <PermissionsAsked issueId={issue.id} />
-      <ToolsAsked issueId={issue.id} />
-      <WaitingDecision detail={detail} repos={landingsOf(setup)} />
+      <LinkedPulls issueId={issue.id} />
+      <FixerCard issueId={issue.id} />
+      {awaiting && <AskedBackground {...awaiting} />}
+      <Talk orgId={org.id} target={{ number }} />
 
       <Findings
         title={FINDING.filedBy}
@@ -296,23 +254,9 @@ export default async function IssuePage({
         hint={FINDING.hint}
         findings={detail.fixerFindings}
       />
-      <WaitingFix issueId={issue.id} number={number} />
-      <LinkedPulls issueId={issue.id} />
-      <FixerPause issueId={issue.id} />
 
       {/* Always in sight: not inside a tab. */}
-      <Composer
-        number={number}
-        waiting={Boolean(awaiting)}
-        answers={
-          !awaiting?.askedBy?.resumes
-            ? undefined
-            : fixRepos.some((repo) => repo.id === awaiting.askedBy!.repoId)
-              ? "now"
-              : "later"
-        }
-        reviewable={!busy && !issue.appUndecided && !underWay(issue.review)}
-      />
+      <Composer number={number} />
 
       <Reproduction
         number={number}

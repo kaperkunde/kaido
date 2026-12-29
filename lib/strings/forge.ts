@@ -202,7 +202,6 @@ export const appChoiceCopy = {
   title: "Which app is this for?",
   undecided: "App not chosen",
   choosing: "Triage is choosing the app",
-  choosingHint: "Triage is choosing the app. You can choose first.",
   suggested: (app: string) => `Suggested: ${app}`,
   choose: (app: string) => app,
   move: "Move to app",

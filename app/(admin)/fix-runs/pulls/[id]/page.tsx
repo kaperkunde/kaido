@@ -2,12 +2,11 @@ import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
+import { PullCard } from "@/components/cards/show"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerNote } from "@/components/fix/fixer-words"
-import { PermissionCard } from "@/components/fix/permission-card"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { WaitsForMachine, WaitsOutside } from "@/components/fix/waits-outside"
-import { BlockCard } from "@/components/pulls/block-card"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
 import { Judged, PullStatePill } from "@/components/pulls/pull-state"
 import { StopRunButton } from "@/components/pulls/stop-run-button"
@@ -82,21 +81,8 @@ export default async function PullRunPage({
           !isOver(run.state) && <p className="break-words">{waits}</p>}
       </div>
 
-      {run.block && (
-        <BlockCard
-          block={run.block}
-          repoId={run.repoId}
-          runId={isOver(run.state) ? null : run.id}
-        />
-      )}
-
-      {run.permission && (
-        <PermissionCard
-          pull
-          runId={run.id}
-          asked={run.permission}
-          sessionUrl={run.sessionUrl}
-        />
+      {!isOver(run.state) && (
+        <PullCard repoId={run.repoId} number={run.number} />
       )}
 
       {run.waitingForIssue && (

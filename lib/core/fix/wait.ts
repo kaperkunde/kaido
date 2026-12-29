@@ -1,3 +1,5 @@
+import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
+import { WAIT_MARK } from "@/lib/core/fix/waits"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
 import type { FixRun, WaitUntil } from "@/lib/generated/prisma/client"
@@ -16,7 +18,6 @@ import { move } from "./store"
  * circle can form.
  */
 
-export const WAIT_MARK = "KAIDO-WAIT:"
 const FIRST_LINE = /^KAIDO-WAIT: #?(\d{1,9}) (merged|pull_request)[ \t]*$/
 const PULL_LINE = /^KAIDO-WAIT: pull request #?(\d{1,9})[ \t]*$/
 const TOOL_LINE = /^KAIDO-WAIT: tools[ \t]*$/
@@ -25,7 +26,6 @@ const ISSUE_LINE = /^KAIDO-WAIT: (kaido )?#?(\d{1,9}) live[ \t]*$/
 /** A run waits at most this often, and once for each issue. */
 export const MAX_WAITS = 2
 /** Then it goes on without the other one. */
-export const MAX_WAIT_MS = 3 * 24 * 60 * 60_000
 /** Between two looks at a pull request that a person has to merge. */
 const LOOK_EVERY_MS = 10 * 60_000
 

@@ -2,7 +2,8 @@ import {
   CompletedToggle,
   hidesCompleted,
 } from "@/components/fix/completed-toggle"
-import { FixerPause, PauseFixes } from "@/components/fix/fixer-pause"
+import { FixerCard } from "@/components/cards/show"
+import { PauseFixes } from "@/components/fix/fixer-pause"
 import { FixRunList } from "@/components/fix/fix-run-list"
 import { ArrivalSwitch } from "@/components/review/arrival-switch"
 import { PullRunList } from "@/components/pulls/pull-run-list"
@@ -39,7 +40,7 @@ export default async function FixRunsPage({
           </>
         }
       />
-      <FixerPause />
+      <FixerCard />
       {schedule.ok && (
         <section className="border-border bg-card rounded-card flex flex-col gap-2 border p-4">
           <ArrivalSwitch on={schedule.onArrival} />

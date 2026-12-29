@@ -28,6 +28,7 @@ import { findApp } from "@/lib/core/portal/apps"
 import { redeemLink } from "@/lib/core/portal/confirm"
 import { portalReplyUrl, submitReply } from "@/lib/core/portal/reply"
 import { submitReport } from "@/lib/core/portal/submit"
+import { TRY_AGAIN } from "@/lib/strings/state"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -1147,11 +1148,25 @@ describe("the requester replies", () => {
     await push(at, row.id)
     for (let i = 0; i < passes; i++) await pass()
     await comment(at, forge, SAM)
+    await pass()
     await pass(5)
-    await pass(5)
+    // It is a person's from here on. The fixer has read it, and may change it.
     const run = await latestRun(row.id)
-    expect(run.state).toBe("pr_for_human")
-    expect(run.outcome).toContain("replied")
+    expect(JSON.stringify(run.timeline)).toContain("replied")
+    expect(run).toMatchObject({ state: "session_running", strategy: "pr" })
+    const { messages } = fakes.fixer.sessions.get(run.sessionId!)!
+    expect(messages.join()).toContain("do not build this")
+    const branch = await push(at, row.id)
+    fakes.fixer.set(run.sessionId!, {
+      state: "turn_ended",
+      branch,
+      lastMessage: {
+        text: "Done.",
+        at: new Date(+now + 1000).toISOString(),
+      },
+    })
+    for (let i = 0; i < 3; i++) await pass(5)
+    expect((await latestRun(row.id)).state).toBe("pr_open")
     expect(merges()).toEqual([])
   })
 
@@ -1199,47 +1214,30 @@ describe("the requester answers a run that found nothing to fix", () => {
   }
   const STILL = "It is still broken in the newest version."
 
-  it("the reviewer reads it, and its fix is recommended", async () => {
-    const { at, id } = await answered(STILL)
-    const due = await issuesToReview(test.db, at.org.id)
-    expect(due.map((issue) => issue.id)).toContain(id)
-    answer = { kind: "fix", repoId: at.repo.id }
-    await review(id)
-    expect(JSON.stringify(requests)).toContain(STILL)
-    expect(await latestVerdict(id)).toMatchObject({
-      kind: "human_review",
-      recommended: { kind: "fix", repoId: at.repo.id, delivery: "pr" },
-      ask: { recommended: { action: "fix" } },
-    })
-  })
-
-  it.each([
-    { kind: "close", reason: "fixed" },
-    { kind: "human_review", recommended: { kind: "close", reason: "fixed" } },
-    { kind: "hold" },
-  ])("closing is never recommended: %o", async (verdict) => {
-    const { at, id } = await answered(STILL)
-    answer = verdict
-    await review(id)
-    expect((await latestVerdict(id)).recommended).toEqual({ kind: "hold" })
-    // Also where no repository can be told.
-    await test.db.repo.update({
-      where: { id: at.repo.id },
-      data: { fixingEnabled: false },
-    })
-    await reviewIssue(test.db, { issueId: id })
-    expect((await latestVerdict(id)).recommended).toEqual({ kind: "hold" })
-  })
-
-  it("without a word from them, no fix is recommended", async () => {
-    const { at, id } = await answered(null)
-    answer = { kind: "fix", repoId: at.repo.id }
-    await review(id)
-    expect((await latestVerdict(id)).recommended).toEqual({
-      kind: "close",
-      reason: "fixed",
-    })
-  })
+  it.each([[STILL], [null]])(
+    "a person is asked, and triage does not take it: %s",
+    async (said) => {
+      const { at, id } = await answered(said)
+      const due = await issuesToReview(test.db, at.org.id)
+      expect(due.map((issue) => issue.id)).not.toContain(id)
+      expect(await latestVerdict(id)).toMatchObject({
+        kind: "human_review",
+        // Never a merge of its own.
+        recommended: { kind: "fix", repoId: at.repo.id, delivery: "pr" },
+        ask: {
+          question: TRY_AGAIN.question,
+          recommended: { action: "fix" },
+        },
+      })
+      answer = { kind: "close", reason: "fixed" }
+      expect(await reviewIssue(test.db, { issueId: id })).toMatchObject({
+        ok: false,
+        code: "CONFLICT",
+      })
+      expect(requests).toEqual([])
+      expect((await issueRow(id)).status).toBe("waiting_review")
+    },
+  )
 })
 
 describe("ways in that are closed", () => {

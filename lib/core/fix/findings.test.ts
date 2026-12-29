@@ -751,9 +751,7 @@ describe("a run", () => {
     it("asks nobody, holds no place, and goes on once it is solved", async () => {
       const at = await setUp()
       const run = await waits(at)
-      expect(
-        await test.db.issue.count({ where: waitingForYou(at.orgId) }),
-      ).toBe(0)
+      expect((await waitingForYou(test.db, at.orgId)).length).toBe(0)
       const other = await fix(at)
       expect((await read(other.id)).state).toBe("session_running")
       await test.db.fixRun.delete({ where: { id: other.id } })
@@ -905,9 +903,7 @@ describe("a run", () => {
           waitingForIssue: { number: issue.number, organization: null },
         },
       })
-      expect(
-        await test.db.issue.count({ where: waitingForYou(at.orgId) }),
-      ).toBe(0)
+      expect((await waitingForYou(test.db, at.orgId)).length).toBe(0)
       const other = await fix(at)
       expect((await read(other.id)).state).toBe("session_running")
       await test.db.fixRun.delete({ where: { id: other.id } })

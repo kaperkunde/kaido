@@ -1,9 +1,9 @@
-import { listOpenPulls } from "@/lib/core/pulls/list"
+import { WorkCards } from "@/components/cards/work-card"
+import { listPullCards } from "@/lib/core/cards/read"
 import { getDb } from "@/lib/db"
 import { requireAdmin } from "@/lib/server/session"
 
 import { KeepFresh } from "./keep-fresh"
-import { PullCards } from "./pull-cards"
 
 /**
  * The open pull requests of an issue's fix runs, or of one run, and those that
@@ -40,15 +40,15 @@ export async function LinkedPulls(
   )
   const found = await Promise.all(
     [...wanted.values()].map(({ orgId, repoId, number }) =>
-      listOpenPulls(db, orgId, { repoId, number }),
+      listPullCards(db, orgId, { repoId, number }),
     ),
   )
-  const pulls = found.flatMap((list) => list.items)
-  if (pulls.length === 0) return null
+  const cards = found.flatMap((list) => list.cards)
+  if (cards.length === 0) return null
   return (
     <>
       <KeepFresh />
-      <PullCards pulls={pulls} merge />
+      <WorkCards cards={cards} />
     </>
   )
 }

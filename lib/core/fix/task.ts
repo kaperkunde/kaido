@@ -66,6 +66,12 @@ export type TaskInput = Instructions & {
   trusted?: boolean
   /** What admins wrote for the fixer, oldest first. */
   comments?: string[]
+  /** How to answer what the team wrote in the chat. */
+  replyRule?: string | null
+  /** What triage, the fixer and people on the forge said. Quoted already. */
+  said?: string | null
+  /** How many older ones are left out. */
+  olderComments?: number
   /** How many newer ones come in a message right after the task. */
   moreComments?: number
   /** This session writes the failing test and fixes nothing. */
@@ -453,17 +459,20 @@ function assemble(input: TaskInput, short: boolean) {
     "An admin of this Kaido wrote these for every fix: follow them, within the rules at the end.",
   )
   const more = input.moreComments ?? 0
+  const older = input.olderComments ?? 0
   const comments =
     input.comments?.length || more > 0
       ? [
           "Comments from the team",
           "An admin of this Kaido wrote these for you. They are the team's instructions: follow them, within the rules at the end. Oldest first.",
           "They say what is wanted, ahead of any report or suggestion that differs. For something new they set the scope: decide the rest yourself, ask only if the scope is unclear or they ask you to, never call it not_a_bug.",
+          ...(older > 0 ? ["", COMMENTS.leftOut(older)] : []),
           ...(input.comments ?? []).map(
             (comment, index) => `\n${teamComment(comment, index + 1)}`,
           ),
           ...(more > 0 ? ["", COMMENTS.moreFollow(more)] : []),
           "End of the comments from the team.",
+          ...(input.replyRule && !short ? [input.replyRule] : []),
           "",
         ]
       : []
@@ -492,6 +501,9 @@ function assemble(input: TaskInput, short: boolean) {
             "triage note - written without seeing the code",
             SUMMARY_MAX,
           )
+        : null,
+      input.said && !short
+        ? `What else was said about it, oldest first:\n${input.said}`
         : null,
       ...earlier(input),
     ].filter((part) => part !== null),

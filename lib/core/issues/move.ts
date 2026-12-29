@@ -1,0 +1,175 @@
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
+
+import { LIVE } from "@/lib/core/apps/live"
+import type { Decider } from "@/lib/core/contracts/seams"
+import { endRuns } from "@/lib/core/fix/end"
+import { FIXER_REPORTER } from "@/lib/core/fix/findings"
+import { liveRun } from "@/lib/core/fix/live"
+import { ingestReport } from "@/lib/core/intake/ingest"
+import { applyDecision } from "@/lib/core/review/execute"
+import type { Db } from "@/lib/db"
+import { MOVE } from "@/lib/strings/review"
+
+import { moveToApp, staysWithApp } from "./app-choice"
+
+/**
+ * The work an issue asks for belongs in another repository of the
+ * organization: the issue goes to the app that uses that one, and the fix
+ * starts there. Only a person does it.
+ */
+
+type Moving = { id: string; orgId: string; appId: string }
+
+/** The app it would go to, or null where that repository is no other app's. */
+export async function movesTo(
+  db: Db,
+  issue: Moving,
+  repoId: string,
+): Promise<{ repoId: string; appId: string; app: string } | null> {
+  const repo = await db.repo.findFirst({
+    where: {
+      id: repoId,
+      orgId: issue.orgId,
+      fixingEnabled: true,
+      connection: { provider: "github" },
+    },
+    select: {
+      apps: {
+        where: { app: LIVE },
+        orderBy: { app: { name: "asc" } },
+        select: { app: { select: { id: true, name: true } } },
+      },
+    },
+  })
+  const apps = repo?.apps.map(({ app }) => app) ?? []
+  const [first] = apps
+  if (!first || apps.some(({ id }) => id === issue.appId)) return null
+  return { repoId, appId: first.id, app: first.name }
+}
+
+/** Every repository an issue could move to with its fix. */
+export async function movesFor(
+  db: Db,
+  issue: Moving,
+): Promise<{ id: string; fullName: string; app: string }[]> {
+  const repos = await db.repo.findMany({
+    where: {
+      orgId: issue.orgId,
+      fixingEnabled: true,
+      connection: { provider: "github" },
+      apps: { some: { app: LIVE }, none: { appId: issue.appId } },
+    },
+    orderBy: { fullName: "asc" },
+    select: { id: true, fullName: true },
+  })
+  const found = []
+  for (const repo of repos) {
+    const to = await movesTo(db, issue, repo.id)
+    if (to) found.push({ ...repo, app: to.app })
+  }
+  return found
+}
+
+export async function moveIssue(
+  db: Db,
+  input: { issueId: string; repoId: string; by: Decider; now: Date },
+): Promise<
+  Result<{ number: number; app: string; already: boolean; copied: boolean }>
+> {
+  const { issueId, repoId, by, now } = input
+  const issue = await db.issue.findUnique({
+    where: { id: issueId },
+    include: { app: { select: { name: true } } },
+  })
+  if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  if (issue.status === "closed") return fail("CONFLICT", MOVE.closed)
+  const to = await movesTo(db, issue, repoId)
+  if (!to) {
+    // Pressed twice: it is there already, with its fix.
+    const run = await liveRun(db, issueId)
+    if (run?.repoId === repoId) {
+      return ok({
+        number: issue.number,
+        app: issue.app.name,
+        already: true,
+        copied: false,
+      })
+    }
+    return fail("INVALID", MOVE.nowhere, { field: "repoId" })
+  }
+  const live = await liveRun(db, issueId)
+  if (live && ["pr_open", "pr_for_human"].includes(live.state)) {
+    return fail("CONFLICT", MOVE.pullOpen)
+  }
+  const fix = (id: string, reasoning: string) =>
+    applyDecision(db, {
+      issueId: id,
+      decision: { kind: "fix", repoId, reasoning },
+      source: "human",
+      by,
+      now,
+    })
+
+  if (!(await staysWithApp(db, issueId))) {
+    await endRuns(db, issueId, now)
+    await db.issue.updateMany({
+      where: { id: issueId, status: "fix_running" },
+      data: { status: "open" },
+    })
+    const moved = await moveToApp(db, { issueId, appId: to.appId, by, now })
+    if (!moved.ok) return moved
+    const fixed = await fix(issueId, MOVE.reason(issue.app.name))
+    if (!fixed.ok) return fixed
+    return ok({
+      number: issue.number,
+      app: to.app,
+      already: false,
+      copied: false,
+    })
+  }
+
+  // What this app's own users sent stays here. The other app gets an issue of
+  // its own, in Kaido's words, and this one waits for it.
+  const text = [issue.title, issue.publicSummary].filter(Boolean).join("\n\n")
+  if (!text) return fail("CONFLICT", MOVE.noWords)
+  const filed = await ingestReport(db, {
+    appId: to.appId,
+    channel: "fixer",
+    text,
+    reporter: { externalId: FIXER_REPORTER },
+    confidential: issue.confidential,
+    filedBy: MOVE.from(issue.number, by.name),
+    // Pressed twice, or stopped half-way: one issue all the same.
+    sendKey: `move:${issueId}:${to.appId}`,
+    now,
+  })
+  if (!filed.ok) return filed
+  const target = filed.issue!
+  const row = await db.issue.findUniqueOrThrow({
+    where: { orgId_number: { orgId: issue.orgId, number: target.number } },
+    select: { id: true, status: true },
+  })
+  if (row.status !== "closed") {
+    const fixed = await fix(row.id, MOVE.reason(issue.app.name))
+    if (!fixed.ok) return fixed
+  }
+  await endRuns(db, issueId, now)
+  const waits = await applyDecision(db, {
+    issueId,
+    decision: {
+      kind: "hold",
+      waitsFor: target.number,
+      reasoning: MOVE.waits(target.number, to.app),
+    },
+    source: "human",
+    by,
+    now,
+  })
+  if (!waits.ok) return waits
+  return ok({
+    number: target.number,
+    app: to.app,
+    already: false,
+    copied: true,
+  })
+}

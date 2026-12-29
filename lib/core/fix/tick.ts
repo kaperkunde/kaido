@@ -13,6 +13,7 @@ import { runJobs } from "@/lib/core/runner"
 import { pullRequestMerged } from "./hooks"
 import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
+import { repairIssues } from "./repair"
 import { endPaused, settle } from "./settle"
 import { lateChecks } from "./machine"
 import { BUSY_STATES, CLOSED_UNMERGED } from "./states"
@@ -110,9 +111,21 @@ export async function tick(db: Db, now: Date): Promise<string> {
   // Closed or moved on without an answer, by whatever way.
   await endPaused(
     db,
-    { issue: { status: { notIn: ["waiting_review", "fix_running"] } } },
+    {
+      issue: {
+        OR: [
+          { status: "closed" },
+          // The fixer goes on with what it asked for: `repairIssues`.
+          {
+            status: { in: ["new", "open", "waiting_reporter"] },
+            fixerSince: null,
+          },
+        ],
+      },
+    },
     now,
   )
+  await repairIssues(db, now)
   await resumeHeld(db, now)
   await runJobs(db, now)
   await endIdlePause(db, now)

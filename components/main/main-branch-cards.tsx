@@ -1,6 +1,7 @@
 import Link from "next/link"
 import type { z } from "zod"
 
+import { IssueCard } from "@/components/cards/show"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { Pill, type Tone } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
@@ -8,8 +9,6 @@ import type { mainBranches } from "@/lib/core/actions/main"
 import { paths } from "@/lib/core/urls"
 import { MAIN } from "@/lib/strings/main"
 import { PULLS } from "@/lib/strings/pulls"
-
-import { FixButton } from "./fix-button"
 
 type RepoRow = z.output<typeof mainBranches.output>["repositories"][number]
 type CheckRow = RepoRow["checks"][number]
@@ -23,19 +22,9 @@ const TONES: Record<CheckRow["state"], Tone> = {
 const LINK =
   "text-primary inline-flex min-h-11 min-w-11 items-center font-medium hover:underline md:min-h-8"
 
-/** The button, or why there is none. */
+/** Why nothing fixes it yet, where the card of its issue does not say it. */
 function Fix({ repo, check }: { repo: RepoRow; check: CheckRow }) {
-  if (!check.fix) return null
-  if (check.fix === "ready" && check.issueNumber !== null) {
-    return (
-      <FixButton
-        number={check.issueNumber}
-        repoId={repo.id}
-        mergesInto={repo.mergesInto}
-      />
-    )
-  }
-  if (check.fix === "ready") return null
+  if (!check.fix || check.fix === "ready") return null
   if (check.pull) {
     const { number, url, ready, waitsFor } = check.pull
     return (
@@ -66,7 +55,15 @@ function Fix({ repo, check }: { repo: RepoRow; check: CheckRow }) {
 }
 
 /** Its words come from the forge: plain text only. */
-function Check({ repo, check }: { repo: RepoRow; check: CheckRow }) {
+function Check({
+  repo,
+  check,
+  withCards,
+}: {
+  repo: RepoRow
+  check: CheckRow
+  withCards: boolean
+}) {
   const since = check.failingSince
   return (
     <li className="border-border flex min-w-0 flex-col gap-1 border-t pt-3">
@@ -109,13 +106,26 @@ function Check({ repo, check }: { repo: RepoRow; check: CheckRow }) {
           </Link>
         )}
       </p>
-      <Fix repo={repo} check={check} />
+      {check.issueNumber !== null && check.state === "failing" && withCards ? (
+        <IssueCard number={check.issueNumber} />
+      ) : (
+        <Fix repo={repo} check={check} />
+      )}
     </li>
   )
 }
 
-/** One card a repository, what fails first. */
-export function MainBranchCards({ repos }: { repos: RepoRow[] }) {
+/**
+ * One card a repository, what fails first. `withCards`: each failure has the
+ * card of its issue; the overview has those above already.
+ */
+export function MainBranchCards({
+  repos,
+  withCards = false,
+}: {
+  repos: RepoRow[]
+  withCards?: boolean
+}) {
   return (
     <ul className="flex flex-col gap-2">
       {repos.map((repo) => (
@@ -142,6 +152,7 @@ export function MainBranchCards({ repos }: { repos: RepoRow[] }) {
                   key={`${check.branch}:${check.name}:${check.workflow}`}
                   repo={repo}
                   check={check}
+                  withCards={withCards}
                 />
               ))}
             </ul>

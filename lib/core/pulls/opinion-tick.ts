@@ -1,3 +1,4 @@
+import { saidBefore } from "@/lib/core/chat/messages"
 import { llmConfigProblem, modelFor } from "@kaperkunde/ai"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
@@ -152,6 +153,10 @@ async function lookAt(
   // Under a key of its own: it holds only while the check still fails.
   const diff = unchecked && change ? `unchecked:${change}` : change
   if (unchecked && (await takeOver(diff))) return "done"
+  const { orgId } = await db.repo.findUniqueOrThrow({
+    where: { id: row.repoId },
+    select: { orgId: true },
+  })
   const said = await askOpinion(
     runModel,
     model,
@@ -164,6 +169,11 @@ async function lookAt(
       base: pr.base,
       files,
       uses,
+      said: await saidBefore(
+        db,
+        { orgId, pull: { repoId: row.repoId, number: row.prNumber } },
+        { persons: true },
+      ),
     }),
     unchecked,
   )

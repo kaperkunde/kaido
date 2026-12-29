@@ -150,12 +150,14 @@ export function parseGithubEvent(
     }
   }
   if (event === "issue_comment" && payload.issue && payload.comment) {
-    if (payload.action !== "created" || payload.issue.pull_request) return null
+    if (payload.action !== "created") return null
     return {
       ...base,
       type: "issue_comment",
       issueNumber: payload.issue.number,
-      issue: toIssue(payload.issue),
+      ...(payload.issue.pull_request
+        ? { pull: true }
+        : { issue: toIssue(payload.issue) }),
       comment: toComment(payload.comment),
     }
   }

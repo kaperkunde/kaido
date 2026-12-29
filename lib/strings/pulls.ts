@@ -113,11 +113,10 @@ export const PULLS = {
       : `The fixer takes up ${many(count, "pull request", "pull requests")}.`,
   notRead: (repos: string[]) => `Could not read ${repos.join(", ")}.`,
   note: "What the fixer wrote",
-  /** Above the card's one line on what is next. */
-  noMove: "Nothing for you to do now",
   /** Below the buttons. */
+  about: "The pull request",
+  onForge: (forge: string) => `On ${forge}`,
   background: "Background: what the fixer did",
-  answerIn: (run: number) => `Answer in fix run #${run}`,
   /** `why` is in the fixer's words, and often starts with the file's name. */
   protected: (files: string[], why: string | null) => {
     const reason = why && withoutNames(why, files)
@@ -148,7 +147,7 @@ const within = (minutes: number) =>
 
 /** Why a pull request is not ready to merge. */
 export const WAITS = {
-  draft: "On hold: it is a draft",
+  draft: "Waits for its author: it is a draft",
   fixer: "Waits for the fixer",
   fixerAsks: "Waits for you: the fixer needs an answer",
   /** The merge is wanted, and something only a person can solve is in the way. */
@@ -549,6 +548,7 @@ export const BLOCK = {
 }
 
 export const OPINION = {
+  title: "What Kaido thinks of it",
   recommends: "Kaido recommends",
   verdict: {
     merge: "Merge",
@@ -576,7 +576,6 @@ export const OPINION = {
     `Kaido recommends to put something right before the merge. ${why}`,
   ask: (why: string, what: string) => `${why}\n\n${what}`,
   mergeAnyway: "Merge it anyway?",
-  closeAnyway: "Close it anyway?",
   recommendsInstead: (verdict: string, why: string) =>
     `Kaido recommends: ${verdict}. ${why}`,
   /** To another assistant. */
@@ -601,15 +600,12 @@ export const OPINION = {
 export const MERGE = {
   button: "Merge",
   merging: "Merging…",
-  fixAndMerge: "Fix, then merge",
   /** Kaido does not merge this one. */
   fixOnly: "Have it fixed",
   /** To another assistant too. */
   onGithub:
     "It changes files that run the checks, and this repository is set so that Kaido does not merge those. Merge it on GitHub, or change that in the repository's fix setup (mergeWorkflows).",
-  whenGreen: "Merge when checks pass",
   noChecks: "Merge without checks",
-  mergeWithout: "Merge without them",
   retry: "Try again",
   neverRan: (names: string[]) => `Never ran: ${names.join(", ")}`,
   cancel: "Cancel merge",

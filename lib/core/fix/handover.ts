@@ -1,3 +1,4 @@
+import { movesTo } from "@/lib/core/issues/move"
 import { sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixRun, Repo } from "@/lib/generated/prisma/client"
@@ -13,9 +14,10 @@ import { fromTrusted } from "./origin"
  * A session that finds its whole issue belongs in another repository gives it
  * away: a change asked for there (`companion.ts`) with `Whole: yes`. Where the
  * issue's app uses that repository, the issue itself goes there: the run ends,
- * and the fix for it is a new run like any other. Else nothing of one app may
- * travel to another, so it stays an ordinary change: an issue of its own there,
- * for which this one waits.
+ * and the fix for it is a new run like any other. Where another app uses it, a
+ * person is asked whether the issue moves to that app (`issues/move.ts`). Else
+ * it stays an ordinary change: an issue of its own there, for which this one
+ * waits.
  */
 
 /** Kaido writes it ahead of the note of a run that gave its issue away. */
@@ -28,6 +30,8 @@ export type Handover = {
   words: string | null
   /** The repository that gets the issue. Null: a person is asked, as usual. */
   to: string | null
+  /** Another app's: a person is asked whether the issue moves there. */
+  move: string | null
 }
 
 const latest = (db: Db, issueId: string, except?: string) =>
@@ -49,7 +53,7 @@ export async function readHandover(
   message: string | undefined,
 ): Promise<Handover> {
   const whole = told.find((one) => one.whole && one.repository)
-  const asIs = { told, words: null, to: null }
+  const asIs = { told, words: null, to: null, move: null }
   if (
     !whole ||
     run.reproduceOnly ||
@@ -60,26 +64,46 @@ export async function readHandover(
     return asIs
   }
   const repo = await changeableRepo(db, run.orgId, whole.repository!)
-  const { appId } = await db.issue.findUniqueOrThrow({
+  const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
-    select: { appId: true },
+    select: { id: true, orgId: true, appId: true },
   })
-  if (
-    !repo ||
-    repo.id === run.repoId ||
-    !repo.apps.some((link) => link.appId === appId)
-  ) {
-    return asIs
-  }
+  if (!repo || repo.id === run.repoId) return asIs
+  const others = !repo.apps.some((link) => link.appId === issue.appId)
+  if (others && !(await movesTo(db, issue, repo.id))) return asIs
   // Tried there before: two sessions could send it back and forth for ever.
   const tried = await db.fixRun.count({
     where: { issueId: run.issueId, repoId: repo.id, reproduceOnly: false },
   })
+  if (others && tried > 0) return asIs
   return {
     told: told.filter((one) => one !== whole),
     words: `${whole.title}\n${whole.body}`,
-    to: tried > 0 ? null : repo.fullName,
+    to: tried > 0 || others ? null : repo.fullName,
+    move: others ? repo.fullName : null,
   }
+}
+
+/** Ahead of the note of a run that asks to move its issue to another app. */
+const MOVE_MARK = "KAIDO-MOVE:"
+
+export const moveNote = (to: string, note: string) =>
+  `${MOVE_MARK} ${to}\n${note}`
+
+/** Where a run that waits would have its issue moved, while that can be. */
+export async function wantsMove(
+  db: Db,
+  run: Pick<FixRun, "orgId" | "issueId" | "state" | "abandonNote">,
+): Promise<{ repoId: string; app: string } | null> {
+  const [first = ""] = (run.abandonNote ?? "").split("\n")
+  if (run.state !== "paused" || !first.startsWith(MOVE_MARK)) return null
+  const name = first.slice(MOVE_MARK.length).trim()
+  const repo = await changeableRepo(db, run.orgId, name)
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { id: true, orgId: true, appId: true },
+  })
+  return repo && (await movesTo(db, issue, repo.id))
 }
 
 /** The note of a run that ends so, for the session that takes over. */

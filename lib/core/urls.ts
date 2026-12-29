@@ -37,6 +37,8 @@ export const paths = {
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,
   pullRun: (id: string) => `/fix-runs/pulls/${id}`,
+  pull: (repoId: string, number: number) =>
+    `/pull-requests/${encodeURIComponent(repoId)}/${number}`,
   apps: () => "/apps",
   newApp: () => "/apps/new",
   app: (

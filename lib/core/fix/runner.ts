@@ -7,6 +7,7 @@ import { endIssueWaits } from "./issue-wait"
 import { holdsNoPlace } from "./free-machine"
 import { advance } from "./machine"
 import { LOOK_EVERY_MS } from "./outside"
+import { HELD, heldPulls } from "./pause-held"
 import { endPullWaits } from "./pull-wait"
 import { busyRuns, freePlaces } from "./places"
 import { wakeRepo } from "./queue"
@@ -155,10 +156,20 @@ async function nextJob(
   })
   const numbers = (rows: { prNumber: number | null }[]) =>
     rows.flatMap((row) => row.prNumber ?? [])
+  const held = await heldPulls(db, repoId)
   const fix = {
     repoId,
     state: "queued" as const,
     ...NOT_WAITING,
+    NOT: { issue: HELD },
+    // One that has not begun waits until fixing is on.
+    AND: {
+      OR: [
+        { attempts: { gt: 0 } },
+        { sessionId: { not: null } },
+        { repo: { fixingEnabled: true } },
+      ],
+    },
     id: { notIn: tried },
     // A fix starts from the test that a run for its issue still writes.
     issueId: { notIn: fixes.map((row) => row.issueId) },
@@ -169,7 +180,7 @@ async function nextJob(
     repoId,
     state: "queued" as const,
     id: { notIn: tried },
-    prNumber: { notIn: numbers(fixes) },
+    prNumber: { notIn: [...numbers(fixes), ...held] },
   }
   const fixRun = (where: object) =>
     db.fixRun.findFirst({ where: { ...fix, ...where }, orderBy: oldestFix })
@@ -178,11 +189,11 @@ async function nextJob(
 
   // One that stopped on the usage limit is half done: it goes first. Then one
   // whose wait for another fix is over.
-  const held = { limitedAt: { not: null } }
-  const first = await fixRun(held)
+  const limited = { limitedAt: { not: null } }
+  const first = await fixRun(limited)
   if (first) return { fix: first }
-  const heldPull = await pullRun(held)
-  if (heldPull) return { pull: heldPull }
+  const limitedPull = await pullRun(limited)
+  if (limitedPull) return { pull: limitedPull }
   // Fix runs go first: many red pull requests must not hold them up.
   const next =
     (await fixRun({ waitingSince: { not: null } })) ?? (await fixRun({}))

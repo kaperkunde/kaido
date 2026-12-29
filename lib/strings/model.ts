@@ -47,6 +47,7 @@ export const MODEL = {
     "pull-opinion": "Pull request opinions",
     workflow: "Judging workflow changes",
     card: "Preparing questions for you",
+    chat: "Answering in a chat",
     route: "Choosing an issue’s app",
     check: "Checking whether the model works",
   } satisfies Record<ModelPurpose, string>,

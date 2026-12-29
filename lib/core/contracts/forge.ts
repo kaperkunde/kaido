@@ -233,6 +233,8 @@ export type ForgeEvent = { repo: RepoName; deliveryId: string } & (
       comment: ForgeComment
       /** The issue it is on, where the delivery carries it. */
       issue?: ForgeIssue
+      /** It is on a pull request. */
+      pull?: boolean
     }
   | { type: "pull_request_closed"; number: number; merged: boolean }
   /** Opened, pushed to, retitled and the like: the list of them is old. */
@@ -305,6 +307,13 @@ export interface ForgeAdapter {
     number: number,
     body: string,
   ): Promise<Result<{ commentId: string }>>
+  /** Whether a comment since then holds these words: one of Kaido's own marks. */
+  hasComment(
+    repo: RepoName,
+    number: number,
+    mark: string,
+    since: Date,
+  ): Promise<Result<{ found: boolean }>>
   closeIssue(repo: RepoName, number: number): Promise<Result>
   getBranch(
     repo: RepoName,

@@ -1,11 +1,13 @@
+import { TRIED } from "@/lib/core/pulls/tried"
 import { githubHost } from "@/lib/core/forge/github/app"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
+  pullWaitsForMachine,
   waitsForMachine,
   waitsForPermission,
 } from "@/lib/core/fix/free-machine"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
-import { CI } from "@/lib/core/fix/states"
+import { CI, UNFINISHED_STATES } from "@/lib/core/fix/states"
 import {
   askedPermission,
   ASKS_PERMISSION,
@@ -13,9 +15,13 @@ import {
 } from "@/lib/core/fix/permission"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import { batchViews } from "@/lib/core/batches/view"
+import { issueTitle } from "@/lib/core/issues/labels"
 import { llmConfig } from "@/lib/core/review/llm"
+import { stateView } from "@/lib/core/state/issue"
+import { pullState } from "@/lib/core/state/pull"
+import { fixerFacts, runStates } from "@/lib/core/state/read"
 import type { Db } from "@/lib/db"
-import type { PullRun } from "@/lib/generated/prisma/client"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 import {
   BLOCK,
@@ -33,7 +39,6 @@ import {
   mayBeAtWork,
   onlyConflicts,
   sharedHead,
-  TRIED,
   triesOf,
   waitsForItsBot,
 } from "./care"
@@ -50,7 +55,13 @@ import {
 } from "./opinion"
 import { closeWhy, notStarted, standing, type Standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
-import { isOver, isStuck, waitsForIssue, waitsForTurn } from "./store"
+import {
+  isOver,
+  isStuck,
+  waitsForIssue,
+  waitsForTurn,
+  waitsOutside,
+} from "./store"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -99,12 +110,17 @@ const runBrief = {
   awaits: true,
   outsideAt: true,
   outsideNote: true,
+  worked: true,
+  limitedAt: true,
+  waitingForIssue: {
+    select: { number: true, app: { select: { name: true } } },
+  },
   protectedFiles: true,
   protectedWhy: true,
   ask: true,
 } as const
 
-type Brief = Pick<PullRun, keyof typeof runBrief>
+type Brief = Prisma.PullRunGetPayload<{ select: typeof runBrief }>
 
 /** What the list says about the fixer's run. */
 function brief(
@@ -267,7 +283,26 @@ export async function listOpenPulls(
       mergeNote: true,
       outcome: true,
       sessionUrl: true,
-      issue: { select: { number: true } },
+      issue: {
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          severity: true,
+          kind: true,
+          status: true,
+          heldAt: true,
+          heldByName: true,
+          fixerSince: true,
+          publicSummary: true,
+          app: { select: { name: true } },
+          reports: {
+            orderBy: { createdAt: "asc" },
+            take: 1,
+            select: { text: true },
+          },
+        },
+      },
     },
   })
   const allPullRuns = (
@@ -332,6 +367,21 @@ export async function listOpenPulls(
   const appLogin = app?.slug.toLowerCase()
 
   const judges = Boolean(org?.pullCare && org.pullJudge)
+  const fixer = await fixerFacts(db, now)
+  const fixStates = await runStates(
+    db,
+    runs
+      .filter(({ state }) => UNFINISHED_STATES.includes(state))
+      .map(({ id }) => id),
+    fixer,
+  )
+  const holdsBy = new Map(
+    (
+      await db.pullHold.findMany({
+        where: { repoId: { in: chosen.map((repo) => repo.id) } },
+      })
+    ).map((row) => [`${row.repoId}#${row.prNumber}`, row] as const),
+  )
 
   const toSolve: { repoId: string; number: number; head: string }[] = []
   const all = found.map((pull) => {
@@ -570,7 +620,67 @@ export async function listOpenPulls(
               ...asked,
               options: asked.options.filter(({ action }) => action !== "merge"),
             }
+    const issue = run?.issue ?? null
+    const own = holdsBy.get(`${pull.repoId}#${pull.number}`)
+    const held =
+      issue?.heldAt && issue.status !== "closed"
+        ? { by: issue.heldByName, at: issue.heldAt }
+        : own
+          ? { by: own.byName, at: own.at }
+          : null
+    const state = pullState(
+      {
+        merged,
+        closed,
+        held,
+        run: pullRun
+          ? {
+              state: pullRun.state,
+              worked: pullRun.worked,
+              limited: pullRun.limitedAt !== null,
+              permission: permission !== null,
+              stuck: isStuck(pullRun),
+              blocked: block !== null,
+              waitsForIssue: pullRun.waitingForIssue
+                ? `${pullRun.waitingForIssue.app.name} #${pullRun.waitingForIssue.number}`
+                : null,
+              turn: waitsForTurn(pullRun),
+              outside: waitsOutside(pullRun),
+              machine: pullWaitsForMachine(pullRun),
+              since: pullRun.updatedAt,
+            }
+          : null,
+        // Another branch's run, or one from before, says nothing about it.
+        fix:
+          run && (run.prNumber ?? pull.number) === pull.number
+            ? (fixStates.get(run.id) ?? null)
+            : null,
+        batch: batch?.says ?? null,
+        needsYou,
+        asksMerge: (ask?.recommended.action ?? "merge") === "merge",
+        blocked: block !== null,
+        draft: pull.draft,
+        testing: ["running", "unknown", "cancelled"].includes(pull.checks),
+        solves: Boolean(alone),
+        looking: opinion?.state === "looking",
+        createdAt: new Date(pull.createdAt),
+      },
+      fixer,
+    )
     return {
+      at: state,
+      state: stateView(state),
+      issue: issue && {
+        id: issue.id,
+        number: issue.number,
+        app: issue.app.name,
+        title: issueTitle(issue.title, issue.reports[0]?.text),
+        severity: issue.severity,
+        kind: issue.kind,
+        summary: issue.publicSummary,
+        open: issue.status !== "closed",
+        withFixer: issue.fixerSince !== null,
+      },
       ask,
       block,
       batch,
@@ -591,7 +701,8 @@ export async function listOpenPulls(
       ready: !merged && !closed && waitsFor === null,
       notStarted: notStarted(pull, pull.requiredChecks),
       waitsFor,
-      needsYou,
+      // One answer for the list, the counts and the card.
+      needsYou: state.state === "needs_you",
       hold,
       // Its rule only says what happens anyway.
       opinion: alone && opinion?.byRule ? null : opinion,
@@ -641,21 +752,26 @@ export async function listOpenPulls(
       a.repo.localeCompare(b.repo) ||
       b.number - a.number,
   )
+  // Its fixer asks on the issue: that question is counted there.
+  const forYou = ({ needsYou, fixRun, issue }: (typeof all)[number]) =>
+    needsYou && !(fixRun?.working && issue?.open)
   const isOpen = (pull: (typeof all)[number]) => !pull.merged && !pull.closed
   const matching = all.filter(
     (pull) =>
       (!openedBy || pull.openedBy === openedBy) &&
-      (!onlyNeedsYou || pull.needsYou) &&
+      (!onlyNeedsYou || forYou(pull)) &&
       (!hideMerged || isOpen(pull)),
   )
   const count = (opener: Opener) =>
     all.filter((pull) => pull.openedBy === opener && isOpen(pull)).length
 
   return {
+    /** Every one that was found, whatever the filter. */
+    all,
     items: matching.slice(offset, offset + limit),
     total: matching.filter(isOpen).length,
     ready: matching.filter((pull) => pull.ready).length,
-    needYou: matching.filter((pull) => pull.needsYou).length,
+    needYou: matching.filter(forYou).length,
     counts: {
       kaido: count("kaido"),
       people: count("people"),
@@ -686,3 +802,5 @@ export async function listOpenPulls(
       .map((repo) => repo.fullName),
   }
 }
+
+export type PullRow = Awaited<ReturnType<typeof listOpenPulls>>["all"][number]

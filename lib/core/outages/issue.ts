@@ -233,7 +233,8 @@ export async function recovered(
       })
       if (down > 0 || fixes > 0) return false
       const { count } = await tx.issue.updateMany({
-        where: { id: issueId, status: { notIn: ["closed", "fix_running"] } },
+        // No fix is at work, as counted above: one may wait to be merged.
+        where: { id: issueId, status: { not: "closed" } },
         data: {
           status: "closed",
           closeReason: "recovered",

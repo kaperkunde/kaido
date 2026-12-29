@@ -6,13 +6,19 @@ import {
   pullWaitsForMachine,
   waitsForMachine,
 } from "./free-machine"
+import { HELD } from "./pause-held"
 import { BUSY_STATES, NOT_WAITING } from "./states"
 
 /** The runs of a repository that hold one of its places, oldest first. */
 export async function busyRuns(db: Db, repoId: string) {
   const [fixes, pulls] = await Promise.all([
     db.fixRun.findMany({
-      where: { repoId, state: { in: BUSY_STATES }, ...NOT_WAITING },
+      where: {
+        repoId,
+        state: { in: BUSY_STATES },
+        ...NOT_WAITING,
+        NOT: { issue: HELD },
+      },
       orderBy: [{ createdAt: "asc" }, { number: "asc" }],
     }),
     db.pullRun.findMany({

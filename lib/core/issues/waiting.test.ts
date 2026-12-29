@@ -72,9 +72,7 @@ describe("what waits for you", () => {
     expect(queue.total).toBe(waiting.length)
     // Not counted, and not out of sight either.
     expect(queue.preparing.map((item) => item.number)).toEqual(soon)
-    expect(await test.db.issue.count({ where: waitingForYou(org.id) })).toBe(
-      waiting.length,
-    )
+    expect((await waitingForYou(test.db, org.id)).length).toBe(waiting.length)
     expect((await listIssueRows(test.db, org.id, {})).waiting).toBe(
       waiting.length,
     )

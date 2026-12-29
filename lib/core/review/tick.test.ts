@@ -120,10 +120,10 @@ describe("new issues as they come in", () => {
     const progress = await reviewProgress(test.db, orgId, new Date())
     expect(progress(issue)).toEqual({ state: "soon", at: null })
     expect(await pass()).toBe("1 started")
-    expect(await statusOf(issue.id)).toBe("open")
+    expect(await statusOf(issue.id)).toBe("waiting_review")
     expect(await triggers()).toEqual(["arrival"])
 
-    // One held is for the schedule, and without news no run is made.
+    // It waits for a person now: no run is made for it.
     expect(await pass()).toBe("idle")
     await executeAction(setReviewOnArrival, ctx, { enabled: false })
     await arrive(appId)
@@ -167,7 +167,7 @@ describe("new issues as they come in", () => {
     expect(progress(issue)).toMatchObject({ state: "scheduled" })
 
     expect(await pass(new Date(now.getTime() + 16 * MINUTE))).toBe("1 started")
-    expect(await statusOf(issue.id)).toBe("open")
+    expect(await statusOf(issue.id)).toBe("waiting_review")
   })
 
   it("can be reviewed by hand meanwhile, with the switch left on", async () => {
@@ -188,7 +188,7 @@ describe("new issues as they come in", () => {
       queued: 1,
     })
     await reviewsIdle()
-    expect(await statusOf(issue.id)).toBe("open")
+    expect(await statusOf(issue.id)).toBe("waiting_review")
     expect(await executeAction(getReviewSchedule, ctx, {})).toMatchObject({
       onArrival: true,
     })
@@ -196,7 +196,7 @@ describe("new issues as they come in", () => {
     // The model works again: what comes in next does not wait.
     const next = await arrive(appId)
     expect(await pass()).toBe("1 started")
-    expect(await statusOf(next.id)).toBe("open")
+    expect(await statusOf(next.id)).toBe("waiting_review")
     expect(await triggers()).toEqual(["arrival", "manual", "arrival"])
   })
 
@@ -209,7 +209,7 @@ describe("new issues as they come in", () => {
     expect(await pass()).toBe("idle")
     const other = await arrive(appId)
     expect(await pass()).toBe("1 started")
-    expect(await statusOf(other.id)).toBe("open")
+    expect(await statusOf(other.id)).toBe("waiting_review")
     expect(await statusOf(issue.id)).toBe("new")
 
     // That review failed: the next look takes it.
@@ -218,7 +218,7 @@ describe("new issues as they come in", () => {
       data: { finishedAt: new Date(), error: "The review failed." },
     })
     expect(await pass()).toBe("1 started")
-    expect(await statusOf(issue.id)).toBe("open")
+    expect(await statusOf(issue.id)).toBe("waiting_review")
     expect(asked).toBe(2)
   })
 
@@ -230,7 +230,7 @@ describe("new issues as they come in", () => {
     })
     const issue = await arrive(appId)
     expect(await pass()).toBe("1 started")
-    expect(await statusOf(issue.id)).toBe("open")
+    expect(await statusOf(issue.id)).toBe("waiting_review")
     // The other run has this one in hand.
     expect(await statusOf(old.id)).toBe("new")
     expect(asked).toBe(1)
@@ -307,7 +307,7 @@ describe("new issues as they come in", () => {
       at: at("04:00").toISOString(),
     })
     expect(await pass(at("04:00"))).toBe("1 started")
-    expect(await statusOf(issue.id)).toBe("open")
+    expect(await statusOf(issue.id)).toBe("waiting_review")
 
     // It was the daily run too, which is next due tomorrow.
     expect(await pass(at("04:01"))).toBe("idle")
