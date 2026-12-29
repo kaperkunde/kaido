@@ -1,0 +1,1 @@
+- Kaido tells from your plan's usage when a fixer session stopped for the limit, names the request when it declines a permission, and works with a fixer that lacks some tools (no sign-in, usage or archive).

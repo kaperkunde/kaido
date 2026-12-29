@@ -1334,7 +1334,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     )
   const wentOn = async () =>
     fresh ? pushedMore(db, current, polled, asked!.at, overdue) : NOT_PUSHED
-  const whole = await withSaid(polled, asked, { isEnd, pushed: wentOn, now })
+  const whole = await withSaid(polled, asked, { isEnd, pushed: wentOn })
   if (!whole.ok) {
     await movePull(db, run, { error: whole.message }, now)
     return
@@ -1344,7 +1344,6 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     allowed: PULL_ASKS,
     isEnd,
     pushed: wentOn,
-    now,
   })
   if (!joined.ok) {
     await movePull(db, run, { error: joined.message }, now)

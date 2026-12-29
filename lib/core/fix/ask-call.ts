@@ -36,7 +36,7 @@ import {
   splitForm,
 } from "./ask"
 import { readFindings } from "./findings"
-import { recordedLimit, saysLimit } from "./limit"
+import { saysLimit } from "./limit"
 
 /**
  * `POST /api/v1/ask`: a session at work asks a person, and hears at once what
@@ -295,12 +295,10 @@ export async function withSaid<Poll extends FixerPoll>(
     isEnd,
     pushed,
     toldAt = null,
-    now,
   }: {
     isEnd: (text: string) => boolean
     pushed: () => Promise<Result<{ pushed: boolean }>>
     toldAt?: Date | null
-    now: Date
   },
 ): Promise<Result<{ poll: Poll }>> {
   const asIs = ok({ poll })
@@ -316,7 +314,7 @@ export async function withSaid<Poll extends FixerPoll>(
     if (!asked.at || !(at > asked.at.getTime())) return asIs
   } else {
     // Stopped by the usage limit, it goes on later.
-    if (saysLimit(text) || recordedLimit(poll, now)) return asIs
+    if (saysLimit(text)) return asIs
     if (asked.ask) {
       const more = await pushed()
       if (!more.ok) return more
@@ -353,13 +351,11 @@ export async function withAsked<Poll extends FixerPoll>(
     isEnd,
     completing = false,
     pushed,
-    now,
   }: {
     allowed: AskAction[]
     isEnd: (text: string) => boolean
     completing?: boolean
     pushed: () => Promise<Result<{ pushed: boolean }>>
-    now: Date
   },
 ): Promise<Result<{ poll: Poll }>> {
   const asIs = ok({ poll })
@@ -372,7 +368,7 @@ export async function withAsked<Poll extends FixerPoll>(
     if (poll.state === "working" && !completing) return asIs
     if (isEnd(text)) return asIs
     // Stopped by the usage limit, it goes on later.
-    if (saysLimit(text) || recordedLimit(poll, now)) return asIs
+    if (saysLimit(text)) return asIs
   }
   const body = asks ? rest.join("\n").trim() : text
   const own = readSaid(body, allowed).ask
