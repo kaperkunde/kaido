@@ -12,10 +12,15 @@ import { tick as cards } from "@/lib/core/review/card"
 import { tick as review } from "@/lib/core/review/tick"
 import type { Db } from "@/lib/db"
 
-const AREAS = {
-  model,
-  review,
-  cards,
+type Areas = Record<string, (db: Db, now: Date) => Promise<string>>
+
+/**
+ * A job that is still at work misses its next minute, and a pass of the fixer
+ * can take many. The reviewer has a job of its own, so that new issues do not
+ * wait for that.
+ */
+const REVIEWER: Areas = { model, review, cards }
+const OTHERS: Areas = {
   fix,
   forge,
   notify,
@@ -26,24 +31,29 @@ const AREAS = {
 }
 const KEPT_MS = 7 * 24 * 60 * 60 * 1000
 
-/** The one scheduled job: every minute, each area's tick. */
-export function tickJob(db: Db): Job {
+/** The scheduled jobs: every minute, each area's tick. */
+export const tickJobs = (db: Db): Job[] => [
+  tickJob(db, "tick:reviewer", REVIEWER),
+  tickJob(db, "tick", OTHERS),
+]
+
+function tickJob(db: Db, name: string, areas: Areas): Job {
   return {
-    name: "tick",
+    name,
     cron: "* * * * *",
     runKey: (now) => now.toISOString().slice(0, 16),
     async run(now) {
       await db.jobRun.deleteMany({
         where: {
-          name: "tick",
+          name,
           startedAt: { lt: new Date(now.getTime() - KEPT_MS) },
         },
       })
-      const names = Object.keys(AREAS) as (keyof typeof AREAS)[]
       // One area failing must not stop the others.
       const results = await Promise.allSettled(
-        names.map((name) => AREAS[name](db, now)),
+        Object.values(areas).map((tick) => tick(db, now)),
       )
+      const names = Object.keys(areas)
       return results
         .map((result, i) => {
           if (result.status === "fulfilled") {

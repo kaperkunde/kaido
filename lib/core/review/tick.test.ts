@@ -26,7 +26,7 @@ import {
 } from "@/test/fakes"
 
 import { reviewProgress } from "./progress"
-import { reviewsIdle } from "./run"
+import { reviewsIdle, startReviewRun } from "./run"
 import { tick } from "./tick"
 
 const MINUTE = 60_000
@@ -220,6 +220,32 @@ describe("new issues as they come in", () => {
     expect(await pass()).toBe("1 started")
     expect(await statusOf(issue.id)).toBe("open")
     expect(asked).toBe(2)
+  })
+
+  it("do not wait for a run over the other issues to end", async () => {
+    const { orgId, appId } = await setup()
+    const old = await arrive(appId)
+    const long = await test.db.reviewRun.create({
+      data: { orgId, trigger: "manual", pending: [old.id] },
+    })
+    const issue = await arrive(appId)
+    expect(await pass()).toBe("1 started")
+    expect(await statusOf(issue.id)).toBe("open")
+    // The other run has this one in hand.
+    expect(await statusOf(old.id)).toBe("new")
+    expect(asked).toBe(1)
+    expect(await pass()).toBe("idle")
+
+    // One at a time of its own kind, and none over all issues beside it.
+    await test.db.reviewRun.update({
+      where: { id: long.id },
+      data: { trigger: "arrival" },
+    })
+    await arrive(appId)
+    expect(await pass()).toBe("idle")
+    expect(
+      await startReviewRun(test.db, { orgId, trigger: "manual" }),
+    ).toMatchObject({ code: "CONFLICT" })
   })
 
   it("do not cost the scheduled run its turn", async () => {
