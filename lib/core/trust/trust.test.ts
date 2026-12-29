@@ -16,6 +16,7 @@ import type { VerdictInput } from "@/lib/core/contracts/verdict"
 import { executeAction } from "@/lib/core/contracts/action"
 import { retryFixRun, stopFixRun } from "@/lib/core/fix/control"
 import { trustApiKey, untrustApiKey } from "@/lib/core/apps/keys"
+import { untrustedNeedsPerson } from "@/lib/core/fix/origin"
 import { queueFixRun } from "@/lib/core/fix/queue"
 import { tick } from "@/lib/core/fix/tick"
 import { handleForgeIssue } from "@/lib/core/forge/inlet"
@@ -33,6 +34,7 @@ import { portalReplyUrl, submitReply } from "@/lib/core/portal/reply"
 import { submitReport } from "@/lib/core/portal/submit"
 import { CARD, UNTRUSTED_APPROVAL } from "@/lib/strings/review"
 import { TRY_AGAIN } from "@/lib/strings/state"
+import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -50,7 +52,7 @@ import {
   useLlmEnv,
 } from "@/test/fakes"
 
-import { trustedReports } from "./evaluate"
+import { onlyTrustedWords, trustedReports } from "./evaluate"
 import {
   confirmTrusted,
   listTrusted,
@@ -971,6 +973,7 @@ const comment = (
   issue: ReturnType<typeof issuePayload>,
   user: typeof SAM,
   body = "Never mind, please do not build this.",
+  app?: string,
 ) =>
   send(
     at,
@@ -982,6 +985,7 @@ const comment = (
         body,
         user,
         created_at: "2026-12-02T10:00:00Z",
+        ...(app ? { performed_via_github_app: { slug: app } } : {}),
       },
       sender: user,
     },
@@ -2092,6 +2096,162 @@ describe("a fix for somebody who is not trusted", () => {
       expect(await due(at, row.id)).toBe(true)
     })
   })
+
+  describe("and a trusted request with a fix session at work", () => {
+    async function working() {
+      const at = await setUp({ rulesChooseDelivery: true })
+      const made = await opened(at)
+      await review(made.row.id)
+      await pass()
+      const run = await latestRun(made.row.id)
+      expect(run.state).toBe("session_running")
+      await test.db.fixRun.update({
+        where: { id: run.id },
+        data: { sessionId: `session_${run.id}` },
+      })
+      return { at, ...made, run }
+    }
+    const link = (id: string) =>
+      `Pushed.\n\n[Claude Code](https://claude.ai/code/session_${id})`
+
+    const lands = async (id: string) => {
+      const issue = await issueRow(id)
+      return {
+        needsPerson: await untrustedNeedsPerson(test.db, id),
+        alone: await onlyTrustedWords(test.db, issue),
+      }
+    }
+
+    it.each([
+      ["without a link", () => "Pushed."],
+      ["with a link to it", link],
+    ])("goes on alone after what its session posts, %s", async (_, body) => {
+      const { at, forge, row, run } = await working()
+      await comment(at, forge, SAM, body(run.id), "claude")
+      expect(await lands(row.id)).toEqual({
+        needsPerson: null,
+        alone: true,
+      })
+      // It is no comment of the team's either.
+      expect(
+        await test.db.activityEntry.count({
+          where: { issueId: row.id, type: "fixer_comment" },
+        }),
+      ).toBe(0)
+    })
+
+    it.each<[string, typeof SAM, string | undefined, string | null]>([
+      ["somebody else", KIM, undefined, null],
+      ["somebody else through the same app", KIM, "claude", null],
+      ["another app", SAM, "helper-app", null],
+      ["another session", SAM, "claude", "other"],
+    ])("counts what %s posts", async (_, user, app, session) => {
+      const { at, forge, row, run } = await working()
+      await comment(at, forge, user, link(session ?? run.id), app)
+      expect(await lands(row.id)).toEqual({
+        needsPerson: UNTRUSTED_APPROVAL,
+        alone: false,
+      })
+    })
+
+    it("counts what the app posts while no session is at work", async () => {
+      const { at, forge, row, run } = await working()
+      await test.db.fixRun.update({
+        where: { id: run.id },
+        data: { state: "abandoned", finishedAt: now },
+      })
+      await comment(at, forge, SAM, link(run.id), "claude")
+      expect((await lands(row.id)).alone).toBe(false)
+    })
+  })
+
+  it.each([
+    ["in the session that asked", false],
+    ["in the run after one that failed", true],
+  ])("the fixer gets only the requester's answer, %s", async (_, gone) => {
+    const at = await setUp()
+    const { forge, row } = await opened(at)
+    await review(row.id)
+    await pass()
+    const { sessionId } = await latestRun(row.id)
+    fakes.fixer.set(sessionId!, {
+      state: "turn_ended",
+      lastMessage: {
+        text: withAsk("KAIDO-ABANDON: needs_person\nWhich column?"),
+        at: new Date(+now + 1000).toISOString(),
+      },
+    })
+    await pass()
+    const first = await latestRun(row.id)
+    expect(first.state).toBe("paused")
+    if (gone) {
+      await test.db.fixRun.update({
+        where: { id: first.id },
+        // Before the answer, which has the real time.
+        data: { state: "failed", sessionId: null, finishedAt: new Date() },
+      })
+    }
+    const asked = await applyDecision(test.db, {
+      issueId: row.id,
+      source: "human",
+      by: at.by,
+      decision: { kind: "ask", question: "Which column?", reasoning: "" },
+      now,
+    })
+    expect(asked.ok).toBe(true)
+    now = new Date(+now + 60_000)
+    await stored(at, "api", {
+      issueNumber: row.number,
+      text: "Take the colour column.",
+    })
+    expect((await issueRow(row.id)).status).toBe("waiting_reporter")
+    now = new Date(+now + 60_000)
+    await send(
+      at,
+      {
+        action: "created",
+        issue: forge,
+        comment: {
+          id: 9000 + ++number,
+          body: "The price column.",
+          user: SAM,
+          created_at: now.toISOString(),
+        },
+        sender: SAM,
+      },
+      { event: "issue_comment" },
+    )
+    // Replies are stored with the real time; the run has the test's.
+    await test.db.report.updateMany({
+      where: { issueId: row.id, kind: "reply" },
+      data: { createdAt: now },
+    })
+    for (let i = 0; i < 4; i++) await pass()
+    const run = await latestRun(row.id)
+    expect(run).toMatchObject({ state: "session_running", trustedPerson: null })
+    expect(run.id === first.id).toBe(!gone)
+    const session = fakes.fixer.sessions.get(run.sessionId!)!
+    const told = gone ? session.run.task : session.messages.join()
+    expect(told).toContain("The price column.")
+    expect(told).not.toContain("colour")
+  })
+
+  it.each([undefined, "claude"])(
+    "a comment on an outage has a person asked, through app: %s",
+    async (app) => {
+      const at = await open()
+      const { forge, row } = await opened(at, { user: KIM })
+      await test.db.issue.update({
+        where: { id: row.id },
+        data: { outage: true },
+      })
+      expect(await untrustedNeedsPerson(test.db, row.id)).toBeNull()
+      await comment(at, forge, KIM, "Do more.", app)
+      expect(await untrustedNeedsPerson(test.db, row.id)).toBe(
+        UNTRUSTED_APPROVAL,
+      )
+    },
+  )
 
   it("does not hold up what Kaido found itself, until somebody replies", async () => {
     const at = await open()

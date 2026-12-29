@@ -121,10 +121,18 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   (`untrustedNeedsPerson` in `fix/origin.ts`). It is asked where a verdict takes
   effect and again when a run that waited in line starts. What a fixer filed
   counts by the reports it goes back to. Kaido's own reports, an outage or a
-  failing main branch, are nobody's, until somebody replies to one.
+  failing main branch, are nobody's, until somebody replies to one or comments
+  on its copy on the forge.
+- What an issue's own fix session posts on the forge is neither the team's nor
+  somebody else's word (`postedBySession` in `forge/inlet.ts`, kept as
+  `Message.fixRunId`). It has to come through Claude's GitHub App, under the
+  account of a trusted requester, while that session is at work.
 - A stranger's report that joins a trusted request neither stops its fix nor
   reaches the fixer. With the setting on, only the requester's own words answer a question on it
-  or have it triaged again (`heardOn`).
+  or have it triaged again (`heardOn`), and only those reach a fixer that goes on
+  with the answer.
+- Triage's reasoning stays out of a fix's task where it names a repository that
+  may be private and the one being fixed may be public (`namesPrivate`).
 - A trusted request closes by itself only as already fixed. That it is no bug is
   for a person to decide, with closing recommended: a fix is never suggested
   right after a fixer found nothing to fix. Where the requester answers such a
