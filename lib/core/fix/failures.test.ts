@@ -54,6 +54,22 @@ describe("whether two failures are the same", () => {
     expect(key(a, b)).toBe(key(b, a))
     expect(key(a, b)).not.toBe(key(a))
   })
+
+  it("looks only at what repeats in a batch, where something does", () => {
+    const seen = (of: FailedCheck, repeats: boolean): FailedCheck => ({
+      ...of,
+      seen: {
+        with: { failed: repeats ? 4 : 1, ran: 5 },
+        without: { failed: 0, ran: 1 },
+        repeats,
+        links: [],
+      },
+    })
+    const hang = seen(check("hangs", null, "e2e"), true)
+    const chance = seen(check("download broke off", null, "e2e 2"), false)
+    expect(key(hang, chance)).toBe(key(hang))
+    expect(key(hang, chance)).not.toBe(key(chance))
+  })
 })
 
 describe("whether the fixer gets another try", () => {

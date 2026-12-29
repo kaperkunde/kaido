@@ -41,7 +41,13 @@ import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason } from "./hold"
 import { judgedAs, leftFor } from "./judge"
-import { lastSaid, modelPaused, ownWords, recommend } from "./opinion"
+import {
+  lastSaid,
+  modelPaused,
+  ownWords,
+  plainWords,
+  recommend,
+} from "./opinion"
 import { closeWhy, notStarted, standing, type Standing } from "./ready"
 import { storedPulls, type StoredPull } from "./snapshot"
 import { isOver, isStuck, waitsForIssue, waitsForTurn } from "./store"
@@ -415,6 +421,12 @@ export async function listOpenPulls(
             close:
               close && !close.older ? close.why : judgedUseless(pullRun, pull),
             own: run ? ownWords(run, pull.headSha) : null,
+            failedInBatch:
+              run?.state === "pr_for_human" &&
+              run.ciState === CI.failedInBatch &&
+              run.headSha === pull.headSha
+                ? plainWords(run.outcome ?? "", 600)
+                : null,
             rows,
             model,
           })

@@ -12,6 +12,7 @@ import {
   failureKey,
   mayRetry,
   readFailures,
+  seenInBatch,
   type FailedCheck,
 } from "@/lib/core/fix/failures"
 import { saidByBot } from "@/lib/core/forge/bots"
@@ -29,6 +30,7 @@ const check = z.object({
   url: z.string().nullable(),
   step: z.string().nullable(),
   error: z.string().nullable(),
+  seen: seenInBatch.optional(),
 })
 
 const failure = z.object({

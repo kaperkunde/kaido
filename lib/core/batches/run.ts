@@ -18,6 +18,13 @@ import {
 } from "@/lib/generated/prisma/client"
 import { BATCH } from "@/lib/strings/batches"
 
+import {
+  failedWith,
+  passedOf,
+  testedIn,
+  testsAround,
+  type SeenRun,
+} from "./history"
 import { isCut, judgeBatch, leftOut, standsAt } from "./judge"
 import { inLine, type BatchVerdict } from "./line"
 import {
@@ -363,6 +370,53 @@ const differs = (batch: MergeBatch, entries: MergeEntry[]) => {
 const failingOf = ({ failing }: MergeBatch) =>
   Array.isArray(failing) ? (failing as unknown as ForgeCheckRun[]) : []
 
+/** Keeps what the test said, for whoever is blamed in the end. */
+async function keep(
+  { db, now }: Place,
+  batch: MergeBatch,
+  runs: ForgeCheckRun[],
+  failing: ForgeCheckRun[],
+): Promise<MergeBatch | null> {
+  const sha = batch.sha!
+  // A pass that did not finish kept it already.
+  if (testedIn(batch).some((test) => test.sha === sha)) return batch
+  const failed = failing.map(({ name, url, suiteId }) => ({
+    name,
+    url,
+    suiteId: suiteId ?? null,
+  }))
+  return moveBatch(db, batch, {}, now, BATCH.tested, {
+    sha,
+    base: batch.baseSha!,
+    members: batch.control ? [] : membersOf(batch),
+    failed,
+    passed: passedOf(runs),
+  })
+}
+
+/** What failed so far with the one that is left in the batch. */
+async function seenWith(
+  { db }: Place,
+  batch: MergeBatch,
+  { prNumber, headSha }: MergeEntry,
+): Promise<SeenRun[]> {
+  const tests = await testsAround(db, batch)
+  const member = { number: prNumber, head: headSha }
+  return failedWith(tests, member, batch.baseSha!)
+}
+
+/** Those that fail again and again with it, and never without it. */
+const repeating = async (
+  place: Place,
+  batch: MergeBatch,
+  entries: MergeEntry[],
+) =>
+  entries.length === 1
+    ? (await seenWith(place, batch, entries[0]!)).filter(
+        ({ seen }) => seen?.repeats,
+      )
+    : []
+
 async function test(
   place: Place,
   batch: MergeBatch,
@@ -483,11 +537,17 @@ async function test(
         stop: BATCH.noMachine,
       })
       return true
-    case "passed":
-      if (batch.control) return blame(place, batch, entries, failingOf(batch))
-      return ready(place, batch, entries, checks.runs)
+    case "passed": {
+      const kept = await keep(place, batch, checks.runs, [])
+      if (!kept) return false
+      if (kept.control) return blame(place, kept, entries, failingOf(kept))
+      // Passing once does not undo that it fails again and again with this one.
+      const again = await repeating(place, kept, entries)
+      if (again.length > 0) return blame(place, kept, entries, again)
+      return ready(place, kept, entries, checks.runs)
+    }
     case "failed":
-      return red(place, batch, entries, judged)
+      return red(place, batch, entries, checks.runs, judged)
   }
 }
 
@@ -520,7 +580,10 @@ async function ready(
   return Boolean(await moveBatch(db, batch, { state: "landing" }, now))
 }
 
-/** The one that fails goes back to its run, with what failed. */
+/**
+ * The one that fails goes back to its run, with all that failed with it while
+ * the batch was split: the last test alone can have failed by chance.
+ */
 async function blame(
   place: Place,
   batch: MergeBatch,
@@ -528,6 +591,9 @@ async function blame(
   failing: ForgeCheckRun[],
   timedOut = false,
 ): Promise<boolean> {
+  const names = failing.map(({ name }) => name)
+  const seen = await seenWith(place, batch, entries[0]!)
+  const others = seen.filter(({ name }) => !names.includes(name))
   await over(
     place,
     batch,
@@ -535,17 +601,25 @@ async function blame(
     BATCH.blamed(entries[0]!.prNumber),
     timedOut
       ? {
-          stop: BATCH.timedOut(
-            failing.map(({ name }) => name),
-            place.repo.checkMinutes,
-          ),
+          stop: [
+            BATCH.timedOut(names, place.repo.checkMinutes),
+            ...(others.length > 0 ? [BATCH.failedThere(others)] : []),
+          ].join(" "),
+          unfinished: true,
         }
       : {
-          failed: failing.map(({ name, url, suiteId }) => ({
+          failed: [
+            ...seen,
+            // Tested before Kaido kept what each test said.
+            ...failing.filter(
+              ({ name }) => !seen.some((run) => run.name === name),
+            ),
+          ].map(({ name, url, suiteId, seen }: SeenRun) => ({
             name,
             url,
             suiteId: suiteId ?? null,
             state: "failed" as const,
+            seen,
           })),
         },
   )
@@ -564,28 +638,38 @@ async function baseFails(place: Place, batch: MergeBatch): Promise<boolean> {
 
 async function red(
   place: Place,
-  batch: MergeBatch,
+  current: MergeBatch,
   entries: MergeEntry[],
+  runs: ForgeCheckRun[],
   { failing, timedOut }: { failing: ForgeCheckRun[]; timedOut: boolean },
 ): Promise<boolean> {
   const { db, linked, now } = place
-  if (batch.control) {
+  /** The last test says nothing of it. The ones before may. */
+  const onBase = async (batch: MergeBatch) => {
+    const again = await repeating(place, batch, entries)
+    return again.length > 0
+      ? blame(place, batch, entries, again)
+      : baseFails(place, batch)
+  }
+  if (current.control) {
+    const batch = await keep(place, current, runs, failing)
+    if (!batch) return false
     const own = failingOf(batch).filter(
       ({ name }) => !failing.some((run) => run.name === name),
     )
-    return own.length === 0
-      ? baseFails(place, batch)
-      : blame(place, batch, entries, own)
+    return own.length === 0 ? onBase(batch) : blame(place, batch, entries, own)
   }
-  const base = await linked.forge.getChecks(linked.repo, batch.baseSha!)
+  const base = await linked.forge.getChecks(linked.repo, current.baseSha!)
   if (!base.ok) {
-    await trouble(place, batch, base.message)
+    await trouble(place, current, base.message)
     return false
   }
   const own = failing.filter(
     ({ name }) => standsAt(base.runs, name) !== "failed",
   )
-  if (own.length === 0) return baseFails(place, batch)
+  const batch = await keep(place, current, runs, own)
+  if (!batch) return false
+  if (own.length === 0) return onBase(batch)
   const names = BATCH.failed(own.map(({ name }) => name))
   if (entries.length > 1) return split(place, batch, entries, names)
   if (batch.tries === 0) {

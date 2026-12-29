@@ -1,5 +1,10 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 
+type Counted = { failed: number; ran: number }
+type Seen = { with: Counted; without: Counted }
+const inRuns = ({ failed, ran }: Counted) =>
+  `${failed} of ${ran} ${ran === 1 ? "run" : "runs"}`
+
 /** Merges that are tested together. */
 
 const numbers = (list: number[]) => list.map((n) => `#${n}`).join(", ")
@@ -41,6 +46,20 @@ export const BATCH = {
     "The checks were cancelled before they were done, so the trial saw nothing. Run it again.",
   timedOut: (names: string[], minutes: number) =>
     `${named(names)} did not finish in ${minutes} minutes in its batch.`,
+  /** How often a check failed in the tests of its batch. */
+  seen: (seen: Seen) =>
+    `failed in ${inRuns(seen.with)} with this change${seen.without.ran > 0 ? `, and in ${inRuns(seen.without)} without it` : ""}`,
+  /** For a person: after why it does not merge. */
+  failedThere: (checks: { name: string; seen?: Seen }[]) =>
+    `In its batch: ${oneLine(
+      checks
+        .map(({ name, seen }) => {
+          const often = seen && BATCH.seen(seen)
+          return `${oneLine(name, 100)} ${often ?? "failed"}`
+        })
+        .join("; "),
+      500,
+    )}.`,
   refused: (base: string) =>
     `It passed, but GitHub did not let Kaido move ${base} to the tested commit. A branch rule can be in the way: batches need to push to ${base}.`,
   keepsMoving: (base: string) =>
@@ -55,6 +74,7 @@ export const BATCH = {
   cut: "The tests were cancelled before they were done: queued again",
   changed: "Something in it changed: built again",
   failed: (names: string[]) => `Failed: ${named(names)}`,
+  tested: "Test over",
   again: "Failed alone: tested once more",
   split: "Failed: each half is tested by itself",
   baseFails: (base: string) => `The same fails on ${base} alone`,
