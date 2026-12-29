@@ -1,3 +1,4 @@
+import { keptText, secretText } from "@kaperkunde/mcp"
 import {
   afterAll,
   afterEach,
@@ -575,9 +576,9 @@ describe("arguments", () => {
     { query: { $result: "r1" } },
     { list: [{ deep: { $result: "r1" } }] },
     { query: { $secret: "mail" } },
-    { query: "about [kept result r1]" },
-    { list: ["[secret: mail]"] },
-    { "[secret: mail]": 1 },
+    { query: `about ${keptText("r1")}` },
+    { list: [secretText("mail")] },
+    { [secretText("mail")]: 1 },
   ])("are refused where PCP would fill something in: %j", async (args) => {
     const at = await setUp()
     await allowTool(test.db, { ...at.of, tool: "docs/find" })
@@ -592,7 +593,10 @@ describe("arguments", () => {
     const at = await setUp()
     await allowTool(test.db, { ...at.of, tool: "docs/find" })
     const { key } = await fix(at)
-    const args = { query: "the secret [a-z] $result", $results: ["kept"] }
+    const args = {
+      query: "the secret [a-z] $result, kept [as a secret]",
+      $results: ["kept"],
+    }
     expect((await send(key, { ...FIND, arguments: args })).said.state).toBe(
       "done",
     )

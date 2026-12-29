@@ -33,13 +33,13 @@ importers:
         version: 5.3.1
       "@kaperkunde/agent-sessions":
         specifier: ^0.1.0
-        version: 0.1.0(b139320d3b98ec1bb9f3b254d0b7c1f4)
+        version: 0.1.0(71015936cb9e72a7fe3fef166a98c8ca)
       "@kaperkunde/ai":
         specifier: 0.3.1
-        version: 0.3.1(@ai-sdk/anthropic@4.0.129(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.112(zod@4.6.7))(@kaperkunde/mcp@0.4.0(d4ddedc13bdb8addb6ffb2ca32f228d5))(@kaperkunde/next-kit@0.2.0(react@19.3.1))(@kaperkunde/security@0.7.0)(ai@7.1.21(zod@4.6.7))
+        version: 0.3.1(@ai-sdk/anthropic@4.0.129(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.112(zod@4.6.7))(@kaperkunde/mcp@0.7.0(8b328c09f086af4cdf1eb67542c0d73d))(@kaperkunde/next-kit@0.2.0(react@19.3.1))(@kaperkunde/security@0.7.0)(ai@7.1.21(zod@4.6.7))
       "@kaperkunde/auth":
-        specifier: 0.3.1
-        version: 0.3.1(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))
+        specifier: 0.3.3
+        version: 0.3.3(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))
       "@kaperkunde/jobs":
         specifier: 0.1.0
         version: 0.1.0
@@ -50,8 +50,8 @@ importers:
         specifier: 0.5.0
         version: 0.5.0(nodemailer@10.6.8)
       "@kaperkunde/mcp":
-        specifier: 0.4.0
-        version: 0.4.0(d4ddedc13bdb8addb6ffb2ca32f228d5)
+        specifier: 0.7.0
+        version: 0.7.0(8b328c09f086af4cdf1eb67542c0d73d)
       "@kaperkunde/next-kit":
         specifier: 0.2.0
         version: 0.2.0(react@19.3.1)
@@ -1040,15 +1040,16 @@ packages:
       "@kaperkunde/next-kit":
         optional: true
 
-  "@kaperkunde/auth@0.3.1":
+  "@kaperkunde/auth@0.3.3":
     resolution:
       {
-        integrity: sha512-5O2o/ME/QY+WjnVH/lyyFR9AjfOgZolBtu+yudPZosa6dY+YXGWd8mLzDg3/rqR1nOBCjXsMGMZsvzmZPntjTw==,
+        integrity: sha512-RZIGxTOB9CXw55jJZ9cLmtSkIlbOuMwYqoXLdfyeSB3scMkzFiRAkElxZIkJWvz1ooX4p1/PpVKH0JiVlLPM0g==,
       }
+    engines: { node: ">=24" }
     peerDependencies:
-      "@better-auth/cimd": ^1.7.7
-      "@better-auth/mcp": ^1.7.7
-      better-auth: ^1.7.7
+      "@better-auth/cimd": ^1.7.31
+      "@better-auth/mcp": ^1.7.31
+      better-auth: ^1.7.31
     peerDependenciesMeta:
       "@better-auth/cimd":
         optional: true
@@ -1108,28 +1109,6 @@ packages:
       }
     peerDependencies:
       nodemailer: ">=10.6.6"
-
-  "@kaperkunde/mcp@0.4.0":
-    resolution:
-      {
-        integrity: sha512-al+waNS4Smv+2jthv7cGGhkHLzAJRSOuUtXXbuotk0ivYoY/ryt8Eaoz96rjNzDA7bbkmrq/GeFMyiGjbdwrNA==,
-      }
-    engines: { node: ">=22" }
-    peerDependencies:
-      "@kaperkunde/auth": ">=0.3.1"
-      "@kaperkunde/security": ">=0.5.0"
-      "@modelcontextprotocol/server": ^2.2.0
-      jose: ^6.2.0
-      zod: ^4.6.0
-    peerDependenciesMeta:
-      "@kaperkunde/auth":
-        optional: true
-      "@kaperkunde/security":
-        optional: true
-      "@modelcontextprotocol/server":
-        optional: true
-      jose:
-        optional: true
 
   "@kaperkunde/mcp@0.7.0":
     resolution:
@@ -6911,9 +6890,9 @@ snapshots:
       "@jridgewell/resolve-uri": 3.1.3
       "@jridgewell/sourcemap-codec": 1.6.0
 
-  "@kaperkunde/agent-sessions@0.1.0(b139320d3b98ec1bb9f3b254d0b7c1f4)":
+  "@kaperkunde/agent-sessions@0.1.0(71015936cb9e72a7fe3fef166a98c8ca)":
     dependencies:
-      "@kaperkunde/mcp": 0.7.0(d4ddedc13bdb8addb6ffb2ca32f228d5)
+      "@kaperkunde/mcp": 0.7.0(8b328c09f086af4cdf1eb67542c0d73d)
       zod: 4.6.7
     optionalDependencies:
       "@modelcontextprotocol/server": 2.6.0
@@ -6925,17 +6904,17 @@ snapshots:
       - jose
       - turndown
 
-  "@kaperkunde/ai@0.3.1(@ai-sdk/anthropic@4.0.129(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.112(zod@4.6.7))(@kaperkunde/mcp@0.4.0(d4ddedc13bdb8addb6ffb2ca32f228d5))(@kaperkunde/next-kit@0.2.0(react@19.3.1))(@kaperkunde/security@0.7.0)(ai@7.1.21(zod@4.6.7))":
+  "@kaperkunde/ai@0.3.1(@ai-sdk/anthropic@4.0.129(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.112(zod@4.6.7))(@kaperkunde/mcp@0.7.0(8b328c09f086af4cdf1eb67542c0d73d))(@kaperkunde/next-kit@0.2.0(react@19.3.1))(@kaperkunde/security@0.7.0)(ai@7.1.21(zod@4.6.7))":
     dependencies:
       "@ai-sdk/openai-compatible": 3.0.112(zod@4.6.7)
       "@kaperkunde/security": 0.7.0
       ai: 7.1.21(zod@4.6.7)
     optionalDependencies:
       "@ai-sdk/anthropic": 4.0.129(zod@4.6.7)
-      "@kaperkunde/mcp": 0.4.0(d4ddedc13bdb8addb6ffb2ca32f228d5)
+      "@kaperkunde/mcp": 0.7.0(8b328c09f086af4cdf1eb67542c0d73d)
       "@kaperkunde/next-kit": 0.2.0(react@19.3.1)
 
-  "@kaperkunde/auth@0.3.1(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))":
+  "@kaperkunde/auth@0.3.3(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))":
     optionalDependencies:
       "@better-auth/cimd": 1.7.31(a48d8b597782d3ac99f7df1460b4d2ee)
       "@better-auth/mcp": 1.7.31(d8d853bdef9c9d69a26b263ccd6bf346)
@@ -6966,20 +6945,11 @@ snapshots:
     dependencies:
       nodemailer: 10.6.8
 
-  "@kaperkunde/mcp@0.4.0(d4ddedc13bdb8addb6ffb2ca32f228d5)":
+  "@kaperkunde/mcp@0.7.0(8b328c09f086af4cdf1eb67542c0d73d)":
     dependencies:
       zod: 4.6.7
     optionalDependencies:
-      "@kaperkunde/auth": 0.3.1(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))
-      "@kaperkunde/security": 0.7.0
-      "@modelcontextprotocol/server": 2.6.0
-      jose: 6.3.1
-
-  "@kaperkunde/mcp@0.7.0(d4ddedc13bdb8addb6ffb2ca32f228d5)":
-    dependencies:
-      zod: 4.6.7
-    optionalDependencies:
-      "@kaperkunde/auth": 0.3.1(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))
+      "@kaperkunde/auth": 0.3.3(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))
       "@kaperkunde/security": 0.7.0
       "@modelcontextprotocol/server": 2.6.0
       jose: 6.3.1
