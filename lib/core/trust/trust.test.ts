@@ -18,6 +18,8 @@ import { retryFixRun, stopFixRun } from "@/lib/core/fix/control"
 import { trustApiKey, untrustApiKey } from "@/lib/core/apps/keys"
 import { untrustedNeedsPerson } from "@/lib/core/fix/origin"
 import { queueFixRun } from "@/lib/core/fix/queue"
+import { PUSHED } from "@/lib/core/fix/returns"
+import { timelineOf } from "@/lib/core/fix/store"
 import { tick } from "@/lib/core/fix/tick"
 import { handleForgeIssue } from "@/lib/core/forge/inlet"
 import { marked } from "@/lib/core/forge/marker"
@@ -974,6 +976,7 @@ const comment = (
   user: typeof SAM,
   body = "Never mind, please do not build this.",
   app?: string,
+  writtenAt = "2026-12-02T10:00:00Z",
 ) =>
   send(
     at,
@@ -984,7 +987,7 @@ const comment = (
         id: 9000 + ++number,
         body,
         user,
-        created_at: "2026-12-02T10:00:00Z",
+        created_at: writtenAt,
         ...(app ? { performed_via_github_app: { slug: app } } : {}),
       },
       sender: user,
@@ -2151,6 +2154,47 @@ describe("a fix for somebody who is not trusted", () => {
       expect(await lands(row.id)).toEqual({
         needsPerson: UNTRUSTED_APPROVAL,
         alone: false,
+      })
+    })
+
+    describe("that has moved on when the comment arrives", () => {
+      async function late(written: number, session?: string) {
+        const { at, forge, row, run } = await working()
+        const from = +run.startedAt!
+        await test.db.fixRun.update({
+          where: { id: run.id },
+          data: {
+            state: "waiting_ci",
+            timeline: [
+              ...timelineOf(run),
+              { at: new Date(from + 60_000).toISOString(), event: "Noted" },
+              { at: new Date(from + 60_000).toISOString(), event: PUSHED },
+              { at: new Date(from + 120_000).toISOString(), event: "Opened" },
+            ],
+          },
+        })
+        await comment(
+          at,
+          forge,
+          SAM,
+          link(session ?? run.id),
+          "claude",
+          new Date(from + written).toISOString(),
+        )
+        return (await lands(row.id)).alone
+      }
+
+      it("goes on alone after what was written before its push", async () => {
+        expect(await late(30_000)).toBe(true)
+      })
+
+      it.each<[string, number, string?]>([
+        ["after its push", 90_000],
+        ["after all it noted", 180_000],
+        ["before it began", -30_000],
+        ["by another session", 30_000, "other"],
+      ])("counts what was written %s", async (_, written, session) => {
+        expect(await late(written, session)).toBe(false)
       })
     })
 

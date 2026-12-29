@@ -120,6 +120,7 @@ export async function runDetail(db: Db, run: Row) {
   const waited = readSaid(run.waitNote)
   return {
     ...summary,
+    issueClosed: run.issue.status === "closed",
     baseBranch: run.baseBranch,
     targetBranch: run.targetBranch,
     branch: run.branch,

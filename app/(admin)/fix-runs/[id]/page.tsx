@@ -112,12 +112,14 @@ export default async function FixRunPage({
         actions={
           <>
             <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
-            {/* A fix is held or closed on the card below. This has none. */}
-            {run.reproduceOnly &&
-              !isFinal(run.state) &&
-              run.question !== "waiting" &&
-              !run.permission &&
-              !run.waitsOutside && <StopRun runId={run.id} />}
+            {/* A fix is held or closed on the card below. One that only
+                reproduces has none, and that of a closed issue stops nothing. */}
+            {!isFinal(run.state) &&
+              (run.issueClosed ||
+                (run.reproduceOnly &&
+                  run.question !== "waiting" &&
+                  !run.permission &&
+                  !run.waitsOutside)) && <StopRun runId={run.id} />}
           </>
         }
       />

@@ -1,12 +1,12 @@
 import { usedBy } from "@/lib/core/repos/links"
 import { forgeFor } from "@/lib/core/forge"
-import { latestVersion, type NpmVersion } from "@/lib/core/repos/npm"
+import type { AskRegistry, NpmVersion } from "@/lib/core/repos/npm"
 import { lookUp } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixRun, Issue, Repo } from "@/lib/generated/prisma/client"
 import { RELEASE } from "@/lib/strings/findings"
 
-import { move } from "./store"
+import { move, timelineOf } from "./store"
 
 /**
  * A run that waits for an issue because it needs a released package. Merged is
@@ -75,7 +75,11 @@ async function sourceOf(
     orderBy: { number: "desc" },
     include: { repo: true },
   })
-  // Solved by a person: it was missing when the run began to wait.
+  // Solved by a person: nobody says when it was merged. It was missing when the
+  // run began to wait, unless the issue was closed by then: that counts.
+  const byPerson = [run.waitingSince, issue.closedAt]
+    .filter((at) => at !== null)
+    .sort((a, b) => +a - +b)[0]
   const rows =
     merged.length > 0
       ? merged.map(({ repo, ...fix }) => ({ repo, fix }))
@@ -87,13 +91,22 @@ async function sourceOf(
     const has = await hasPackage(db, repo, name)
     if (has === null) silent = true
     if (!has) continue
-    const since = fix ? await mergedAt(db, fix) : (run.waitingSince ?? null)
+    const since = fix ? await mergedAt(db, fix) : (byPerson ?? null)
     return since && { repoId: repo.id, since }
   }
   return silent ? null : "none"
 }
 
 export type Released = { package: string } & Pick<NpmVersion, "version">
+
+/**
+ * Whether a wait of the run ended with this version. One whose publish was under
+ * way at the merge is newer and lacks the change: its session waits once more.
+ */
+const wasTold = (run: FixRun, name: string, version: string) =>
+  timelineOf(run).some(
+    ({ release }) => release?.package === name && release.version === version,
+  )
 
 /**
  * Looks for the version that a run waits for, now that `issue` is solved.
@@ -104,6 +117,7 @@ export async function releaseFor(
   run: FixRun,
   issue: Issue,
   now: Date,
+  ask: AskRegistry,
 ): Promise<{ run: FixRun; found: Released | "none" | null }> {
   const name = run.waitPackage
   if (!name) return { run, found: "none" }
@@ -127,8 +141,14 @@ export async function releaseFor(
     if (!noted?.releaseSince) return { run: noted ?? run, found: null }
     waiting = noted
   }
-  const latest = await latestVersion(name)
-  if (latest && latest.publishedAt > waiting.releaseSince!) {
+  const latest = await ask(name)
+  // The next pass asks, and does not count this one as a look.
+  if (latest === "later") return { run: waiting, found: null }
+  if (
+    latest &&
+    latest.publishedAt > waiting.releaseSince! &&
+    !wasTold(waiting, name, latest.version)
+  ) {
     return { run: waiting, found: { package: name, version: latest.version } }
   }
   return { run: (await move(db, waiting, {}, now)) ?? waiting, found: null }
