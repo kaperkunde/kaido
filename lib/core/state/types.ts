@@ -49,7 +49,6 @@ export const REASONS = [
   "in_line",
   "working",
   "tests",
-  "batch",
   "merging",
   // waiting
   "reporter",
@@ -74,6 +73,11 @@ export const REASONS = [
   "recovered",
   "merged",
   "closed",
+  // of a run alone: how it ended, where its issue is at something else
+  "no_change",
+  "reproduced",
+  "not_reproduced",
+  "checks_passed",
 ] as const
 export type Reason = (typeof REASONS)[number]
 

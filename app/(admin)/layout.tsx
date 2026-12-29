@@ -21,7 +21,7 @@ export default async function AdminLayout({
   const [issues, pulls] = org
     ? await Promise.all([
         waitingForYou(getDb(), org.id).then((ids) => ids.length),
-        listOpenPulls(getDb(), org.id, { limit: 0 }).then(
+        listOpenPulls(getDb(), org.id, { apart: true, limit: 0 }).then(
           ({ needYou }) => needYou,
         ),
       ])

@@ -1,10 +1,12 @@
 import { OF_LIVE_APP } from "@/lib/core/apps/live"
+import { batchViews, type BatchView } from "@/lib/core/batches/view"
 import { answerHeld } from "@/lib/core/fix/question"
 import { askedPermission } from "@/lib/core/fix/permission"
 import { shortRepo } from "@/lib/core/issues/labels"
-import { listOpenPulls } from "@/lib/core/pulls/list"
+import { listOpenPulls, type PullRow } from "@/lib/core/pulls/list"
 import { stillWaits } from "@/lib/core/review/hold"
 import { reviewProgress } from "@/lib/core/review/progress"
+import { CI } from "@/lib/core/fix/states"
 import { timelineOf } from "@/lib/core/fix/store"
 import { pauseView } from "@/lib/core/fix/usage"
 import type { Db } from "@/lib/db"
@@ -14,6 +16,7 @@ import {
   isLive,
   issueState,
   runState,
+  type BatchFacts,
   type FixerFacts,
   type IssueFacts,
   type RunFacts,
@@ -75,10 +78,36 @@ const latestOf = (times: (Date | null | undefined)[]) =>
     null,
   )
 
+export const batchFacts = (
+  view: BatchView | undefined,
+  number: number,
+): BatchFacts | null =>
+  view
+    ? {
+        id: view.id,
+        queued: view.queued,
+        others: view.members.filter((one) => one !== number),
+      }
+    : null
+
+/** The batches of the runs whose slow checks run in one. */
+async function batchesOf(db: Db, runs: Run[]) {
+  const repos = runs.flatMap(({ ciState, repoId }) =>
+    ciState === CI.batch ? [repoId] : [],
+  )
+  const views =
+    repos.length > 0 ? await batchViews(db, [...new Set(repos)]) : new Map()
+  return ({ repoId, prNumber, ciState }: Run) =>
+    prNumber !== null && ciState === CI.batch
+      ? batchFacts(views.get(`${repoId}#${prNumber}`), prNumber)
+      : null
+}
+
 export function runFacts(
   run: Run,
   /** Of a run that is not over. */
   live: { timeline: unknown; blockedOn: string | null } | undefined,
+  batch: BatchFacts | null,
 ): RunFacts {
   const named = (issue: { number: number; app: { name: string } }) =>
     issueName(issue.app.name, issue.number)
@@ -107,6 +136,7 @@ export function runFacts(
     since: said
       ? new Date(said)
       : (run.finishedAt ?? latestOf([run.createdAt, run.startedAt])),
+    batch,
   }
 }
 
@@ -156,19 +186,29 @@ export async function runStates(
     db.fixRun.findMany({ where, select: LONG }),
   ])
   const long = new Map(more.map((row) => [row.id, row]))
+  const batchOf = await batchesOf(db, rows)
   return new Map(
     rows.flatMap((run) => {
-      const state = runState(runFacts(run, long.get(run.id)), fixer)
+      const state = runState(
+        runFacts(run, long.get(run.id), batchOf(run)),
+        fixer,
+      )
       return state ? [[run.id, state] as const] : []
     }),
   )
+}
+
+type RunThatCounts = RunFacts & {
+  id: string
+  repoId: string
+  pull: number | null
 }
 
 /** The live run of each issue, else its newest. One that only reproduces is none. */
 async function runsThatCount(
   db: Db,
   issueIds: string[],
-): Promise<Map<string, RunFacts & { repoId: string; pull: number | null }>> {
+): Promise<Map<string, RunThatCounts>> {
   const rows = await db.fixRun.findMany({
     where: { issueId: { in: issueIds }, reproduceOnly: false },
     orderBy: { number: "asc" },
@@ -181,6 +221,7 @@ async function runsThatCount(
       counts.set(run.issueId, run)
     }
   }
+  const batchOf = await batchesOf(db, [...counts.values()])
   const live = [...counts.values()].filter((run) => isLive(run.state))
   const more = new Map(
     (
@@ -194,7 +235,8 @@ async function runsThatCount(
     [...counts].map(([id, run]) => [
       id,
       {
-        ...runFacts(run, more.get(run.id)),
+        ...runFacts(run, more.get(run.id), batchOf(run)),
+        id: run.id,
         repoId: run.repoId,
         pull: run.prNumber,
       },
@@ -202,10 +244,20 @@ async function runsThatCount(
   )
 }
 
-/** `pull`: its pull request is with a person, and has a card of its own. */
+/**
+ * `pull`: where this is the state of its pull request, so that the issue asks
+ * what that one asks. `run`: the fix run that it is about.
+ */
 export type IssueState = State & {
   pull: { repoId: string; number: number } | null
+  run: string | null
 }
+
+/** Merged a moment ago: the next tick closes its issue. */
+const restOf = (pull: PullRow): State =>
+  pull.merged
+    ? { ...pull.at, state: "fixing", reason: "merging", next: "fixer" }
+    : pull.at
 
 export async function issueStates(
   db: Db,
@@ -288,16 +340,17 @@ export async function issueStates(
             : null,
         waitsFor,
         run,
-        pull: pull && !pull.merged && !pull.closed ? pull.at : null,
+        pull: pull && !pull.closed ? restOf(pull) : null,
       },
       fixer,
     )
     states.set(row.id, {
       ...state,
       pull:
-        pull && state.state !== "done" && state.reason !== "question"
+        pull && state === pull.at
           ? { repoId: pull.repoId, number: pull.number }
           : null,
+      run: run?.id ?? null,
     })
   }
   return states

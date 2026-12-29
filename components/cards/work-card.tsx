@@ -11,7 +11,7 @@ import type { Severity } from "@/lib/generated/prisma/enums"
 import { BADGE, BUTTON } from "@/lib/strings/cards"
 import { TRIAGE } from "@/lib/strings/review"
 
-import { CardButtons } from "./card-buttons"
+import { CardButtons, JOIN, JOINED } from "./card-buttons"
 import { ChatPanel } from "./chat-panel"
 import { CommentBox } from "./comment-box"
 import { StateLine } from "./state-line"
@@ -78,8 +78,6 @@ export function WorkCard({
   const [said, setSaid] = useState<string | null>(null)
   const Heading = page ? "h1" : "h3"
   const name = "text-primary font-bold"
-  const talk =
-    "h-auto min-h-11 flex-1 gap-2 px-4 py-2 text-[15px] font-semibold sm:flex-none"
   const toggle = (what: "chat" | "comment") => {
     setSaid(null)
     setOpen(open === what ? null : what)
@@ -130,10 +128,10 @@ export function WorkCard({
         )}
         <CardButtons answers={card.answers} actions={card.actions}>
           {card.talk && (
-            <div className="flex w-full sm:ml-auto sm:w-auto" role="group">
+            <div className={cn(JOINED, "sm:ml-auto")} role="group">
               <Button
                 variant="outline"
-                className={cn(talk, "rounded-r-none")}
+                className={JOIN}
                 aria-expanded={open === "chat"}
                 onClick={() => toggle("chat")}
               >
@@ -142,7 +140,7 @@ export function WorkCard({
               </Button>
               <Button
                 variant="outline"
-                className={cn(talk, "-ml-px rounded-l-none")}
+                className={JOIN}
                 aria-expanded={open === "comment"}
                 onClick={() => toggle("comment")}
               >

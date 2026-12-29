@@ -1098,6 +1098,7 @@ async function start(
     // One that merges by the rule has no press behind it.
     askedFor: run.merge && run.mergeBy !== null,
     askedInChat: inChat,
+    sentBack: run.toFix === PULL_RUN.sentBack,
     knownStep: run.merge ? run.acceptedHold : null,
     // The chat below has the words themselves.
     toFix: unfixed && !inChat ? run.toFix : null,

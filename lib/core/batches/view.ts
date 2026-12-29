@@ -9,6 +9,8 @@ export type BatchView = {
   /** Null: it is in none yet. */
   id: string | null
   state: "waiting" | "testing" | "splitting"
+  /** No machine has taken its tests up. */
+  queued: boolean
   /** Everything in it, in the order it is merged. */
   members: number[]
   /** What a card says that it waits for. */
@@ -48,7 +50,13 @@ export async function batchViews(
             : BATCH.testing(rest)
       return [
         `${repoId}#${prNumber}`,
-        { id: batch?.id ?? null, state, members, says },
+        {
+          id: batch?.id ?? null,
+          state,
+          queued: batch?.queued ?? false,
+          members,
+          says,
+        },
       ] as const
     }),
   )

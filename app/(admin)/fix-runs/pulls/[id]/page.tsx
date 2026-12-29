@@ -3,18 +3,22 @@ import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { notFound } from "next/navigation"
 
 import { PullCard } from "@/components/cards/show"
+import { StateLine } from "@/components/cards/state-line"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { WaitsForMachine, WaitsOutside } from "@/components/fix/waits-outside"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
-import { Judged, PullStatePill } from "@/components/pulls/pull-state"
+import { Judged } from "@/components/pulls/pull-state"
 import { StopRunButton } from "@/components/pulls/stop-run-button"
 import { PageHeader } from "@/components/shared/page-header"
 import { getPullRun } from "@/lib/core/actions/pulls"
 import { isOver } from "@/lib/core/pulls/store"
+import { pullRunViews } from "@/lib/core/state/runs"
 import { paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
+import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { FINDING } from "@/lib/strings/findings"
 import { RUNS } from "@/lib/strings/fix"
 import { PULLS } from "@/lib/strings/pulls"
@@ -35,9 +39,13 @@ export default async function PullRunPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  const result = await runQuery(getPullRun, { runId: (await params).id })
-  if (!result.ok) notFound()
+  const [result, org] = await Promise.all([
+    params.then(({ id }) => runQuery(getPullRun, { runId: id })),
+    requireAdmin().then(currentOrg),
+  ])
+  if (!result.ok || !org) notFound()
   const { run } = result
+  const view = (await pullRunViews(getDb(), org.id, [run.id])).get(run.id)
   const waits = run.blockedOn ?? run.error
 
   return (
@@ -60,7 +68,7 @@ export default async function PullRunPage({
           <bdi>{run.title}</bdi>
         </p>
         <p className="flex flex-wrap items-center gap-2">
-          <PullStatePill state={run.state} outOfUsage={run.outOfUsage} />
+          {view && !view.onCard && <StateLine state={view.state} />}
           <span className="text-muted-foreground text-sm wrap-anywhere">
             {[
               PULLS.into(run.base),
@@ -81,7 +89,7 @@ export default async function PullRunPage({
           !isOver(run.state) && <p className="break-words">{waits}</p>}
       </div>
 
-      {!isOver(run.state) && (
+      {(view?.onCard || !isOver(run.state)) && (
         <PullCard repoId={run.repoId} number={run.number} />
       )}
 

@@ -191,6 +191,7 @@ describe("the buttons of an issue", () => {
             pcpUrl: null,
             eachTime: null,
             private: true,
+            tier: "write",
           },
         },
       ),

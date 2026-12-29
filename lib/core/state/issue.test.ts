@@ -32,6 +32,7 @@ const RUN: RunFacts = {
   answerHeld: false,
   fixingOn: true,
   repo: "shop",
+  batch: null,
   since: at(5),
 }
 
@@ -224,9 +225,23 @@ const CASES: Case[] = [
   ["checks", "fixing tests fixer fixer", FIX, { state: "waiting_ci" }],
   [
     "a batch",
-    "fixing batch fixer fixer",
+    "fixing tests fixer nobody PR 45",
     FIX,
-    { state: "waiting_ci", ciState: CI.batch },
+    {
+      state: "waiting_ci",
+      ciState: CI.batch,
+      batch: { id: "b1", queued: false, others: [45] },
+    },
+  ],
+  [
+    "a batch that no machine has",
+    "waiting machine fixer nobody",
+    FIX,
+    {
+      state: "waiting_ci",
+      ciState: CI.batch,
+      batch: { id: "b1", queued: true, others: [45] },
+    },
   ],
   [
     "a pull request that is tested after another",

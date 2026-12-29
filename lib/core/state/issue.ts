@@ -1,4 +1,4 @@
-import { REASON, stateTitle } from "@/lib/strings/state"
+import { REASON, stateTitle, testedWith } from "@/lib/strings/state"
 import type {
   CloseReason,
   FixState,
@@ -13,6 +13,15 @@ import type { Next, Owner, Reason, State, StateName, StateView } from "./types"
  * The one place that says what an issue is at. It reads stored values only and
  * changes nothing, so the same row says the same on every screen.
  */
+
+/** The merges that something is tested with (`lib/core/batches`). */
+export type BatchFacts = {
+  /** Null: in line for one. */
+  id: string | null
+  /** No machine has taken its tests up. */
+  queued: boolean
+  others: number[]
+}
 
 export type RunFacts = {
   state: FixState
@@ -34,6 +43,8 @@ export type RunFacts = {
   fixingOn: boolean
   repo: string
   since: Date | null
+  /** Of its pull request. */
+  batch: BatchFacts | null
 }
 
 export type FixerFacts = {
@@ -78,6 +89,18 @@ const at = (
   what: string | null = null,
 ): State => ({ state, reason, owner, next, what, since })
 
+/** The same words for an issue and for its pull request. */
+export const batchState = (
+  { id, queued, others }: BatchFacts,
+  owner: Owner,
+  since: Date | null,
+): State =>
+  id === null
+    ? at("fixing", "in_line", owner, "nobody", since)
+    : queued
+      ? at("waiting", "machine", owner, "nobody", since)
+      : at("fixing", "tests", owner, "nobody", since, testedWith(others))
+
 /** What a run that is not over says. Null: it is over. */
 export function runState(run: RunFacts, fixer: FixerFacts): State | null {
   const you = (reason: Reason) =>
@@ -112,7 +135,9 @@ export function runState(run: RunFacts, fixer: FixerFacts): State | null {
     case "waiting_ci":
       if (run.ciState === CI.queued) return waits("machine")
       if (run.ciState === CI.permission) return you("permission")
-      return works(run.ciState === CI.batch ? "batch" : "tests")
+      return run.batch
+        ? batchState(run.batch, "fixer", run.since)
+        : works("tests")
     case "waiting_outside":
       return waits("outside")
     case "paused":

@@ -19,7 +19,7 @@ import { issueTitle } from "@/lib/core/issues/labels"
 import { llmConfig } from "@/lib/core/review/llm"
 import { stateView } from "@/lib/core/state/issue"
 import { pullState } from "@/lib/core/state/pull"
-import { fixerFacts, runStates } from "@/lib/core/state/read"
+import { batchFacts, fixerFacts, runStates } from "@/lib/core/state/read"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
@@ -44,11 +44,13 @@ import {
 } from "./care"
 import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
-import { holdReason } from "./hold"
+import { holdReason, stepOf } from "./hold"
 import { judgedAs, leftFor } from "./judge"
+import { changeOf, toKnow, whyFailed } from "./know"
 import {
   lastSaid,
   modelPaused,
+  ownChange,
   ownWords,
   plainWords,
   recommend,
@@ -74,6 +76,8 @@ export type OpenPullsFilter = {
   openedBy?: Opener
   /** Only those that wait for a person, as `needYou` counts them. */
   needsYou?: boolean
+  /** `needsYou` leaves out what the card of an open issue asks (`onIssue`). */
+  apart?: boolean
   /** Without those merged just now. */
   hideMerged?: boolean
   /** Only this one. */
@@ -190,6 +194,7 @@ export async function listOpenPulls(
     repoId,
     openedBy,
     needsYou: onlyNeedsYou = false,
+    apart = false,
     hideMerged = false,
     number,
     offset = 0,
@@ -295,7 +300,7 @@ export async function listOpenPulls(
           heldByName: true,
           fixerSince: true,
           publicSummary: true,
-          app: { select: { name: true } },
+          app: { select: { name: true, archivedAt: true } },
           reports: {
             orderBy: { createdAt: "asc" },
             take: 1,
@@ -448,20 +453,17 @@ export async function listOpenPulls(
     ].find((row) => row && row.protectedFiles.length > 0)
     const close = merged || closed || holder ? null : closeWhy(pull, pullRun)
     const rows = opinions.get(`${pull.repoId}#${pull.number}`) ?? []
+    const holding = [
+      pull.databases ?? [],
+      steps.get(`${pull.repoId}#${pull.number}`),
+    ] as const
     const heldBy = (said: (typeof rows)[number] | null) =>
-      merged || closed || pull.draft
-        ? null
-        : holdReason(
-            pull.databases ?? [],
-            steps.get(`${pull.repoId}#${pull.number}`),
-            said,
-          )
-    const reason = heldBy(
-      lastSaid(
-        rows.filter((row) => row.verdict),
-        pull.headSha,
-      ),
+      merged || closed || pull.draft ? null : holdReason(...holding, said)
+    const said = lastSaid(
+      rows.filter((row) => row.verdict),
+      pull.headSha,
     )
+    const reason = heldBy(said)
     // A fix run at work has not finished it yet.
     const opinion =
       merged || closed || pull.draft || holder || pull.provider !== "github"
@@ -591,23 +593,35 @@ export async function listOpenPulls(
     const onGithub =
       github && !pull.from.mergeWorkflows && (pull.ciFiles ?? []).length > 0
     const stuck = Boolean(pullRun?.merge && isStuck(pullRun))
+    const { change, unchecked } = changeOf({
+      own: run ? ownChange(run, pull.headSha) : null,
+      said,
+      issue: run?.issue.publicSummary ?? null,
+    })
+    const step = hold ? stepOf(...holding, said) : null
     const asked =
       needsYou && github && !permission
         ? pullAsk({
             title: pull.title,
             form: ended ? pullRun!.ask : null,
-            opinion,
-            hold,
-            close: close && !close.older ? close.why : null,
+            change,
+            know: toKnow({
+              pull,
+              failed: ended ? whyFailed(pullRun!, stuck) : null,
+              close: close && !close.older ? close.why : null,
+              opinion,
+              unchecked,
+            }),
+            verdict: opinion?.verdict ?? null,
+            step,
+            close: close !== null && !close.older,
             red,
             green: pull.checks === "passed" && pull.conflicts === false,
-            onGithub,
             toFix: toFix !== undefined,
             dropped: droppedByRenovate(pull),
             fixable: pull.ownBranch && pull.fixing,
             stuck,
             fixerAsks: holder !== null,
-            waitsFor,
           })
         : null
     // The block is what is asked where the merge would be.
@@ -655,7 +669,8 @@ export async function listOpenPulls(
           run && (run.prNumber ?? pull.number) === pull.number
             ? (fixStates.get(run.id) ?? null)
             : null,
-        batch: batch?.says ?? null,
+        byPerson: opener === "people",
+        batch: batchFacts(batch ?? undefined, pull.number),
         needsYou,
         asksMerge: (ask?.recommended.action ?? "merge") === "merge",
         blocked: block !== null,
@@ -670,6 +685,16 @@ export async function listOpenPulls(
     return {
       at: state,
       state: stateView(state),
+      /** What it changes, in somebody's plain words. */
+      change,
+      /** The card of its open issue asks what this one asks. */
+      onIssue:
+        run !== undefined &&
+        run.issue.status !== "closed" &&
+        run.issue.status !== "waiting_reporter" &&
+        run.issue.app.archivedAt === null &&
+        (holder !== null ||
+          (run.state === "pr_for_human" && run.prNumber === pull.number)),
       issue: issue && {
         id: issue.id,
         number: issue.number,
@@ -704,6 +729,7 @@ export async function listOpenPulls(
       // One answer for the list, the counts and the card.
       needsYou: state.state === "needs_you",
       hold,
+      step,
       // Its rule only says what happens anyway.
       opinion: alone && opinion?.byRule ? null : opinion,
       toFix: toFix ? OPINION.fixFirst(toFix.summary ?? "") : null,
@@ -753,8 +779,8 @@ export async function listOpenPulls(
       b.number - a.number,
   )
   // Its fixer asks on the issue: that question is counted there.
-  const forYou = ({ needsYou, fixRun, issue }: (typeof all)[number]) =>
-    needsYou && !(fixRun?.working && issue?.open)
+  const forYou = ({ needsYou, fixRun, issue, onIssue }: (typeof all)[number]) =>
+    needsYou && !(fixRun?.working && issue?.open) && !(apart && onIssue)
   const isOpen = (pull: (typeof all)[number]) => !pull.merged && !pull.closed
   const matching = all.filter(
     (pull) =>

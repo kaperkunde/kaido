@@ -11,7 +11,9 @@ import {
   type PullRow,
 } from "@/lib/core/pulls/list"
 import { llmConfig } from "@/lib/core/review/llm"
+import { lastFix, whyOf } from "@/lib/core/review/try-again"
 import { issueStates, issuesIn, type IssueState } from "@/lib/core/state/read"
+import type { Reason } from "@/lib/core/state/types"
 import { paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import { forgeNames } from "@/lib/strings/forge"
@@ -25,6 +27,9 @@ import { firstSentences } from "./words"
 
 const keyOf = ({ repoId, number }: { repoId: string; number: number }) =>
   `${repoId} ${number}`
+
+/** How a fix run ended without solving its issue. */
+const ENDED: Reason[] = ["failed", "stopped", "no_pull_request", "reopened"]
 
 async function issueCardsOf(
   db: Db,
@@ -66,6 +71,7 @@ async function issueCardsOf(
         strategy: true,
         targetBranch: true,
         rulesChooseDelivery: true,
+        connection: { select: { provider: true } },
       },
     }),
     db.fixRun.findMany({
@@ -78,12 +84,22 @@ async function issueCardsOf(
   const deliveries = Object.fromEntries(setups.map((one) => [one.id, one]))
   const fixedIn = new Map(runs.map((run) => [run.issueId, run.repoId]))
   const reviewer = llmConfig().enabled
+  const githubRepos = new Set(
+    setups
+      .filter(({ connection }) => connection.provider === "github")
+      .map(({ id }) => id),
+  )
 
   const cards = new Map<string, CardView>()
   for (const [index, row] of rows.entries()) {
     const item = items[index]!
     const state = states.get(row.id)!
     const run = await liveRun(db, row.id)
+    // Its story is only read where the card tells it.
+    const last =
+      state.state === "needs_you" && state.reason !== "question"
+        ? (run ?? (await lastFix(db, row.id)))
+        : null
     const permission = asking.find(({ issueId }) => issueId === row.id)
     const { forgeRepo } = row
     cards.set(
@@ -115,6 +131,12 @@ async function issueCardsOf(
           row.fixerSince === null &&
           row.status !== "fix_running" &&
           !row.mainBranch,
+        run: last && {
+          sessionUrl: last.sessionUrl,
+          prUrl: last.prUrl,
+          github: githubRepos.has(last.repoId),
+          why: ENDED.includes(state.reason) ? whyOf(last) : null,
+        },
         inLine: row.fixerSince === null && row.status === "fix_running",
         copy:
           row.forgeNumber && forgeRepo && !row.confidential
@@ -178,9 +200,9 @@ async function pullFacts(db: Db, rows: PullRow[]) {
   }
 }
 
-/** Where a fixer's own question is what its pull request waits for. */
-const asksOnIssue = (pull: PullRow) =>
-  pull.fixRun?.working === true && pull.issue?.open === true
+/** Where its fixer, or its Fix, is that of an open issue. */
+const withIssue = (pull: PullRow) =>
+  pull.issue?.open === true && (pull.fixRun?.working || pull.onIssue)
 
 export async function pullCards(
   db: Db,
@@ -189,7 +211,7 @@ export async function pullCards(
   now = new Date(),
 ): Promise<CardView[]> {
   const factsOf = await pullFacts(db, rows)
-  const asked = rows.filter(asksOnIssue).map((pull) => pull.issue!.id)
+  const asked = rows.filter(withIssue).map((pull) => pull.issue!.id)
   const issues =
     asked.length > 0
       ? await issueCardsOf(
@@ -203,7 +225,7 @@ export async function pullCards(
     pullCard({
       pull,
       ...factsOf(pull),
-      issue: asksOnIssue(pull) ? (issues.get(pull.issue!.id) ?? null) : null,
+      issue: withIssue(pull) ? (issues.get(pull.issue!.id) ?? null) : null,
     }),
   )
 }
@@ -240,13 +262,19 @@ async function withPulls(
   states: ReadonlyMap<string, IssueState>,
   now: Date,
 ) {
-  const wanted = [...states.values()].flatMap(({ pull }) => pull ?? [])
-  const pulls = new Map<string, CardView>()
-  for (const at of wanted) {
-    const page = await pullPage(db, orgId, at, now)
-    if (page) pulls.set(keyOf(at), page.card)
-  }
-  return issueCardsOf(db, orgId, states, pulls)
+  const wanted = new Set(
+    [...states.values()].flatMap(({ pull }) => (pull ? [keyOf(pull)] : [])),
+  )
+  if (wanted.size === 0) return issueCardsOf(db, orgId, states, new Map())
+  const { all } = await listOpenPulls(db, orgId, {}, now)
+  const rows = all.filter((pull) => wanted.has(keyOf(pull)))
+  const cards = await pullCards(db, orgId, rows, now)
+  return issueCardsOf(
+    db,
+    orgId,
+    states,
+    new Map(rows.map((pull, index) => [keyOf(pull), cards[index]!])),
+  )
 }
 
 export async function cardOfIssue(
@@ -283,14 +311,7 @@ export async function issueCardsForYou(
   shown = SHOWN,
   now = new Date(),
 ): Promise<{ total: number; cards: CardView[] }> {
-  const states = [...(await issuesIn(db, orgId, ["needs_you"], now))].filter(
-    ([, { pull }]) => !pull,
-  )
-  const cards = await issueCardsOf(
-    db,
-    orgId,
-    new Map(states.slice(0, shown)),
-    new Map(),
-  )
+  const states = [...(await issuesIn(db, orgId, ["needs_you"], now))]
+  const cards = await withPulls(db, orgId, new Map(states.slice(0, shown)), now)
   return { total: states.length, cards: [...cards.values()] }
 }

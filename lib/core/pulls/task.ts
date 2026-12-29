@@ -77,6 +77,8 @@ export type PullTaskInput = Instructions & {
   askedFor: boolean
   /** A person asked in the chat for a change of it, and for no merge. */
   askedInChat?: boolean
+  /** With that: they pressed Fix, so what they want is in what was said. */
+  sentBack?: boolean
   /** Why it should not be merged yet, which that person was told. */
   knownStep?: string | null
   /** What Kaido's opinion says is wrong with it, to be put right first. */
@@ -157,11 +159,13 @@ export function buildPullTask(input: PullTaskInput): string {
     `Look into pull request #${input.number} of the repository ${input.repo}.`,
     "",
     "The team's rule for open pull requests",
-    input.askedInChat
-      ? "An admin of this Kaido asked in the chat for a change of this pull request: make it, as the team wrote below. It is not merged by that. The rule says how to work on it."
-      : input.askedFor
-        ? "An admin of this Kaido asked for this pull request by name, to be merged once its checks pass: work on it. The rule says how."
-        : "An admin of this Kaido wrote it. It decides whether you work on this pull request, and what you do. It may well be that nothing should be done.",
+    input.askedInChat && input.sentBack
+      ? "An admin of this Kaido sent this pull request back to the fixer by name. Do what the team asks for in what was said about it below. Where that asks for nothing, look at what it changes and put right what is wrong in it; if nothing is, push nothing and say so. It is not merged by that. The rule says how to work on it."
+      : input.askedInChat
+        ? "An admin of this Kaido asked in the chat for a change of this pull request: make it, as the team wrote below. It is not merged by that. The rule says how to work on it."
+        : input.askedFor
+          ? "An admin of this Kaido asked for this pull request by name, to be merged once its checks pass: work on it. The rule says how."
+          : "An admin of this Kaido wrote it. It decides whether you work on this pull request, and what you do. It may well be that nothing should be done.",
     "",
     scrub(input.rule, { keepEmails: true }),
     ...input.appRules.flatMap(({ app, rule }) => [

@@ -21,9 +21,11 @@ import {
 } from "@/lib/core/contracts/action"
 import { moveIssue } from "@/lib/core/issues/move"
 import { holdPull, resumeIssue, resumePull } from "@/lib/core/issues/hold"
+import { fixPull } from "@/lib/core/pulls/ask-fix"
 import { stateSchema } from "@/lib/core/state/schema"
 import type { Message } from "@/lib/generated/prisma/client"
 import { CHAT } from "@/lib/strings/chat"
+import { PULL_RUN } from "@/lib/strings/pulls"
 
 import { actions as fix } from "./fix"
 import { actions as pcp } from "./pcp"
@@ -348,11 +350,34 @@ export const resumePullRequest = defineAction({
   },
 })
 
+export const fixPullRequest = defineAction({
+  name: "fix_pull_request",
+  title: "Send a pull request to the fixer",
+  description:
+    "Use this when a person wants the fixer to work on an open pull request that has no red checks or conflicts: it does what the team said about it (add_comment, chat), else looks for what is wrong in it. It merges nothing. Where the fixer should put it right and Kaido should then merge it, use merge_pull_request with fix. A session at work gets it as a message, and sent is true then.",
+  kind: "write",
+  openWorld: true,
+  input: holdInput,
+  output: z.object({ sent: z.boolean() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    return fixPull(ctx.db, {
+      ...input,
+      orgId: org.orgId,
+      text: PULL_RUN.sentBack,
+      by: by(ctx).name,
+      now: ctx.now,
+    })
+  },
+})
+
 const own: AnyAction[] = [
   moveToRepository,
   resumeHeld,
   holdPullRequest,
   resumePullRequest,
+  fixPullRequest,
 ]
 
 export const actions: AnyAction[] = [chat, getChat, addComment, ...own]

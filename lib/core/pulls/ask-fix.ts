@@ -1,19 +1,22 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { getFixer } from "@/lib/core/fix/fixer"
+import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { scrub } from "@/lib/core/fix/scrub"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { REPLY_RULE } from "@/lib/core/chat/reply-rule"
 import type { Db } from "@/lib/db"
 import { COMMENTS } from "@/lib/strings/fix"
 import { MERGE, PULL_RUN } from "@/lib/strings/pulls"
+import { STATE_ERRORS } from "@/lib/strings/state"
 
 import { fixClaim } from "./claims"
 import { look } from "./look"
 import { activeKey } from "./store"
 
 /**
- * A person asks in the chat for a change of a pull request that is no issue's.
+ * A person asks for a change of a pull request that is no issue's, in the chat
+ * or with Fix where nothing is red.
  * Its session at work gets the words; else the fixer takes it up with them. It
  * merges nothing.
  */
@@ -37,6 +40,8 @@ export async function fixPull(
   if (repo.connection.provider !== "github") {
     return fail("INVALID", MERGE.github)
   }
+  if (await pullIsHeld(db, { repoId, prNumber: number }))
+    return fail("CONFLICT", STATE_ERRORS.pullHeld)
   const key = activeKey(repoId, number)
   const running = await db.pullRun.findUnique({ where: { activeKey: key } })
   if (running?.state === "running" && running.sessionId) {

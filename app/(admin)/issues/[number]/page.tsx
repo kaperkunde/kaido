@@ -9,16 +9,14 @@ import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { Reproduction } from "@/components/fix/reproduction"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { AddWatcher } from "@/components/issues/add-watcher"
-import { Composer } from "@/components/issues/composer"
 import { DetailSections } from "@/components/issues/detail-sections"
 import { ConfidentialLeft } from "@/components/issues/confidential-left"
-import { MoreMenu } from "@/components/issues/more-menu"
+import { ConfidentialButton } from "@/components/issues/confidential-button"
 import { AskedBackground } from "@/components/issues/asked-background"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { MoveToApp } from "@/components/review/app-choice"
 import { Rating } from "@/components/review/rating"
 import { ReviewRefresh } from "@/components/review/review-refresh"
-import { VerdictPicker } from "@/components/review/verdict-picker"
 import { ChannelChip } from "@/components/shared/channel-chip"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
@@ -175,15 +173,12 @@ export default async function IssuePage({
   return (
     <>
       <ReviewRefresh reviews={[issue.review]} />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link
-          href={paths.issues()}
-          className="text-muted-foreground inline-flex min-h-11 items-center text-sm hover:underline md:min-h-8"
-        >
-          ← {UI.issues}
-        </Link>
-        <MoreMenu number={number} confidential={issue.confidential} />
-      </div>
+      <Link
+        href={paths.issues()}
+        className="text-muted-foreground inline-flex min-h-11 items-center self-start text-sm hover:underline md:min-h-8"
+      >
+        ← {UI.issues}
+      </Link>
       <IssueCard number={number} page />
       <div className="flex flex-wrap items-center gap-2">
         <Rating
@@ -215,14 +210,7 @@ export default async function IssuePage({
           {UI.watchers(issue.watchers)}
         </span>
         <ForgeIssueLink issueId={issue.id} />
-        {!closed && !awaiting && !issue.appUndecided && (
-          <VerdictPicker
-            number={number}
-            fixRepos={fixRepos}
-            readRepos={detail.readRepos}
-            label={UI.setVerdict}
-          />
-        )}
+        <ConfidentialButton number={number} confidential={issue.confidential} />
       </div>
 
       {issue.confidential && <ConfidentialLeft left={issue.confidentialLeft} />}
@@ -255,9 +243,6 @@ export default async function IssuePage({
         findings={detail.fixerFindings}
       />
 
-      {/* Always in sight: not inside a tab. */}
-      <Composer number={number} />
-
       <Reproduction
         number={number}
         reproduction={detail.reproduction}
@@ -271,7 +256,7 @@ export default async function IssuePage({
         runs={
           <>
             <h2>{UI.fixRuns}</h2>
-            <IssueFixRuns issueId={issue.id} />
+            <IssueFixRuns orgId={org.id} issueId={issue.id} />
           </>
         }
       />

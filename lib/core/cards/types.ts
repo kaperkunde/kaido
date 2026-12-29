@@ -41,12 +41,14 @@ export type Act =
       acceptHold?: string
     }
   | { do: "opinion"; pull: PullRef }
+  /** To the fixer with all that was said, where no merge is asked for. */
+  | { do: "fix_pull"; pull: PullRef }
   | { do: "close_pull"; pull: PullRef & { head: string }; anyway: boolean }
   | { do: "hold_pull"; pull: PullRef }
   | { do: "resume_pull"; pull: PullRef }
   | { do: "recheck"; repoId: string }
   | { do: "resume_fixer" }
-  /** Checked to be https, on a host that Kaido knows. */
+  /** A page of Kaido, or checked to be https on a host that it knows. */
   | { do: "open"; url: string }
 
 /** What is asked once more before it happens. */

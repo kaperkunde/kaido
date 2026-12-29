@@ -1,18 +1,17 @@
+import { StateLine } from "@/components/cards/state-line"
 import { CardList } from "@/components/shared/card-list"
+import type { StateView } from "@/lib/core/state/types"
 import { paths } from "@/lib/core/urls"
-import type { PullRunState } from "@/lib/generated/prisma/enums"
 import { RUNS } from "@/lib/strings/fix"
 import { PULLS } from "@/lib/strings/pulls"
 
-import { PullStatePill } from "./pull-state"
 import { Words } from "./words"
 
 type Row = {
   id: string
   repo: string
   number: number
-  state: PullRunState
-  outOfUsage?: boolean
+  view: StateView
   outcome?: string | null
 }
 
@@ -37,10 +36,10 @@ export function PullRunList({
           {
             header: RUNS.state,
             cell: (run) =>
-              run.state === "closed" && run.outcome ? (
+              run.view.reason === "closed" && run.outcome ? (
                 <Words text={run.outcome} />
               ) : (
-                <PullStatePill state={run.state} outOfUsage={run.outOfUsage} />
+                <StateLine state={run.view} />
               ),
           },
         ]}

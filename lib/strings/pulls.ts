@@ -122,6 +122,9 @@ export const PULLS = {
     const reason = why && withoutNames(why, files)
     return `Changes ${fileNames(files)} (protected)${reason ? `: ${reason}` : "."}`
   },
+  /** On a card, where the files do not fit. */
+  protectedShort: "It changes protected files.",
+  beyondShort: "The fixer also changed files that had no conflict.",
   /** The same where not all of them are protected. */
   changes: (files: string[], why: string) =>
     `Changes ${fileNames(files)}: ${withoutNames(why, files)}`,
@@ -247,6 +250,9 @@ export const PULL_RUN = {
     `Kaido brought in the newest ${base}, and cannot compare what it changes now with what you saw. Look at it, then press Merge.`,
   goneSession: "The session could not go on. A new one starts.",
   toFixer: "Back to the fixer, then it merges",
+  /** What a press of Fix asks for where nothing is red. */
+  sentBack:
+    "Do what the team asks in what was said about it. Where that asks for nothing, look for what is wrong in it.",
   conflictsWith: (base: string) => `Conflicts with ${base}`,
   sameTwice: (why: string) =>
     `It failed twice in a row for the same reason: ${why}`,
@@ -461,6 +467,8 @@ export const HOLD = {
   step: (step: string) =>
     `Don't merge this yet. A step outside the code comes first: ${step}`,
   close: (why: string) => `Kaido recommends to close this. ${why}`,
+  /** The question for `database`. */
+  dataMoved: (to: string[]) => `Is the data moved to ${to.join(" and ")}?`,
   /** `fixer` is in the fixer's words. */
   reason: (seen: string | null, fixer: string | null) =>
     [
@@ -482,19 +490,22 @@ export const HOLD = {
 export const PULL_ASK = {
   question: {
     merge: "May this be merged?",
-    fix: "May the fixer put it right, and then merge it?",
+    fix: "Send it back to the fixer?",
     close_pull_request: "May this be closed without a merge?",
-    hold: "Can you see to what has to happen before the merge?",
-    retry:
-      "Can you put right what is in the way, and then have it tried again?",
+    hold: "Put this on hold?",
+    retry: "Try again?",
     fixer: "The fixer has a question about this one. Can you answer it?",
   },
   hold: "It stays open until then.",
   retry: "Kaido tries again, and merges it once its checks pass.",
   /** They have passed. */
   retryGreen: "Kaido tries again, and then merges it.",
-  /** Kaido does not merge this one. */
-  fixOnly: "May the fixer put it right?",
+  /** The step as it was named, where nobody wrote a question about it. */
+  step: (step: string) => `Is this done: “${step.replace(/[.!]+$/, "")}”?`,
+  /** Where that is too long: the step is in the summary. */
+  thatStep: "Is that done?",
+  passed: "All checks passed.",
+  itself: "It merges by itself once its tests pass.",
 }
 
 const files = (names: string[]) =>
@@ -561,12 +572,17 @@ export const OPINION = {
   failed: "Kaido could not form an opinion on it.",
   again: "Look again",
   /** Before the model's words. */
-  unchecked: "I couldn't check where this is used.",
+  unchecked: "Where this is used could not be checked.",
+  /** Stored in front of them before. */
+  uncheckedOld: "I couldn't check where this is used.",
   /** Without the model. */
-  red: (names: string[]) =>
-    `${names.length ? `These checks fail: ${named(names)}.` : "Its checks fail."} That has to be put right before the merge.`,
-  conflicts: (base: string) =>
-    `It has conflicts with ${base}. They have to be solved before the merge.`,
+  failing: (names: string[]) =>
+    names.length ? `These checks fail: ${named(names)}.` : "Its checks fail.",
+  red: (names: string[]): string =>
+    `${OPINION.failing(names)} That has to be put right before the merge.`,
+  conflicting: (base: string) => `It has conflicts with ${base}.`,
+  conflicts: (base: string): string =>
+    `${OPINION.conflicting(base)} They have to be solved before the merge.`,
   /** `why` can hold names of checks. */
   failedInBatch: (why: string) =>
     `${why} Find out why before the merge.`.trim(),

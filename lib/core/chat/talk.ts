@@ -298,9 +298,21 @@ async function carryOut(
   }
 }
 
+/** A pull request that no session worked on is the fixer's by name only. */
+async function hasSession({ db, about }: Talk): Promise<boolean> {
+  if ("issueId" in about) return true
+  const { repoId, number } = about.pull
+  return (
+    (await db.pullRun.count({
+      where: { repoId, prNumber: number, worked: true },
+    })) > 0
+  )
+}
+
 async function answer(talk: Talk): Promise<Said> {
   const { db, about, text, card, now } = talk
-  const withFixer = card.state.owner === "fixer"
+  // Nobody is started just to answer a question.
+  const withFixer = card.state.owner === "fixer" && (await hasSession(talk))
   const asked = await model(db, about.orgId)
   // Its session understands the text by itself.
   if (!asked) return withFixer ? toFixer(talk) : gaveUp(talk, CHAT.noModel)

@@ -37,6 +37,34 @@ export function holdReason(
   return opinion?.verdict === "close" ? HOLD.close(opinion.summary ?? "") : null
 }
 
+/** A step outside the code, and whether it is done, where somebody asked so. */
+export type Step = {
+  text: string
+  question: string | null
+  /** What the question does not have. */
+  more: string | null
+}
+
+/** The step that `holdReason` holds it for, for the card. */
+export function stepOf(
+  moves: DatabaseMove[],
+  fixer: string | null | undefined,
+  opinion: Said | null,
+): Step | null {
+  const to = moves.map((move) => `${DATABASES[move.database]} ${move.to}`)
+  if (to.length > 0) {
+    return { text: "", question: HOLD.dataMoved(to), more: fixer ?? null }
+  }
+  if (fixer) return { text: fixer, question: null, more: null }
+  return opinion?.verdict === "step"
+    ? {
+        text: opinion.step ?? "",
+        question: opinion.question ?? null,
+        more: null,
+      }
+    : null
+}
+
 /**
  * As it is now, for whatever is about to merge it, with the files it changes
  * that run the checks (./block).

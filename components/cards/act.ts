@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useState, useTransition } from "react"
 
 import {
+  fixPullRequestAction,
   holdPullRequestAction,
   moveIssueAction,
   resumeIssueAction,
@@ -55,6 +56,7 @@ const SENDS: Record<string, Send> = {
   merge_pull_request: mergePullAction,
   request_pull_opinion: requestPullOpinionAction,
   close_pull_request: closePullAction,
+  fix_pull_request: fixPullRequestAction,
   hold_pull_request: holdPullRequestAction,
   resume_pull_request: resumePullRequestAction,
   set_fixer_pause: setFixerPauseAction,
