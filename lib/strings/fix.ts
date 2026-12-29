@@ -167,7 +167,7 @@ export const FIXER = {
     ready: "Ready",
   },
   setUp:
-    "Set KAIDO_FIXER_MCP_URL and KAIDO_FIXER_MCP_TOKEN to a claude-sessions-mcp service, then restart Kaido.",
+    "Set KAIDO_FIXER_MCP_URL and KAIDO_FIXER_MCP_TOKEN to your sessions server, then restart Kaido.",
   checked: "Checked",
   signIn: "Sign in to Claude",
   signInAgain: "Sign in with another account",

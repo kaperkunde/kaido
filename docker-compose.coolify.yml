@@ -1,8 +1,7 @@
 # The whole stack as one Coolify resource. Secrets are Coolify's magic
 # variables, except KAIDO_SECRET_KEY, which has to be the base64 of 32 random
 # bytes (openssl rand -base64 32). The setup token is the generated
-# SERVICE_PASSWORD_64_KAIDOSETUP. For the fixer, add the profile "fixer"
-# (COMPOSE_PROFILES=fixer).
+# SERVICE_PASSWORD_64_KAIDOSETUP.
 
 services:
   postgres:
@@ -63,21 +62,5 @@ services:
       KAIDO_FIXER_MCP_TOKEN: ${KAIDO_FIXER_MCP_TOKEN:-}
       KAIDO_SCHEDULER: ${KAIDO_SCHEDULER:-on}
 
-  # Runs fixes as Claude Code sessions. No published port. Sign in once by hand
-  # (its README), and set KAIDO_FIXER_MCP_URL=http://claude-sessions:8080/mcp
-  # and KAIDO_FIXER_MCP_TOKEN (16 characters or more).
-  claude-sessions:
-    image: ghcr.io/kaperkunde/claude-sessions-mcp@sha256:240782346b574acfd84970d66654bc3f45fe15e50e242e50c5965c285793b18f
-    profiles: ["fixer"]
-    restart: unless-stopped
-    environment:
-      MCP_AUTH_TOKEN: ${KAIDO_FIXER_MCP_TOKEN:-}
-      MCP_ALLOWED_HOSTS: claude-sessions:8080
-    volumes:
-      - claude-login:/home/claude/.claude
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-
 volumes:
   pgdata:
-  claude-login:
