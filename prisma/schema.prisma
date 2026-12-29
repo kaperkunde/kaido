@@ -1895,8 +1895,9 @@ model FixRun {
   @@index([waitingForIssueId])
 }
 
-/// What the session of a run may ask a person with, and nothing else
-/// (`lib/core/fix/ask-call.ts`). It is deleted when the run ends.
+/// What the session of a run may ask a person with, and say how it ends, and
+/// nothing else (`lib/core/fix/ask-call.ts`, `lib/core/session-mcp.ts`). It is
+/// deleted when the run ends.
 model AskKey {
   id        String    @id @default(cuid())
   /// SHA-256 hex of the whole key. The key itself is never stored.
@@ -1910,7 +1911,9 @@ model AskKey {
   calls     Int       @default(0)
   /// The checked form it sent (`lib/core/contracts/ask.ts`). Untrusted.
   asked     Json?
-  /// When it was sent. Null: before this was kept.
+  /// How it ends, as its last message would say it. Checked, and untrusted.
+  said      String?
+  /// When either was sent. Null: before this was kept.
   askedAt   DateTime?
   createdAt DateTime  @default(now())
 }
