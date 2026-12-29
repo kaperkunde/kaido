@@ -15,6 +15,8 @@ export type Overrides = {
   mail?: (message: MailMessage) => Promise<void>
   /** What answers for the connected PCP (`pcp/connection.ts`). */
   pcp?: typeof fetch
+  /** What answers for the npm registry (`repos/npm.ts`). */
+  npm?: typeof fetch
   /** When this Kaido began to run (`fix/findings.ts`). */
   startedAt?: Date
 }

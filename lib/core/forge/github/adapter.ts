@@ -43,6 +43,7 @@ type GithubPull = {
 type GithubPullState = {
   state: string
   merged?: boolean
+  merged_at?: string | null
   draft?: boolean
   title: string
   body?: string | null
@@ -607,6 +608,7 @@ export function githubAdapter({
         pullRequest: {
           state: pr.state === "closed" ? "closed" : "open",
           merged: Boolean(pr.merged),
+          ...(pr.merged_at ? { mergedAt: new Date(pr.merged_at) } : {}),
           draft: Boolean(pr.draft),
           title: pr.title,
           body: pr.body ?? "",
