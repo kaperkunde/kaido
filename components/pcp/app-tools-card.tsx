@@ -8,13 +8,15 @@ import { PCP } from "@/lib/strings/pcp"
 
 import { AppTools } from "./app-tools"
 
-/** What an app's fixers may use of the connected PCP (app Fix setup). */
+/**
+ * What an app's fixers may use of the connected PCP (app Fix setup). Nothing
+ * where there is none: Settings is where one is connected.
+ */
 export async function AppToolsCard({ app }: { app: string }) {
   const [pcp, tools] = await Promise.all([
     runQuery(getPcp, {}),
     runQuery(getFixerTools, { app }),
   ])
-  // Without a PCP there is nothing to set here: Settings has where to connect.
   if (!pcp.ok || !tools.ok || pcp.state === "none") return null
   return (
     <Card>
@@ -27,7 +29,7 @@ export async function AppToolsCard({ app }: { app: string }) {
             href={paths.settings("pcp")}
             className="text-primary inline-flex min-h-11 items-center text-sm font-medium hover:underline"
           >
-            {PCP.appConnect}
+            {PCP.appLost}
           </Link>
         )}
       </CardContent>

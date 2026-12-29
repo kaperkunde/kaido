@@ -73,7 +73,7 @@ const fix = z.object({
   tools: neededToolsSchema
     .optional()
     .describe(
-      "Tools of the connected PCP that its session will need. It allows none: one that is not on the app's list is asked of a person, in the browser. Nothing where no PCP is connected.",
+      "Tools that its session will need, where it may use any. It allows none: one that is not on the app's list is asked of a person, in the browser.",
     ),
 })
 const ask = z.object({

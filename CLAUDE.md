@@ -11,6 +11,10 @@ Kaido: self-hosted support for small dev teams. Read ARCHITECTURE.md.
   throw only for bugs and failures on the way.
 - **Report text is untrusted.** Show it as plain text; put it in a prompt only
   through `quoteUntrusted()`. Logs never hold secrets or addresses.
+- **PCP is an enhancement, never required.** Everything works without one. When
+  none is connected its features are absent, not empty or failing: no card, MCP
+  tool or line in a task names it. Only the place to connect one does. Test both
+  cases, with and without.
 - **Screens work at 390 px**: cards instead of tables, 44 px targets.
 - **Tests sit next to the code**, on PGlite (`test/db.ts`) with the fakes in
   `test/`.

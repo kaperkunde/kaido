@@ -12,7 +12,7 @@ import {
 
 describe("the words on a card", () => {
   it.each([
-    ["Move this issue to PCP and fix it there?", null],
+    ["Move this issue to the website and fix it there?", null],
     ["Fix this", "question mark"],
     ["It is broken. Fix this?", "one sentence"],
     ["Shall I go on?", '"I"'],
@@ -35,7 +35,7 @@ describe("the words on a card", () => {
   })
 
   it("answer: four words, and never explained", () => {
-    expect(answerProblem("Move to PCP")).toBeNull()
+    expect(answerProblem("Move to website")).toBeNull()
     expect(answerProblem("Yes, but only for new users")).toContain("4 words")
     expect(shortLabel("Yes, but only for new users")).toBe("Yes, but only for…")
     expect(shortLabel("30 days")).toBe("30 days")

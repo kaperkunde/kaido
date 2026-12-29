@@ -10,7 +10,7 @@ import { statelessMcp } from "@kaperkunde/mcp/next"
 import { McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 
-import { registry } from "@/lib/core/actions/registry"
+import { registry, servedActions } from "@/lib/core/actions/registry"
 import type { ActionCtx, AnyAction } from "@/lib/core/contracts/action"
 import { mended } from "@/lib/core/mending"
 
@@ -93,8 +93,18 @@ export function createMcpServerFor(
   return server
 }
 
-/** Answers one stateless MCP request from an admitted caller. */
-export const handleMcp = statelessMcp<McpCaller>({
-  serverFor: (caller) => createMcpServerFor(caller),
+const answer = statelessMcp<{
+  caller: McpCaller
+  actions: readonly AnyAction[]
+}>({
+  serverFor: ({ caller, actions }) => createMcpServerFor(caller, actions),
   onError: (error) => console.error("[mcp]", error),
 })
+
+/** Answers one stateless MCP request from an admitted caller. */
+export async function handleMcp(
+  request: Request,
+  caller: McpCaller,
+): Promise<Response> {
+  return answer(request, { caller, actions: await servedActions(caller.db) })
+}

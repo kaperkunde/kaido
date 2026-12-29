@@ -7,9 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { AnyAction } from "@/lib/core/contracts/action"
 import { toolFor } from "@/lib/core/mcp"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin } from "@/test/factories"
+import { makeAdmin, makeOrg } from "@/test/factories"
 import { mcpRequest } from "@/test/mcp"
 
+import { actions as pcp } from "./pcp"
 import { registry } from "./registry"
 
 // "Every admin action is one server action in both places."
@@ -87,11 +88,34 @@ describe("the action registry", () => {
     expect(bound.filter((name) => !names.includes(name))).toEqual([])
   })
 
-  it("serves every action as an MCP tool", async () => {
-    const user = await makeAdmin(test.db)
-    const result = await mcpRequest({ db: test.db, admin: user }, "tools/list")
-    const listed = (result.tools as { name: string }[]).map((tool) => tool.name)
-    expect(listed.sort()).toEqual([...names].sort())
+  it("serves every action as an MCP tool, those about a PCP only with one", async () => {
+    const admin = await makeAdmin(test.db)
+    const list = async () => {
+      const { tools } = await mcpRequest({ db: test.db, admin }, "tools/list")
+      return {
+        names: (tools as { name: string }[]).map((tool) => tool.name).sort(),
+        text: JSON.stringify(tools),
+      }
+    }
+    const about = pcp.map((action) => action.name)
+    const without = names.filter((name) => !about.includes(name)).sort()
+    const none = await list()
+    expect(none.names).toEqual(without)
+    expect(none.text).not.toMatch(/pcp/i)
+
+    const { id: orgId } = await makeOrg(test.db)
+    const row = { address: "https://pcp.example", metadata: {}, clientId: "c" }
+    await test.db.pcpConnection.create({ data: { orgId, ...row } })
+    const now = async (data: { tokensBox?: string | null; lostAt?: Date }) => {
+      await test.db.pcpConnection.update({ where: { orgId }, data })
+      return (await list()).names
+    }
+    // Only begun, then connected, then lost.
+    expect(await now({})).toEqual(without)
+    expect(await now({ tokensBox: "x" })).toEqual([...names].sort())
+    expect(await now({ tokensBox: null, lostAt: new Date() })).toEqual(
+      [...names].sort(),
+    )
   })
 
   // Destructive means the effect cannot be recovered (docs/mcp.md). Adding a

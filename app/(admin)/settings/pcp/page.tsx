@@ -57,7 +57,10 @@ export default async function PcpPage({
               <DisconnectPcp />
             </>
           ) : (
-            <ConnectPcp address={address ?? ""} again={state === "lost"} />
+            <>
+              <ConnectPcp address={address ?? ""} again={state === "lost"} />
+              {state === "lost" && <DisconnectPcp />}
+            </>
           )}
         </CardContent>
       </Card>

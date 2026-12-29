@@ -451,3 +451,9 @@ export const isConnected = async (db: Db, orgId: string) =>
   (await db.pcpConnection.count({
     where: { orgId, tokensBox: { not: null } },
   })) > 0
+
+/** Whether any organization has one, also one whose connection was lost. */
+export const usesPcp = async (db: Db) =>
+  (await db.pcpConnection.count({
+    where: { OR: [{ tokensBox: { not: null } }, { lostAt: { not: null } }] },
+  })) > 0

@@ -410,6 +410,19 @@ describe("a token that Kaido cannot read", () => {
     expect((await pcpView(test.db, repo.orgId)).state).toBe("none")
   })
 
+  it("is no longer lost once it is disconnected", async () => {
+    const { of } = await setUp()
+    const { orgId } = of
+    pcp.revoke()
+    await allowTool(test.db, { ...of, tool: "docs/find" })
+    expect((await pcpView(test.db, orgId)).state).toBe("lost")
+    expect(await disconnectPcp(test.db, orgId, bench.now())).toEqual({
+      ok: true,
+      ended: true,
+    })
+    expect((await pcpView(test.db, orgId)).state).toBe("none")
+  })
+
   it("can be replaced by connecting again", async () => {
     const { repo } = await setUp()
     await spoilTokens()
@@ -629,7 +642,12 @@ it("takes out PCP's tokens, and not words that begin like one", () => {
 describe("a fixer", () => {
   it("is told of tools only where a person let it ask", async () => {
     const at = await setUp(false)
-    expect((await fix(at)).key).toBeUndefined()
+    // Also where it is switched on, as after disconnecting.
+    await turnToolsOn(test.db, at.of)
+    const without = await fix(at)
+    expect(without.key).toBeUndefined()
+    expect(without.task).not.toMatch(/pcp|api\/v1\/tools/i)
+    await restrictTools(test.db, { ...at.of, off: true }, bench.now())
     await connect(at.repo.orgId)
     expect((await fix(at)).key).toBeUndefined()
     await turnToolsOn(test.db, at.of)
