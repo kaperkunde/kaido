@@ -157,6 +157,11 @@ Claude account** through an **unofficial API** that can change without notice,
 and **one container owns the login** (do not share the volume or run two).
 Never publish its port.
 
+Another server of the same tools (the
+[Agent Sessions](https://www.npmjs.com/package/@kaperkunde/agent-sessions)
+protocol) works as the fixer too: Kaido asks it what it can do. One that
+counts tokens stops new sessions at a budget set there.
+
 A session that needs you sends its question to `POST /api/v1/ask` of your Kaido,
 which checks it at once. For that, `KAIDO_URL` has to be https and reachable from
 the cloud environment the session runs in: with limited network access there, add

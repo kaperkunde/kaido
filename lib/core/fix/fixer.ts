@@ -6,6 +6,9 @@ import { env } from "@/lib/env"
 
 import { claudeSessionsFixer } from "./claude-sessions"
 
+/** Kept, so what a provider can do is not asked again with every call. */
+let made: { url: string; token: string; fixer: Fixer } | null = null
+
 /** Whether there is a fixer to talk to at all. */
 export function fixerConfigured(): boolean {
   if (overrides.fixer) return true
@@ -16,7 +19,12 @@ export function fixerConfigured(): boolean {
 export function getFixer(): Fixer {
   if (overrides.fixer) return overrides.fixer
   const { KAIDO_FIXER_MCP_URL: url, KAIDO_FIXER_MCP_TOKEN: token } = env()
-  if (url && token) return claudeSessionsFixer({ url, token })
+  if (url && token) {
+    if (made?.url !== url || made.token !== token) {
+      made = { url, token, fixer: claudeSessionsFixer({ url, token }) }
+    }
+    return made.fixer
+  }
   const unconfigured = async () =>
     fail("UNAVAILABLE", "The fixer is not configured.")
   return {

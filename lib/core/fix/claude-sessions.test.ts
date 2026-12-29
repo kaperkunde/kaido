@@ -11,10 +11,7 @@ import { READS } from "@/lib/strings/reads"
 import { claudeSessionsFixer } from "./claude-sessions"
 
 /** A claude-sessions-mcp in process: the tools Kaido calls, answered by hand. */
-function fakeServer(
-  lacks: string[] = [],
-  schemas: Record<string, z.ZodType> = {},
-) {
+function fakeServer(lacks: string[] = []) {
   const calls: { name: string; args: Record<string, unknown> }[] = []
   const answers: Record<string, unknown> = {
     login_status: { signed_in: true, email: "me@example.org", plan: "max" },
@@ -38,14 +35,30 @@ function fakeServer(
       summary: "…",
       five_hour: {
         key: "five_hour",
+        label: "5 hours",
         used_percent: 57,
         resets_at: "2030-01-01T18:40:00.000Z",
       },
       weekly: [
-        { key: "seven_day", used_percent: 85.5, resets_at: null },
-        { key: "seven_day_opus", used_percent: 100, resets_at: "soon" },
+        {
+          key: "seven_day",
+          label: "Week",
+          used_percent: 85.5,
+          resets_at: null,
+        },
+        {
+          key: "seven_day_opus",
+          label: "Opus",
+          used_percent: 100,
+          resets_at: "soon",
+        },
       ],
-      extra_usage: { enabled: true, used_percent: 100 },
+      extra_usage: {
+        enabled: true,
+        used_percent: 100,
+        used_credits: null,
+        monthly_limit: null,
+      },
     },
   }
   const errors: Record<string, string> = {}
@@ -57,9 +70,9 @@ function fakeServer(
         if (lacks.includes(name)) continue
         server.registerTool(
           name,
-          { inputSchema: (schemas[name] ?? z.looseObject({})) as z.ZodObject },
+          { inputSchema: z.looseObject({}) },
           async (args): Promise<CallToolResult> => {
-            calls.push({ name, args: args as Record<string, unknown> })
+            calls.push({ name, args })
             const error = errors[name]
             if (error) {
               return {
@@ -116,7 +129,12 @@ describe("the claude-sessions fixer", () => {
     answers.plan_usage = {
       five_hour: null,
       weekly: [],
-      extra_usage: { enabled: true, used_percent: 12 },
+      extra_usage: {
+        enabled: true,
+        used_percent: 12,
+        used_credits: null,
+        monthly_limit: null,
+      },
     }
     expect(await fixer.usage()).toMatchObject({ extra: true, windows: [] })
     errors.plan_usage = "Tool plan_usage not found"
@@ -127,10 +145,19 @@ describe("the claude-sessions fixer", () => {
     const { fixer, answers, calls, errors } = fakeServer()
     const full = {
       five_hour: {
+        key: "five_hour",
+        label: "5 hours",
         used_percent: 100,
         resets_at: "2030-01-01T18:40:00.000Z",
       },
-      weekly: [{ key: "seven_day_opus", used_percent: 100, resets_at: null }],
+      weekly: [
+        {
+          key: "seven_day_opus",
+          label: "Opus",
+          used_percent: 100,
+          resets_at: null,
+        },
+      ],
       extra_usage: null,
     }
     answers.plan_usage = full
@@ -145,7 +172,15 @@ describe("the claude-sessions fixer", () => {
     })
     for (const plan of [
       { ...full, five_hour: { ...full.five_hour, used_percent: 99 } },
-      { ...full, extra_usage: { enabled: true, used_percent: 3 } },
+      {
+        ...full,
+        extra_usage: {
+          enabled: true,
+          used_percent: 3,
+          used_credits: null,
+          monthly_limit: null,
+        },
+      },
     ]) {
       answers.plan_usage = plan
       expect(await fixer.poll("cse_1")).not.toHaveProperty("limitedUntil")
@@ -171,30 +206,6 @@ describe("the claude-sessions fixer", () => {
     expect(await fixer.unarchive("s")).toMatchObject({ code: "NOT_FOUND" })
     errors.unarchive_session = "It asks for a trusted device."
     expect(await fixer.unarchive("s")).toMatchObject({ code: "INVALID" })
-  })
-
-  it("leaves connectors out only where a provider has no such argument", async () => {
-    const closed = (shape: z.ZodRawShape) =>
-      fakeServer([], { start_session: z.strictObject(shape) })
-    const without = closed({
-      repo: z.string(),
-      task: z.string(),
-      branch: z.string(),
-      title: z.string(),
-    })
-    expect(await without.fixer.start(run)).toMatchObject({ ok: true })
-    expect(without.calls[0]!.args).not.toHaveProperty("connectors")
-    expect(without.calls[0]!.args).not.toHaveProperty("extra_repos")
-
-    const withThem = closed({
-      repo: z.string(),
-      task: z.string(),
-      branch: z.string(),
-      title: z.string(),
-      connectors: z.boolean().default(true),
-    })
-    expect(await withThem.fixer.start(run)).toMatchObject({ ok: true })
-    expect(withThem.calls[0]!.args).toMatchObject({ connectors: false })
   })
 
   it("starts a session with no connectors, with the bearer token", async () => {

@@ -68,7 +68,8 @@ const timeOf = (at: string | undefined): Date | null => {
 /** The limit the session's record names, while it lasts. */
 export function recordedLimit(poll: FixerPoll, now: Date): Limit | null {
   const until = timeOf(poll.limitedUntil)
-  return until && until > now ? { resetsAt: until, saidReset: null } : null
+  if (until && until > now) return { resetsAt: until, saidReset: null }
+  return poll.limited ? { resetsAt: null, saidReset: null } : null
 }
 
 /**

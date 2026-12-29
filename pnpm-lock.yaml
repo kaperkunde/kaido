@@ -31,6 +31,9 @@ importers:
       "@fontsource-variable/jetbrains-mono":
         specifier: ^5.3.1
         version: 5.3.1
+      "@kaperkunde/agent-sessions":
+        specifier: ^0.1.0
+        version: 0.1.0(2af538045ad962571ff7c913536df461)
       "@kaperkunde/ai":
         specifier: 0.1.0
         version: 0.1.0(@ai-sdk/anthropic@4.0.126(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.110(zod@4.6.7))(@kaperkunde/security@0.5.0)(ai@7.1.16(zod@4.6.7))
@@ -1000,6 +1003,22 @@ packages:
         integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==,
       }
 
+  "@kaperkunde/agent-sessions@0.1.0":
+    resolution:
+      {
+        integrity: sha512-cyYj3i3C1nak4siqIoETKki38LkYZPpDMz+ZA+ef/GvJv3Ns9vAE8q3ht4l+/sdU7twWdf2GrwzwVsouio702g==,
+      }
+    engines: { node: ">=24" }
+    peerDependencies:
+      "@modelcontextprotocol/server": ^2.6.0
+      vitest: ^5.1.2
+      zod: ^4.6.7
+    peerDependenciesMeta:
+      "@modelcontextprotocol/server":
+        optional: true
+      vitest:
+        optional: true
+
   "@kaperkunde/ai@0.1.0":
     resolution:
       {
@@ -1104,6 +1123,34 @@ packages:
       "@modelcontextprotocol/server":
         optional: true
       jose:
+        optional: true
+
+  "@kaperkunde/mcp@0.7.0":
+    resolution:
+      {
+        integrity: sha512-m2QB/HY3TDSmTx82KceoMdEeLs8CE+bfnQYud54G9vPwLMxKZ21jNmISunyfLfySFszLcNewDhpY3J6tbHVXnA==,
+      }
+    engines: { node: ">=24" }
+    peerDependencies:
+      "@kaperkunde/auth": ">=0.3.3"
+      "@kaperkunde/security": ">=0.7.0"
+      "@mixmark-io/domino": ^2.3.0
+      "@modelcontextprotocol/server": ^2.6.0
+      jose: ^6.3.1
+      turndown: ^7.2.5
+      zod: ^4.6.7
+    peerDependenciesMeta:
+      "@kaperkunde/auth":
+        optional: true
+      "@kaperkunde/security":
+        optional: true
+      "@mixmark-io/domino":
+        optional: true
+      "@modelcontextprotocol/server":
+        optional: true
+      jose:
+        optional: true
+      turndown:
         optional: true
 
   "@kaperkunde/next-kit@0.2.0":
@@ -6865,6 +6912,20 @@ snapshots:
       "@jridgewell/resolve-uri": 3.1.3
       "@jridgewell/sourcemap-codec": 1.6.0
 
+  "@kaperkunde/agent-sessions@0.1.0(2af538045ad962571ff7c913536df461)":
+    dependencies:
+      "@kaperkunde/mcp": 0.7.0(5efc6bb3d99df4356ce5cbba684dc17d)
+      zod: 4.6.7
+    optionalDependencies:
+      "@modelcontextprotocol/server": 2.6.0
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
+    transitivePeerDependencies:
+      - "@kaperkunde/auth"
+      - "@kaperkunde/security"
+      - "@mixmark-io/domino"
+      - jose
+      - turndown
+
   "@kaperkunde/ai@0.1.0(@ai-sdk/anthropic@4.0.126(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.110(zod@4.6.7))(@kaperkunde/security@0.5.0)(ai@7.1.16(zod@4.6.7))":
     dependencies:
       "@ai-sdk/openai-compatible": 3.0.110(zod@4.6.7)
@@ -6905,6 +6966,15 @@ snapshots:
       nodemailer: 10.6.8
 
   "@kaperkunde/mcp@0.4.0(5efc6bb3d99df4356ce5cbba684dc17d)":
+    dependencies:
+      zod: 4.6.7
+    optionalDependencies:
+      "@kaperkunde/auth": 0.3.1(@better-auth/cimd@1.7.31(a48d8b597782d3ac99f7df1460b4d2ee))(@better-auth/mcp@1.7.31(d8d853bdef9c9d69a26b263ccd6bf346))(better-auth@1.7.31(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(mysql2@3.24.4(@types/node@24.19.5))(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))))
+      "@kaperkunde/security": 0.5.0
+      "@modelcontextprotocol/server": 2.6.0
+      jose: 6.3.1
+
+  "@kaperkunde/mcp@0.7.0(5efc6bb3d99df4356ce5cbba684dc17d)":
     dependencies:
       zod: 4.6.7
     optionalDependencies:

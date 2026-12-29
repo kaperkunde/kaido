@@ -1,0 +1,1 @@
+- The fixer can be any agent sessions provider, not only Claude: Kaido asks it what it can do, and where it counts tokens against a budget instead of a plan, stops starting sessions before the budget is spent.
