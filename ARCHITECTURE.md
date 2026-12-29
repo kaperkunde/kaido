@@ -33,10 +33,12 @@ action is missing from either door.
 Public forms (portal, sign-in, consent) are plain server actions in
 `lib/actions` and are not in the registry.
 
-So are three admin steps: letting a session's tool call through
+So are some admin steps: letting a session's tool call through
 (`approveToolCallAction`), adding a trusted requester
-(`confirmTrustedRequesterAction`) and letting an API key vouch for reporters
-(`trustApiKeyAction`). They take an admin's browser, so they must not become MCP
+(`confirmTrustedRequesterAction`), letting an API key vouch for reporters
+(`trustApiKeyAction`), connecting a session provider
+(`connectFixerProviderAction`) and allowing it private work or use without a
+limit (`allowFixerProviderAction`). They take an admin's browser, so they must not become MCP
 tools. An admin's own password (`changePasswordAction`) is left out for the same
 reason.
 
@@ -740,6 +742,8 @@ wizard does not take it for the user's own first app.
   (`lib/core/fix/usage.ts`). The row `install` is the one from the environment;
   a person's pause is kept there and holds for all. The queue as a whole is
   paused (`pauseView`) only once none of them has usage left.
+- One connected in the settings may be in a network of one's own, but not at a
+  link-local address (`lib/core/fix/reach.ts`).
 - `fixPass` asks before a run's next step starts a session or sends one on: a
   session that is there goes on where it is (`mayGoOn`), and a new one gets a
   provider from `chooseFixer` (`lib/core/fix/choose.ts`). A run that waits for
@@ -1140,8 +1144,9 @@ wizard does not take it for the user's own first app.
   waited for without a name can be waited for once more with one, and so can one
   whose version lacks the change, as its publish was under way at the merge: the
   version that the session was told of does not count again. Where a person
-  solved the issue, a version counts from when it was closed or the wait began,
-  whichever came first. In a pass Kaido asks once for each package, and stops
+  solved the issue by merging what a run of it made, a version counts from that
+  merge. Where Kaido knows of none, it counts from when the issue was closed or
+  the wait began, whichever came first. In a pass Kaido asks once for each package, and stops
   asking after the first silence. Where an open
   pull request from a release branch needs a person, the card links to it
   (`lib/core/cards/release.ts`), and the question is on that one alone.

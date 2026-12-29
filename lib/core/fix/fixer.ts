@@ -9,6 +9,7 @@ import type { FixerConnection } from "@/lib/generated/prisma/client"
 import { FIXERS } from "@/lib/strings/fixers"
 
 import { claudeSessionsFixer } from "./claude-sessions"
+import { reach } from "./reach"
 
 /**
  * The session providers the fixer works with: the one from the environment,
@@ -30,7 +31,12 @@ const made = new Map<string, { url: string; token: string; fixer: Fixer }>()
 function fixerAt(id: string, url: string, token: string): Fixer {
   const before = made.get(id)
   if (before?.url === url && before.token === token) return before.fixer
-  const fixer = claudeSessionsFixer({ url, token })
+  // The one from the environment is whoever runs the server's own choice.
+  const fixer = claudeSessionsFixer({
+    url,
+    token,
+    ...(id === INSTALL ? {} : { fetch: reach }),
+  })
   made.set(id, { url, token, fixer })
   return fixer
 }

@@ -26,7 +26,6 @@ import { environmentAt } from "@/lib/core/fix/choose"
 import { fixerName, fixerRows, INSTALL } from "@/lib/core/fix/fixer"
 import {
   chooseHow,
-  connectFixer,
   disconnectFixer,
   fixerChoice,
   updateFixer,
@@ -1165,32 +1164,12 @@ export const finishLogin = defineAction({
   },
 })
 
-export const connectProvider = defineAction({
-  name: "connect_fixer_provider",
-  title: "Connect a session provider",
-  description:
-    "Use this when the fixer should also run its sessions at another provider: any server that speaks the Agent Sessions protocol, for example for Claude Code cloud, OpenAI or OpenCode. It comes last in the order. Until update_fixer_provider says otherwise it gets nothing private, and no work while it shows no limit. The same address again replaces the token. The token is a secret: it is better typed on Settings, Fixer.",
-  kind: "write",
-  openWorld: true,
-  input: z.object({
-    url: z
-      .string()
-      .trim()
-      .min(1)
-      .max(500)
-      .describe("The server's /mcp address."),
-    token: z
-      .string()
-      .trim()
-      .min(1, "Enter the token.")
-      .max(4000)
-      .describe("What the server wants as its bearer token."),
-  }),
-  output: z.object({ id: z.string(), name: z.string() }),
-  async run(ctx, input) {
-    return connectFixer(ctx.db, input, ctx.now)
-  },
-})
+/**
+ * Whatever gives a session provider more (connecting one, letting it have
+ * private work or run without a limit) is a person's in the browser
+ * (lib/actions/fix): it is not an action here, so no agent can do it.
+ */
+const byPerson = "Only a person turns that on, under Settings, Fixer."
 
 const provider = id.describe("The provider's id (get_fixer_status).")
 
@@ -1198,7 +1177,7 @@ export const updateProvider = defineAction({
   name: "update_fixer_provider",
   title: "Change a session provider",
   description:
-    "Use this when a session provider should be turned on or off for new runs, or when an admin says what it may be used for. Sessions it has go on either way.",
+    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit. Only a person connects one or allows it more, in the browser, under Settings, Fixer. Sessions it has go on either way.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -1209,16 +1188,16 @@ export const updateProvider = defineAction({
       .optional()
       .describe("Whether new sessions start there. Left out: unchanged."),
     privateRepos: z
-      .boolean()
+      .literal(false, byPerson)
       .optional()
       .describe(
-        "Whether it gets work with something private in it: a private repository, to fix or to read, or a confidential issue. Only when a person asked for that. Left out: unchanged.",
+        "False: it gets no more work with something private in it, such as a private repository, to fix or to read, or a confidential issue. Left out: unchanged.",
       ),
     uncapped: z
-      .boolean()
+      .literal(false, byPerson)
       .optional()
       .describe(
-        "Whether it is used although it shows no limit. It may then cost any amount. Only when a person asked for that. Left out: unchanged.",
+        "False: it is not used while it shows no limit. Left out: unchanged.",
       ),
   }),
   output: z.object({ provider: z.string() }),
@@ -1377,7 +1356,6 @@ export const actions: AnyAction[] = [
   setFixerPause,
   startLogin,
   finishLogin,
-  connectProvider,
   updateProvider,
   setChoice,
   disconnectProvider,

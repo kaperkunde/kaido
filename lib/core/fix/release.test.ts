@@ -404,6 +404,55 @@ describe("the wait for its version", () => {
     expect(await lastTold(at.id)).toContain("1.1.0")
   })
 
+  it.each<[string, Partial<Prisma.FixRunUncheckedCreateInput>, boolean]>([
+    ["its pull request", { state: "cancelled", prNumber: 5 }, true],
+    [
+      "one from its branch",
+      { state: "branch_only", branch: "claude/option" },
+      true,
+    ],
+    ["it before the issue was opened again", { prNumber: 5 }, false],
+  ])("counts from the merge where a person merged %s", async (_, run, ends) => {
+    const at = await setUp()
+    const mergedAt = now
+    const pull = { state: "closed", merged: true, head: "claude/option" }
+    fakes.forge.openPulls.set(`${at.kit.fullName}#5`, {
+      ...{ mergedAt, draft: false, title: "Add the option", author: "kim" },
+      ...{ base: "main", ownBranch: true, mergeable: null, blocked: false },
+      headByPerson: true,
+      ...pull,
+      state: "closed",
+    })
+    fakes.forge.pullRequests.push({
+      ...{ repo: at.kit.fullName, number: 5, url: "https://forge.example/5" },
+      ...{ title: "Add the option", body: "", labels: [], base: "main" },
+      ...pull,
+      state: "closed",
+    })
+    // Out before the issue was closed.
+    latest = { version: "1.1.0", at: new Date(+now + 2 * MINUTE) }
+    now = new Date(+now + 10 * MINUTE)
+    const issue = await makeIssue(test.db, {
+      appId: at.other.id,
+      status: "closed",
+      closeReason: "fixed",
+      closedAt: now,
+      openedAt: ends ? null : new Date(+now - MINUTE),
+    })
+    await makeFixRun(test.db, {
+      state: "cancelled",
+      ...run,
+      issueId: issue.id,
+      repoId: at.kit.id,
+    })
+    now = new Date(+now + 10 * MINUTE)
+    await say(at.id, `KAIDO-WAIT: ${issue.number} live in ${KIT}\nI need it.`)
+    await pass()
+    await pass()
+    expect((await read(at.id)).state).toBe(ends ? "session_running" : "queued")
+    if (ends) expect(await lastTold(at.id)).toContain("1.1.0")
+  })
+
   it("takes the package that is named only when the change is told again", async () => {
     const at = await setUp()
     // Without its form, the question goes back to the session.

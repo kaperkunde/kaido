@@ -61,6 +61,50 @@ async function mergedAt(db: Db, run: FixRun): Promise<Date | null> {
 }
 
 /**
+ * When a person merged what a run of the issue made in this repository, though
+ * the run was over or did not hear of it. "none": Kaido knows of no such merge.
+ * Null: it cannot be told now.
+ */
+async function mergedByPerson(
+  db: Db,
+  issue: Issue,
+  repo: Repo,
+): Promise<Date | "none" | null> {
+  const runs = await db.fixRun.findMany({
+    where: {
+      issueId: issue.id,
+      repoId: repo.id,
+      reproduceOnly: false,
+      OR: [{ prNumber: { not: null } }, { branch: { not: null } }],
+    },
+    orderBy: { number: "desc" },
+  })
+  if (runs.length === 0) return "none"
+  const linked = await forgeFor(db, repo.id)
+  if (!linked.ok) return null
+  const { forge, repo: name } = linked
+  for (const run of runs) {
+    let number = run.prNumber
+    if (number === null) {
+      // The person opened the pull request from its branch.
+      const found = await forge.findPullRequest(name, run.branch!)
+      if (!found.ok && found.code !== "NOT_FOUND") return null
+      const pull = found.ok ? found.pullRequest : null
+      const into = [run.baseBranch, run.targetBranch]
+      if (!pull?.merged || !into.includes(pull.base)) continue
+      number = pull.number
+    }
+    const found = await forge.getPullRequest(name, number)
+    if (!found.ok && found.code !== "NOT_FOUND") return null
+    const at =
+      found.ok && found.pullRequest.merged && found.pullRequest.mergedAt
+    // One from before the issue was opened again did not solve it.
+    if (at && !(issue.openedAt && at < issue.openedAt)) return at
+  }
+  return "none"
+}
+
+/**
  * Where the package is from, and since when a version can have the change.
  * "none": nothing says so. Null: ask again later.
  */
@@ -75,8 +119,8 @@ async function sourceOf(
     orderBy: { number: "desc" },
     include: { repo: true },
   })
-  // Solved by a person: nobody says when it was merged. It was missing when the
-  // run began to wait, unless the issue was closed by then: that counts.
+  // Solved by a person, and nobody says when it was merged: it was missing when
+  // the run began to wait, unless the issue was closed by then: that counts.
   const byPerson = [run.waitingSince, issue.closedAt]
     .filter((at) => at !== null)
     .sort((a, b) => +a - +b)[0]
@@ -91,7 +135,10 @@ async function sourceOf(
     const has = await hasPackage(db, repo, name)
     if (has === null) silent = true
     if (!has) continue
-    const since = fix ? await mergedAt(db, fix) : (byPerson ?? null)
+    const at = fix
+      ? await mergedAt(db, fix)
+      : await mergedByPerson(db, issue, repo)
+    const since = at === "none" ? (byPerson ?? null) : at
     return since && { repoId: repo.id, since }
   }
   return silent ? null : "none"
