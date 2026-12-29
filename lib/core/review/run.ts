@@ -611,7 +611,7 @@ async function carryOut(
       const words = safeWords(thrown)
       console.error(`[review] #${number} failed: ${words}`)
       const model = thrown instanceof ModelError ? thrown : null
-      error = `#${number}: ${model?.sentence ?? `the review failed (${words}).`}`
+      error = `#${number}: ${model?.sentence ?? `triage failed (${words}).`}`
       // The next issue would only fail the same way.
       if (++failures >= FAILURES_IN_A_ROW || (model && atOnce(model.reason))) {
         cutOff = model !== null
@@ -690,7 +690,7 @@ export async function startReviewRun(
   const org = await db.organization.findUnique({ where: { id: input.orgId } })
   if (!org) return fail("NOT_FOUND", "That organization does not exist.")
 
-  const busy = () => fail("CONFLICT", "A review is already running.")
+  const busy = () => fail("CONFLICT", "Triage is already running.")
   const arrival = input.trigger === "arrival"
   const key = arrival ? `arrival:${org.id}` : org.id
   if (running.has(key)) return busy()
@@ -752,7 +752,7 @@ export async function startReviewRun(
   }
 }
 
-/** "Re-run AI review on this": one issue, awaited. */
+/** "Triage again": one issue, awaited. */
 export async function reviewIssue(
   db: Db,
   input: { issueId: string; now?: Date },
@@ -791,7 +791,7 @@ export async function reviewIssue(
           },
         }),
   )
-  if (!run) return fail("CONFLICT", "This issue is being reviewed already.")
+  if (!run) return fail("CONFLICT", "This issue is being triaged already.")
   let result: Result<Reviewed>
   try {
     result = await whileAlive(db, run.id, () =>
@@ -803,7 +803,7 @@ export async function reviewIssue(
       "UNAVAILABLE",
       thrown instanceof ModelError
         ? thrown.sentence
-        : "The review failed. Try again.",
+        : "Triage failed. Try again.",
     )
   }
   const reviewed = result.ok && "kind" in result

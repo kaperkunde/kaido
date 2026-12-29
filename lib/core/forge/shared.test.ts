@@ -195,7 +195,7 @@ describe("a repository used by several apps", () => {
       "From GitHub report",
     )
     expect(stored.activity.map((entry) => entry.body)).toContain(
-      `GitHub issue #${opened.number}: the AI issue reviewer chose Phone app. It names that screen.`,
+      `GitHub issue #${opened.number}: triage chose Phone app. It names that screen.`,
     )
     // The issue's words are quoted, the apps' rules are not.
     // Some models refuse a forced tool call.
@@ -278,7 +278,7 @@ describe("a repository used by several apps", () => {
         appId: at.web.id,
         appUndecided: true,
         appSuggestedId: null,
-        appReason: "No language model is set up.",
+        appReason: "No AI model is set up.",
       })
       const second = await at.open(ghIssue({ title: "Same", body: "words" }))
       expect((await at.issueOf(second.number)).id).not.toBe(stored.id)

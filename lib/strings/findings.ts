@@ -110,7 +110,7 @@ export const HANDOVER = {
   reason: (repo: string, words: string) =>
     `The fixer found that this belongs in ${repo}. It wrote: ${words}`,
   approval:
-    "The fixer would move this to another repository, so a person approves the fix there.",
+    "The fixer would move this to another repository, so the fix there needs your approval.",
 }
 
 /** What a fixer filed went to the wrong app. */

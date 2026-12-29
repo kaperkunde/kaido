@@ -245,7 +245,7 @@ wizard does not take it for the user's own first app.
   `restore_app` only clears that field.
 - Whatever lists apps, takes something in or starts work asks for a live app
   (`lib/core/apps/live.ts`; `appsUsing` and `usedBy` do). Its issues are off the
-  open lists, the reviewer and Triage, and still open by number, by naming the
+  open lists, triage and what waits for you, and still open by number, by naming the
   app, or under all and closed.
 - It is refused while a fix is under way. A question that waits is kept, and
   asked again once the app is back.
@@ -845,7 +845,7 @@ wizard does not take it for the user's own first app.
   ends the run and archives the session (`endPaused`; the tick finds what no
   decision did).
 - A comment that answers while fixing is off for the repository is kept on the
-  paused run (`answerHeld`), which counts as answered. The issue stays in Triage
+  paused run (`answerHeld`), which counts as answered. The issue stays under "Waiting for you"
   and says so, as a person may still decide otherwise, which ends the run and
   the answer. The tick sends the same run on once fixing is on (`resumeHeld`),
   landing no riskier than the repository's rules then allow.
@@ -1376,3 +1376,21 @@ not be a top-level route (`about`, `legal`, `api`, `sign-in`, `my-issues`, ...).
 ## Copy
 
 English only. An area keeps its words in `lib/strings/<area>.ts`, not inline.
+Say what a person sees or has to do, in few words: no names of parts inside
+Kaido, no jargon where a plain word does.
+
+Two stages, and the words never mix them:
+
+- **Triage** decides what happens with an issue: fix, ask, close, duplicate or
+  hold, or a person decides. It never changes code. Its words are in
+  `strings/review.ts`. The code calls the model's part of it the (AI issue)
+  reviewer, and so do its prompts, tables and MCP tool names. The screens do not.
+- **Fixing** is what the fixer does afterwards, in fix runs. Its words are in
+  `strings/fix.ts`.
+
+A person can be asked in either. The card says which (`CARD.stage`, from
+`fixerNoteStep`). "Review" on a screen means people looking at a pull request.
+`triage_pull_requests` is no part of this: it sorts pull requests over MCP.
+
+A timeline keeps its events as text, and some code compares them with today's
+words (`grep "event ==="`). Changing such a word needs the old one kept too.

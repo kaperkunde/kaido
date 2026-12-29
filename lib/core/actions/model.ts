@@ -18,7 +18,7 @@ export const stoppedShape = z
     nextLookAt: z.string().describe("When Kaido looks again by itself."),
   })
   .nullable()
-  .describe("Why AI reviews have stopped. Null: they have not.")
+  .describe("Why triage has stopped. Null: it has not.")
 
 export async function stoppedView(db: Db) {
   const stop = llmConfig().enabled ? await modelStop(db) : null

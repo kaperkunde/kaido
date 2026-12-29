@@ -30,14 +30,14 @@ export const orgStrings = {
     `The last part of your portal links: ${site}/acme. Changing it breaks existing links.`,
   rules: "Org-wide rules (optional)",
   rulesHint:
-    "Plain prose. Apps can add their own later, which win where they conflict. Rules are read by the AI issue reviewer, never by fixers.",
+    "Say in your own words how triage should decide. Each app can add its own rules, which win where they conflict. The fixer does not get these.",
   another: "New organization",
   none: "No organization yet",
 }
 
 export const trustStrings = {
   title: "Who may report",
-  hint: "Trust is passed to the AI issue reviewer as data. Your app rules can treat levels differently.",
+  hint: "Triage sees which of these a reporter is. Your app rules can treat them differently.",
   levels: {
     verified_email: [
       "Verified email",
@@ -53,13 +53,13 @@ export const trustStrings = {
     verified_email: "Verified",
     unverified_email: "Unverified",
     anonymous: "Anonymous",
-    forge_account: "Forge",
+    forge_account: "GitHub or Forgejo account",
   },
 } as const
 
 export const appStrings = {
   title: "Apps",
-  lead: "Each app has its own keys, rules, thresholds and repositories",
+  lead: "Each app has its own keys, rules and repositories",
   add: "Add app",
   none: "No apps yet",
   firstTitle: "Add your first app",
@@ -87,8 +87,8 @@ export const appStrings = {
   fixing: (on: number, all: number) => `${on} of ${all}`,
   agentsTitle: "Add another app from your editor",
   agentsText:
-    "A coding agent in your app’s repo can create the app here, get a key and wire up reporting.",
-  agentsLink: "Open Agents page",
+    "A coding agent in your app’s repository can create the app here, get a key and connect it.",
+  agentsLink: "How to connect an agent",
   viewIssues: "View issues",
 }
 
@@ -120,7 +120,7 @@ export const webhookStrings = {
   title: "Notifications",
   url: "Webhook URL",
   urlHint:
-    "Called with a signed POST when Kaido posts on an issue a reporter watches.",
+    "Kaido calls this address when there is news for a reporter. Each call is signed.",
   secret: "Signing secret",
   rotate: "Rotate",
   newSecret: "New signing secret. It is shown once.",
@@ -134,12 +134,12 @@ export const dedupeStrings = {
   title: "Duplicate detection",
   lead: "Every new report is compared with open and recent issues.",
   below: "Below: new issue",
-  maybe: "Maybe duplicate",
-  auto: "Auto-merge",
-  high: "Auto-merge above",
-  highHint: "The reporter becomes a +1 and is told “added to #N”",
-  low: "Maybe duplicate above",
-  lowHint: "Left open for the AI issue reviewer",
+  maybe: "Possible duplicate",
+  auto: "Joins the issue",
+  high: "Similarity to join an issue",
+  highHint: "The report joins the existing issue, and the reporter is told",
+  low: "Similarity to be a possible duplicate",
+  lowHint: "Gets an issue of its own, and triage decides",
 }
 
 export const keyStrings = {
@@ -164,24 +164,23 @@ export const keyStrings = {
   stop: "Stop",
   trustNote:
     "Trusted accounts: allow it, and what the app sends with reporterTrusted is always fixed, like a trusted requester's issue. Whoever holds the key can then have changes made, so allow it only for a key on a server you trust. Only what comes in from then on counts.",
-  note: "Keys are shown once and stored as hashes. Rate limits apply per key, per reporter and per IP.",
+  note: "A key is shown only once. Limits apply for each key, reporter and network address.",
   none: "No keys yet",
 }
 
 export const inputStrings = {
-  api: "Public intake API",
+  api: "Reports API",
   apiText:
-    "Your app sends reports with its key: in-app widget, webhooks or server calls.",
+    "Your app sends reports here with its key, for example from a feedback form.",
   openapi: "OpenAPI spec ↗",
   copyLink: "Copy spec link",
-  apiNote:
-    "The spec is generated from the same schemas the API validates with. 60 requests per minute per key.",
+  apiNote: "Up to 60 requests a minute for each key.",
   portal: "Portal",
   portalText: "Anyone can file an issue for this app on your Kaido site.",
   open: "Open portal ↗",
   copy: "Copy link",
   enabled: "Portal on",
-  askEmail: "Ask for an email, with a nudge",
+  askEmail: "Ask for an email address",
   confirm: "Require email confirmation",
   confirmHint: "Off: unverified reports are still accepted",
   keyless: "Take reports without a key",
@@ -199,7 +198,7 @@ export const inputStrings = {
 
 export const agentStrings = {
   title: "Agents / MCP",
-  lead: "Everything in the admin is also a tool an agent can call",
+  lead: "Let your own agent do what you do here",
   endpoint: "Admin MCP endpoint",
   copyUrl: "Copy URL",
   oauth: "OAuth sign-in, as you",
@@ -207,10 +206,10 @@ export const agentStrings = {
   discovery: "Discovery:",
   tools: "Tools",
   columns: { tool: "Tool", does: "Does" },
-  count: (n: number) => `${n} tools. Every one is an admin action.`,
-  onboarding: "Agentic onboarding",
+  count: (n: number) => `${n} tools`,
+  onboarding: "Connect an app with your coding agent",
   onboardingText:
-    "In an app’s repo, ask your coding agent: the prompt below creates the app, gets the key and adds a feedback button.",
+    "Give this prompt to your coding agent in the app’s repository. It creates the app, gets a key and adds a feedback form.",
   prompt: `Connect this project to Kaido.
 Use the kaido MCP tool get_integration_instructions, create an app for this project,
 store the key as KAIDO_API_KEY in .env, and add a feedback widget that posts to the intake API.`,
@@ -277,21 +276,22 @@ export const setupStrings = {
   repoText:
     "Kaido opens pull requests here and pulls its issues in. You can skip this.",
   skipRepo: "Skip for now",
-  keyTitle: "Create the app’s API credentials",
-  keyText: "Your app uses this key to send reports. Kaido stores only a hash.",
+  keyTitle: "Create an API key for the app",
+  keyText: "Your app uses this key to send reports. It is shown only once.",
   haveKey: "This app already has a key. Create another if you lost it.",
   savedKey: "I have saved the key",
   hookTitle: "Signed webhook URL (optional)",
   hookText:
-    "Kaido calls this when it posts on an issue the reporter watches. Calls are signed with a secret.",
+    "Kaido calls this address when there is news for a reporter. The secret lets your app check that a call is from Kaido.",
   secretButton: "Create signing secret",
   fixTitle: "Choose how fixes land",
   fixText:
-    "Without this, the AI issue reviewer can’t choose the “fix” verdict for this repository.",
+    "Triage decides which issues get a fix. This sets what the fixer does with its changes here. Without it, nothing is fixed in this repository.",
   needRepo: "Connect a repository first.",
   skipFix: "Skip, no fixing",
   testTitle: "Send a test report",
-  testText: "Check that intake, dedupe and notifications work end to end.",
+  testText:
+    "See whether a report arrives, is compared with others and reaches your app.",
   finish: "Finish, open overview",
   anotherOrg: "New organization instead",
 }

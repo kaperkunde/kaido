@@ -10,6 +10,11 @@ claude mcp add --transport http kaido https://support.example.org/mcp
 
 Each tool takes an optional `organization` slug.
 
+Triage decides what happens with an issue; the fixer then works on what gets a
+fix. The names of the triage tools still say `review` (`run_reviewer`,
+`review_issue`, `approve_review`), so that what you built on them keeps working.
+`triage_pull_requests` is something else: it sorts open pull requests.
+
 `<KAIDO_URL>/mcp/session` is another server, for the sessions that Kaido starts
 ([The fixer](self-hosting.md#the-fixer)).
 
@@ -22,7 +27,7 @@ To wire up an app from its own repository, ask your agent to call
 - **orgs:** `list_organizations`, `create_organization`, `update_organization`, `get_setup_progress`, `list_admins`, `invite_admin`, `revoke_admin_invite`, `remove_admin`, `list_admin_tokens`, `create_admin_token`, `revoke_admin_token`
 - **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `untrust_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
-- **review:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `set_fix_findings`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `get_overview`
+- **issues and triage:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `set_fix_findings`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `get_overview`
 - **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
@@ -37,8 +42,8 @@ To wire up an app from its own repository, ask your agent to call
 Repositories belong to the organization: `add_repository` adds one, and
 `link_repository` or `unlink_repository` say which apps use it. `set_forge_sync`
 and `update_fix_setup` act on the repository, for all of its apps. When several
-apps use it, the AI issue reviewer picks the app of each new issue;
-`set_issue_app` chooses it where the reviewer was unsure or wrong. What the
+apps use it, triage picks the app of each new issue;
+`set_issue_app` chooses it where triage was unsure or wrong. What the
 fixer filed under the wrong app never moves: `refile_fixer_issue` files words a
 person checked as a new issue of the right app.
 
@@ -56,7 +61,7 @@ where. Tests and `next dev` refuse such an answer.
 To file an issue, bug report or feature request of your own, agents use
 `create_request` instead of creating it in the repository. It always gets an
 issue of its own, flagged when it may be a duplicate. It reaches the repository
-when the AI issue reviewer copies it, when the app pushes every issue, or with
+after triage, when the app pushes every issue, or with
 `push_issue_to_forge`.
 
 `create_request`, `file_report` and `report_kaido_problem` take `confidential`,
@@ -152,7 +157,7 @@ what the slowest of the last checks took, 60 at least.
 A repository's `strategy` is what happens to its fixes. With
 `rulesChooseDelivery` on (`update_fix_setup`; needs a `targetBranch` to offer a
 merge, never for `branch_only`), a fix verdict may carry `delivery`: `pr` or
-`merge_dev`. The AI issue reviewer sets it only when your rules say how that
+`merge_dev`. Triage sets it only when your rules say how that
 kind of issue lands. `get_issue` and `list_review_queue` show it in the
 suggestion and in `fixRepos`; `approve_review` and `set_verdict` take it, and
 answer how the queued fix lands. A `merge_dev` that the repository no longer

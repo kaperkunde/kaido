@@ -119,7 +119,7 @@ export async function updateAppSettings(
   if (low >= high) {
     return fail(
       "INVALID",
-      "Maybe-duplicate must be lower than the auto-merge value.",
+      "A possible duplicate needs a lower similarity than a report that joins an issue.",
       { field: "dedupeLow" },
     )
   }

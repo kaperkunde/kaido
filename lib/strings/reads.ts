@@ -18,7 +18,7 @@ export const READS = {
   // The app's list
   listTitle: "Repositories a fix may read",
   listHint:
-    "Shared packages, or services that use this app. The AI issue reviewer picks from these, and from the organization’s linked repositories, only what a fix needs. Say what each holds: it chooses by that.",
+    "Shared packages, or services that use this app. Triage picks what a fix needs from these and from the organization’s linked repositories. It goes by what you say each one holds.",
   repository: "Repository",
   repositoryHint: "owner/name, on GitHub. The GitHub App needs access to it.",
   holds: "What it holds",
@@ -34,7 +34,7 @@ export const READS = {
     "It asks for a repository that Kaido’s GitHub App cannot see. Give the App access to it first.",
   approval:
     "The fix would read a repository that needs your approval for a report like this.",
-  /** What the reviewer wrote for outside the team names a private repository. */
+  /** What triage wrote for outside the team names a private repository. */
   named: (where: ("question" | "title" | "publicSummary")[]) =>
     [
       where.includes("question")

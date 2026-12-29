@@ -408,7 +408,7 @@ export async function apply(
       !trusted && decision.kind === "fix" && !issue.app.alwaysReviewFixes
         ? await findingNeedsPerson(db, issue.id, decision.repoId)
         : null
-    // Trust goes before "always ask for review before fixing".
+    // Trust goes before "always ask before fixing".
     if (trusted) {
       decision = trusted.decision
     } else if (decision.kind === "fix" && issue.app.alwaysReviewFixes) {
@@ -756,11 +756,11 @@ export async function approveReview(
     if (!awaiting) {
       return latest.some((row) => row.state === "approved")
         ? ok({ already: true })
-        : fail("CONFLICT", "Nothing is waiting for your review here.")
+        : fail("CONFLICT", "Nothing waits for your decision here.")
     }
     let recommended = readRecommended(awaiting.recommended)
     if (!recommended) {
-      return fail("CONFLICT", "There is no suggestion. Choose a verdict.")
+      return fail("CONFLICT", "There is no suggestion. Decide yourself.")
     }
     if (recommended.kind === "hold" && recommended.waitsFor) {
       const issue = await db.issue.findUniqueOrThrow({

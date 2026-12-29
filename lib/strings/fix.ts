@@ -1,6 +1,9 @@
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
 
-/** The words of the fixer's screens. */
+/**
+ * The words of fixing: the fixer and its runs. What decides that an issue gets
+ * a fix is triage, with its words in review.ts.
+ */
 
 export const STRATEGY: Record<
   FixStrategy,
@@ -8,22 +11,23 @@ export const STRATEGY: Record<
 > = {
   pr: {
     label: "Open a pull request for review",
-    short: "Open PR",
+    short: "Pull request",
     hint: "Safest. A person merges.",
-    onFail: "If CI fails: not applicable, a person reviews every PR.",
+    onFail: "A person looks at every pull request, also when its checks fail.",
   },
   merge_dev: {
-    label: "Merge to dev branch once CI passes",
-    short: "Dev branch",
-    hint: "If CI fails, the fixer tries again. Then it is an open PR marked for a human.",
+    label: "Merge once the checks pass",
+    short: "Merge",
+    hint: "If a check fails, the fixer tries again. If that does not help, you get a pull request.",
     onFail:
-      "If CI fails or there are conflicts, the fixer gets it back. If the same thing fails twice in a row, Kaido opens a PR to the base branch marked for a human, with the failing run linked.",
+      "If a check fails or there are conflicts, the fixer gets it back. If the same thing fails twice in a row, you get a pull request with a link to what failed.",
   },
   branch_only: {
     label: "Push a branch only",
     short: "Branch only",
-    hint: "No PR. You take it from there.",
-    onFail: "If CI fails: not applicable, Kaido opens nothing.",
+    hint: "No pull request. You take it from there.",
+    onFail:
+      "Kaido does nothing more with the branch, also when its checks fail.",
   },
 }
 
@@ -51,7 +55,7 @@ export const SETUP = {
   set: "Set",
   none: "None",
   intro:
-    "The AI issue reviewer can choose fix only for repositories with fixing on. What a fixer may touch is set here, never by report text.",
+    "Triage decides which issues get a fix. This page sets what the fixer may do then. A report cannot change it.",
   on: "Fixing on",
   off: "Fixing off",
   fixer: "Claude Code cloud session",
@@ -59,10 +63,10 @@ export const SETUP = {
   atOnce: "Fixes at once",
   atOnceHint:
     "They share your Claude account's limits. A fix that depends on another one waits for it by itself.",
-  strategy: "Strategy",
+  strategy: "What happens with a fix",
   rules: "Let the rules choose",
   rulesHint:
-    "The rules can ask for a PR or a merge. If they say nothing, the choice above applies.",
+    "Your triage rules can then ask for a pull request or a merge. If they say nothing, the choice above applies.",
   base: "Base branch",
   baseHint: "The fixer starts from it.",
   target: "Merge into",
@@ -86,7 +90,7 @@ export const SETUP = {
   suggested: (name: string, minutes: number) =>
     `The slowest, ${name}, took ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Save to use this limit.`,
   noTimes: "No finished checks were found to go by.",
-  redGreen: "Red/green: reproduce bugs with a failing test first",
+  redGreen: "Reproduce bugs with a failing test first",
   redGreenHint:
     "A first session writes a test that shows the harm. The fix starts from it. A bug it cannot reproduce is fixed only if the fixer finds the cause in the code; otherwise it goes to a person.",
   onlyReproduced: "Only fix bugs that were reproduced",
@@ -94,7 +98,7 @@ export const SETUP = {
     "The others go to a person at once, before the fixer looks for a cause. Bugs that a test cannot prove, such as wording or layout, are fixed as usual.",
   paths: "Paths a fixer must not change",
   pathsHint:
-    "One glob per line. A change to one becomes a PR for a human. Kaido does not merge it by itself.",
+    "One pattern per line, such as infra/**. A fix that changes one of these becomes a pull request that you merge.",
   mergeWorkflows:
     "Kaido may merge workflow changes after a person presses Merge",
   mergeWorkflowsHint:
@@ -104,8 +108,8 @@ export const SETUP = {
     "Only for work a person wanted. The AI judges changes to concurrency, caching, time limits, names, job order or the version of a tool. Everything else in a workflow still asks you, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
   noWorkflows:
     "The GitHub App lacks the “Workflows” permission, so this does not work yet for workflow files.",
-  secrets: "No secrets in the fixer prompt",
-  fixed: "Fixed",
+  secrets: "Secrets in what the fixer is told",
+  fixed: "Never",
   advanced: "Fixer environment",
   environment: "Environment id",
   environmentHint: "Empty: your account's default cloud environment.",
@@ -120,7 +124,7 @@ export const INSTRUCTIONS = {
   label: "Instructions for the fixer",
   general: "General instructions for the fixer",
   generalHint:
-    "Every fix and pull request session of every repository gets them, and the AI issue reviewer sees them. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
+    "Every fix and pull request session of every repository gets them, and triage takes them into account. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
   placesTitle: "What goes where",
   places: [
     "Here: what holds for all your repositories.",
@@ -147,7 +151,7 @@ export const DELIVERY = {
   chosenByRules: "Chosen by the rules",
   label: {
     pr: "pull request",
-    merge_dev: "merge to dev branch",
+    merge_dev: "merge",
     branch_only: "branch only",
   },
 }
@@ -182,14 +186,14 @@ export const RUNS = {
   all: "All fix runs",
   issueRuns: "Fix runs",
   none: "No fix runs yet",
-  noneHint: "A run starts when an issue gets the fix verdict.",
+  noneHint: "One starts when triage, or you, decide to fix an issue.",
   noneUnfinished: "No unfinished fix runs",
   hideCompleted: "Hide completed",
   showCompleted: "Show completed",
   run: "Run",
   issue: "Issue",
-  repo: "Repo",
-  strategy: "Strategy",
+  repo: "Repository",
+  strategy: "How it lands",
   state: "State",
   session: "Open Claude session ↗",
   stop: "Stop run",
@@ -201,12 +205,13 @@ export const RUNS = {
   given: "What the fixer was given",
   givenReproducer: "What the reproducer was given",
   givenNothing: "Nothing sent yet.",
-  givenNote: "Report text is quoted as data. No secrets.",
+  givenNote:
+    "The fixer is told to treat report text as information, not as orders.",
   show: "Show the exact task",
   result: "Result",
   pullRequest: "Pull request",
   branch: "Branch",
-  ci: "CI",
+  ci: "Checks",
   outcome: "Outcome",
   pending: "pending",
   duration: "Duration",
@@ -227,13 +232,16 @@ export const RUNS = {
 }
 
 export const OUTCOMES = [
-  ["Merged to dev", "CI passed"],
-  ["PR for human", "CI failed, a protected file, or strategy is review"],
-  ["Branch pushed", "branch only"],
-  ["Failed", "session error, retried once"],
-  ["Abandoned", "the fixer says why"],
-  ["Not reproduced", "a person decides"],
-  ["Passes again", "the cause was outside the code"],
+  ["Merged", "The checks passed."],
+  [
+    "Pull request for you",
+    "The repository is set so, the checks failed, or a protected file changed.",
+  ],
+  ["Branch pushed", "The repository is set so. You take it from there."],
+  ["Failed", "The session broke off, also at a second try."],
+  ["Ended without a change", "The fixer says why."],
+  ["Not reproduced", "No test could show the bug. You decide."],
+  ["Passes again", "The cause was outside the code."],
 ] as const
 
 /** Why a fixer may end without a change. */
@@ -664,7 +672,7 @@ export const REPRODUCE = {
   repo: "Repository",
   chooseRepo: "Choose a repository.",
   noRepo: "Fixing is not set up for a repository of this app.",
-  reviewedBug: "Only a reviewed bug can be reproduced.",
+  reviewedBug: "Only what triage found to be a bug can be reproduced.",
   confidential:
     "This issue is confidential: a failing test on its own would show others what is wrong. The fix brings its test with it.",
   confidentialSince: "The issue was made confidential",
@@ -699,15 +707,16 @@ export const KEYLESS = {
 export const COMMENTS = {
   title: "Comment",
   write: "Write a comment",
-  hint: "The AI issue reviewer and the fixer read it. A fix session at work, or with an open pull request, gets it and goes on. Else the next review or fix has it.",
+  hint: "Used for triage and by the fixer. A fixer at work, or with an open pull request, gets it at once. Otherwise it counts at the next triage or fix.",
   answers: "This answers the fixer, and it goes on.",
   answersLater:
     "Fixing is off for the repository that asked. Your answer is kept, and the fixer goes on with it once fixing is on there.",
-  waiting: "Have your say first: comment, then choose fix or review again.",
+  waiting:
+    "To add something before you decide, comment first. Then choose a fix, or triage it again.",
   add: "Add comment",
   chip: "Comment",
   other: "Write something else",
-  reviewAgain: "Review again",
+  reviewAgain: "Triage again",
   notes: "What to build or change (optional)",
   notesHint:
     "The fixer puts this before the report and the suggestion. Saved as a comment.",

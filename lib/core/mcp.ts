@@ -77,7 +77,7 @@ export function toolFor(action: AnyAction): Tool<McpCaller> {
 
 /** What a client reads about the server before it knows any tool. */
 const INSTRUCTIONS =
-  "Kaido is the issue tracker for the apps in list_apps: it collects bug reports and feature requests, finds duplicates, reviews issues and has them fixed. File an admin's own issue about one of these apps with create_request, not directly in its GitHub or Forgejo repository: Kaido can copy it there. What somebody else reported goes to file_report."
+  "Kaido is the issue tracker for the apps in list_apps: it collects bug reports and feature requests, finds duplicates, triages each issue (decides what happens with it) and has a fixer fix what was chosen. File an admin's own issue about one of these apps with create_request, not directly in its GitHub or Forgejo repository: Kaido can copy it there. What somebody else reported goes to file_report."
 
 export function createMcpServerFor(
   caller: McpCaller,

@@ -14,7 +14,7 @@ const SILENT_MS = 3 * 60 * 1000
 const OLD_RUN_MS = 60 * 60 * 1000
 const OLD_SINGLE_MS = 10 * 60 * 1000
 
-const CUT_OFF = "Kaido stopped in the middle of this review."
+const CUT_OFF = "Kaido stopped in the middle of this triage."
 
 export function aliveRuns(orgId: string, now: Date) {
   const since = (ms: number) => ({ gt: new Date(now.getTime() - ms) })

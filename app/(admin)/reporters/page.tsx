@@ -31,7 +31,7 @@ const TRUST_OPTIONS = {
   verified_email: "Verified email",
   unverified_email: "Unverified email",
   anonymous: "Anonymous",
-  forge_account: "Forge account",
+  forge_account: "GitHub or Forgejo account",
 } as const
 
 type Trust = keyof typeof TRUST_OPTIONS

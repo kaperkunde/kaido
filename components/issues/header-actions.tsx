@@ -7,7 +7,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@kaperkunde/ui/menu"
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
 import { closeIssueAction, reopenIssueAction } from "@/lib/actions/review"
-import { UI } from "@/lib/strings/review"
+import { QUEUE, UI } from "@/lib/strings/review"
 
 const REASONS = ["fixed", "wont_fix", "not_a_bug", "spam"] as const
 
@@ -51,7 +51,7 @@ export function CloseOrReopen({
               className="min-h-11 md:min-h-8"
               onClick={() => run(() => closeIssueAction({ number, reason }))}
             >
-              close · {reason}
+              {QUEUE.approve.close[reason]}
             </MenuItem>
           ))}
         </MenuContent>

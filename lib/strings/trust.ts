@@ -38,11 +38,11 @@ export const trustActivity = {
   /** For an entry without a label. Never the address: the model reads this. */
   byEmail: "a trusted email address",
   verdict: (name: string, said: string) =>
-    `trusted request from ${name} (the reviewer said ${said})`,
+    `trusted request from ${name} (triage said ${said})`,
   /** What it said where its answer could not be read. */
   noAnswer: "nothing that Kaido could use",
   runDetail: (name: string, said: string) =>
-    `Trusted request from ${name}. The reviewer said ${said}.`,
+    `Trusted request from ${name}. Triage said ${said}.`,
   lapsed: "No longer a trusted request",
   replied: "The requester replied or closed it: a person decides",
   appAccount: (key: string) => `an account the app trusts (key ${key})`,
@@ -106,7 +106,7 @@ export const trustCopy = {
 export const requestCopy = {
   button: "New request",
   title: "New request",
-  lead: "What you ask for here is always fixed, if fixing is on for the app. It waits for the next review.",
+  lead: "What you ask for here is always fixed, if fixing is on for the app. It is picked up at the next triage.",
   app: "App",
   text: "What do you want?",
   textHint: "The first line is the title.",
@@ -127,7 +127,7 @@ export const confidentialCopy = {
   /** On the timeline. */
   made: "Made confidential",
   off: "No longer confidential",
-  /** Why the reviewer's duplicate waits for a person. */
+  /** Why a duplicate that triage found waits for a person. */
   intoOpen:
     "This issue is confidential and the other one is not, so a person decides whether they are the same.",
   leftTitle: "Already outside Kaido",
@@ -187,6 +187,6 @@ export const kaidoCopy = {
     `Filed in this install, under the app ${app} in ${organization}. It is not sent to Kaido's makers.`,
   text: "What is wrong, or what do you want?",
   send: "File report",
-  fork: "To have problems fixed, fork Kaido, give your GitHub App access to the fork and connect it to the app Kaido. A fix reaches this install when you deploy it from your fork.",
+  fork: "To have problems fixed, fork Kaido, give your GitHub App access to the fork and connect it to the app Kaido. You get a fix by deploying your fork.",
   connect: "Connect your fork",
 }

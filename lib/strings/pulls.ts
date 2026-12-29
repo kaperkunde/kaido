@@ -228,7 +228,7 @@ export const PULL_RUN = {
     checking: "Looking at checks",
     merging: "Merging",
     merged: "Merged",
-    passed: "Green",
+    passed: "Checks passed",
     stopped: "Stopped",
     failed: "Failed",
     cancelled: "Cancelled",
@@ -352,7 +352,7 @@ export const PULL_RUN = {
 export const JUDGE = {
   verdict: {
     merge: "Merges once checks pass",
-    fix: "Gets it green, then merges",
+    fix: "Puts it right, then merges",
     close: "Out of date: closes it",
     person: "Left for you",
     step: "Waits for a step first",
@@ -389,17 +389,17 @@ export const PULL_RULE = {
   title: "Pull requests",
   on: "Fixer works on open pull requests",
   label: "Rule",
-  hint: "Kaido picks ones with failing checks or conflicts, or all where it may merge and close: not drafts, from a branch in the same repository. The rule can narrow that, not widen it.",
-  when: "Runs with the scheduled review, or from Pull requests. Conflicts with the base branch do not wait for that, only until nobody has pushed for an hour. It adds commits and never merges unless you turn that on. It closes one only where nothing useful is left in it, or by the rule once that is on.",
-  scheduledLimit: "Daily scheduled pull-fixer runs",
+  hint: "The fixer takes up pull requests with failing checks or conflicts, or all of them where it may merge and close. It leaves out drafts and forks. The rule can only narrow this down.",
+  when: "It runs on the triage schedule, or when you press Run the fixer under Pull requests. Conflicts are taken up sooner, once nobody has pushed for an hour. It adds commits, and merges only if you turn that on. It closes a pull request only if nothing useful is left in it, or by the rule once that is on.",
+  scheduledLimit: "Runs it may start by itself in 24 hours",
   scheduledHint:
-    "1–1,000 runs per rolling 24 hours (default: 10). Higher numbers may consume more fixer capacity. At most half of them go to conflicts. Manual Run the fixer or Merge requests do not count.",
+    "1 to 1,000. At most half of them go to conflicts. What you start with Run the fixer or Merge does not count. More runs use more of your Claude account.",
   scheduledUsed: (used: number, limit: number) =>
     `${used} / ${limit} started in the last 24 hours.`,
   scheduledNext: (next: string) => `Next slot: ${new Date(next).toUTCString()}`,
   judge: "May merge and close by itself",
   judgeHint:
-    "The fixer then judges each open pull request by the rule: merge it, get it green and merge it, close it as out of date, or leave it for you. Forks, protected files, missing reviews and failing checks always stay with you.",
+    "The fixer then judges each open pull request by the rule: merge it, put it right and merge it, close it as out of date, or leave it for you. Forks, protected files, missing reviews and failing checks always stay with you.",
   judgeAsk:
     "From now on pull requests are merged and closed without asking you, by the rule below. Read it first.",
   judgeOn: "Turn on",
@@ -607,7 +607,7 @@ export const MERGE = {
   /** To another assistant too. */
   onGithub:
     "It changes files that run the checks, and this repository is set so that Kaido does not merge those. Merge it on GitHub, or change that in the repository's fix setup (mergeWorkflows).",
-  whenGreen: "Merge when green",
+  whenGreen: "Merge when checks pass",
   noChecks: "Merge without checks",
   mergeWithout: "Merge without them",
   retry: "Try again",
@@ -623,11 +623,11 @@ export const MERGE = {
   nothingWaits: "No merge is waiting.",
   byFix: (run: number) =>
     `Fix run #${run} merges it by itself once the checks are in.`,
-  fork: "From a fork, so the fixer cannot get it green.",
+  fork: "From a fork, so the fixer cannot put it right.",
   fixingOff: (repo: string) =>
-    `Fixing is off for ${repo}, so the fixer cannot get it green.`,
+    `Fixing is off for ${repo}, so the fixer cannot put it right.`,
   shared:
-    "Its branch is one that others merge into, so the fixer does not work on it. It can be merged once it is green.",
+    "Its branch is one that others merge into, so the fixer does not work on it. It can be merged once its checks pass.",
   confirmFix:
     "Checks fail or there are conflicts. Confirm that the fixer gets it green and then merges (fix).",
   /** Kaido does not merge this one. */
@@ -676,7 +676,7 @@ export const TRIAGE = {
       "Kaido tried as often as it does by itself, or asked something about this commit. A push by a person starts that again.",
     capped: "The rule has started all its runs for these 24 hours.",
     next: "The rule takes it up at its next look.",
-    byHand: "The rule only looks at a planned review, and none is planned.",
+    byHand: "The rule runs on the triage schedule, and none is set.",
   },
   twice: (number: number) => `#${number} is in it twice.`,
   /** `why` can be in a model's words. */

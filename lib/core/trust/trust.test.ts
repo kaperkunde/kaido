@@ -329,7 +329,7 @@ describe("a trusted request", () => {
       where: { issueId: row.id, type: "ai_review" },
     })
     expect(activity.body).toContain(
-      "trusted request from @sam (the reviewer said close · spam)",
+      "trusted request from @sam (triage said close · spam)",
     )
 
     await pass()

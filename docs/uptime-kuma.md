@@ -49,8 +49,8 @@ itself.
 ## Which app
 
 A monitor is listed under **Settings > Outages** from its first report. If its
-name or host contains the name of just one app, it belongs to that app. Else the
-AI issue reviewer decides when there is an issue, or asks you, and the answer
+name or host contains the name of just one app, it belongs to that app. Else
+triage decides when there is an issue, or asks you, and the answer
 holds from then on. An issue that names several monitors goes to the app most of
 them belong to. You can change the app of a monitor, or ignore it.
 

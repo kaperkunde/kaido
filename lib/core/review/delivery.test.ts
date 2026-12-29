@@ -164,7 +164,7 @@ describe("the reviewer and how a fix lands", () => {
   })
 
   it.each([
-    ["pr", "merge_dev", "merge to dev branch"],
+    ["pr", "merge_dev", "merge"],
     ["merge_dev", "pr", "pull request"],
   ] as const)(
     "on a %s repository takes %s",

@@ -31,7 +31,7 @@ export const routingActivity = {
   mainBranch: "Failing main branch",
   outage: "Outage",
   chosen: (issue: string, app: string, reason: string) =>
-    `${issue}: the AI issue reviewer chose ${app}. ${reason}`.trim(),
+    `${issue}: triage chose ${app}. ${reason}`.trim(),
   waiting: (issue: string, reason: string, suggested: string | null) =>
     [
       `${issue}: no app chosen yet.`,
@@ -47,10 +47,10 @@ export const routingActivity = {
 }
 
 export const routingReasons = {
-  unsure: "The AI issue reviewer was not sure.",
-  off: "No language model is set up.",
-  failed: "The model could not be asked.",
-  unusable: "The AI issue reviewer's answer could not be used.",
+  unsure: "Triage could not tell which app this is for.",
+  off: "No AI model is set up.",
+  failed: "The AI model did not answer.",
+  unusable: "Triage came to no usable answer.",
   blocked: "The author is blocked in that app.",
 }
 
@@ -94,7 +94,7 @@ export const withoutPermissions = (missing: string[]): string | null =>
 
 export const forgeCopy = {
   connectTitle: "Connect a repository",
-  provider: "Forge",
+  provider: "Where is it hosted?",
   githubHint: "github.com or GitHub Enterprise",
   forgejoHint: "Also covers Gitea. Fixing is not available.",
   enterprise: "GitHub Enterprise address (empty for github.com)",
@@ -175,16 +175,15 @@ export const forgeCopy = {
     "Off: new issues stay there. Issues already in Kaido still get comments and edits.",
   bots: "Pull in issues opened by bots",
   push: "Also push new Kaido issues",
-  pushHint:
-    "Creates an issue on the repository once the AI issue reviewer has read it",
+  pushHint: "Creates an issue in the repository after triage",
   syncNow: "Sync now",
   synced: (count: number) =>
     `Read ${count} ${count === 1 ? "issue" : "issues"}.`,
   sync: {
     none: "Not synced",
-    webhook: "Webhook live",
-    polling: "Polling",
-    error: "Error",
+    webhook: "Syncs at once",
+    polling: "Syncs regularly",
+    error: "Sync failed",
   },
   openIssue: (name: string) => `Open ${name} issue ↗`,
   createIssue: (name: string) => `Create ${name} issue`,
@@ -202,8 +201,8 @@ export const forgeIssueCopy = {
 export const appChoiceCopy = {
   title: "Which app is this for?",
   undecided: "App not chosen",
-  choosing: "Reviewer is choosing the app",
-  choosingHint: "The AI issue reviewer is choosing. You can choose first.",
+  choosing: "Triage is choosing the app",
+  choosingHint: "Triage is choosing the app. You can choose first.",
   suggested: (app: string) => `Suggested: ${app}`,
   choose: (app: string) => app,
   move: "Move to app",

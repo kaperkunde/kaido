@@ -41,6 +41,6 @@ describe("a run that asked something, in a list", () => {
   )
 
   it("shows a run without a question as it ended", () => {
-    expect(shown({ question: null })).toContain("Abandoned")
+    expect(shown({ question: null })).toContain("Ended without a change")
   })
 })
