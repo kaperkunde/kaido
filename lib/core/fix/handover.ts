@@ -1,0 +1,131 @@
+import { sameRepo } from "@/lib/core/repos/reads"
+import type { Db } from "@/lib/db"
+import type { FixRun, Repo } from "@/lib/generated/prisma/client"
+import { HANDOVER } from "@/lib/strings/findings"
+
+import { readAbandon } from "./abandon"
+import { readAsk } from "./ask"
+import { changeableRepo } from "./companion"
+import { readsPublic, type Told } from "./findings"
+import { fromTrusted } from "./origin"
+
+/**
+ * A session that finds its whole issue belongs in another repository gives it
+ * away: a change asked for there (`companion.ts`) with `Whole: yes`. Where the
+ * issue's app uses that repository, the issue itself goes there: the run ends,
+ * and the fix for it is a new run like any other. Else nothing of one app may
+ * travel to another, so it stays an ordinary change: an issue of its own there,
+ * for which this one waits.
+ */
+
+/** Kaido writes it ahead of the note of a run that gave its issue away. */
+const MARK = "KAIDO-HANDOVER:"
+
+export type Handover = {
+  /** What is still to be filed. */
+  told: Told[]
+  /** What the session wrote for the other repository, if it is not filed. */
+  words: string | null
+  /** The repository that gets the issue. Null: a person is asked, as usual. */
+  to: string | null
+}
+
+const latest = (db: Db, issueId: string, except?: string) =>
+  db.fixRun.findFirst({
+    where: {
+      issueId,
+      reproduceOnly: false,
+      ...(except ? { id: { not: except } } : {}),
+    },
+    orderBy: { number: "desc" },
+    include: { repo: true },
+  })
+
+/** What becomes of an issue its session says belongs elsewhere as a whole. */
+export async function readHandover(
+  db: Db,
+  run: FixRun,
+  told: Told[],
+  message: string | undefined,
+): Promise<Handover> {
+  const whole = told.find((one) => one.whole && one.repository)
+  const asIs = { told, words: null, to: null }
+  if (
+    !whole ||
+    run.reproduceOnly ||
+    // Part of it is done here, and has to land or be closed first.
+    run.prNumber !== null ||
+    readAbandon(message)?.reason !== "needs_person"
+  ) {
+    return asIs
+  }
+  const repo = await changeableRepo(db, run.orgId, whole.repository!)
+  const { appId } = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { appId: true },
+  })
+  if (
+    !repo ||
+    repo.id === run.repoId ||
+    !repo.apps.some((link) => link.appId === appId)
+  ) {
+    return asIs
+  }
+  // Tried there before: two sessions could send it back and forth for ever.
+  const tried = await db.fixRun.count({
+    where: { issueId: run.issueId, repoId: repo.id, reproduceOnly: false },
+  })
+  return {
+    told: told.filter((one) => one !== whole),
+    words: `${whole.title}\n${whole.body}`,
+    to: tried > 0 ? null : repo.fullName,
+  }
+}
+
+/** The note of a run that ends so, for the session that takes over. */
+export const handoverNote = (to: string, note: string) =>
+  `${MARK} ${to}\n${note}`
+
+const readNoteOf = (run: Pick<FixRun, "state" | "abandonNote">) => {
+  const [first = "", ...rest] = (readAsk(run.abandonNote).note ?? "").split(
+    "\n",
+  )
+  return run.state === "abandoned" && first.startsWith(MARK)
+    ? { name: first.slice(MARK.length).trim(), words: rest.join(" ") }
+    : null
+}
+
+/** Where a run that ended gave its issue, while that can be fixed. */
+export async function givenTo(
+  db: Db,
+  run: Pick<FixRun, "orgId" | "state" | "abandonNote">,
+): Promise<{ repo: Repo; words: string } | null> {
+  const read = readNoteOf(run)
+  const repo = read && (await changeableRepo(db, run.orgId, read.name))
+  return repo ? { repo, words: read.words } : null
+}
+
+/**
+ * Whether the issue's last run gave it to `repoId`, and then why a person
+ * approves a fix there. The session has read public text, so as for any change
+ * in another repository only an admin's approval ahead (`Repo.companions`)
+ * lets it start alone, where it all began with somebody trusted and nothing
+ * private can come along. `except`: the run that is about to start there.
+ */
+export async function handedOver(
+  db: Db,
+  issueId: string,
+  repoId: string,
+  except?: string,
+): Promise<{ needsPerson: string | null } | null> {
+  const run = await latest(db, issueId, except)
+  const read = run && readNoteOf(run)
+  if (!read) return null
+  const target = await db.repo.findUnique({ where: { id: repoId } })
+  if (!target || !sameRepo(target.fullName, read.name)) return null
+  const free =
+    run.repo.companions.some((name) => sameRepo(name, target.fullName)) &&
+    (target.private === true || (await readsPublic(db, { fix: run }))) &&
+    (await fromTrusted(db, issueId))
+  return { needsPerson: free ? null : HANDOVER.approval }
+}

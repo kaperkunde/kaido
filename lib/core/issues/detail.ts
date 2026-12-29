@@ -88,7 +88,9 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
         where: {
           id: {
             in: activity.flatMap((entry) =>
-              entry.verdict?.duplicateOfId ? [entry.verdict.duplicateOfId] : [],
+              [entry.verdict?.duplicateOfId, entry.verdict?.waitsForId].filter(
+                (id) => id != null,
+              ),
             ),
           },
         },
@@ -103,6 +105,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       duplicateOf: verdict.duplicateOfId
         ? numbers.get(verdict.duplicateOfId)
         : null,
+      waitsFor: verdict.waitsForId ? numbers.get(verdict.waitsForId) : null,
       closeReason: verdict.closeReason,
       delivery: verdict.delivery,
       byRules: verdict.deliveryByRules,

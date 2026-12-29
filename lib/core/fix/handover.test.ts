@@ -1,0 +1,280 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { approveSuggestion } from "@/lib/core/actions/review"
+import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import { HANDOVER } from "@/lib/strings/findings"
+import { withAsk } from "@/test/ask"
+import { createTestDb, type TestDb } from "@/test/db"
+import {
+  makeAdmin,
+  makeApp,
+  makeIssue,
+  makeRepo,
+  makeReport,
+} from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+
+import { readFindings } from "./findings"
+import { queueFixRun } from "./queue"
+import { tick } from "./tick"
+
+/** An issue whose session finds that it belongs in another repository. */
+
+const ASKS = withAsk("KAIDO-ABANDON: needs_person\nNothing here draws it.")
+const gives = (repo: string) =>
+  [
+    `KAIDO-CHANGE: ${repo}`,
+    "Title: Draw the button in the kit",
+    "Needed: the button comes from there.",
+    "Change: its colour, nothing else.",
+    "Whole: yes",
+  ].join("\n")
+
+describe("an issue that belongs in another repository", () => {
+  let test: TestDb
+  let fakes: ReturnType<typeof useFakes>
+  let now: Date
+  let admin: ActionCtx["admin"]
+
+  beforeAll(async () => {
+    test = await createTestDb()
+    admin = await makeAdmin(test.db)
+  })
+  afterAll(() => test.close())
+  beforeEach(async () => {
+    resetOverrides()
+    fakes = useFakes()
+    now = new Date(Date.now() - 60 * 24 * 60 * 60_000)
+    await test.db.organization.deleteMany()
+    await test.db.fixerConnection.deleteMany()
+    await test.pg.exec("DELETE FROM queue.jobs")
+  })
+
+  async function pass() {
+    now = new Date(now.getTime() + 60_000)
+    await tick(test.db, now)
+  }
+
+  /** An app with two repositories, and one that only another app uses. */
+  async function setUp(
+    listed: boolean,
+    kitData: Partial<Prisma.RepoUncheckedCreateInput> = {},
+  ) {
+    const app = await makeApp(test.db)
+    const { orgId } = app
+    const other = await makeApp(test.db, { orgId })
+    const of = (appId: string, data = {}) =>
+      makeRepo(test.db, { orgId, appId, private: true, ...data })
+    const repo = await of(app.id)
+    const kit = await of(app.id, kitData)
+    const far = await of(other.id)
+    if (listed) {
+      await test.db.repo.update({
+        where: { id: repo.id },
+        data: { companions: [kit.fullName, far.fullName] },
+      })
+    }
+    return { app, other, repo, kit, far, orgId }
+  }
+  type At = Awaited<ReturnType<typeof setUp>>
+
+  async function fix(
+    at: At,
+    report: Partial<Prisma.ReportUncheckedCreateInput> = {
+      channel: "api",
+      trust: "unverified_email",
+    },
+  ) {
+    const issue = await makeIssue(test.db, {
+      appId: at.app.id,
+      status: "fix_running",
+    })
+    await makeReport(test.db, { ...report, issueId: issue.id })
+    const queued = await queueFixRun(test.db, {
+      issueId: issue.id,
+      repoId: at.repo.id,
+    })
+    if (!queued.ok) throw new Error(queued.message)
+    await pass()
+    return { issue, id: queued.fixRun.id }
+  }
+
+  const read = (id: string) =>
+    test.db.fixRun.findUniqueOrThrow({ where: { id } })
+  const issueOf = (id: string) =>
+    test.db.issue.findUniqueOrThrow({
+      where: { id },
+      include: {
+        fixRuns: { orderBy: { number: "asc" } },
+        verdicts: { where: { state: "awaiting_review" } },
+        activity: true,
+      },
+    })
+
+  async function say(id: string, text: string) {
+    now = new Date(now.getTime() + 1000)
+    fakes.fixer.set((await read(id)).sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text, at: now.toISOString() },
+    })
+    await pass()
+  }
+
+  it("is read only with a repository", () => {
+    expect(readFindings(gives("acme/kit")).told).toMatchObject([
+      { repository: "acme/kit", whole: true, wait: true },
+    ])
+    const other = gives("x").replace("KAIDO-CHANGE: x", "KAIDO-ISSUE: app")
+    expect(readFindings(other).told[0]).not.toHaveProperty("whole")
+  })
+
+  it("waits for a yes, and then the same issue is fixed there", async () => {
+    const at = await setUp(false)
+    const run = await fix(at)
+    expect(
+      fakes.fixer.sessions.get((await read(run.id)).sessionId!)!.run.task,
+    ).toContain("`Whole: yes`")
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+
+    expect(await read(run.id)).toMatchObject({
+      state: "abandoned",
+      outcome: HANDOVER.ended(at.kit.fullName),
+    })
+    const held = await issueOf(run.issue.id)
+    expect(held).toMatchObject({
+      status: "waiting_review",
+      fixRuns: [{ id: run.id }],
+      verdicts: [{ recommended: { kind: "fix", repoId: at.kit.id } }],
+    })
+    const { reasoning } = held.verdicts[0]!
+    expect(reasoning).toContain(HANDOVER.approval)
+    expect(reasoning).toContain("the button comes from there")
+    expect(reasoning).not.toContain("KAIDO-")
+    // It is no second issue.
+    expect(await test.db.issue.count()).toBe(1)
+    expect(await test.db.fixerFinding.count()).toBe(0)
+
+    const yes = await executeAction(
+      approveSuggestion,
+      { db: test.db, admin, orgId: at.orgId, now },
+      { number: run.issue.number },
+    )
+    expect(yes.ok).toBe(true)
+    await pass()
+    const { fixRuns, status } = await issueOf(run.issue.id)
+    expect(status).toBe("fix_running")
+    expect(fixRuns[1]).toMatchObject({
+      repoId: at.kit.id,
+      state: "session_running",
+    })
+    const given = fakes.fixer.sessions.get(fixRuns[1]!.sessionId!)!.run
+    expect(given.repo).toBe(at.kit.fullName)
+    expect(given.task).toContain("Change: its colour, nothing else.")
+  })
+
+  it("starts without a person where an admin listed the repository", async () => {
+    const at = await setUp(true)
+    const run = await fix(at)
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+    const issue = await issueOf(run.issue.id)
+    expect(issue).toMatchObject({ status: "fix_running", verdicts: [] })
+    expect(issue.fixRuns[1]).toMatchObject({ repoId: at.kit.id })
+    await pass()
+    expect((await read(issue.fixRuns[1]!.id)).state).toBe("session_running")
+  })
+
+  it.each<
+    [
+      string,
+      Parameters<typeof fix>[1],
+      Partial<Prisma.RepoUncheckedCreateInput>,
+    ]
+  >([
+    ["a stranger reported it", { channel: "portal", trust: "anonymous" }, {}],
+    ["something private could come along", undefined, { private: false }],
+  ])("still asks where %s", async (_, report, kit) => {
+    const at = await setUp(true, kit)
+    const run = await fix(at, report)
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+    expect(await issueOf(run.issue.id)).toMatchObject({
+      status: "waiting_review",
+      fixRuns: [{ id: run.id }],
+    })
+  })
+
+  it("does not start once the listing was taken back", async () => {
+    const at = await setUp(true)
+    const run = await fix(at)
+    // The other repository's queue is looked at a pass later.
+    await test.db.repo.update({
+      where: { id: at.kit.id },
+      data: { parallelFixes: 1 },
+    })
+    const busy = await makeIssue(test.db, { appId: at.app.id })
+    await makeReport(test.db, { issueId: busy.id })
+    await queueFixRun(test.db, { issueId: busy.id, repoId: at.kit.id })
+    await pass()
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+    const second = (await issueOf(run.issue.id)).fixRuns[1]!
+    expect(second.state).toBe("queued")
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { companions: [] },
+    })
+    await test.db.fixRun.updateMany({
+      where: { issueId: busy.id },
+      data: { state: "cancelled" },
+    })
+    await pass()
+    expect(await read(second.id)).toMatchObject({
+      state: "cancelled",
+      sessionId: null,
+    })
+    expect((await issueOf(run.issue.id)).status).toBe("waiting_review")
+  })
+
+  it("is not sent back to a repository that had it", async () => {
+    const at = await setUp(true)
+    await test.db.repo.update({
+      where: { id: at.kit.id },
+      data: { companions: [at.repo.fullName] },
+    })
+    const run = await fix(at)
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+    await pass()
+    const second = (await issueOf(run.issue.id)).fixRuns[1]!
+    await say(second.id, `${ASKS}\n${gives(at.repo.fullName)}`)
+    const back = await read(second.id)
+    expect(back.state).toBe("paused")
+    expect(back.abandonNote).toContain("its colour, nothing else")
+    expect(await issueOf(run.issue.id)).toMatchObject({
+      status: "waiting_review",
+      fixRuns: [{}, {}],
+    })
+  })
+
+  it("becomes an issue there, and waits, where only another app uses it", async () => {
+    const at = await setUp(true)
+    const run = await fix(at)
+    await say(run.id, `${ASKS}\n${gives(at.far.fullName)}`)
+    const found = await test.db.fixerFinding.findFirstOrThrow({
+      include: { issue: true },
+    })
+    expect(found.issue!.appId).toBe(at.other.id)
+    expect(await read(run.id)).toMatchObject({
+      state: "queued",
+      waitingForIssueId: found.issueId,
+    })
+  })
+
+  it("starts for a trusted request, as it was not tried there", async () => {
+    const at = await setUp(true)
+    const run = await fix(at, { channel: "admin", adminId: admin.id })
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+    expect(await issueOf(run.issue.id)).toMatchObject({
+      status: "fix_running",
+      fixRuns: [{}, { repoId: at.kit.id, trustedName: expect.any(String) }],
+    })
+  })
+})

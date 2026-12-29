@@ -1,3 +1,5 @@
+import type { Result } from "@kaperkunde/next-kit"
+
 import type {
   CloseReasonInput,
   Decision,
@@ -5,6 +7,7 @@ import type {
 } from "@/lib/core/contracts/verdict"
 import { foundBy } from "@/lib/core/review/card"
 import { duplicateTarget, fixRepos } from "@/lib/core/review/execute"
+import { holdTarget } from "@/lib/core/review/hold"
 import { ACTIVE_STATES, FINAL_STATES } from "@/lib/core/fix/states"
 import type { Db } from "@/lib/db"
 import type { Issue } from "@/lib/generated/prisma/client"
@@ -14,8 +17,8 @@ import { trustedReports, type Requester } from "./evaluate"
 
 /**
  * What a trusted request does to the reviewer's verdict. It may still ask, or
- * point to a duplicate that will be worked on. It may not refuse, hold or hand
- * it off: that becomes a fix. Where no fix may start, or the requester has
+ * point to a duplicate or wait for an issue that will be worked on. It may not
+ * refuse, hold or hand it off: that becomes a fix. Where no fix may start, or the requester has
  * commented since, a person decides, and approving gives a pull request.
  */
 
@@ -32,12 +35,10 @@ function said(decision: VerdictInput): string {
 }
 
 /** The other issue will be worked on: it is trusted too, or being fixed. */
-async function worthPointingTo(
+async function willBeDone(
   db: Db,
-  issue: Issue,
-  number: number,
+  found: Result<{ target: Issue }>,
 ): Promise<boolean> {
-  const found = await duplicateTarget(db, issue, number)
   if (!found.ok || found.target.status === "closed") return false
   const { target } = found
   if (target.status === "fix_running") return true
@@ -84,12 +85,14 @@ async function triedAlready(
 /**
  * Null for a request nobody trusted filed: the verdict stands as usual.
  * `unanswered`: the reviewer gave none, so nothing starts by itself.
+ * `handedOver`: the last run ended for this fix, in another repository.
  */
 export async function trustedVerdict(
   db: Db,
   issue: Issue,
   decision: VerdictInput,
   unanswered = false,
+  handedOver = false,
 ): Promise<Trusted | null> {
   const requesters = await trustedReports(db, issue)
   const [first] = requesters
@@ -110,7 +113,17 @@ export async function trustedVerdict(
     if (decision.kind === "ask") return as(decision)
     if (
       decision.kind === "duplicate" &&
-      (await worthPointingTo(db, issue, decision.duplicateOf))
+      (await willBeDone(
+        db,
+        await duplicateTarget(db, issue, decision.duplicateOf),
+      ))
+    ) {
+      return as(decision)
+    }
+    if (
+      decision.kind === "hold" &&
+      decision.waitsFor &&
+      (await willBeDone(db, await holdTarget(db, issue, decision.waitsFor)))
     ) {
       return as(decision)
     }
@@ -126,7 +139,7 @@ export async function trustedVerdict(
       ? decision.repoId
       : (requesters.map((row) => offered(row.repoId)).find(Boolean) ??
         (repos.length === 1 ? repos[0]!.id : null))
-  const tried = await triedAlready(db, issue.id, requesters)
+  const tried = handedOver ? null : await triedAlready(db, issue.id, requesters)
   // No trusted run starts after a reply, so the run that found this did not
   // know of it: their words count for more, and the reviewer judges again.
   const disputed = replied && Boolean(tried?.found)

@@ -101,6 +101,18 @@ export const FINDING = {
     `The earlier session may have pushed work to the branch \`${branch}\`. Look there first, and take over into your own branch what is right.`,
 }
 
+/** A fixer gives its whole issue to another repository. */
+export const HANDOVER = {
+  /** In the run's timeline and the issue's activity. */
+  event: "Handed the issue over",
+  ended: (repo: string) => `Handed over to ${repo}`,
+  /** Why a fix is suggested there. The rest is the session's words. */
+  reason: (repo: string, words: string) =>
+    `The fixer found that this belongs in ${repo}. It wrote: ${words}`,
+  approval:
+    "The fixer would move this to another repository, so the fix there needs your approval.",
+}
+
 /** What a fixer filed went to the wrong app. */
 export const REFILE = {
   open: "Belongs to another app",

@@ -45,8 +45,24 @@ export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
     verdict: VERDICT.human_review,
     meaning: "Suggest one of these and leave the choice to you",
   },
-  { verdict: VERDICT.hold, meaning: "Leave it open and look again next time" },
+  {
+    verdict: VERDICT.hold,
+    meaning:
+      "Leave it open and look again next time, or once the issue it waits for is solved",
+  },
 ]
+
+/** A hold that waits for another issue. */
+export const HOLD = {
+  until: (number: number) => `hold until #${number} is solved`,
+  label: "Until this issue is solved (optional)",
+  hint: "The number of an unsolved issue. Once it is solved or closed, this one is triaged again by itself. Empty: next time triage runs.",
+  unknown: (number: number) => `There is no issue #${number}.`,
+  nothingToWaitFor: (number: number) =>
+    `Nothing to wait for: #${number} is solved or closed, its app is archived, or it waits for this issue itself.`,
+  mainBranch:
+    "This issue cannot wait for another: Kaido closes it by itself once the branch passes.",
+}
 
 export const KEYLESS_APPROVAL =
   "Nobody has confirmed who sent one of these reports, so a fix needs your approval."
@@ -417,6 +433,7 @@ export const QUEUE = {
     merge: "Fix and merge",
     ask: "Ask reporter",
     hold: "Hold",
+    holdFor: (n: number) => `Hold until #${n} is solved`,
     duplicate: (n: number) => `Merge into #${n}`,
     close: {
       fixed: "Close as fixed",

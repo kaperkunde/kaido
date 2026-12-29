@@ -4,7 +4,7 @@ import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import { RETRY, SAVED_OUTPUT_RULE, SCRATCH_RULE, WAIT } from "@/lib/strings/fix"
 
 import { inWords } from "./ask"
-import { askCallRules, type AskCall } from "./ask-call"
+import { askCallRules, endToolRules, type AskCall } from "./ask-call"
 import {
   ABANDON_RULES,
   CLOSE_RULE,
@@ -99,6 +99,14 @@ export type TaskInput = Instructions & {
  * Kaido never takes such a branch for the fix.
  */
 export const EXTRA_BRANCH_PREFIX = "claude/extra-"
+
+/** The tools of `lib/core/session-mcp.ts` that end a fix session. */
+export const FIX_END_TOOLS = [
+  "ask_person",
+  "end_without_change",
+  "wait_for",
+  "hand_over_change",
+] as const
 
 const REPORT_MAX = 4000
 /** Shorter than this says too little to work from. */
@@ -380,7 +388,9 @@ function assemble(input: TaskInput, short: boolean) {
         ]
       : [
           short ? SHORT_ABANDON_RULES : ABANDON_RULES,
-          ...(input.askCall && !short ? [askCallRules(input.askCall)] : []),
+          ...(input.askCall && !short
+            ? [askCallRules(input.askCall), endToolRules(FIX_END_TOOLS)]
+            : []),
           ...(short ? [] : [CLOSE_RULE, NEEDS_REPO_RULE]),
           ...(input.others?.waitFor.length
             ? [waitRules(input.others.waitFor, Boolean(input.trusted))]

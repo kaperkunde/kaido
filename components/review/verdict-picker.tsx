@@ -16,7 +16,7 @@ import { useId, useState } from "react"
 import { setVerdictAction } from "@/lib/actions/review"
 import type { Decision, Delivery } from "@/lib/core/contracts/verdict"
 import type { ReadOption } from "@/lib/core/repos/reads"
-import { UI, VERDICT } from "@/lib/strings/review"
+import { HOLD, UI, VERDICT } from "@/lib/strings/review"
 
 import { announce } from "@/components/shared/announcer"
 
@@ -79,6 +79,9 @@ export function VerdictPicker({
   const [other, setOther] = useState(
     suggested?.kind === "duplicate" ? String(suggested.duplicateOf) : "",
   )
+  const [waitsFor, setWaitsFor] = useState(
+    suggested?.kind === "hold" ? String(suggested.waitsFor ?? "") : "",
+  )
   // Per repository, once a person has changed it.
   const [picked, setPicked] = useState<Record<string, Delivery>>({})
   const [own, setOwn] = useState("")
@@ -125,7 +128,10 @@ export function VerdictPicker({
     if (kind === "duplicate") {
       return Number(other) > 0 ? { kind, duplicateOf: Number(other) } : null
     }
-    return kind === "hold" ? { kind } : null
+    if (kind !== "hold" || !waitsFor.trim()) {
+      return kind === "hold" ? { kind } : null
+    }
+    return Number(waitsFor) > 0 ? { kind, waitsFor: Number(waitsFor) } : null
   }
   const chosen = decision()
 
@@ -208,6 +214,19 @@ export function VerdictPicker({
                 inputMode="numeric"
                 value={other}
                 onChange={(event) => setOther(event.target.value)}
+              />
+            </Field>
+          )}
+          {choice === "hold" && (
+            <Field label={HOLD.label} htmlFor={`${id}-waits`} hint={HOLD.hint}>
+              <Input
+                id={`${id}-waits`}
+                aria-describedby={`${id}-waits-hint`}
+                type="number"
+                min={1}
+                inputMode="numeric"
+                value={waitsFor}
+                onChange={(event) => setWaitsFor(event.target.value)}
               />
             </Field>
           )}

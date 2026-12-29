@@ -421,6 +421,18 @@ describe("a trusted request", () => {
     expect(await latestVerdict(row.id)).toMatchObject({ kind: "fix" })
   })
 
+  it.each([
+    ["trusted", "hold"],
+    ["anybody's", "fix"],
+  ])("waits for an issue that is %s: %s", async (whose, kind) => {
+    const at = await setUp({}, { listed: true })
+    const other = await opened(at, whose === "trusted" ? {} : { user: KIM })
+    const { row } = await opened(at)
+    answer = { kind: "hold", waitsFor: other.row.number }
+    await review(row.id)
+    expect(await latestVerdict(row.id)).toMatchObject({ kind })
+  })
+
   it("goes to a person where Kaido cannot tell which repository", async () => {
     const at = await setUp()
     await makeRepo(test.db, {

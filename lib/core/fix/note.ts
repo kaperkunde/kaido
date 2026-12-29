@@ -8,7 +8,7 @@ import { scrub } from "./scrub"
  */
 
 export const NOTE_MARK = "KAIDO-NOTE"
-const NOTE_MAX = 2000
+export const NOTE_MAX = 2000
 const CUT = "\n[cut short]"
 const WIDTH = 100
 

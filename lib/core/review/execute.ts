@@ -15,11 +15,13 @@ import {
 } from "@/lib/core/contracts/verdict"
 import { recommendationId, verdictOf } from "@/lib/core/review/recommendation"
 import { actionOf, cardOf, giveCard } from "@/lib/core/review/card"
+import { holdTarget } from "@/lib/core/review/hold"
 import {
   deliveryChoice,
   keptDelivery,
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
+import { handedOver } from "@/lib/core/fix/handover"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
 import { findingNeedsPerson } from "@/lib/core/fix/origin"
 import { queueFixRun } from "@/lib/core/fix/queue"
@@ -191,6 +193,12 @@ async function isSame(
   if (decision.kind === "duplicate") {
     const target = await duplicateTarget(db, issue, decision.duplicateOf)
     if (!target.ok || target.target.id !== latest.duplicateOfId) return false
+  }
+  if (decision.kind === "hold") {
+    const target =
+      decision.waitsFor && (await holdTarget(db, issue, decision.waitsFor))
+    if (target && !target.ok) return false
+    if ((target ? target.target.id : null) !== latest.waitsForId) return false
   }
   return true
 }
@@ -385,7 +393,17 @@ export async function apply(
     if (issue.status === "waiting_review" && !options.replaceAwaiting) {
       return changed()
     }
-    trusted = await trustedVerdict(db, issue, decision, options.unanswered)
+    const handed =
+      decision.kind === "fix"
+        ? await handedOver(db, issue.id, decision.repoId)
+        : null
+    trusted = await trustedVerdict(
+      db,
+      issue,
+      decision,
+      options.unanswered,
+      handed !== null,
+    )
     const finding =
       !trusted && decision.kind === "fix" && !issue.app.alwaysReviewFixes
         ? await findingNeedsPerson(db, issue.id, decision.repoId)
@@ -400,6 +418,9 @@ export async function apply(
       decision = heldBack(decision, finding, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)
+    }
+    if (handed?.needsPerson) {
+      decision = heldBack(decision, handed.needsPerson, trusted)
     }
     if (options.held) decision = heldBack(decision, options.held, trusted)
     if (issue.confidential && decision.kind === "duplicate") {
@@ -500,6 +521,12 @@ export async function apply(
     if (!found.ok) return found
     target = found.target
   }
+  let waitsFor: Issue | null = null
+  if (effect.kind === "hold" && effect.waitsFor) {
+    const found = await holdTarget(db, issue, effect.waitsFor)
+    if (!found.ok) return found
+    waitsFor = found.target
+  }
 
   // Its own question only where its own suggestion stands.
   const given = options.card?.ask
@@ -530,6 +557,7 @@ export async function apply(
           : undefined,
       closeReason: decision.kind === "close" ? decision.reason : null,
       duplicateOfId: decision.kind === "duplicate" ? target?.id : null,
+      waitsForId: decision.kind === "hold" ? waitsFor?.id : null,
       question: decision.kind === "ask" ? decision.question : null,
       reasoning: decision.reasoning,
       recommended,
@@ -607,6 +635,7 @@ export async function apply(
           kind: decision.kind,
           repo: repoName,
           duplicateOf: target?.number,
+          waitsFor: waitsFor?.number,
           closeReason: verdict.closeReason,
           delivery,
           byRules: deliveryByRules,
@@ -729,9 +758,17 @@ export async function approveReview(
         ? ok({ already: true })
         : fail("CONFLICT", "Nothing waits for your decision here.")
     }
-    const recommended = readRecommended(awaiting.recommended)
+    let recommended = readRecommended(awaiting.recommended)
     if (!recommended) {
       return fail("CONFLICT", "There is no suggestion. Decide yourself.")
+    }
+    if (recommended.kind === "hold" && recommended.waitsFor) {
+      const issue = await db.issue.findUniqueOrThrow({
+        where: { id: input.issueId },
+      })
+      const waits = await holdTarget(db, issue, recommended.waitsFor)
+      // Solved since it was suggested: the next review looks at it.
+      if (!waits.ok) recommended = { kind: "hold" }
     }
     await db.verdict.update({
       where: { id: awaiting.id },

@@ -15,6 +15,9 @@ fix. The names of the triage tools still say `review` (`run_reviewer`,
 `review_issue`, `approve_review`), so that what you built on them keeps working.
 `triage_pull_requests` is something else: it sorts open pull requests.
 
+`<KAIDO_URL>/mcp/session` is another server, for the sessions that Kaido starts
+([The fixer](self-hosting.md#the-fixer)).
+
 To wire up an app from its own repository, ask your agent to call
 `get_integration_instructions`, then `create_app`, `create_api_key` and
 `send_test_report`.

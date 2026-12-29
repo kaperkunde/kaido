@@ -34,6 +34,7 @@ export const CHANGE_RULES = [
   "Wait: yes",
   "  A session of its own makes it there, on a branch and a pull request of its own, once a person or the team's settings allow it. You get no access to it.",
   "  The line about waiting is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged. Else leave the line out, push your fix, and say in your note which change belongs to it.",
+  "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido then hands the issue over.",
   "  Write it for somebody who works there and may not see this repository: no secrets, code from here, links, addresses or names of people, and nothing copied from a report.",
 ].join("\n")
 
