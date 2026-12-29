@@ -1208,7 +1208,10 @@ async function start(
       },
       now,
       "Session started",
-      "Claude Code cloud session on your account",
+      [
+        "Claude Code cloud session on your account",
+        ...(session.readsLeft ? [READS.overLimit(session.readsLeft)] : []),
+      ].join(". "),
     )
     if (running) return
     current = await db.pullRun.findUnique({ where: { id: run.id } })

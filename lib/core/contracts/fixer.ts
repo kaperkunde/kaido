@@ -68,9 +68,14 @@ export interface Fixer {
   /** Takes that code. It is a secret: never stored or logged. */
   loginFinish(code: string): Promise<Result>
   /** CONFLICT: a session may be at work all the same. Never start again. */
-  start(
-    run: FixerStart,
-  ): Promise<Result<{ externalId: string; url: string | null }>>
+  start(run: FixerStart): Promise<
+    Result<{
+      externalId: string
+      url: string | null
+      /** Of `readRepos`, the ones over the provider's limit: not cloned. */
+      readsLeft?: string[]
+    }>
+  >
   poll(externalId: string): Promise<Result<FixerPoll>>
   /**
    * Puts a message into a session, as if its owner typed it. A failure does

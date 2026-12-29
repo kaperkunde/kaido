@@ -14,6 +14,7 @@ import {
 } from "@modelcontextprotocol/client"
 import { z } from "zod"
 
+import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type {
   Fixer,
   FixerPermission,
@@ -82,9 +83,16 @@ const planUsage = PlanUsageSchema.pick({
 })
 const tokenUsage = TokenUsageSchema.pick({ budget: true })
 // A later version may name capabilities this one does not know.
-const providerInfo = ProviderInfoSchema.pick({ capabilities: true }).extend({
-  capabilities: z.array(z.string()),
-})
+const providerInfo = ProviderInfoSchema.pick({
+  capabilities: true,
+  limits: true,
+}).extend({ capabilities: z.array(z.string()) })
+
+type Profile = {
+  capabilities: readonly string[]
+  /** The most repositories to read a start takes, where it says. */
+  extraRepos?: number
+}
 
 /** What a server with no `provider_info` can do: claude-sessions-mcp. */
 const CLAUDE: readonly string[] = PROVIDERS.find(
@@ -162,22 +170,25 @@ const STARTED_WITHOUT = /^Session ([A-Za-z0-9_-]+) started \(/
 export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
   const timeout = options.timeoutMs ?? 45_000
 
-  let known: { at: number; capabilities: readonly string[] } | null = null
+  let known: (Profile & { at: number }) | null = null
 
   /** What the provider can do, or why it cannot be asked. */
-  async function capabilities(
-    fresh = false,
-  ): Promise<Result<{ capabilities: readonly string[] }>> {
+  async function capabilities(fresh = false): Promise<Result<Profile>> {
     if (!fresh && known && Date.now() - known.at < PROFILE_MS) {
-      return ok({ capabilities: known.capabilities })
+      return ok(known)
     }
     const info = await call("provider_info", {}, providerInfo)
     if (!info.ok && info.code !== "NOT_FOUND") return info
     known = {
       at: Date.now(),
-      capabilities: info.ok ? info.data.capabilities : CLAUDE,
+      ...(info.ok
+        ? {
+            capabilities: info.data.capabilities,
+            extraRepos: info.data.limits.extra_repos,
+          }
+        : { capabilities: CLAUDE }),
     }
-    return ok({ capabilities: known.capabilities })
+    return ok(known)
   }
 
   /** Whether it can. While it cannot be asked, the call itself will tell. */
@@ -339,14 +350,23 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async start(run) {
+      const profile = await capabilities()
+      const all = run.readRepos ?? []
+      const limit = profile.ok ? profile.extraRepos : undefined
+      const reads = all.slice(0, limit)
+      // What does not fit is named in the task: the session can still get it.
+      const readsLeft = all.slice(reads.length)
+      const told = `${run.task}\n\n${READS.notCloned(readsLeft)}`
+      const task =
+        readsLeft.length > 0 && told.length <= FIXER_TASK_MAX ? told : run.task
       const result = await call(
         "start_session",
         {
           repo: run.repo,
-          task: run.task,
+          task,
           branch: run.baseBranch,
           // Only named when there are any: a server without it goes on working.
-          ...(run.readRepos?.length ? { extra_repos: run.readRepos } : {}),
+          ...(reads.length > 0 ? { extra_repos: reads } : {}),
           title: oneLine(run.title, 200) || "Kaido fix",
           ...(run.environmentId ? { environment_id: run.environmentId } : {}),
           // The session gets none of the owner's connectors. A provider that
@@ -359,7 +379,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         // It started without a repository it was to have, and works on: nobody
         // would watch it.
         const left = STARTED_WITHOUT.exec(result.message)?.[1]
-        if (!left || !run.readRepos?.length) return result
+        if (!left || reads.length === 0) return result
         const stopped = await call(
           "interrupt_session",
           { session_id: left },
@@ -371,8 +391,8 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
           z.object({ archived: z.boolean() }),
         )
         return stopped.ok && archived.ok && archived.data.archived
-          ? fail("INVALID", READS.noAccess(run.readRepos))
-          : fail("CONFLICT", READS.mayStillRun(run.readRepos))
+          ? fail("INVALID", READS.noAccess(reads))
+          : fail("CONFLICT", READS.mayStillRun(reads))
       }
       const { session_id: externalId, url } = result.data
       if (!externalId) {
@@ -381,6 +401,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       return ok({
         externalId,
         url: url && /^https:\/\//i.test(url) ? url : null,
+        ...(readsLeft.length > 0 ? { readsLeft } : {}),
       })
     },
 
