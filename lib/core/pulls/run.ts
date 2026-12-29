@@ -26,6 +26,7 @@ import {
   newAskCall,
   NOT_PUSHED,
   pushedSince,
+  pushedWork,
   withAsked,
   withSaid,
   withoutKey,
@@ -52,6 +53,7 @@ import {
 } from "@/lib/core/fix/machine"
 import {
   endedOnLimit,
+  onlyRecorded,
   limitInError,
   recordedLimit,
   saysLimit,
@@ -1310,19 +1312,26 @@ async function watchOutside(
   return null
 }
 
-/** Whether its session pushed more commits after it asked a person. */
+/**
+ * Whether its session pushed more commits, after it asked a person or
+ * (`askedAt` is "any") at all.
+ */
 async function pushedMore(
   db: Db,
   run: PullRun,
   poll: FixerPoll,
-  askedAt: Date | null,
+  askedAt: Date | null | "any",
   overdue: boolean,
 ): Promise<Result<{ pushed: boolean }>> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const branch = usableBranch(poll.branch, run, repo)
   const linked = await forgeFor(db, run.repoId)
   if (!branch || !linked.ok) return NOT_PUSHED
-  const more = await pushedSince(linked, askedAt, { branch, from: run.headSha })
+  const work = { branch, from: run.headSha }
+  const more =
+    askedAt === "any"
+      ? await pushedWork(linked, work)
+      : await pushedSince(linked, askedAt, work)
   return more.ok || !overdue ? more : NOT_PUSHED
 }
 
@@ -1413,8 +1422,16 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   )
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
+  const work =
+    recorded && ended && fresh && onlyRecorded(poll, finished, now)
+      ? await pushedMore(db, run, poll, "any", overdue)
+      : NOT_PUSHED
+  if (!work.ok) {
+    await movePull(db, run, { error: work.message }, now)
+    return
+  }
   const limit = await confirmLimit(
-    ended && fresh ? endedOnLimit(poll, finished, now) : null,
+    ended && fresh ? endedOnLimit(poll, finished || work.pushed, now) : null,
     now,
   )
   if (limit) return hold(db, run, now, limit)

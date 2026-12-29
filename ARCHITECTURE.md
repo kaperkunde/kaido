@@ -711,6 +711,10 @@ wizard does not take it for the user's own first app.
   session id: no time limit counts, no try is used up and nobody is asked. It
   goes on by the same way as one that waited for an answer, before the rest of
   the queue. A refused start leaves the run where it was.
+- The record is the account's, so it alone does not say that a session was
+  stopped. Where a turn ended without words for the limit and its work is
+  pushed, that work goes on: a pull request and its checks need no usage. Not
+  for a test writing session, which has to say how it went.
 - The pause ends when `usage()` says there is room. Where the fixer cannot tell,
   one session goes first, two minutes after the reset or every 30 minutes, and
   the others follow once it is seen to work. Then one starts per minute until
