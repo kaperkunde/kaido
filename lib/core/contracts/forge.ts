@@ -50,6 +50,8 @@ export type ForgePlace = { path: string; lines: string }
 export type ForgePullRequestState = {
   state: "open" | "closed"
   merged: boolean
+  /** Left out where the forge does not say. */
+  mergedAt?: Date
   draft: boolean
   title: string
   /** Its description. Untrusted. */

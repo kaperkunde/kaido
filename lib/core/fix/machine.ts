@@ -55,7 +55,7 @@ import {
   WORKFLOW_JUDGE,
 } from "@/lib/strings/fix"
 import { PULL_RUN } from "@/lib/strings/pulls"
-import { FINDING, HANDOVER } from "@/lib/strings/findings"
+import { FINDING, HANDOVER, RELEASE } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { HOLD_WORDS, TRY_AGAIN } from "@/lib/strings/state"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
@@ -108,7 +108,12 @@ import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
 import { getFixer } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
-import { solvedFor, waitForIssue, waitForNamed } from "./issue-wait"
+import {
+  releasedFor,
+  solvedFor,
+  waitForIssue,
+  waitForNamed,
+} from "./issue-wait"
 import { pullWaitedFor, pullWords, waitForPull } from "./pull-wait"
 import { leftOutOf, noteLeftOut } from "./keyless"
 import {
@@ -357,7 +362,16 @@ async function waitEnded(
     words: WAIT.alone,
     change: { buildsOnId: null, buildsOnSha: null },
   }
-  if (solvedFor(run)) return { ...alone, words: FINDING.solved(run.baseBranch) }
+  if (solvedFor(run)) {
+    const release = releasedFor(run)
+    const { baseBranch: base } = run
+    return {
+      ...alone,
+      words: release
+        ? RELEASE.solved(release.package, release.version, base)
+        : FINDING.solved(base),
+    }
+  }
   const pull = pullWaitedFor(run)
   if (pull !== null) {
     const said = await pullWords(db, run, pull)
@@ -1580,16 +1594,17 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       const note = moveNote(handover.move, abandoned.note)
       return pause(db, kept, now, { ...abandoned, note }, poll)
     }
-    const issue = await issueToWaitFor(db, { fix: kept }, findings, now)
-    if (!issue) {
+    const found = await issueToWaitFor(db, { fix: kept }, findings, now)
+    if (!found) {
       if (await sendBack(db, kept, now, abandoned, poll)) return
       return pause(db, kept, now, abandoned, poll)
     }
     await waitForIssue(
       db,
       kept,
-      issue,
+      found.issue,
       {
+        package: found.package,
         note: abandoned.note,
         saidAt: timeOf(poll.lastMessage?.at),
         // What it finished first, for a new session if this one is lost.

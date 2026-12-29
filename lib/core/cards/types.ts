@@ -102,6 +102,8 @@ export type CardView = {
   summary: string
   /** When it goes on by itself, on the reader's own clock. */
   until?: { words: string; at: string } | null
+  /** Where a person can get on what it waits for: that one asks. */
+  link?: { words: string; label: string; href: string } | null
   question: string | null
   /** To the question, the recommended one first. */
   answers: CardButton[]

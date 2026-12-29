@@ -121,6 +121,20 @@ export function WorkCard({
             {card.until.words} <ClockTime at={card.until.at} />.
           </p>
         )}
+        {card.link && (
+          <p className="text-secondary-foreground text-[15px] wrap-anywhere">
+            {card.link.words}{" "}
+            <Link
+              href={card.link.href}
+              className={cn(
+                name,
+                "inline-flex min-h-11 items-center hover:underline sm:min-h-0",
+              )}
+            >
+              {card.link.label}
+            </Link>
+          </p>
+        )}
         {card.question && (
           <p className="text-[17px] leading-snug font-bold wrap-anywhere">
             {card.question}

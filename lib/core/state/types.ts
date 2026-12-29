@@ -55,6 +55,7 @@ export const REASONS = [
   "issue",
   "pull_request",
   "release",
+  "package",
   "machine",
   "usage",
   "fixer_paused",

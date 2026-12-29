@@ -1530,7 +1530,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   // Only what stopped it can be waited for.
   const waitsFor =
     abandoned?.reason === "needs_person" && !close
-      ? (await issueToWaitFor(db, { pull: run }, findings, now))?.id
+      ? (await issueToWaitFor(db, { pull: run }, findings, now))?.issue.id
       : undefined
 
   // The turn ended. Words that say "leave it" count over anything pushed.

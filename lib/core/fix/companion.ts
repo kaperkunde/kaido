@@ -30,9 +30,10 @@ export const CHANGE_RULES = [
   "Title: <the change in one plain line>",
   "Needed: <why your fix needs it>",
   "Change: <what has to change there, and what does not>",
+  "Package: <npm name, if you need a new version of one>",
   "Wait: yes",
   "  A session of its own makes it there, on a branch and a pull request of its own, once a person or the team's settings allow it. You get no access to it.",
-  "  The line about waiting is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged. Else leave the line out, push your fix, and say in your note which change belongs to it.",
+  "  The line about waiting is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. Else leave the line out, push your fix, and say in your note which change belongs to it.",
   "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido then hands the issue over, or asks the team whether it moves there. That needs no form.",
   "  Write it for somebody who works there and may not see this repository: no secrets, code from here, links, addresses or names of people, and nothing copied from a report.",
 ].join("\n")

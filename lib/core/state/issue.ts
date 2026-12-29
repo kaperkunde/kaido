@@ -37,6 +37,8 @@ export type RunFacts = {
   waitsForIssue: string | null
   /** That one is solved, and only its release is still to come. */
   waitsForRelease: boolean
+  /** Its change is merged, and only the package's new version is missing. */
+  waitsForPackage: string | null
   waitsForPull: string | null
   /** It was answered, and goes on once fixing is on. */
   answerHeld: boolean
@@ -115,6 +117,7 @@ export function runState(run: RunFacts, fixer: FixerFacts): State | null {
 
   if (run.toolAsks) return you("tool")
   // Of a `branch_pushed` run too: its pull request waits for another's.
+  if (run.waitsForPackage) return waits("package", run.waitsForPackage)
   if (run.waitsForIssue) {
     return waits(run.waitsForRelease ? "release" : "issue", run.waitsForIssue)
   }

@@ -14,6 +14,7 @@ import {
 import { outsideView } from "./outside"
 import { askedPermission } from "./permission"
 import { questionOf, questionSelect } from "./question"
+import { packageWaitedFor } from "./release"
 import { asksPerson, CI, NOT_WAITING } from "./states"
 import { timelineOf } from "./store"
 
@@ -34,6 +35,7 @@ export const runInclude = {
     select: {
       number: true,
       orgId: true,
+      status: true,
       org: { select: { slug: true } },
     },
   },
@@ -77,6 +79,7 @@ export function runSummary(run: Row) {
     },
     waitingForIssue:
       run.waitingForIssue && issueWaitedFor(run.waitingForIssue, run.orgId),
+    waitingForPackage: packageWaitedFor(run),
     waitingForPull:
       run.waitingForPull === null
         ? null

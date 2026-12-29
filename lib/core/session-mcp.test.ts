@@ -157,6 +157,26 @@ describe("the tools", () => {
     ],
     ["wait_for", { what: "issue_live", why: "x" }, "number: is missing"],
     ["wait_for", { what: "checks", number: 3, why: "x" }, "leave it out"],
+    [
+      "wait_for",
+      { what: "fix_merged", number: 3, package: "@acme/kit", why: "x" },
+      "package: an npm name, and only for",
+    ],
+    [
+      "wait_for",
+      { what: "issue_live", number: 3, package: "../kit", why: "x" },
+      "package: an npm name, and only for",
+    ],
+    [
+      "hand_over_change",
+      {
+        ...NOTE,
+        problems: [
+          { about: "app", package: "@acme/kit", title: "x", details: "y" },
+        ],
+      },
+      "package: an npm name, and only with",
+    ],
     ["hand_over_change", { checked: "x", cause: "y" }, "what"],
     [
       "hand_over_change",
@@ -311,6 +331,38 @@ describe("a fix", () => {
     expect(await test.db.fixerFinding.count({ where: { fixRunId: id } })).toBe(
       0,
     )
+  })
+
+  it("names the package that it needs a new version of", async () => {
+    const { id, key } = await running()
+    const said = async () =>
+      (await test.db.askKey.findFirstOrThrow({ where: { fixRunId: id } })).said
+    await call("wait_for", {
+      key,
+      what: "issue_live",
+      number: 12,
+      package: "@acme/kit",
+      why: "Not on npm yet.",
+    })
+    expect(JSON.stringify(await said())).toContain(
+      "KAIDO-WAIT: 12 live in @acme/kit",
+    )
+    await call("ask_person", {
+      key,
+      found: "The kit lacks it.",
+      form: ASK,
+      problems: [
+        {
+          about: "repository",
+          repository: "acme/kit",
+          package: "@acme/kit",
+          title: "Add the option",
+          details: "The page sets it.",
+          wait: true,
+        },
+      ],
+    })
+    expect(JSON.stringify(await said())).toContain("Package: @acme/kit")
   })
 
   it("waits for a pull request", async () => {

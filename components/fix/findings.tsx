@@ -8,7 +8,7 @@ import type { findingViews } from "@/lib/core/fix/findings"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
-import { FINDING } from "@/lib/strings/findings"
+import { FINDING, RELEASE } from "@/lib/strings/findings"
 import { WAIT } from "@/lib/strings/fix"
 
 import { FileFinding } from "./file-finding"
@@ -163,16 +163,23 @@ export async function RefileFixerIssue({
 /** The run goes on by itself once an issue it filed or named is solved. */
 export function WaitsForIssue({
   issue,
+  forPackage = null,
   children,
 }: {
   issue: IssueRef
+  /** Solved: only a new version of this one is missing. */
+  forPackage?: string | null
   children?: ReactNode
 }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-2">
-        <h2>{FINDING.waitTitle(issue)}</h2>
-        <p className="text-muted-foreground text-sm">{WAIT.itself}</p>
+        <h2 className="wrap-anywhere">
+          {forPackage ? RELEASE.title(forPackage) : FINDING.waitTitle(issue)}
+        </h2>
+        <p className="text-muted-foreground text-sm">
+          {forPackage ? RELEASE.hint : WAIT.itself}
+        </p>
         <ToIssue issue={issue} text={FINDING.waitLink(issue)} />
         {children}
       </CardContent>

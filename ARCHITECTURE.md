@@ -1116,6 +1116,19 @@ wizard does not take it for the user's own first app.
   goes on by itself. Without it, the first is delivered, and the task of the
   second says which issue to wait for if it has to come after. A no, or 14 days,
   gives the first run's question to a person.
+- Where the first run needs a released package, merged is not enough. Its session
+  names it (`Package:` in that block, or `KAIDO-WAIT: <issue> live in <package>`
+  for an issue there is), and the wait ends once the npm registry's `latest` was
+  published after the merge (`lib/core/fix/release.ts`, `lib/core/repos/npm.ts`).
+  The forge says when that was, as Kaido can hear of it later than npm has the
+  version. `FixRun.releaseSince` is set from the merge on: the state is then
+  Waiting with the reason `package`. Kaido looks every 5 minutes, within the
+  same 14 days, and the session is told the version. A name goes to the registry
+  only where a public repository that the change went into has it in a
+  `package.json`; without one the wait ends with the issue. An issue that was
+  waited for without a name can be waited for once more with one. Where an open
+  pull request from a release branch needs a person, the card links to it
+  (`lib/core/cards/release.ts`), and the question is on that one alone.
 - A person who files what stayed on a paused run has answered it, if its session
   said that it cannot go on without: the run waits for the issue
   (`lib/core/fix/filed-wait.ts`). That goes for every finding of a fix run. One

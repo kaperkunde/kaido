@@ -102,6 +102,16 @@ describe("the card", () => {
     expect(html()).not.toContain("<b>are</b>")
   })
 
+  it("links to what it waits for, without a question of its own", () => {
+    const shown = html({
+      question: null,
+      answers: [],
+      link: { words: "It waits for", label: "kit PR 9", href: "/pulls/9" },
+    })
+    expect(shown).toMatch(/It waits for <a href="\/pulls\/9"[^>]*>kit PR 9</)
+    expect(shown).not.toContain("Raise")
+  })
+
   it("has no question or summary where there is none", () => {
     const shown = html({ question: null, answers: [], summary: "" })
     expect(shown).not.toContain("Raise")

@@ -1955,6 +1955,13 @@ model FixRun {
   /// solved and live. It holds no place meanwhile. `waitNote` is what stopped it.
   waitingForIssueId  String?
   waitingForIssue    Issue?         @relation("waitingForIssue", fields: [waitingForIssueId], references: [id], onDelete: SetNull)
+  /// The npm package that its session needs a new version of from that issue.
+  /// Kept after the wait (`lib/core/fix/release.ts`).
+  waitPackage        String?
+  /// The issue is solved, and only that version is missing: when the change was
+  /// merged, and the repository that the package is from.
+  releaseSince       DateTime?
+  releaseRepoId      String?
   /// Set until the session was told how the wait ended.
   waitingSince       DateTime?
   /// The runs it has waited for.
@@ -2149,6 +2156,8 @@ model FixerFinding {
   repository String?
   /// Its session cannot go on without it.
   wait      Boolean       @default(false)
+  /// The npm package it needs a new version of, with `repository`.
+  package   String?
   /// The title without case and punctuation: the same again is the same problem.
   key       String
   /// The issue it was filed as, or added to.
