@@ -6,6 +6,7 @@ import type {
   VerdictKind,
 } from "@/lib/generated/prisma/enums"
 import { DELIVERY } from "@/lib/strings/fix"
+import { HOLD } from "@/lib/strings/review"
 
 const TITLE_MAX = 90
 
@@ -24,11 +25,12 @@ export function shortRepo(fullName: string): string {
   return fullName.slice(fullName.indexOf("/") + 1)
 }
 
-/** "fix → web", "close · spam", "duplicate of #7". */
+/** "fix → web", "close · spam", "duplicate of #7", "hold until #7 is solved". */
 export function decisionLabel(input: {
   kind: VerdictKind
   repo?: string | null
   duplicateOf?: number | null
+  waitsFor?: number | null
   closeReason?: CloseReason | null
   delivery?: FixStrategy | null
   byRules?: boolean
@@ -46,6 +48,8 @@ export function decisionLabel(input: {
       return input.duplicateOf
         ? `duplicate of #${input.duplicateOf}`
         : "duplicate"
+    case "hold":
+      return input.waitsFor ? HOLD.until(input.waitsFor) : "hold"
     case "human_review":
       return "human review"
     default:
@@ -75,6 +79,7 @@ export function labelOfDecision(
         ? shortRepo(repos.get(decision.repoId) ?? "")
         : null,
     duplicateOf: decision.kind === "duplicate" ? decision.duplicateOf : null,
+    waitsFor: decision.kind === "hold" ? decision.waitsFor : null,
     closeReason: decision.kind === "close" ? decision.reason : null,
     delivery:
       withDelivery && decision.kind === "fix" ? decision.delivery : null,

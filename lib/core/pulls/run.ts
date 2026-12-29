@@ -24,6 +24,7 @@ import {
   NOT_PUSHED,
   pushedSince,
   withAsked,
+  withSaid,
   withoutKey,
 } from "@/lib/core/fix/ask-call"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
@@ -1318,24 +1319,31 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     else await movePull(db, run, { error: polled.message }, now)
     return
   }
-  const { poll: heardFrom, told } = apart(polled)
-  const fresh = heard(run, heardFrom)
+  const fresh = heard(run, apart(polled).poll)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { pullRunId: run.id })
+  const isEnd = (text: string) =>
+    Boolean(
+      readAbandon(text) ||
+      readClose(text) ||
+      readLeft(text) ||
+      readVerdict(text) ||
+      readStep(text) ||
+      readNote(text) ||
+      readOutside(text),
+    )
+  const wentOn = async () =>
+    fresh ? pushedMore(db, current, polled, asked!.at, overdue) : NOT_PUSHED
+  const whole = await withSaid(polled, asked, { isEnd, pushed: wentOn, now })
+  if (!whole.ok) {
+    await movePull(db, run, { error: whole.message }, now)
+    return
+  }
+  const { poll: heardFrom, told } = apart(whole.poll)
   const joined = await withAsked(heardFrom, asked, {
     allowed: PULL_ASKS,
-    isEnd: (text) =>
-      Boolean(
-        readAbandon(text) ||
-        readClose(text) ||
-        readLeft(text) ||
-        readVerdict(text) ||
-        readStep(text) ||
-        readNote(text) ||
-        readOutside(text),
-      ),
-    pushed: async () =>
-      fresh ? pushedMore(db, run, heardFrom, asked!.at, overdue) : NOT_PUSHED,
+    isEnd,
+    pushed: wentOn,
     now,
   })
   if (!joined.ok) {

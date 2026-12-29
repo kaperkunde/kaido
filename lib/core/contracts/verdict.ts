@@ -78,6 +78,15 @@ const duplicate = z.object({
 })
 const hold = z.object({
   kind: z.literal("hold").describe("Leave open and look again next run."),
+  waitsFor: z
+    .number()
+    .int()
+    .min(1)
+    .max(2_147_483_647)
+    .optional()
+    .describe(
+      "The number of an unsolved issue, of any app in the organization, that has to be solved first. The issue then waits for that one instead of the next run, and is reviewed again by itself once it is solved or closed.",
+    ),
 })
 
 export const decisionSchema = z.discriminatedUnion("kind", [

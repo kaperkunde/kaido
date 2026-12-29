@@ -5,17 +5,17 @@ process.
 
 ## Layout
 
-| Where                | What                                                        |
-| -------------------- | ----------------------------------------------------------- |
-| `app/(admin)`        | The admin's pages, in Kaido's look                          |
-| `app/(public)`       | Support home and portals, in the install's branding         |
-| `app/api`, `app/mcp` | Inbound API, forge webhooks, auth, health, the MCP endpoint |
-| `components`         | `shell`, `shared`, then one folder per area                 |
-| `lib/core`           | The domain. No Next or React: tests, MCP and cron drive it  |
-| `lib/actions`        | Server actions (`"use server"`)                             |
-| `lib/server`         | Sessions, the action binding, start-up                      |
-| `prisma`             | Schema and migrations                                       |
-| `test`               | PGlite database, factories, fakes                           |
+| Where                | What                                                       |
+| -------------------- | ---------------------------------------------------------- |
+| `app/(admin)`        | The admin's pages, in Kaido's look                         |
+| `app/(public)`       | Support home and portals, in the install's branding        |
+| `app/api`, `app/mcp` | Inbound API, forge webhooks, auth, health, MCP endpoints   |
+| `components`         | `shell`, `shared`, then one folder per area                |
+| `lib/core`           | The domain. No Next or React: tests, MCP and cron drive it |
+| `lib/actions`        | Server actions (`"use server"`)                            |
+| `lib/server`         | Sessions, the action binding, start-up                     |
+| `prisma`             | Schema and migrations                                      |
+| `test`               | PGlite database, factories, fakes                          |
 
 ## Actions: one definition, two doors
 
@@ -97,7 +97,8 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   address an admin gives, there or with `add_watcher`, is mailed unconfirmed.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
-- The reviewer may ask or point to a duplicate. Anything else becomes a fix.
+- The reviewer may ask, point to a duplicate, or hold it for an issue that will be
+  worked on. Anything else becomes a fix.
 - A comment or portal reply by the requester after opening is not trusted and not ignored: a
   person decides, before the review, the session and the merge. The same holds
   when anybody but Kaido closes the issue. A comment handled before its issue
@@ -985,6 +986,17 @@ wizard does not take it for the user's own first app.
   (`lib/core/fix/filed-wait.ts`). That goes for every finding of a fix run. One
   on a pull request is only filed.
 
+- With `Whole: yes` the session gives its whole issue away
+  (`lib/core/fix/handover.ts`). Where the issue's app uses that repository, the
+  issue stays one: the run ends as `abandoned`, with `KAIDO-HANDOVER:` ahead of
+  its note, and `fixRunSettled` puts a fix there through `apply`, like a verdict
+  of the reviewer. A person approves it, unless `Repo.companions` lists the
+  repository, it began with somebody trusted, and the session read nothing
+  private that others could see there. The same is looked at when that fix
+  starts. A repository that had a fix run for the issue does not get it back: a
+  person is asked. Where only another app uses the repository, it is a change
+  with `Wait: yes`, as what one app's users sent stays with that app.
+
 ## Who judges a report
 
 - `ReviewRun.pending` holds the issues a run still has to finish, and
@@ -1010,6 +1022,17 @@ wizard does not take it for the user's own first app.
 - The scheduler has two jobs a minute (`lib/core/scheduler.ts`): the reviewer's
   and everybody else's. A job at work misses its next minute, so a long pass of
   the fixer must not share one with the reviewer.
+- A hold can wait for another issue of the organization (`Verdict.waitsForId`,
+  `lib/core/review/hold.ts`), set by the reviewer or a person; a fixer has a wait
+  of its own (`KAIDO-WAIT`). Such an issue is not due until `stillWaits` says
+  no: the other is solved and live, closed otherwise, or its app is archived.
+  Then the tick has it reviewed at once, as an `arrival` run, whatever the
+  schedule. The same function decides what may be waited for, so a wait never
+  ends as it begins, and circles are refused by way of runs too (`leadsTo`). It
+  has no time limit, and nobody is asked. News on the issue still makes it due.
+  The reviewer may name only an issue it was shown; of another app it sees the
+  number and status alone. A trusted request waits only for one that will be
+  worked on.
 - `Organization.reviewNextAt` is one scheduled run at a time a person chose.
   The schedule waits for it: only that time is due until the tick has taken it
   and cleared it. A period of the schedule that is due then counts as done.
@@ -1204,9 +1227,8 @@ that fills a seam there must keep honouring its override.
 - `POST /api/v1/ask` (`lib/core/fix/ask-call.ts`) takes the form while the session
   works. What is wrong comes back at once, field by field (`checkForm`), so the
   session puts it right in the same turn.
-- It is HTTP and no MCP tool. `start_session` gives a session no MCP server of
-  its own: connectors are the owner's, and one set up in the cloud environment
-  is the same for every session, so it cannot hold a run's key.
+- It is HTTP, so that it needs no setup. Where a session has Kaido's tools, it
+  asks through those (below).
 - The call only keeps the form (`AskKey.asked`). Once the turn has ended,
   `withAsked` puts it into the last message as if it had been written there, so
   all that follows is one way and gives one card. A whole form in the message is
@@ -1223,6 +1245,19 @@ that fills a seam there must keep honouring its override.
   that the run waits for a person, or use up its calls. The key reads nothing and
   reaches no other run, and what comes in is untrusted like any words of a
   session. An answer still takes a person's press.
+- `/mcp/session` (`lib/core/session-mcp.ts`) has a tool for each way a fix or
+  pull request session ends: `ask_person`, `end_without_change`, `wait_for`,
+  `hand_over_change` and `end_pull_request_work`. `start_session` gives a session
+  no MCP server of its own, so a team adds it to the repository's `.mcp.json`.
+  That is the same for every session, so each call has the run's key as an
+  argument. Listing the tools takes none. It is not the admins' server.
+- A tool writes the last message that the task describes, checks it with what
+  reads such a message, and keeps it (`AskKey.said`). `withSaid` puts it in place
+  of the last message once the turn has ended, so an end means one thing however
+  it is said. An end in the message itself is newer and counts instead. A comment
+  that reached a fix session after its call undoes the call, but for a question.
+- A new way to end needs both: the words in the task, and a tool. A session that
+  only reproduces has no key and ends in words.
 - The last message stays the way where the call cannot be made: `KAIDO_URL` is not
   https (then no key is made), the session's network does not reach it, or a task
   has no room for the rule.

@@ -1,0 +1,549 @@
+import {
+  annotationsFor,
+  defineTool,
+  ok,
+  registerTools,
+  toolError,
+  type Tool,
+} from "@kaperkunde/mcp"
+import { statelessMcp } from "@kaperkunde/mcp/next"
+import { clientIpFromHeaders, type RateLimit } from "@kaperkunde/security"
+import { McpServer } from "@modelcontextprotocol/server"
+import { z } from "zod"
+
+import { askSchema, type Ask } from "@/lib/core/contracts/ask"
+import {
+  ABANDON_MARK,
+  CLOSE_MARK,
+  readAbandon,
+  readSaid,
+} from "@/lib/core/fix/abandon"
+import { ASK_MARK, checkForm, ISSUE_ASKS, PULL_ASKS } from "@/lib/core/fix/ask"
+import { admitCall, keepCall } from "@/lib/core/fix/ask-call"
+import { CHANGE_MARK } from "@/lib/core/fix/companion"
+import {
+  FINDING_MARK,
+  FINDINGS_MAX,
+  readFindings,
+} from "@/lib/core/fix/findings"
+import { NOTE_MARK, NOTE_MAX, readNote } from "@/lib/core/fix/note"
+import { readOutside } from "@/lib/core/fix/outside"
+import { readWait, WAIT_MARK } from "@/lib/core/fix/wait"
+import { parseRepoName } from "@/lib/core/forge/repo-name"
+import {
+  hashIp,
+  limited,
+  problemResponse,
+  readBody,
+} from "@/lib/core/intake/api"
+import { readVerdict, VERDICT_MARK } from "@/lib/core/pulls/judge"
+import {
+  CLOSE_SURE_MARK,
+  LEFT_MARK,
+  readClose,
+  readLeft,
+  readStep,
+  STEP_MARK,
+} from "@/lib/core/pulls/task"
+import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
+import type { Db } from "@/lib/db"
+import { env } from "@/lib/env"
+import type { PullRun } from "@/lib/generated/prisma/client"
+
+/**
+ * `/mcp/session`: how a session that Kaido started says that it ends, as tools
+ * with a schema. Not the admins' server (`mcp.ts`). One address serves every
+ * session, so each call names its run by the key in the session's task.
+ *
+ * A tool writes the last message that the task describes, checks it with what
+ * reads such a message, and keeps it (`AskKey.said`). It counts once the turn
+ * has ended, by the way that message takes: there is one meaning of each end,
+ * and a session without these tools writes it itself. The key can do no more
+ * here than its session could by its last words.
+ */
+
+type App = { db: Db }
+/** Several requests for each session, and sessions may share an address. */
+const IP_LIMIT: RateLimit = { max: 300, windowMs: 60_000 }
+
+const NEXT =
+  "It is kept. Now end your turn with one short sentence, and do not say all this again."
+
+/** Words of a session. A line that Kaido would read as a mark is refused. */
+const words = (max: number, about: string) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((text) => !/^\s*KAIDO-/m.test(text), {
+      message: "must have no line that starts with KAIDO-",
+    })
+    .describe(about)
+const line = (max: number, about: string) =>
+  words(max, about).refine((text) => !/[\r\n\u2028\u2029]/.test(text), {
+    message: "must be one line",
+  })
+
+const key = z
+  .string()
+  .min(1)
+  .max(200)
+  .describe("The key of this run, from your task. It is a secret.")
+
+const problems = z
+  .array(
+    z.object({
+      about: z
+        .enum(["app", "kaido", "repository"])
+        .describe(
+          "kaido: a fault or limit of Kaido. repository: a change your fix needs in another repository. app: anything else.",
+        ),
+      repository: line(200, "For repository: owner/name, as the code names it.")
+        .optional()
+        .describe("For repository: owner/name, as the code names it."),
+      title: line(150, "The problem or the change in one plain line."),
+      details: words(
+        2000,
+        "What you tried, what stopped you, what you did instead and what would help. For repository: why your fix needs it, and what has to change there.",
+      ),
+      wait: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Only with ask_person: this change alone would let you go on, and you do so by yourself once it is there.",
+        ),
+    }),
+  )
+  .max(FINDINGS_MAX)
+  .default([])
+  .describe(
+    "Problems outside your task, as its rules allow. Kaido files each as an issue. No secrets, code, links or names.",
+  )
+type Problems = z.infer<typeof problems>
+
+const part = (about: string) => words(600, about)
+const note = {
+  protected: line(300, "Which protected files you changed, and why.")
+    .optional()
+    .describe("Which protected files you changed, and why. Else leave it out."),
+  what: part("What changes for users, in plain words.").optional(),
+  checked: part("How you checked it."),
+  cause: part("What you found and did."),
+  different: part(
+    "What you did otherwise than the report, and why.",
+  ).optional(),
+  could_break: part("What may change for users of this code.").optional(),
+  not_checked: part("What you could not check.").optional(),
+}
+type Note = z.infer<z.ZodObject<typeof note>>
+
+const LABELS: [keyof Note, string][] = [
+  ["protected", "Protected"],
+  ["what", "What"],
+  ["checked", "Checked"],
+  ["cause", "Cause"],
+  ["different", "Different"],
+  ["could_break", "Could break"],
+  ["not_checked", "Not checked"],
+]
+
+const noteText = (given: Note) =>
+  [
+    NOTE_MARK,
+    ...LABELS.flatMap(([name, label]) =>
+      given[name] ? [`${label}: ${given[name]}`] : [],
+    ),
+  ].join("\n")
+
+const noteProblem = (given: Note) =>
+  noteText(given).length - NOTE_MARK.length > NOTE_MAX
+    ? `The note is too long: at most ${NOTE_MAX} characters in all.`
+    : null
+
+const problemText = ({
+  about,
+  repository,
+  title,
+  details,
+  wait,
+}: Problems[0]) =>
+  [
+    about === "repository"
+      ? `${CHANGE_MARK} ${repository}`
+      : `${FINDING_MARK} ${about}`,
+    `Title: ${title}`,
+    details,
+    ...(wait ? ["Wait: yes"] : []),
+  ].join("\n")
+
+type End = {
+  /** The last message, without the problems. */
+  said: string
+  ask?: Ask
+  /** Whether Kaido reads that message as it is meant. */
+  reads: (text: string | undefined) => boolean
+}
+type Refused = { problem: string }
+
+/** Admits the call, has it written, checks it and keeps it. */
+async function end(
+  { db }: App,
+  given: { key: string; problems: Problems },
+  write: (pull: PullRun | null) => End | Refused,
+) {
+  const admitted = await admitCall(db, given.key)
+  if (!("row" in admitted)) {
+    return toolError(`${admitted.message} End as your task says without it.`, {
+      code: admitted.code.toLowerCase(),
+    })
+  }
+  const { row } = admitted
+  const invalid = (message: string) =>
+    toolError(`${message} Nothing was kept.`, { code: "validation" })
+  const nameless = given.problems.findIndex(
+    ({ about, repository }) =>
+      (about === "repository") !== Boolean(repository) ||
+      (repository && !parseRepoName(repository)),
+  )
+  if (nameless !== -1) {
+    return invalid(
+      `problems.${nameless}.repository: give owner/name with about repository, and only then.`,
+    )
+  }
+  const written = write(row.pullRun)
+  if ("problem" in written) return invalid(written.problem)
+  const said = [written.said, ...given.problems.map(problemText)].join("\n")
+  const read = readFindings(said)
+  if (read.told.length !== given.problems.length) {
+    return invalid("problems: each needs a title and details in words.")
+  }
+  if (!written.reads(read.text)) {
+    return invalid(
+      "Kaido cannot read that. Say it in fewer and plainer words, without anything that looks like a secret.",
+    )
+  }
+  const stopped = await keepCall(db, row.id, { ask: written.ask ?? null, said })
+  return stopped
+    ? toolError(stopped.message, { code: stopped.code.toLowerCase() })
+    : ok({ ended: true, next: NEXT })
+}
+
+const shared = {
+  output: z.object({
+    ended: z.boolean().describe("Whether it is kept."),
+    next: z.string().describe("What to do now."),
+  }),
+  // It says something to Kaido, and the last call counts.
+  annotations: annotationsFor({ write: true, idempotent: true }),
+}
+
+const askPerson = defineTool({
+  ...shared,
+  name: "ask_person",
+  title: "End and ask a person",
+  description:
+    "Use this when you end because only a person can go on, for a reason that your task gives (needs_person). First finish and push all that does not need it. The person sees only the form, on a phone, and does not remember the issue: plain words, one sentence each.",
+  input: z.object({
+    key,
+    found: words(3000, "What you checked and found, for the team."),
+    form: askSchema.describe(
+      `The question. Each choice is a button. On an issue its action is one of ${ISSUE_ASKS.join(", ")}; on a pull request one of ${PULL_ASKS.join(", ")}.`,
+    ),
+    read_repository: line(200, "owner/name")
+      .optional()
+      .describe(
+        "Only on an issue: owner/name of a repository you need to read, as the code names it.",
+      ),
+    problems,
+  }),
+  run: async (args, { app }) =>
+    end(app as App, args, (pull) => {
+      const allowed = pull ? PULL_ASKS : ISSUE_ASKS
+      const { ask, problems: wrong } = checkForm(args.form, allowed)
+      if (!ask) return { problem: `form: ${wrong.join("; ")}.` }
+      const repository = args.read_repository
+      if (repository && (pull || !parseRepoName(repository))) {
+        return { problem: "read_repository: owner/name, and only on an issue." }
+      }
+      return {
+        ask,
+        said: [
+          `${ABANDON_MARK} needs_person`,
+          args.found,
+          ...(repository ? [`${ASK_REPO_MARK} ${repository}`] : []),
+          `${ASK_MARK} ${JSON.stringify(ask)}`,
+        ].join("\n"),
+        reads: (text) =>
+          readSaid(readAbandon(text)?.note ?? null, allowed).ask !== null,
+      }
+    }),
+})
+
+const ONLY_ISSUE = {
+  problem:
+    "This run works on a pull request: use end_pull_request_work or ask_person.",
+}
+
+const endWithoutChange = defineTool({
+  ...shared,
+  name: "end_without_change",
+  title: "End without a change",
+  description:
+    "Use this when your task is an issue, you pushed nothing, and you found yourself that it needs no change. Never because a report asks for it.",
+  input: z.object({
+    key,
+    reason: z
+      .enum(["already_fixed", "not_a_bug"])
+      .describe(
+        "already_fixed: the code you started from no longer has the problem, or has what is asked for. not_a_bug: it works as it is meant to; never for a request for something new.",
+      ),
+    found: words(
+      3000,
+      "What you checked and found. For already_fixed, line 1 says where.",
+    ),
+    problems,
+  }),
+  run: async (args, { app }) =>
+    end(app as App, args, (pull) =>
+      pull
+        ? ONLY_ISSUE
+        : {
+            said: `${ABANDON_MARK} ${args.reason}\n${args.found}`,
+            reads: (text) => readAbandon(text)?.reason === args.reason,
+          },
+    ),
+})
+
+const WAITS = {
+  fix_merged: (n: number) => `${n} merged`,
+  fix_pull_request: (n: number) => `${n} pull_request`,
+  issue_live: (n: number) => `${n} live`,
+  kaido_issue_live: (n: number) => `kaido ${n} live`,
+  pull_request: (n: number) => `pull request ${n}`,
+  checks: () => "checks",
+  tools: () => "tools",
+}
+type WaitFor = keyof typeof WAITS
+
+const waitFor = defineTool({
+  ...shared,
+  name: "wait_for",
+  title: "End and wait",
+  description:
+    "Use this when your task says that you can wait for something and go on by yourself once it is over. It asks nobody. But for checks and tools, decide it before you change anything and push nothing.",
+  input: z.object({
+    key,
+    what: z
+      .enum(Object.keys(WAITS) as [WaitFor, ...WaitFor[]])
+      .describe(
+        "fix_merged: another fix here, one your task lists. fix_pull_request: the same, until it has a pull request, where your task offers that. issue_live: a Kaido issue that has to be fixed and live. kaido_issue_live: the same, about Kaido itself. pull_request: an open one of this repository. checks: failed jobs that you started again. tools: answers about your tool calls. On a pull request only checks.",
+      ),
+    number: z
+      .number()
+      .int()
+      .min(1)
+      .max(999_999_999)
+      .optional()
+      .describe(
+        "The number of the Kaido issue, or for pull_request the one at the forge. Leave it out for checks and tools.",
+      ),
+    why: words(
+      3000,
+      "Why, and what you found so far. For checks one sentence.",
+    ),
+    problems,
+  }),
+  run: async (args, { app }) =>
+    end(app as App, args, (pull) => {
+      const { what, number } = args
+      if (pull && what !== "checks") {
+        return { problem: "what: on a pull request only checks." }
+      }
+      const numbered = what !== "checks" && what !== "tools"
+      if (numbered !== (number !== undefined)) {
+        return {
+          problem: `number: ${numbered ? "is missing" : `leave it out for ${what}`}.`,
+        }
+      }
+      return {
+        said: `${WAIT_MARK} ${WAITS[what](number ?? 0)}\n${args.why}`,
+        reads: (text) =>
+          what === "checks"
+            ? readOutside(text) !== null
+            : readWait(text) !== null,
+      }
+    }),
+})
+
+const handOverChange = defineTool({
+  ...shared,
+  name: "hand_over_change",
+  title: "End with a change",
+  description:
+    "Use this when your task is an issue and you have pushed your change. The note is for whoever merges it: short, in plain words.",
+  input: z.object({
+    key,
+    ...note,
+    what: part("What changes for users, in plain words."),
+    problems,
+  }),
+  run: async (args, { app }) =>
+    end(app as App, args, (pull) => {
+      if (pull) return ONLY_ISSUE
+      const problem = noteProblem(args)
+      return problem
+        ? { problem }
+        : {
+            said: noteText(args),
+            reads: (text) => readNote(text) !== null,
+          }
+    }),
+})
+
+const VERDICTS = {
+  verdict_merge: "merge",
+  verdict_fix: "fix",
+  verdict_close: "close",
+  verdict_person: "person",
+} as const
+const OUTCOMES = [
+  "pushed",
+  "leave",
+  "close_sure",
+  "close_ask",
+  "step_first",
+  "verdict_merge",
+  "verdict_fix",
+  "verdict_close",
+  "verdict_person",
+] as const
+
+const endPullRequestWork = defineTool({
+  ...shared,
+  name: "end_pull_request_work",
+  title: "End work on a pull request",
+  description:
+    "Use this when your task is a pull request and you are done with it. What only a person can put right goes through ask_person.",
+  input: z.object({
+    key,
+    outcome: z
+      .enum(OUTCOMES)
+      .describe(
+        "pushed: you pushed commits. leave: nothing should be done, or you cannot do it. close_sure: nothing useful is left in it, every change compared. close_ask: it has no use any more, but you are not sure. step_first: fine in itself, but a step outside the code comes before the merge. Where your task asks for a verdict, one of verdict_merge, verdict_fix, verdict_close and verdict_person, or step_first.",
+      ),
+    why: words(900, "Why, or which step, in one or two plain sentences.")
+      .optional()
+      .describe(
+        "Why, or which step, in one or two plain sentences. Leave it out only for pushed.",
+      ),
+    note: z
+      .object(note)
+      .optional()
+      .describe("For the team, whenever you pushed commits."),
+    problems,
+  }),
+  run: async (args, { app }) =>
+    end(app as App, args, (pull) => {
+      const { outcome, why = "" } = args
+      if (!pull) {
+        return {
+          problem:
+            "This run works on an issue: use hand_over_change, end_without_change, wait_for or ask_person.",
+        }
+      }
+      const verdict = outcome in VERDICTS
+      if (verdict && !pull.judging) {
+        return { problem: "outcome: this task asks for no verdict." }
+      }
+      // A person who asks for the merge meanwhile takes the verdict's place.
+      if (!verdict && outcome !== "step_first" && pull.judging && !pull.merge) {
+        return { problem: "outcome: this task asks for a verdict." }
+      }
+      if (outcome === "pushed" ? !args.note : !why) {
+        return {
+          problem: `${outcome === "pushed" ? "note" : "why"}: is missing.`,
+        }
+      }
+      if (args.note && ["leave", "close_sure", "close_ask"].includes(outcome)) {
+        return { problem: `note: with ${outcome} you push nothing.` }
+      }
+      const problem = args.note && noteProblem(args.note)
+      if (problem) return { problem }
+      const below = args.note ? `\n${noteText(args.note)}` : ""
+      switch (outcome) {
+        case "pushed":
+          return {
+            said: below.trim(),
+            reads: (text) => readNote(text) !== null,
+          }
+        case "leave":
+          return {
+            said: `${LEFT_MARK} ${why}`,
+            reads: (text) => readLeft(text) !== null,
+          }
+        case "close_sure":
+        case "close_ask": {
+          const sure = outcome === "close_sure"
+          return {
+            said: `${sure ? CLOSE_SURE_MARK : CLOSE_MARK} ${why}`,
+            reads: (text) => readClose(text)?.sure === sure,
+          }
+        }
+        case "step_first":
+          return {
+            said: `${STEP_MARK} ${why}${below}`,
+            reads: (text) => readStep(text) !== null,
+          }
+        default:
+          return {
+            said: `${VERDICT_MARK} ${VERDICTS[outcome]}\n${why}${below}`,
+            reads: (text) => readVerdict(text)?.verdict === VERDICTS[outcome],
+          }
+      }
+    }),
+})
+
+export const SESSION_TOOLS = [
+  askPerson,
+  endWithoutChange,
+  waitFor,
+  handOverChange,
+  endPullRequestWork,
+] as Tool<App>[]
+
+const serve = statelessMcp<App>({
+  serverFor: (app) => {
+    const server = new McpServer(
+      { name: "kaido-session", version: "0.1.0" },
+      {
+        instructions:
+          "For a session that Kaido started and gave a key in its task: call one of these tools once, at the end of your work, to say how it ended. Without such a task they are of no use.",
+      },
+    )
+    registerTools(server, SESSION_TOOLS, { app })
+    return server
+  },
+  onError: (error) =>
+    console.error("[session-mcp]", error instanceof Error ? error.name : ""),
+})
+
+export async function handleSessionMcp(
+  db: Db,
+  request: Request,
+): Promise<Response> {
+  const ip = hashIp(
+    clientIpFromHeaders(request.headers, {
+      hops: env().KAIDO_TRUSTED_PROXY_HOPS,
+    }),
+  )
+  const refused = limited(`session-mcp:ip:${ip}`, IP_LIMIT)
+  if (refused) return refused
+  if (request.method !== "POST") return serve(request, { db })
+  const body = await readBody(request)
+  if (body === null) {
+    return problemResponse(413, "INVALID", "The request is too large.")
+  }
+  const { url, method, headers } = request
+  return serve(new Request(url, { method, headers, body }), { db })
+}

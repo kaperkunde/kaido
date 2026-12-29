@@ -1,11 +1,36 @@
 import { LIVE } from "@/lib/core/apps/live"
 import { hasNews } from "@/lib/core/intake/exact"
+import { heldFor } from "@/lib/core/issues/held"
 import type { Db } from "@/lib/db"
-import type { IssueStatus } from "@/lib/generated/prisma/client"
+import type { IssueStatus, Prisma } from "@/lib/generated/prisma/client"
+
+import { stillWaits } from "./hold"
 
 /** Which issues a run looks at. */
 
 const REVIEWABLE: IssueStatus[] = ["new", "open", "waiting_reporter"]
+
+// One with no app yet has no rules to be reviewed by.
+// A failing main branch is facts, and goes to a person (lib/core/main).
+const judged = (orgId: string) =>
+  ({
+    orgId,
+    app: LIVE,
+    appUndecided: false,
+    mainBranch: false,
+  }) satisfies Prisma.IssueWhereInput
+
+/** Those held for another issue that no longer have to wait for it. */
+export async function issuesFreed(
+  db: Db,
+  orgId: string,
+): Promise<{ id: string; number: number }[]> {
+  const freed: { id: string; number: number }[] = []
+  for (const { id, number, waitsForId } of await heldFor(db, judged(orgId))) {
+    if (!(await stillWaits(db, id, waitsForId))) freed.push({ id, number })
+  }
+  return freed
+}
 
 export async function issuesToReview(
   db: Db,
@@ -14,14 +39,9 @@ export async function issuesToReview(
   onlyNew = false,
 ): Promise<{ id: string; number: number }[]> {
   const issues = await db.issue.findMany({
-    // One with no app yet has no rules to be reviewed by.
-    // A failing main branch is facts, and goes to a person (lib/core/main).
     where: {
-      orgId,
-      app: LIVE,
+      ...judged(orgId),
       status: onlyNew ? "new" : { in: REVIEWABLE },
-      appUndecided: false,
-      mainBranch: false,
     },
     orderBy: [{ lastReportAt: "asc" }, { number: "asc" }],
     select: {
@@ -32,7 +52,7 @@ export async function issuesToReview(
       verdicts: {
         where: { state: { not: "replaced" } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { kind: true },
+        select: { kind: true, waitsForId: true },
         take: 1,
       },
     },
@@ -40,10 +60,16 @@ export async function issuesToReview(
   const due: { id: string; number: number }[] = []
   for (const issue of issues) {
     const reviewed = issue.lastReviewedAt
+    const [latest] = issue.verdicts
     if (
       issue.status === "new" ||
       !reviewed ||
-      (issue.status === "open" && issue.verdicts[0]?.kind === "hold") ||
+      (issue.status === "open" &&
+        latest?.kind === "hold" &&
+        !(
+          latest.waitsForId &&
+          (await stillWaits(db, issue.id, latest.waitsForId))
+        )) ||
       (await hasNews(db, issue.id, reviewed))
     ) {
       due.push({ id: issue.id, number: issue.number })

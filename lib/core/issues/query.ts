@@ -55,6 +55,7 @@ export const rowInclude = {
     include: {
       repo: { select: { id: true, fullName: true } },
       duplicateOf: { select: { number: true } },
+      waitsFor: { select: { number: true } },
     },
   },
   _count: { select: { watchers: true } },
@@ -128,6 +129,7 @@ export function verdictSummary(
       kind: verdict.kind,
       repo: verdict.repo ? shortRepo(verdict.repo.fullName) : null,
       duplicateOf: verdict.duplicateOf?.number,
+      waitsFor: verdict.waitsFor?.number,
       closeReason: verdict.closeReason,
     }),
     delivery:

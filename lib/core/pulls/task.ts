@@ -1,6 +1,10 @@
 import { ABANDON_MARK, CLOSE_MARK } from "@/lib/core/fix/abandon"
 import { PULL_ASK_RULES } from "@/lib/core/fix/ask"
-import { askCallRules, type AskCall } from "@/lib/core/fix/ask-call"
+import {
+  askCallRules,
+  endToolRules,
+  type AskCall,
+} from "@/lib/core/fix/ask-call"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { CONFIDENTIAL_RULE } from "@/lib/core/fix/confidential"
 import {
@@ -44,6 +48,13 @@ export const CLOSE_SURE_MARK = "KAIDO-CLOSE-SURE:"
 
 /** Fine in itself, but a step outside the code comes before the merge. */
 export const STEP_MARK = "KAIDO-FIRST:"
+
+/** The tools of `lib/core/session-mcp.ts` that end such a session. */
+export const PULL_END_TOOLS = [
+  "ask_person",
+  "end_pull_request_work",
+  "wait_for",
+] as const
 
 export type PullTaskInput = Instructions & {
   repo: string
@@ -221,6 +232,7 @@ export function buildPullTask(input: PullTaskInput): string {
     "<in one or two plain sentences: what is in the way, and what the person must do and where>",
     ...PULL_ASK_RULES,
     input.askCall ? askCallRules(input.askCall) : null,
+    input.askCall ? endToolRules(PULL_END_TOOLS) : null,
     `- If it is fine in itself, but must not be merged and deployed before a step outside the code is done, start your last message with a line \`${STEP_MARK} <which step, in one or two plain sentences>\`. An example is a database image of a new major version: checks start with an empty database, and the real data has to be moved first. Only what you find in the code decides that. Push what gets its checks green all the same, and put your note below that line. A person then decides.`,
     ...(input.judge ? JUDGE_RULES : LEAVE_RULES),
     `${

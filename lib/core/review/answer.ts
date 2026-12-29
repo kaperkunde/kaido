@@ -107,6 +107,11 @@ export function verdictToolSchema(input: {
       type: "integer",
       description: "For duplicate: the other issue's number.",
     },
+    waitsFor: {
+      type: "integer",
+      description:
+        "For hold: the number of the listed issue that has to be solved first. Otherwise leave out.",
+    },
   }
   return {
     type: "object",
