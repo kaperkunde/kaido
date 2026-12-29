@@ -49,7 +49,7 @@ import {
   WORKFLOW_JUDGE,
 } from "@/lib/strings/fix"
 import { PULL_RUN } from "@/lib/strings/pulls"
-import { FINDING } from "@/lib/strings/findings"
+import { FINDING, HANDOVER } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
 
@@ -134,6 +134,7 @@ import {
   startWait,
   type Seen,
 } from "./outside"
+import { handedOver, handoverNote, readHandover } from "./handover"
 import { findingNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
@@ -422,10 +423,15 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     run.trustedPerson === null && verdict?.source === "ai"
       ? await findingNeedsPerson(db, run.issueId, run.repoId)
       : null
-  if (finding) {
-    await cancel(db, run, now, finding)
+  const handed =
+    run.attempts === 0 && verdict?.source === "ai"
+      ? await handedOver(db, run.issueId, run.repoId, run.id)
+      : null
+  const held = finding ?? handed?.needsPerson
+  if (held) {
+    await cancel(db, run, now, held)
     return handToPerson(db, run, now, {
-      note: finding,
+      note: held,
       activity: FINDING.toPerson,
     })
   }
@@ -1347,7 +1353,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
 
-  const findings = await keepFindings(db, { fix: run }, told, now)
+  const handover = await readHandover(db, run, told, last)
+  const findings = await keepFindings(db, { fix: run }, handover.told, now)
   const line = await toldLine(db, findings)
   if (line) {
     const noted = await move(db, run, {}, now, FINDING.noted, line)
@@ -1368,6 +1375,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const abandoned = completing(run)
     ? askedAgain(run, poll.lastMessage?.text)
     : readAbandon(poll.lastMessage?.text)
+  if (abandoned && handover.words) {
+    abandoned.note = `${handover.words}\n${abandoned.note}`
+  }
+  if (abandoned && handover.to) {
+    const { at } = poll.lastMessage ?? {}
+    return abandon(db, run, now, abandoned, at, handover.to)
+  }
   if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
     const kept = await keepPushed(db, run, now)
     if (!kept) return
@@ -1896,8 +1910,10 @@ async function abandon(
   now: Date,
   { reason, note }: Abandoned,
   saidAt: string | undefined,
+  /** The repository its issue goes to instead. */
+  handTo: string | null = null,
 ) {
-  const label = ABANDON.reason[reason]
+  const label = handTo ?? ABANDON.reason[reason]
   const asked = reason === "needs_person"
   const done = await move(
     db,
@@ -1905,14 +1921,18 @@ async function abandon(
     {
       state: "abandoned",
       abandonReason: reason,
-      abandonNote: note,
+      abandonNote: handTo ? handoverNote(handTo, note) : note,
       abandonSaidAt: timeOf(saidAt),
-      outcome: asked ? ABANDON.waiting : ABANDON.outcome(label),
+      outcome: handTo
+        ? HANDOVER.ended(handTo)
+        : asked
+          ? ABANDON.waiting
+          : ABANDON.outcome(label),
       blockedOn: null,
       error: null,
     },
     now,
-    ABANDON.timeline,
+    handTo ? HANDOVER.event : ABANDON.timeline,
     // The note is shown whole beside the timeline: here a line of it will do.
     `${label}: ${oneLine(note, 300)}`,
   )

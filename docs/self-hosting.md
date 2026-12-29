@@ -323,6 +323,11 @@ setup of the one that asks. A change then starts without you only if the first
 fix came from a trusted report or one an app sent with its key. What a private
 repository asks of one that others can see always waits until you have read it.
 
+If a session finds that the whole issue belongs in another repository of the same
+app, it hands the issue over. You get a card that suggests the fix there, or it
+starts by itself under the same conditions as above. If only another app uses
+that repository, it becomes an issue there and the first one waits for it.
+
 ### When the fixer stops
 
 A session may end without a change. "Already fixed" and "not a bug" close the

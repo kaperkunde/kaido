@@ -84,12 +84,14 @@ async function triedAlready(
 /**
  * Null for a request nobody trusted filed: the verdict stands as usual.
  * `unanswered`: the reviewer gave none, so nothing starts by itself.
+ * `handedOver`: the last run ended for this fix, in another repository.
  */
 export async function trustedVerdict(
   db: Db,
   issue: Issue,
   decision: VerdictInput,
   unanswered = false,
+  handedOver = false,
 ): Promise<Trusted | null> {
   const requesters = await trustedReports(db, issue)
   const [first] = requesters
@@ -126,7 +128,7 @@ export async function trustedVerdict(
       ? decision.repoId
       : (requesters.map((row) => offered(row.repoId)).find(Boolean) ??
         (repos.length === 1 ? repos[0]!.id : null))
-  const tried = await triedAlready(db, issue.id, requesters)
+  const tried = handedOver ? null : await triedAlready(db, issue.id, requesters)
   // No trusted run starts after a reply, so the run that found this did not
   // know of it: their words count for more, and the reviewer judges again.
   const disputed = replied && Boolean(tried?.found)
