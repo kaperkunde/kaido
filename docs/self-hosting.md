@@ -400,7 +400,7 @@ show others what is wrong. Its fix brings the test with it.
 
 ## A problem with Kaido itself
 
-**Report a problem**, at the bottom right of every admin page, files an issue in
+**Report a problem**, in the sidebar and at the top on a phone, files an issue in
 your own install; nothing is sent to anybody else's Kaido. The first
 report adds an app named Kaido to your first organization, or uses the app you
 already have with the slug `kaido`.

@@ -2,6 +2,7 @@
 
 import { Dialog, DialogContent, DialogTitle } from "@kaperkunde/ui/dialog"
 import { cn } from "@kaperkunde/ui/cn"
+import { MessageSquareWarning } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -30,6 +31,15 @@ export function MobileHeader({ org, adminName }: ShellProps) {
       <span className="text-sidebar-foreground ml-auto truncate">
         {org?.name}
       </span>
+      {/* Beside the page, not over it: a card has buttons down to its edge. */}
+      <Link
+        href={paths.reportKaido()}
+        aria-label={kaidoCopy.link}
+        title={kaidoCopy.link}
+        className="hover:bg-sidebar-accent -my-1.5 flex size-11 shrink-0 items-center justify-center rounded-full"
+      >
+        <MessageSquareWarning aria-hidden className="size-5" />
+      </Link>
       <span
         title={adminName}
         className="bg-sidebar-accent flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
