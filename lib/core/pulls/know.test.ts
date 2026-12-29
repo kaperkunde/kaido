@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import { threeOf } from "@/lib/core/cards/words"
-import { OPINION, PULL_RUN } from "@/lib/strings/pulls"
+import { OPINION, PULL_ASK, PULL_RUN } from "@/lib/strings/pulls"
 
-import { changeOf, whyFailed } from "./know"
+import { changeOf, toKnow, whyFailed, withoutRepeats } from "./know"
 
 const said = (summary: string) =>
   ({ summary }) as NonNullable<Parameters<typeof changeOf>[0]["said"]>
@@ -38,6 +38,45 @@ describe("what there is to know about a pull request", () => {
       "The key is missing.",
     )
     expect(whyFailed({ ...run, state: "passed" }, false)).toBeNull()
+  })
+
+  it.each([
+    ["All checks passed.", true],
+    ["It is small, and its checks have passed.", true],
+    ["CI is green; nothing else changed.", true],
+    ["It merges once its checks have passed.", false],
+    ["The checks have not passed.", false],
+    ["It pins Node.", false],
+  ])("knows whether this says that the checks passed: %s", (text, says) => {
+    expect(withoutRepeats([PULL_ASK.passed], [text], [])).toHaveLength(
+      says ? 0 : 1,
+    )
+  })
+
+  it("names the failing checks once", () => {
+    const failing = ["build", "test"]
+    const line = OPINION.failing(failing)
+    const why = PULL_RUN.sameTwice("build, test (exit code 1)")
+    expect(withoutRepeats([why, line], [], failing)).toEqual([why])
+    // One of them is new, or only sounds like it.
+    expect(
+      withoutRepeats([PULL_RUN.sameTwice("build"), line], [], failing),
+    ).toHaveLength(2)
+    expect(
+      withoutRepeats(["The latest build failed.", line], [], failing),
+    ).toHaveLength(2)
+
+    const pull = {
+      checks: "failed",
+      failed: failing,
+      review: null,
+      conflicts: false,
+      base: "main",
+    } as unknown as Parameters<typeof toKnow>[0]["pull"]
+    const known = (failed: string) =>
+      toKnow({ pull, failed, close: null, opinion: null, unchecked: false })
+    expect(known(PULL_RUN.stillRed)).toEqual([line])
+    expect(known("The key is missing.")).toEqual(["The key is missing.", line])
   })
 
   it("is at most three sentences", () => {

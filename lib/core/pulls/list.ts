@@ -46,7 +46,7 @@ import { holds, mergesItself } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { holdReason, stepOf } from "./hold"
 import { judgedAs, leftFor } from "./judge"
-import { changeOf, toKnow, whyFailed } from "./know"
+import { changeOf, toKnow, whyFailed, wrongWith } from "./know"
 import {
   lastSaid,
   modelPaused,
@@ -599,6 +599,7 @@ export async function listOpenPulls(
       issue: run?.issue.publicSummary ?? null,
     })
     const step = hold ? stepOf(...holding, said) : null
+    const hadFixer = opener === "kaido" || ownRuns.some(({ worked }) => worked)
     const asked =
       needsYou && github && !permission
         ? pullAsk({
@@ -619,7 +620,9 @@ export async function listOpenPulls(
             green: pull.checks === "passed" && pull.conflicts === false,
             toFix: toFix !== undefined,
             dropped: droppedByRenovate(pull),
+            failing: red ? pull.failed : [],
             fixable: pull.ownBranch && pull.fixing,
+            hadFixer,
             stuck,
             fixerAsks: holder !== null,
           })
@@ -687,6 +690,9 @@ export async function listOpenPulls(
       state: stateView(state),
       /** What it changes, in somebody's plain words. */
       change,
+      /** Its failing checks and conflicts, in Kaido's words. */
+      wrong: merged || closed ? null : wrongWith(pull).join(" ") || null,
+      hadFixer,
       /** The card of its open issue asks what this one asks. */
       onIssue:
         run !== undefined &&

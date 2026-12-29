@@ -195,14 +195,19 @@ function blocked(pull: PullRow, about: string): Asked | null {
 }
 
 /** Where nothing is asked: what it changes, and what comes next. */
-function told({ at, change, waitsFor, ...pull }: PullRow, about: string) {
+function told(
+  { at, change, waitsFor, wrong, ...pull }: PullRow,
+  about: string,
+) {
   if (pull.closed) return threeOf(change ?? "", pull.fixer?.outcome ?? "")
   if (at.state === "waiting") return threeOf(about, waitsFor ?? "")
   const itself =
     at.state === "fixing" &&
     (pull.batch || pull.fixRun?.merges || pull.fixer?.merge) &&
     at.reason !== "merging"
-  return threeOf(about, itself ? PULL_ASK.itself : "")
+  // Where nobody said what it changes, what the fixer has to put right.
+  const what = about || (at.state === "fixing" && wrong) || ""
+  return threeOf(what, itself ? PULL_ASK.itself : "")
 }
 
 function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
@@ -296,7 +301,8 @@ function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
         summary,
         question: pull.fixer?.stuck
           ? QUESTION.tryAgain
-          : (written ?? QUESTION.sendBack),
+          : (written ??
+            (pull.hadFixer ? QUESTION.sendBack : QUESTION.sendFirst)),
         answers: [actButton("answer", BUTTON.fix, fix)],
         covers: ["fix"],
       },

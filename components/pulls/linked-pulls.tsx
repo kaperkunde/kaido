@@ -1,9 +1,8 @@
 import Link from "next/link"
 
 import { StateLine } from "@/components/cards/state-line"
+import { pullCards } from "@/lib/core/cards/read"
 import { listOpenPulls } from "@/lib/core/pulls/list"
-import { shortRepo } from "@/lib/core/issues/labels"
-import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { requireAdmin } from "@/lib/server/session"
 import { PULLS } from "@/lib/strings/pulls"
@@ -45,22 +44,24 @@ export async function LinkedPulls(
     ),
   )
   if (pulls.length === 0) return null
+  // Named as their own cards are.
+  const cards = await pullCards(db, first.orgId, pulls)
   return (
     <>
       <KeepFresh />
       <section className="border-border bg-card rounded-card flex flex-col gap-1 border px-4 py-2">
         <h2 className="sr-only">{PULLS.title}</h2>
         <ul className="divide-border divide-y">
-          {pulls.map((pull) => (
-            <li key={`${pull.repoId} ${pull.number}`}>
+          {cards.map((card) => (
+            <li key={card.key}>
               <Link
-                href={paths.pull(pull.repoId, pull.number)}
+                href={card.href}
                 className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 py-2 hover:underline"
               >
                 <span className="text-primary font-semibold wrap-anywhere">
-                  {shortRepo(pull.repo)} PR {pull.number}
+                  {card.name}
                 </span>
-                <StateLine state={pull.state} />
+                <StateLine state={card.state} />
               </Link>
             </li>
           ))}

@@ -47,6 +47,8 @@ const PULL = {
   waitsFor: null,
   step: null,
   change: null,
+  wrong: null,
+  hadFixer: false,
 }
 
 const card = (
@@ -97,7 +99,7 @@ describe("the buttons of a pull request", () => {
     ],
     [
       "something to put right",
-      "Send it back to the fixer? [Fix] | Merge anyway, Triage, Close, Hold",
+      "Send it to the fixer? [Fix] | Merge anyway, Triage, Close, Hold",
       card("needs_you", "question", {
         toFix: "The list is not sorted.",
         ask: ask("fix"),
@@ -105,8 +107,17 @@ describe("the buttons of a pull request", () => {
     ],
     [
       "red",
-      "Send it back to the fixer? [Fix] | Triage, Close, Hold",
+      "Send it to the fixer? [Fix] | Triage, Close, Hold",
       card("needs_you", "question", { ...RED, ask: ask("fix") }),
+    ],
+    [
+      "red after the fixer",
+      "Send it back to the fixer? [Fix] | Triage, Close, Hold",
+      card("needs_you", "question", {
+        ...RED,
+        ask: ask("fix"),
+        hadFixer: true,
+      }),
     ],
     [
       "a step before the merge",
@@ -192,6 +203,17 @@ describe("the buttons of a pull request", () => {
       "It changes a workflow.",
     )
     expect(text({ hold: "Not before Monday." })).toContain("Not before Monday.")
+  })
+
+  it("says what is wrong with one for the fixer that nobody described", () => {
+    const wrong = "These checks fail: test."
+    const summary = (over: object) =>
+      card("fixing", "in_line", { wrong, ...over }, "fixer").summary
+    expect(summary({})).toBe(wrong)
+    expect(summary({ change: "It pins Node." })).toBe("It pins Node.")
+    expect(summary({ fixer: { state: "queued", merge: true } })).toBe(
+      `${wrong} It merges by itself once its tests pass.`,
+    )
   })
 
   it("takes the severity and title of its issue", () => {

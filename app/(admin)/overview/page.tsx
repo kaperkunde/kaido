@@ -19,7 +19,7 @@ import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { NEXT, QUEUE, TRIAGE_STAGE, UI } from "@/lib/strings/review"
 
-/** The oldest ones. The list has the others. */
+/** The oldest ones. A link below them leads to the others. */
 const SHOWN = 5
 
 const CARD = "border-border bg-card rounded-card border p-4"
@@ -87,6 +87,14 @@ export default async function OverviewPage() {
                 </Link>
               </div>
               <WorkCards cards={waiting.cards} />
+              {waiting.total > waiting.cards.length && (
+                <Link
+                  href={`${paths.issues()}?state=needs_you`}
+                  className="text-primary inline-flex min-h-11 items-center self-start text-sm font-medium hover:underline"
+                >
+                  {QUEUE.moreNeedYou(waiting.total - waiting.cards.length)}
+                </Link>
+              )}
             </section>
           ) : (
             <p className="text-muted-foreground">{UI.nothingWaits}</p>

@@ -8,7 +8,7 @@ import { useState, useTransition } from "react"
 import { stopFixRunAction } from "@/lib/actions/fix"
 import { RUNS } from "@/lib/strings/fix"
 
-/** All else is on the card of its issue. */
+/** For a run that only reproduces: a fix has the card of its issue. */
 export function StopRun({ runId }: { runId: string }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()

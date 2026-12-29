@@ -78,6 +78,8 @@ export const QUESTION = {
   signIn: "Sign the fixer in to Claude again?",
   merge: (branch: string) => `Merge into ${branch}?`,
   sendBack: "Send it back to the fixer?",
+  /** The fixer has not worked on it. */
+  sendFirst: "Send it to the fixer?",
   close_pull_request: "Close this without merging?",
   onGithub: "Merge this one on GitHub?",
   onForge: "Merge this one where it is?",

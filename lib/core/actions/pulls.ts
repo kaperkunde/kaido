@@ -381,7 +381,7 @@ export const listPullRequests = defineAction({
       ctx,
       "list_pull_requests",
       pull,
-      items.map(({ at: _, issue, ...row }) => ({
+      items.map(({ at: _, wrong: ___, hadFixer: ____, issue, ...row }) => ({
         ...row,
         issue: issue && {
           number: issue.number,

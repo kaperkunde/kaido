@@ -8,6 +8,7 @@ import { cutAsk } from "@/lib/core/fix/ask"
 import { PULL_ASK } from "@/lib/strings/pulls"
 
 import type { Step } from "./hold"
+import { withoutRepeats } from "./know"
 
 /**
  * What a person is asked about a pull request that waits for them: the same
@@ -25,6 +26,8 @@ export function pullAsk(pull: {
   change: string | null
   /** What else is needed to decide, the most important first. */
   know: string[]
+  /** The names of the checks that fail. */
+  failing: string[]
   verdict: string | null
   /** What has to happen outside the code before the merge. */
   step: Step | null
@@ -38,6 +41,8 @@ export function pullAsk(pull: {
   /** The bot that opened it gave it up: it is only closed. */
   dropped: boolean
   fixable: boolean
+  /** The fixer has worked on it before. */
+  hadFixer: boolean
   /** A merge was asked for, and something outside the code stops it. */
   stuck: boolean
   /** A fix run of Kaido's asks something itself. */
@@ -92,14 +97,22 @@ export function pullAsk(pull: {
   const others = (["merge", "fix", "close_pull_request"] as const)
     .filter((one) => can[one])
     .map((action) => ({ action }))
-  const why = [about?.told, form.why, ...pull.know]
+  const told = given.summary ?? pull.change
+  const own = [about?.told, form.why].filter((one) => one != null)
+  const why = [
+    ...own,
+    ...withoutRepeats(pull.know, [told ?? "", ...own], pull.failing),
+  ]
     .filter(Boolean)
     .join(" ")
     .trim()
   return cutAsk({
     // With nothing more to say it is the title, which the card has already.
-    summary: given.summary ?? (pull.change || pull.title),
-    question: about?.question ?? form.question ?? PULL_ASK.question[asks],
+    summary: told || pull.title,
+    question:
+      about?.question ??
+      form.question ??
+      PULL_ASK.question[asks === "fix" && !pull.hadFixer ? "fixFirst" : asks],
     ...(why ? { why } : {}),
     ...(form.done ? { done: form.done } : {}),
     recommended,
