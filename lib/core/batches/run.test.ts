@@ -8,6 +8,7 @@ import { requestMerge } from "@/lib/core/pulls/merge"
 import { tick as readPulls } from "@/lib/core/pulls/read"
 import type { Prisma, Repo } from "@/lib/generated/prisma/client"
 import { BATCH } from "@/lib/strings/batches"
+import { CHECKS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
@@ -685,6 +686,229 @@ describe("a person", () => {
   })
 })
 
+describe("one that fails in another way at its last test", () => {
+  const HANG = "e2e (lifecycle)"
+  const DOWNLOAD = "e2e (downloads)"
+  const jobs = [HANG, DOWNLOAD]
+  /** What fails at each test with this commit, one after another. */
+  function script(head: string, ...tests: string[][]) {
+    const order: string[] = []
+    e2e = (inside, sha) => {
+      const isIn = inside.includes(head)
+      if (isIn && !order.includes(sha)) order.push(sha)
+      const failing = isIn ? (tests[order.indexOf(sha)] ?? []) : []
+      return jobs.map((name) => ({
+        ...ciCheck(failing.includes(name) ? "failed" : "passed", name),
+        url: `https://ci.example/${sha}/${name === HANG ? "hang" : "download"}`,
+      }))
+    }
+  }
+  const seenOf = async (repo: Repo, number: number) =>
+    ((await bench.run(repo.id, number)).failures as { checks: unknown[] }[])[0]!
+      .checks
+  const slow = { slowChecks: jobs, batchProven: jobs, fixingEnabled: true }
+
+  it("goes back with all that failed, the one that repeats first", async () => {
+    const repo = await setUp([1, 2, 3, 4], slow)
+    script("sha:topic-1", [HANG], [HANG], [HANG], [DOWNLOAD])
+    await over(repo, 1, 2, 3, 4)
+    expect(await states(repo, 2, 3, 4)).toEqual(Array(3).fill("merged"))
+    const seen = await seenOf(repo, 1)
+    expect(seen).toMatchObject([
+      {
+        name: HANG,
+        url: expect.stringMatching(/hang$/),
+        seen: { with: { failed: 3, ran: 4 }, repeats: true },
+      },
+      {
+        name: DOWNLOAD,
+        url: expect.stringMatching(/download$/),
+        seen: { with: { failed: 1, ran: 4 }, repeats: false },
+      },
+    ])
+    expect((seen[0] as { seen: { links: string[] } }).seen.links).toHaveLength(
+      2,
+    )
+    expect((await bench.run(repo.id, 1)).taskText).toMatch(
+      /failed in 3 of 4 runs with this change, and in 0 of \d runs? without it/,
+    )
+  })
+
+  it("does not merge where the last test passes, but goes back", async () => {
+    const repo = await setUp([1, 2], slow)
+    script("sha:topic-1", [HANG], [HANG], [])
+    await over(repo, 1, 2)
+    expect(await states(repo, 2)).toEqual(["merged"])
+    expect((await bench.run(repo.id, 1)).state).not.toBe("merged")
+    expect(await seenOf(repo, 1)).toMatchObject([
+      { name: HANG, seen: { with: { failed: 2, ran: 3 }, repeats: true } },
+    ])
+  })
+
+  it("goes back also where the last failure is the target branch's too", async () => {
+    const repo = await setUp([1, 2], slow)
+    script("sha:topic-1", [HANG], [HANG], [DOWNLOAD])
+    const checks = e2e
+    e2e = (inside, sha) =>
+      inside.some((one) => one.startsWith("sha:topic"))
+        ? checks(inside, sha)
+        : [ciCheck("passed", HANG), ciCheck("failed", DOWNLOAD)]
+    await until(
+      async () => (await bench.run(repo.id, 1)).state !== "checking",
+      20,
+    )
+    expect(await seenOf(repo, 1)).toMatchObject([
+      { name: HANG },
+      { name: DOWNLOAD, seen: { without: { failed: 1 } } },
+    ])
+  })
+
+  it("lands where the target branch was repaired meanwhile", async () => {
+    const repo = await setUp([1, 2], slow)
+    script("sha:topic-1", [HANG], [HANG])
+    await until(async () => started() === 3)
+    moveMain(repo, "sha:repaired")
+    await over(repo, 1, 2)
+    expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
+  })
+
+  it("is tested anew after its session ran a job again", async () => {
+    const repo = await setUp([1], slow)
+    script("sha:topic-1", [HANG], [HANG])
+    await until(async () => (await bench.run(repo.id, 1)).state === "running")
+    fakes.fixer.set((await bench.run(repo.id, 1)).sessionId!, {
+      state: "turn_ended",
+      lastMessage: { text: "KAIDO-WAIT: checks\nThe network was down." },
+    })
+    await until(async () => (await states(repo, 1))[0] === "merged")
+    expect(started()).toBe(4)
+  })
+
+  it("does not go round for ever where it keeps failing", async () => {
+    const repo = await setUp([1], slow)
+    script("sha:topic-1", ...Array(40).fill([HANG]))
+    await until(async () => {
+      const run = await bench.run(repo.id, 1)
+      if (run.state === "running") {
+        fakes.fixer.set(run.sessionId!, {
+          state: "turn_ended",
+          lastMessage: {
+            text: "KAIDO-WAIT: checks\nThe network was down.",
+            at: new Date(+bench.now() + 1000).toISOString(),
+          },
+        })
+      }
+      return run.blockedOn !== null
+    })
+    expect((await bench.run(repo.id, 1)).blockedOn).toContain(
+      `twice in a row for the same reason: ${HANG}`,
+    )
+  })
+
+  describe("as a fix of Kaido's own", () => {
+    /** Back with its session, after a batch with one other. */
+    async function sentBack(...later: string[][]) {
+      const at = await fix(jobs)
+      const head = `sha:${at.branch}`
+      const join = async (number: number) => {
+        bench.open(at.repo.fullName, number, { checks: own, base: "dev" })
+        const asked = await requestMerge(test.db, {
+          orgId: at.repo.orgId,
+          repoId: at.repo.id,
+          number,
+          head: `sha:topic-${number}`,
+          base: "dev",
+          by: "Kim",
+          mcp: false,
+          fix: false,
+          acceptNoChecks: false,
+          now: bench.now(),
+        })
+        if (!asked.ok) throw new Error(asked.message)
+      }
+      fakes.forge.patches.set(`${at.repo.fullName}#91`, [
+        { path: "src/91.ts", patch: null },
+      ])
+      // The first one keeps the others waiting, so they are tested together.
+      e2e = () => jobs.map((name) => ciCheck("pending", name))
+      await join(90)
+      await until(async () => (await at.read()).ciState === "in a batch")
+      await join(91)
+      await bench.pass(2)
+      script(head, [HANG], [HANG], [DOWNLOAD], ...later)
+      await until(async () => (await at.read()).ciState === "failed")
+      await until(async () => (await at.read()).state === "session_running")
+      return at
+    }
+    const heard = async (at: {
+      read: () => Promise<{ sessionId: string | null }>
+    }) =>
+      fakes.fixer.sessions.get((await at.read()).sessionId!)!.messages.at(-1)!
+    const waits = async (at: {
+      read: () => Promise<{ sessionId: string | null }>
+    }) =>
+      fakes.fixer.set((await at.read()).sessionId!, {
+        state: "turn_ended",
+        lastMessage: {
+          text: "KAIDO-WAIT: checks\nThe download broke off.",
+          at: new Date(+bench.now() + 1000).toISOString(),
+        },
+      })
+
+    it("tells the session of all, and tests anew after it waited", async () => {
+      const at = await sentBack()
+      const message = await heard(at)
+      expect(message).toContain(CHECKS.inBatch)
+      expect(message).toContain("failed in 2 of 3 runs with this change")
+      expect(message.indexOf(HANG)).toBeGreaterThan(0)
+      expect(message.indexOf(HANG)).toBeLessThan(message.indexOf(DOWNLOAD))
+      await waits(at)
+      await until(async () => (await at.read()).state === "merged")
+    })
+
+    it("asks a person when the same repeats, and recommends no merge", async () => {
+      const at = await sentBack([HANG], [HANG])
+      await waits(at)
+      await until(async () => (await at.read()).state === "pr_for_human")
+      const run = await at.read()
+      expect(run.ciState).toBe("failed in its batch")
+      expect(run.outcome).toContain(CHECKS.outcome.same)
+      expect(run.outcome).toContain(`${HANG} failed in 2 of 2 runs`)
+      const { number, title } = fakes.forge.pullRequests.at(-1)!
+      bench.open(at.repo.fullName, number, {
+        checks: own,
+        head: at.branch,
+        title,
+        isBot: true,
+      })
+      fakes.forge.checks.set(`sha:${at.branch}`, own)
+      await readPulls(test.db, new Date(+bench.now() + 60 * 60_000))
+      const { items } = await listOpenPulls(
+        test.db,
+        at.repo.orgId,
+        {},
+        bench.now(),
+      )
+      const row = items.find((item) => item.fixRun !== null)!
+      expect(row.opinion).toMatchObject({
+        verdict: "fix",
+        summary: expect.stringContaining(HANG),
+      })
+      expect(row.ask?.recommended.action).not.toBe("merge")
+    })
+
+    it("counts another failure as another reason", async () => {
+      const at = await sentBack([DOWNLOAD], [DOWNLOAD])
+      await waits(at)
+      await until(async () => (await at.read()).state !== "session_running")
+      await until(async () =>
+        ["session_running", "pr_for_human"].includes((await at.read()).state),
+      )
+      expect((await at.read()).state).toBe("session_running")
+    })
+  })
+})
+
 describe("the setting", () => {
   const save = (repo: Repo, change: object) =>
     saveFixSetup(test.db, {
@@ -755,40 +979,40 @@ describe("the setting", () => {
   })
 })
 
-describe("a fix of Kaido's own", () => {
-  async function fix() {
-    const app = await makeApp(test.db)
-    const repo = await makeRepo(test.db, {
-      appId: app.id,
-      strategy: "merge_dev",
-      targetBranch: "dev",
-      batching: true,
-      slowChecks: ["e2e"],
-      batchProven: ["e2e"],
-    })
-    fakes.forge.branches.add(`${repo.fullName}:dev`)
-    const issue = await makeIssue(test.db, {
-      appId: app.id,
-      status: "fix_running",
-    })
-    await makeReport(test.db, { issueId: issue.id })
-    const made = await queueFixRun(test.db, {
-      issueId: issue.id,
-      repoId: repo.id,
-    })
-    if (!made.ok) throw new Error(made.message)
-    const read = () =>
-      test.db.fixRun.findUniqueOrThrow({ where: { id: made.fixRun.id } })
-    await bench.pass()
-    const branch = "claude/task-1"
-    fakes.forge.branches.add(`${repo.fullName}:${branch}`)
-    fakes.forge.checks.set(branch, own)
-    fakes.fixer.set((await read()).sessionId!, { state: "turn_ended", branch })
-    const issueOf = () =>
-      test.db.issue.findUniqueOrThrow({ where: { id: issue.id } })
-    return { repo, read, branch, issueOf }
-  }
+async function fix(slowChecks = ["e2e"]) {
+  const app = await makeApp(test.db)
+  const repo = await makeRepo(test.db, {
+    appId: app.id,
+    strategy: "merge_dev",
+    targetBranch: "dev",
+    batching: true,
+    slowChecks,
+    batchProven: slowChecks,
+  })
+  fakes.forge.branches.add(`${repo.fullName}:dev`)
+  const issue = await makeIssue(test.db, {
+    appId: app.id,
+    status: "fix_running",
+  })
+  await makeReport(test.db, { issueId: issue.id })
+  const made = await queueFixRun(test.db, {
+    issueId: issue.id,
+    repoId: repo.id,
+  })
+  if (!made.ok) throw new Error(made.message)
+  const read = () =>
+    test.db.fixRun.findUniqueOrThrow({ where: { id: made.fixRun.id } })
+  await bench.pass()
+  const branch = "claude/task-1"
+  fakes.forge.branches.add(`${repo.fullName}:${branch}`)
+  fakes.forge.checks.set(branch, own)
+  fakes.fixer.set((await read()).sessionId!, { state: "turn_ended", branch })
+  const issueOf = () =>
+    test.db.issue.findUniqueOrThrow({ where: { id: issue.id } })
+  return { repo, read, branch, issueOf }
+}
 
+describe("a fix of Kaido's own", () => {
   it("lands in a batch, holds no place meanwhile, and is over", async () => {
     const at = await fix()
     e2e = () => [ciCheck("pending", "e2e")]

@@ -26,7 +26,7 @@ import { scrub } from "@/lib/core/fix/scrub"
 import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import type { PullVerdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
-import { SAVED_OUTPUT_RULE, SCRATCH_RULE } from "@/lib/strings/fix"
+import { CHECKS, SAVED_OUTPUT_RULE, SCRATCH_RULE } from "@/lib/strings/fix"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 /**
@@ -166,7 +166,10 @@ export function buildPullTask(input: PullTaskInput): string {
     quote(input.headRef, "branch of the pull request", 200),
     quote(input.baseRef, "base branch", 200),
     ...(input.failing.length > 0
-      ? [currentFailure({ checks: input.failing })]
+      ? [
+          ...(input.failing.some(({ seen }) => seen) ? [CHECKS.inBatch] : []),
+          currentFailure({ checks: input.failing }),
+        ]
       : []),
     ...(earlier
       ? [

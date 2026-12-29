@@ -567,6 +567,9 @@ export const OPINION = {
     `${names.length ? `These checks fail: ${named(names)}.` : "Its checks fail."} That has to be put right before the merge.`,
   conflicts: (base: string) =>
     `It has conflicts with ${base}. They have to be solved before the merge.`,
+  /** `why` can hold names of checks. */
+  failedInBatch: (why: string) =>
+    `${why} Find out why before the merge.`.trim(),
   ownFix: "Kaido's fixer made this change.",
   /** `why` is in the model's words. */
   fixFirst: (why: string) =>

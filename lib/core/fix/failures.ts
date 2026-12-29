@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto"
 
+import { z } from "zod"
+
 import type { ForgeAdapter, ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { quoteUntrusted } from "@/lib/core/security/quote"
+import { BATCH } from "@/lib/strings/batches"
 
 import { upTo } from "./cut"
 import { scrub } from "./scrub"
@@ -12,6 +15,18 @@ import { scrub } from "./scrub"
  * failures, oldest first, and hands them over.
  */
 
+const counted = z.object({ failed: z.number(), ran: z.number() })
+/** How a check did in all tests of a batch (lib/core/batches/history.ts). */
+export const seenInBatch = z.object({
+  with: counted,
+  without: counted,
+  /** It fails again and again with the change, and never without it. */
+  repeats: z.boolean(),
+  /** Where it failed before. */
+  links: z.array(z.string()),
+})
+export type SeenInBatch = z.output<typeof seenInBatch>
+
 /** One check that failed. Everything in it is somebody else's text. */
 export type FailedCheck = {
   name: string
@@ -20,6 +35,8 @@ export type FailedCheck = {
   step: string | null
   /** The end of what it said. */
   error: string | null
+  /** Where it failed in a batch. */
+  seen?: SeenInBatch
 }
 
 export type Failure = {
@@ -32,6 +49,7 @@ export type Failure = {
 export const FAILURES_MAX = 6
 /** As many failed checks are kept, and that much of what each said. */
 const CHECKS_MAX = 10
+const LINKS_MAX = 5
 const ERROR_LINES = 8
 const LINE_MAX = 200
 /** Room in a session's message for everything that failed before. */
@@ -55,10 +73,10 @@ const line = (text: string, max: number) =>
 export async function readFailures(
   forge: Pick<ForgeAdapter, "describeFailure">,
   repo: string,
-  failing: ForgeCheckRun[],
+  failing: (ForgeCheckRun & { seen?: SeenInBatch })[],
 ): Promise<FailedCheck[]> {
   return Promise.all(
-    failing.slice(0, CHECKS_MAX).map(async ({ name, url, suiteId }) => {
+    failing.slice(0, CHECKS_MAX).map(async ({ name, url, suiteId, seen }) => {
       const why = suiteId
         ? await forge.describeFailure(repo, suiteId, name)
         : null
@@ -75,6 +93,16 @@ export async function readFailures(
         url: url ? line(url, 300) : null,
         step: why?.ok && why.step ? line(why.step, 200) : null,
         error,
+        ...(seen
+          ? {
+              seen: {
+                ...seen,
+                links: seen.links
+                  .slice(0, LINKS_MAX)
+                  .map((url) => line(url, 300)),
+              },
+            }
+          : {}),
       }
     }),
   )
@@ -99,11 +127,14 @@ function sameEachTime(error: string): string {
 
 /**
  * The same for two failures with the same reason: check, step and error. One
- * check can run lint and the tests, so its name alone does not say.
+ * check can run lint and the tests, so its name alone does not say. Where one
+ * repeats in a batch, the others there failed by chance and do not count.
  */
 export function failureKey(checks: FailedCheck[]): string {
-  const parts = checks.map(({ name, step, error }) =>
-    JSON.stringify([name, step, error && sameEachTime(error)]),
+  const again = checks.filter(({ seen }) => seen?.repeats)
+  const parts = (again.length > 0 ? again : checks).map(
+    ({ name, step, error }) =>
+      JSON.stringify([name, step, error && sameEachTime(error)]),
   )
   return createHash("sha256")
     .update([...new Set(parts)].sort().join("\n"))
@@ -121,9 +152,16 @@ export function mayRetry(keys: string[]): boolean {
   return keys.length < 2 || keys.at(-1) !== keys.at(-2)
 }
 
-const described = ({ name, url, step, error }: FailedCheck) =>
+const described = ({ name, url, step, error, seen }: FailedCheck) =>
   [
     [name, step && `step: ${step}`, url].filter(Boolean).join(" · "),
+    ...(seen
+      ? [
+          [BATCH.seen(seen), ...seen.links.map((url) => `also ${url}`)].join(
+            " · ",
+          ),
+        ]
+      : []),
     ...(error ? [error] : []),
   ].join("\n")
 

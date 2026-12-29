@@ -83,6 +83,8 @@ export const CI = {
   batch: "in a batch",
   passed: "passed",
   failed: "failed",
+  /** So a person has it: its own checks can all have passed. */
+  failedInBatch: "failed in its batch",
   timedOut: "timed out",
   /** They came in after that, and another late one goes first (`late.ts`). */
   turn: "waiting for its turn",

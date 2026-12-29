@@ -112,6 +112,7 @@ import {
 import { readsForPull } from "@/lib/core/repos/reads"
 import {
   entryOf,
+  forgetVerdict,
   joinLine,
   ownChecks,
   verdictOn,
@@ -1202,10 +1203,12 @@ function heard(run: PullRun, { lastMessage }: FixerPoll): boolean {
 /**
  * The session did what it can: something outside the code has to pass. It is
  * kept, gives its place away, and nobody is asked. No try of its failed, so
- * `failures` stays as it is.
+ * `failures` stays as it is. What failed in a batch is tested anew after this,
+ * so there it was a try, to compare the next failure with.
  */
 async function waitOutside(db: Db, run: PullRun, now: Date, note: string) {
   const last = untried(run)
+  const inBatch = await forgetVerdict(db, { pullRunId: run.id })
   const waits = await movePull(
     db,
     run,
@@ -1213,6 +1216,7 @@ async function waitOutside(db: Db, run: PullRun, now: Date, note: string) {
       state: "checking",
       checkingAt: now,
       ...startWait(run, note, last && failureKey(last.checks), now),
+      ...(inBatch ? { failures: withTry(run, { files: [], said: note }) } : {}),
       blockedOn: null,
       error: null,
     },

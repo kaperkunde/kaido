@@ -9,14 +9,18 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { onlyHeld } from "@/lib/core/forge/bots"
+import { seenInBatch } from "@/lib/core/fix/failures"
 import type { Db } from "@/lib/db"
-import type {
-  FixRun,
-  MergeEntry,
-  PullRun,
-  Repo,
+import {
+  Prisma,
+  type FixRun,
+  type MergeEntry,
+  type PullRun,
+  type Repo,
 } from "@/lib/generated/prisma/client"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
+
+import type { SeenRun } from "./history"
 
 /**
  * The line for a batch (./run). A run that would merge now, but for the slow
@@ -116,25 +120,47 @@ const verdict = z.union([
         state: z.literal("failed"),
         url: z.string().nullable(),
         suiteId: z.string().nullish(),
+        seen: seenInBatch.optional(),
       }),
     ),
   }),
-  z.object({ stop: z.string() }),
+  z.object({ stop: z.string(), unfinished: z.boolean().optional() }),
 ])
-/** `failed`: as if these failed on it. `stop`: a person decides, and why. */
+/**
+ * `failed`: as if these failed on it. `stop`: a person decides, and why.
+ * `unfinished`: because its checks took too long.
+ */
 export type BatchVerdict = z.output<typeof verdict>
 
 /** What its batch found out about this commit. */
 export function verdictOn(
   entry: Pick<MergeEntry, "headSha" | "verdict"> | null,
   head: string | null,
-): { failed: ForgeCheckRun[]; stop: string | null } {
+): { failed: SeenRun[]; stop: string | null; unfinished: boolean } {
   const read =
     entry?.headSha === head ? verdict.safeParse(entry?.verdict) : null
   return {
     failed: read?.success && "failed" in read.data ? read.data.failed : [],
     stop: read?.success && "stop" in read.data ? read.data.stop : null,
+    unfinished: Boolean(
+      read?.success && "stop" in read.data && read.data.unfinished,
+    ),
   }
+}
+
+/**
+ * Its session has done what it could about the verdict, without a new commit.
+ * That is used up: read again it would be a second failure that never was. Once
+ * its own checks pass it joins the line anew. Whether there was one.
+ */
+export async function forgetVerdict(
+  db: Db,
+  owner: { fixRunId: string } | { pullRunId: string },
+): Promise<boolean> {
+  const { count } = await db.mergeEntry.deleteMany({
+    where: { ...owner, batchId: null, verdict: { not: Prisma.DbNull } },
+  })
+  return count > 0
 }
 
 export const entryOf = (db: Db, repoId: string, prNumber: number) =>

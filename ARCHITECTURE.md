@@ -721,6 +721,17 @@ wizard does not take it for the user's own first app.
   there too is nobody's: they wait until it moves, or 6 hours. Else the failed
   checks are left on the entry (`verdict`), and the run acts on them as if they
   had failed on its own commit.
+- The batch's timeline keeps what each test said (`batches/history.ts`). The
+  fixer gets every check that failed with its change while the batch was split,
+  with its links and in how many runs it failed with and without the change. One
+  that failed twice, once alone, and never without the change repeats: it comes
+  first, it alone is compared with the next failure (`failureKey`), and one test
+  that passes does not land the change. Tests on an older base branch count for
+  this only where the batch's own parts moved it.
+- A session that ends with `KAIDO-WAIT: checks` uses the verdict up
+  (`forgetVerdict`), and the change is tested in a batch anew. A fix run that
+  stops for a failure in a batch has `ciState` "failed in its batch", and Kaido
+  does not recommend its merge.
 - Alone in a batch: protected and workflow files, and database migrations. Never
   in one batch: two that change the same file.
 - The required checks have to show on the batch's commit too, also in the

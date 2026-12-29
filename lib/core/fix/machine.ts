@@ -25,6 +25,7 @@ import {
 } from "@/lib/core/trust/recheck"
 import {
   entryOf,
+  forgetVerdict,
   joinLine,
   ownChecks,
   verdictOn,
@@ -739,7 +740,13 @@ function resumeMessage(
     ...(back
       ? back.now.clash
         ? [CHECKS.clashWords(run.targetBranch!)]
-        : [CHECKS.words, currentFailure(back.now)]
+        : [
+            CHECKS.words,
+            ...(back.now.checks.some(({ seen }) => seen)
+              ? [CHECKS.inBatch]
+              : []),
+            currentFailure(back.now),
+          ]
       : []),
     ...(before ? [CHECKS.earlier, before] : []),
     ...(waited ? [waited.words] : []),
@@ -1601,6 +1608,7 @@ async function waitOutside(db: Db, run: FixRun, now: Date, note: string) {
     OUTSIDE.waits,
     note,
   )
+  if (waits) await forgetVerdict(db, { fixRunId: run.id })
   if (waits && (await unsentComments(db, waits)).length > 0) {
     await resumeRun(db, waits, RESUME.waited, now)
   }
@@ -2603,22 +2611,26 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     checks: FailedCheck[],
     sha: string,
     failing: ForgeCheckRun[] | null,
+    inBatch = false,
   ) => {
     const facts = failed(checks)
     const ciState = failing ? CI.failed : CI.conflicts
+    const forPerson = inBatch ? CI.failedInBatch : ciState
+    const because = (why: string) =>
+      inBatch ? `${why} ${BATCH.failedThere(checks)}` : why
     // Closed or without its trust, a person decides before more is done.
     const lost = await lostTrust(db, run)
     const stop = (await issueClosed(db, run))
       ? CHECKS.issueClosed
       : lost && trustNotes[lost]
-    if (stop) return toHuman(stop, ciState, failing ?? undefined)
+    if (stop) return toHuman(because(stop), forPerson, failing ?? undefined)
     const refused = mayNotReturn(run, {
       key: facts.failed.key,
       clash: !failing,
     })
     if (refused) {
       return failing
-        ? toHuman(CHECKS.outcome[refused], ciState, failing)
+        ? toHuman(because(CHECKS.outcome[refused]), forPerson, failing)
         : toHuman(CHECKS.clash(run.targetBranch!), ciState)
     }
     await resumeRun(
@@ -2668,10 +2680,12 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
   }
   const waited = now.getTime() - eventAt(run, WATCHING)!.getTime()
   const batch = verdictOn(entry, sha)
-  if (batch.stop) return toHuman(batch.stop, null)
+  if (batch.stop) {
+    return toHuman(batch.stop, batch.unfinished ? CI.failedInBatch : null)
+  }
   if (batch.failed.length > 0) {
     const why = await readFailures(linked.forge, linked.repo, batch.failed)
-    return sendBack(why, sha, batch.failed)
+    return sendBack(why, sha, batch.failed, true)
   }
   if (own.mergeable === false) {
     // Right after a repair the forge can still tell of the conflict before it.

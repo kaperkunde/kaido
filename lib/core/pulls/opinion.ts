@@ -98,6 +98,8 @@ export function recommend(
     close: string | null
     /** The note of the fix run that made it. */
     own: string | null
+    /** Why its fix run stopped, where that was a failure in a batch. */
+    failedInBatch: string | null
     /** What the model was asked, on any commit. */
     rows: Row[]
     model: "on" | "paused" | "off"
@@ -129,6 +131,9 @@ export function recommend(
   if (said?.verdict === "close" || said?.verdict === "step") return said
   if (pull.checks === "failed") return rule("fix", OPINION.red(pull.failed))
   if (pull.conflicts) return rule("fix", OPINION.conflicts(pull.base))
+  if (around.failedInBatch !== null) {
+    return rule("fix", OPINION.failedInBatch(around.failedInBatch))
+  }
   if (around.own) return rule("merge", around.own)
   if (said) return said
   const none = { verdict: null, summary: null, byRule: false }

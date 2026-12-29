@@ -7,6 +7,8 @@ import type {
   Prisma,
 } from "@/lib/generated/prisma/client"
 
+import type { Tested } from "./history"
+
 export const BATCH_PREFIX = "kaido-batch/"
 /** Put together here: a workflow runs once, on the finished one. */
 const BUILD_PREFIX = "kaido-build/"
@@ -36,9 +38,10 @@ export type Member = { number: number; head: string }
 export const membersOf = (batch: Pick<MergeBatch, "members">): Member[] =>
   Array.isArray(batch.members) ? (batch.members as Member[]) : []
 
-export const lineOf = (event: string, now: Date) => ({
+export const lineOf = (event: string, now: Date, tested?: Tested) => ({
   at: now.toISOString(),
   event,
+  ...(tested ? { tested } : {}),
 })
 
 /** As `movePull`: null when somebody else wrote to it first. */
@@ -48,6 +51,7 @@ export async function moveBatch(
   change: Omit<Prisma.MergeBatchUncheckedUpdateManyInput, "timeline">,
   now: Date,
   event?: string,
+  tested?: Tested,
 ): Promise<MergeBatch | null> {
   const state = (change.state as MergeBatchState | undefined) ?? batch.state
   const { count } = await db.mergeBatch.updateMany({
@@ -65,7 +69,7 @@ export async function moveBatch(
               ...(Array.isArray(batch.timeline)
                 ? (batch.timeline as Prisma.InputJsonArray)
                 : []),
-              lineOf(event, now),
+              lineOf(event, now, tested),
             ],
           }
         : {}),
