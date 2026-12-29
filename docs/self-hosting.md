@@ -159,7 +159,8 @@ Settings > Fixer. One that counts tokens stops new sessions at a budget set ther
 ### Several session providers
 
 Connect more of them under Settings > Fixer, with the address and token of each
-server, for example one for OpenAI or a self-hosted OpenCode. With more than one
+server, for example one for OpenAI or a self-hosted OpenCode. A server in your own
+network is fine; a link-local address (`169.254.x.x`) is refused. With more than one
 you choose how a new run gets its provider:
 
 - **Automatic:** the one with the most usage left that suits the run: a plan
@@ -175,7 +176,7 @@ there. Each run shows its provider, the model where that is known, and why.
 A provider you connect gets no private repositories and no confidential issues
 until you allow it, and one that does not show how much usage is left gets no
 work until you say that it may be used without a limit: it can then cost any
-amount. Its environment for a repository is set in that app's fix setup.
+amount. Connecting one and allowing it these is done in the browser, not over MCP. Its environment for a repository is set in that app's fix setup.
 
 Kaido merges by itself only commits that it knows to be from a Claude Code
 session. What another provider pushes becomes a pull request that a person

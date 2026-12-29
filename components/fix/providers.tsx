@@ -16,6 +16,7 @@ import { useRun } from "@/components/review/use-run"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
 import {
+  allowFixerProviderAction,
   connectFixerProviderAction,
   disconnectFixerProviderAction,
   setFixerChoiceAction,
@@ -159,13 +160,18 @@ function Provider({
   const router = useRouter()
   const { pending, error, run } = useRun()
   const { usage, limited } = provider
-  const set = (change: {
-    enabled?: boolean
-    privateRepos?: boolean
-    uncapped?: boolean
-  }) =>
+  const { id } = provider
+  const use = (enabled: boolean) =>
     run(
-      () => updateFixerProviderAction({ provider: provider.id, ...change }),
+      () => updateFixerProviderAction({ provider: id, enabled }),
+      () => router.refresh(),
+    )
+  const allow = (what: "privateRepos" | "uncapped", on: boolean) =>
+    run(
+      () =>
+        on
+          ? allowFixerProviderAction({ provider: id, allow: what })
+          : updateFixerProviderAction({ provider: id, [what]: false }),
       () => router.refresh(),
     )
 
@@ -212,7 +218,7 @@ function Provider({
             label={FIXERS.use}
             checked={provider.enabled}
             disabled={pending}
-            onChange={(event) => set({ enabled: event.target.checked })}
+            onChange={(event) => use(event.target.checked)}
           />
           <SwitchRow
             id={`private-${provider.id}`}
@@ -220,7 +226,7 @@ function Provider({
             description={FIXERS.privateHint}
             checked={provider.privateRepos}
             disabled={pending}
-            onChange={(event) => set({ privateRepos: event.target.checked })}
+            onChange={(event) => allow("privateRepos", event.target.checked)}
           />
           {!usage && (
             <SwitchRow
@@ -229,7 +235,7 @@ function Provider({
               description={FIXERS.uncappedHint}
               checked={provider.uncapped}
               disabled={pending}
-              onChange={(event) => set({ uncapped: event.target.checked })}
+              onChange={(event) => allow("uncapped", event.target.checked)}
             />
           )}
         </>

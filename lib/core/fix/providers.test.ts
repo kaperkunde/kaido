@@ -3,11 +3,13 @@ import { createSessionsMcpServer } from "@kaperkunde/agent-sessions/mcp"
 import { createMcpHandler } from "@modelcontextprotocol/server"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { updateProvider } from "@/lib/core/actions/fix"
+import { executeAction } from "@/lib/core/contracts/action"
 import { overrides } from "@/lib/core/overrides"
 import { secretBox } from "@/lib/core/security/secrets"
 import { FIXERS } from "@/lib/strings/fixers"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeFixRun, makeIssue, makeRepo } from "@/test/factories"
+import { makeAdmin, makeFixRun, makeIssue, makeRepo } from "@/test/factories"
 import { fakeFixer, resetOverrides, useFakes } from "@/test/fakes"
 
 import { finishFixerLogin, fixerProviders, startFixerLogin } from "./connection"
@@ -106,12 +108,41 @@ describe("connecting a provider", () => {
     ["https://me:secret@a.example/mcp", null],
     ["ftp://a.example", null],
     ["nonsense", null],
+    ["http://169.254.1.1/mcp", null],
+    ["https://169.254.1.1/mcp", null],
+    ["http://2851995905/mcp", null],
+    ["https://[fe80::1]/mcp", null],
+    ["https://[::ffff:169.254.1.1]/mcp", null],
+    ["http://[fd12::5]/mcp", "http://[fd12::5]/mcp"],
   ])("takes %s as %s", (given, url) => {
     expect(providerUrl(given)).toBe(url)
   })
 })
 
 describe("the settings", () => {
+  it("take back what a person allowed, as an action, and give nothing", async () => {
+    const id = await connected()
+    await updateFixer(test.db, id, { privateRepos: true, uncapped: true })
+    const admin = await makeAdmin(test.db)
+    const ctx = { db: test.db, admin, orgId: null, now }
+    const set = (change: object) =>
+      executeAction(updateProvider, ctx, { provider: id, ...change })
+    const row = () =>
+      test.db.fixerConnection.findUniqueOrThrow({ where: { id } })
+    expect(
+      await set({ enabled: false, privateRepos: false, uncapped: false }),
+    ).toMatchObject({ ok: true })
+    const off = { enabled: false, privateRepos: false, uncapped: false }
+    expect(await row()).toMatchObject(off)
+    for (const field of ["privateRepos", "uncapped"]) {
+      expect(await set({ enabled: true, [field]: true })).toMatchObject({
+        code: "INVALID",
+        field,
+      })
+    }
+    expect(await row()).toMatchObject(off)
+  })
+
   it("keeps an order of all of them, and how one is chosen", async () => {
     const id = await connected()
     expect(await fixerChoice(test.db)).toBe("automatic")

@@ -1,7 +1,20 @@
 "use server"
 
+import {
+  fail,
+  guarded,
+  type ActionState,
+  type Result,
+} from "@kaperkunde/next-kit"
+import { revalidatePath } from "next/cache"
+
 import * as fix from "@/lib/core/actions/fix"
+import { connectFixer, updateFixer } from "@/lib/core/fix/providers"
+import { kickJobs } from "@/lib/core/runner"
+import { getDb } from "@/lib/db"
 import { callAction, formAction } from "@/lib/server/action"
+import { sameOrigin } from "@/lib/server/request"
+import { currentAdmin } from "@/lib/server/session"
 
 /** Comma or newline separated, as the form's boxes hold lists. */
 const lines = (value: FormDataEntryValue | null, separator: RegExp) =>
@@ -78,10 +91,60 @@ export const getFixerStatusAction = callAction(fix.getFixerStatus)
 export const setFixerPauseAction = callAction(fix.setFixerPause)
 export const startFixerLoginAction = callAction(fix.startLogin)
 export const finishFixerLoginAction = callAction(fix.finishLogin)
-export const connectFixerProviderAction = callAction(fix.connectProvider)
 export const updateFixerProviderAction = callAction(fix.updateProvider)
 export const setFixerChoiceAction = callAction(fix.setChoice)
 export const disconnectFixerProviderAction = callAction(fix.disconnectProvider)
 export const fileFixerFindingAction = callAction(fix.fileFixerFinding)
 export const getKaidoProblemAppAction = callAction(fix.getKaidoProblemApp)
 export const setKaidoProblemAppAction = callAction(fix.setKaidoProblemApp)
+
+/**
+ * What gives a session provider more is for a signed-in admin's browser alone.
+ * These are left out of the action registry on purpose, so MCP has no such
+ * tool. Providers are the install's, so no organization is needed.
+ */
+const byPerson = async <T extends object>(
+  run: () => Promise<Result<T>>,
+): Promise<ActionState<T>> =>
+  guarded<T>(async () => {
+    if (!(await sameOrigin())) {
+      return fail("FORBIDDEN", "That request came from another site.")
+    }
+    if (!(await currentAdmin())) return fail("UNAUTHORIZED", "Sign in again.")
+    const result = await run()
+    if (result.ok) {
+      revalidatePath("/", "layout")
+      // A run that waited for a provider starts now.
+      kickJobs(getDb())
+    }
+    return result
+  })
+
+export async function connectFixerProviderAction(input: {
+  url: string
+  token: string
+}) {
+  return byPerson<{ id: string; name: string }>(async () => {
+    const url = String(input.url).trim()
+    const token = String(input.token).trim()
+    if (!token) return fail("INVALID", "Enter the token.", { field: "token" })
+    if (url.length > 500 || token.length > 4000) {
+      return fail("INVALID", "That is too long.")
+    }
+    return connectFixer(getDb(), { url, token }, new Date())
+  })
+}
+
+/** Lets it have private work, or be used although it shows no limit. */
+export async function allowFixerProviderAction(input: {
+  provider: string
+  allow: "privateRepos" | "uncapped"
+}) {
+  return byPerson<{ provider: string }>(() =>
+    updateFixer(
+      getDb(),
+      String(input.provider),
+      input.allow === "uncapped" ? { uncapped: true } : { privateRepos: true },
+    ),
+  )
+}

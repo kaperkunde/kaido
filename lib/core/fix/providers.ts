@@ -17,13 +17,14 @@ import {
 import { look, saveFixer } from "./connection"
 import { SETTINGS_ID } from "./findings"
 import { fixerRows, INSTALL } from "./fixer"
+import { mayConnect, reach } from "./reach"
 import { UNFINISHED_STATES } from "./states"
 import { wakeAll } from "./usage"
 
 /** What an admin sets about the fixer's session providers. */
 
 const PRIVATE_V4 =
-  /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/
+  /^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/
 
 /** A host that only a network of one's own reaches. */
 function isInternal(host: string): boolean {
@@ -37,6 +38,7 @@ export function providerUrl(value: string): string | null {
   try {
     const url = new URL(value.trim())
     if (url.username || url.password || url.search || url.hash) return null
+    if (!mayConnect(url.hostname)) return null
     const safe =
       url.protocol === "https:" ||
       (url.protocol === "http:" && isInternal(url.hostname))
@@ -65,7 +67,7 @@ export async function connectFixer(
     return fail("CONFLICT", FIXERS.alreadyInstall, { field: "url" })
   }
   const seen = await look(
-    claudeSessionsFixer({ url, token: input.token, ...options }),
+    claudeSessionsFixer({ url, token: input.token, fetch: reach, ...options }),
     now,
   )
   if (!seen.signedIn && seen.signsIn === undefined) {
