@@ -106,34 +106,42 @@ export async function askedByCall(db: Db, of: Of): Promise<Asked | null> {
 
 export const NOT_PUSHED = ok({ pushed: false })
 
+type Linked = { forge: ForgeAdapter; repo: RepoName }
+type Work = {
+  branch: string
+  /** What was there before its work. */
+  from: string
+  /** Files that alone are no work. */
+  except?: string[]
+}
+
+const unknown = (failed: { code: string; message: string }) =>
+  failed.code === "UNAVAILABLE" || failed.code === "RATE_LIMITED"
+    ? fail("UNAVAILABLE", failed.message)
+    : NOT_PUSHED
+
 /**
  * Whether the session pushed more work after it asked: then it went on by
  * itself. Only a forge that may answer later is a failure. Where it cannot
  * say, nothing was pushed as far as is known, so the question stays.
  */
 export async function pushedSince(
-  { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
+  linked: Linked,
   at: Date | null,
-  {
-    branch,
-    from,
-    except = [],
-  }: {
-    branch: string
-    /** What was there before its work. */
-    from: string
-    /** Files that alone are no work. */
-    except?: string[]
-  },
+  work: Work,
 ): Promise<Result<{ pushed: boolean }>> {
-  const unknown = (failed: { code: string; message: string }) =>
-    failed.code === "UNAVAILABLE" || failed.code === "RATE_LIMITED"
-      ? fail("UNAVAILABLE", failed.message)
-      : NOT_PUSHED
   if (!at) return NOT_PUSHED
-  const last = await forge.readLastPush(repo, branch)
+  const last = await linked.forge.readLastPush(linked.repo, work.branch)
   if (!last.ok) return unknown(last)
   if (!last.push || !(last.push.at > at)) return NOT_PUSHED
+  return pushedWork(linked, work)
+}
+
+/** Whether there is work of the session on its branch, whenever it came. */
+export async function pushedWork(
+  { forge, repo }: Linked,
+  { branch, from, except = [] }: Work,
+): Promise<Result<{ pushed: boolean }>> {
   const diff = await forge.compare(repo, from, branch)
   if (!diff.ok) {
     return diff.code === "TOO_LARGE" ? ok({ pushed: true }) : unknown(diff)

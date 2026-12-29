@@ -91,6 +91,19 @@ export function endedOnLimit(
   return finished ? null : recorded
 }
 
+/**
+ * Whether only the record speaks of a limit. That is the account's, so it says
+ * nothing of this session: one that pushed its work is done, and what comes
+ * next needs no usage.
+ */
+export const onlyRecorded = (
+  poll: FixerPoll,
+  finished: boolean,
+  now: Date,
+): boolean =>
+  endedOnLimit(poll, finished, now) !== null &&
+  endedOnLimit(poll, true, now) === null
+
 /** Whether these are Claude Code's words for a limit. */
 export const saysLimit = (text: string) => SAID.test(text.trim())
 

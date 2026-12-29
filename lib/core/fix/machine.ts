@@ -75,6 +75,7 @@ import {
   newAskCall,
   NOT_PUSHED,
   pushedSince,
+  pushedWork,
   withAsked,
   withSaid,
   withoutKey,
@@ -112,6 +113,7 @@ import { pullWaitedFor, pullWords, waitForPull } from "./pull-wait"
 import { leftOutOf, noteLeftOut } from "./keyless"
 import {
   endedOnLimit,
+  onlyRecorded,
   limitInError,
   recordedLimit,
   saysLimit,
@@ -1312,24 +1314,31 @@ async function sendBack(
   return true
 }
 
-/** Whether its session pushed more of the fix after it asked a person. */
+/**
+ * Whether its session pushed more of the fix, after it asked a person or
+ * (`askedAt` is "any") at all.
+ */
 async function pushedMore(
   db: Db,
   run: FixRun,
   poll: FixerPoll,
-  askedAt: Date | null,
+  askedAt: Date | null | "any",
   overdue: boolean,
 ): Promise<Result<{ pushed: boolean }>> {
   const branch = run.prNumber ? run.branch : usableBranch(poll.branch, run)
   if (!branch || (await othersBranch(db, run, branch))) return NOT_PUSHED
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return NOT_PUSHED
-  const more = await pushedSince(linked, askedAt, {
+  const work = {
     branch,
     from: run.headSha ?? run.buildsOnSha ?? run.testSha ?? run.baseBranch,
     // A failing test on its own is never delivered.
     except: run.headSha ? [] : run.testFiles,
-  })
+  }
+  const more =
+    askedAt === "any"
+      ? await pushedWork(linked, work)
+      : await pushedSince(linked, askedAt, work)
   return more.ok || !overdue ? more : NOT_PUSHED
 }
 
@@ -1395,8 +1404,18 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const summary = poll.summary ? oneLine(scrub(poll.summary), 500) : run.summary
   const recorded = await confirmLimit(recordedLimit(poll, now), now)
   const ended = poll.state === "turn_ended" || poll.state === "gone"
+  // A test counts only with words for how it went.
+  const work =
+    recorded &&
+    ended &&
+    fresh &&
+    run.step !== "reproduce" &&
+    onlyRecorded(poll, finished, now)
+      ? await pushedMore(db, run, poll, "any", overdue)
+      : NOT_PUSHED
+  if (!work.ok) return waitWith(db, run, now, work.message)
   const limit = await confirmLimit(
-    ended && fresh ? endedOnLimit(poll, finished, now) : null,
+    ended && fresh ? endedOnLimit(poll, finished || work.pushed, now) : null,
     now,
   )
   if (limit) {

@@ -229,6 +229,83 @@ describe("a session that reaches the limit in the middle", () => {
     expect((await pause())?.resetsAt).toEqual(RESET)
   })
 
+  describe("with work pushed, and no words for the limit", () => {
+    const outOfUsage = async (id: string) =>
+      Object.assign((await session(id)).poll, {
+        limitedUntil: RESET.toISOString(),
+      })
+
+    it("opens the pull request, which needs no usage", async () => {
+      const fix = await setUp()
+      await pass()
+      fakes.fixer.plan = plan(100)
+      await pushed(fix)
+      await outOfUsage(fix.id)
+      await pass()
+      expect((await read(fix.id)).state).toBe("pr_open")
+      expect(await events(fix.id)).not.toContain(LIMIT.stopped)
+      // Others wait all the same.
+      expect((await pause())?.resetsAt).toEqual(RESET)
+      expect((await session(fix.id)).messages).toEqual([])
+    })
+
+    it("waits where the branch has no changes", async () => {
+      const fix = await setUp()
+      await pass()
+      await pushed(fix)
+      fakes.forge.diffs.set(`${fix.repo.fullName}:claude/work`, {
+        files: [],
+        additions: 0,
+        deletions: 0,
+      })
+      await outOfUsage(fix.id)
+      await pass()
+      expect(await read(fix.id)).toMatchObject({ state: "queued", attempts: 1 })
+      expect(await events(fix.id)).toContain(LIMIT.stopped)
+    })
+
+    it("looks again where the forge does not answer", async () => {
+      const fix = await setUp()
+      await pass()
+      await pushed(fix)
+      await outOfUsage(fix.id)
+      const { compare } = fakes.forge
+      fakes.forge.compare = async () => ({
+        ok: false,
+        code: "UNAVAILABLE",
+        message: "The forge did not answer.",
+      })
+      await pass()
+      expect((await read(fix.id)).state).toBe("session_running")
+      fakes.forge.compare = compare
+      await pass()
+      expect((await read(fix.id)).state).toBe("pr_open")
+    })
+
+    it("waits where it says that the limit stopped it", async () => {
+      const fix = await setUp()
+      await pass()
+      await pushed(fix)
+      await say(fix.id, HIT, "claude/work")
+      await outOfUsage(fix.id)
+      await pass()
+      expect((await read(fix.id)).state).toBe("queued")
+    })
+
+    it("waits with a test that it did not say the result of", async () => {
+      const fix = await setUp({ redGreen: true })
+      await test.db.fixRun.update({
+        where: { id: fix.id },
+        data: { step: "reproduce" },
+      })
+      await pass()
+      await pushed(fix)
+      await outOfUsage(fix.id)
+      await pass()
+      expect(await read(fix.id)).toMatchObject({ state: "queued", attempts: 1 })
+    })
+  })
+
   it("takes a question for what it is, though the account is out of usage", async () => {
     const fix = await setUp()
     await pass()
@@ -751,6 +828,23 @@ describe("a pull request run", () => {
     expect(await pause()).toBeNull()
     for (let minute = 0; minute < 3; minute++) await pass()
     expect((await bench.run(repo.id)).state).toBe(merge ? "merged" : "passed")
+  })
+
+  it.each([
+    ["is checked where it pushed", true, "checking"],
+    ["is held where it did not", false, "queued"],
+  ])("without words for the limit %s", async (_, pushes, state) => {
+    const repo = await working()
+    const { sessionId } = await bench.run(repo.id)
+    fakes.fixer.set(sessionId!, { state: "turn_ended" })
+    if (pushes) await bench.push(repo.id)
+    Object.assign(fakes.fixer.sessions.get(sessionId!)!.poll, {
+      limitedUntil: RESET.toISOString(),
+      lastMessage: { text: "Done.", at: now.toISOString() },
+    })
+    await pass()
+    expect((await bench.run(repo.id)).state).toBe(state)
+    expect((await pause())?.resetsAt).toEqual(RESET)
   })
 
   it("gives up a session it cannot read, and frees its repository", async () => {
