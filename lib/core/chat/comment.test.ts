@@ -12,9 +12,11 @@ import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
   makeApp,
+  makeFixRun,
   makeIssue,
   makeRepo,
   makeReport,
+  makeReporter,
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
@@ -159,6 +161,129 @@ describe("a comment", () => {
     expect(posted()[0]).not.toMatch(/(^|\s)@everybody/)
   })
 
+  it("tells nothing that another, private repository has", async () => {
+    const at = await issueWith()
+    const words = "the clinic in the north sees the wrong name on every invoice"
+    const repo = (data: object) =>
+      makeRepo(test.db, { appId: at.app.id, ...data })
+    const hidden = await repo({ private: true })
+    const open = await repo({ private: false })
+    const report = await makeReport(test.db, {
+      issueId: at.issue.id,
+      channel: "forge",
+      repoId: hidden.id,
+      text: words,
+    })
+    expect(await comment(at, `Look: ${words}`)).toMatchObject({
+      posted: null,
+      kept: expect.any(String),
+    })
+    // Its pull request, once the issue is closed.
+    await makeFixRun(test.db, {
+      issueId: at.issue.id,
+      repoId: at.repo.id,
+      state: "merged",
+      prNumber: 40,
+    })
+    await test.db.issue.update({
+      where: { id: at.issue.id },
+      data: { status: "closed" },
+    })
+    const onPull = {
+      number: undefined,
+      pull: { repoId: at.repo.id, number: 40 },
+    }
+    expect(await comment(at, `As said, ${words}`, onPull)).toMatchObject({
+      posted: null,
+      kept: expect.any(String),
+    })
+    // The same from where everybody can read it.
+    await test.db.report.update({
+      where: { id: report.id },
+      data: { repoId: open.id },
+    })
+    expect(await comment(at, `Again, ${words}`, onPull)).toMatchObject({
+      posted: "sent",
+    })
+    // And as a comment there.
+    await test.db.report.deleteMany()
+    await test.db.message.create({
+      data: {
+        orgId: at.orgId,
+        issueId: at.issue.id,
+        from: "forge",
+        body: words,
+        comment: true,
+        forgeRef: `${hidden.id}:comment:1`,
+      },
+    })
+    expect(await comment(at, `Once more, ${words}`)).toMatchObject({
+      posted: null,
+      kept: expect.any(String),
+    })
+    expect(posted()).toHaveLength(1)
+  })
+
+  it("is posted once for a double click", async () => {
+    const at = await issueWith()
+    await Promise.all([comment(at, "Twice."), comment(at, "Twice.")])
+    const pull = { number: undefined, pull: { repoId: at.repo.id, number: 40 } }
+    await Promise.all([comment(at, "Two.", pull), comment(at, "Two.", pull)])
+    expect(posted()).toHaveLength(2)
+    later(5)
+    await comment(at, "Twice.")
+    expect(posted()).toHaveLength(3)
+  })
+
+  it("is no error once it is posted, also where nobody goes on with it", async () => {
+    const at = await issueWith()
+    // No model is set up, so triage cannot run.
+    expect(
+      await comment(at, "Look again, please.", { send: true }),
+    ).toMatchObject({
+      ok: true,
+      posted: "sent",
+      notSent: expect.any(String),
+    })
+    expect(posted()).toHaveLength(1)
+  })
+
+  it("is shown once Kaido gave up, and can be posted again", async () => {
+    const at = await issueWith()
+    const chat = () =>
+      executeAction(
+        registry.find(({ name }) => name === "get_chat")!,
+        { db: test.db, admin, orgId: at.orgId, now },
+        { number: at.issue.number },
+      )
+    const again = (id: string) =>
+      executeAction(
+        registry.find(({ name }) => name === "post_comment_again")!,
+        { db: test.db, admin, orgId: at.orgId, now },
+        { id },
+      )
+    fakes.forge.refuseComment = true
+    await comment(at, "Do not lose this.")
+    expect(await chat()).toMatchObject({ notPosted: [] })
+    for (let i = 0; i < 6; i++) {
+      later(24 * 60)
+      await sendPosts(test.db, now)
+    }
+    const { id } = await test.db.forgePost.findFirstOrThrow()
+    expect(await chat()).toMatchObject({
+      notPosted: [{ id, text: "Do not lose this." }],
+    })
+    // It has all its tries again.
+    expect(await again(id)).toMatchObject({ ok: true, posted: "waits" })
+    fakes.forge.refuseComment = false
+    later(24 * 60)
+    expect(await sendPosts(test.db, now)).toBe(1)
+    expect(await again(id)).toMatchObject({ posted: "sent" })
+    expect(await chat()).toMatchObject({ notPosted: [] })
+    expect(posted()).toHaveLength(1)
+    expect(await again("nothing")).toMatchObject({ code: "NOT_FOUND" })
+  })
+
   it("is tried again until it is there, and posted once", async () => {
     const at = await issueWith()
     fakes.forge.refuseComment = true
@@ -265,6 +390,68 @@ describe("a comment", () => {
     isBot: false,
     viaApp: null,
     createdAt: now,
+  })
+
+  it("is the team's only where a trusted person wrote it themselves", async () => {
+    const at = await issueWith()
+    const repo = await test.db.repo.findUniqueOrThrow({
+      where: { id: at.repo.id },
+      include: { connection: true },
+    })
+    await test.db.trustedRequester.create({
+      data: {
+        orgId: at.orgId,
+        githubId: "9",
+        login: "stranger",
+        label: "owner",
+        proposedById: admin.id,
+        proposedByName: "Sam",
+        confirmedAt: now,
+      },
+    })
+    const say = (id: string, more: object) =>
+      handleForgeComment(
+        test.db,
+        repo as never,
+        7,
+        { ...theirs(id, `Words of ${id}`), ...more } as never,
+        now,
+      )
+    expect(await say("app", { viaApp: "some-app" })).toBe("commented")
+    expect(await say("own", {})).toBe("commented")
+    const team = await test.db.activityEntry.findMany({
+      where: { type: "fixer_comment" },
+    })
+    expect(team.map(({ body }) => body)).toEqual(["Words of own"])
+    expect(
+      (
+        await messagesOf(test.db, { orgId: at.orgId, issueId: at.issue.id })
+      ).map(({ body, activityId }) => [body, activityId]),
+    ).toEqual([
+      ["Words of app", null],
+      ["Words of own", team[0]!.id],
+    ])
+  })
+
+  it("does not come in from somebody the app has blocked", async () => {
+    const at = await issueWith()
+    await makeReporter(test.db, {
+      appId: at.app.id,
+      externalId: "forge:stranger",
+      blockedAt: now,
+    })
+    const repo = (await test.db.repo.findUniqueOrThrow({
+      where: { id: at.repo.id },
+      include: { connection: true },
+    })) as never
+    const said = theirs("c1", "Hello again") as never
+    expect(await handleForgeComment(test.db, repo, 7, said, now)).toBe(
+      "ignored",
+    )
+    expect(await handlePullComment(test.db, repo, 40, said, now)).toBe(
+      "ignored",
+    )
+    expect(await test.db.message.count()).toBe(0)
   })
 
   it("comes in from the forge as information, once", async () => {

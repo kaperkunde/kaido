@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { moveToRepository } from "@/lib/core/actions/chat"
+import { registry } from "@/lib/core/actions/registry"
+import { cardOfIssue } from "@/lib/core/cards/read"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import { tick } from "@/lib/core/fix/tick"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -18,6 +21,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 
 describe("moving an issue to another repository", () => {
   let test: TestDb
+  let fakes: ReturnType<typeof useFakes>
   let admin: ActionCtx["admin"]
 
   beforeAll(async () => {
@@ -29,26 +33,39 @@ describe("moving an issue to another repository", () => {
     await test.close()
   })
   beforeEach(async () => {
-    useFakes()
+    fakes = useFakes()
     await test.db.organization.deleteMany()
+    await test.pg.exec("DELETE FROM queue.jobs")
   })
 
-  async function setUp() {
+  /** `own` and `far`: whether each repository is private. */
+  async function setUp({
+    own: ownPrivate = null,
+    far: farPrivate = null,
+  }: { own?: boolean | null; far?: boolean | null } = {}) {
     const shop = await makeApp(test.db, { name: "Shop" })
     const kit = await makeApp(test.db, { name: "Kit", orgId: shop.orgId })
-    const own = await makeRepo(test.db, { appId: shop.id })
-    const far = await makeRepo(test.db, { appId: kit.id })
+    const own = await makeRepo(test.db, {
+      appId: shop.id,
+      private: ownPrivate,
+    })
+    const far = await makeRepo(test.db, {
+      appId: kit.id,
+      private: farPrivate,
+      strategy: "merge_dev",
+      targetBranch: "dev",
+    })
     const issue = await makeIssue(test.db, {
       appId: shop.id,
       status: "waiting_review",
       title: "The button is grey",
       publicSummary: "The button is grey.",
     })
-    const move = (repoId: string) =>
+    const move = (repoId: string, more: object = {}) =>
       executeAction(
         moveToRepository,
         { db: test.db, admin, orgId: shop.orgId, now: new Date() },
-        { number: issue.number, repoId },
+        { number: issue.number, repoId, ...more },
       )
     const runs = () =>
       test.db.fixRun.findMany({
@@ -91,9 +108,83 @@ describe("moving an issue to another repository", () => {
       { id: before.id, state: "cancelled" },
       {
         repoId: at.far.id,
+        // Moving it is no word about a merge.
+        strategy: "pr",
         issue: { id: at.issue.id, appId: at.kit.id, status: "fix_running" },
       },
     ])
+  })
+
+  it("asks before the work leaves a private repository", async () => {
+    const at = await setUp({ own: true, far: false })
+    await makeReport(test.db, {
+      issueId: at.issue.id,
+      channel: "forge",
+      repoId: at.own.id,
+      text: "The clinic in the north sees it.",
+    })
+    await test.db.verdict.create({
+      data: {
+        issueId: at.issue.id,
+        source: "ai",
+        kind: "human_review",
+        state: "awaiting_review",
+        recommended: { kind: "fix", repoId: at.far.id },
+        ask: {
+          summary: "The button is grey.",
+          question: "Fix this?",
+          recommended: { action: "fix" },
+          options: [],
+        },
+      },
+    })
+    const card = await cardOfIssue(
+      test.db,
+      at.shop.orgId,
+      at.issue.number,
+      new Date(),
+    )
+    expect(card!.answers[0]).toMatchObject({
+      act: { do: "move", repoId: at.far.id, acceptPublic: true },
+      confirm: { text: expect.stringContaining("may be public") },
+    })
+    const approve = () =>
+      executeAction(
+        registry.find(({ name }) => name === "approve_review")!,
+        { db: test.db, admin, orgId: at.shop.orgId, now: new Date() },
+        { number: at.issue.number },
+      )
+    for (const refused of [await at.move(at.far.id), await approve()]) {
+      expect(refused).toMatchObject({
+        ok: false,
+        code: "CONFLICT",
+        message: expect.stringContaining("may be public"),
+      })
+    }
+    expect(await at.runs()).toEqual([])
+
+    expect(await at.move(at.far.id, { acceptPublic: true })).toMatchObject({
+      ok: true,
+    })
+    await tick(test.db, new Date())
+    const [session] = [...fakes.fixer.sessions.values()]
+    expect(session!.run.task).toContain("was written in private")
+  })
+
+  it.each([
+    ["to a private repository", { own: true, far: true }],
+    ["from a public one", { own: false, far: false }],
+  ])("asks nothing %s", async (_, privacy) => {
+    const at = await setUp(privacy)
+    await makeReport(test.db, {
+      issueId: at.issue.id,
+      channel: "forge",
+      repoId: at.own.id,
+    })
+    expect(await at.move(at.far.id)).toMatchObject({ ok: true })
+    await tick(test.db, new Date())
+    const [session] = [...fakes.fixer.sessions.values()]
+    expect(session!.run.task).not.toContain("was written in private")
   })
 
   it("leaves what the app's own users sent, and has it wait", async () => {
@@ -104,6 +195,7 @@ describe("moving an issue to another repository", () => {
     const [run] = await at.runs()
     expect(run).toMatchObject({
       repoId: at.far.id,
+      strategy: "pr",
       issue: { appId: at.kit.id },
     })
     const reports = await test.db.report.findMany({

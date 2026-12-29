@@ -48,7 +48,11 @@ export function callOf(act: Act): ActCall | null {
     case "move":
       return {
         action: "move_issue",
-        input: { number: act.number, repoId: act.repoId },
+        input: {
+          number: act.number,
+          repoId: act.repoId,
+          ...(act.acceptPublic ? { acceptPublic: true } : {}),
+        },
       }
     case "without":
       return { action: "go_on_without_permission", input: { runId: act.runId } }

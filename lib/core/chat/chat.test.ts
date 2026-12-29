@@ -315,6 +315,15 @@ describe("the chat", () => {
     expect(all[0]).toMatchObject({ from: "person", state: "done" })
   })
 
+  it("gives the session the same words again, as they answer something new", async () => {
+    const at = await withFixer()
+    await say(at, "Yes.")
+    await say(at, "Yes.")
+    expect(at.session.messages.filter((m) => m.includes("Yes."))).toHaveLength(
+      2,
+    )
+  })
+
   it("answers the fixer's question", async () => {
     const at = await withFixer()
     await at.ends(withAsk("KAIDO-ABANDON: needs_person\nWhich limit?"))

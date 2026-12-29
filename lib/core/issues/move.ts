@@ -11,6 +11,8 @@ import type { Db } from "@/lib/db"
 import { MOVE } from "@/lib/strings/review"
 
 import { moveToApp, staysWithApp } from "./app-choice"
+import { shortRepo } from "./labels"
+import { leavesPrivate, moveKey } from "./private-words"
 
 /**
  * The work an issue asks for belongs in another repository of the
@@ -47,6 +49,21 @@ export async function movesTo(
   return { repoId, appId: first.id, app: first.name }
 }
 
+/** What a person is told before it goes there, or null. */
+export async function moveWarning(
+  db: Db,
+  issue: Moving & { forgeRepoId: string | null },
+  repoId: string,
+): Promise<string | null> {
+  const to = await db.repo.findUniqueOrThrow({
+    where: { id: repoId },
+    select: { id: true, fullName: true, private: true },
+  })
+  return (await leavesPrivate(db, issue, to))
+    ? MOVE.mayBePublic(shortRepo(to.fullName))
+    : null
+}
+
 /** Every repository an issue could move to with its fix. */
 export async function movesFor(
   db: Db,
@@ -72,7 +89,14 @@ export async function movesFor(
 
 export async function moveIssue(
   db: Db,
-  input: { issueId: string; repoId: string; by: Decider; now: Date },
+  input: {
+    issueId: string
+    repoId: string
+    by: Decider
+    now: Date
+    /** They were told `moveWarning`, and said yes. */
+    acceptPublic?: boolean
+  },
 ): Promise<
   Result<{ number: number; app: string; already: boolean; copied: boolean }>
 > {
@@ -101,10 +125,15 @@ export async function moveIssue(
   if (live && ["pr_open", "pr_for_human"].includes(live.state)) {
     return fail("CONFLICT", MOVE.pullOpen)
   }
+  const warning = input.acceptPublic
+    ? null
+    : await moveWarning(db, issue, repoId)
+  if (warning) return fail("CONFLICT", warning, { field: "acceptPublic" })
+  // They said where it is fixed, and nothing of a merge: that stays theirs.
   const fix = (id: string, reasoning: string) =>
     applyDecision(db, {
       issueId: id,
-      decision: { kind: "fix", repoId, reasoning },
+      decision: { kind: "fix", repoId, delivery: "pr", reasoning },
       source: "human",
       by,
       now,
@@ -140,7 +169,7 @@ export async function moveIssue(
     confidential: issue.confidential,
     filedBy: MOVE.from(issue.number, by.name),
     // Pressed twice, or stopped half-way: one issue all the same.
-    sendKey: `move:${issueId}:${to.appId}`,
+    sendKey: moveKey(issueId, to.appId),
     now,
   })
   if (!filed.ok) return filed

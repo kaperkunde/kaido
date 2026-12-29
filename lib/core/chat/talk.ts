@@ -103,6 +103,8 @@ type Talk = {
   run: RunAction
   message: Message
   card: CardView
+  /** By Comment and send, a moment ago: the same comment, once. */
+  isSaved?: boolean
 }
 
 const kaido = ({ db, about, now }: Where, body: string): Promise<Message> =>
@@ -137,7 +139,7 @@ async function answered(
 
 /** The person's words as a comment: whoever goes on with the issue reads it. */
 async function keepAsComment(talk: Talk, saveOnly: boolean) {
-  const { db, about, text, by, now, message } = talk
+  const { db, about, text, by, now, message, isSaved } = talk
   if (!("issueId" in about)) return ok({ taken: false })
   return addFixerComment(db, {
     issueId: about.issueId,
@@ -146,8 +148,7 @@ async function keepAsComment(talk: Talk, saveOnly: boolean) {
     now,
     messageId: message.id,
     saveOnly,
-    // Saved a moment ago by Comment and send: the same comment, once.
-    once: true,
+    once: isSaved,
   })
 }
 
@@ -228,6 +229,7 @@ async function toPullFixer(talk: Talk): Promise<Said> {
     orgId: about.orgId,
     ...about.pull,
     text,
+    messageId: talk.message.id,
     by: by.name,
     now,
   })
@@ -310,7 +312,7 @@ async function hasSession({ db, about }: Talk): Promise<boolean> {
 }
 
 async function answer(talk: Talk): Promise<Said> {
-  const { db, about, text, card, now } = talk
+  const { db, about, text, card } = talk
   // Nobody is started just to answer a question.
   const withFixer = card.state.owner === "fixer" && (await hasSession(talk))
   const asked = await model(db, about.orgId)
@@ -331,13 +333,18 @@ async function answer(talk: Talk): Promise<Said> {
   // Triage reads it again at its next run too.
   const kept = await keepAsComment(talk, true)
   if (!kept.ok) return gaveUp(talk, CHAT.refused(kept.message))
+  return inWords(talk, asked, pick.intent === "unclear")
+}
+
+/** Triage says something, and does nothing. */
+async function inWords(
+  talk: Talk,
+  asked: NonNullable<Awaited<ReturnType<typeof model>>>,
+  unclear = false,
+): Promise<Said> {
+  const { db, about, text, card, now } = talk
   try {
-    const words = await triageAnswer(db, asked, {
-      about,
-      card,
-      text,
-      unclear: pick.intent === "unclear",
-    })
+    const words = await triageAnswer(db, asked, { about, card, text, unclear })
     if (!words) return gaveUp(talk, CHAT.timedOut)
     await settle(db, about, "done", talk.message.id)
     return {
@@ -424,6 +431,7 @@ export async function endSilence(db: Db, now: Date): Promise<number> {
 /**
  * Comment and send: the comment is saved already, so this only has whoever has
  * the issue go on with it. A comment is no order to Kaido: it moves nothing.
+ * On a pull request that no fixer has, triage answers in words.
  */
 export async function sendOn(
   db: Db,
@@ -431,6 +439,8 @@ export async function sendOn(
     orgId: string
     target: Target
     text: string
+    /** The comment itself, where it is a message already. */
+    message: Message | null
     by: Decider
     run: RunAction
     now: Date
@@ -452,17 +462,25 @@ export async function sendOn(
     })
     return done.ok ? ok({ messages: [] }) : done
   }
-  const message = await addMessage(db, about, {
-    from: "person",
-    authorId: input.by.userId,
-    authorName: input.by.name,
-    body: input.text,
-    state: "waiting",
-    now,
-  })
-  const it: Talk = { ...input, db, about, card, message }
-  // A pull request that no fixer had: whether it gets one is in the words.
-  const said = await (card.state.owner === "fixer" ? toFixer : answer)(it)
+  const message = input.message
+    ? await db.message.update({
+        where: { id: input.message.id },
+        data: { state: "waiting" },
+      })
+    : await addMessage(db, about, {
+        from: "person",
+        authorId: input.by.userId,
+        authorName: input.by.name,
+        body: input.text,
+        state: "waiting",
+        now,
+      })
+  const it: Talk = { ...input, db, about, card, message, isSaved: true }
+  const said = await (card.state.owner === "fixer"
+    ? toFixer(it)
+    : model(db, about.orgId).then((asked) =>
+        asked ? inWords(it, asked) : gaveUp(it, CHAT.noModel),
+      ))
   const refused = await db.message.count({
     where: { id: message.id, state: "failed" },
   })

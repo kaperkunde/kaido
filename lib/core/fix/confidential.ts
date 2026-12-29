@@ -14,6 +14,10 @@ import { move } from "./store"
 export const CONFIDENTIAL_RULE =
   "- The team keeps this issue confidential, for example because it is about security, and others may read the repository. In all that you push or open there (branch names, commit messages, comments, tests, changelog, pull requests) say in neutral words what the code now does. Do not say that it was a weakness, how to abuse it, or that an issue about it exists. Push a test that shows it only together with the fix, never before."
 
+/** The issue itself is no secret, but its words were not written for everyone. */
+export const PRIVATE_WORDS_RULE =
+  "- What this task quotes about the issue was written in private, and others may read the repository. Copy none of it into what you push or open there (branch names, commit messages, comments, tests, changelog, pull requests), and name no person, customer or other repository from it. Say in your own words what the code now does."
+
 /** For a session whose task did not say so. */
 export const CONFIDENTIAL_WORDS = [
   "The team made this issue confidential after you got your task. These rules hold from now on, ahead of what your task says about commit messages:",

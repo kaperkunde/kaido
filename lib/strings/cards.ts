@@ -174,6 +174,7 @@ export const COMMENT_BOX = {
     count === 1 ? "Sent to 1 watcher." : `Sent to ${count} watchers.`,
   saved: "Comment saved.",
   waits: (forge: string) => `${forge} did not take it yet. Kaido tries again.`,
+  failed: (forge: string) => `${forge} refused it. You can post it again.`,
   sent: (to: Owner) =>
     to === "fixer" ? "Sent to the fixer." : "Sent to triage.",
 }

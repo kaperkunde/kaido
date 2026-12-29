@@ -321,16 +321,29 @@ async function followState(
  * has not blocked its author.
  */
 async function holder(db: Db, apps: App[], login: string): Promise<App> {
-  const blocked = await db.reporter.findMany({
+  const blocked = await blockedIn(
+    db,
+    apps.map((app) => app.id),
+    login,
+  )
+  return apps.find((app) => !blocked.includes(app.id)) ?? apps[0]!
+}
+
+/** Which of these apps blocked who writes under this name on the forge. */
+async function blockedIn(
+  db: Db,
+  appIds: string[],
+  login: string,
+): Promise<string[]> {
+  const rows = await db.reporter.findMany({
     where: {
-      appId: { in: apps.map((app) => app.id) },
+      appId: { in: appIds },
       externalId: `forge:${login}`,
       blockedAt: { not: null },
     },
+    select: { appId: true },
   })
-  return (
-    apps.find((app) => !blocked.some((row) => row.appId === app.id)) ?? apps[0]!
-  )
+  return rows.map(({ appId }) => appId)
 }
 
 export async function handleForgeIssue(
@@ -480,7 +493,8 @@ async function foundNothing(db: Db, issueId: string): Promise<boolean> {
  * What a person wrote on the forge, as a comment on the issue or the pull
  * request. It is information: triage and the fixer get it quoted. Only a
  * trusted requester's counts as the team's, for the account that signed for the
- * delivery wrote it. It starts nothing.
+ * delivery wrote it; what an app posted under their name does not. Somebody the
+ * app has blocked says nothing here either. It starts nothing.
  */
 async function addComment(
   db: Db,
@@ -492,8 +506,15 @@ async function addComment(
   const forgeRef = `${repo.id}:comment:${comment.id}`
   const body = comment.body.replaceAll("\u0000", "").trim().slice(0, TEXT_MAX)
   const issue = "issue" in to ? to.issue : null
+  const apps = issue
+    ? [issue.appId]
+    : (await appsUsing(db, repo.id)).map((app) => app.id)
+  if ((await blockedIn(db, apps, comment.author)).length > 0) return "ignored"
   const [entry] =
-    issue && comment.authorId && repo.connection.provider === "github"
+    issue &&
+    comment.authorId &&
+    !comment.viaApp &&
+    repo.connection.provider === "github"
       ? await listedEntries(db, issue, { githubIds: [comment.authorId] })
       : []
   const { count } = await db.message.createMany({
@@ -512,11 +533,16 @@ async function addComment(
   })
   if (count === 0) return "ignored"
   if (issue && entry) {
+    const { id } = await db.message.findUniqueOrThrow({
+      where: { forgeRef },
+      select: { id: true },
+    })
     await addFixerComment(db, {
       issueId: issue.id,
       body: body.slice(0, COMMENTS_MAX),
       by: { userId: null, name: entry.login ?? comment.author },
       now,
+      messageId: id,
       saveOnly: true,
     })
   }

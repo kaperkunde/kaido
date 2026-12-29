@@ -459,6 +459,9 @@ export const MOVE = {
   nowhere: "No other app with fixing on uses that repository.",
   noWords:
     "Reports of this app’s own users stay here, and Kaido has no words of its own for the other app yet. Press Triage first.",
+  /** Before it leaves a private repository. */
+  mayBePublic: (repo: string) =>
+    `This comes from private work, and ${repo} may be public. The fixer is told to copy nothing from the issue, but Kaido cannot check that.`,
   from: (number: number, by: string) =>
     `Moved here from issue #${number} by ${by}.`,
   reason: (app: string) => `Moved from ${app}: it is fixed here.`,

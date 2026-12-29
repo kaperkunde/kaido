@@ -22,7 +22,7 @@ const ACTS: { [Do in Act["do"]]: Extract<Act, { do: Do }> } = {
   hold: { do: "hold", number: 1 },
   resume: { do: "resume", number: 1 },
   app: { do: "app", number: 1, app: "shop" },
-  move: { do: "move", number: 1, repoId: "r1" },
+  move: { do: "move", number: 1, repoId: "r1", acceptPublic: true },
   without: { do: "without", runId: "run1" },
   stop: { do: "stop", runId: "run1", pull: true },
   tool: { do: "tool", callId: "t1", always: false },

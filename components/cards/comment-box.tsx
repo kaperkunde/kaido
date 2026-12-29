@@ -69,12 +69,14 @@ export function CommentBox({
     }
     return run(
       () => addCommentAction({ ...about, text, send }),
-      ({ kept, posted }) => {
+      ({ kept, posted, notSent }) => {
         finish(
           [
-            send ? COMMENT_BOX.sent(owner) : COMMENT_BOX.saved,
+            send && !notSent ? COMMENT_BOX.sent(owner) : COMMENT_BOX.saved,
+            notSent,
             kept,
             posted === "waits" && copy ? COMMENT_BOX.waits(copy.forge) : null,
+            posted === "failed" && copy ? COMMENT_BOX.failed(copy.forge) : null,
           ]
             .filter(Boolean)
             .join(" "),

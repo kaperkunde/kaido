@@ -96,8 +96,9 @@ const PROMPT_MAX = 8000
 const EACH_MAX = 1500
 
 /**
- * What was said so far, for a later run of triage or the fixer. Oldest first,
- * and the newest that fit. `persons` false leaves out a person's words that are
+ * What was said so far, for a later run of triage or the fixer. Oldest first. A
+ * person's words take their room first and go in whole, the newest always; of
+ * all others, the newest that still fit. `persons` false leaves out what is
  * among the issue's comments already, and `trusted` all but a person's.
  */
 export async function saidBefore(
@@ -105,23 +106,53 @@ export async function saidBefore(
   about: About,
   { persons, trusted = false }: { persons: boolean; trusted?: boolean },
 ): Promise<string | null> {
-  const lines: string[] = []
+  const newest = (from: Prisma.MessageWhereInput["from"]) =>
+    db.message.findMany({
+      where: {
+        ...whereOf(about),
+        from,
+        ...(persons ? {} : { activityId: null }),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 40,
+    })
+  const [team, others] = await Promise.all([
+    newest("person"),
+    trusted ? [] : newest({ in: ["triage", "fixer", "forge"] }),
+  ])
   let used = 0
-  const all = await messagesOf(db, about, 40)
-  for (const row of all.reverse()) {
-    const { from, body, authorName, comment } = row
-    if (from === "kaido" || (trusted && from !== "person")) continue
-    if (from === "person" && !persons && row.activityId) continue
-    const text = scrub(body)
-    const line =
-      from === "person"
-        ? `The team${comment ? ", as a comment" : ""}: ${text.slice(0, EACH_MAX)}`
-        : `${from === "forge" ? `Somebody on the forge${authorName ? ` (${authorName.replace(/[^\w.-]/g, "")})` : ""}` : from === "fixer" ? "The fixer" : "Triage"}:\n${quoteUntrusted(text, { label: from, maxLength: EACH_MAX })}`
-    if (used + line.length > PROMPT_MAX) break
-    used += line.length
-    lines.push(line)
+  const fitting = (rows: Message[], always: boolean) => {
+    const kept: { row: Message; line: string }[] = []
+    for (const row of rows) {
+      const line = lineOf(row)
+      const first = always && kept.length === 0
+      if (used + line.length > PROMPT_MAX && !first) break
+      used += line.length
+      kept.push({ row, line })
+    }
+    return kept
   }
-  return lines.length > 0 ? lines.reverse().join("\n") : null
+  const kept = [...fitting(team, true), ...fitting(others, false)].sort(
+    ({ row: a }, { row: b }) =>
+      +a.createdAt - +b.createdAt || (a.id < b.id ? -1 : 1),
+  )
+  return kept.length > 0 ? kept.map(({ line }) => line).join("\n") : null
+}
+
+/** A person's words as they are, and all others quoted and cut. */
+function lineOf({ from, body, authorName, comment }: Message): string {
+  const text = scrub(body)
+  if (from === "person") {
+    return `The team${comment ? ", as a comment" : ""}: ${text}`
+  }
+  const name = authorName?.replace(/[^\w.-]/g, "")
+  const who =
+    from === "forge"
+      ? `Somebody on the forge${name ? ` (${name})` : ""}`
+      : from === "fixer"
+        ? "The fixer"
+        : "Triage"
+  return `${who}:\n${quoteUntrusted(text, { label: from, maxLength: EACH_MAX })}`
 }
 
 /** The same for a session on a pull request: `rule` where a person waits. */

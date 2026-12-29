@@ -6,6 +6,7 @@ import { callAction } from "@/lib/server/action"
 export const chatAction = callAction(chat.chat)
 export const getChatAction = callAction(chat.getChat)
 export const addCommentAction = callAction(chat.addComment)
+export const postCommentAgainAction = callAction(chat.postCommentAgain)
 export const moveIssueAction = callAction(chat.moveToRepository)
 export const resumeIssueAction = callAction(chat.resumeHeld)
 export const holdPullRequestAction = callAction(chat.holdPullRequest)
