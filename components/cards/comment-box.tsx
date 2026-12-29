@@ -29,11 +29,18 @@ export function CommentBox({
   const id = useId()
   const router = useRouter()
   const [text, setText] = useState("")
+  /** It repeats a private report: post it? With what was pressed before. */
+  const [asks, setAsks] = useState<{ send: boolean } | null>(null)
   const { pending, error, run } = useRun()
 
-  const add = (send: boolean) =>
+  const add = (send: boolean, repeats?: "post" | "keep") =>
     run(
-      () => addCommentAction({ ...about, text, send }),
+      async () => {
+        const state = await addCommentAction({ ...about, text, send, repeats })
+        const isAsked = state.status === "error" && state.field === "repeats"
+        setAsks(isAsked ? { send } : null)
+        return state
+      },
       ({ kept, posted, notSent }) => {
         onDone(
           [
@@ -70,7 +77,10 @@ export function CommentBox({
         maxLength={4000}
         className="h-auto"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value)
+          setAsks(null)
+        }}
       />
       <p id={`${id}-who`} className="text-muted-foreground text-sm">
         {of === "issue" ? COMMENT_BOX.everyone : COMMENT_BOX.everyonePull}{" "}
@@ -80,10 +90,30 @@ export function CommentBox({
       </p>
       <FormError error={error} />
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Button type="submit" className={TALL} disabled={pending}>
-          {BUTTON.comment}
-        </Button>
-        {sends && (
+        {asks ? (
+          <>
+            <Button
+              className={TALL}
+              disabled={pending}
+              onClick={() => add(asks.send, "post")}
+            >
+              {BUTTON.postIt}
+            </Button>
+            <Button
+              variant="outline"
+              className={TALL}
+              disabled={pending}
+              onClick={() => add(asks.send, "keep")}
+            >
+              {BUTTON.keepIt}
+            </Button>
+          </>
+        ) : (
+          <Button type="submit" className={TALL} disabled={pending}>
+            {BUTTON.comment}
+          </Button>
+        )}
+        {sends && !asks && (
           <Button
             variant="outline"
             className={TALL}

@@ -2541,9 +2541,18 @@ async function rerunChecks(
 /** After a push, or while a press waits: did it get green? */
 async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   let run = current
+  const claimed = run.merge
+    ? await fixClaim(db, run.repoId, {
+        number: run.prNumber,
+        head: run.headRef,
+      })
+    : null
+  // Until the fix run is done with its branch, its head is not looked at, and
+  // what was asked in the chat waits too.
+  const waits = claimed !== null || run.heldById !== null
   // Written while its session ended: that comes before the merge.
   const [unheard] = await unheardOf(db, run.id)
-  if (unheard && run.state === "checking") {
+  if (unheard && run.state === "checking" && !waits) {
     const by = unheard.authorName ?? run.askedBy ?? ""
     const queued = await queueAgain(db, run, by, now)
     if (queued.ok) await wakeRepo(db, run.repoId, "asked in the chat")
@@ -2557,14 +2566,6 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     await settleMerged(db, run, now)
     return
   }
-  const claimed = run.merge
-    ? await fixClaim(db, run.repoId, {
-        number: run.prNumber,
-        head: run.headRef,
-      })
-    : null
-  // Until the fix run is done with its branch, its head is not looked at.
-  const waits = claimed !== null || run.heldById !== null
   const at = { pr, linked, sha: waits ? run.headSha : sha }
   if (await overtaken(db, run, now, at, {})) return
   if (claimed) {

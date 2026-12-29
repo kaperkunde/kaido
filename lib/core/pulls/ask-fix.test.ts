@@ -5,7 +5,7 @@ import { registry } from "@/lib/core/actions/registry"
 import { messagesOf } from "@/lib/core/chat/messages"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin } from "@/test/factories"
+import { makeAdmin, makeFixRun, makeIssue } from "@/test/factories"
 import {
   createFakeLlm,
   resetOverrides,
@@ -148,6 +148,53 @@ describe("the chat of a pull request", () => {
     expect(bench.calls("mergePullRequest")).toEqual([])
     const run = await bench.run(at.repo.id)
     expect(run.state).toBe("running")
+    expect(bench.sessions()[0]!.run.task).toContain("Leave the old name in.")
+  })
+
+  it("waits quietly with a merge while a fix run has the branch", async () => {
+    const at = await setUp({ checks: [ciCheck("pending")] })
+    await press(at)
+    await readPulls(test.db, bench.now())
+    await say(at, "Leave the old name in.")
+    const link = await test.db.appRepo.findFirstOrThrow({
+      where: { repoId: at.repo.id },
+    })
+    const issue = await makeIssue(test.db, {
+      appId: link.appId,
+      status: "fix_running",
+    })
+    const fix = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: at.repo.id,
+      state: "paused",
+      abandonReason: "needs_person",
+      strategy: "pr",
+      prNumber: 1,
+      branch: at.open.head,
+    })
+    await bench.pass()
+    const lines = async () =>
+      ((await bench.run(at.repo.id)).timeline as unknown[]).length
+    const before = await lines()
+    for (let i = 0; i < 5; i++) {
+      await bench.pass()
+      expect(await bench.run(at.repo.id)).toMatchObject({
+        state: "checking",
+        heldById: fix.id,
+      })
+    }
+    expect(await lines()).toBe(before)
+    expect(bench.sessions()).toEqual([])
+
+    // The fix run lets go: now the fixer reads it, before the merge.
+    await test.db.fixRun.update({
+      where: { id: fix.id },
+      data: { state: "pr_open" },
+    })
+    fakes.forge.checks.set(`sha:${at.open.head}`, [ciCheck("passed")])
+    for (let i = 0; i < 3; i++) await bench.pass()
+    expect(bench.calls("mergePullRequest")).toEqual([])
+    expect((await bench.run(at.repo.id)).state).toBe("running")
     expect(bench.sessions()[0]!.run.task).toContain("Leave the old name in.")
   })
 

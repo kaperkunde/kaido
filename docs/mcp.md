@@ -93,7 +93,10 @@ GitHub or Forgejo, or on a pull request, it is posted there too. `add_note` and
 `add_fixer_comment` stay in Kaido. `notSent` in the answer says why nobody goes
 on with it now: the comment is there all the same, so do not add it again. What
 the forge did not take after several tries is in `notPosted` of `get_chat`, and
-`post_comment_again` tries once more.
+`post_comment_again` tries once more. Where the comment repeats a few words from
+a private report and anyone could read it, nothing is saved yet and the answer is
+a warning: show it to the person, and call again with `repeats`, `post` or
+`keep`, as they choose.
 
 `move_issue`, and `approve_review` where the suggestion is a move, answer with a
 warning when the issue comes from private work and the repository may be public.

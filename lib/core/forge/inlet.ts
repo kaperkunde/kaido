@@ -565,10 +565,15 @@ export async function handlePullComment(
   return addComment(db, repo, issue ? { issue } : { number }, comment, now)
 }
 
+/** An app wrote it under a person's name. A bot's own comments are the bot's. */
+const isByApp = (comment: ForgeComment) =>
+  Boolean(comment.viaApp) && !comment.isBot
+
 /**
  * A comment by the reporter on an issue Kaido asked about is their reply; so is
  * one that comes while its app is being chosen, or after a run found nothing to
- * fix in a trusted request: the reviewer has to read what they say to that.
+ * fix in a trusted request: the reviewer has to read what they say to that. What
+ * an app posted under their name is no word of theirs, only information.
  */
 export async function handleForgeComment(
   db: Db,
@@ -580,7 +585,9 @@ export async function handleForgeComment(
   return withLock(`inlet:${repo.id}:${number}`, async () => {
     // Before anything can drop the comment: a quoted reply carries Kaido's
     // marker too. Kaido itself never writes as the account that asked.
-    await markReply(db, repo.id, number, comment.authorId, now)
+    if (!isByApp(comment)) {
+      await markReply(db, repo.id, number, comment.authorId, now)
+    }
     if (isKaidos(comment.body) || !comment.body.trim()) return "ignored"
     if (comment.isBot && !repo.pullBotIssues) return "ignored"
     if (await isOwnLogin(db, comment.author)) return "ignored"
@@ -588,9 +595,10 @@ export async function handleForgeComment(
     const { issue } = await findLinked(db, repo.id, number)
     if (!issue || issue.status === "closed") return "ignored"
     if (
-      issue.status !== "waiting_reporter" &&
-      !issue.appRouting &&
-      !(await foundNothing(db, issue.id))
+      isByApp(comment) ||
+      (issue.status !== "waiting_reporter" &&
+        !issue.appRouting &&
+        !(await foundNothing(db, issue.id)))
     ) {
       return addComment(db, repo, { issue }, comment, now)
     }
