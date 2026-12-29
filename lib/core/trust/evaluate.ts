@@ -218,14 +218,20 @@ export async function trustedReports(
   })
 }
 
-/** Nobody else has a word in this issue. */
-export async function onlyTrustedReports(
+/**
+ * Nobody else has a word in this issue: no report, and no comment from the
+ * forge. A trusted person's comment there is one of the team's (`activityId`).
+ */
+export async function onlyTrustedWords(
   db: Db,
   issue: IssueKey,
 ): Promise<boolean> {
-  const [trusted, all] = await Promise.all([
+  const [trusted, all, comments] = await Promise.all([
     trustedReports(db, issue),
     db.report.count({ where: { issueId: issue.id } }),
+    db.message.count({
+      where: { issueId: issue.id, from: "forge", activityId: null },
+    }),
   ])
-  return all > 0 && trusted.length === all
+  return all > 0 && trusted.length === all && comments === 0
 }

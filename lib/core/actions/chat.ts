@@ -2,7 +2,7 @@ import { fail, ok } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
 import { callOf } from "@/lib/core/cards/call"
-import { comment } from "@/lib/core/chat/comment"
+import { comment, postedAs } from "@/lib/core/chat/comment"
 import { MESSAGE_MAX, messagesOf } from "@/lib/core/chat/messages"
 import {
   aboutOf,
@@ -19,11 +19,12 @@ import {
   type ActionCtx,
   type AnyAction,
 } from "@/lib/core/contracts/action"
+import { failedPosts, postAgain } from "@/lib/core/forge/post"
 import { moveIssue } from "@/lib/core/issues/move"
 import { holdPull, resumeIssue, resumePull } from "@/lib/core/issues/hold"
 import { stateSchema } from "@/lib/core/state/schema"
 import type { Message } from "@/lib/generated/prisma/client"
-import { CHAT } from "@/lib/strings/chat"
+import { CHAT, COMMENT_SAID } from "@/lib/strings/chat"
 
 import { actions as fix } from "./fix"
 import { actions as pcp } from "./pcp"
@@ -177,10 +178,17 @@ export const getChat = defineAction({
   name: "get_chat",
   title: "Read the chat of an issue or a pull request",
   description:
-    "Use this when you need what was said about an issue or a pull request in its chat, for example whether the fixer has answered. The newest hundred, oldest first.",
+    "Use this when you need what was said about an issue or a pull request in its chat, for example whether the fixer has answered. The newest hundred, oldest first. notPosted has the comments that never got to the forge.",
   kind: "read",
   input: z.object(target),
-  output: z.object({ messages: z.array(messageOut) }),
+  output: z.object({
+    messages: z.array(messageOut),
+    notPosted: z
+      .array(z.object({ id: z.string(), text: z.string(), at: z.string() }))
+      .describe(
+        "Comments that GitHub or Forgejo did not take and Kaido has stopped trying: post_comment_again.",
+      ),
+  }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
@@ -189,9 +197,21 @@ export const getChat = defineAction({
     const found = await aboutOf(ctx.db, org.orgId, at)
     if (!found.ok) return found
     const rows = await messagesOf(ctx.db, found.about)
-    return ok({ messages: rows.map(view) })
+    const failed = await failedPosts(ctx.db, found.about)
+    return ok({
+      messages: rows.map(view),
+      notPosted: failed.map(({ id, body, createdAt }) => ({
+        id,
+        text: body,
+        at: createdAt.toISOString(),
+      })),
+    })
   },
 })
+
+const postedOut = z.enum(["sent", "waits", "failed"])
+const POSTED =
+  "sent: it is on the forge. waits: the forge did not take it yet, Kaido tries again. failed: Kaido has stopped trying (post_comment_again)."
 
 export const addComment = defineAction({
   name: "add_comment",
@@ -215,14 +235,15 @@ export const addComment = defineAction({
       .describe("Also give it to triage or the fixer now."),
   }),
   output: z.object({
-    posted: z
-      .enum(["sent", "waits"])
-      .nullable()
-      .describe(
-        "sent: it is on the forge. waits: the forge did not take it yet, Kaido tries again. Null: it stays in Kaido.",
-      ),
+    posted: postedOut.nullable().describe(`${POSTED} Null: it stays in Kaido.`),
     kept: z.string().nullable().describe("Why it was not posted."),
     messages: z.array(messageOut).describe("With send: what came back."),
+    notSent: z
+      .string()
+      .nullable()
+      .describe(
+        "With send: why nobody goes on with it now. The comment is saved and posted all the same: do not add it again.",
+      ),
   }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
@@ -237,19 +258,51 @@ export const addComment = defineAction({
       now: ctx.now,
     })
     if (!done.ok) return done
-    const { posted, kept } = done
-    if (!input.send) return ok({ posted, kept, messages: [] })
+    const { posted, kept, message } = done
+    if (!input.send) return ok({ posted, kept, messages: [], notSent: null })
     const said = await sendOn(ctx.db, {
       orgId: org.orgId,
       target: at,
       text: input.text,
+      message,
       by: by(ctx),
       run: runOf(ctx),
       now: ctx.now,
     })
-    return said.ok
-      ? ok({ posted, kept, messages: said.messages.map(view) })
-      : fail(said.code, `${CHAT.saved} ${said.message}`)
+    // No error: the comment is there, and a second try would double it.
+    return ok({
+      posted,
+      kept,
+      messages: said.ok ? said.messages.map(view) : [],
+      notSent: said.ok ? null : said.message,
+    })
+  },
+})
+
+export const postCommentAgain = defineAction({
+  name: "post_comment_again",
+  title: "Post a comment again that did not get to the forge",
+  description:
+    "Use this when a person wants a comment posted after all that GitHub or Forgejo did not take (notPosted in get_chat). Kaido looks first whether it is there, so it is never posted twice.",
+  kind: "write",
+  destructive: true,
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    id: z.string().min(1).max(64).describe("Its id in notPosted."),
+  }),
+  output: z.object({ posted: postedOut.describe(POSTED) }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const post = await postAgain(ctx.db, {
+      orgId: org.orgId,
+      id: input.id,
+      now: ctx.now,
+    })
+    return post
+      ? ok({ posted: postedAs(post) })
+      : fail("NOT_FOUND", COMMENT_SAID.noPost)
   },
 })
 
@@ -263,6 +316,12 @@ export const moveToRepository = defineAction({
   input: z.object({
     number,
     repoId: repoId.describe("The repository the fix belongs in."),
+    acceptPublic: z
+      .boolean()
+      .default(false)
+      .describe(
+        "The issue comes from private work and that repository may be public: true only once the person was told so and said yes.",
+      ),
   }),
   output: z.object({
     number: z.number().int().describe("The issue that is fixed there."),
@@ -278,6 +337,7 @@ export const moveToRepository = defineAction({
     return moveIssue(ctx.db, {
       issueId: issue.id,
       repoId: input.repoId,
+      acceptPublic: input.acceptPublic,
       by: by(ctx),
       now: ctx.now,
     })
@@ -355,4 +415,10 @@ const own: AnyAction[] = [
   resumePullRequest,
 ]
 
-export const actions: AnyAction[] = [chat, getChat, addComment, ...own]
+export const actions: AnyAction[] = [
+  chat,
+  getChat,
+  addComment,
+  postCommentAgain,
+  ...own,
+]

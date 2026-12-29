@@ -1,7 +1,9 @@
 import { publishable } from "./outlet"
 import { forgeFor } from "./adapters"
+import type { PullRef } from "@/lib/core/cards/types"
 import type { Db } from "@/lib/db"
 import type { ForgePost } from "@/lib/generated/prisma/client"
+import { forgeNames } from "@/lib/strings/forge"
 
 /**
  * Comments that a person writes in Kaido and that also go to the forge. Each is
@@ -52,6 +54,48 @@ const isConfidential = async (db: Db, { issueId, repoId, number }: ForgePost) =>
       ],
     },
   })) > 0
+
+/**
+ * Those Kaido gave up on, for a person to see. A confidential issue's never
+ * leave, so nothing is missing there.
+ */
+export async function failedPosts(
+  db: Db,
+  about: { issueId: string } | { pull: PullRef },
+): Promise<(ForgePost & { forge: string })[]> {
+  const rows = await db.forgePost.findMany({
+    where: {
+      state: "failed",
+      ...("issueId" in about ? { issueId: about.issueId } : about.pull),
+    },
+    orderBy: { createdAt: "asc" },
+    include: {
+      repo: { select: { connection: { select: { provider: true } } } },
+    },
+  })
+  const secret = await Promise.all(rows.map((row) => isConfidential(db, row)))
+  return rows
+    .filter((_, index) => !secret[index])
+    .map(({ repo, ...row }) => ({
+      ...row,
+      forge: forgeNames[repo.connection.provider],
+    }))
+}
+
+/** Tries one of them again now, with all its tries anew. Null: it is gone. */
+export async function postAgain(
+  db: Db,
+  { orgId, id, now }: { orgId: string; id: string; now: Date },
+): Promise<ForgePost | null> {
+  await db.forgePost.updateMany({
+    where: { id, orgId, state: "failed" },
+    // Not from the first: it may have arrived, so it is looked for.
+    data: { state: "pending", attempts: 1, nextAttemptAt: now },
+  })
+  const post = await db.forgePost.findFirst({ where: { id, orgId } })
+  if (post?.state !== "pending") return post
+  return (await sendPost(db, post, now)) ?? post
+}
 
 type Sent = { ok: true } | { ok: false; error: string; final?: boolean }
 

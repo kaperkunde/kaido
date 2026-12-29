@@ -35,7 +35,7 @@ export const COMMENTS_MAX = 5000
 const HEADING = 20
 const sizeOf = (body: string) => scrub(body).length + HEADING
 /** The same words twice within this long is a double click. */
-const REPEAT_MS = 60 * 1000
+export const REPEAT_MS = 60 * 1000
 
 export function issueComments(db: Db, issueId: string) {
   return db.activityEntry.findMany({
@@ -407,6 +407,7 @@ export async function addFixerComment(
     /**
      * The same words from this person are not added again, however old, until
      * a run of the issue ends or asks: after that they answer something new.
+     * Without it only a double click is one comment, and in the chat none is.
      */
     once?: boolean
     /** Only kept: a session that waits does not go on with it. */
@@ -418,6 +419,8 @@ export async function addFixerComment(
     failed: number[]
     /** A run has it, or takes it up in its turn. */
     taken: boolean
+    /** It was there already. */
+    repeated: boolean
   }>
 > {
   const { issueId, body, by, now, once, saveOnly, messageId } = input
@@ -429,18 +432,24 @@ export async function addFixerComment(
     const since = once
       ? await lastStop(db, issueId)
       : new Date(now.getTime() - REPEAT_MS)
-    const before = await db.activityEntry.findFirst({
-      where: {
-        issueId,
-        type: "fixer_comment",
-        body,
-        authorId: by.userId,
-        ...(since ? { createdAt: { gt: since } } : {}),
-      },
-      include: {
-        deliveries: { include: { fixRun: { select: { number: true } } } },
-      },
-    })
+    // In the chat the same words again are something new: "yes", to the next
+    // question.
+    const isNew = Boolean(messageId) && !once
+    const before = isNew
+      ? null
+      : await db.activityEntry.findFirst({
+          where: {
+            issueId,
+            type: "fixer_comment",
+            body,
+            authorId: by.userId,
+            ...(since ? { createdAt: { gt: since } } : {}),
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          include: {
+            deliveries: { include: { fixRun: { select: { number: true } } } },
+          },
+        })
     if (before) {
       await inChat(before.id)
       const goesOn = saveOnly
@@ -455,6 +464,7 @@ export async function addFixerComment(
         sentTo,
         failed: numbers(false),
         taken: goesOn || sentTo.length > 0,
+        repeated: true,
       })
     }
     const comment = await db.activityEntry.create({
@@ -485,6 +495,11 @@ export async function addFixerComment(
     const goesOn = saveOnly
       ? false
       : await resumeWith(db, issueId, comment.id, by, now)
-    return ok({ sentTo, failed, taken: goesOn || sentTo.length > 0 })
+    return ok({
+      sentTo,
+      failed,
+      taken: goesOn || sentTo.length > 0,
+      repeated: false,
+    })
   })
 }

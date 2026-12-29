@@ -347,6 +347,32 @@ describe("the note for the person who merges", () => {
     expect((await read(id)).mergeNote).toContain(said)
   })
 
+  it.each([
+    ["another, private repository", true, false],
+    ["another, public one", false, true],
+  ])("of an issue from %s", async (_, other, shown) => {
+    const at = await setUp({ private: false })
+    const from = await makeRepo(test.db, {
+      orgId: at.repo.orgId,
+      private: other,
+    })
+    const id = await queue(at)
+    await test.db.report.updateMany({
+      where: { issueId: (await read(id)).issueId },
+      data: { channel: "forge", repoId: from.id },
+    })
+    await pass()
+    const { repo } = await push(
+      id,
+      undefined,
+      "KAIDO-NOTE\nWhat: times are right.",
+    )
+    await pass()
+    const [pull] = prsOf(repo)
+    expect(pull!.title.includes("Sync fails")).toBe(shown)
+    expect(pull!.body.includes("times are right")).toBe(shown)
+  })
+
   it("names one that only another app reads", async () => {
     const at = await setUp({ private: false })
     const other = await makeApp(test.db, { orgId: at.repo.orgId })

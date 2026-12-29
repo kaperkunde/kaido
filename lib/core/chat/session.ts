@@ -67,7 +67,19 @@ export async function keepReply(
     ...("fix" in run ? { fixRunId: run.fix.id } : { pullRunId: run.pull.id }),
     now,
   })
-  await settle(db, about, "done")
+  if ("fix" in run) await settle(db, about, "done")
+  else {
+    await db.message.updateMany({
+      where: {
+        ...whereOf(about),
+        from: "person",
+        state: "waiting",
+        // What no session had yet is not answered by this.
+        NOT: { pullRunId: { not: null }, sentAt: null },
+      },
+      data: { state: "done" },
+    })
+  }
   return true
 }
 

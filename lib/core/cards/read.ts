@@ -3,7 +3,7 @@ import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
 import { itemsOf } from "@/lib/core/issues/overview"
 import { rowInclude } from "@/lib/core/issues/query"
 import { shortRepo } from "@/lib/core/issues/labels"
-import { movesTo } from "@/lib/core/issues/move"
+import { movesTo, moveWarning } from "@/lib/core/issues/move"
 import { callsAsked } from "@/lib/core/pcp/calls"
 import {
   listOpenPulls,
@@ -86,6 +86,10 @@ async function issueCardsOf(
     const run = await liveRun(db, row.id)
     const permission = asking.find(({ issueId }) => issueId === row.id)
     const { forgeRepo } = row
+    const move =
+      item.recommended?.kind === "fix"
+        ? await movesTo(db, row, item.recommended.repoId)
+        : null
     cards.set(
       row.id,
       issueCard({
@@ -106,10 +110,10 @@ async function issueCardsOf(
           : null,
         fixedIn: fixedIn.get(row.id) ?? null,
         busy: run !== null && !goesOnWithFix(run),
-        move:
-          item.recommended?.kind === "fix"
-            ? await movesTo(db, row, item.recommended.repoId)
-            : null,
+        move: move && {
+          ...move,
+          warning: await moveWarning(db, row, move.repoId),
+        },
         mayTriage:
           reviewer &&
           row.fixerSince === null &&
