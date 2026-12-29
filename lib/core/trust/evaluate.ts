@@ -1,4 +1,5 @@
 import type { Db, DbTx } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { trustActivity } from "@/lib/strings/trust"
 
 import { textHash, TRUSTED_TEXT_MAX } from "./text"
@@ -240,8 +241,19 @@ export async function heardOn(
 }
 
 /**
+ * Comments from the forge that are somebody else's word. A trusted person's is
+ * one of the team's (`activityId`), and what the issue's own fix session posted
+ * says nothing new (`fixRunId`).
+ */
+export const OTHERS_COMMENTS = {
+  from: "forge",
+  activityId: null,
+  fixRunId: null,
+} satisfies Prisma.MessageWhereInput
+
+/**
  * Nobody else has a word in this issue: no report, and no comment from the
- * forge. A trusted person's comment there is one of the team's (`activityId`).
+ * forge (`OTHERS_COMMENTS`).
  */
 export async function onlyTrustedWords(
   db: Db,
@@ -251,7 +263,7 @@ export async function onlyTrustedWords(
     trustedReports(db, issue),
     db.report.count({ where: { issueId: issue.id } }),
     db.message.count({
-      where: { issueId: issue.id, from: "forge", activityId: null },
+      where: { issueId: issue.id, ...OTHERS_COMMENTS },
     }),
   ])
   return all > 0 && trusted.length === all && comments === 0

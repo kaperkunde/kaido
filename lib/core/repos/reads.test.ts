@@ -281,6 +281,21 @@ describe("a private name in what leaves the team", () => {
     })
   })
 
+  it.each([
+    ["a public fix", { uiPrivate: true }, false],
+    [
+      "a fix that is private too",
+      { uiPrivate: true, fixedPrivate: true },
+      true,
+    ],
+    ["a public fix, of a public one", {}, true],
+  ])("in triage's reasoning, for %s", async (_, setup, kept) => {
+    const at = await setUp(setup)
+    await review(at, { reasoning: "The button is in acme/ui." })
+    const task = (await pass())!.run.task
+    expect(task.includes("The button is in")).toBe(kept)
+  })
+
   it("is no hit inside a word, or when the repository is public", async () => {
     const at = await setUp({ uiPrivate: true })
     await ask(at, { question: "Which guide? Is it quick?" })

@@ -6,6 +6,7 @@ import type {
 import { liveRun } from "@/lib/core/fix/live"
 import { askToTryAgain, lastFix } from "@/lib/core/review/try-again"
 import { addFixerComment, COMMENTS_MAX } from "@/lib/core/fix/comments"
+import { LISTENING } from "@/lib/core/fix/states"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { issueOfPull } from "@/lib/core/issues/hold"
 import { notifyWatchers } from "@/lib/core/notify"
@@ -489,12 +490,42 @@ async function foundNothing(db: Db, issueId: string): Promise<boolean> {
   return Boolean(run?.trustedPerson && foundBy(run))
 }
 
+/** The GitHub App that Claude Code's cloud sessions post through. */
+const SESSION_APP = "claude"
+const SESSION_LINK = /claude\.ai\/code\/(?:session|cse)_(\w+)/g
+
+/**
+ * The fix run of this issue whose session posted a comment, or null: through
+ * that app, under a trusted requester's account, while a session works on this
+ * very issue, and with a link to no other session.
+ */
+async function postedBySession(
+  db: Db,
+  issue: Issue,
+  comment: ForgeComment,
+): Promise<string | null> {
+  if (comment.viaApp !== SESSION_APP) return null
+  const run = await db.fixRun.findFirst({
+    where: {
+      issueId: issue.id,
+      state: { in: ["starting", ...LISTENING] },
+      sessionId: { not: null },
+    },
+    orderBy: { number: "desc" },
+    select: { id: true, sessionId: true },
+  })
+  const own = run?.sessionId?.replace(/^(?:session|cse)_/, "")
+  const linked = [...comment.body.matchAll(SESSION_LINK)]
+  return run && linked.every(([, id]) => id === own) ? run.id : null
+}
+
 /**
  * What a person wrote on the forge, as a comment on the issue or the pull
  * request. It is information: triage and the fixer get it quoted. Only a
  * trusted requester's counts as the team's, for the account that signed for the
- * delivery wrote it; what an app posted under their name does not. Somebody the
- * app has blocked says nothing here either. It starts nothing.
+ * delivery wrote it; what an app posted under their name does not. What the
+ * issue's own fix session posted is kept with its run. Somebody the app has
+ * blocked says nothing here either. It starts nothing.
  */
 async function addComment(
   db: Db,
@@ -511,17 +542,17 @@ async function addComment(
     : (await appsUsing(db, repo.id)).map((app) => app.id)
   if ((await blockedIn(db, apps, comment.author)).length > 0) return "ignored"
   const [entry] =
-    issue &&
-    comment.authorId &&
-    !comment.viaApp &&
-    repo.connection.provider === "github"
+    issue && comment.authorId && repo.connection.provider === "github"
       ? await listedEntries(db, issue, { githubIds: [comment.authorId] })
       : []
+  const fixRunId =
+    issue && entry ? await postedBySession(db, issue, comment) : null
   const { count } = await db.message.createMany({
     skipDuplicates: true,
     data: {
       orgId: repo.orgId,
       issueId: issue?.id ?? null,
+      fixRunId,
       ...("number" in to ? { repoId: repo.id, prNumber: to.number } : {}),
       from: "forge",
       authorName: comment.author,
@@ -532,7 +563,7 @@ async function addComment(
     },
   })
   if (count === 0) return "ignored"
-  if (issue && entry) {
+  if (issue && entry && !comment.viaApp) {
     const { id } = await db.message.findUniqueOrThrow({
       where: { forgeRef },
       select: { id: true },

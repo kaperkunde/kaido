@@ -21,7 +21,7 @@ import { whatFails } from "@/lib/core/pulls/failures"
 import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { readsForSession } from "@/lib/core/repos/reads"
-import type { Requester } from "@/lib/core/trust/evaluate"
+import { heardOn, type Requester } from "@/lib/core/trust/evaluate"
 import {
   handToPerson,
   lostWords,
@@ -417,7 +417,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       reports: {
         where: { pendingEmail: false, NOT: without },
         orderBy: { createdAt: "asc" },
-        select: { id: true, text: true },
+        select: { id: true, text: true, reporterId: true },
         take: 200,
       },
     },
@@ -490,12 +490,16 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const ended = run.waitNote ? await waitEnded(db, run, now) : null
   if (run.waitNote && !ended) return
 
+  // Built on trust until its requester answered: still only their words.
+  const heard =
+    !trusted && verdict?.trustedName ? await heardOn(db, issue) : null
   // Trusted: only what trusted people wrote. Not the other reports, nor what
   // the reviewer wrote after reading them.
   // The texts are the ones the check just read.
   const used = trusted
     ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
-    : issue.reports
+    : issue.reports.filter((row) => !heard || heard.includes(row.reporterId))
+  const reasoning = (!trusted && verdict?.reasoning) || null
   const comments = await taskComments(db, issue.id)
   // One that only reproduces has nothing to ask.
   const askCall =
@@ -509,7 +513,9 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     issueNumber: issue.number,
     title: trusted ? null : issue.title,
     summary: trusted ? null : issue.publicSummary,
-    reasoning: trusted ? null : verdict?.reasoning || null,
+    // Triage may have read the name of a private repository.
+    reasoning:
+      reasoning && (await namesPrivate(db, run, reasoning)) ? null : reasoning,
     reports: used.map((report) => report.text),
     baseBranch: run.baseBranch,
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
@@ -531,7 +537,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     said: await saidBefore(
       db,
       { orgId: run.orgId, issueId: issue.id },
-      { persons: false, trusted: trusted !== null },
+      { persons: false, trusted: Boolean(trusted ?? heard) },
     ),
     step: run.step,
     ...(run.step === "fix" && run.testBranch

@@ -1,4 +1,5 @@
 import { UNTRUSTED_RULE, quoteUntrusted } from "@/lib/core/security/quote"
+import { heardOn } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { RESUME } from "@/lib/strings/fix"
@@ -23,6 +24,12 @@ function lastTold(run: FixRun): Date {
 export async function repliesFor(db: Db, run: FixRun): Promise<string | null> {
   // A trusted run reads nothing that others wrote (`answered`).
   if (run.trustedPerson) return null
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { id: true, orgId: true, appId: true },
+  })
+  // Nor does one that was until its requester answered: only their words.
+  const heard = await heardOn(db, issue)
   const replies = await db.report.findMany({
     where: {
       issueId: run.issueId,
@@ -31,6 +38,7 @@ export async function repliesFor(db: Db, run: FixRun): Promise<string | null> {
       pendingEmail: false,
       createdAt: { gt: lastTold(run) },
       NOT: await leftOutOf(db, run),
+      ...(heard ? { reporterId: { in: heard } } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: REPLIES_MAX,

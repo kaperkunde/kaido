@@ -1,5 +1,5 @@
 import { hashToken } from "@/lib/core/security/tokens"
-import { trustedReports } from "@/lib/core/trust/evaluate"
+import { OTHERS_COMMENTS, trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
@@ -49,12 +49,18 @@ export async function untrustedNeedsPerson(
       outage: true,
       mainBranch: true,
       org: { select: { askUntrusted: true } },
-      _count: { select: { reports: { where: { kind: "reply" } } } },
+      _count: {
+        select: {
+          reports: { where: { kind: "reply" } },
+          messages: { where: OTHERS_COMMENTS },
+        },
+      },
     },
   })
   if (!issue.org.askUntrusted) return null
-  // Kaido writes the report of these itself. Others can only reply.
-  if ((issue.outage || issue.mainBranch) && issue._count.reports === 0) {
+  // Kaido writes the report of these itself. Others can only reply or comment.
+  const { reports, messages } = issue._count
+  if ((issue.outage || issue.mainBranch) && reports + messages === 0) {
     return null
   }
   return (await fromTrusted(db, issueId)) ? null : UNTRUSTED_APPROVAL
@@ -125,7 +131,7 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
     include: {
       org: { select: { askUntrusted: true } },
       _count: {
-        select: { messages: { where: { from: "forge", activityId: null } } },
+        select: { messages: { where: OTHERS_COMMENTS } },
       },
       reports: {
         include: {
@@ -137,7 +143,7 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
     },
   })
   if (issue.reports.length === 0) return null
-  // A comment from the forge that is not one of the team's.
+  // A comment from the forge by somebody else.
   if (issue.org.askUntrusted && issue._count.messages > 0) return null
   const trusted = await trustedReports(db, issue)
   // As for their own fix: a person reads what they added first.
