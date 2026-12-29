@@ -177,6 +177,7 @@ export async function goOn(
                 appRouting: routing,
                 closeReason: null,
                 closedAt: null,
+                openedAt: now,
                 // Looked at again on the next run.
                 lastReviewedAt: null,
               }

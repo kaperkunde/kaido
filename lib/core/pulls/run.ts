@@ -794,9 +794,10 @@ async function goOn(
     RESUME.resumed,
   )
   if (!running) {
-    // Stopped, or written to, while the message went in.
+    // Stopped, put on hold, or written to, while the message went in.
     const current = await db.pullRun.findUnique({ where: { id: run.id } })
-    if (current && !isOver(current.state)) return
+    const works = current && !isOver(current.state)
+    if (works && current.sessionId === sessionId) return
     await fixer.stop(sessionId)
     await fixer.archive(sessionId)
   }

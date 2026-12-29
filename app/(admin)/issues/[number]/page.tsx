@@ -49,7 +49,11 @@ export default async function IssuePage({
   const { issue, awaiting, fixRepos, watchers, appChoice } = detail
   const provider = issue.provider ?? issue.forgeProvider ?? undefined
   const closed = issue.status === "closed"
-  const busy = closed || issue.status === "fix_running"
+  const busy =
+    closed ||
+    issue.status === "fix_running" ||
+    // Its pull request waits: `status` calls that open.
+    issue.state.reason === "merge"
 
   const reports = (
     <>

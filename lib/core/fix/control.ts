@@ -134,17 +134,27 @@ export async function retryFixRun(
   runId: string,
   by?: string,
 ): Promise<Result<{ runId: string; number: number }>> {
-  const run = await db.fixRun.findUnique({
+  const found = await db.fixRun.findUnique({ where: { id: runId } })
+  if (!found) return fail("NOT_FOUND", "That fix run does not exist.")
+  // Two at once would each find that no run is live.
+  return withIssueLock(found.issueId, () => retryLocked(db, runId, by))
+}
+
+async function retryLocked(
+  db: Db,
+  runId: string,
+  by: string | undefined,
+): Promise<Result<{ runId: string; number: number }>> {
+  const run = await db.fixRun.findUniqueOrThrow({
     where: { id: runId },
     include: { issue: true },
   })
-  if (!run) return fail("NOT_FOUND", "That fix run does not exist.")
   if (run.state !== "failed" && run.state !== "cancelled") {
     return fail("CONFLICT", "Only a failed or stopped run can be tried again.")
   }
   // Reproducing again leaves the issue as it is.
   if (run.reproduceOnly) {
-    return reproduceIssue(db, { issueId: run.issueId, repoId: run.repoId })
+    return queueReproduction(db, { issueId: run.issueId, repoId: run.repoId })
   }
   if (run.issue.status === "closed") {
     return fail("CONFLICT", "The issue is closed.")

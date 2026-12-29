@@ -45,7 +45,10 @@ export async function pullIsHeld(
   return (await heldPulls(db, repoId)).includes(prNumber)
 }
 
-/** Stops what works on a pull request. It starts again after Resume. */
+/**
+ * Stops what works on a pull request. It starts again after Resume. One in the
+ * queue can be about to start: writing to it makes that fail.
+ */
 export async function pausePull(
   db: Db,
   { repoId, prNumber }: { repoId: string; prNumber: number },
@@ -54,9 +57,13 @@ export async function pausePull(
 ): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const run = await db.pullRun.findFirst({
-      where: { repoId, prNumber, state: { in: PULL_BUSY } },
+      where: { repoId, prNumber, state: { in: ["queued", ...PULL_BUSY] } },
     })
     if (!run) return
+    if (run.state === "queued") {
+      if (await movePull(db, run, {}, now)) return
+      continue
+    }
     const paused = await movePull(
       db,
       run,
@@ -81,7 +88,10 @@ export async function pausePull(
   }
 }
 
-/** Refused only where a batch is merging it this moment. */
+/**
+ * Refused only where a batch is merging it this moment. One in the queue that
+ * is about to start looks for the hold itself (`machine.ts`).
+ */
 export async function pauseRuns(
   db: Db,
   issueId: string,

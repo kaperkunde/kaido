@@ -24,6 +24,7 @@ import { setIssueApp } from "@/lib/core/issues/app-choice"
 import { leftSchema, setConfidential } from "@/lib/core/issues/confidential"
 import { readRecommended } from "@/lib/core/issues/labels"
 import { issueDetail } from "@/lib/core/issues/detail"
+import { oldStatus } from "@/lib/core/issues/old-status"
 import {
   addNote,
   addWatcher,
@@ -321,7 +322,7 @@ const decider = (ctx: ActionCtx) => ({
 
 async function statusOf(ctx: ActionCtx, id: string) {
   const issue = await ctx.db.issue.findUniqueOrThrow({ where: { id } })
-  return issue.status
+  return (await oldStatus(ctx.db, [id]))(issue)
 }
 
 // ---------------------------------------------------------------------------

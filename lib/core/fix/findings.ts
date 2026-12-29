@@ -4,6 +4,7 @@ import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import { heldFor } from "@/lib/core/issues/held"
+import { oldStatus } from "@/lib/core/issues/old-status"
 import { overrides } from "@/lib/core/overrides"
 import { readsForPull, readsOf, sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
@@ -678,6 +679,7 @@ export async function fileFinding(
 const viewInclude = {
   issue: {
     select: {
+      id: true,
       number: true,
       status: true,
       orgId: true,
@@ -707,6 +709,10 @@ export async function findingViews(
     include: viewInclude,
     take: 50,
   })
+  const statusOf = await oldStatus(
+    db,
+    rows.flatMap((row) => row.issue?.id ?? []),
+  )
   return rows.map((row) => ({
     id: row.id,
     about: row.target,
@@ -716,7 +722,7 @@ export async function findingViews(
     held: row.issue ? null : row.held,
     issue: row.issue && {
       number: row.issue.number,
-      status: row.issue.status,
+      status: statusOf(row.issue),
       organization: row.issue.orgId === row.orgId ? null : row.issue.org.slug,
     },
     run: row.fixRun

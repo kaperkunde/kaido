@@ -25,6 +25,7 @@ import {
   readRecommended,
   shortRepo,
 } from "./labels"
+import { oldStatus } from "./old-status"
 import { issueRow, repoNames, rowInclude } from "./query"
 
 const REPORTS_SHOWN = 100
@@ -155,6 +156,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
         names,
         await reviewProgress(db, row.orgId, now),
         await stateOfIssue(db, row, now),
+        await oldStatus(db, [row.id]),
       ),
       id: row.id,
       appId: row.appId,

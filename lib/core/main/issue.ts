@@ -325,6 +325,7 @@ async function failing(
           status: "open",
           closeReason: null,
           closedAt: null,
+          openedAt: now,
           lastReportAt: now,
         },
       })

@@ -1,5 +1,6 @@
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { giveCard } from "@/lib/core/review/card"
+import { putQuestion } from "@/lib/core/review/put-question"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { trustActivity, trustNotes } from "@/lib/strings/trust"
@@ -44,29 +45,15 @@ export async function handToPerson(
   why: { note: string; activity: string },
 ) {
   await withIssueLock(run.issueId, async () => {
-    const { count } = await db.issue.updateMany({
-      where: { id: run.issueId, status: { not: "closed" } },
-      data: { status: "waiting_review" },
+    const id = await putQuestion(db, run.issueId, {
+      // Approving it gives a pull request: it cannot merge on its own.
+      recommended: { kind: "fix", repoId: run.repoId, delivery: "pr" },
+      reasoning: why.note,
+      trustedName: run.trustedName,
+      createdAt: now,
     })
-    if (count === 0) return
-    await db.verdict.updateMany({
-      where: { issueId: run.issueId, state: "awaiting_review" },
-      data: { state: "replaced" },
-    })
-    const verdict = await db.verdict.create({
-      data: {
-        issueId: run.issueId,
-        source: "ai",
-        kind: "human_review",
-        // Approving it gives a pull request: it cannot merge on its own.
-        recommended: { kind: "fix", repoId: run.repoId, delivery: "pr" },
-        reasoning: why.note,
-        trustedName: run.trustedName,
-        state: "awaiting_review",
-        createdAt: now,
-      },
-    })
-    await giveCard(db, verdict.id)
+    if (!id) return
+    await giveCard(db, id)
     await db.activityEntry.create({
       data: {
         issueId: run.issueId,
