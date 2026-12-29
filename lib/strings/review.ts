@@ -400,6 +400,8 @@ export const QUEUE = {
   count: (total: number) =>
     `${total} ${total === 1 ? "issue needs" : "issues need"} you`,
   all: "All issues",
+  moreNeedYou: (count: number) =>
+    `${count} more ${count === 1 ? "issue needs" : "issues need"} you`,
   shown: (shown: number, total: number) =>
     `The oldest ${shown} of ${total}. The others follow once these are decided.`,
   open: (count: number) => `Decide ${count} waiting`,

@@ -112,8 +112,9 @@ export default async function FixRunPage({
         actions={
           <>
             <ExternalLink href={run.sessionUrl}>{RUNS.session}</ExternalLink>
-            {/* One that asks or waits has its own, beside what it says. */}
-            {!isFinal(run.state) &&
+            {/* A fix is held or closed on the card below. This has none. */}
+            {run.reproduceOnly &&
+              !isFinal(run.state) &&
               run.question !== "waiting" &&
               !run.permission &&
               !run.waitsOutside && <StopRun runId={run.id} />}

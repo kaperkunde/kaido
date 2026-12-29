@@ -491,6 +491,8 @@ export const PULL_ASK = {
   question: {
     merge: "May this be merged?",
     fix: "Send it back to the fixer?",
+    /** The fixer has not worked on it. */
+    fixFirst: "Send it to the fixer?",
     close_pull_request: "May this be closed without a merge?",
     hold: "Put this on hold?",
     retry: "Try again?",
@@ -501,7 +503,7 @@ export const PULL_ASK = {
   /** They have passed. */
   retryGreen: "Kaido tries again, and then merges it.",
   /** The step as it was named, where nobody wrote a question about it. */
-  step: (step: string) => `Is this done: “${step.replace(/[.!]+$/, "")}”?`,
+  step: (step: string) => `Is this done: “${step.replace(/[\s.!?…]+$/, "")}”?`,
   /** Where that is too long: the step is in the summary. */
   thatStep: "Is that done?",
   passed: "All checks passed.",

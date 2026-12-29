@@ -19,6 +19,8 @@ const pull: Parameters<typeof pullAsk>[0] = {
   toFix: false,
   dropped: false,
   fixable: true,
+  failing: [],
+  hadFixer: true,
   stuck: false,
   fixerAsks: false,
 }
@@ -87,11 +89,37 @@ describe("what is asked about a pull request", () => {
     ).toBe(question)
     // Else about the step itself, never "Can you see to it?".
     expect(asked({}).question).toBe("Is this done: “Move the data”?")
+    // One that is a question ends once.
+    expect(asked({ text: "Is the data moved?" }).question).toBe(
+      "Is this done: “Is the data moved”?",
+    )
     const long = "Move the data. ".repeat(20).trim()
     expect(asked({ text: long })).toMatchObject({
       question: PULL_ASK.thatStep,
       why: expect.stringContaining("Move the data."),
     })
+  })
+
+  it("sends it back only where the fixer had it", () => {
+    const red = { ...pull, red: true }
+    expect(pullAsk(red).question).toBe("Send it back to the fixer?")
+    expect(pullAsk({ ...red, hadFixer: false }).question).toBe(
+      "Send it to the fixer?",
+    )
+  })
+
+  it("says once how the checks went", () => {
+    const know = [PULL_ASK.passed]
+    expect(pullAsk({ ...pull, know, change: "It pins Node." }).why).toBe(
+      PULL_ASK.passed,
+    )
+    const change = "It pins Node, and all checks passed."
+    expect(pullAsk({ ...pull, know, change }).why).toBeUndefined()
+    const form = {
+      why: "The checks are green.",
+      recommended: { action: "merge" },
+    }
+    expect(pullAsk({ ...pull, know, form }).why).toBe(form.why)
   })
 
   it("takes the session's words, and adds what is missing", () => {
