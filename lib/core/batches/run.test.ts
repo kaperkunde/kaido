@@ -79,8 +79,13 @@ async function setUp(
   for (const number of numbers) await open(repo, number)
   return repo
 }
-async function open(repo: Repo, number: number, files = [`src/${number}.ts`]) {
-  bench.open(repo.fullName, number, { checks: own })
+async function open(
+  repo: Repo,
+  number: number,
+  files = [`src/${number}.ts`],
+  head = `topic-${number}`,
+) {
+  bench.open(repo.fullName, number, { checks: own, head })
   fakes.forge.patches.set(
     `${repo.fullName}#${number}`,
     files.map((path) => ({ path, patch: null })),
@@ -89,7 +94,7 @@ async function open(repo: Repo, number: number, files = [`src/${number}.ts`]) {
     orgId: repo.orgId,
     repoId: repo.id,
     number,
-    head: `sha:topic-${number}`,
+    head: `sha:${head}`,
     base: "main",
     by: "Kim",
     mcp: false,
@@ -736,13 +741,32 @@ describe("one that fails in another way at its last test", () => {
 
   it("does not merge where the last test passes, but goes back", async () => {
     const repo = await setUp([1, 2], slow)
+    // It passed without the change: on the target branch's own commit.
+    fakes.forge.checks.set(
+      "sha:main",
+      jobs.map((name) => ciCheck("passed", name)),
+    )
     script("sha:topic-1", [HANG], [HANG], [])
     await over(repo, 1, 2)
     expect(await states(repo, 2)).toEqual(["merged"])
     expect((await bench.run(repo.id, 1)).state).not.toBe("merged")
     expect(await seenOf(repo, 1)).toMatchObject([
-      { name: HANG, seen: { with: { failed: 2, ran: 3 }, repeats: true } },
+      {
+        name: HANG,
+        seen: {
+          with: { failed: 2, ran: 3 },
+          without: { failed: 0, ran: 1 },
+          repeats: true,
+        },
+      },
     ])
+  })
+
+  it("lands where the check never ran without it", async () => {
+    const repo = await setUp([1, 2], slow)
+    script("sha:topic-1", [HANG], [HANG], [])
+    await over(repo, 1, 2)
+    expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
   })
 
   it("goes back also where the last failure is the target branch's too", async () => {
@@ -772,16 +796,64 @@ describe("one that fails in another way at its last test", () => {
     expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
   })
 
-  it("is tested anew after its session ran a job again", async () => {
-    const repo = await setUp([1], slow)
-    script("sha:topic-1", [HANG], [HANG])
+  /** Its session ran the job again and waits for the checks. */
+  async function ranAgain(repo: Repo) {
     await until(async () => (await bench.run(repo.id, 1)).state === "running")
     fakes.fixer.set((await bench.run(repo.id, 1)).sessionId!, {
       state: "turn_ended",
       lastMessage: { text: "KAIDO-WAIT: checks\nThe network was down." },
     })
+  }
+
+  it("lands after its session ran a job again, once it passed twice", async () => {
+    const repo = await setUp([1], slow)
+    script("sha:topic-1", [HANG], [HANG])
+    await ranAgain(repo)
     await until(async () => (await states(repo, 1))[0] === "merged")
-    expect(started()).toBe(4)
+    // Twice alone and the branch by itself, then twice more.
+    expect(started()).toBe(5)
+  })
+
+  it.each([
+    ["fails and then passes", [[HANG], []]],
+    ["passes and then fails", [[], [HANG]]],
+  ])("does not land after that where it %s", async (_, later) => {
+    const repo = await setUp([1], slow)
+    script("sha:topic-1", [HANG], [HANG], ...later)
+    await ranAgain(repo)
+    const failuresOf = async () =>
+      (await bench.run(repo.id, 1)).failures as { checks: unknown[] }[]
+    await until(async () => (await failuresOf()).length === 2)
+    expect(await states(repo, 1)).not.toEqual(["merged"])
+    expect((await failuresOf()).at(-1)!.checks).toMatchObject([
+      { name: HANG, seen: { with: { failed: 3, ran: 4 }, repeats: true } },
+    ])
+  })
+
+  it("is held to what failed before also with others and after a press", async () => {
+    const repo = await setUp([1], { ...slow, fixingEnabled: false })
+    script("sha:topic-1", [HANG], [HANG])
+    await over(repo, 1)
+    expect(await states(repo, 1)).toEqual(["stopped"])
+    await open(repo, 1)
+    await open(repo, 2)
+    // The target branch moved meanwhile: it is the same change still.
+    moveMain(repo, "sha:other")
+    const before = started()
+    await over(repo, 1, 2)
+    expect(await states(repo, 1, 2)).toEqual(["merged", "merged"])
+    expect(started()).toBe(before + 2)
+  })
+
+  it("starts anew once its code changed", async () => {
+    const repo = await setUp([1], { ...slow, fixingEnabled: false })
+    script("sha:topic-1", [HANG], [HANG])
+    await over(repo, 1)
+    const before = started()
+    await open(repo, 1, undefined, "topic-1-repaired")
+    await over(repo, 1)
+    expect(await states(repo, 1)).toEqual(["merged"])
+    expect(started()).toBe(before + 1)
   })
 
   it("does not go round for ever where it keeps failing", async () => {
@@ -873,7 +945,7 @@ describe("one that fails in another way at its last test", () => {
       const run = await at.read()
       expect(run.ciState).toBe("failed in its batch")
       expect(run.outcome).toContain(CHECKS.outcome.same)
-      expect(run.outcome).toContain(`${HANG} failed in 2 of 2 runs`)
+      expect(run.outcome).toContain(`${HANG} failed in 4 of 5 runs`)
       const { number, title } = fakes.forge.pullRequests.at(-1)!
       bench.open(at.repo.fullName, number, {
         checks: own,

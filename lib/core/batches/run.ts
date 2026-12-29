@@ -22,7 +22,7 @@ import {
   failedWith,
   passedOf,
   testedIn,
-  testsAround,
+  testsWith,
   type SeenRun,
 } from "./history"
 import { isCut, judgeBatch, leftOut, standsAt } from "./judge"
@@ -376,6 +376,7 @@ async function keep(
   batch: MergeBatch,
   runs: ForgeCheckRun[],
   failing: ForgeCheckRun[],
+  base?: ForgeCheckRun[],
 ): Promise<MergeBatch | null> {
   const sha = batch.sha!
   // A pass that did not finish kept it already.
@@ -391,31 +392,62 @@ async function keep(
     members: batch.control ? [] : membersOf(batch),
     failed,
     passed: passedOf(runs),
+    ...(base ? { basePassed: passedOf(base) } : {}),
   })
 }
 
-/** What failed so far with the one that is left in the batch. */
+/**
+ * What failed with this one while its batch was split, and `repeats`: what
+ * fails again and again with it, also in batches before, and never without it.
+ */
 async function seenWith(
   { db }: Place,
   batch: MergeBatch,
   { prNumber, headSha }: MergeEntry,
-): Promise<SeenRun[]> {
-  const tests = await testsAround(db, batch)
+): Promise<{ seen: SeenRun[]; repeats: SeenRun[] }> {
   const member = { number: prNumber, head: headSha }
-  return failedWith(tests, member, batch.baseSha!)
+  const tests = await testsWith(db, batch, member)
+  const all = failedWith(tests, member)
+  const now = failedWith(tests.slice(-1), member).map(({ name }) => name)
+  return {
+    seen: all.filter(({ name }) => now.includes(name)),
+    repeats: all.filter(({ seen }) => seen?.repeats),
+  }
 }
 
-/** Those that fail again and again with it, and never without it. */
-const repeating = async (
+/** Those that repeat with the one left in the batch, and failed in it too. */
+async function repeating(
   place: Place,
   batch: MergeBatch,
   entries: MergeEntry[],
-) =>
-  entries.length === 1
-    ? (await seenWith(place, batch, entries[0]!)).filter(
-        ({ seen }) => seen?.repeats,
-      )
-    : []
+): Promise<SeenRun[]> {
+  if (entries.length !== 1) return []
+  const { repeats } = await seenWith(place, batch, entries[0]!)
+  const here = testedIn(batch).filter(
+    ({ base, members }) => base === batch.baseSha && members.length > 0,
+  )
+  return repeats.filter(({ name }) =>
+    here.some(({ failed }) => failed.some((run) => run.name === name)),
+  )
+}
+
+/**
+ * Whether one that kept failing in a batch before has passed only once in this
+ * one: a single pass can be chance, also where it was tested with others.
+ */
+async function passedOnce(
+  place: Place,
+  batch: MergeBatch,
+  entries: MergeEntry[],
+): Promise<boolean> {
+  const passes = testedIn(batch).filter(({ failed }) => failed.length === 0)
+  if (passes.length > 1) return false
+  for (const entry of entries) {
+    const { repeats } = await seenWith(place, batch, entry)
+    if (repeats.length > 0) return true
+  }
+  return false
+}
 
 async function test(
   place: Place,
@@ -544,6 +576,11 @@ async function test(
       // Passing once does not undo that it fails again and again with this one.
       const again = await repeating(place, kept, entries)
       if (again.length > 0) return blame(place, kept, entries, again)
+      if (await passedOnce(place, kept, entries)) {
+        return Boolean(
+          await rebuild(place, kept, BATCH.passedOnce, { tries: 1 }),
+        )
+      }
       return ready(place, kept, entries, checks.runs)
     }
     case "failed":
@@ -592,7 +629,7 @@ async function blame(
   timedOut = false,
 ): Promise<boolean> {
   const names = failing.map(({ name }) => name)
-  const seen = await seenWith(place, batch, entries[0]!)
+  const { seen } = await seenWith(place, batch, entries[0]!)
   const others = seen.filter(({ name }) => !names.includes(name))
   await over(
     place,
@@ -667,7 +704,7 @@ async function red(
   const own = failing.filter(
     ({ name }) => standsAt(base.runs, name) !== "failed",
   )
-  const batch = await keep(place, current, runs, own)
+  const batch = await keep(place, current, runs, own, base.runs)
   if (!batch) return false
   if (own.length === 0) return onBase(batch)
   const names = BATCH.failed(own.map(({ name }) => name))
