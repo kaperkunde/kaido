@@ -6,6 +6,7 @@ import { PullCard } from "@/components/cards/show"
 import { StateLine } from "@/components/cards/state-line"
 import { Findings, WaitsForIssue } from "@/components/fix/findings"
 import { FixerNote } from "@/components/fix/fixer-words"
+import { RanOn } from "@/components/fix/ran-on"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { WaitsForMachine, WaitsOutside } from "@/components/fix/waits-outside"
 import { KeepFresh } from "@/components/pulls/keep-fresh"
@@ -78,6 +79,7 @@ export default async function PullRunPage({
               .join(" · ")}
           </span>
         </p>
+        <RanOn ranOn={run.ranOn} />
         {run.judged && <Judged {...run.judged} />}
         {run.outcome && run.outcome !== run.judged?.reason && (
           <p className="wrap-anywhere">{run.outcome}</p>

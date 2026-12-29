@@ -3,12 +3,15 @@ import type { Db } from "@/lib/db"
 import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
 import { RESUME } from "@/lib/strings/fix"
 
-import { getFixer } from "./fixer"
+import { fixerOf } from "./fixer"
 import { move } from "./store"
 
 /** Archiving is tidiness: a fixer that does not answer changes nothing. */
-export async function archiveSession(run: Pick<FixRun, "sessionId">) {
-  if (run.sessionId) await getFixer().archive(run.sessionId)
+export async function archiveSession(
+  db: Db,
+  run: Pick<FixRun, "sessionId" | "fixerId">,
+) {
+  if (run.sessionId) await (await fixerOf(db, run)).archive(run.sessionId)
 }
 
 /**
@@ -19,7 +22,7 @@ export async function archiveSession(run: Pick<FixRun, "sessionId">) {
 export async function settle(db: Db, run: FixRun): Promise<void> {
   if (run.state !== "paused" && run.state !== "pr_for_human") {
     // It is taken out of the archive again where a person says to go on.
-    await archiveSession(run)
+    await archiveSession(db, run)
   }
   try {
     await fixRunSettled(db, run.id)
@@ -59,6 +62,6 @@ export async function endPaused(
       now,
       closed ? RESUME.closed : RESUME.ended,
     )
-    if (ended && !goesOn) await archiveSession(ended)
+    if (ended && !goesOn) await archiveSession(db, ended)
   }
 }

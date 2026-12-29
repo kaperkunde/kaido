@@ -10,6 +10,7 @@ import { FixerAsk } from "@/components/fix/fixer-ask"
 import { FixerNote } from "@/components/fix/fixer-words"
 import { TestResult } from "@/components/fix/test-result"
 import { StopRun } from "@/components/fix/stop-run"
+import { RanOn } from "@/components/fix/ran-on"
 import { ExternalLink } from "@/components/fix/safe-link"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { PageHeader } from "@/components/shared/page-header"
@@ -148,6 +149,7 @@ export default async function FixRunPage({
             )}
           </span>
         </p>
+        <RanOn ranOn={run.ranOn} />
         {note && !run.permission && !isFinal(run.state) && (
           <p className="break-words">{note}</p>
         )}

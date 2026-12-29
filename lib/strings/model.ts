@@ -27,7 +27,7 @@ export const MODEL = {
   },
   tab: "AI model",
   title: "AI model",
-  lead: "Used for triage and for opinions on pull requests, in all organizations together. The fixer runs on your Claude account and is not counted here.",
+  lead: "Used for triage and for opinions on pull requests, in all organizations together. The fixer runs at its own session providers and is not counted here.",
   state: "State",
   month: (month: string) =>
     `Used in ${new Intl.DateTimeFormat("en-GB", {

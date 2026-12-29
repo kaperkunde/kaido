@@ -33,6 +33,14 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   mergeWorkflows: form.get("mergeWorkflows") === "on",
   judgeWorkflows: form.get("judgeWorkflows") === "on",
   environmentId: String(form.get("environmentId") ?? "").trim() || null,
+  providerEnvironments: Object.fromEntries(
+    [...form]
+      .filter(([name]) => name.startsWith("environmentAt:"))
+      .map(([name, value]) => [
+        name.slice("environmentAt:".length),
+        String(value).trim() || null,
+      ]),
+  ),
   // A form sends line ends as two characters; the limit counts one.
   instructions: form.has("instructions")
     ? String(form.get("instructions")).replace(/\r\n/g, "\n")
@@ -70,6 +78,10 @@ export const getFixerStatusAction = callAction(fix.getFixerStatus)
 export const setFixerPauseAction = callAction(fix.setFixerPause)
 export const startFixerLoginAction = callAction(fix.startLogin)
 export const finishFixerLoginAction = callAction(fix.finishLogin)
+export const connectFixerProviderAction = callAction(fix.connectProvider)
+export const updateFixerProviderAction = callAction(fix.updateProvider)
+export const setFixerChoiceAction = callAction(fix.setChoice)
+export const disconnectFixerProviderAction = callAction(fix.disconnectProvider)
 export const fileFixerFindingAction = callAction(fix.fileFixerFinding)
 export const getKaidoProblemAppAction = callAction(fix.getKaidoProblemApp)
 export const setKaidoProblemAppAction = callAction(fix.setKaidoProblemApp)

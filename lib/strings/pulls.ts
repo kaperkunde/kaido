@@ -346,7 +346,7 @@ export const PULL_RUN = {
   claimed: (run: number) => `Fix run #${run} is working on this one.`,
   fixingOff: "Fixing was turned off.",
   careOff: "Work on pull requests was turned off.",
-  signedOut: "The fixer is not signed in to Claude.",
+  signedOut: "The fixer is not signed in to its provider.",
   noSession: "The session could not be started.",
   lost: "The session was lost.",
   tooLong: "The session ran too long.",
@@ -398,7 +398,7 @@ export const PULL_RULE = {
   when: "It runs on the triage schedule, or when you press Run the fixer under Pull requests. Conflicts are taken up sooner, once nobody has pushed for an hour. It adds commits, and merges only if you turn that on. It closes a pull request only if nothing useful is left in it, or by the rule once that is on.",
   scheduledLimit: "Runs it may start by itself in 24 hours",
   scheduledHint:
-    "1 to 1,000. At most half of them go to conflicts. What you start with Run the fixer or Merge does not count. More runs use more of your Claude account.",
+    "1 to 1,000. At most half of them go to conflicts. What you start with Run the fixer or Merge does not count. More runs use more of what your session providers allow.",
   scheduledUsed: (used: number, limit: number) =>
     `${used} / ${limit} started in the last 24 hours.`,
   scheduledNext: (next: string) => `Next slot: ${new Date(next).toUTCString()}`,

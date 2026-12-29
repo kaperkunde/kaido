@@ -2,7 +2,7 @@ import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { RESUME } from "@/lib/strings/fix"
 
-import { getFixer } from "./fixer"
+import { fixerOf } from "./fixer"
 import { wakeRepo } from "./queue"
 import { archiveSession } from "./settle"
 import { UNFINISHED_STATES } from "./states"
@@ -41,8 +41,8 @@ export async function endRuns(
       )
       if (!ended) continue
       if (ended.sessionId) {
-        await getFixer().stop(ended.sessionId)
-        await archiveSession(ended)
+        await (await fixerOf(db, ended)).stop(ended.sessionId)
+        await archiveSession(db, ended)
       }
       await wakeRepo(db, ended.repoId, "issue closed")
     }

@@ -1,5 +1,5 @@
 import { LIVE } from "@/lib/core/apps/live"
-import { getFixer } from "@/lib/core/fix/fixer"
+import { fixerStatus } from "@/lib/core/fix/connection"
 import { KAIDO_APP_SLUG } from "@/lib/core/trust/kaido"
 import type { Db } from "@/lib/db"
 
@@ -60,12 +60,14 @@ export async function setupProgress(
   const next = SETUP_STEPS.findIndex((step) => !done[step])
   // Asked only where it matters: it reaches the fixer's service.
   const status =
-    done.repository && !done.fixing ? await getFixer().status() : null
+    done.repository && !done.fixing
+      ? await fixerStatus(db, new Date(), 0)
+      : null
   return {
     app: app ? { slug: app.slug, name: app.name } : null,
     done,
     /** 1 to 6; null when every step is done. */
     nextStep: next === -1 ? null : next + 1,
-    fixerSignedIn: status ? status.ok && status.signedIn : null,
+    fixerSignedIn: status ? status.state === "ready" : null,
   }
 }

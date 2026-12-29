@@ -1,7 +1,7 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { takeOutOfLine } from "@/lib/core/batches/control"
-import { getFixer } from "@/lib/core/fix/fixer"
+import { fixerOf } from "@/lib/core/fix/fixer"
 import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
@@ -82,7 +82,7 @@ export async function fixPull(
       PULL_RUN.state.cancelled,
     )
     if (!over) return fail("CONFLICT", MERGE.again)
-    if (over.sessionId) await getFixer().archive(over.sessionId)
+    if (over.sessionId) await (await fixerOf(db, over)).archive(over.sessionId)
   }
   await db.$transaction(async (tx) => {
     await tx.pullRun.createMany({

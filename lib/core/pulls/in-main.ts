@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import type { ForgeAdapter, RepoName } from "@/lib/core/contracts/forge"
-import { getFixer } from "@/lib/core/fix/fixer"
+import { fixerOf } from "@/lib/core/fix/fixer"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { settle } from "@/lib/core/fix/settle"
 import {
@@ -304,8 +304,8 @@ async function settleOne(
     )
     if (!done) continue
     if (done.sessionId) {
-      await getFixer().stop(done.sessionId)
-      await archive(done)
+      await (await fixerOf(db, done)).stop(done.sessionId)
+      await archive(db, done)
     }
     break
   }
@@ -345,7 +345,7 @@ async function countAsMerged(
     )
     if (!merged) continue
     if (LISTENING.includes(run.state) && run.sessionId) {
-      await getFixer().stop(run.sessionId)
+      await (await fixerOf(db, run)).stop(run.sessionId)
     }
     return settle(db, merged)
   }

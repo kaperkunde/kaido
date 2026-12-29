@@ -156,6 +156,31 @@ KAIDO_FIXER_MCP_TOKEN=...   # openssl rand -hex 24
 Kaido asks the server what it can do. Where it has its own sign-in, sign in under
 Settings > Fixer. One that counts tokens stops new sessions at a budget set there.
 
+### Several session providers
+
+Connect more of them under Settings > Fixer, with the address and token of each
+server, for example one for OpenAI or a self-hosted OpenCode. With more than one
+you choose how a new run gets its provider:
+
+- **Automatic:** the one with the most usage left that suits the run: a plan
+  before a budget, and one that shows no limit last. A run that reads other
+  repositories goes to one that can clone them.
+- **My order:** the first one until its usage is spent, then the next. Once it
+  has usage again, new runs go back to it.
+
+One that does not start a session is passed over for the next. A session stays
+at its provider: one that stopped on the limit or waited for an answer goes on
+there. Each run shows its provider, the model where that is known, and why.
+
+A provider you connect gets no private repositories and no confidential issues
+until you allow it, and one that does not show how much usage is left gets no
+work until you say that it may be used without a limit: it can then cost any
+amount. Its environment for a repository is set in that app's fix setup.
+
+Kaido merges by itself only commits that it knows to be from a Claude Code
+session. What another provider pushes becomes a pull request that a person
+merges.
+
 A session that needs you sends its question to `POST /api/v1/ask` of your Kaido,
 which checks it at once. For that, `KAIDO_URL` has to be https and reachable from
 the cloud environment the session runs in: with limited network access there, add

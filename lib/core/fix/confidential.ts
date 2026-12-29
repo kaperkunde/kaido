@@ -2,7 +2,7 @@ import type { Db } from "@/lib/db"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 import { REPRODUCE } from "@/lib/strings/fix"
 
-import { getFixer } from "./fixer"
+import { fixerOf } from "./fixer"
 import { NOT_IN_COMMIT } from "./note"
 import { settle } from "./settle"
 import { LISTENING } from "./states"
@@ -34,7 +34,7 @@ export const CONFIDENTIAL_WORDS = [
  */
 export async function tellConfidential(
   db: Db,
-  run: { id: string; sessionId: string | null },
+  run: Pick<FixRun, "id" | "sessionId" | "fixerId">,
 ): Promise<boolean | null> {
   if (!run.sessionId) return null
   const { count } = await db.fixRun.updateMany({
@@ -48,7 +48,9 @@ export async function tellConfidential(
     data: { toldConfidentialAt: new Date() },
   })
   if (count === 0) return null
-  const sent = await getFixer().send(run.sessionId, CONFIDENTIAL_WORDS)
+  const sent = await (
+    await fixerOf(db, run)
+  ).send(run.sessionId, CONFIDENTIAL_WORDS)
   await db.fixRun.updateMany({
     where: { id: run.id, sessionId: run.sessionId },
     // The time it went in, or later, as for a comment.
@@ -69,7 +71,7 @@ export async function confidentialPull(
 /** The same for a session on such a pull request. */
 export async function tellPullConfidential(
   db: Db,
-  run: Pick<PullRun, "id" | "sessionId" | "repoId" | "prNumber">,
+  run: Pick<PullRun, "id" | "sessionId" | "fixerId" | "repoId" | "prNumber">,
 ): Promise<void> {
   if (!run.sessionId || !(await confidentialPull(db, run))) return
   const { count } = await db.pullRun.updateMany({
@@ -82,7 +84,9 @@ export async function tellPullConfidential(
     data: { toldConfidentialAt: new Date() },
   })
   if (count === 0) return
-  const sent = await getFixer().send(run.sessionId, CONFIDENTIAL_WORDS)
+  const sent = await (
+    await fixerOf(db, run)
+  ).send(run.sessionId, CONFIDENTIAL_WORDS)
   await db.pullRun.updateMany({
     where: { id: run.id, sessionId: run.sessionId },
     data: { toldConfidentialAt: sent.ok ? new Date() : null },
@@ -128,8 +132,8 @@ export async function endReproducing(
   )
   if (!ended) return
   if (run.sessionId) {
-    await getFixer().stop(run.sessionId)
-    await getFixer().archive(run.sessionId)
+    await (await fixerOf(db, run)).stop(run.sessionId)
+    await (await fixerOf(db, run)).archive(run.sessionId)
   }
   if (run.reproduceOnly) await settle(db, ended)
 }

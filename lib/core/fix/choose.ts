@@ -1,0 +1,269 @@
+import type { Result } from "@kaperkunde/next-kit"
+import { z } from "zod"
+
+import type { FixerStatus, FixerUsage } from "@/lib/core/contracts/fixer"
+import { fromPrivateRepo } from "@/lib/core/issues/private-words"
+import {
+  lookUp,
+  readsForPull,
+  readsForSession,
+  readsOf,
+  type SessionReads,
+} from "@/lib/core/repos/reads"
+import type { Db } from "@/lib/db"
+import type {
+  FixerConnection,
+  FixRun,
+  PullRun,
+} from "@/lib/generated/prisma/client"
+import { FIXERS } from "@/lib/strings/fixers"
+
+import { confidentialPull } from "./confidential"
+import { SETTINGS_ID } from "./findings"
+import { fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
+import { pausedByPerson, roomAt, STOP_STARTING_AT, takeRoom } from "./usage"
+
+/**
+ * Which session provider a new session starts on. Automatic: a plan with room
+ * before a budget, and one that shows no limit last; among the same kind, the
+ * one with the most left. In order: the first one that has usage left. Either
+ * way one that did not start this session comes after the others, and what is
+ * private goes only to a provider that may have it. A session that is there
+ * already stays where it is.
+ */
+
+export type Seat = {
+  id: string
+  name: string
+  /** For the run's screen. */
+  why: string
+  /** It took the one turn there was (`takeRoom`). */
+  turn: boolean
+  /** Another one can take it, and has not failed at it yet. */
+  others: boolean
+}
+
+export type Choice =
+  | { seat: Seat }
+  /**
+   * There is no usage left: "all" for no session, "this" only for one that may
+   * not go to the providers that have some.
+   */
+  | { seat: null; wait: "all" | "this" }
+  /** No provider takes it. `every`: nor any other session. */
+  | { seat: null; reason: string; every: boolean }
+
+/** What a session needs of its provider. */
+export type Need = { private: boolean; reads: number; failed: string[] }
+
+export type Job =
+  { fix: FixRun; pull?: undefined } | { pull: PullRun; fix?: undefined }
+
+/** Private unless it is known not to be. What the forge does not say is. */
+async function isPrivate(
+  db: Db,
+  { fix, pull }: Job,
+  repo: { orgId: string; fullName: string },
+  extra: Result<SessionReads>,
+): Promise<boolean> {
+  if (!extra.ok || extra.reads.some((read) => read.private !== false)) {
+    return true
+  }
+  const found = await lookUp(db, repo.orgId, [repo.fullName])
+  if (!found.ok) return true
+  if (found.seen.get(repo.fullName.toLowerCase())?.private !== false) {
+    return true
+  }
+  const run = fix ?? pull
+  const of = fix
+    ? { id: fix.issueId }
+    : { fixRuns: { some: { repoId: run.repoId, prNumber: pull.prNumber } } }
+  const issues = await db.issue.findMany({
+    where: of,
+    select: { id: true, confidential: true },
+  })
+  if (issues.some((issue) => issue.confidential)) return true
+  for (const { id } of issues) {
+    if (await fromPrivateRepo(db, id, run.repoId)) return true
+  }
+  return pull ? confidentialPull(db, pull) : false
+}
+
+async function needOf(
+  db: Db,
+  job: Job,
+  rows: FixerConnection[],
+): Promise<Need> {
+  const run = job.fix ?? job.pull
+  const failed = run.failedFixers
+  // With no choice, or no rule to keep, nobody is asked.
+  if (rows.every((row) => row.privateRepos)) {
+    const reads = job.fix ? readsOf(job.fix.reads).length : 0
+    return { private: false, reads, failed }
+  }
+  const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
+  const extra = job.fix
+    ? await readsForSession(db, job.fix, repo)
+    : await readsForPull(db, job.pull, repo)
+  return {
+    private: await isPrivate(db, job, repo, extra),
+    reads: extra.ok ? extra.reads.length : 0,
+    failed,
+  }
+}
+
+/** How much is left of the fullest limit every session shares, in percent. */
+function leftOf(usage: FixerUsage | null, now: Date): number | null {
+  const shared = (usage?.windows ?? []).filter((window) => window.shared)
+  if (shared.length === 0) return null
+  const used = shared.map(({ usedPercent, resetsAt }) =>
+    resetsAt && resetsAt <= now ? 0 : usedPercent,
+  )
+  return Math.max(0, Math.floor(100 - Math.max(...used)))
+}
+
+type Able = {
+  row: FixerConnection
+  status: FixerStatus | null
+  knowsUsage: boolean
+  left: number | null
+  /** 0: a plan with room. 1: a budget. 2: it shows no room of its own. */
+  kind: 0 | 1 | 2
+  /** Its plan is used up, and it goes on for extra money. */
+  paid: boolean
+  failed: boolean
+}
+
+export async function chooseFixer(
+  db: Db,
+  job: Job,
+  now: Date,
+): Promise<Choice> {
+  if (await pausedByPerson(db)) return { seat: null, wait: "all" }
+  const every = await fixerRows(db)
+  if (every.length === 0)
+    return { seat: null, reason: FIXERS.notConfigured, every: true }
+  const rows = every.filter((row) => row.enabled)
+  if (rows.length === 0)
+    return { seat: null, reason: FIXERS.allOff, every: true }
+  const need = await needOf(db, job, rows)
+  const allowed = rows.filter((row) => row.privateRepos || !need.private)
+  if (allowed.length === 0)
+    return { seat: null, reason: FIXERS.noPrivate, every: false }
+
+  let waits = false
+  let reason: string | null = null
+  const looked = await Promise.all(
+    allowed.map(async (row): Promise<Able | null> => {
+      const room = await roomAt(db, row, now)
+      if (!room) {
+        waits = true
+        return null
+      }
+      const usage = room.usage.ok ? room.usage : null
+      const left = leftOf(usage, now)
+      if (!row.uncapped && left === null) {
+        reason ??= FIXERS.noLimit
+        return null
+      }
+      // The one there is gets asked by whoever starts it.
+      const status = allowed.length > 1 ? await fixerOfRow(row).status() : null
+      if (status && (!status.ok || !status.signedIn)) {
+        reason = status.ok ? FIXERS.signedOut : status.message
+        return null
+      }
+      const paid = left !== null && left <= 100 - STOP_STARTING_AT
+      return {
+        row,
+        status: status?.ok ? status : null,
+        knowsUsage: usage !== null,
+        left,
+        kind: left === null || paid ? 2 : usage?.budget ? 1 : 0,
+        paid,
+        failed: need.failed.includes(row.id),
+      }
+    }),
+  )
+  const settings = await db.installSettings.findUnique({
+    where: { id: SETTINGS_ID },
+    select: { fixerChoice: true },
+  })
+  const inOrder = settings?.fixerChoice === "order"
+  const short = ({ status }: Able) =>
+    status?.readRepos !== undefined && status.readRepos < need.reads
+  // `rows` are in the order an admin gave them, and sorting keeps it.
+  const ranked = looked
+    .filter((able) => able !== null)
+    .toSorted(
+      (a, b) =>
+        Number(a.failed) - Number(b.failed) ||
+        (inOrder
+          ? Number(a.paid) - Number(b.paid)
+          : Number(short(a)) - Number(short(b)) ||
+            a.kind - b.kind ||
+            (b.left ?? 0) - (a.left ?? 0)),
+    )
+
+  for (const able of ranked) {
+    const { row, status, knowsUsage } = able
+    const taken = await takeRoom(db, row, knowsUsage, now)
+    if (taken === "no") {
+      waits = true
+      continue
+    }
+    const nameOf = (one: FixerConnection) =>
+      (one === row && status?.name) || fixerName(one)
+    const failed = every.filter(
+      (one) => one !== row && need.failed.includes(one.id),
+    )
+    return {
+      seat: {
+        id: row.id,
+        name: nameOf(row),
+        why: [
+          ...(failed.length > 0 ? [FIXERS.why.failed(failed.map(nameOf))] : []),
+          whyOf(able, rows, inOrder),
+          ...(allowed.length < rows.length ? [FIXERS.why.private] : []),
+        ].join(" "),
+        turn: taken === "turn",
+        others: ranked.some((one) => one !== able && !one.failed),
+      },
+    }
+  }
+  if (waits) {
+    return {
+      seat: null,
+      wait: allowed.length === rows.length ? "all" : "this",
+    }
+  }
+  return {
+    seat: null,
+    reason: reason ?? FIXERS.notConfigured,
+    every: allowed.length === rows.length,
+  }
+}
+
+function whyOf(
+  { row, left, kind }: Able,
+  rows: FixerConnection[],
+  inOrder: boolean,
+): string {
+  if (rows.length === 1) return FIXERS.why.only
+  if (inOrder) return rows[0] === row ? FIXERS.why.order : FIXERS.why.next
+  if (kind === 0) return FIXERS.why.left(left!)
+  return kind === 1 ? FIXERS.why.budget(left!) : FIXERS.why.rest
+}
+
+/** The environment a repository's sessions get at a provider. */
+export function environmentAt(
+  repo: { fixerEnvironmentId: string | null; fixerEnvironments: unknown },
+  id: string,
+): string | null {
+  if (id === INSTALL) return repo.fixerEnvironmentId
+  return environmentsOf(repo.fixerEnvironments)[id] ?? null
+}
+
+export function environmentsOf(value: unknown): Record<string, string> {
+  const parsed = z.record(z.string(), z.string()).safeParse(value)
+  return parsed.success ? parsed.data : {}
+}

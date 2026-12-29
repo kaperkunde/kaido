@@ -15,9 +15,22 @@ import { closeAdviceSchema } from "@/lib/core/contracts/verdict"
 import { fitting, leftOut } from "@/lib/core/fitting"
 import {
   finishFixerLogin,
+  fixerProviders,
   fixerStatus,
+  overall,
   startFixerLogin,
+  type FixerStatusView,
+  type ProviderView,
 } from "@/lib/core/fix/connection"
+import { environmentAt } from "@/lib/core/fix/choose"
+import { fixerName, fixerRows, INSTALL } from "@/lib/core/fix/fixer"
+import {
+  chooseHow,
+  connectFixer,
+  disconnectFixer,
+  fixerChoice,
+  updateFixer,
+} from "@/lib/core/fix/providers"
 import {
   reproduceIssue,
   retryFixRun,
@@ -45,6 +58,7 @@ import { UNFINISHED_STATES } from "@/lib/core/fix/states"
 import { pauseView, setPause, type PauseView } from "@/lib/core/fix/usage"
 import {
   FindingHold,
+  FixerChoice,
   FixState,
   FixStrategy,
   IssueStatus,
@@ -77,10 +91,56 @@ const fixerView = z.object({
   loginExpiresAt: z.string().nullable(),
 })
 
-const view = (status: Awaited<ReturnType<typeof fixerStatus>>) => ({
+const choice = z.enum(
+  Object.values(FixerChoice) as [FixerChoice, ...FixerChoice[]],
+)
+
+const providerView = fixerView.extend({
+  id: z.string(),
+  name: z.string(),
+  install: z
+    .boolean()
+    .describe("Set up on the server: it can be turned off, not disconnected."),
+  enabled: z.boolean().describe("New sessions may start there."),
+  privateRepos: z.boolean().describe("It may get what is private."),
+  uncapped: z.boolean().describe("It is used although it shows no limit."),
+  signsIn: z.boolean().describe("An account is signed in there."),
+  usage: z
+    .object({
+      percent: z.number().describe("How much of its fullest limit is used."),
+      resetsAt: z.string().nullable(),
+      extra: z.boolean().describe("It goes on for extra money after that."),
+      budget: z.boolean().describe("A budget for work that is paid by use."),
+    })
+    .nullable()
+    .describe("Null: it does not show how much is left."),
+  limited: z
+    .object({ triesAt: z.string().nullable() })
+    .nullable()
+    .describe("Out of usage, and when it is tried again."),
+})
+
+const loginProvider = z
+  .string()
+  .min(1)
+  .max(64)
+  .optional()
+  .describe(
+    "The session provider's id (get_fixer_status). Left out: the one that needs a sign-in.",
+  )
+
+const view = (status: FixerStatusView) => ({
   ...status,
   checkedAt: status.checkedAt?.toISOString() ?? null,
   loginExpiresAt: status.loginExpiresAt?.toISOString() ?? null,
+})
+
+const viewProvider = (one: ProviderView) => ({
+  ...one,
+  ...view(one),
+  limited: one.limited && {
+    triesAt: one.limited.triesAt?.toISOString() ?? null,
+  },
 })
 
 export const pauseOut = z
@@ -104,6 +164,12 @@ export const pauseOut = z
       .nullable()
       .describe("When the queue goes on, or is tried again, by itself."),
     trying: z.boolean().describe("It is being tried right now."),
+    provider: z
+      .string()
+      .nullable()
+      .describe(
+        "The session provider it is about: the one with usage again first. Null: a person paused all of them.",
+      ),
   })
   .nullable()
   .describe("Why no session starts now. Null: not paused.")
@@ -115,6 +181,17 @@ export const pauseOf = (pause: PauseView | null) =>
     resetsAt: pause.resetsAt?.toISOString() ?? null,
     triesAt: pause.triesAt?.toISOString() ?? null,
   }
+
+export const ranOn = z
+  .object({
+    provider: z.string(),
+    model: z.string().nullable().describe("Null: the provider does not say."),
+    why: z.string().nullable(),
+  })
+  .nullable()
+  .describe(
+    "The session provider of its last session, the model, and why it was that one. Null: none yet, or from before Kaido kept it.",
+  )
 
 export const machineWait = z
   .object({ since: z.string() })
@@ -246,7 +323,7 @@ const summary = z.object({
   outOfUsage: z
     .boolean()
     .describe(
-      "Its session stopped on Claude's usage limit. It goes on by itself; nobody has to do anything.",
+      "Its session stopped on its provider's usage limit. It goes on by itself; nobody has to do anything.",
     ),
   waitingFor: z
     .object({
@@ -319,6 +396,7 @@ const detail = summary.extend({
     .array(z.object({ repo: z.string(), private: z.boolean().nullable() }))
     .describe("The repositories its session also has, to read only."),
   sessionUrl: z.string().nullable(),
+  ranOn,
   prNumber: z.number().int().nullable(),
   ciState: z.string().nullable(),
   summary: z.string().nullable(),
@@ -430,6 +508,17 @@ export const getFixSetup = defineAction({
             "Whether the GitHub App lacks the permission that merging workflow files needs, and what a person does about it.",
           ),
         environmentId: z.string().nullable(),
+        providerEnvironments: z
+          .array(
+            z.object({
+              provider: z.string(),
+              name: z.string(),
+              environmentId: z.string().nullable(),
+            }),
+          )
+          .describe(
+            "The same for the other session providers (get_fixer_status).",
+          ),
         instructions: z
           .string()
           .describe(
@@ -488,6 +577,9 @@ export const getFixSetup = defineAction({
     if (input.appId && !app) {
       return fail("NOT_FOUND", "That app does not exist.")
     }
+    const connected = (await fixerRows(ctx.db)).filter(
+      (row) => row.id !== INSTALL,
+    )
     const repos = await ctx.db.repo.findMany({
       where: {
         orgId: org.orgId,
@@ -536,6 +628,11 @@ export const getFixSetup = defineAction({
             steps: supported ? permissionSteps(repo.connection) : [],
           },
           environmentId: repo.fixerEnvironmentId,
+          providerEnvironments: connected.map((row) => ({
+            provider: row.id,
+            name: fixerName(row),
+            environmentId: environmentAt(repo, row.id),
+          })),
           instructions: repo.fixerInstructions,
           parallelFixes: repo.parallelFixes,
           batching: repo.batching,
@@ -630,7 +727,13 @@ export const updateFixSetup = defineAction({
       .nullable()
       .optional()
       .describe(
-        "The fixer's cloud environment; its default if empty or null. Left out: unchanged.",
+        "The environment its sessions get at the provider set up on the server; its default if empty or null. Left out: unchanged.",
+      ),
+    providerEnvironments: z
+      .record(id, z.string().trim().max(128).nullable())
+      .optional()
+      .describe(
+        "The same for the session providers connected in the settings, by their id (get_fixer_status). Those left out: unchanged.",
       ),
     instructions: z
       .string()
@@ -647,7 +750,7 @@ export const updateFixSetup = defineAction({
       .max(PARALLEL_MAX)
       .optional()
       .describe(
-        "How many fix and pull request sessions run at once in this repository. They share the Claude account's limits. A fix that depends on another waits for it by itself. Left out: unchanged.",
+        "How many fix and pull request sessions run at once in this repository. They share the limits of the session providers. A fix that depends on another waits for it by itself. Left out: unchanged.",
       ),
     batching: z
       .boolean()
@@ -985,14 +1088,22 @@ export const getFixerStatus = defineAction({
   name: "get_fixer_status",
   title: "Get fixer status",
   description:
-    "Use this when you need to know whether the fixer is configured and signed in to Claude, or why no fix starts (pause).",
+    "Use this when you need to know whether the fixer is configured and signed in, which session providers it has, how one is chosen for a new run, or why no fix starts (pause).",
   kind: "read",
   input: z.object({}),
-  output: z.object({ fixer: fixerView, pause: pauseOut }),
+  output: z.object({
+    fixer: fixerView.describe("Of all of them: ready as soon as one is."),
+    pause: pauseOut,
+    choice,
+    providers: z.array(providerView).describe("In their order."),
+  }),
   async run(ctx) {
+    const providers = await fixerProviders(ctx.db, ctx.now, 0)
     return ok({
-      fixer: view(await fixerStatus(ctx.db, ctx.now, 0)),
+      fixer: view(overall(providers)),
       pause: pauseOf(await pauseView(ctx.db, ctx.now)),
+      choice: await fixerChoice(ctx.db),
+      providers: providers.map(viewProvider),
     })
   },
 })
@@ -1001,7 +1112,7 @@ export const setFixerPause = defineAction({
   name: "set_fixer_pause",
   title: "Pause or resume the fixer",
   description:
-    "Use this when no new fix should start for now (paused true), or when the queue should go on (paused false). Sessions at work go on either way. Kaido pauses by itself when Claude's usage limit is near or reached, and goes on after it resets; paused false then tries at once. It covers every fix, reproduction and pull request run on this Kaido.",
+    "Use this when no new fix should start for now (paused true), or when the queue should go on (paused false). Sessions at work go on either way. Kaido pauses by itself when no session provider has usage left, and goes on after a limit resets; paused false then tries at once. It covers every fix, reproduction and pull request run on this Kaido.",
   kind: "write",
   openWorld: true,
   input: z.object({
@@ -1016,15 +1127,15 @@ export const setFixerPause = defineAction({
 
 export const startLogin = defineAction({
   name: "start_fixer_login",
-  title: "Start the fixer's Claude sign-in",
+  title: "Start the fixer's sign-in",
   description:
-    "Use this when the fixer is not signed in: it returns an address where the owner signs in to Claude and is shown a code.",
+    "Use this when the fixer is not signed in: it returns an address where the owner signs in to the session provider and is shown a code.",
   kind: "write",
   openWorld: true,
-  input: z.object({}),
+  input: z.object({ provider: loginProvider }),
   output: z.object({ url: z.string(), expiresAt: z.string() }),
-  async run(ctx) {
-    const result = await startFixerLogin(ctx.db)
+  async run(ctx, { provider }) {
+    const result = await startFixerLogin(ctx.db, provider)
     if (!result.ok) return result
     return ok({ url: result.url, expiresAt: result.expiresAt.toISOString() })
   },
@@ -1032,12 +1143,13 @@ export const startLogin = defineAction({
 
 export const finishLogin = defineAction({
   name: "finish_fixer_login",
-  title: "Finish the fixer's Claude sign-in",
+  title: "Finish the fixer's sign-in",
   description:
-    "Use this when the owner has the code from the Claude sign-in page. It replaces the account the fixer works on. The code is a secret: it is better typed on Settings, Fixer.",
+    "Use this when the owner has the code from the sign-in page of a session provider. It replaces the account the fixer works on there. The code is a secret: it is better typed on Settings, Fixer.",
   kind: "write",
   openWorld: true,
   input: z.object({
+    provider: loginProvider,
     code: z
       .string()
       .trim()
@@ -1049,7 +1161,106 @@ export const finishLogin = defineAction({
     state: z.enum(["not_configured", "unreachable", "signed_out", "ready"]),
   }),
   async run(ctx, input) {
-    return finishFixerLogin(ctx.db, input.code, ctx.now)
+    return finishFixerLogin(ctx.db, input.code, ctx.now, input.provider)
+  },
+})
+
+export const connectProvider = defineAction({
+  name: "connect_fixer_provider",
+  title: "Connect a session provider",
+  description:
+    "Use this when the fixer should also run its sessions at another provider: any server that speaks the Agent Sessions protocol, for example for Claude Code cloud, OpenAI or OpenCode. It comes last in the order. Until update_fixer_provider says otherwise it gets nothing private, and no work while it shows no limit. The same address again replaces the token. The token is a secret: it is better typed on Settings, Fixer.",
+  kind: "write",
+  openWorld: true,
+  input: z.object({
+    url: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .describe("The server's /mcp address."),
+    token: z
+      .string()
+      .trim()
+      .min(1, "Enter the token.")
+      .max(4000)
+      .describe("What the server wants as its bearer token."),
+  }),
+  output: z.object({ id: z.string(), name: z.string() }),
+  async run(ctx, input) {
+    return connectFixer(ctx.db, input, ctx.now)
+  },
+})
+
+const provider = id.describe("The provider's id (get_fixer_status).")
+
+export const updateProvider = defineAction({
+  name: "update_fixer_provider",
+  title: "Change a session provider",
+  description:
+    "Use this when a session provider should be turned on or off for new runs, or when an admin says what it may be used for. Sessions it has go on either way.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    provider,
+    enabled: z
+      .boolean()
+      .optional()
+      .describe("Whether new sessions start there. Left out: unchanged."),
+    privateRepos: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether it gets work with something private in it: a private repository, to fix or to read, or a confidential issue. Only when a person asked for that. Left out: unchanged.",
+      ),
+    uncapped: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether it is used although it shows no limit. It may then cost any amount. Only when a person asked for that. Left out: unchanged.",
+      ),
+  }),
+  output: z.object({ provider: z.string() }),
+  async run(ctx, { provider: at, ...change }) {
+    return updateFixer(ctx.db, at, change)
+  },
+})
+
+export const setChoice = defineAction({
+  name: "set_fixer_choice",
+  title: "Choose how a session provider is picked",
+  description:
+    "Use this when an admin says how Kaido picks the session provider of a new run. automatic: by how much usage each has left and what the run needs. order: the first in the order that has usage left; once its limit resets, new runs go back to it.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    choice: choice.optional().describe("Left out: unchanged."),
+    order: z
+      .array(id)
+      .min(1)
+      .max(50)
+      .optional()
+      .describe("Every provider's id, first one first. Left out: unchanged."),
+  }),
+  output: z.object({ choice }),
+  async run(ctx, input) {
+    return chooseHow(ctx.db, input)
+  },
+})
+
+export const disconnectProvider = defineAction({
+  name: "disconnect_fixer_provider",
+  title: "Disconnect a session provider",
+  description:
+    "Use this when a session provider should be gone, with its token. Refused while a run has its session there: turn it off first (update_fixer_provider).",
+  kind: "write",
+  destructive: true,
+  input: z.object({ provider }),
+  output: z.object({ provider: z.string() }),
+  async run(ctx, input) {
+    return disconnectFixer(ctx.db, input.provider)
   },
 })
 
@@ -1166,6 +1377,10 @@ export const actions: AnyAction[] = [
   setFixerPause,
   startLogin,
   finishLogin,
+  connectProvider,
+  updateProvider,
+  setChoice,
+  disconnectProvider,
   fileFixerFinding,
   getKaidoProblemApp,
   setKaidoProblemApp,

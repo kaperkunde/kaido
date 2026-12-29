@@ -14,6 +14,7 @@ import { machineView, pullWaitsForMachine } from "@/lib/core/fix/free-machine"
 import { outsideView } from "@/lib/core/fix/outside"
 import { issueWaitedFor, runInclude } from "@/lib/core/fix/read"
 import { askedPermission } from "@/lib/core/fix/permission"
+import { ranOnView } from "@/lib/core/fix/ran-on"
 import { timelineOf } from "@/lib/core/fix/store"
 import {
   MAX_PULL_RUNS_PER_DAY,
@@ -56,6 +57,7 @@ import {
   outsideWait,
   pauseOf,
   pauseOut,
+  ranOn,
   permission,
 } from "./fix"
 
@@ -879,7 +881,7 @@ const runSummary = z.object({
   outcome: z.string().nullable(),
   outOfUsage: z
     .boolean()
-    .describe("Its session stopped on Claude's usage limit. It goes on."),
+    .describe("Its session stopped on its provider's usage limit. It goes on."),
   createdAt: z.string(),
 })
 
@@ -963,6 +965,7 @@ export const getPullRun = defineAction({
       askedBy: z.string().nullable(),
       mergeBy: z.string().nullable(),
       sessionUrl: z.string().nullable(),
+      ranOn,
       note: z.string().nullable(),
       blockedOn: z.string().nullable(),
       block,
@@ -998,6 +1001,7 @@ export const getPullRun = defineAction({
         askedBy: run.askedBy,
         mergeBy: run.mergeBy,
         sessionUrl: run.sessionUrl,
+        ranOn: ranOnView(run),
         note: run.note,
         blockedOn: run.blockedOn,
         block: await blockOfRun(ctx.db, run),

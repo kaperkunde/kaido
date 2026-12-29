@@ -1,16 +1,18 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
+import { z } from "zod"
 
 import type { Db } from "@/lib/db"
+import type { FixerConnection } from "@/lib/generated/prisma/client"
+import { FIXERS } from "@/lib/strings/fixers"
 
-import { fixerConfigured, getFixer } from "./fixer"
+import { fixerById, fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
 import { tryAgain } from "./usage"
 
 /**
- * What was last seen of the fixer's account (the one FixerConnection row).
- * The sign-in code passes through here and is kept nowhere.
+ * What was last seen of the fixer's session providers (the FixerConnection
+ * rows). The sign-in code passes through here and is kept nowhere.
  */
 
-const ID = "install"
 const STALE_MS = 5 * 60_000
 
 export type FixerState =
@@ -25,90 +27,225 @@ export type FixerStatusView = {
   loginExpiresAt: Date | null
 }
 
-async function save(
+const usageSeen = z.object({
+  /** How much of its fullest shared limit is used. */
+  percent: z.number(),
+  resetsAt: z.string().nullable(),
+  /** Its plan goes on for extra money. */
+  extra: z.boolean(),
+  budget: z.boolean(),
+})
+export type UsageSeen = z.infer<typeof usageSeen>
+
+export type ProviderView = FixerStatusView & {
+  id: string
+  name: string
+  /** The one from the environment: it can be turned off, not taken away. */
+  install: boolean
+  enabled: boolean
+  privateRepos: boolean
+  uncapped: boolean
+  /** Whether an account is signed in there. */
+  signsIn: boolean
+  /** Null: it does not show how much is left. */
+  usage: UsageSeen | null
+  /** Out of usage, and when it is tried again. */
+  limited: { triesAt: Date | null } | null
+}
+
+/** The fields a check or a sign-in changes. */
+type Seen = Partial<
+  Pick<
+    FixerConnection,
+    | "name"
+    | "signsIn"
+    | "signedIn"
+    | "detail"
+    | "checkedAt"
+    | "loginUrl"
+    | "loginExpiresAt"
+  >
+> & { usage?: UsageSeen }
+
+export async function saveFixer(
   db: Db,
-  data: {
-    signedIn?: boolean
-    detail?: string | null
-    checkedAt?: Date | null
-    loginUrl?: string | null
-    loginExpiresAt?: Date | null
-  },
-) {
-  return db.fixerConnection.upsert({
-    where: { id: ID },
-    create: { id: ID, ...data },
-    update: data,
-  })
+  id: string,
+  data: Seen &
+    Partial<
+      Pick<
+        FixerConnection,
+        "enabled" | "privateRepos" | "uncapped" | "position"
+      >
+    >,
+): Promise<FixerConnection | null> {
+  // Only the one from the environment is there without its row.
+  if (id === INSTALL) {
+    return db.fixerConnection.upsert({
+      where: { id },
+      create: { id, ...data },
+      update: data,
+    })
+  }
+  await db.fixerConnection.updateMany({ where: { id }, data })
+  return db.fixerConnection.findUnique({ where: { id } })
 }
 
 /** `unreachable` is a stored row that is signed out with this detail. */
 const UNREACHABLE = "The fixer did not answer."
 
-/**
- * The status, asked again when what is stored is older than `maxAgeMs`
- * (0: always).
- */
-export async function fixerStatus(
-  db: Db,
+/** What it says of itself now, as it is stored. */
+export async function look(
+  fixer: ReturnType<typeof fixerOfRow>,
   now: Date,
-  maxAgeMs = STALE_MS,
-): Promise<FixerStatusView> {
-  if (!fixerConfigured()) {
-    return {
-      state: "not_configured",
-      detail: null,
-      checkedAt: null,
-      loginUrl: null,
-      loginExpiresAt: null,
-    }
+): Promise<Seen> {
+  const [status, usage] = await Promise.all([fixer.status(), fixer.usage()])
+  const shared = usage.ok ? usage.windows.filter(({ shared }) => shared) : []
+  const [fullest] = shared.toSorted((a, b) => b.usedPercent - a.usedPercent)
+  return {
+    signedIn: status.ok && status.signedIn,
+    detail: status.ok ? (status.detail ?? null) : UNREACHABLE,
+    checkedAt: now,
+    ...(status.ok
+      ? {
+          signsIn: status.signsIn ?? true,
+          ...(status.name ? { name: status.name } : {}),
+        }
+      : {}),
+    // One that does not answer this time keeps what it said before.
+    ...(usage.ok && fullest
+      ? {
+          usage: {
+            percent: Math.floor(fullest.usedPercent),
+            resetsAt: fullest.resetsAt?.toISOString() ?? null,
+            extra: usage.extra,
+            budget: usage.budget ?? false,
+          },
+        }
+      : {}),
   }
-  let row = await db.fixerConnection.findUnique({ where: { id: ID } })
-  const age = row?.checkedAt ? now.getTime() - row.checkedAt.getTime() : null
-  if (!row || age === null || age < 0 || age >= maxAgeMs) {
-    const result = await getFixer().status()
-    row = await save(db, {
-      signedIn: result.ok && result.signedIn,
-      detail: result.ok ? (result.detail ?? null) : UNREACHABLE,
-      checkedAt: now,
-    })
-  }
+}
+
+function viewOf(row: FixerConnection, now: Date): ProviderView {
   const pending =
     !row.signedIn && row.loginExpiresAt !== null && row.loginExpiresAt > now
+  const usage = usageSeen.safeParse(row.usage).data ?? null
+  const reset = usage?.resetsAt && new Date(usage.resetsAt) <= now
   return {
+    id: row.id,
+    name: fixerName(row),
+    install: row.id === INSTALL,
+    enabled: row.enabled,
+    privateRepos: row.privateRepos,
+    uncapped: row.uncapped,
+    signsIn: row.signsIn,
     state: row.signedIn
       ? "ready"
-      : row.detail === UNREACHABLE
+      : row.detail === UNREACHABLE || row.checkedAt === null
         ? "unreachable"
         : "signed_out",
     detail: row.detail,
     checkedAt: row.checkedAt,
     loginUrl: pending ? row.loginUrl : null,
     loginExpiresAt: pending ? row.loginExpiresAt : null,
+    usage: usage && reset ? { ...usage, percent: 0, resetsAt: null } : usage,
+    limited: row.limitedAt ? { triesAt: row.nextStartAt } : null,
   }
+}
+
+/**
+ * All of them, in their order; asked again when what is stored is older than
+ * `maxAgeMs` (0: always).
+ */
+export async function fixerProviders(
+  db: Db,
+  now: Date,
+  maxAgeMs = STALE_MS,
+): Promise<ProviderView[]> {
+  const rows = await Promise.all(
+    (await fixerRows(db)).map(async (row) => {
+      const age = row.checkedAt && now.getTime() - row.checkedAt.getTime()
+      if (age !== null && age >= 0 && age < maxAgeMs) return row
+      return saveFixer(db, row.id, await look(fixerOfRow(row), now))
+    }),
+  )
+  return rows.filter((row) => row !== null).map((row) => viewOf(row, now))
+}
+
+/** Of all as one: ready as soon as one that is turned on is. */
+export function overall(providers: ProviderView[]): FixerStatusView {
+  const used = providers.filter((one) => one.enabled)
+  const one =
+    used.find(({ state }) => state === "ready") ??
+    used.find(({ state }) => state === "signed_out") ??
+    used[0] ??
+    providers[0]
+  return {
+    state: one?.state ?? "not_configured",
+    detail: one?.detail ?? null,
+    checkedAt: one?.checkedAt ?? null,
+    loginUrl: one?.loginUrl ?? null,
+    loginExpiresAt: one?.loginExpiresAt ?? null,
+  }
+}
+
+export const fixerStatus = async (
+  db: Db,
+  now: Date,
+  maxAgeMs = STALE_MS,
+): Promise<FixerStatusView> => overall(await fixerProviders(db, now, maxAgeMs))
+
+/**
+ * The provider a sign-in is for. Left out: the one that waits for a code, or
+ * else the first one an account signs in at.
+ */
+async function signInAt(
+  db: Db,
+  id: string | undefined,
+  waiting: boolean,
+): Promise<Result<{ id: string }>> {
+  const rows = await fixerRows(db)
+  if (id !== undefined) {
+    return rows.some((row) => row.id === id)
+      ? ok({ id })
+      : fail("NOT_FOUND", FIXERS.notThere)
+  }
+  const row =
+    (waiting ? rows.find(({ loginUrl }) => loginUrl !== null) : undefined) ??
+    rows.find(({ signsIn, signedIn }) => signsIn && !signedIn) ??
+    rows.find(({ signsIn }) => signsIn)
+  return ok({ id: row?.id ?? INSTALL })
 }
 
 export async function startFixerLogin(
   db: Db,
+  provider?: string,
 ): Promise<Result<{ url: string; expiresAt: Date }>> {
-  const result = await getFixer().loginStart()
+  const at = await signInAt(db, provider, false)
+  if (!at.ok) return at
+  const result = await (await fixerById(db, at.id)).loginStart()
   if (!result.ok) return result
-  await save(db, {
-    loginUrl: result.url,
-    loginExpiresAt: result.expiresAt,
-  })
-  return ok({ url: result.url, expiresAt: result.expiresAt })
+  const { url, expiresAt } = result
+  await saveFixer(db, at.id, { loginUrl: url, loginExpiresAt: expiresAt })
+  return ok({ url, expiresAt })
 }
 
 export async function finishFixerLogin(
   db: Db,
   code: string,
   now: Date,
+  provider?: string,
 ): Promise<Result<{ state: FixerState }>> {
-  const result = await getFixer().loginFinish(code)
+  const at = await signInAt(db, provider, true)
+  if (!at.ok) return at
+  const result = await (await fixerById(db, at.id)).loginFinish(code)
   if (!result.ok) return fail(result.code, result.message)
-  await save(db, { loginUrl: null, loginExpiresAt: null, checkedAt: null })
-  await tryAgain(db, now)
-  const status = await fixerStatus(db, now, 0)
-  return ok({ state: status.state })
+  await saveFixer(db, at.id, {
+    loginUrl: null,
+    loginExpiresAt: null,
+    checkedAt: null,
+  })
+  await tryAgain(db, at.id, now)
+  const providers = await fixerProviders(db, now, 0)
+  const state = providers.find(({ id }) => id === at.id)?.state
+  return ok({ state: state ?? "not_configured" })
 }

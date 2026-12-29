@@ -519,7 +519,7 @@ describe("the team's instructions", () => {
       const task = buildTask({ ...given, instructions: none })
       expect(plain(task)).toBe(plain(buildTask(input)))
       expect(task).toContain(
-        "- Push your work to one branch: the claude/ branch of this session. Never push to any other branch.",
+        "- Push your work to one branch: this session's own branch. Never push to any other branch.",
       )
       expect(task).toContain(
         "- Do not open a pull request and do not merge anything. That is done for you.",
@@ -554,7 +554,7 @@ describe("the team's instructions", () => {
 
   it("allows one extra branch and pull request, and nothing else", () => {
     const rules = buildTask(given).split("\nRules:\n")[1]!
-    expect(rules).toContain("claude/ branch of this session")
+    expect(rules).toContain("this session's own branch")
     expect(rules).toContain("Do not open a pull request for it.")
     expect(rules).toContain("Only if the team's instructions ask for it")
     expect(rules).toContain("starts with `claude/extra-`")

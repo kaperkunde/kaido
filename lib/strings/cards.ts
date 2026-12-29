@@ -75,7 +75,7 @@ export const QUESTION = {
   tool: "May the fixer use this tool?",
   permission: "Go on without this step?",
   session: "Answer it in its session?",
-  signIn: "Sign the fixer in to Claude again?",
+  signIn: "Sign the fixer in again?",
   merge: (branch: string) => `Merge into ${branch}?`,
   sendBack: "Send it back to the fixer?",
   /** The fixer has not worked on it. */
@@ -119,7 +119,7 @@ export const SUMMARY = {
   fixingOff: (app: string) => `Fixing is off for every repository of ${app}.`,
   github: (said: string) => `GitHub says: ${said}`,
   session: "The session waits for an answer that only it can take.",
-  signedOut: "No fix starts until the fixer is signed in to Claude again.",
+  signedOut: "No fix starts until the fixer is signed in again.",
   blocked: "What it waits for cannot be answered here.",
   noPull: "Its pull request is ready, and Kaido cannot merge it from here.",
 }
@@ -132,9 +132,9 @@ export const FIXER_CARD = {
   name: "Fixer",
   title: "New fixes are paused",
   byPerson: "New fixes wait in line. Sessions at work go on.",
-  reached: "Claude’s usage limit is reached. Fixes go on by themselves.",
+  reached: "The usage limit is reached. Fixes go on by themselves.",
   near: (percent: number) =>
-    `${percent}% of Claude’s usage limit is used. The rest is for fixes at work.`,
+    `${percent}% of the usage limit is used. The rest is for fixes at work.`,
   goesOn: "They go on at",
   triesAgain: "Kaido tries again at",
 }

@@ -41,6 +41,11 @@ export type FixRepo = {
     steps: { text: string; url: string | null }[]
   }
   environmentId: string | null
+  providerEnvironments: {
+    provider: string
+    name: string
+    environmentId: string | null
+  }[]
   instructions: string
   parallelFixes: number
   batching: boolean
@@ -472,9 +477,27 @@ export function FixRepoForm({
 
       <Disclosure
         title={SETUP.advanced}
-        defaultOpen={repo.environmentId !== null}
+        defaultOpen={
+          repo.environmentId !== null ||
+          repo.providerEnvironments.some((one) => one.environmentId !== null)
+        }
       >
         {text("environmentId", SETUP.environment, SETUP.environmentHint)}
+        {repo.providerEnvironments.map(({ provider, name, environmentId }) => (
+          <Field
+            key={provider}
+            label={SETUP.environmentAt(name)}
+            htmlFor={id(`environmentAt:${provider}`)}
+          >
+            <Input
+              id={id(`environmentAt:${provider}`)}
+              name={`environmentAt:${provider}`}
+              className="min-h-11"
+              maxLength={128}
+              defaultValue={environmentId ?? ""}
+            />
+          </Field>
+        ))}
       </Disclosure>
 
       {!errorOf("baseBranch") && !errorOf("targetBranch") && (

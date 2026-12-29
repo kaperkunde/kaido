@@ -56,6 +56,7 @@ import {
 } from "@/lib/strings/fix"
 import { PULL_RUN } from "@/lib/strings/pulls"
 import { FINDING, HANDOVER, RELEASE } from "@/lib/strings/findings"
+import { FIXERS } from "@/lib/strings/fixers"
 import { READS } from "@/lib/strings/reads"
 import { HOLD_WORDS, TRY_AGAIN } from "@/lib/strings/state"
 import { PROTECTED_WORKFLOWS, trustNotes } from "@/lib/strings/trust"
@@ -105,7 +106,9 @@ import {
 } from "./failures"
 import { goingOnWithout, namesPrivate } from "./companion"
 import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
-import { getFixer } from "./fixer"
+import { chooseFixer, environmentAt, type Choice } from "./choose"
+import { didNotStart, modelOf, noteModel } from "./ran-on"
+import { fixerById, fixerIdOf, fixerOf } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
 import {
@@ -257,7 +260,7 @@ async function waitWith(db: Db, run: FixRun, now: Date, message: string) {
 async function notReady(fixer: Fixer): Promise<string | null> {
   const status = await fixer.status()
   if (!status.ok) return status.message
-  return status.signedIn ? null : "The fixer is not signed in to Claude."
+  return status.signedIn ? null : FIXERS.signedOut
 }
 
 /**
@@ -418,7 +421,12 @@ const startsAlone = async (db: Db, run: FixRun): Promise<boolean> =>
     where: { verdictId: run.verdictId, id: { not: run.id } },
   })) === 0
 
-async function start(db: Db, run: FixRun, now: Date): Promise<void> {
+async function start(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  given?: Choice,
+): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
     where: { id: run.repoId },
     include: { org: { select: { fixInstructions: true } } },
@@ -489,7 +497,15 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   const ready = await startingPoint(db, run, now, trusted)
   if (!ready) return
   run = ready
-  const fixer = getFixer()
+  const choice = given ?? (await chooseFixer(db, { fix: run }, now))
+  if (!choice.seat) {
+    if ("reason" in choice) {
+      await move(db, run, { blockedOn: choice.reason }, now)
+    }
+    return
+  }
+  const { seat } = choice
+  const fixer = await fixerById(db, seat.id)
   const reason = await notReady(fixer)
   if (reason) {
     await move(db, run, { blockedOn: reason }, now)
@@ -614,6 +630,10 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       reads: extra.reads,
       sessionId: null,
       sessionUrl: null,
+      fixerId: seat.id,
+      fixerName: seat.name,
+      fixerModel: null,
+      fixerWhy: seat.why,
       branch: null,
       heardAt: null,
       limitedAt: null,
@@ -641,7 +661,7 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     ...(names.length > 0 ? { readRepos: names } : {}),
     task,
     title: `${run.step === "reproduce" ? "Reproduce" : "Fix"} Kaido issue ${issue.number} (run ${run.number})`,
-    environmentId: repo.fixerEnvironmentId,
+    environmentId: environmentAt(repo, seat.id),
   })
   const session =
     started.ok && restIds.length > 0
@@ -650,18 +670,22 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!session.ok) {
     const limit = limitInError(session.message, now)
     if (limit) {
-      await noteRefusal(db, limit, now)
+      await noteRefusal(db, seat.id, limit, now)
       return notTaken(db, starting, run, now)
     }
-    if (starting.attempts >= MAX_ATTEMPTS || session.code === "CONFLICT") {
+    if (session.code === "CONFLICT") {
+      return fail(db, starting, now, session.message)
+    }
+    const { passed, data } = didNotStart(starting, run, seat)
+    if (!passed && starting.attempts >= MAX_ATTEMPTS) {
       return fail(db, starting, now, session.message)
     }
     await move(
       db,
       starting,
-      { error: session.message },
+      { ...data, error: session.message },
       now,
-      "Session did not start",
+      passed ? FIXERS.passedOver(seat.name) : "Session did not start",
       session.message,
     )
     return
@@ -675,13 +699,16 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
       state: "session_running",
       sessionId: session.externalId,
       sessionUrl: session.url,
+      fixerModel: modelOf(session.model),
+      failedFixers: [],
       startedAt: now,
       waitingSince: null,
     },
     now,
     "Session started",
     [
-      "Claude Code cloud session on your account",
+      FIXERS.ranOn(seat.name, modelOf(session.model)),
+      seat.why.replace(/\.$/, ""),
       ...(cloned.length > 0 ? [READS.sessionReads(cloned)] : []),
       ...(readsLeft.length > 0 ? [READS.overLimit(readsLeft)] : []),
     ].join(". "),
@@ -724,7 +751,7 @@ async function withRest<T extends { externalId: string }>(
       ].join("\n\n"),
   )
   if (sent.ok) return { ...session, ok: true }
-  const fixer = getFixer()
+  const fixer = await fixerOf(db, run)
   await fixer.stop(externalId)
   await fixer.archive(externalId)
   return sent
@@ -792,7 +819,7 @@ async function heldMeanwhile(
  * time limit counts and nobody is asked, and the same session goes on.
  */
 async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
-  await noteLimit(db, limit, run.startedAt, now)
+  await noteLimit(db, fixerIdOf(run), limit, run.startedAt, now)
   await move(
     db,
     run,
@@ -932,7 +959,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   if (issue.status === "closed" && !run.prNumber) {
     return cancel(db, run, now, "The issue was closed")
   }
-  const fixer = getFixer()
+  const fixer = await fixerOf(db, run)
   const reason = await notReady(fixer)
   if (reason) {
     await move(db, run, { blockedOn: reason }, now)
@@ -1037,7 +1064,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   )
   const limit = sent.ok ? null : limitInError(sent.message, now)
   if (limit) {
-    await noteRefusal(db, limit, now)
+    await noteRefusal(db, fixerIdOf(run), limit, now)
     return notTaken(db, starting, run, now)
   }
   // It may have arrived all the same, so that session is put away.
@@ -1059,7 +1086,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   // Stopped while the message went in, which woke it.
   if (!running) {
     await fixer.stop(run.sessionId!)
-    await archiveSession(run)
+    await archiveSession(db, run)
   }
 }
 
@@ -1069,7 +1096,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
  * run keeps its repository until then.
  */
 async function putAway(db: Db, run: FixRun, now: Date): Promise<boolean> {
-  const fixer = getFixer()
+  const fixer = await fixerOf(db, run)
   const reason = await notReady(fixer)
   if (reason) {
     await move(db, run, { blockedOn: reason }, now)
@@ -1137,7 +1164,7 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
     RESUME.failed,
     `${why} ${run.waitingSince ? WAIT.startsNew : RESUME.startsNew}`,
   )
-  if (again && run.state === "queued") await archiveSession(run)
+  if (again && run.state === "queued") await archiveSession(db, run)
 }
 
 const timeOf = (at: string | undefined): Date | null => {
@@ -1205,7 +1232,7 @@ async function retryOrFail(db: Db, run: FixRun, now: Date, reason: string) {
     "Trying once more",
     reason,
   )
-  if (again) await archiveSession(run)
+  if (again) await archiveSession(db, run)
 }
 
 /** A branch name a session may have pushed: never one Kaido merges into. */
@@ -1344,10 +1371,9 @@ async function sendBack(
   // Somebody else moved it: the next pass looks again.
   if (!sent) return true
   await mayAskAgain(db, { fixRunId: run.id }, false)
-  const { ok } = await getFixer().send(
-    run.sessionId!,
-    ABANDON.complete(problems, ASK_RULES.join("\n")),
-  )
+  const { ok } = await (
+    await fixerOf(db, run)
+  ).send(run.sessionId!, ABANDON.complete(problems, ASK_RULES.join("\n")))
   if (!ok) await pause(db, sent, now, { reason: "needs_person", note }, poll)
   return true
 }
@@ -1381,7 +1407,7 @@ async function pushedMore(
 }
 
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
-  const fixer = getFixer()
+  const fixer = await fixerOf(db, run)
   const overdue =
     run.startedAt !== null &&
     now.getTime() - run.startedAt.getTime() > SESSION_TIMEOUT_MS
@@ -1439,8 +1465,14 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     [toldAt, eventAt(run, LIMIT.stopped)],
     now,
   )
+  await noteModel(db, { fix: run }, poll)
   const summary = poll.summary ? oneLine(scrub(poll.summary), 500) : run.summary
-  const recorded = await confirmLimit(recordedLimit(poll, now), now)
+  const recorded = await confirmLimit(
+    db,
+    fixerIdOf(run),
+    recordedLimit(poll, now),
+    now,
+  )
   const ended = poll.state === "turn_ended" || poll.state === "gone"
   // A test counts only with words for how it went.
   const work =
@@ -1453,6 +1485,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       : NOT_PUSHED
   if (!work.ok) return waitWith(db, run, now, work.message)
   const limit = await confirmLimit(
+    db,
+    fixerIdOf(run),
     ended && fresh ? endedOnLimit(poll, finished || work.pushed, now) : null,
     now,
   )
@@ -1468,9 +1502,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       now.getTime() - run.startedAt.getTime() >= PROOF_MS)
   if (recorded && tells) {
     // It finished, or waits in there for the reset: no new ones for now.
-    await noteLimit(db, recorded, run.startedAt, now)
+    await noteLimit(db, fixerIdOf(run), recorded, run.startedAt, now)
   } else if (!recorded && (tells || poll.state === "blocked")) {
-    await sessionWorks(db, run.startedAt, now)
+    await sessionWorks(db, fixerIdOf(run), run.startedAt, now)
   }
   // Before anything is judged: what came in while it started.
   if (poll.state === "blocked" || poll.state === "working") {
@@ -1481,26 +1515,32 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   }
 
   if (poll.state === "blocked" && poll.permission) {
-    await onPermission(run, poll.permission, now, async ({ person }, entry) => {
-      const moved = await move(
-        db,
-        run,
-        {
-          ...(person
-            ? { state: "blocked", blockedOn: PERMISSION.waits }
-            : { state: "session_running", blockedOn: null }),
-          // The time it waited for a person does not count.
-          ...(!person && run.state === "blocked" ? { startedAt: now } : {}),
-          summary,
-          error: null,
-        },
-        now,
-        entry?.event,
-        entry?.detail,
-        entry?.facts,
-      )
-      return moved !== null
-    })
+    await onPermission(
+      db,
+      run,
+      poll.permission,
+      now,
+      async ({ person }, entry) => {
+        const moved = await move(
+          db,
+          run,
+          {
+            ...(person
+              ? { state: "blocked", blockedOn: PERMISSION.waits }
+              : { state: "session_running", blockedOn: null }),
+            // The time it waited for a person does not count.
+            ...(!person && run.state === "blocked" ? { startedAt: now } : {}),
+            summary,
+            error: null,
+          },
+          now,
+          entry?.event,
+          entry?.detail,
+          entry?.facts,
+        )
+        return moved !== null
+      },
+    )
     return
   }
   if (poll.state === "blocked") {
@@ -1546,7 +1586,12 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       recorded ??
       (poll.lastMessage?.at
         ? null
-        : await confirmLimit(endedOnLimit(poll, false, now), now))
+        : await confirmLimit(
+            db,
+            fixerIdOf(run),
+            endedOnLimit(poll, false, now),
+            now,
+          ))
     if (lost && again) return hold(db, run, now, again)
     // It only had to say its question better: that one stands.
     if (lost && completing(run)) {
@@ -2073,7 +2118,7 @@ async function afterTest(
     event,
     detail,
   )
-  if (next) await archiveSession(run)
+  if (next) await archiveSession(db, run)
 }
 
 /**
@@ -2603,7 +2648,7 @@ async function afterFirst(
       WAIT.restarted,
       WAIT.restartedDetail,
     )
-    if (again) await archiveSession(run)
+    if (again) await archiveSession(db, run)
     return null
   }
   // While `buildsOnSha` is set nothing here is merged by Kaido, so it is only
@@ -3380,19 +3425,25 @@ const isConfidential = async (db: Db, run: FixRun) =>
   })) > 0
 
 /** Moves one run one step. */
-export async function advance(db: Db, run: FixRun, now: Date): Promise<void> {
+export async function advance(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  /** Where a new session of it goes. Left out: it is chosen here. */
+  choice?: Choice,
+): Promise<void> {
   if (await isHeld(db, run.issueId)) return
   if (run.step === "reproduce" && (await isConfidential(db, run))) {
     return endReproducing(db, run, now)
   }
   switch (run.state) {
     case "queued":
-      return run.sessionId ? resume(db, run, now) : start(db, run, now)
+      return run.sessionId ? resume(db, run, now) : start(db, run, now, choice)
     case "starting":
       // With a session: interrupted while that one was sent on.
       return run.sessionId
         ? notResumed(db, run, now, RESUME.silent)
-        : start(db, run, now)
+        : start(db, run, now, choice)
     case "session_running":
     case "blocked":
       return watchSession(db, run, now)

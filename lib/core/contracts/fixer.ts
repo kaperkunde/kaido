@@ -45,6 +45,8 @@ export type FixerPoll = {
   limitedUntil?: string
   /** Out of usage, and the record does not say until when. */
   limited?: boolean
+  /** What the session runs on, where the fixer says. */
+  model?: string
 }
 
 /** What the account's plan still allows. */
@@ -57,11 +59,27 @@ export type FixerUsage = {
   }[]
   /** Paid extra usage goes on where the plan stops. */
   extra: boolean
+  /** A budget for work that is paid by use, not a plan. */
+  budget?: boolean
+}
+
+export type FixerStatus = {
+  signedIn: boolean
+  detail?: string
+  /** The provider's name for people. */
+  name?: string
+  /** Whether an account is signed in there. Left out: yes. */
+  signsIn?: boolean
+  /** The most repositories to read a session gets there. Left out: any. */
+  readRepos?: number
 }
 
 export interface Fixer {
-  status(): Promise<Result<{ signedIn: boolean; detail?: string }>>
-  /** Not every fixer can say: a failure means nothing. */
+  status(): Promise<Result<FixerStatus>>
+  /**
+   * Not every fixer can say. NOT_FOUND: this one never shows a limit. Any other
+   * failure means nothing.
+   */
   usage(): Promise<Result<FixerUsage>>
   /** Begins a sign-in: the person signs in at `url` and is shown a code. */
   loginStart(): Promise<Result<{ url: string; expiresAt: Date }>>
@@ -72,6 +90,8 @@ export interface Fixer {
     Result<{
       externalId: string
       url: string | null
+      /** The one it was started on, where the fixer has a choice. */
+      model?: string
       /** Of `readRepos`, the ones over the provider's limit: not cloned. */
       readsLeft?: string[]
     }>

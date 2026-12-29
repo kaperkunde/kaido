@@ -6,7 +6,7 @@ import type { Db } from "@/lib/db"
 import { PERMISSION, RESUME } from "@/lib/strings/fix"
 
 import { oneLine } from "./claude-sessions"
-import { getFixer } from "./fixer"
+import { fixerOf, type OnFixer } from "./fixer"
 import { wakeRepo } from "./queue"
 import { scrub } from "./scrub"
 import { move, timelineOf, type TimelineFacts } from "./store"
@@ -63,7 +63,8 @@ type Write = (
 ) => Promise<boolean>
 
 export async function onPermission(
-  run: Run,
+  db: Db,
+  run: Run & OnFixer,
   request: FixerPermission,
   now: Date,
   write: Write,
@@ -113,7 +114,9 @@ export async function onPermission(
   )
   // Refused, it may have been answered already: the next pass sees.
   if (written) {
-    await getFixer().decline(run.sessionId!, PERMISSION.words, request.id)
+    await (
+      await fixerOf(db, run)
+    ).decline(run.sessionId!, PERMISSION.words, request.id)
   }
 }
 

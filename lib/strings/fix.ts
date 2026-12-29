@@ -58,11 +58,11 @@ export const SETUP = {
     "Triage decides which issues get a fix. This page sets what the fixer may do then. A report cannot change it.",
   on: "Fixing on",
   off: "Fixing off",
-  fixer: "Claude Code cloud session",
-  fixerHint: "Your own Claude account",
+  fixer: "Fix session",
+  fixerHint: "At your own session provider",
   atOnce: "Fixes at once",
   atOnceHint:
-    "They share your Claude account's limits. A fix that depends on another one waits for it by itself.",
+    "They share the limits of your session providers. A fix that depends on another one waits for it by itself.",
   strategy: "What happens with a fix",
   rules: "Let the rules choose",
   rulesHint:
@@ -112,7 +112,8 @@ export const SETUP = {
   fixed: "Never",
   advanced: "Fixer environment",
   environment: "Environment id",
-  environmentHint: "Empty: your account's default cloud environment.",
+  environmentHint: "Empty: your account's default environment.",
+  environmentAt: (name: string) => `Environment id at ${name}`,
   save: "Save",
   saving: "Saving…",
   saved: "Saved.",
@@ -159,20 +160,18 @@ export const DELIVERY = {
 export const FIXER = {
   title: "Fixer",
   intro:
-    "Fixes run as Claude Code cloud sessions on your own Claude account. For your own use only.",
+    "Fixes run as sessions on your own accounts, for example of Claude Code or OpenAI. For your own use only.",
   state: {
     not_configured: "Not configured",
     unreachable: "Not answering",
     signed_out: "Not signed in",
     ready: "Ready",
   },
-  setUp:
-    "Set KAIDO_FIXER_MCP_URL and KAIDO_FIXER_MCP_TOKEN to your sessions server, then restart Kaido.",
   checked: "Checked",
-  signIn: "Sign in to Claude",
+  signIn: "Sign in",
   signInAgain: "Sign in with another account",
   starting: "Getting the link…",
-  open: "Open the Claude sign-in page ↗",
+  open: "Open the sign-in page ↗",
   paste: "Then paste the code it shows you.",
   code: "Sign-in code",
   finish: "Finish sign-in",
@@ -195,7 +194,7 @@ export const RUNS = {
   repo: "Repository",
   strategy: "How it lands",
   state: "State",
-  session: "Open Claude session ↗",
+  session: "Open session ↗",
   stop: "Stop run",
   stopping: "Stopping…",
   stopConfirm: "Stop this run? Nothing will be merged.",
@@ -381,7 +380,7 @@ export const WORKFLOW_JUDGE = {
     "Its checks passed, but the GitHub App lacks the “Workflows” permission to merge a workflow change.",
 }
 
-/** A session that stops because Claude wants a person to allow something. */
+/** A session that stops because it wants a person to allow something. */
 export const PERMISSION = {
   /** Also what a run's `blockedOn` holds while it waits for a person. */
   waits: "The session asks for a permission.",
@@ -392,7 +391,7 @@ export const PERMISSION = {
   /** On the card. */
   title: "The fixer is stopped by a permission",
   summary:
-    "Claude wants a person to allow one step. Kaido never allows one by itself: it said no, and the session stopped for the same kind again.",
+    "The session wants a person to allow one step. Kaido never allows one by itself: it said no, and the session stopped for the same kind again.",
   question: "Should it go on without that step?",
   wants: "What the session wants to run",
   unknown: "The fixer does not say. The session shows it.",
@@ -543,12 +542,12 @@ const utc = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 })
 
-/** Out of usage on the Claude account, or paused by a person. */
+/** Out of usage at every session provider, or paused by a person. */
 export const LIMIT = {
   label: "Fixes are paused",
-  reached: "Paused: Claude’s usage limit is reached.",
+  reached: "Paused: the usage limit is reached.",
   near: (percent: number) =>
-    `Paused: ${percent}% of Claude’s usage limit is used. The rest is for fixes at work.`,
+    `Paused: ${percent}% of the usage limit is used. The rest is for fixes at work.`,
   goesOn: "Goes on at",
   triesAgain: "Tries again at",
   trying: "Kaido is trying whether it works again.",
@@ -561,15 +560,15 @@ export const LIMIT = {
   chip: "Paused: usage limit",
   /** In a run's timeline. */
   stopped: "Paused: usage limit reached",
-  stoppedDetail: "The same session goes on when Claude has usage again.",
+  stoppedDetail: "The same session goes on when its provider has usage again.",
   refused: "Not started: usage limit reached",
   refusedDetail: "It stays in the queue.",
   resumed: "Session resumed",
   still: (resetsAt: Date | null) =>
-    `Claude’s usage limit is still reached.${resetsAt ? ` It resets ${utc.format(resetsAt)} UTC.` : ""}`,
+    `The usage limit is still reached.${resetsAt ? ` It resets ${utc.format(resetsAt)} UTC.` : ""}`,
   /** To the session. */
   words:
-    "You stopped because the Claude account had reached its usage limit. It has usage again. If you had not begun, begin with your task.",
+    "You stopped because the account you run on had reached its usage limit. It has usage again. If you had not begun, begin with your task.",
 }
 
 /** A fix that waits for another fix. */

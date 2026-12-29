@@ -2,7 +2,7 @@ import type { Db } from "@/lib/db"
 import type { FixRun, Issue } from "@/lib/generated/prisma/client"
 import { WAIT } from "@/lib/strings/fix"
 
-import { getFixer } from "./fixer"
+import { fixerOf } from "./fixer"
 import { waitForIssue } from "./issue-wait"
 import { LISTENING } from "./states"
 
@@ -41,7 +41,7 @@ export async function holdRunFor(
     },
   })
   if (run.sessionId && LISTENING.includes(run.state)) {
-    await getFixer().stop(run.sessionId)
+    await (await fixerOf(db, run)).stop(run.sessionId)
   }
   return true
 }

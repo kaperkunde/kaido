@@ -17,9 +17,11 @@ import { ExternalLink } from "./safe-link"
 
 /** Open the link, sign in, paste the code. The code is kept nowhere. */
 export function FixerSignIn({
+  provider,
   signedIn,
   loginUrl,
 }: {
+  provider: string
   signedIn: boolean
   /** A sign-in already waiting for its code. */
   loginUrl: string | null
@@ -32,7 +34,7 @@ export function FixerSignIn({
 
   const start = () =>
     startTransition(async () => {
-      const result = await startFixerLoginAction({})
+      const result = await startFixerLoginAction({ provider })
       if (result.status === "ok") {
         setUrl(result.url)
         setError(undefined)
@@ -44,7 +46,7 @@ export function FixerSignIn({
   const finish = (event: React.FormEvent) => {
     event.preventDefault()
     startTransition(async () => {
-      const result = await finishFixerLoginAction({ code })
+      const result = await finishFixerLoginAction({ provider, code })
       setCode("")
       if (result.status === "ok") {
         setUrl(null)
@@ -61,9 +63,13 @@ export function FixerSignIn({
       {url ? (
         <form onSubmit={finish} className="flex flex-col gap-3">
           <ExternalLink href={url}>{FIXER.open}</ExternalLink>
-          <Field label={FIXER.code} htmlFor="code" hint={FIXER.paste}>
+          <Field
+            label={FIXER.code}
+            htmlFor={`code-${provider}`}
+            hint={FIXER.paste}
+          >
             <Input
-              id="code"
+              id={`code-${provider}`}
               className="min-h-11 font-mono"
               autoComplete="off"
               spellCheck={false}

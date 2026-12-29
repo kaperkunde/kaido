@@ -34,7 +34,7 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
       prNumber: { not: null },
       updatedAt: { lte: new Date(now.getTime() - PR_EVERY_MS) },
     },
-    orderBy: { updatedAt: "asc" },
+    orderBy: [{ updatedAt: "asc" }, { number: "asc" }],
     take: 20,
   })
   for (const run of runs) {

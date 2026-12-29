@@ -9,7 +9,7 @@ import { ABANDON, COMMENTS, RESUME } from "@/lib/strings/fix"
 
 import { waitingRun } from "./abandon"
 import { landing } from "./delivery"
-import { getFixer } from "./fixer"
+import { fixerOf } from "./fixer"
 import { limitInError } from "./limit"
 import { answerHeld } from "./question"
 import { resumeRun } from "./queue"
@@ -121,7 +121,9 @@ async function send(
   })
   if (count === 0) return null
   const rule = await replyRule(db, [comment.id])
-  const sent = await getFixer().send(
+  const sent = await (
+    await fixerOf(db, run)
+  ).send(
     run.sessionId!,
     [COMMENTS.message, scrub(comment.body), ...(rule ? [rule] : [])].join(
       "\n\n",
@@ -195,7 +197,9 @@ export async function sendWaiting(
     const ids = comments.map((comment) => comment.id)
     await claimForTask(db, run.id, ids)
     const rule = await replyRule(db, ids)
-    const sent = await getFixer().send(
+    const sent = await (
+      await fixerOf(db, run)
+    ).send(
       run.sessionId!,
       [
         message(comments.map((comment) => scrub(comment.body))),

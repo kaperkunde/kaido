@@ -1,0 +1,314 @@
+"use client"
+
+import { Button } from "@kaperkunde/ui/button"
+import { Card, CardContent } from "@kaperkunde/ui/card"
+import { Disclosure } from "@kaperkunde/ui/disclosure"
+import { FormError } from "@kaperkunde/ui/form-status"
+import { Input, Select } from "@kaperkunde/ui/input"
+import { Field } from "@kaperkunde/ui/label"
+import { SwitchRow } from "@kaperkunde/ui/switch"
+import { ArrowDown, ArrowUp } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { useId, useState } from "react"
+
+import { TARGET } from "@/components/review/target"
+import { useRun } from "@/components/review/use-run"
+import { Pill } from "@/components/shared/pill"
+import { RelativeTime } from "@/components/shared/relative-time"
+import {
+  connectFixerProviderAction,
+  disconnectFixerProviderAction,
+  setFixerChoiceAction,
+  updateFixerProviderAction,
+} from "@/lib/actions/fix"
+import { FIXER } from "@/lib/strings/fix"
+import { FIXERS } from "@/lib/strings/fixers"
+
+import { FIXER_TONE } from "./fixer-line"
+import { FixerSignIn } from "./fixer-sign-in"
+
+export type ProviderRow = {
+  id: string
+  name: string
+  install: boolean
+  enabled: boolean
+  privateRepos: boolean
+  uncapped: boolean
+  signsIn: boolean
+  state: keyof typeof FIXER.state
+  detail: string | null
+  checkedAt: string | null
+  loginUrl: string | null
+  usage: {
+    percent: number
+    resetsAt: string | null
+    extra: boolean
+    budget: boolean
+  } | null
+  limited: { triesAt: string | null } | null
+}
+
+/** Where fixes run, and which one a new run gets. */
+export function Providers({
+  providers,
+  choice,
+}: {
+  providers: ProviderRow[]
+  choice: "automatic" | "order"
+}) {
+  const router = useRouter()
+  const { pending, error, run } = useRun()
+  const id = useId()
+  const several = providers.length > 1
+  const order = providers.map((one) => one.id)
+  const swap = (at: number) =>
+    run(
+      () =>
+        setFixerChoiceAction({
+          order: order.with(at, order[at + 1]!).with(at + 1, order[at]!),
+        }),
+      () => router.refresh(),
+    )
+
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4">
+        <h2>{FIXERS.title}</h2>
+        {providers.length === 0 && <p>{FIXERS.none}</p>}
+        {several && (
+          <Field
+            label={FIXERS.choice}
+            htmlFor={id}
+            hint={FIXERS.choices[choice].hint}
+          >
+            <Select
+              id={id}
+              className="min-h-11"
+              value={choice}
+              disabled={pending}
+              onChange={(event) => {
+                const next = event.target.value as typeof choice
+                run(
+                  () => setFixerChoiceAction({ choice: next }),
+                  () => router.refresh(),
+                )
+              }}
+            >
+              <option value="automatic">{FIXERS.choices.automatic.name}</option>
+              <option value="order">{FIXERS.choices.order.name}</option>
+            </Select>
+          </Field>
+        )}
+        <FormError error={error} />
+        <ol className="flex flex-col gap-4">
+          {providers.map((one, index) => (
+            <li
+              key={one.id}
+              className="flex flex-col gap-3 border-t pt-4 first:border-t-0 first:pt-0"
+            >
+              <Provider
+                provider={one}
+                settings={several || !one.install}
+                place={several && choice === "order" ? index + 1 : null}
+              >
+                {several && choice === "order" && (
+                  <span className="ml-auto flex gap-2">
+                    <Button
+                      variant="outline"
+                      className="size-11"
+                      aria-label={FIXERS.up(one.name)}
+                      disabled={pending || index === 0}
+                      onClick={() => swap(index - 1)}
+                    >
+                      <ArrowUp aria-hidden />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="size-11"
+                      aria-label={FIXERS.down(one.name)}
+                      disabled={pending || index === providers.length - 1}
+                      onClick={() => swap(index)}
+                    >
+                      <ArrowDown aria-hidden />
+                    </Button>
+                  </span>
+                )}
+              </Provider>
+            </li>
+          ))}
+        </ol>
+        <Disclosure title={FIXERS.connectTitle}>
+          <Connect />
+        </Disclosure>
+      </CardContent>
+    </Card>
+  )
+}
+
+function Provider({
+  provider,
+  settings,
+  place,
+  children,
+}: {
+  provider: ProviderRow
+  settings: boolean
+  place: number | null
+  children?: React.ReactNode
+}) {
+  const router = useRouter()
+  const { pending, error, run } = useRun()
+  const { usage, limited } = provider
+  const set = (change: {
+    enabled?: boolean
+    privateRepos?: boolean
+    uncapped?: boolean
+  }) =>
+    run(
+      () => updateFixerProviderAction({ provider: provider.id, ...change }),
+      () => router.refresh(),
+    )
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="wrap-anywhere">
+          {place === null ? provider.name : `${place}. ${provider.name}`}
+        </h3>
+        {provider.enabled ? (
+          <Pill tone={FIXER_TONE[provider.state]}>
+            {FIXER.state[provider.state]}
+          </Pill>
+        ) : (
+          <Pill tone="neutral">{FIXERS.off}</Pill>
+        )}
+        {limited && <Pill tone="warning">{FIXERS.limited}</Pill>}
+        {children}
+      </div>
+      <div className="text-muted-foreground flex flex-col gap-1 text-sm">
+        {provider.detail && <p className="wrap-anywhere">{provider.detail}</p>}
+        <p>
+          {usage
+            ? FIXERS.used(usage.percent, usage.budget)
+            : FIXERS.noUsage(provider.uncapped)}
+        </p>
+        {provider.checkedAt && (
+          <p>
+            {FIXER.checked} <RelativeTime date={provider.checkedAt} />
+          </p>
+        )}
+      </div>
+      {provider.signsIn && provider.state !== "unreachable" && (
+        <FixerSignIn
+          provider={provider.id}
+          signedIn={provider.state === "ready"}
+          loginUrl={provider.loginUrl}
+        />
+      )}
+      {settings && (
+        <>
+          <SwitchRow
+            id={`use-${provider.id}`}
+            label={FIXERS.use}
+            checked={provider.enabled}
+            disabled={pending}
+            onChange={(event) => set({ enabled: event.target.checked })}
+          />
+          <SwitchRow
+            id={`private-${provider.id}`}
+            label={FIXERS.private}
+            description={FIXERS.privateHint}
+            checked={provider.privateRepos}
+            disabled={pending}
+            onChange={(event) => set({ privateRepos: event.target.checked })}
+          />
+          {!usage && (
+            <SwitchRow
+              id={`uncapped-${provider.id}`}
+              label={FIXERS.uncapped}
+              description={FIXERS.uncappedHint}
+              checked={provider.uncapped}
+              disabled={pending}
+              onChange={(event) => set({ uncapped: event.target.checked })}
+            />
+          )}
+        </>
+      )}
+      {!provider.install && (
+        <Button
+          variant="destructive-soft"
+          className={`${TARGET} self-start`}
+          disabled={pending}
+          onClick={() => {
+            if (!window.confirm(FIXERS.disconnectConfirm(provider.name))) return
+            run(
+              () => disconnectFixerProviderAction({ provider: provider.id }),
+              () => router.refresh(),
+            )
+          }}
+        >
+          {FIXERS.disconnect}
+        </Button>
+      )}
+      <FormError error={error} />
+    </>
+  )
+}
+
+function Connect() {
+  const router = useRouter()
+  const { pending, error, run } = useRun()
+  const id = useId()
+  const [url, setUrl] = useState("")
+  const [token, setToken] = useState("")
+
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        run(
+          () => connectFixerProviderAction({ url, token }),
+          () => {
+            setUrl("")
+            setToken("")
+            router.refresh()
+          },
+        )
+      }}
+    >
+      <p className="text-muted-foreground text-sm">{FIXERS.connectHint}</p>
+      <Field label={FIXERS.url} htmlFor={`${id}-url`}>
+        <Input
+          id={`${id}-url`}
+          className="min-h-11"
+          type="url"
+          placeholder="https://sessions.example.org/mcp"
+          autoComplete="off"
+          required
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+      </Field>
+      <Field label={FIXERS.token} htmlFor={`${id}-token`}>
+        <Input
+          id={`${id}-token`}
+          className="min-h-11 font-mono"
+          type="password"
+          autoComplete="off"
+          required
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+        />
+      </Field>
+      <FormError error={error} />
+      <Button
+        type="submit"
+        className={`${TARGET} self-start`}
+        disabled={pending}
+      >
+        {pending ? FIXERS.connecting : FIXERS.connect}
+      </Button>
+    </form>
+  )
+}

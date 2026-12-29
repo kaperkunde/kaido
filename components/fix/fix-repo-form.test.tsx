@@ -35,6 +35,7 @@ const repo: FixRepo = {
   judgeWorkflows: false,
   workflowPermission: { missing: false, steps: [] },
   environmentId: null,
+  providerEnvironments: [],
   instructions: "",
   parallelFixes: 1,
   batching: false,

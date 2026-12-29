@@ -198,7 +198,12 @@ describe("the claude-sessions fixer", () => {
       "archive_session",
     ])
     // With no sign-in it is ready.
-    expect(await fixer.status()).toEqual({ ok: true, signedIn: true })
+    expect(await fixer.status()).toEqual({
+      ok: true,
+      name: "Claude Code cloud",
+      signedIn: true,
+      signsIn: false,
+    })
     for (const result of [await fixer.usage(), await fixer.archive("s")]) {
       expect(result).toMatchObject({ ok: false, code: "NOT_FOUND" })
     }
@@ -427,6 +432,7 @@ describe("the claude-sessions fixer", () => {
     const server = fakeServer()
     expect(await server.fixer.status()).toEqual({
       ok: true,
+      name: "Claude Code cloud",
       signedIn: true,
       detail: "me@example.org · max",
     })

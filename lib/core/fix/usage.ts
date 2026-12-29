@@ -1,24 +1,24 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
-import type { FixerUsage } from "@/lib/core/contracts/fixer"
+import type { Fixer, FixerUsage } from "@/lib/core/contracts/fixer"
 import type { Db } from "@/lib/db"
 import type { FixerConnection } from "@/lib/generated/prisma/client"
 import { LIMIT } from "@/lib/strings/fix"
 
-import { getFixer } from "./fixer"
+import { fixerById, fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
 import type { Limit } from "./limit"
 import { wakeRepo } from "./queue"
 import { NOT_WAITING } from "./states"
 
 /**
- * One pause for the one account every session runs on: out of usage or nearly,
- * or by a person. It is stored on the FixerConnection row, so a restart loses
- * nothing. It ends when the plan says there is usage again; where the fixer
+ * Each session provider has a pause of its own: it is out of usage, or nearly.
+ * A person's pause, on the row "install", holds for all of them. They are
+ * stored on the FixerConnection rows, so a restart loses nothing. One for usage
+ * ends when the plan says there is usage again; where the fixer
  * cannot tell, one session goes first, to see that it works. Then the others
  * follow one by one.
  */
 
-const ID = "install"
 const MINUTE = 60_000
 /**
  * From this much of a shared limit on, in percent, no session starts any more:
@@ -47,20 +47,42 @@ export type PauseView = {
   triesAt: Date | null
   /** It is being tried now. */
   trying: boolean
+  /** The provider it is about. Null: a person paused all. */
+  provider: string | null
 }
 
-const read = (db: Db) => db.fixerConnection.findUnique({ where: { id: ID } })
+const read = (db: Db, id: string) =>
+  db.fixerConnection.findUnique({ where: { id } })
 
-async function write(
-  db: Db,
-  data: Partial<Omit<FixerConnection, "id" | "updatedAt">>,
-) {
+type Pause = Partial<
+  Pick<
+    FixerConnection,
+    | "pausedAt"
+    | "pausedBy"
+    | "limitedAt"
+    | "limitResetsAt"
+    | "limitPercent"
+    | "limitTriedAt"
+    | "nextStartAt"
+  >
+>
+
+async function write(db: Db, id: string, data: Pause) {
+  // One that was disconnected meanwhile stays away.
+  if (id !== INSTALL) {
+    await db.fixerConnection.updateMany({ where: { id }, data })
+    return
+  }
   await db.fixerConnection.upsert({
-    where: { id: ID },
-    create: { id: ID, ...data },
+    where: { id },
+    create: { id, ...data },
     update: data,
   })
 }
+
+/** Whether a person paused all of them. */
+export const pausedByPerson = async (db: Db): Promise<boolean> =>
+  (await read(db, INSTALL))?.pausedAt != null
 
 const NO_LIMIT = {
   limitedAt: null,
@@ -96,25 +118,42 @@ function reached(
   }
 }
 
-const usageNow = async () => {
-  const usage = await getFixer().usage()
+const usageOf = async (fixer: Fixer) => {
+  const usage = await fixer.usage()
   return usage.ok ? usage : null
 }
+const usageNow = async (db: Db, id: string) => usageOf(await fixerById(db, id))
 
-/** Why no session starts now, or null. */
+/** Whether it is used for new sessions, by what was last seen of it. */
+const takesWork = (row: FixerConnection) =>
+  row.checkedAt === null ||
+  (row.signedIn && (row.uncapped || row.usage !== null))
+
+/**
+ * Why no session starts now, or null: with several providers, as long as one
+ * has usage left, there is no pause. Else it is the one that is back first.
+ */
 export async function pauseView(db: Db, now: Date): Promise<PauseView | null> {
-  const row = await read(db)
-  if (row?.pausedAt) {
+  const person = await read(db, INSTALL)
+  if (person?.pausedAt) {
     return {
       reason: "person",
-      by: row.pausedBy,
-      since: row.pausedAt,
+      by: person.pausedBy,
+      since: person.pausedAt,
+      provider: null,
       percent: null,
       resetsAt: null,
       triesAt: null,
       trying: false,
     }
   }
+  const rows = (await fixerRows(db)).filter((row) => row.enabled)
+  const able = rows.filter(takesWork)
+  const [row] = (able.length > 0 ? able : rows).toSorted(
+    (a, b) =>
+      Number(a.limitedAt !== null) - Number(b.limitedAt !== null) ||
+      Number(a.nextStartAt ?? 0) - Number(b.nextStartAt ?? 0),
+  )
   if (!row?.limitedAt) return null
   const trying =
     row.limitTriedAt !== null || !row.nextStartAt || row.nextStartAt <= now
@@ -126,6 +165,7 @@ export async function pauseView(db: Db, now: Date): Promise<PauseView | null> {
     resetsAt: row.limitResetsAt,
     triesAt: trying ? null : row.nextStartAt,
     trying,
+    provider: fixerName(row),
   }
 }
 
@@ -138,11 +178,13 @@ const SAID_MAX_MS = 8 * 24 * 60 * MINUTE
  * where it answers. Null: there is usage left, so nothing is held up.
  */
 export async function confirmLimit(
+  db: Db,
+  id: string,
   limit: Limit | null,
   now: Date,
 ): Promise<MetLimit | null> {
   if (!limit) return null
-  const usage = await usageNow()
+  const usage = await usageNow(db, id)
   const said =
     limit.saidReset && limit.saidReset.getTime() - now.getTime() <= SAID_MAX_MS
       ? limit.saidReset
@@ -162,11 +204,12 @@ export async function confirmLimit(
 /** The service refused a start or a message: it holds, whatever the plan says. */
 export async function noteRefusal(
   db: Db,
+  id: string,
   limit: Limit,
   now: Date,
 ): Promise<void> {
-  const met = await confirmLimit(limit, now)
-  await noteLimit(db, met ?? { resetsAt: null }, now, now)
+  const met = await confirmLimit(db, id, limit, now)
+  await noteLimit(db, id, met ?? { resetsAt: null }, now, now)
 }
 
 /**
@@ -175,11 +218,12 @@ export async function noteRefusal(
  */
 export async function noteLimit(
   db: Db,
+  id: string,
   limit: MetLimit,
   began: Date | null,
   now: Date,
 ): Promise<void> {
-  const row = await read(db)
+  const row = await read(db, id)
   const tried = row?.limitTriedAt ?? null
   // It worked before the try that is under way: old news.
   if (row?.limitedAt && tried && began && began < tried) return
@@ -191,7 +235,7 @@ export async function noteLimit(
   }
   // Reset since it stopped, for example while Kaido was down: try at once.
   const passed = resetsAt !== null && !ahead && began && began < resetsAt
-  await write(db, {
+  await write(db, id, {
     limitedAt: row?.limitedAt ?? now,
     limitResetsAt: ahead ? resetsAt : null,
     limitPercent: null,
@@ -207,11 +251,12 @@ export async function noteLimit(
 /** No session starts until `limit` has reset. */
 async function waitFor(
   db: Db,
+  id: string,
   row: FixerConnection | null,
   { percent, resetsAt }: Reached,
   now: Date,
 ) {
-  await write(db, {
+  await write(db, id, {
     limitedAt: row?.limitedAt ?? now,
     limitResetsAt: resetsAt,
     // Reached once, it stays so until it resets.
@@ -227,33 +272,43 @@ async function waitFor(
 }
 
 /**
- * Whether a session may start or go on now. "turn": yes, and this was the one
- * turn there is, so the caller uses it or gives it back (`giveTurnBack`).
+ * Whether one provider has room for a session now, by its pause and its plan.
+ * Null: it has none, and why is stored. Asked before anything is taken.
  */
-export async function mayStart(
+export async function roomAt(
   db: Db,
+  row: FixerConnection,
   now: Date,
-): Promise<"yes" | "turn" | "no"> {
-  const row = await read(db)
-  if (row?.pausedAt) return "no"
-  if (row?.nextStartAt && row.nextStartAt > now) return "no"
-  const usage = await usageNow()
+): Promise<{ usage: Awaited<ReturnType<Fixer["usage"]>> } | null> {
+  if (row.nextStartAt && row.nextStartAt > now) return null
+  const usage = await fixerOfRow(row).usage()
   // A person who says "try now" may use up what is left (`tryAgain`).
-  const pressed = row?.limitedAt && !row.limitResetsAt
+  const pressed = row.limitedAt && !row.limitResetsAt
   const limit =
-    usage &&
+    usage.ok &&
     !usage.extra &&
     reached(usage, pressed ? REACHED : STOP_STARTING_AT, now)
-  if (limit) {
-    await waitFor(db, row, limit, now)
-    return "no"
-  }
-  if (!row?.limitedAt && !row?.nextStartAt) return "yes"
+  if (!limit) return { usage }
+  await waitFor(db, row.id, row, limit, now)
+  return null
+}
+
+/**
+ * Takes the place there is. "turn": this was the one turn there is, so the
+ * caller uses it or gives it back (`giveTurnBack`).
+ */
+export async function takeRoom(
+  db: Db,
+  row: FixerConnection,
+  knowsUsage: boolean,
+  now: Date,
+): Promise<"yes" | "turn" | "no"> {
+  if (!row.limitedAt && !row.nextStartAt) return "yes"
   // Only one of several passes gets it.
   const { count } = await db.fixerConnection.updateMany({
-    where: { id: ID, pausedAt: null, nextStartAt: row.nextStartAt },
+    where: { id: row.id, pausedAt: null, nextStartAt: row.nextStartAt },
     data:
-      row.limitedAt && !usage
+      row.limitedAt && !knowsUsage
         ? {
             limitTriedAt: now,
             limitResetsAt: null,
@@ -264,10 +319,33 @@ export async function mayStart(
   return count > 0 ? "turn" : "no"
 }
 
+/** Whether a session that is on this provider may go on now. */
+export async function mayGoOn(
+  db: Db,
+  id: string,
+  now: Date,
+): Promise<"yes" | "turn" | "no"> {
+  if (await pausedByPerson(db)) return "no"
+  const row = await read(db, id)
+  // Nothing stored of it, or gone: then its session says so.
+  if (!row) return id === INSTALL ? firstTime(db, now) : "yes"
+  const room = await roomAt(db, row, now)
+  return room ? takeRoom(db, row, room.usage.ok, now) : "no"
+}
+
+async function firstTime(db: Db, now: Date) {
+  const row = (await fixerRows(db)).find(({ id }) => id === INSTALL)
+  return !row || (await roomAt(db, row, now)) ? "yes" : "no"
+}
+
 /** The turn went by without a session, for another reason. */
-export async function giveTurnBack(db: Db, now: Date): Promise<void> {
+export async function giveTurnBack(
+  db: Db,
+  id: string,
+  now: Date,
+): Promise<void> {
   await db.fixerConnection.updateMany({
-    where: { id: ID, limitTriedAt: now },
+    where: { id, limitTriedAt: now },
     data: {
       limitTriedAt: null,
       nextStartAt: new Date(now.getTime() + SPREAD_MS),
@@ -278,20 +356,21 @@ export async function giveTurnBack(db: Db, now: Date): Promise<void> {
 /** A session that began at `began` works: if it was the try, the pause ends. */
 export async function sessionWorks(
   db: Db,
+  id: string,
   began: Date | null,
   now: Date,
 ): Promise<void> {
   if (!began) return
   await db.fixerConnection.updateMany({
-    where: { id: ID, limitTriedAt: { lte: began } },
+    where: { id, limitTriedAt: { lte: began } },
     data: { ...NO_LIMIT, nextStartAt: now },
   })
 }
 
 /** With nothing left to start there is nothing to pause or to spread. */
 export async function endIdlePause(db: Db, now: Date): Promise<void> {
-  const row = await read(db)
-  if (!row?.nextStartAt || row.nextStartAt > now || row.limitTriedAt) return
+  const over = { nextStartAt: { lte: now }, limitTriedAt: null }
+  if ((await db.fixerConnection.count({ where: over })) === 0) return
   const waiting = { state: { in: ["queued" as const, "starting" as const] } }
   if (
     (await db.fixRun.count({
@@ -302,15 +381,18 @@ export async function endIdlePause(db: Db, now: Date): Promise<void> {
   ) {
     return
   }
-  await write(db, { ...NO_LIMIT, nextStartAt: null })
+  await db.fixerConnection.updateMany({
+    where: over,
+    data: { ...NO_LIMIT, nextStartAt: null },
+  })
 }
 
 /**
  * Tries now, up to the limit itself: a person asked, or it is another account.
  */
-export async function tryAgain(db: Db, now: Date): Promise<void> {
+export async function tryAgain(db: Db, id: string, now: Date): Promise<void> {
   await db.fixerConnection.updateMany({
-    where: { id: ID, limitedAt: { not: null } },
+    where: { id, limitedAt: { not: null } },
     data: { limitTriedAt: null, limitResetsAt: null, nextStartAt: now },
   })
 }
@@ -325,29 +407,42 @@ export async function setPause(
   by: string,
   now: Date,
 ): Promise<Result<{ pause: PauseView | null }>> {
-  const row = await read(db)
+  const row = await read(db, INSTALL)
   if (paused) {
-    if (!row?.pausedAt) await write(db, { pausedAt: now, pausedBy: by })
+    if (!row?.pausedAt) {
+      await write(db, INSTALL, { pausedAt: now, pausedBy: by })
+    }
     return ok({ pause: await pauseView(db, now) })
   }
   if (row?.pausedAt) {
-    await write(db, {
+    await write(db, INSTALL, {
       pausedAt: null,
       pausedBy: null,
       ...(row.limitedAt ? {} : { nextStartAt: now }),
     })
-  } else if (row?.limitedAt) {
-    const usage = await usageNow()
-    const still = usage && !usage.extra && reached(usage, REACHED, now)
-    if (still) await waitFor(db, row, still, now)
-    if (still) return fail("CONFLICT", LIMIT.still(still.resetsAt))
-    await tryAgain(db, now)
+  } else {
+    const limited = (await fixerRows(db)).filter((one) => one.limitedAt)
+    const full: Reached[] = []
+    for (const one of limited) {
+      const usage = await usageOf(fixerOfRow(one))
+      const still = usage && !usage.extra && reached(usage, REACHED, now)
+      if (still) {
+        full.push(still)
+        await waitFor(db, one.id, one, still, now)
+      } else await tryAgain(db, one.id, now)
+    }
+    if (limited.length > 0 && full.length === limited.length) {
+      const times = full.flatMap(({ resetsAt }) => resetsAt ?? [])
+      const first = times.toSorted((a, b) => +a - +b)[0] ?? null
+      return fail("CONFLICT", LIMIT.still(first))
+    }
   }
   await wakeAll(db)
   return ok({ pause: await pauseView(db, now) })
 }
 
-async function wakeAll(db: Db): Promise<void> {
+/** Every repository with a run that has a session to start looks again. */
+export async function wakeAll(db: Db): Promise<void> {
   const where = { state: { in: ["queued" as const, "starting" as const] } }
   const query = {
     where,
