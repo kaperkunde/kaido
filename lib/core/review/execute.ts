@@ -21,6 +21,7 @@ import {
   keptDelivery,
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
+import { handedOver } from "@/lib/core/fix/handover"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
 import { findingNeedsPerson } from "@/lib/core/fix/origin"
 import { queueFixRun } from "@/lib/core/fix/queue"
@@ -392,7 +393,17 @@ export async function apply(
     if (issue.status === "waiting_review" && !options.replaceAwaiting) {
       return changed()
     }
-    trusted = await trustedVerdict(db, issue, decision, options.unanswered)
+    const handed =
+      decision.kind === "fix"
+        ? await handedOver(db, issue.id, decision.repoId)
+        : null
+    trusted = await trustedVerdict(
+      db,
+      issue,
+      decision,
+      options.unanswered,
+      handed !== null,
+    )
     const finding =
       !trusted && decision.kind === "fix" && !issue.app.alwaysReviewFixes
         ? await findingNeedsPerson(db, issue.id, decision.repoId)
@@ -407,6 +418,9 @@ export async function apply(
       decision = heldBack(decision, finding, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)
+    }
+    if (handed?.needsPerson) {
+      decision = heldBack(decision, handed.needsPerson, trusted)
     }
     if (options.held) decision = heldBack(decision, options.held, trusted)
     if (issue.confidential && decision.kind === "duplicate") {

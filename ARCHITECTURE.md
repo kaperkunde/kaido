@@ -986,6 +986,17 @@ wizard does not take it for the user's own first app.
   (`lib/core/fix/filed-wait.ts`). That goes for every finding of a fix run. One
   on a pull request is only filed.
 
+- With `Whole: yes` the session gives its whole issue away
+  (`lib/core/fix/handover.ts`). Where the issue's app uses that repository, the
+  issue stays one: the run ends as `abandoned`, with `KAIDO-HANDOVER:` ahead of
+  its note, and `fixRunSettled` puts a fix there through `apply`, like a verdict
+  of the reviewer. A person approves it, unless `Repo.companions` lists the
+  repository, it began with somebody trusted, and the session read nothing
+  private that others could see there. The same is looked at when that fix
+  starts. A repository that had a fix run for the issue does not get it back: a
+  person is asked. Where only another app uses the repository, it is a change
+  with `Wait: yes`, as what one app's users sent stays with that app.
+
 ## Who judges a report
 
 - `ReviewRun.pending` holds the issues a run still has to finish, and

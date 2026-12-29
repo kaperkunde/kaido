@@ -1,4 +1,5 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
+import { givenTo } from "@/lib/core/fix/handover"
 import { leftOutOf } from "@/lib/core/fix/keyless"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
@@ -16,11 +17,13 @@ import type {
   Issue,
   Repo,
 } from "@/lib/generated/prisma/client"
+import { HANDOVER } from "@/lib/strings/findings"
 import { ABANDON, REPRODUCE } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
 import { NOTICES } from "@/lib/strings/review"
 
 import { giveCard, wouldClose } from "./card"
+import { apply } from "./execute"
 
 const ENDED: Partial<Record<FixState, string>> = {
   merged: "Merged",
@@ -207,6 +210,33 @@ async function abandoned(
   await giveCard(db, verdict.id)
 }
 
+/**
+ * The fixer gave the issue to another repository of its app. That is a verdict
+ * like the reviewer's, so all that holds one back holds here too (`apply`).
+ * False: it cannot go there any more.
+ */
+async function handOver(
+  db: Db,
+  issue: Issue,
+  { repo, words }: { repo: Repo; words: string },
+): Promise<boolean> {
+  await db.issue.update({ where: { id: issue.id }, data: { status: "open" } })
+  const applied = await apply(
+    db,
+    {
+      issueId: issue.id,
+      source: "ai",
+      decision: {
+        kind: "fix",
+        repoId: repo.id,
+        reasoning: HANDOVER.reason(repo.fullName, oneLine(words, 600)),
+      },
+    },
+    {},
+  )
+  return applied.ok
+}
+
 /** No failing test, and only reproduced bugs are fixed here: a person. */
 async function notReproduced(
   db: Db,
@@ -265,7 +295,12 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       run.state === "abandoned" && run.abandonReason
         ? `, ${ABANDON.reason[run.abandonReason]}`
         : ""
-    const ending = asksPerson(run) ? ABANDON.asked : `${word}${why}`
+    const given = await givenTo(db, run)
+    const ending = given
+      ? HANDOVER.ended(shortRepo(given.repo.fullName))
+      : asksPerson(run)
+        ? ABANDON.asked
+        : `${word}${why}`
     const body = `${run.reproduceOnly ? "Reproduce" : "Fix"} run #${run.number} on ${shortRepo(run.repo.fullName)}: ${ending}`
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
@@ -311,6 +346,7 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       },
     })
     if (others > 0) return
+    if (given && (await handOver(db, issue, given))) return
     if (run.state === "abandoned" || run.state === "paused") {
       return abandoned(db, run, issue)
     }

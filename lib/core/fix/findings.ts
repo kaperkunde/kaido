@@ -40,6 +40,8 @@ const MARK_LINE = /^KAIDO-ISSUE: (app|kaido)[ \t]*$/
 const isChange = (line: string) => line.startsWith(CHANGE_MARK)
 const TITLE_LINE = /^Title: *(\S.*)$/
 const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
+/** The issue belongs there and nothing is to do here (`handover.ts`). */
+const WHOLE_LINE = /^Whole: *yes[ \t.]*$/i
 
 /** What one run may tell of, over all its sessions. */
 export const FINDINGS_MAX = 3
@@ -69,6 +71,8 @@ export type Told = {
   body: string
   /** Its change alone would let the run go on. */
   wait: boolean
+  /** Its whole issue belongs in `repository`. */
+  whole?: true
 }
 
 /** What a task says about it. `waits`: such a session can wait for the issue. */
@@ -117,8 +121,11 @@ export function readFindings(message: string | undefined): {
       TITLE_MAX,
     )
     const rest = block.filter(
-      (line, index) => index !== titled && !WAIT_LINE.test(line),
+      (line, index) =>
+        index !== titled && !WAIT_LINE.test(line) && !WHOLE_LINE.test(line),
     )
+    const whole =
+      repository !== null && block.some((line) => WHOLE_LINE.test(line))
     const body = clean(rest).slice(0, BODY_MAX)
     // Without a word on what it is, there is nothing to look into.
     if (!keyOf(title) || !body) continue
@@ -127,7 +134,9 @@ export function readFindings(message: string | undefined): {
       repository,
       title,
       body,
-      wait: block.some((line) => WAIT_LINE.test(line)),
+      // Nothing is left to do here before it is made there.
+      wait: whole || block.some((line) => WAIT_LINE.test(line)),
+      ...(whole ? { whole } : {}),
     })
   }
   return { text: lines.slice(0, starts[0]).join("\n").trimEnd(), told }
@@ -237,7 +246,10 @@ async function targetApp(
 }
 
 /** Whether all that its sessions could read is public. Not known: no. */
-async function readsPublic(db: Db, { fix, pull }: Run): Promise<boolean> {
+export async function readsPublic(
+  db: Db,
+  { fix, pull }: Run,
+): Promise<boolean> {
   const repo = await db.repo.findUniqueOrThrow({
     where: { id: (fix ?? pull).repoId },
   })
