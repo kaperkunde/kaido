@@ -1297,16 +1297,44 @@ those on its list and those linked to it.
   such a title or summary is not used. What it says about one in other words is
   not found.
 - A person may name any repository the GitHub App sees; the screen warns.
-- A session that lacks one ends with `needs_person` and
-  `KAIDO-REPOSITORY: owner/name` on a line of its own. If the forge shows it,
-  the answer can give it. A running session cannot be given a repository
-  without another permission prompt, so the same run goes on in a new session,
-  with the question, the answer and the branch pushed so far. A run whose pull
+- The reviewer can mark one with `changes`: the fix needs a change there too. It
+  is still only read. The session asks for that change with `KAIDO-CHANGE`, and
+  it gets an issue and a session of its own. What a run starts with is on the
+  issue's timeline.
+- A session that lacks one asks for it while it works
+  ([below](#what-a-session-asks-for-while-it-works)). Where it cannot make that
+  call, it ends with `needs_person` and `KAIDO-REPOSITORY: owner/name` on a line
+  of its own. If the forge shows it, the answer can give it. A run whose pull
   request is open cannot get one. An answer in words goes to its own session.
 - Failing main branches are issues, so the same choice holds. A session on a
   pull request has what its fix had, checked again; on anybody else's, none.
 - "Read only" and "copy nothing from a private repository" are instructions.
   claude-sessions-mcp (`extra_repos`) cannot make a repository read-only.
+
+## What a session asks for while it works
+
+`POST /api/v1/access` (`lib/core/fix/access-call.ts`), with the key of
+`/api/v1/ask`: a fix session asks for repositories to read, and for tools where
+it may use any, and works on. Each is one `AccessRequest` of its run
+(`lib/core/fix/access.ts`).
+
+- A repository is given at once if nobody would have to approve it at the start
+  (`needsPerson`), and only where every report is trusted (`fromTrusted`): what
+  a stranger wrote may have steered the session. All else waits for a person.
+- All that one run waits for is one question on its issue's card. The run's
+  state is not changed by it, so the session goes on. Kaido has no push message
+  of its own: the card is on the Issues screen and counts in the badge.
+- To say yes is no registry action (`lib/actions/access.ts`), as it gives a
+  fixer more. To say no is one.
+- No provider can add a repository to a running session. So the session is told
+  to clone it, and says so when that worked (`inSession`). If not, it does what
+  it can and ends its turn with `KAIDO-WAIT: access`. The run then waits as one
+  does for tools (`tool-wait.ts`), and goes on in a new session that has the
+  repository and starts from the branch pushed so far. After a no, or for a
+  tool, it goes on in the session it has.
+- A turn that ends in any other way cancels what still waits, so that no old
+  question stands before a merge. A cancelled one can be asked for again.
+- Each request, grant and refusal is on the issue's timeline.
 
 ## Seams between areas
 
@@ -1454,6 +1482,12 @@ that fills a seam there must keep honouring its override.
 
 ## Tools of a connected PCP
 
+- **A PCP is an extra. Kaido never expects one.** Every feature works whole
+  without it, and then nothing speaks of it: no prompt or task, no card, no
+  empty state, no error. Only the settings page to connect one does. What has a
+  part for tools and a part for something else keeps the two apart, so that the
+  other part needs nothing of `lib/core/pcp` to be connected, and has tests for
+  both cases.
 - An organization can connect a PCP (`lib/core/pcp`, `PcpConnection`), a server
   that holds a person's tools and secrets behind one `/mcp`. Kaido is an OAuth
   client of it like any other: it registers itself (no client secret), an admin
@@ -1468,8 +1502,17 @@ that fills a seam there must keep honouring its override.
   call and read what came of one. Only tools of the servers in PCP have a name
   here (`TOOL_NAME`): PCP's own, such as its memories, do not. Pull request runs
   and runs that only reproduce get no key.
+- Triage can search and read what a tool takes too, under the same switch
+  (`lib/core/review/tools.ts`), a few times for each issue. It has no way to call
+  one. Its verdict names tools the fix will need (`Verdict.tools`), only from
+  those it was shown. That allows nothing: when the run starts, Kaido asks for
+  them as the session would (`lib/core/pcp/access.ts`).
+- A person can allow a tool for one run, with any arguments (`AccessRequest`).
+  It holds as an entry of the app's list does: for the tool as it was, never for
+  a destructive one or where nobody known is behind the fix. Switching the app
+  off, taking the tool off its list, disconnecting or connecting anew ends it.
 - **Two gates, one after the other.** Kaido's: the tool is on the app's list
-  (`AllowedTool`), or a person said yes to this very call. Then PCP's own
+  (`AllowedTool`), or a person said yes to it for this run or to this very call. Then PCP's own
   level for Kaido's token. Where PCP asks its owner too, the card links to PCP's
   page and Kaido looks every minute for the answer (`at_pcp`). Kaido passes no
   approval on: PCP has no way to take one from a client, and should have none,

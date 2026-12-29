@@ -20,7 +20,7 @@ import type { Db } from "@/lib/db"
 import { Prisma, type PcpConnection } from "@/lib/generated/prisma/client"
 import { pcpErrors } from "@/lib/strings/pcp"
 
-import { cancelCalls } from "./open"
+import { cancelCalls, dropToolAccess } from "./open"
 
 /**
  * An organization's connection to a PCP. Kaido is an OAuth client of it, as
@@ -261,6 +261,7 @@ export async function finishPcp(
     if (count === 0) return false
     // What was allowed was allowed for the connection before.
     await tx.allowedTool.deleteMany({ where: { app: { orgId: row.orgId } } })
+    await dropToolAccess(tx, { orgId: row.orgId }, now)
     return true
   }, LOCK)
   if (!kept) {
@@ -362,6 +363,7 @@ async function lose(tx: Tx, row: PcpConnection, now: Date) {
     data: { tokensBox: null, expiresAt: null, lostAt: now },
   })
   await cancelCalls(tx, { orgId: row.orgId }, now)
+  await dropToolAccess(tx, { orgId: row.orgId }, now)
 }
 
 /** PCP refused a token that was just renewed. */
@@ -397,6 +399,7 @@ export async function disconnectPcp(
       },
     })
     await cancelCalls(tx, { orgId }, now)
+    await dropToolAccess(tx, { orgId }, now)
     return { row, tokens }
   }, LOCK)
   if (!had) return fail("NOT_FOUND", pcpErrors.notConnected)

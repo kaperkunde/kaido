@@ -383,6 +383,7 @@ const WAITS = {
   pull_request: (n: number) => `pull request ${n}`,
   checks: () => "checks",
   tools: () => "tools",
+  access: () => "access",
 }
 type WaitFor = keyof typeof WAITS
 
@@ -391,13 +392,13 @@ const waitFor = defineTool({
   name: "wait_for",
   title: "End and wait",
   description:
-    "Use this when your task says that you can wait for something and go on by yourself once it is over. It asks nobody. But for checks and tools, decide it before you change anything and push nothing.",
+    "Use this when your task says that you can wait for something and go on by yourself once it is over. It asks nobody. But for checks, tools and access, decide it before you change anything and push nothing.",
   input: z.object({
     key,
     what: z
       .enum(Object.keys(WAITS) as [WaitFor, ...WaitFor[]])
       .describe(
-        "fix_merged: another fix here, one your task lists. fix_pull_request: the same, until it has a pull request, where your task offers that. issue_live: a Kaido issue that has to be fixed and live. kaido_issue_live: the same, about Kaido itself. pull_request: an open one of this repository. checks: failed jobs that you started again. tools: answers about your tool calls. On a pull request only checks.",
+        "fix_merged: another fix here, one your task lists. fix_pull_request: the same, until it has a pull request, where your task offers that. issue_live: a Kaido issue that has to be fixed and live. kaido_issue_live: the same, about Kaido itself. pull_request: an open one of this repository. checks: failed jobs that you started again. tools: answers about your tool calls. access: answers about a repository or something else you asked for. On a pull request only checks.",
       ),
     number: z
       .number()
@@ -406,7 +407,7 @@ const waitFor = defineTool({
       .max(999_999_999)
       .optional()
       .describe(
-        "The number of the Kaido issue, or for pull_request the one at the forge. Leave it out for checks and tools.",
+        "The number of the Kaido issue, or for pull_request the one at the forge. Leave it out for checks, tools and access.",
       ),
     package: line(214, "An npm name.")
       .optional()
@@ -425,7 +426,7 @@ const waitFor = defineTool({
       if (pull && what !== "checks") {
         return { problem: "what: on a pull request only checks." }
       }
-      const numbered = what !== "checks" && what !== "tools"
+      const numbered = !["checks", "tools", "access"].includes(what)
       if (numbered !== (number !== undefined)) {
         return {
           problem: `number: ${numbered ? "is missing" : `leave it out for ${what}`}.`,

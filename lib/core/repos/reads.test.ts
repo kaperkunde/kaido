@@ -169,7 +169,8 @@ const shown = async (at: Setup) => {
 describe("the AI issue reviewer picks what a fix reads", () => {
   it("from a list that says what each holds, and the session starts with it", async () => {
     const at = await setUp()
-    await review(at, { reads: [read("acme/ui")] })
+    await review(at, { reads: [{ ...read("acme/ui"), changes: true }] })
+    expect((await latest(at)).reads).toMatchObject([{ changes: true }])
 
     const sent = JSON.stringify(requests[0])
     expect(sent).toContain("acme/ui: Shared buttons and forms")

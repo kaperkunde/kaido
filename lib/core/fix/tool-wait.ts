@@ -1,25 +1,37 @@
 import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
 import { callWords, passCalls } from "@/lib/core/pcp/calls"
-import { cancelCalls, OPEN_CALLS } from "@/lib/core/pcp/open"
+import { OPEN_CALLS } from "@/lib/core/pcp/open"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
+import { ACCESS } from "@/lib/strings/access"
 import { WAIT } from "@/lib/strings/fix"
 import { PCP } from "@/lib/strings/pcp"
 
+import { accessWords, lacksRepo } from "./access"
+import { cancelAsks } from "./access-open"
 import { oneLine } from "./cut"
 import { lastWaitEvent } from "./issue-wait"
-import { settle } from "./settle"
+import { archiveSession, settle } from "./settle"
 import { move } from "./store"
 import { type ToolWait } from "./wait"
 
 /**
- * A run whose session asked for tool calls that a person has to answer. It is
- * `queued` with its session and holds no place. It goes on once all of them are
- * answered and those with a yes were made, and is told what came of each.
+ * A run whose session asked for tool calls, a repository or a tool, which a
+ * person has to answer. It is `queued` with its session and holds no place. It
+ * goes on once all is answered and the calls with a yes were made, and is told
+ * what came of each. No session can be given a repository while it runs, so one
+ * that was given one and could not clone it goes on in a new session.
  */
 
-const openCalls = (db: Db, fixRunId: string) =>
-  db.toolCall.count({ where: { fixRunId, state: { in: [...OPEN_CALLS] } } })
+const openAsks = async (db: Db, fixRunId: string) =>
+  (await db.toolCall.count({
+    where: { fixRunId, state: { in: [...OPEN_CALLS] } },
+  })) +
+  (await db.accessRequest.count({ where: { fixRunId, state: "waiting" } }))
+
+/** Whether only a new session can have what it was given. */
+const needsNewSession = async (db: Db, run: FixRun) =>
+  run.sessionId !== null && !run.prNumber && (await lacksRepo(db, run.id))
 
 /**
  * False: it asked for nothing since it last went on. `branch` holds what it
@@ -28,19 +40,31 @@ const openCalls = (db: Db, fixRunId: string) =>
 export async function waitForTools(
   db: Db,
   run: FixRun,
-  { note }: ToolWait,
+  { note, access }: ToolWait,
   branch: string | null,
   now: Date,
 ): Promise<boolean> {
   // One that was answered while the turn ended counts too.
-  const answered = await db.toolCall.count({
+  const since = run.startedAt ?? run.createdAt
+  const calls = await db.toolCall.count({
     where: {
       fixRunId: run.id,
       asked: true,
-      finishedAt: { gte: run.startedAt ?? run.createdAt },
+      OR: [{ finishedAt: { gte: since } }, { state: { in: [...OPEN_CALLS] } }],
     },
   })
-  if (answered === 0 && (await openCalls(db, run.id)) === 0) return false
+  const asked = await db.accessRequest.count({
+    where: {
+      fixRunId: run.id,
+      OR: [
+        { state: "waiting" },
+        { decidedBy: { not: null }, decidedAt: { gte: since } },
+      ],
+    },
+  })
+  if (calls + asked === 0 && !(access && (await needsNewSession(db, run)))) {
+    return false
+  }
   await move(
     db,
     run,
@@ -56,18 +80,30 @@ export async function waitForTools(
       error: null,
     },
     now,
-    PCP.waits,
+    calls > 0 ? PCP.waits : ACCESS.waits,
     oneLine(note, 300),
   )
   return true
 }
 
-/** What the session is told, if its last wait was for tools. */
-export const toolWords = async (db: Db, run: FixRun): Promise<string | null> =>
-  waitedForTools(run) ? callWords(db, run) : null
+/** What the session is told, if its last wait was for these answers. */
+export async function toolWords(db: Db, run: FixRun): Promise<string | null> {
+  if (!waitedForTools(run)) return null
+  const calls = await db.toolCall.count({
+    where: { fixRunId: run.id, asked: true },
+  })
+  return [
+    calls > 0 ? await callWords(db, run) : null,
+    await accessWords(db, run.id),
+  ]
+    .filter(Boolean)
+    .join("\n")
+}
 
 export const waitedForTools = (run: FixRun): boolean =>
-  [PCP.waits, PCP.over].includes(lastWaitEvent(run) ?? "")
+  [PCP.waits, PCP.over, ACCESS.waits, ACCESS.over].includes(
+    lastWaitEvent(run) ?? "",
+  )
 
 /** Makes the calls that were allowed, and ends the waits that are over. */
 export async function endToolWaits(
@@ -97,9 +133,21 @@ export async function endToolWaits(
     }
     const waited = +now - +(run.waitingSince ?? now)
     if (issue.status === "closed" || waited >= MAX_WAIT_MS) {
-      await cancelCalls(db, { fixRunId: run.id }, now)
+      await cancelAsks(db, run.id, now)
     }
-    if ((await openCalls(db, run.id)) > 0) continue
-    await move(db, run, { waitingForTools: false }, now, PCP.over)
+    if ((await openAsks(db, run.id)) > 0) continue
+    const renew = await needsNewSession(db, run)
+    const goesOn = await move(
+      db,
+      run,
+      {
+        waitingForTools: false,
+        ...(renew ? { sessionId: null, sessionUrl: null, attempts: 0 } : {}),
+      },
+      now,
+      lastWaitEvent(run) === ACCESS.waits ? ACCESS.over : PCP.over,
+      renew ? ACCESS.newSession : undefined,
+    )
+    if (goesOn && renew) await archiveSession(db, run)
   }
 }

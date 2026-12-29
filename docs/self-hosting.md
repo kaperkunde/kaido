@@ -214,6 +214,19 @@ if the same kind comes back a third time, the run asks you. To allow the command
 open the session from that card and answer there. This needs a sessions server
 with the tool `answer_permission`; without it, the run asks you after a few minutes.
 
+### When a fixer needs more
+
+Triage picks the repositories a fix reads before it starts, and the issue says
+which. A fixer that finds it needs another one asks through `POST /api/v1/access`
+of your Kaido, and works on meanwhile. One on the app's list, or linked to the
+app, it gets at once if everybody behind the issue is trusted, unless it is
+private and the fix may be public. For the rest the issue asks you, with one
+card for all that the fix waits for. The fixer clones what you allow. If it
+cannot, it goes on in a new session that has it.
+
+This needs what its questions need (above): `KAIDO_URL` on https, within reach of
+the sessions. Without, the fixer stops and asks in its last message.
+
 ### Tools from your PCP
 
 A fix sometimes needs something the repositories do not have, such as an entry in
@@ -224,6 +237,10 @@ Then switch it on for an app, on its Fix setup page. All of it is optional.
 - A fixer starts with no tool allowed. Each call it asks for waits on the issue,
   with the tool, the arguments and the reason. Allow it once, always for this app,
   or say no; the fixer goes on with your answer.
+- Triage may look at which tools there are, but can call none. It names those a
+  fix will need, and a fixer can ask for one ahead too. Those not on the app's
+  list you can allow for that one fix, with any arguments, on the same card as
+  repositories.
 - "Always" covers any arguments and every fix of the app, until the tool does or
   takes something else or you connect again. Tools that can delete or overwrite
   ask each time, and so does every call where an anonymous report is behind the
@@ -452,7 +469,7 @@ have it.
 | The embeddings service    | Report text                                                                                                     |
 | The fixer and the forge   | A task holding report text, quoted as untrusted data, with addresses and secrets scrubbed; titles and summaries |
 | Your SMTP server          | Addresses and notices                                                                                           |
-| Your PCP, if connected    | The tool calls a fixer asked for and you allowed, and its searches for tools                                    |
+| Your PCP, if connected    | The tool calls a fixer asked for and you allowed, and searches for tools by it and by triage                    |
 | Your app's webhook        | Issue number, title (not of a confidential issue), status, your reporter id, the notice                         |
 
 ## Limits

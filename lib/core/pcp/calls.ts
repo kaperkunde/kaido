@@ -8,6 +8,7 @@ import { wakeRepo } from "@/lib/core/fix/queue"
 import { scrub } from "@/lib/core/fix/scrub"
 import { FINAL_STATES, isFinal, LISTENING } from "@/lib/core/fix/states"
 import { quoteUntrusted } from "@/lib/core/security/quote"
+import { allPrivate } from "@/lib/core/repos/links"
 import type { Db, DbTx } from "@/lib/db"
 import type { FixRun, Prisma, ToolCall } from "@/lib/generated/prisma/client"
 import type { FixState, ToolCallState } from "@/lib/generated/prisma/enums"
@@ -73,7 +74,7 @@ type Known = { tier: string; inputSchema: string | null }
 type ToolReason = keyof typeof PCP.eachTime | null
 
 /** Why a tool asks for each call, or null: a person may allow it for good. */
-async function whyEachTime(
+export async function whyEachTime(
   db: Db,
   tool: Known,
   issueId: string,
@@ -84,14 +85,33 @@ async function whyEachTime(
 }
 
 /** Whether a tool does and takes what it did. */
-const unchanged = (before: Known, now: Known) =>
+export const unchanged = (before: Known, now: Known) =>
   before.tier === now.tier &&
   sameJson(
     JSON.parse(before.inputSchema ?? "null"),
     JSON.parse(now.inputSchema ?? "null"),
   )
 
-/** Whether the run's session may ask for tools at all. */
+/** Whether a person allowed the tool for this run, as it is now. */
+async function given(
+  tx: DbTx,
+  run: Pick<FixRun, "id">,
+  { tool, ...now }: Known & { tool: string },
+): Promise<boolean> {
+  const row = await tx.accessRequest.findUnique({
+    where: {
+      fixRunId_kind_name: { fixRunId: run.id, kind: "tool", name: tool },
+    },
+  })
+  return (
+    row?.state === "granted" &&
+    row.decidedBy !== null &&
+    row.tier !== null &&
+    unchanged({ tier: row.tier, inputSchema: row.inputSchema }, now)
+  )
+}
+
+/** Whether the run's session, or triage of its issue, may see tools at all. */
 export async function mayUseTools(
   db: Db,
   run: Pick<FixRun, "issueId" | "orgId">,
@@ -171,7 +191,8 @@ export async function askForCall(
       })
       const same = kept !== null && unchanged(kept, found)
       if (kept && !same) await tx.allowedTool.deleteMany({ where: of })
-      const allowed = same && each === null
+      const allowed =
+        each === null && (same || (await given(tx, run, { ...found, tool })))
       if (!allowed) {
         const waiting = await tx.toolCall.findMany({
           where: { ...mine, state: "waiting" },
@@ -526,14 +547,6 @@ const cardFields = {
 export const NEEDS_PERSON = {
   state: { in: ["waiting", "at_pcp"] },
 } satisfies Prisma.ToolCallWhereInput
-
-/** One that is public decides. */
-const allPrivate = (repos: (boolean | null)[]): boolean | null =>
-  repos.includes(false)
-    ? false
-    : repos.length === 0 || repos.includes(null)
-      ? null
-      : true
 
 export type ToolCard = Awaited<ReturnType<typeof callsAsked>>[number]
 

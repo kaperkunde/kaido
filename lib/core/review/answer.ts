@@ -3,7 +3,7 @@ import type { JSONSchema7 } from "ai"
 import { z } from "zod"
 
 import type { Ask, AskAction } from "@/lib/core/contracts/ask"
-import { READS_MAX } from "@/lib/core/contracts/reads"
+import { READS_MAX, TOOLS_MAX } from "@/lib/core/contracts/reads"
 import type { Triage } from "@/lib/core/contracts/seams"
 import {
   closeReasonSchema,
@@ -14,6 +14,7 @@ import {
 } from "@/lib/core/contracts/verdict"
 import { askJsonSchema, readForm } from "@/lib/core/fix/ask"
 import { upTo } from "@/lib/core/fix/cut"
+import { TOOL_NAME } from "@/lib/core/pcp/client"
 import { IssueKind, Severity } from "@/lib/generated/prisma/enums"
 
 import { actionOf } from "./card"
@@ -48,6 +49,8 @@ export function verdictToolSchema(input: {
   canChooseDelivery?: boolean
   /** The repositories a fix may also be given to read. */
   readNames?: string[]
+  /** It can look up the tools a fix may use. */
+  canUseTools?: boolean
   canSync: boolean
 }): JSONSchema7 {
   const decisions = [
@@ -92,8 +95,37 @@ export function verdictToolSchema(input: {
                   type: "string" as const,
                   description: "What it needs there, in one sentence.",
                 },
+                changes: {
+                  type: "boolean" as const,
+                  description:
+                    "True only when that repository has to change too. Otherwise leave out.",
+                },
               },
               required: ["repo", "why"],
+            },
+          },
+        }
+      : {}),
+    ...(input.repoIds.length > 0 && input.canUseTools
+      ? {
+          tools: {
+            type: "array" as const,
+            maxItems: TOOLS_MAX,
+            description:
+              "For fix: tools it cannot do without, from search_tools. Usually leave out.",
+            items: {
+              type: "object" as const,
+              properties: {
+                tool: {
+                  type: "string" as const,
+                  description: "server/tool.",
+                },
+                why: {
+                  type: "string" as const,
+                  description: "What it needs it for, in one sentence.",
+                },
+              },
+              required: ["tool", "why"],
             },
           },
         }
@@ -196,17 +228,29 @@ export type Answer = {
   triage: Triage
 }
 
-/** What can be read of `reads`: a bad entry never costs the verdict. */
-function readable(value: unknown) {
+/**
+ * What can be read of `reads` or `tools`: a bad entry never costs the verdict.
+ */
+function readable(value: unknown, name: "repo" | "tool", max: number) {
   if (!Array.isArray(value)) return []
   return value
-    .flatMap((entry: unknown) => {
-      const { repo, why } = (entry ?? {}) as { repo?: unknown; why?: unknown }
-      if (typeof repo !== "string") return []
+    .flatMap((given: unknown) => {
+      const entry = (given ?? {}) as Record<string, unknown>
+      const { [name]: named, why } = entry
+      if (typeof named !== "string") return []
+      if (name === "tool" && !TOOL_NAME.test(named)) return []
       const said = typeof why === "string" ? upTo(why.trim(), 300) : ""
-      return [{ repo, ...(said ? { why: said } : {}) }]
+      return [
+        {
+          [name]: named,
+          ...(said ? { why: said } : {}),
+          ...(name === "repo" && entry.changes === true
+            ? { changes: true }
+            : {}),
+        },
+      ]
     })
-    .slice(0, READS_MAX)
+    .slice(0, max)
 }
 
 /** Models send null for what they leave out. */
@@ -223,7 +267,11 @@ function withoutNulls(value: unknown): unknown {
       )
       .map(([key, entry]) => [
         key,
-        key === "reads" ? readable(entry) : withoutNulls(entry),
+        key === "reads"
+          ? readable(entry, "repo", READS_MAX)
+          : key === "tools"
+            ? readable(entry, "tool", TOOLS_MAX)
+            : withoutNulls(entry),
       ]),
   )
 }

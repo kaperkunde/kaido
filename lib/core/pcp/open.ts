@@ -23,3 +23,23 @@ export const cancelCalls = (
     where: { ...where, state: { in: ["waiting", "approved", "at_pcp"] } },
     data: { state: "cancelled", finishedAt: now },
   })
+
+/**
+ * Tools that runs asked for or were allowed can no longer be had. `tool`: only
+ * that one.
+ */
+export const dropToolAccess = (
+  db: DbTx,
+  fixRun: Prisma.FixRunWhereInput,
+  now: Date,
+  tool?: string,
+) =>
+  db.accessRequest.updateMany({
+    where: {
+      kind: "tool",
+      state: { in: ["waiting", "granted"] },
+      fixRun,
+      ...(tool === undefined ? {} : { name: tool }),
+    },
+    data: { state: "cancelled", decidedAt: now },
+  })

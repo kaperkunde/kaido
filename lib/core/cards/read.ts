@@ -4,6 +4,7 @@ import { itemsOf } from "@/lib/core/issues/overview"
 import { rowInclude } from "@/lib/core/issues/query"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { movesTo, moveWarning } from "@/lib/core/issues/move"
+import { accessAsked } from "@/lib/core/fix/access"
 import { callsAsked } from "@/lib/core/pcp/calls"
 import {
   listOpenPulls,
@@ -42,7 +43,7 @@ async function issueCardsOf(
   const ids = [...states.keys()]
   if (ids.length === 0) return new Map()
   const issues = { in: ids }
-  const [rows, calls, asking, setups, runs] = await Promise.all([
+  const [rows, calls, access, asking, setups, runs] = await Promise.all([
     db.issue.findMany({
       where: { id: issues },
       include: {
@@ -54,6 +55,7 @@ async function issueCardsOf(
       orderBy: { number: "asc" },
     }),
     callsAsked(db, orgId),
+    accessAsked(db, orgId),
     db.fixRun.findMany({
       where: { issueId: issues, ...ASKS_PERMISSION },
       select: {
@@ -117,6 +119,8 @@ async function issueCardsOf(
         deliveries,
         tool:
           calls.find(({ issueNumber }) => issueNumber === row.number) ?? null,
+        access:
+          access.find(({ issueNumber }) => issueNumber === row.number) ?? null,
         permission: permission
           ? {
               runId: permission.id,

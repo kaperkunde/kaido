@@ -1,5 +1,6 @@
 import type { AnyAction } from "@/lib/core/contracts/action"
 
+import { actions as access } from "./access"
 import { actions as apps } from "./apps"
 import { actions as branding } from "./branding"
 import { actions as chat } from "./chat"
@@ -33,4 +34,5 @@ export const registry: readonly AnyAction[] = [
   ...outages,
   ...model,
   ...pcp,
+  ...access,
 ]

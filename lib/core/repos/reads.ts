@@ -24,6 +24,10 @@ const readRepo = z.object({
   private: z.boolean().nullable(),
   /** A session asks for it; nobody has given it. */
   asked: z.boolean().optional(),
+  /** The fix needs a change there too, which another session makes. */
+  changes: z.boolean().optional(),
+  /** A person gave it to this run. */
+  given: z.boolean().optional(),
 })
 export type ReadRepo = z.infer<typeof readRepo>
 
@@ -37,7 +41,11 @@ export function readsOf(value: unknown): ReadRepo[] {
 export const asReads = (rows: ReadRepo[]): Reads =>
   rows
     .filter((row) => !row.asked)
-    .map(({ repo, why }) => ({ repo, ...(why ? { why } : {}) }))
+    .map(({ repo, why, changes }) => ({
+      repo,
+      ...(why ? { why } : {}),
+      ...(changes ? { changes } : {}),
+    }))
 
 /** For a suggested fix: nothing said where there are none. */
 export function suggestReads(rows: ReadRepo[]): { reads?: Reads } {
@@ -277,7 +285,7 @@ export async function checkReads(
   db: Db,
   orgId: string,
   fixed: Fixed,
-  reads: (Reads[number] & { asked?: boolean })[],
+  reads: (Reads[number] & Pick<ReadRepo, "asked" | "given">)[],
 ): Promise<Result<Checked>> {
   const once = reads.filter(
     (read, index) =>
@@ -357,7 +365,9 @@ export async function readsForSession(
     (await db.verdict.count({
       where: { id: run.verdictId ?? "", source: "human" },
     })) > 0
-  const held = decided ? [] : needsPerson(checked, options)
+  const held = decided
+    ? []
+    : needsPerson(checked, options).filter((read) => !read.given)
   return ok({
     reads: reads
       .filter((read) => !held.includes(read))

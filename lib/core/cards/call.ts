@@ -63,6 +63,8 @@ export function callOf(act: Act): ActCall | null {
       }
     case "decline":
       return { action: "decline_tool_call", input: { callId: act.callId } }
+    case "no_access":
+      return { action: "decline_access", input: { ids: act.ids } }
     case "merge": {
       const { do: _, pull, ...rest } = act
       return { action: "merge_pull_request", input: { ...pull, ...rest } }

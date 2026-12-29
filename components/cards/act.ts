@@ -4,6 +4,7 @@ import type { ActionState } from "@kaperkunde/next-kit"
 import { useRouter } from "next/navigation"
 import { useState, useTransition } from "react"
 
+import { allowAccessAction, declineAccessAction } from "@/lib/actions/access"
 import {
   fixPullRequestAction,
   holdPullRequestAction,
@@ -53,6 +54,7 @@ const SENDS: Record<string, Send> = {
   stop_fix_run: stopFixRunAction,
   stop_pull_run: stopPullRunAction,
   decline_tool_call: declineToolCallAction,
+  decline_access: declineAccessAction,
   merge_pull_request: mergePullAction,
   request_pull_opinion: requestPullOpinionAction,
   close_pull_request: closePullAction,
@@ -66,6 +68,7 @@ function send(act: Act): Promise<ActionState<object>> {
   if (act.do === "tool") {
     return approveToolCallAction({ callId: act.callId, always: act.always })
   }
+  if (act.do === "access") return allowAccessAction({ ids: act.ids })
   if (act.do === "recheck") {
     return checkWorkflowPermissionAction({ repositoryId: act.repoId })
   }

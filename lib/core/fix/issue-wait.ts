@@ -1,6 +1,7 @@
 import { askingOnce } from "@/lib/core/repos/npm"
 import type { Db } from "@/lib/db"
 import type { FixRun, Issue } from "@/lib/generated/prisma/client"
+import { ACCESS } from "@/lib/strings/access"
 import { FINDING, RELEASE } from "@/lib/strings/findings"
 import { ABANDON, WAIT, WAIT_PULL } from "@/lib/strings/fix"
 import { PCP } from "@/lib/strings/pcp"
@@ -150,6 +151,8 @@ const WAIT_EVENTS: string[] = [
   WAIT_PULL.over,
   PCP.waits,
   PCP.over,
+  ACCESS.waits,
+  ACCESS.over,
   // Of a wait that is not possible.
   WAIT.refused,
 ]

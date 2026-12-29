@@ -14,7 +14,8 @@ export async function AppToolsCard({ app }: { app: string }) {
     runQuery(getPcp, {}),
     runQuery(getFixerTools, { app }),
   ])
-  if (!pcp.ok || !tools.ok) return null
+  // Without a PCP there is nothing to set here: Settings has where to connect.
+  if (!pcp.ok || !tools.ok || pcp.state === "none") return null
   return (
     <Card>
       <CardContent className="flex flex-col gap-3">

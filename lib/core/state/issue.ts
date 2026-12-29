@@ -31,6 +31,8 @@ export type RunFacts = {
   limited: boolean
   permission: boolean
   /** A person has to answer about a tool it asked for. */
+  /** It asks for a repository or a tool that it does not have. */
+  accessAsks: boolean
   toolAsks: boolean
   waitsForTools: boolean
   /** "Shop #12". */
@@ -115,6 +117,7 @@ export function runState(run: RunFacts, fixer: FixerFacts): State | null {
   const waits = (reason: Reason, what: string | null = null) =>
     at("waiting", reason, "fixer", "nobody", run.since, what)
 
+  if (run.accessAsks) return you("access")
   if (run.toolAsks) return you("tool")
   // Of a `branch_pushed` run too: its pull request waits for another's.
   if (run.waitsForPackage) return waits("package", run.waitsForPackage)

@@ -67,6 +67,8 @@ export const PCP = {
   maybePublicRepo:
     "A repository of this app may be public. The fixer reads the answer, and part of it could end up there for anybody to read.",
   no: "No",
+  /** What triage would ask the reporter names a tool. */
+  named: "The question names a tool of yours. Read it before you send it.",
 
   chip: "Asks for a tool",
   /** In a run's timeline. */

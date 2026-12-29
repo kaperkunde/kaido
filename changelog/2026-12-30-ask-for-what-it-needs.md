@@ -1,0 +1,1 @@
+- A fixer that needs another repository to read asks for it and works on. What the app's list covers it gets at once, and one card on the issue asks you for the rest. The issue lists what each fix starts with, and says when another repository has to change too. With a connected PCP, triage also looks up which tools a fix will need, and you can allow one for that one fix.

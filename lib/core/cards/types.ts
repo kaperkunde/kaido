@@ -31,6 +31,8 @@ export type Act =
   | { do: "stop"; runId: string; pull: boolean }
   | { do: "tool"; callId: string; always: boolean }
   | { do: "decline"; callId: string }
+  | { do: "access"; ids: string[] }
+  | { do: "no_access"; ids: string[] }
   | {
       do: "merge"
       pull: PullRef & { head: string; base: string }
