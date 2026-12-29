@@ -9,6 +9,7 @@ import type {
   Fixer,
   FixerPermission,
   FixerPoll,
+  FixerUsage,
 } from "@/lib/core/contracts/fixer"
 import { PERMISSION } from "@/lib/strings/fix"
 import { READS } from "@/lib/strings/reads"
@@ -19,8 +20,11 @@ export { oneLine }
 
 /**
  * Claude Code cloud sessions through a claude-sessions-mcp server: one owner's
- * own Claude account. Kaido answers a session's permission prompts only with a
- * no. Everything a session returns is untrusted text.
+ * own Claude account. Another agent sessions provider serves the same tools,
+ * or some of them: a tool it does not have, or one it calls unsupported, is
+ * something it cannot do, never a failure of the run. Kaido answers a session's
+ * permission prompts only with a no. Everything a session returns is untrusted
+ * text.
  */
 
 export type ClaudeSessionsOptions = {
@@ -56,11 +60,7 @@ const getSession = z.object({
   session: z.object({
     branch: text,
     summary: text,
-    // Older servers do not give it.
-    usage_limit: z
-      .object({ status: z.string(), resets_at: text })
-      .nullish()
-      .catch(undefined),
+    pending_permission: z.unknown().optional(),
   }),
 })
 const usageWindow = z.object({ used_percent: z.number(), resets_at: text })
@@ -121,6 +121,36 @@ function readPermission(pending: unknown): FixerPermission {
   }
 }
 
+/**
+ * How a server says it has no such tool, or does not do that: the SDKs' own
+ * words for an unknown tool, or an answer that starts "unsupported".
+ */
+const LACKS =
+  /^(?:MCP error -32\d{3}: )?(?:tool \S+ (?:not found|disabled)|unknown tool\b|unsupported\b)/i
+
+/** `NOT_FOUND`: the server has no way to do it. */
+const lacking = () => fail("NOT_FOUND", "The fixer cannot do that.")
+
+const lacks = (error: unknown) =>
+  (error as { code?: unknown } | null)?.code === -32601 ||
+  LACKS.test(error instanceof Error ? error.message : "")
+
+/**
+ * Whether `start_session` takes `connectors`. It is left out only where the
+ * server's closed schema has no such argument: left out where it has one, the
+ * session would get the owner's connectors.
+ */
+async function takesConnectors(client: Client): Promise<boolean> {
+  const { tools } = await client.listTools()
+  const schema = tools.find(
+    (tool) => tool.name === "start_session",
+  )?.inputSchema
+  return !(
+    schema?.additionalProperties === false &&
+    !("connectors" in (schema.properties ?? {}))
+  )
+}
+
 /** The server's error for a session that runs without one of its repositories. */
 const STARTED_WITHOUT = /^Session ([A-Za-z0-9_-]+) started \(/
 
@@ -130,7 +160,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
   /** One stateless tool call. Never throws: failures come back. */
   async function call<S extends z.ZodType>(
     name: string,
-    args: Record<string, unknown>,
+    args: Record<string, unknown> | ((client: Client) => Promise<object>),
     schema: S,
   ): Promise<Result<{ data: z.output<S> }>> {
     const client = new Client({ name: "kaido", version: "0.1.0" })
@@ -145,12 +175,14 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         },
       )
       await client.connect(transport, { timeout })
+      const given = typeof args === "function" ? await args(client) : args
       const result = await client.callTool(
-        { name, arguments: args },
+        { name, arguments: given as Record<string, unknown> },
         { timeout },
       )
       if (result.isError) {
         const said = result.content.find((part) => part.type === "text")
+        if (LACKS.test(said?.text?.trim() ?? "")) return lacking()
         return fail(
           "INVALID",
           oneLine(said?.text ?? "The fixer refused the request."),
@@ -160,7 +192,8 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       return parsed.success
         ? ok({ data: parsed.data as z.output<S> })
         : fail("UNAVAILABLE", "The fixer sent an answer Kaido cannot read.")
-    } catch {
+    } catch (error) {
+      if (lacks(error)) return lacking()
       // The error may name the address: say only that it did not answer.
       return fail("UNAVAILABLE", "The fixer did not answer.")
     } finally {
@@ -168,10 +201,48 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     }
   }
 
+  async function usage(): Promise<Result<FixerUsage>> {
+    const result = await call("plan_usage", {}, planUsage)
+    if (!result.ok) return result
+    const { five_hour, weekly, extra_usage } = result.data
+    const windows = [
+      ...(five_hour ? [{ ...five_hour, key: "five_hour" }] : []),
+      ...(weekly ?? []),
+    ]
+    return ok({
+      windows: windows.map(({ key, used_percent, resets_at }) => ({
+        usedPercent: used_percent,
+        resetsAt: timeOf(resets_at),
+        shared: key === "five_hour" || key === "seven_day",
+      })),
+      extra:
+        extra_usage?.enabled === true &&
+        (extra_usage.used_percent ?? 100) < 100,
+    })
+  }
+
+  /**
+   * Until when the account is out of usage, by what the plan says now: every
+   * session stops on a shared window that is full. Nothing where the provider
+   * cannot say, or where paid extra usage goes on.
+   */
+  async function fullUntil(): Promise<string | null> {
+    const plan = await usage()
+    if (!plan.ok || plan.extra) return null
+    const resets = plan.windows
+      .filter((window) => window.shared && window.usedPercent >= 100)
+      .map((window) => window.resetsAt?.getTime() ?? NaN)
+      .filter((time) => time > Date.now())
+    return resets.length ? new Date(Math.max(...resets)).toISOString() : null
+  }
+
   return {
     async status() {
       const result = await call("login_status", {}, loginStatus)
-      if (!result.ok) return result
+      // A provider with no sign-in of its own (it has a key) is ready.
+      if (!result.ok) {
+        return result.code === "NOT_FOUND" ? ok({ signedIn: true }) : result
+      }
       const { signed_in, email, plan } = result.data
       const detail = [email, plan].filter(Boolean).join(" · ")
       return ok({
@@ -180,25 +251,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       })
     },
 
-    async usage() {
-      const result = await call("plan_usage", {}, planUsage)
-      if (!result.ok) return result
-      const { five_hour, weekly, extra_usage } = result.data
-      const windows = [
-        ...(five_hour ? [{ ...five_hour, key: "five_hour" }] : []),
-        ...(weekly ?? []),
-      ]
-      return ok({
-        windows: windows.map(({ key, used_percent, resets_at }) => ({
-          usedPercent: used_percent,
-          resetsAt: timeOf(resets_at),
-          shared: key === "five_hour" || key === "seven_day",
-        })),
-        extra:
-          extra_usage?.enabled === true &&
-          (extra_usage.used_percent ?? 100) < 100,
-      })
-    },
+    usage,
 
     async loginStart() {
       const result = await call("login_start", {}, loginStart)
@@ -230,17 +283,17 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     async start(run) {
       const result = await call(
         "start_session",
-        {
+        async (client) => ({
           repo: run.repo,
           task: run.task,
           branch: run.baseBranch,
           // Only named when there are any: a server without it goes on working.
           ...(run.readRepos?.length ? { extra_repos: run.readRepos } : {}),
-          // The session gets none of the owner's connectors.
-          connectors: false,
           title: oneLine(run.title, 200) || "Kaido fix",
           ...(run.environmentId ? { environment_id: run.environmentId } : {}),
-        },
+          // The session gets none of the owner's connectors.
+          ...((await takesConnectors(client)) ? { connectors: false } : {}),
+        }),
         startSession,
       )
       if (!result.ok) {
@@ -297,7 +350,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             : reported in BLOCKED
               ? "blocked"
               : "working"
-      const { branch, summary, usage_limit: limit } = session.data.session
+      const { branch, summary, pending_permission } = session.data.session
+      // Only of a turn that ended: that is when a limit can have stopped it.
+      const limitedUntil = state === "turn_ended" ? await fullUntil() : null
       const last = state === "blocked" ? undefined : status.data.messages?.[0]
       return ok({
         ...(last
@@ -309,14 +364,16 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             }
           : {}),
         state,
-        ...(limit?.status === "rejected" && limit.resets_at
-          ? { limitedUntil: limit.resets_at }
-          : {}),
+        ...(limitedUntil ? { limitedUntil } : {}),
         ...(branch ? { branch } : {}),
         ...(summary ? { summary: oneLine(summary, 500) } : {}),
         ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),
         ...(reported === "needs_permission"
-          ? { permission: readPermission(status.data.pending_permission) }
+          ? {
+              permission: readPermission(
+                status.data.pending_permission ?? pending_permission,
+              ),
+            }
           : {}),
       })
     },
@@ -334,14 +391,27 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async decline(externalId, message, id) {
+      let requestId = id
+      // The server takes an answer only for the request it names.
+      if (!requestId) {
+        const session = await call(
+          "get_session",
+          { session_id: externalId },
+          getSession,
+        )
+        if (!session.ok) return session
+        requestId = readPermission(session.data.session.pending_permission).id
+        if (!requestId) {
+          return fail("CONFLICT", "The session shows no request to decline.")
+        }
+      }
       const result = await call(
         "answer_permission",
         {
           session_id: externalId,
+          request_id: requestId,
           decision: "deny",
           message,
-          // Only named where the server named it.
-          ...(id ? { request_id: id } : {}),
         },
         z.looseObject({}),
       )

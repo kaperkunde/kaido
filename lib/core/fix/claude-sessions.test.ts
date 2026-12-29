@@ -11,7 +11,10 @@ import { READS } from "@/lib/strings/reads"
 import { claudeSessionsFixer } from "./claude-sessions"
 
 /** A claude-sessions-mcp in process: the tools Kaido calls, answered by hand. */
-function fakeServer() {
+function fakeServer(
+  lacks: string[] = [],
+  schemas: Record<string, z.ZodType> = {},
+) {
   const calls: { name: string; args: Record<string, unknown> }[] = []
   const answers: Record<string, unknown> = {
     login_status: { signed_in: true, email: "me@example.org", plan: "max" },
@@ -51,11 +54,12 @@ function fakeServer() {
     () => {
       const server = new McpServer({ name: "fake", version: "0" })
       for (const name of Object.keys(answers)) {
+        if (lacks.includes(name)) continue
         server.registerTool(
           name,
-          { inputSchema: z.looseObject({}) },
+          { inputSchema: (schemas[name] ?? z.looseObject({})) as z.ZodObject },
           async (args): Promise<CallToolResult> => {
-            calls.push({ name, args })
+            calls.push({ name, args: args as Record<string, unknown> })
             const error = errors[name]
             if (error) {
               return {
@@ -119,23 +123,78 @@ describe("the claude-sessions fixer", () => {
     expect(await fixer.usage()).toMatchObject({ ok: false })
   })
 
-  it("passes on that a session is out of usage, where the server says so", async () => {
-    const { fixer, answers } = fakeServer()
-    const say = (status: string) => {
-      answers.get_session = {
-        session: {
-          branch: null,
-          summary: null,
-          usage_limit: { status, resets_at: "2030-01-01T18:40:00.000Z" },
-        },
-      }
+  it("says a stopped session is out of usage, as the plan says", async () => {
+    const { fixer, answers, calls, errors } = fakeServer()
+    const full = {
+      five_hour: {
+        used_percent: 100,
+        resets_at: "2030-01-01T18:40:00.000Z",
+      },
+      weekly: [{ key: "seven_day_opus", used_percent: 100, resets_at: null }],
+      extra_usage: null,
     }
-    say("allowed_warning")
+    answers.plan_usage = full
+    // At work, its plan is not read.
     expect(await fixer.poll("cse_1")).not.toHaveProperty("limitedUntil")
-    say("rejected")
+    expect(calls.map((one) => one.name)).not.toContain("plan_usage")
+
+    answers.session_status = { state: "waiting" }
     expect(await fixer.poll("cse_1")).toMatchObject({
+      state: "turn_ended",
       limitedUntil: "2030-01-01T18:40:00.000Z",
     })
+    for (const plan of [
+      { ...full, five_hour: { ...full.five_hour, used_percent: 99 } },
+      { ...full, extra_usage: { enabled: true, used_percent: 3 } },
+    ]) {
+      answers.plan_usage = plan
+      expect(await fixer.poll("cse_1")).not.toHaveProperty("limitedUntil")
+    }
+    errors.plan_usage = "unsupported: usage.plan"
+    const poll = await fixer.poll("cse_1")
+    expect(poll).toMatchObject({ ok: true, state: "turn_ended" })
+    expect(poll).not.toHaveProperty("limitedUntil")
+  })
+
+  it("takes a tool a provider lacks as something it cannot do", async () => {
+    const { fixer, errors } = fakeServer([
+      "login_status",
+      "plan_usage",
+      "archive_session",
+    ])
+    // With no sign-in it is ready.
+    expect(await fixer.status()).toEqual({ ok: true, signedIn: true })
+    for (const result of [await fixer.usage(), await fixer.archive("s")]) {
+      expect(result).toMatchObject({ ok: false, code: "NOT_FOUND" })
+    }
+    errors.unarchive_session = "Unsupported: this provider has no archive."
+    expect(await fixer.unarchive("s")).toMatchObject({ code: "NOT_FOUND" })
+    errors.unarchive_session = "It asks for a trusted device."
+    expect(await fixer.unarchive("s")).toMatchObject({ code: "INVALID" })
+  })
+
+  it("leaves connectors out only where a provider has no such argument", async () => {
+    const closed = (shape: z.ZodRawShape) =>
+      fakeServer([], { start_session: z.strictObject(shape) })
+    const without = closed({
+      repo: z.string(),
+      task: z.string(),
+      branch: z.string(),
+      title: z.string(),
+    })
+    expect(await without.fixer.start(run)).toMatchObject({ ok: true })
+    expect(without.calls[0]!.args).not.toHaveProperty("connectors")
+    expect(without.calls[0]!.args).not.toHaveProperty("extra_repos")
+
+    const withThem = closed({
+      repo: z.string(),
+      task: z.string(),
+      branch: z.string(),
+      title: z.string(),
+      connectors: z.boolean().default(true),
+    })
+    expect(await withThem.fixer.start(run)).toMatchObject({ ok: true })
+    expect(withThem.calls[0]!.args).toMatchObject({ connectors: false })
   })
 
   it("starts a session with no connectors, with the bearer token", async () => {
@@ -222,6 +281,7 @@ describe("the claude-sessions fixer", () => {
     expect(server.calls.map((call) => call.name)).toEqual([
       "session_status",
       "get_session",
+      ...(state === "turn_ended" ? ["plan_usage"] : []),
     ])
   })
 
@@ -269,21 +329,34 @@ describe("the claude-sessions fixer", () => {
     expect(await server.fixer.poll("cse_1")).not.toHaveProperty("permission")
   })
 
-  it("answers a permission with a no, and never with anything else", async () => {
+  it("answers a permission with a no, naming the request", async () => {
     const server = fakeServer()
     expect(await server.fixer.decline("cse_1", "Go on", "req_1")).toEqual({
       ok: true,
     })
+    // With no id, the one the session shows is named.
+    server.answers.get_session = {
+      session: { pending_permission: { request_id: "req_2" } },
+    }
     expect(await server.fixer.decline("cse_1", "Go on")).toEqual({ ok: true })
     const args = { session_id: "cse_1", decision: "deny", message: "Go on" }
-    expect(server.calls).toEqual([
+    expect(
+      server.calls.filter((one) => one.name === "answer_permission"),
+    ).toEqual([
       { name: "answer_permission", args: { ...args, request_id: "req_1" } },
-      { name: "answer_permission", args },
+      { name: "answer_permission", args: { ...args, request_id: "req_2" } },
     ])
-    server.errors.answer_permission = "It was answered already."
+    // Nothing shown: nothing is sent.
+    server.answers.get_session = { session: { pending_permission: null } }
+    server.calls.length = 0
     expect(await server.fixer.decline("cse_1", "Go on")).toMatchObject({
       ok: false,
     })
+    expect(server.calls.map((one) => one.name)).toEqual(["get_session"])
+    server.errors.answer_permission = "It was answered already."
+    expect(await server.fixer.decline("cse_1", "Go on", "req_1")).toMatchObject(
+      { ok: false },
+    )
   })
 
   it("sends a message into a session", async () => {

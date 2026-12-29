@@ -1356,7 +1356,6 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     isEnd,
     pushed: wentOn,
     toldAt,
-    now,
   })
   if (!whole.ok) return waitWith(db, run, now, whole.message)
   const { poll: heardFrom, told } = apart(whole.poll)
@@ -1365,7 +1364,6 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     isEnd,
     completing: completing(run),
     pushed: wentOn,
-    now,
   })
   if (!joined.ok) return waitWith(db, run, now, joined.message)
   const reported = joined.poll
