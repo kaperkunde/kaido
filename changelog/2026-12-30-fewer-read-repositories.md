@@ -1,0 +1,1 @@
+- A fix that reads more repositories than the fixer can clone still starts: the task names the others for the session to clone itself, and the run's timeline says which.

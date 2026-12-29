@@ -666,6 +666,8 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     )
     return
   }
+  const readsLeft = (started.ok && started.readsLeft) || []
+  const cloned = names.filter((name) => !readsLeft.includes(name))
   const running = await move(
     db,
     starting,
@@ -680,7 +682,8 @@ async function start(db: Db, run: FixRun, now: Date): Promise<void> {
     "Session started",
     [
       "Claude Code cloud session on your account",
-      ...(names.length > 0 ? [READS.sessionReads(names)] : []),
+      ...(cloned.length > 0 ? [READS.sessionReads(cloned)] : []),
+      ...(readsLeft.length > 0 ? [READS.overLimit(readsLeft)] : []),
     ].join(". "),
   )
   // Stopped while it was starting.
