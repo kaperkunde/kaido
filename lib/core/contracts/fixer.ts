@@ -43,6 +43,8 @@ export type FixerPoll = {
   lastMessage?: { text: string; at?: string }
   /** The account is out of usage until then, as the session's record says. */
   limitedUntil?: string
+  /** Out of usage, and the record does not say until when. */
+  limited?: boolean
 }
 
 /** What the account's plan still allows. */

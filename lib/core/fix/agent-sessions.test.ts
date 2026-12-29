@@ -1,0 +1,122 @@
+import {
+  capabilitiesOf,
+  type SessionBackend,
+  type TokenUsage,
+} from "@kaperkunde/agent-sessions"
+import { coreOf, fakeHarness } from "@kaperkunde/agent-sessions/conformance"
+import { createSessionsMcpServer } from "@kaperkunde/agent-sessions/mcp"
+import { createMcpHandler } from "@modelcontextprotocol/server"
+import { describe, expect, it } from "vitest"
+
+import { claudeSessionsFixer } from "./claude-sessions"
+
+/** Kaido against the protocol's own server, over providers in memory. */
+function fixerFor(backend: SessionBackend) {
+  const handler = createMcpHandler(() => createSessionsMcpServer(backend), {
+    legacy: "stateless",
+  })
+  return claudeSessionsFixer({
+    url: "http://sessions:8080/mcp",
+    token: "test-token-0123456789",
+    fetch: async (input, init) =>
+      handler.fetch(new Request(input as string, init)),
+  })
+}
+
+const RESETS = "2030-01-01T00:00:00.000Z"
+
+/** A provider that counts tokens against a budget, with no plan. */
+function selfHosted(budget: TokenUsage["budget"]) {
+  const harness = fakeHarness()
+  const backend: SessionBackend = {
+    ...coreOf(harness.backend),
+    usage: {
+      tokens: async () => ({
+        scope: "provider",
+        period_start: null,
+        input_tokens: 10,
+        output_tokens: 2,
+        cached_tokens: null,
+        cost: null,
+        budget,
+        by_model: [],
+      }),
+    },
+  }
+  return { harness, backend }
+}
+
+const budget = (used_percent: number) => ({
+  limit: 1000,
+  used_percent,
+  resets_at: RESETS,
+  unit: "tokens" as const,
+})
+
+describe("an agent sessions provider", () => {
+  it("reads a token budget as the plan", async () => {
+    const { backend } = selfHosted(budget(96))
+    expect(capabilitiesOf(backend)).toEqual(["usage.tokens"])
+    const fixer = fixerFor(backend)
+    expect(await fixer.usage()).toEqual({
+      ok: true,
+      extra: false,
+      windows: [{ usedPercent: 96, resetsAt: new Date(RESETS), shared: true }],
+    })
+    // With no sign-in, prompts or archive, it says so and carries on.
+    expect(await fixer.status()).toEqual({ ok: true, signedIn: true })
+    expect(await fixer.decline("s", "No", "r")).toMatchObject({
+      code: "NOT_FOUND",
+    })
+    expect(await fixer.archive("s")).toMatchObject({ code: "NOT_FOUND" })
+  })
+
+  it("cannot say how much is left without a budget", async () => {
+    const fixer = fixerFor(selfHosted(null).backend)
+    expect(await fixer.usage()).toMatchObject({ ok: false })
+  })
+
+  it("starts a session with no connectors, and tells a spent budget", async () => {
+    const { harness, backend } = selfHosted(budget(100))
+    const fixer = fixerFor(backend)
+    const started = await fixer.start({
+      repo: "acme/app",
+      baseBranch: "main",
+      task: "Fix it",
+      title: "Kaido fix",
+    })
+    expect(started).toMatchObject({ ok: true })
+    const id = harness.addSession()
+    harness.hear(id, "Go")
+    harness.endTurn(id, "success")
+    expect(await fixer.poll(id)).toMatchObject({
+      state: "turn_ended",
+      limitedUntil: RESETS,
+    })
+  })
+
+  it("takes the session's own word that it is out of usage", async () => {
+    const harness = fakeHarness()
+    const get = harness.backend.get.bind(harness.backend)
+    let until: string | null = RESETS
+    const backend: SessionBackend = {
+      ...coreOf(harness.backend),
+      get: async (id) => {
+        const found = await get(id)
+        return {
+          ...found,
+          session: {
+            ...found.session,
+            limited: { until, reason: "Budget spent." },
+          },
+        }
+      },
+    }
+    const fixer = fixerFor(backend)
+    const id = harness.addSession()
+    harness.hear(id, "Go")
+    expect(await fixer.poll(id)).toMatchObject({ limitedUntil: RESETS })
+    until = null
+    expect(await fixer.poll(id)).toMatchObject({ limited: true })
+  })
+})

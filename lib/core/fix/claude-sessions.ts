@@ -1,3 +1,12 @@
+import {
+  PlanUsageSchema,
+  PROVIDERS,
+  ProviderInfoSchema,
+  SessionDetailSchema,
+  SignInStatusSchema,
+  TokenUsageSchema,
+  type Capability,
+} from "@kaperkunde/agent-sessions"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import {
   Client,
@@ -19,12 +28,12 @@ import { oneLine } from "./cut"
 export { oneLine }
 
 /**
- * Claude Code cloud sessions through a claude-sessions-mcp server: one owner's
- * own Claude account. Another agent sessions provider serves the same tools,
- * or some of them: a tool it does not have, or one it calls unsupported, is
- * something it cannot do, never a failure of the run. Kaido answers a session's
- * permission prompts only with a no. Everything a session returns is untrusted
- * text.
+ * Sessions through an agent sessions server (`@kaperkunde/agent-sessions`),
+ * claude-sessions-mcp first: one owner's own account. `provider_info` says
+ * what the provider can do; a server without it is Claude's. A tool it does
+ * not have, or one it calls unsupported, is something it cannot do, never a
+ * failure of the run. Kaido answers a session's permission prompts only with a
+ * no. Everything a session returns is untrusted text.
  */
 
 export type ClaudeSessionsOptions = {
@@ -38,11 +47,13 @@ export type ClaudeSessionsOptions = {
 
 const text = z.string().nullish()
 
-const loginStatus = z.object({
-  signed_in: z.boolean(),
-  email: text,
-  plan: text,
-})
+// The protocol's own schemas, narrowed to what Kaido reads: a server from
+// before the protocol leaves out the rest.
+const loginStatus = SignInStatusSchema.pick({
+  signed_in: true,
+  email: true,
+  plan: true,
+}).partial({ email: true, plan: true })
 const loginStart = z.object({ url: z.string(), expires_at: z.string() })
 const loginFinish = z.object({ signed_in: z.boolean() })
 const startSession = z.object({ session_id: text, url: text })
@@ -61,16 +72,26 @@ const getSession = z.object({
     branch: text,
     summary: text,
     pending_permission: z.unknown().optional(),
+    limited: SessionDetailSchema.shape.limited.optional().catch(undefined),
   }),
 })
-const usageWindow = z.object({ used_percent: z.number(), resets_at: text })
-const planUsage = z.object({
-  five_hour: usageWindow.nullish(),
-  weekly: z.array(usageWindow.extend({ key: text })).nullish(),
-  extra_usage: z
-    .object({ enabled: z.boolean(), used_percent: z.number().nullish() })
-    .nullish(),
+const planUsage = PlanUsageSchema.pick({
+  five_hour: true,
+  weekly: true,
+  extra_usage: true,
 })
+const tokenUsage = TokenUsageSchema.pick({ budget: true })
+// A later version may name capabilities this one does not know.
+const providerInfo = ProviderInfoSchema.pick({ capabilities: true }).extend({
+  capabilities: z.array(z.string()),
+})
+
+/** What a server with no `provider_info` can do: claude-sessions-mcp. */
+const CLAUDE: readonly string[] = PROVIDERS.find(
+  (profile) => profile.kind === "claude_code_cloud",
+)!.capabilities
+/** An upgraded provider is noticed after this long. */
+const PROFILE_MS = 5 * 60_000
 
 const timeOf = (value: string | null | undefined): Date | null => {
   const time = new Date(value ?? NaN)
@@ -135,32 +156,40 @@ const lacks = (error: unknown) =>
   (error as { code?: unknown } | null)?.code === -32601 ||
   LACKS.test(error instanceof Error ? error.message : "")
 
-/**
- * Whether `start_session` takes `connectors`. It is left out only where the
- * server's closed schema has no such argument: left out where it has one, the
- * session would get the owner's connectors.
- */
-async function takesConnectors(client: Client): Promise<boolean> {
-  const { tools } = await client.listTools()
-  const schema = tools.find(
-    (tool) => tool.name === "start_session",
-  )?.inputSchema
-  return !(
-    schema?.additionalProperties === false &&
-    !("connectors" in (schema.properties ?? {}))
-  )
-}
-
 /** The server's error for a session that runs without one of its repositories. */
 const STARTED_WITHOUT = /^Session ([A-Za-z0-9_-]+) started \(/
 
 export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
   const timeout = options.timeoutMs ?? 45_000
 
+  let known: { at: number; capabilities: readonly string[] } | null = null
+
+  /** What the provider can do, or why it cannot be asked. */
+  async function capabilities(
+    fresh = false,
+  ): Promise<Result<{ capabilities: readonly string[] }>> {
+    if (!fresh && known && Date.now() - known.at < PROFILE_MS) {
+      return ok({ capabilities: known.capabilities })
+    }
+    const info = await call("provider_info", {}, providerInfo)
+    if (!info.ok && info.code !== "NOT_FOUND") return info
+    known = {
+      at: Date.now(),
+      capabilities: info.ok ? info.data.capabilities : CLAUDE,
+    }
+    return ok({ capabilities: known.capabilities })
+  }
+
+  /** Whether it can. While it cannot be asked, the call itself will tell. */
+  async function can(capability: Capability): Promise<boolean> {
+    const result = await capabilities()
+    return !result.ok || result.capabilities.includes(capability)
+  }
+
   /** One stateless tool call. Never throws: failures come back. */
   async function call<S extends z.ZodType>(
     name: string,
-    args: Record<string, unknown> | ((client: Client) => Promise<object>),
+    args: Record<string, unknown>,
     schema: S,
   ): Promise<Result<{ data: z.output<S> }>> {
     const client = new Client({ name: "kaido", version: "0.1.0" })
@@ -175,9 +204,8 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         },
       )
       await client.connect(transport, { timeout })
-      const given = typeof args === "function" ? await args(client) : args
       const result = await client.callTool(
-        { name, arguments: given as Record<string, unknown> },
+        { name, arguments: args },
         { timeout },
       )
       if (result.isError) {
@@ -201,7 +229,29 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     }
   }
 
+  /** A token budget, where there is one, is one window every session shares. */
+  async function budgetUsage(): Promise<Result<FixerUsage>> {
+    const result = await call("token_usage", {}, tokenUsage)
+    if (!result.ok) return result
+    const { budget } = result.data
+    // With none set, how much is left cannot be said.
+    if (!budget) return lacking()
+    return ok({
+      windows: [
+        {
+          usedPercent: budget.used_percent,
+          resetsAt: timeOf(budget.resets_at),
+          shared: true,
+        },
+      ],
+      extra: false,
+    })
+  }
+
   async function usage(): Promise<Result<FixerUsage>> {
+    if (!(await can("usage.plan"))) {
+      return (await can("usage.tokens")) ? budgetUsage() : lacking()
+    }
     const result = await call("plan_usage", {}, planUsage)
     if (!result.ok) return result
     const { five_hour, weekly, extra_usage } = result.data
@@ -238,8 +288,14 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
 
   return {
     async status() {
-      const result = await call("login_status", {}, loginStatus)
+      // Asked afresh: with no sign-in, this is all that says it answers.
+      const profile = await capabilities(true)
+      if (!profile.ok) return profile
       // A provider with no sign-in of its own (it has a key) is ready.
+      if (!profile.capabilities.includes("signin")) {
+        return ok({ signedIn: true })
+      }
+      const result = await call("login_status", {}, loginStatus)
       if (!result.ok) {
         return result.code === "NOT_FOUND" ? ok({ signedIn: true }) : result
       }
@@ -254,6 +310,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     usage,
 
     async loginStart() {
+      if (!(await can("signin"))) return lacking()
       const result = await call("login_start", {}, loginStart)
       if (!result.ok) return result
       const expiresAt = new Date(result.data.expires_at)
@@ -268,6 +325,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async loginFinish(code) {
+      if (!(await can("signin"))) return lacking()
       const result = await call("login_finish", { code }, loginFinish)
       // Its own words are not passed on: they could repeat the code.
       if (!result.ok) {
@@ -283,7 +341,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     async start(run) {
       const result = await call(
         "start_session",
-        async (client) => ({
+        {
           repo: run.repo,
           task: run.task,
           branch: run.baseBranch,
@@ -291,9 +349,10 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
           ...(run.readRepos?.length ? { extra_repos: run.readRepos } : {}),
           title: oneLine(run.title, 200) || "Kaido fix",
           ...(run.environmentId ? { environment_id: run.environmentId } : {}),
-          // The session gets none of the owner's connectors.
-          ...((await takesConnectors(client)) ? { connectors: false } : {}),
-        }),
+          // The session gets none of the owner's connectors. A provider that
+          // has none to give takes this too.
+          connectors: false,
+        },
         startSession,
       )
       if (!result.ok) {
@@ -350,9 +409,15 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             : reported in BLOCKED
               ? "blocked"
               : "working"
-      const { branch, summary, pending_permission } = session.data.session
-      // Only of a turn that ended: that is when a limit can have stopped it.
-      const limitedUntil = state === "turn_ended" ? await fullUntil() : null
+      const { branch, summary, pending_permission, limited } =
+        session.data.session
+      // The provider's own word, where it gives one. Else, of a turn that
+      // ended (when a limit can have stopped it), what the usage says.
+      const limitedUntil = limited
+        ? timeOf(limited.until)?.toISOString()
+        : state === "turn_ended"
+          ? await fullUntil()
+          : null
       const last = state === "blocked" ? undefined : status.data.messages?.[0]
       return ok({
         ...(last
@@ -365,6 +430,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
           : {}),
         state,
         ...(limitedUntil ? { limitedUntil } : {}),
+        ...(limited && !limitedUntil ? { limited: true } : {}),
         ...(branch ? { branch } : {}),
         ...(summary ? { summary: oneLine(summary, 500) } : {}),
         ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),
@@ -391,6 +457,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async decline(externalId, message, id) {
+      if (!(await can("prompts"))) return lacking()
       let requestId = id
       // The server takes an answer only for the request it names.
       if (!requestId) {
@@ -428,6 +495,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async archive(externalId) {
+      if (!(await can("archive"))) return lacking()
       const result = await call(
         "archive_session",
         { session_id: externalId },
@@ -437,6 +505,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async unarchive(externalId) {
+      if (!(await can("archive"))) return lacking()
       const result = await call(
         "unarchive_session",
         { session_id: externalId },
