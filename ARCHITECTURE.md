@@ -1457,7 +1457,11 @@ that fills a seam there must keep honouring its override.
 - An organization can connect a PCP (`lib/core/pcp`, `PcpConnection`), a server
   that holds a person's tools and secrets behind one `/mcp`. Kaido is an OAuth
   client of it like any other: it registers itself (no client secret), an admin
-  signs in there and picks what the token reaches. Without one nothing changes.
+  signs in there and picks what the token reaches.
+- **It is optional.** Without one, only Settings > PCP names it: an app's Fix
+  setup has no card for it, no task mentions tools, and MCP does not list its
+  tools (`servedActions`). A connection that was lost still counts, so that an
+  admin sees it, until they connect again or disconnect.
 - The tokens are sealed and stay in Kaido. A refresh token works once, and a
   second use ends the sign-in, so a renewal holds the row (`pcpToken`). Kaido
   sends nothing to another origin than the address the admin gave, whatever the

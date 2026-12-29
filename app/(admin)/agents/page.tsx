@@ -7,8 +7,9 @@ import { CardList } from "@/components/shared/card-list"
 import { PageHeader } from "@/components/shared/page-header"
 import { getIntegrationInstructions } from "@/lib/core/actions/apps"
 import { listAdminTokens } from "@/lib/core/actions/orgs"
-import { registry } from "@/lib/core/actions/registry"
+import { servedActions } from "@/lib/core/actions/registry"
 import { absolute, paths } from "@/lib/core/urls"
+import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
 import { agentStrings } from "@/lib/strings/admin"
 
@@ -19,9 +20,10 @@ const does = (description: string) =>
   description.replace(/^Use this when\s+/, "When ")
 
 export default async function AgentsPage() {
-  const [tokens, sample] = await Promise.all([
+  const [tokens, sample, actions] = await Promise.all([
     runQuery(listAdminTokens, {}),
     runQuery(getIntegrationInstructions, {}),
+    servedActions(getDb()),
   ])
   const endpoint = absolute(paths.mcp())
   const command = `claude mcp add --transport http kaido \\\n  ${endpoint}`
@@ -54,10 +56,10 @@ export default async function AgentsPage() {
 
       <Disclosure
         title={agentStrings.tools}
-        description={agentStrings.count(registry.length)}
+        description={agentStrings.count(actions.length)}
       >
         <CardList
-          rows={[...registry]}
+          rows={[...actions]}
           rowKey={(action) => action.name}
           columns={[
             {

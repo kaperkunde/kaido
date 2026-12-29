@@ -1,4 +1,6 @@
 import type { AnyAction } from "@/lib/core/contracts/action"
+import { usesPcp } from "@/lib/core/pcp/connection"
+import type { Db } from "@/lib/db"
 
 import { actions as apps } from "./apps"
 import { actions as branding } from "./branding"
@@ -16,7 +18,7 @@ import { actions as reads } from "./reads"
 import { actions as review } from "./review"
 import { actions as trust } from "./trust"
 
-/** Every admin action. The MCP server serves this list; the UI binds each. */
+/** Every admin action. The UI binds each; MCP serves `servedActions`. */
 export const registry: readonly AnyAction[] = [
   ...orgs,
   ...apps,
@@ -34,3 +36,10 @@ export const registry: readonly AnyAction[] = [
   ...model,
   ...pcp,
 ]
+
+/** What MCP serves: those about a PCP only while an organization has one. */
+export async function servedActions(db: Db): Promise<readonly AnyAction[]> {
+  return (await usesPcp(db))
+    ? registry
+    : registry.filter((action) => !pcp.includes(action))
+}

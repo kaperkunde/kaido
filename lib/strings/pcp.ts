@@ -33,7 +33,7 @@ export const PCP = {
   appSwitch: "Fixers of this app may ask for tools",
   appHint:
     "A fixer can then see what tools Kaido reaches in your PCP, and ask to use one. Each call waits on the issue until a person answers, unless its tool is in the list below. A fixer works on what others report, and may work in a public repository: do not let it read what must not get out.",
-  appConnect: "Connect a PCP first, under Settings.",
+  appLost: "The connection is lost. Connect again under Settings.",
   allowed: "Allowed without asking",
   allowedHint:
     "With any arguments, for every fix of this app. A tool asks again once it does or takes something else, and always where an anonymous report is behind the fix. One that can delete or overwrite cannot be listed. What your PCP itself asks or blocks still holds.",
