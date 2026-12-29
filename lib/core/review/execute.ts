@@ -24,7 +24,7 @@ import {
 } from "@/lib/core/fix/delivery"
 import { handedOver } from "@/lib/core/fix/handover"
 import { FROM_NOBODY } from "@/lib/core/fix/keyless"
-import { findingNeedsPerson } from "@/lib/core/fix/origin"
+import { findingNeedsPerson, untrustedNeedsPerson } from "@/lib/core/fix/origin"
 import { endRuns } from "@/lib/core/fix/end"
 import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
 import { holdRunFor } from "@/lib/core/fix/person-wait"
@@ -68,6 +68,8 @@ export type ApplyOptions = {
   unanswered?: boolean
   /** Why a person has to look before the AI's verdict takes effect. */
   held?: string
+  /** The same, where it would send the reporter a question. */
+  heldQuestion?: string
   /**
    * A duplicate of another app's issue. Its watchers stay: they are that app's.
    * Only for what a person sent there (`fix/refile.ts`).
@@ -393,6 +395,7 @@ export async function apply(
   }
 
   let trusted: Trusted | null = null
+  let held: string | null = null
   /** The fixer's run that is not over: one for each issue. */
   const live = await liveRun(db, issue.id)
   if (input.source === "ai") {
@@ -431,11 +434,21 @@ export async function apply(
       decision = heldBack(decision, finding, null)
     } else if (decision.kind === "fix" && (await fromKeyless(db, issue.id))) {
       decision = heldBack(decision, KEYLESS_APPROVAL, null)
+    } else if (decision.kind === "fix") {
+      const untrusted = await untrustedNeedsPerson(db, issue.id)
+      if (untrusted) decision = heldBack(decision, untrusted, null)
     }
     if (handed?.needsPerson) {
       decision = heldBack(decision, handed.needsPerson, trusted)
     }
-    if (options.held) decision = heldBack(decision, options.held, trusted)
+    // Trust may have made something else of a question by now.
+    const { kind } =
+      decision.kind === "human_review" ? decision.recommended : decision
+    held =
+      [options.held, kind === "ask" ? options.heldQuestion : null]
+        .filter(Boolean)
+        .join(" ") || null
+    if (held) decision = heldBack(decision, held, trusted)
     if (issue.confidential && decision.kind === "duplicate") {
       // A report that only looks like it could bury a finding.
       const into = await duplicateTarget(db, issue, decision.duplicateOf)
@@ -450,13 +463,13 @@ export async function apply(
     }
   } else {
     if (decision.kind === "hold" && !decision.waitsFor) {
-      const held = await hold(db, {
+      const done = await hold(db, {
         issueId: issue.id,
         by: input.by ?? { userId: "", name: "" },
         now,
         reasoning: decision.reasoning,
       })
-      return held.ok ? ok({ verdict: held.verdict }) : held
+      return done.ok ? ok({ verdict: done.verdict }) : done
     }
     const latest = await db.verdict.findFirst({
       where: { issueId: issue.id, state: { not: "replaced" } },
@@ -584,7 +597,7 @@ export async function apply(
     recommended &&
     cardOf({
       asks: false,
-      draft: own && !options.held ? given : {},
+      draft: own && !held ? given : {},
       decision: recommended,
       reasoning: decision.reasoning,
       reviewed: Boolean(input.reviewRunId),

@@ -25,6 +25,7 @@ import { WAIT } from "@/lib/strings/fix"
 import { ASK, withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
+  makeOrg,
   makeAdmin,
   makeApp,
   makeFixRun,
@@ -130,7 +131,11 @@ describe("a run", () => {
     repoData: Partial<Prisma.RepoUncheckedCreateInput> = {},
     appData: Partial<Prisma.AppUncheckedCreateInput> = {},
   ) {
-    const app = await makeApp(test.db, appData)
+    const app = await makeApp(test.db, {
+      // An app's keyed report starts a fix here.
+      orgId: (await makeOrg(test.db, { askUntrusted: false })).id,
+      ...appData,
+    })
     const repo = await makeRepo(test.db, {
       appId: app.id,
       private: true,
@@ -469,6 +474,36 @@ describe("a run", () => {
         })
         expect(await starts(at, one.issueId!)).toBe(true)
       })
+
+      it.each<[string, Data, boolean, boolean]>([
+        ["an app's own report", KEYED, false, false],
+        ["an admin's own request", { channel: "admin" }, false, true],
+        [
+          "one that a stranger's report joined",
+          { channel: "admin" },
+          true,
+          false,
+        ],
+      ])(
+        "where strangers' reports wait for a person: work on %s",
+        async (_, report, joined, own) => {
+          const at = await open()
+          await test.db.organization.update({
+            where: { id: at.orgId },
+            data: { askUntrusted: true },
+          })
+          const mine = report.channel === "admin"
+          const { issueId } = await filedOn(
+            at,
+            await reported(at, { ...report, adminId: mine ? admin.id : null }),
+            mine ? undefined : "person",
+          )
+          if (joined) {
+            await makeReport(test.db, { ...KEYED, issueId: issueId! })
+          }
+          expect(await starts(at, issueId!)).toBe(own)
+        },
+      )
 
       it("work a person approved for a report without a key", async () => {
         const at = await open()

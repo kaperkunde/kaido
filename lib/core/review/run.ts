@@ -508,7 +508,8 @@ async function reviewOne(
   }
   answer ??= bare
 
-  // What leaves the team never names a private repository unseen.
+  // What leaves the team never names a private repository unseen: a question
+  // waits for a person, and a title or summary is left out.
   const effect =
     answer?.decision.kind === "human_review"
       ? answer.decision.recommended
@@ -561,13 +562,8 @@ async function reviewOne(
       card: answer
         ? { ask: answer.ask, summary: answer.publicSummary ?? null }
         : undefined,
-      held:
-        [
-          answer && notThere ? FINDING.notThere : null,
-          naming.length > 0 ? READS.named(naming) : null,
-        ]
-          .filter(Boolean)
-          .join(" ") || undefined,
+      held: answer && notThere ? FINDING.notThere : undefined,
+      heldQuestion: naming.includes("question") ? READS.named : undefined,
     },
   )
   if (!applied.ok) {

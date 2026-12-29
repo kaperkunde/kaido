@@ -659,7 +659,7 @@ export const updateFixSetup = defineAction({
     companions: list(COMPANIONS_MAX)
       .optional()
       .describe(
-        "Linked repositories, as \"owner/name\", in which a fix here may have a change made without a person's approval. Only where the work goes back to trusted or keyed reports alone. A separate session makes it, under that repository's own fix setup, and it does not hold the other way round. What a repository that may be private asks of one others can see still waits for a person. Only when a person asked for that. Empty clears it. Left out: unchanged.",
+        "Linked repositories, as \"owner/name\", in which a fix here may have a change made without a person's approval. Only where the work goes back to trusted reports alone, or keyed ones too with askUntrusted off (get_rules). A separate session makes it, under that repository's own fix setup, and it does not hold the other way round. What a repository that may be private asks of one others can see still waits for a person. Only when a person asked for that. Empty clears it. Left out: unchanged.",
       ),
   }),
   output: z.object({ repoId: z.string() }),

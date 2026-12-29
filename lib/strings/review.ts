@@ -67,6 +67,10 @@ export const HOLD = {
 export const KEYLESS_APPROVAL =
   "Nobody has confirmed who sent one of these reports, so a fix needs your approval."
 
+/** Why a fix waits (`Organization.askUntrusted`). */
+export const UNTRUSTED_APPROVAL =
+  "Somebody who isn’t trusted has a word in this, so a fix needs your approval."
+
 /** Why an issue waits when the model's answers could not be used. */
 export const UNANSWERED =
   "Triage came to no usable answer. Decide yourself, or run triage on it again."
@@ -156,9 +160,12 @@ export const UI = {
   editSchedule: "Edit schedule",
   onArrival: "Triage new issues as they come in",
   onArrivalNow: "New issues are triaged as they come in.",
-  onArrivalHint: `Each new issue is triaged within about a minute. If triage decides on a fix, the fixer starts, unless your rules or “${ALWAYS}” say otherwise. Off: new issues wait for the schedule.`,
+  onArrivalHint: `Each new issue is triaged within about a minute. If triage decides on a fix, the fixer starts, unless your rules or a setting to ask first say otherwise. Off: new issues wait for the schedule.`,
   fixFindings: "Fix what the fixer files itself",
-  fixFindingsHint: `If triage decides to fix such an issue, the fix starts by itself, but only if the fixer was working on a trusted report or one an app sent with its key. Your rules and “${ALWAYS}” still hold. A change in another repository starts only if the fix setup lists that repository. Off: each fix waits for your approval.`,
+  fixFindingsHint: `If triage decides to fix such an issue, the fix starts by itself, but only if the fixer was working on a trusted report or, with the switch above off, one an app sent with its key. Your rules and “${ALWAYS}” still hold. A change in another repository starts only if the fix setup lists that repository. Off: each fix waits for your approval.`,
+  askUntrusted: "Ask before fixing reports from people who aren’t trusted",
+  askUntrustedHint:
+    "Triage still recommends, and you press Fix. Requests by admins and trusted requesters start by themselves.",
   every: {
     manual: "Runs when you ask",
     hourly: "Runs every hour",

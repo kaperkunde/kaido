@@ -1,6 +1,7 @@
 import { LIVE } from "@/lib/core/apps/live"
 import { hasNews } from "@/lib/core/intake/exact"
 import { heldFor } from "@/lib/core/issues/held"
+import { heardOn } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { IssueStatus, Prisma } from "@/lib/generated/prisma/client"
 
@@ -52,6 +53,17 @@ export async function issuesAnswered(
     .map(({ id, number }) => ({ id, number }))
 }
 
+/** Something to read since the last review, from somebody who counts. */
+async function newToReview(
+  db: Db,
+  issue: { id: string; orgId: string; appId: string },
+  since: Date,
+): Promise<boolean> {
+  if (!(await hasNews(db, issue.id, since))) return false
+  const heard = await heardOn(db, issue)
+  return heard === null || hasNews(db, issue.id, since, heard)
+}
+
 export async function issuesToReview(
   db: Db,
   orgId: string,
@@ -66,6 +78,8 @@ export async function issuesToReview(
     orderBy: [{ lastReportAt: "asc" }, { number: "asc" }],
     select: {
       id: true,
+      orgId: true,
+      appId: true,
       number: true,
       status: true,
       lastReviewedAt: true,
@@ -90,7 +104,7 @@ export async function issuesToReview(
           latest.waitsForId &&
           (await stillWaits(db, issue.id, latest.waitsForId))
         )) ||
-      (await hasNews(db, issue.id, reviewed))
+      (await newToReview(db, issue, reviewed))
     ) {
       due.push({ id: issue.id, number: issue.number })
     }

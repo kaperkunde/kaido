@@ -17,6 +17,7 @@ import {
   makeAdmin,
   makeApp,
   makeIssue,
+  makeOrg,
   makeRepo,
   makeReport,
 } from "@/test/factories"
@@ -89,7 +90,10 @@ describe("a change in another repository", () => {
   type RepoData = Partial<Prisma.RepoUncheckedCreateInput>
   /** An app's repository, and the docs, which another app uses. */
   async function setUp(docsData: RepoData = {}, repoData: RepoData = {}) {
-    const app = await makeApp(test.db)
+    const app = await makeApp(test.db, {
+      // A stranger's report starts a fix here.
+      orgId: (await makeOrg(test.db, { askUntrusted: false })).id,
+    })
     const { orgId } = app
     const other = await makeApp(test.db, { orgId })
     const repo = await makeRepo(test.db, {

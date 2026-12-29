@@ -111,6 +111,15 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   else on GitHub. Trust is checked again when the run starts and before the
   merge; `.github/**` is protected. How many a person asks for is not limited.
 - Confirming a proposed person looks their account up again by its id.
+- With `Organization.askUntrusted` (on by default) everybody else's reports wait
+  for a person before a fix, by code and not by the rules' text
+  (`untrustedNeedsPerson` in `fix/origin.ts`). It is asked where a verdict takes
+  effect and again when a run that waited in line starts. What a fixer filed
+  counts by the reports it goes back to. Kaido's own reports, an outage or a
+  failing main branch, are nobody's, until somebody replies to one.
+- A stranger's report that joins a trusted request neither stops its fix nor
+  reaches the fixer. With the setting on, only the requester's own words answer a question on it
+  or have it triaged again (`heardOn`).
 - A trusted request closes by itself only as already fixed. That it is no bug is
   for a person to decide, with closing recommended: a fix is never suggested
   right after a fixer found nothing to fix. Where the requester answers such a

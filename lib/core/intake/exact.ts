@@ -49,17 +49,20 @@ export async function exactIssue(
 /**
  * Whether the issue got anything to read after `since`. A report that repeats
  * one the issue already had by then says nothing new; a reply always does.
+ * `by`: only what these reporters sent counts.
  */
 export async function hasNews(
   db: DbTx,
   issueId: string,
   since: Date,
+  by: string[] | null = null,
 ): Promise<boolean> {
   const at = since.toISOString()
   const [row] = await db.$queryRaw<{ news: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM "Report" n
       WHERE n."issueId" = ${issueId}
+        AND (${by}::text[] IS NULL OR n."reporterId" = ANY(${by}::text[]))
         AND COALESCE(n."confirmedAt", n."createdAt") > ${at}::timestamp
         AND (n."kind" <> 'report' OR NOT EXISTS (
           SELECT 1 FROM "Report" o

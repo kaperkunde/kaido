@@ -9,6 +9,7 @@ import { RulesEditor } from "@/components/review/rules-editor"
 import { RunButton } from "@/components/review/run-button"
 import { ScheduleForm } from "@/components/review/schedule-form"
 import { TARGET } from "@/components/review/target"
+import { UntrustedSwitch } from "@/components/review/untrusted-switch"
 import { VerdictTable } from "@/components/review/verdict-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { RelativeTime } from "@/components/shared/relative-time"
@@ -116,6 +117,7 @@ export default async function RulesPage({
             {UI.waitingCount(schedule.queued)}
           </p>
           <ArrivalSwitch on={schedule.onArrival} />
+          <UntrustedSwitch on={rules.organization.askUntrusted} />
           <FindingsSwitch on={rules.organization.fixFindings} />
           <NextReview schedule={schedule} className={`${TARGET} self-start`} />
           <Disclosure

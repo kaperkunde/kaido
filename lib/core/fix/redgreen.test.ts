@@ -8,6 +8,7 @@ import { createRequest } from "@/lib/core/trust/request"
 import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
+  makeOrg,
   makeAdmin,
   makeApp,
   makeFixRun,
@@ -54,7 +55,10 @@ async function setUp(
   repoData: Partial<Prisma.RepoUncheckedCreateInput> = { redGreen: true },
   issueData: Partial<Prisma.IssueUncheckedCreateInput> = {},
 ) {
-  const app = await makeApp(test.db)
+  const app = await makeApp(test.db, {
+    // A stranger's report starts a fix here.
+    orgId: (await makeOrg(test.db, { askUntrusted: false })).id,
+  })
   const repo = await makeRepo(test.db, { appId: app.id, ...repoData })
   const issue = await makeIssue(test.db, {
     appId: app.id,

@@ -14,7 +14,13 @@ import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
 import { INSTRUCTIONS, KEYLESS, RUNS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
+import {
+  makeOrg,
+  makeApp,
+  makeIssue,
+  makeRepo,
+  makeReport,
+} from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
@@ -58,7 +64,10 @@ async function pass(minutes = 1) {
 }
 
 async function setUp(repo: Partial<Prisma.RepoUncheckedCreateInput> = {}) {
-  const app = await makeApp(test.db)
+  const app = await makeApp(test.db, {
+    // A stranger's report starts a fix here.
+    orgId: (await makeOrg(test.db, { askUntrusted: false })).id,
+  })
   const row = await makeRepo(test.db, { appId: app.id, ...repo })
   return { app, repo: row }
 }

@@ -114,7 +114,6 @@ const FIX_NOTES = [
   FINDING.changeApproval,
   HANDOVER.approval,
   READS.approval,
-  READS.named(["title"]),
   trustNotes.noRepo,
   trustNotes.again,
   trustNotes.replied,

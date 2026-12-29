@@ -15,6 +15,7 @@ import {
   makeAdmin,
   makeApp,
   makeIssue,
+  makeOrg,
   makeRepo,
   makeReport,
 } from "@/test/factories"
@@ -66,7 +67,10 @@ describe("an issue that belongs in another repository", () => {
     listed: boolean,
     kitData: Partial<Prisma.RepoUncheckedCreateInput> = {},
   ) {
-    const app = await makeApp(test.db)
+    const app = await makeApp(test.db, {
+      // A stranger's report starts a fix here.
+      orgId: (await makeOrg(test.db, { askUntrusted: false })).id,
+    })
     const { orgId } = app
     const other = await makeApp(test.db, { orgId })
     const of = (appId: string, data = {}) =>

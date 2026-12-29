@@ -80,7 +80,7 @@ describe("the reviewer", () => {
     appData: Parameters<typeof makeApp>[1] = {},
     { repo = true, text = "Sync is broken", rules = "" } = {},
   ) {
-    const org = await makeOrg(test.db, { rules })
+    const org = await makeOrg(test.db, { rules, askUntrusted: false })
     const app = await makeApp(test.db, { orgId: org.id, ...appData })
     const linked = repo ? await makeRepo(test.db, { appId: app.id }) : null
     const issue = await makeIssue(test.db, { appId: app.id, reportCount: 1 })

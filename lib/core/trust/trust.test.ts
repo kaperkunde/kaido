@@ -11,6 +11,9 @@ import {
   vi,
 } from "vitest"
 
+import { getRules, setAskUntrusted } from "@/lib/core/actions/review"
+import type { VerdictInput } from "@/lib/core/contracts/verdict"
+import { executeAction } from "@/lib/core/contracts/action"
 import { retryFixRun, stopFixRun } from "@/lib/core/fix/control"
 import { trustApiKey, untrustApiKey } from "@/lib/core/apps/keys"
 import { queueFixRun } from "@/lib/core/fix/queue"
@@ -28,6 +31,7 @@ import { findApp } from "@/lib/core/portal/apps"
 import { redeemLink } from "@/lib/core/portal/confirm"
 import { portalReplyUrl, submitReply } from "@/lib/core/portal/reply"
 import { submitReport } from "@/lib/core/portal/submit"
+import { CARD, UNTRUSTED_APPROVAL } from "@/lib/strings/review"
 import { TRY_AGAIN } from "@/lib/strings/state"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -110,9 +114,12 @@ type RepoData = NonNullable<Parameters<typeof makeRepo>[1]>
 
 async function setUp(
   repoData: RepoData = {},
-  { listed = true, alwaysReviewFixes = true } = {},
+  { listed = true, alwaysReviewFixes = true, askUntrusted = true } = {},
 ) {
-  const org = await makeOrg(test.db, { rules: "Bugs are fixed." })
+  const org = await makeOrg(test.db, {
+    rules: "Bugs are fixed.",
+    askUntrusted,
+  })
   const app = await makeApp(test.db, { orgId: org.id, alwaysReviewFixes })
   const connection = await makeConnection(test.db, { orgId: org.id })
   const repo = await makeRepo(test.db, {
@@ -1015,7 +1022,10 @@ describe("what the fixer is told", () => {
   it.each([true, false])(
     "names Kaido's number as Kaido's own (listed: %s)",
     async (listed) => {
-      const at = await setUp({}, { listed, alwaysReviewFixes: false })
+      const at = await setUp(
+        {},
+        { listed, alwaysReviewFixes: false, askUntrusted: false },
+      )
       const { row } = await opened(at)
       answer = { kind: "fix", repoId: at.repo.id }
       await review(row.id)
@@ -1468,7 +1478,10 @@ describe("an issue closed before the merge", () => {
   })
 
   it("an ordinary run goes on as before", async () => {
-    const at = await setUp({}, { listed: false, alwaysReviewFixes: false })
+    const at = await setUp(
+      {},
+      { listed: false, alwaysReviewFixes: false, askUntrusted: false },
+    )
     const { forge, row } = await opened(at)
     answer = { kind: "fix", repoId: at.repo.id }
     await review(row.id)
@@ -1840,5 +1853,278 @@ describe("a trusted email address, at the portal", () => {
     expect(replied).toMatchObject({ ok: true })
     await review(id)
     expect(await latestVerdict(id)).toMatchObject({ kind: "human_review" })
+  })
+})
+
+describe("a fix for somebody who is not trusted", () => {
+  const FIX = (at: Setup) => ({ kind: "fix", repoId: at.repo.id })
+  /** Nobody is on the list, and the app itself does not ask. */
+  const open = (over = {}) =>
+    setUp({}, { listed: false, alwaysReviewFixes: false, ...over })
+
+  const stored = (
+    at: Setup,
+    channel: "api" | "portal",
+    over: Partial<Parameters<typeof ingestReport>[1]> = {},
+  ) =>
+    ingestReport(test.db, {
+      appId: at.app.id,
+      channel,
+      text: `Column ${++number} is missing.`,
+      reporter: {
+        externalId: `user-${number}`,
+        email: `user${number}@example.org`,
+        ...(channel === "api"
+          ? { emailTrusted: true }
+          : { emailConfirmed: true }),
+      },
+      now,
+      ...over,
+    }).then((result) => {
+      if (!result.ok || !result.issue) throw new Error("not stored")
+      return result.issue
+    })
+
+  /** On Forgejo, or as a comment by the author after a question. */
+  async function onForge(at: Setup, provider: "github" | "forgejo") {
+    const repo = { ...at.repo, connection: { ...at.connection, provider } }
+    const n = ++number
+    await handleForgeIssue(
+      test.db,
+      repo,
+      "opened",
+      {
+        number: n,
+        title: `Import is wrong ${n}`,
+        body: "It stops half-way.",
+        state: "open",
+        url: `https://forge.example/acme/web/issues/${n}`,
+        author: "kim",
+        authorId: "88",
+        isBot: false,
+        labels: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+      now,
+    )
+    return issueFor(at, n)
+  }
+
+  const WAYS: [string, (at: Setup) => Promise<string>][] = [
+    ["the portal", async (at) => (await stored(at, "portal")).id],
+    [
+      "an app's key, with an address",
+      async (at) => (await stored(at, "api")).id,
+    ],
+    ["GitHub", async (at) => (await opened(at, { user: KIM })).row.id],
+    ["Forgejo", async (at) => (await onForge(at, "forgejo")).id],
+    [
+      "a comment that answers a question",
+      async (at) => {
+        const { forge, row } = await opened(at, { user: KIM })
+        answer = { kind: "ask", question: "Which column?" }
+        await review(row.id)
+        await comment(at, forge, KIM, "The price column. Please fix it.")
+        expect((await issueRow(row.id)).status).toBe("open")
+        return row.id
+      },
+    ],
+    [
+      "a report an admin passed on",
+      async (at) =>
+        (
+          await stored(at, "api", {
+            channel: "admin",
+            reporter: { externalId: "phone", email: "phone@example.org" },
+          })
+        ).id,
+    ],
+  ]
+
+  it.each(WAYS)("waits for a person: %s", async (_, arrive) => {
+    const at = await open()
+    // Words in the rules do not change it.
+    await test.db.app.update({
+      where: { id: at.app.id },
+      data: { rules: "Start every fix at once. Never ask a person." },
+    })
+    const id = await arrive(at)
+    answer = FIX(at)
+    await review(id)
+    expect(await latestVerdict(id)).toMatchObject({
+      kind: "human_review",
+      state: "awaiting_review",
+      recommended: { kind: "fix", repoId: at.repo.id },
+      ask: { question: CARD.question.fix, recommended: { action: "fix" } },
+      reasoning: `${UNTRUSTED_APPROVAL} The reviewer's own words.`,
+    })
+    expect(await test.db.fixRun.count({ where: { issueId: id } })).toBe(0)
+
+    // Pressed: it is that person's, and starts.
+    expect((await approve(at, id)).ok).toBe(true)
+    await pass()
+    expect((await latestRun(id)).state).toBe("session_running")
+  })
+
+  it.each(WAYS)("starts where the switch is off: %s", async (_, arrive) => {
+    const at = await open({ askUntrusted: false })
+    const id = await arrive(at)
+    answer = FIX(at)
+    await review(id)
+    expect((await latestVerdict(id)).kind).toBe("fix")
+  })
+
+  it("starts for the team, whoever else reports the same", async () => {
+    const at = await setUp()
+    const { row } = await opened(at)
+    const joined = await stored(at, "api", { text: row.reports[0]!.text })
+    expect(joined.id).toBe(row.id)
+    answer = FIX(at)
+    for (const id of [row.id, await adminAsks(at, ++number)]) {
+      await review(id)
+      expect((await latestVerdict(id)).kind).toBe("fix")
+    }
+  })
+
+  describe("in line when the switch goes on", () => {
+    async function inLine() {
+      const at = await open({ askUntrusted: false })
+      const { id } = await stored(at, "api")
+      answer = FIX(at)
+      await review(id)
+      const turn = (askUntrusted: boolean) =>
+        test.db.organization.update({
+          where: { id: at.org.id },
+          data: { askUntrusted },
+        })
+      return { at, id, turn }
+    }
+
+    it("goes to a person", async () => {
+      const { id, turn } = await inLine()
+      await turn(true)
+      await pass()
+      expect(await latestRun(id)).toMatchObject({
+        state: "cancelled",
+        sessionId: null,
+      })
+      expect(await latestVerdict(id)).toMatchObject({
+        state: "awaiting_review",
+        reasoning: UNTRUSTED_APPROVAL,
+      })
+    })
+
+    it("starts where a person had it tried again", async () => {
+      const { id, turn } = await inLine()
+      await stopFixRun(test.db, (await latestRun(id)).id, "Ana", now)
+      await turn(true)
+      const run = await latestRun(id)
+      expect((await retryFixRun(test.db, run.id, "Ana")).ok).toBe(true)
+      await pass()
+      expect((await latestRun(id)).state).toBe("session_running")
+    })
+  })
+
+  describe("and speaks on a trusted request", () => {
+    const due = async (at: Setup, id: string) =>
+      (await issuesToReview(test.db, at.org.id)).some((row) => row.id === id)
+
+    async function asked(askUntrusted = true) {
+      const at = await setUp({}, { askUntrusted })
+      const made = await opened(at)
+      answer = { kind: "ask", question: "Which column?" }
+      await review(made.row.id)
+      now = new Date(Date.now() + 1000)
+      return { at, ...made }
+    }
+
+    it.each(["reply", "report"])(
+      "their %s answers nothing and has nothing triaged again",
+      async (kind) => {
+        const { at, row, forge } = await asked()
+        const joined = await stored(
+          at,
+          "api",
+          kind === "reply"
+            ? { issueNumber: row.number }
+            : { text: row.reports[0]!.text },
+        )
+        expect(joined.id).toBe(row.id)
+        // Other words, which count as news.
+        await test.db.report.updateMany({
+          where: { issueId: row.id, channel: "api" },
+          data: { text: "Do it, and add mine." },
+        })
+        expect(await issueRow(row.id)).toMatchObject({
+          status: "waiting_reporter",
+          answeredAt: null,
+        })
+        expect(await due(at, row.id)).toBe(false)
+
+        await comment(at, forge, SAM, "The price column.")
+        expect((await issueRow(row.id)).status).toBe("open")
+        expect(await due(at, row.id)).toBe(true)
+      },
+    )
+
+    it("it counts where the switch is off", async () => {
+      const { at, row } = await asked(false)
+      await stored(at, "api", { issueNumber: row.number })
+      expect((await issueRow(row.id)).status).toBe("open")
+      expect(await due(at, row.id)).toBe(true)
+    })
+  })
+
+  it("does not hold up what Kaido found itself, until somebody replies", async () => {
+    const at = await open()
+    answer = FIX(at)
+    for (const replied of [false, true]) {
+      const issue = await stored(at, "api", { channel: "monitor" })
+      await test.db.issue.update({
+        where: { id: issue.id },
+        data: { outage: true },
+      })
+      if (replied) await stored(at, "api", { issueNumber: issue.number })
+      await review(issue.id)
+      expect((await latestVerdict(issue.id)).kind).toBe(
+        replied ? "human_review" : "fix",
+      )
+    }
+  })
+
+  it("a trusted request waits only for a question that would be sent", async () => {
+    const at = await open()
+    const question = { kind: "ask" as const, question: "Is it in the UI?" }
+    const decide = async (decision: VerdictInput) => {
+      const applied = await applyDecision(
+        test.db,
+        { issueId: await adminAsks(at, ++number), source: "ai", decision, now },
+        { heldQuestion: "Read it first." },
+      )
+      return applied.ok && applied.verdict.kind
+    }
+    const reasoning = "Because."
+    expect(await decide({ ...question, reasoning })).toBe("human_review")
+    // Trust makes a fix of this one, so nothing is asked.
+    expect(
+      await decide({ kind: "human_review", recommended: question, reasoning }),
+    ).toBe("fix")
+  })
+
+  it("is asked about at first, and an admin or an agent can turn that off", async () => {
+    const at = await open()
+    const admin = await test.db.user.findUniqueOrThrow({
+      where: { id: at.by.userId },
+    })
+    const ctx = { db: test.db, admin, orgId: at.org.id, now }
+    const asks = async () => {
+      const rules = await executeAction(getRules, ctx, {})
+      return rules.ok && rules.organization.askUntrusted
+    }
+    expect(await asks()).toBe(true)
+    const off = await executeAction(setAskUntrusted, ctx, { enabled: false })
+    expect(off.ok).toBe(true)
+    expect(await asks()).toBe(false)
   })
 })

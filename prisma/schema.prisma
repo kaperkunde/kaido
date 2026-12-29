@@ -403,6 +403,8 @@ model Organization {
   reviewOnArrival Boolean         @default(false)
   /// Whether a fix for what the fixer filed itself starts without a person.
   fixFindings     Boolean         @default(false)
+  /// Whether a fix for a report by somebody who is not trusted waits for a person.
+  askUntrusted    Boolean         @default(true)
   /// Admins' general instructions, in every task of every repository.
   fixInstructions String          @default("")
   /// When a person wants the next scheduled run, once. The schedule waits for it.

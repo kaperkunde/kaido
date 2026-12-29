@@ -95,7 +95,7 @@ afterEach(resetOverrides)
  * it; acme/secret belongs to another app of the organization.
  */
 async function setUp({ fixedPrivate = false, uiPrivate = false } = {}) {
-  const org = await makeOrg(test.db)
+  const org = await makeOrg(test.db, { askUntrusted: false })
   const app = await makeApp(test.db, { orgId: org.id })
   const other = await makeApp(test.db, { orgId: org.id, name: "Vault" })
   const { id: connectionId } = await makeConnection(test.db, { orgId: org.id })
@@ -249,7 +249,7 @@ describe("a private name in what leaves the team", () => {
       question: null,
       recommended: { kind: "ask", question },
     })
-    expect(verdict.reasoning).toContain(READS.named(["question"]))
+    expect(verdict.reasoning).toContain(READS.named)
     expect((await issueOf(at)).status).toBe("waiting_review")
   })
 
@@ -260,12 +260,25 @@ describe("a private name in what leaves the team", () => {
     expect(await issueOf(at)).toMatchObject({
       title: before.title,
       publicSummary: before.publicSummary,
-      status: "waiting_review",
+      // The question names none, so it is asked.
+      status: "waiting_reporter",
     })
 
     const other = await setUp({ uiPrivate: true })
     await ask(other, { title: "Move acme/ui", publicSummary: "Checks." })
     expect((await issueOf(other)).publicSummary).toBe("Checks.")
+  })
+
+  it("does not keep a fix waiting, only its text is left out", async () => {
+    const at = await setUp({ uiPrivate: true })
+    const before = await issueOf(at)
+    await review(at, { title: "Move acme/ui", publicSummary: "It is in ui." })
+    expect((await latest(at)).kind).toBe("fix")
+    expect(await issueOf(at)).toMatchObject({
+      title: before.title,
+      publicSummary: before.publicSummary,
+      status: "fix_running",
+    })
   })
 
   it("is no hit inside a word, or when the repository is public", async () => {

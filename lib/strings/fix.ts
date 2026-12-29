@@ -38,7 +38,7 @@ export const SETUP = {
       ? "Each one waits for your approval"
       : `${count} approved ahead`,
   companionsHint:
-    "A fix here can ask for a change in another repository, which a session of its own makes there. List those where you approve that ahead, one per line as owner/name. It starts without you only if the fix came from a trusted report or one an app sent with its key. That repository’s own rules hold, and what may carry something private into the open still waits for you.",
+    "A fix here can ask for a change in another repository, which a session of its own makes there. List those where you approve that ahead, one per line as owner/name. It starts without you only if the fix came from a trusted report or, where Rules let fixes for people who aren’t trusted start, one an app sent with its key. That repository’s own rules hold, and what may carry something private into the open still waits for you.",
   notLinked: (repo: string) =>
     `${repo} is not linked to this organization as a GitHub repository.`,
   branches: "Branches and checks",
