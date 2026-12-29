@@ -1470,8 +1470,9 @@ that fills a seam there must keep honouring its override.
   both doors. No text of a report or a session changes any of it.
 - The card shows the whole call, with what would not show written out
   (`shownArgs`), and those bytes are what is sent. So arguments that PCP would
-  fill in itself (`{"$result": …}`, its words in brackets) are refused
-  (`hasStandIn`). It also says when a repository of the app is not known to be
+  fill in itself (`{"$result": …}`, its words in brackets) are refused, by the
+  check that `@kaperkunde/mcp` keeps beside those forms (`holdsPcpPlaceholder`).
+  It also says when a repository of the app is not known to be
   private. Before the call runs, Kaido asks PCP again what the tool does: one
   whose tier or schema changed does not run. After that answer it looks at the
   run once more, with its row held: a run that is over gets no call and no yes.
