@@ -142,25 +142,19 @@ it does not merge issues that already exist.
 
 ## The fixer
 
-Fixes run as Claude Code cloud sessions through
-[claude-sessions-mcp](https://github.com/kaperkunde/claude-sessions-mcp), the
-`fixer` compose profile:
+The fixer is a sessions server that you run yourself: an MCP server over HTTP
+with the tools of the
+[Agent Sessions](https://www.npmjs.com/package/@kaperkunde/agent-sessions)
+protocol. Kaido ships none. Give Kaido its address and bearer token, then restart
+Kaido:
 
 ```bash
-KAIDO_FIXER_MCP_URL=http://claude-sessions:8080/mcp
+KAIDO_FIXER_MCP_URL=...     # for example http://sessions:8080/mcp
 KAIDO_FIXER_MCP_TOKEN=...   # openssl rand -hex 24
-docker compose --profile fixer up -d
 ```
 
-Then sign in under Settings > Fixer. Know this first: it uses your **personal
-Claude account** through an **unofficial API** that can change without notice,
-and **one container owns the login** (do not share the volume or run two).
-Never publish its port.
-
-Another server of the same tools (the
-[Agent Sessions](https://www.npmjs.com/package/@kaperkunde/agent-sessions)
-protocol) works as the fixer too: Kaido asks it what it can do. One that
-counts tokens stops new sessions at a budget set there.
+Kaido asks the server what it can do. Where it has its own sign-in, sign in under
+Settings > Fixer. One that counts tokens stops new sessions at a budget set there.
 
 ### Several session providers
 
@@ -217,7 +211,7 @@ these tools, sessions end in words as before.
 A session can also stop because Claude's safety check wants a person to allow a
 command. Kaido never allows one. It declines it and the session goes on without;
 if the same kind comes back a third time, the run asks you. To allow the command,
-open the session from that card and answer there. This needs a claude-sessions-mcp
+open the session from that card and answer there. This needs a sessions server
 with the tool `answer_permission`; without it, the run asks you after a few minutes.
 
 ### Tools from your PCP

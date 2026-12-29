@@ -690,6 +690,8 @@ async function start(
     )
     return
   }
+  const readsLeft = (started.ok && started.readsLeft) || []
+  const cloned = names.filter((name) => !readsLeft.includes(name))
   const running = await move(
     db,
     starting,
@@ -707,7 +709,8 @@ async function start(
     [
       FIXERS.ranOn(seat.name, modelOf(session.model)),
       seat.why.replace(/\.$/, ""),
-      ...(names.length > 0 ? [READS.sessionReads(names)] : []),
+      ...(cloned.length > 0 ? [READS.sessionReads(cloned)] : []),
+      ...(readsLeft.length > 0 ? [READS.overLimit(readsLeft)] : []),
     ].join(". "),
   )
   // Stopped while it was starting.

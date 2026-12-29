@@ -26,9 +26,11 @@ export type NpmVersion = { version: string; publishedAt: Date }
 /**
  * What an install without a version gets (the tag "latest"), so neither a
  * prerelease nor a fix for an old line. Null: there is none, or the registry
- * did not say.
+ * did not say. "silent": it could not be reached, or not in time.
  */
-export async function latestVersion(name: string): Promise<NpmVersion | null> {
+export async function latestVersion(
+  name: string,
+): Promise<NpmVersion | "silent" | null> {
   try {
     const response = await (overrides.npm ?? fetch)(
       `${REGISTRY}/${name.replace("/", "%2f")}`,
@@ -48,6 +50,28 @@ export async function latestVersion(name: string): Promise<NpmVersion | null> {
     const publishedAt = new Date(String(data.time?.[version]))
     return Number.isNaN(+publishedAt) ? null : { version, publishedAt }
   } catch {
-    return null
+    return "silent"
+  }
+}
+
+/** The newest version, or null. "later": not asked now. */
+export type AskRegistry = (name: string) => Promise<NpmVersion | "later" | null>
+
+/**
+ * For one pass: each package is asked for once, and after the first silence no
+ * other one is. So a registry that hangs holds a pass up once.
+ */
+export function askingOnce(): AskRegistry {
+  const known = new Map<string, NpmVersion | null>()
+  let silent = false
+  return async (name) => {
+    const before = known.get(name)
+    if (before !== undefined) return before
+    if (silent) return "later"
+    const found = await latestVersion(name)
+    silent = found === "silent"
+    const answer = found === "silent" ? null : found
+    known.set(name, answer)
+    return answer
   }
 }

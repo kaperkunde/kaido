@@ -41,6 +41,17 @@ export const READS = {
   leftOutWhy: (names: string[]) =>
     `${list(names)}: no longer visible, or it needs a person’s approval now.`,
   sessionReads: (names: string[]) => `Also reads ${list(names)}.`,
+  /** In the timeline: over what the fixer's provider clones for one session. */
+  overLimit: (names: string[]) =>
+    `Not cloned, over the fixer's limit: ${list(names)}.`,
+  /** To the session, after its task. */
+  notCloned: (names: string[]) =>
+    [
+      "These repositories to read are not cloned in this session:",
+      ...names.map(
+        (name) => `- ${name}: read-only, clone it yourself if needed.`,
+      ),
+    ].join("\n"),
   pullOpen:
     "Its pull request is open, so this fix cannot get another repository. Answer without it, or close the pull request and fix again.",
   mayStillRun: (names: string[]) =>

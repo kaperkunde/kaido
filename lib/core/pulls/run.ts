@@ -1242,7 +1242,11 @@ async function start(
       },
       now,
       "Session started",
-      `${FIXERS.ranOn(seat.name, modelOf(session.model))}. ${seat.why.replace(/\.$/, "")}`,
+      [
+        FIXERS.ranOn(seat.name, modelOf(session.model)),
+        seat.why.replace(/\.$/, ""),
+        ...(session.readsLeft ? [READS.overLimit(session.readsLeft)] : []),
+      ].join(". "),
     )
     if (running) return
     current = await db.pullRun.findUnique({ where: { id: run.id } })

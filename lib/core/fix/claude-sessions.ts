@@ -16,6 +16,7 @@ import {
 } from "@modelcontextprotocol/client"
 import { z } from "zod"
 
+import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type {
   Fixer,
   FixerPermission,
@@ -392,14 +393,23 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         ? await call("list_models", {}, ModelListSchema.pick({ models: true }))
         : null
       const model = listed?.ok ? pickModel(listed.data.models) : undefined
+      const about = await profile()
+      const all = run.readRepos ?? []
+      const limit = about.ok ? about.readRepos : undefined
+      const reads = all.slice(0, limit)
+      // What does not fit is named in the task: the session can still get it.
+      const readsLeft = all.slice(reads.length)
+      const told = `${run.task}\n\n${READS.notCloned(readsLeft)}`
+      const task =
+        readsLeft.length > 0 && told.length <= FIXER_TASK_MAX ? told : run.task
       const result = await call(
         "start_session",
         {
           repo: run.repo,
-          task: run.task,
+          task,
           branch: run.baseBranch,
           // Only named when there are any: a server without it goes on working.
-          ...(run.readRepos?.length ? { extra_repos: run.readRepos } : {}),
+          ...(reads.length > 0 ? { extra_repos: reads } : {}),
           title: oneLine(run.title, 200) || "Kaido fix",
           ...(run.environmentId ? { environment_id: run.environmentId } : {}),
           ...(model ? { model } : {}),
@@ -410,7 +420,6 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         startSession,
       )
       if (!result.ok) {
-        const reads = run.readRepos ?? []
         const mayRun = fail(
           "CONFLICT",
           reads.length > 0 ? READS.mayStillRun(reads) : FIXERS.mayStillRun,
@@ -445,6 +454,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         externalId,
         url: url && /^https:\/\//i.test(url) ? url : null,
         ...(model ? { model } : {}),
+        ...(readsLeft.length > 0 ? { readsLeft } : {}),
       })
     },
 

@@ -741,6 +741,28 @@ describe("a run that asked before sessions were kept", () => {
     })
     return at
   }
+  it("can be stopped while it still works on a closed issue", async () => {
+    const at = await setUp()
+    await pass()
+    const closed = async () => {
+      const one = await executeAction(getFixRun, ctx(at), { runId: at.id })
+      return one.ok && one.run.issueClosed
+    }
+    expect(await closed()).toBe(false)
+    await test.db.issue.update({
+      where: { id: at.issue.id },
+      data: { status: "closed", closeReason: "fixed", closedAt: now },
+    })
+    expect(await closed()).toBe(true)
+    expect(
+      await executeAction(stopRun, ctx(at), { runId: at.id }),
+    ).toMatchObject({ ok: true })
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect(
+      await test.db.issue.findUniqueOrThrow({ where: { id: at.issue.id } }),
+    ).toMatchObject({ status: "closed", closeReason: "fixed" })
+  })
+
   /** Everywhere the run is shown. */
   async function shown(at: At) {
     const list = await executeAction(listFixRuns, ctx(at), {})

@@ -1,5 +1,5 @@
 import { WHY_MAX } from "@/lib/core/pcp/limits"
-import { sameJson } from "@kaperkunde/mcp"
+import { holdsPcpPlaceholder, sameJson } from "@kaperkunde/mcp"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { oneLine, upTo } from "@/lib/core/fix/cut"
@@ -112,29 +112,6 @@ export const shownArgs = (args: unknown) =>
         .join(""),
   )
 
-const STAND_IN_KEYS = ["$result", "$secret"]
-const inBrackets = (text: string) =>
-  [...text.matchAll(/\[([^[\]]*)\]/g)].some(([, words]) =>
-    /\b(kept|secrets?|redacted)\b|\$(result|secret)\b/i.test(words!),
-  )
-
-/**
- * Whether something in it stands for a value that only PCP knows: an object it
- * fills in, or the words in brackets it writes where it kept one back. The card
- * could not show what is sent.
- */
-function hasStandIn(args: unknown): boolean {
-  let found = false
-  JSON.stringify(args, (key, value: unknown) => {
-    found ||=
-      STAND_IN_KEYS.includes(key) ||
-      inBrackets(key) ||
-      (typeof value === "string" && inBrackets(value))
-    return value
-  })
-  return found
-}
-
 /** On the issue's timeline, and only the team reads that. */
 async function note(
   db: Db | Prisma.TransactionClient,
@@ -167,7 +144,10 @@ export async function askForCall(
   if (args.length > ARGS_MAX) {
     return fail("INVALID", `arguments: at most ${ARGS_MAX} characters`)
   }
-  if (hasStandIn(asked.args)) return fail("INVALID", pcpErrors.standIn)
+  // It stands for a value that only PCP knows: the card could not show it.
+  if (holdsPcpPlaceholder(asked.args)) {
+    return fail("INVALID", pcpErrors.standIn)
+  }
   const mine = { fixRunId: run.id }
   if ((await db.toolCall.count({ where: mine })) >= CALLS_MAX) {
     return fail("RATE_LIMITED", "This run has made all the calls it may make.")

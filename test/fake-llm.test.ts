@@ -13,6 +13,8 @@ it("answers after a time in which this thread did nothing else", async () => {
     return response.status
   }
   expect(await ask()).toBe(200)
+  // The client first has to put the connection back, or it opens another one.
+  await new Promise((resolve) => setTimeout(resolve, 50))
   // Node keeps an idle connection for five seconds, and one more.
   const until = Date.now() + 6500
   while (Date.now() < until);
