@@ -22,12 +22,7 @@ import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 import { ACCESS_WORDS, accessErrors } from "@/lib/strings/access"
 
-import {
-  accessOf,
-  askForRepos,
-  noteInSession,
-  type AccessAnswer,
-} from "./access"
+import { accessOf, askForRepos, noteCloned, type AccessAnswer } from "./access"
 import { ACCESS_WHY_MAX } from "./access-limits"
 import type { AskCall } from "./ask-call"
 import { LISTENING } from "./states"
@@ -144,7 +139,7 @@ export async function handleAccess(
   const { repositories, tools, cloned } = parsed.data
   const now = new Date()
   const answers: AccessAnswer[] = []
-  if (cloned.length > 0) await noteInSession(db, run.id, cloned)
+  if (cloned.length > 0) await noteCloned(db, run, cloned)
   if (repositories.length > 0) {
     const asked = await askForRepos(db, run, repositories, now)
     if (!asked.ok) {

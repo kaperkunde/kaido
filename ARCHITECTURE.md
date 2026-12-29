@@ -37,9 +37,10 @@ So are some admin steps: letting a session's tool call through
 (`approveToolCallAction`), adding a trusted requester
 (`confirmTrustedRequesterAction`), letting an API key vouch for reporters
 (`trustApiKeyAction`), connecting a session provider
-(`connectFixerProviderAction`) and allowing it private work or use without a
-limit (`allowFixerProviderAction`). They take an admin's browser, so they must not become MCP
-tools. An admin's own password (`changePasswordAction`) is left out for the same
+(`connectFixerProviderAction`), signing in the account it works on
+(`startFixerLoginAction`, `finishFixerLoginAction`) and allowing it private work
+or use without a limit (`allowFixerProviderAction`). They take an admin's
+browser, so they must not become MCP tools. An admin's own password (`changePasswordAction`) is left out for the same
 reason.
 
 ## Duplicates
@@ -631,9 +632,12 @@ wizard does not take it for the user's own first app.
 - What Renovate says about its own commits (`saidByBot`) is not expected on
   another one. What it still waited for there (`checksBefore().held`) is worked
   out by `lib/core/pulls/age.ts` where it is the update's age: a day, or longer
-  where the repository's own Renovate settings say so, from the newest release
-  that `pnpm-lock.yaml` names (npm is asked only for public repositories), else
-  from the bot's last commit. What the settings extend is not read. The merge
+  where the repository's own Renovate settings say so or a preset they extend
+  (`presets.ts`; one that cannot be read leaves it to a person), from the newest
+  release that `pnpm-lock.yaml` names in the final change (npm is asked only for
+  public repositories). Where it does not name them all, the bot's count from
+  its last commit, and what was added to them from when it was pushed
+  (`changedAt`). The merge
   waits in `checking` until then (`restsUntil`), its conflicts too, and a press
   with `acceptMissing` skips the wait on that commit. Where no time can be told,
   or it is about something else, the
@@ -1347,8 +1351,12 @@ it may use any, and works on. Each is one `AccessRequest` of its run
   does for tools (`tool-wait.ts`), and goes on in a new session that has the
   repository and starts from the branch pushed so far. After a no, or for a
   tool, it goes on in the session it has.
+- A session at a provider that gets nothing private is told not to clone a
+  private one: only a new session, at another provider, has it. Where no provider
+  in use may have one, nobody is asked.
 - A turn that ends in any other way cancels what still waits, so that no old
-  question stands before a merge. A cancelled one can be asked for again.
+  question stands before a merge. A cancelled one can be asked for again, as
+  a new request with an id of its own: a yes holds only for what its card showed.
 - Each request, grant and refusal is on the issue's timeline.
 
 ## Seams between areas

@@ -56,6 +56,8 @@ export const ACCESS_WORDS = {
   read: "Granted, to read only.",
   clone:
     "Granted, to read only. Kaido cannot add it to a running session. Clone it yourself, outside your repository, with git clone --depth 1. If that works, say so with cloned. If not, do and push all that does not need it, then end your turn with the wait for access: a new session goes on from your branch and has it.",
+  elsewhere:
+    "Granted, but not to this session: its provider gets no private repositories. Do not clone it. Do and push all that does not need it, then end your turn with the wait for access: a new session goes on from your branch and has it.",
   use: "Granted for this run. Ask for the call: it runs at once.",
   waiting:
     "A person was asked. Go on with what does not need it, and look again later.",
@@ -67,6 +69,8 @@ export const ACCESS_WORDS = {
     "Kaido cannot see such a repository. If you cannot do without it, end with needs_person and say so.",
   pullOpen:
     "The pull request of this run is open, so it cannot get another repository.",
+  publicOnly:
+    "No session of this Kaido may have a private repository. If you cannot do without it, end with needs_person and say so.",
   noRoom: "This run has as many repositories as it may have.",
   noTools: "There are no tools for this run.",
 }

@@ -176,7 +176,8 @@ there. Each run shows its provider, the model where that is known, and why.
 A provider you connect gets no private repositories and no confidential issues
 until you allow it, and one that does not show how much usage is left gets no
 work until you say that it may be used without a limit: it can then cost any
-amount. Connecting one and allowing it these is done in the browser, not over MCP. Its environment for a repository is set in that app's fix setup.
+amount. Connecting one, signing in to it and allowing it these is done in the browser,
+not over MCP. Its environment for a repository is set in that app's fix setup.
 
 Kaido merges by itself only commits that it knows to be from a Claude Code
 session. What another provider pushes becomes a pull request that a person
