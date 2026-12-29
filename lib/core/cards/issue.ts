@@ -17,6 +17,7 @@ import {
   SUMMARY,
 } from "@/lib/strings/cards"
 import { PCP } from "@/lib/strings/pcp"
+import { RELEASE } from "@/lib/strings/findings"
 import { READS } from "@/lib/strings/reads"
 import { TRY_AGAIN } from "@/lib/strings/state"
 
@@ -79,6 +80,8 @@ export type IssueCardFacts = {
   copy: Copy | null
   /** Of its pull request, where that is what waits. */
   pull: CardView | null
+  /** The pull request that a new version waits for. */
+  release?: { repoId: string; repo: string; number: number } | null
 }
 
 export const actButton = (
@@ -736,7 +739,7 @@ const COVERS: Partial<Record<Act["do"], CardButton["kind"]>> = {
 }
 
 export function issueCard(facts: IssueCardFacts): CardView {
-  const { item, state, pull } = facts
+  const { item, state, pull, release } = facts
   const { number } = item
   // Its pull request waits: what that one asks is what the issue asks.
   const from = state.pull && state.state !== "on_hold" ? pull : null
@@ -801,6 +804,15 @@ export function issueCard(facts: IssueCardFacts): CardView {
     title: item.title,
     state: stateView(state),
     summary: asked.summary,
+    ...(release
+      ? {
+          link: {
+            words: RELEASE.asks,
+            label: `${shortRepo(release.repo)} PR ${release.number}`,
+            href: paths.pull(release.repoId, release.number),
+          },
+        }
+      : {}),
     question: asked.question,
     answers: asked.answers,
     actions,

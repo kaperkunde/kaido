@@ -1,6 +1,6 @@
 import type { Db } from "@/lib/db"
 import type { FixRun, Issue } from "@/lib/generated/prisma/client"
-import { FINDING } from "@/lib/strings/findings"
+import { FINDING, RELEASE } from "@/lib/strings/findings"
 import { ABANDON, WAIT, WAIT_PULL } from "@/lib/strings/fix"
 import { PCP } from "@/lib/strings/pcp"
 
@@ -14,6 +14,7 @@ import {
   nameOf,
   standingOf,
 } from "./findings"
+import { releaseFor, type Released } from "./release"
 import { settle } from "./settle"
 import { move, timelineOf } from "./store"
 import type { IssueWait } from "./wait"
@@ -26,12 +27,24 @@ import type { IssueWait } from "./wait"
  * nothing, so it goes on without.
  */
 
+const needs = (name: string | null | undefined) => ({
+  waitPackage: name ?? null,
+  releaseSince: null,
+  releaseRepoId: null,
+})
+
 /** The run stops for `issue`. `run` holds what was pushed so far. */
 export async function waitForIssue(
   db: Db,
   run: FixRun,
   issue: Issue,
-  stopped: { note: string; saidAt: Date | null; branch: string | null },
+  stopped: {
+    note: string
+    saidAt: Date | null
+    branch: string | null
+    /** It needs a new version of this one too (`release.ts`). */
+    package?: string | null
+  },
   now: Date,
   /** Why, where a person had it wait. */
   because?: string,
@@ -42,6 +55,7 @@ export async function waitForIssue(
     {
       state: "queued",
       waitingForIssueId: issue.id,
+      ...needs(stopped.package),
       // No wait for another fix: `afterWait` finds nothing to look at.
       waitUntil: null,
       waitNote: stopped.note,
@@ -66,7 +80,7 @@ export async function waitForIssue(
 async function issueNamed(
   db: Db,
   run: FixRun,
-  { issueNumber: number, kaido }: IssueWait,
+  { issueNumber: number, kaido, package: name }: IssueWait,
 ): Promise<Issue | null> {
   const filed = await db.fixerFinding.findMany({
     where: { fixRunId: run.id, waitedAt: { not: null } },
@@ -84,7 +98,9 @@ async function issueNamed(
     select: { id: true },
   })
   const issue = named && (await standingOf(db, named.id))?.issue
-  if (!issue || before.includes(issue.id)) return null
+  if (!issue) return null
+  // Again only for its release, which the first wait knew nothing of.
+  if (before.includes(issue.id) && !(name && !run.waitPackage)) return null
   // Its own issue, or one that waits for it: that would never end.
   return (await leadsTo(db, issue.id, run.issueId)) ? null : issue
 }
@@ -108,6 +124,7 @@ export async function waitForNamed(
       state: "queued",
       waitingForIssueId: issue.id,
       waitedForIssues: [...run.waitedForIssues, issue.id],
+      ...needs(wait.package),
       waitUntil: null,
       waitNote: wait.note,
       waitingSince: now,
@@ -148,6 +165,11 @@ export function lastWaitEvent(run: FixRun): string | null {
 export const solvedFor = (run: FixRun): boolean =>
   lastWaitEvent(run) === FINDING.over
 
+/** The version that ended the run's last wait, where it waited for one. */
+export const releasedFor = (run: FixRun): Released | null =>
+  timelineOf(run).findLast(({ event }) => event === FINDING.over)?.release ??
+  null
+
 /** Ends the waits in a repository that are over. */
 export async function endIssueWaits(
   db: Db,
@@ -159,7 +181,8 @@ export async function endIssueWaits(
     orderBy: [{ createdAt: "asc" }, { number: "asc" }],
     include: { issue: { select: { status: true } } },
   })
-  for (const { issue, ...run } of runs) {
+  for (const { issue, ...row } of runs) {
+    let run: FixRun = row
     if (issue.status === "closed") {
       // One with a pull request goes on: `resume` leaves that to a person.
       const ended = await move(
@@ -180,23 +203,46 @@ export async function endIssueWaits(
     }
     const named = run.waitedForIssues.includes(run.waitingForIssueId!)
     const found = await standingOf(db, run.waitingForIssueId!)
-    if (found?.standing === "live") {
+    const release =
+      found?.standing === "live"
+        ? await releaseFor(db, run, found.issue, now)
+        : null
+    if (release) run = release.run
+    // Opened again: what is merged next counts.
+    else if (found?.standing === "waiting" && run.releaseSince) {
+      run =
+        (await move(
+          db,
+          run,
+          { releaseSince: null, releaseRepoId: null },
+          now,
+        )) ?? run
+    }
+    const out = release?.found
+    if (found && out) {
       await move(
         db,
         run,
         { waitingForIssueId: null },
         now,
         FINDING.over,
-        FINDING[named ? "isLive" : "filedAs"](
-          await nameOf(db, found.issue, run.orgId),
-        ),
+        out === "none"
+          ? FINDING[named ? "isLive" : "filedAs"](
+              await nameOf(db, found.issue, run.orgId),
+            )
+          : RELEASE.isOut(out.package, out.version),
+        out === "none" ? undefined : { release: out },
       )
       continue
     }
     const long =
       now.getTime() - (run.waitingSince ?? now).getTime() >= MAX_ISSUE_WAIT_MS
-    if (found?.standing === "waiting" && !long) continue
-    const why = found?.standing === "waiting" ? FINDING.tooLong : FINDING.closed
+    if (found && found.standing !== "closed" && !long) continue
+    const why = release
+      ? RELEASE.tooLong(run.waitPackage!)
+      : found?.standing === "waiting"
+        ? FINDING.tooLong
+        : FINDING.closed
     if (named) {
       await move(
         db,

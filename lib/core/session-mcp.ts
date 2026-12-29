@@ -33,6 +33,7 @@ import {
 import { NOTE_MARK, NOTE_MAX, readNote } from "@/lib/core/fix/note"
 import { readOutside } from "@/lib/core/fix/outside"
 import { readWait } from "@/lib/core/fix/wait"
+import { readPackageName } from "@/lib/core/repos/npm"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import {
   hashIp,
@@ -111,6 +112,11 @@ const problems = z
         2000,
         "What you tried, what stopped you, what you did instead and what would help. For repository: why your fix needs it, and what has to change there.",
       ),
+      package: line(214, "An npm name.")
+        .optional()
+        .describe(
+          "For repository on an issue, with wait: the npm name of the package from there that you need a new version of. You then go on once npm has a version from after the merge.",
+        ),
       wait: z
         .boolean()
         .default(false)
@@ -174,6 +180,7 @@ const noteProblem = (given: Note) =>
 const problemText = ({
   about,
   repository,
+  package: name,
   title,
   details,
   wait,
@@ -185,6 +192,7 @@ const problemText = ({
       : `${FINDING_MARK} ${about}`,
     `Title: ${title}`,
     details,
+    ...(name ? [`Package: ${name}`] : []),
     ...(whole ? ["Whole: yes"] : wait ? ["Wait: yes"] : []),
   ].join("\n")
 
@@ -220,6 +228,15 @@ async function end(
   if (nameless !== -1) {
     return invalid(
       `problems.${nameless}.repository: give owner/name with about repository, and only then.`,
+    )
+  }
+  const misnamed = given.problems.findIndex(
+    ({ about, package: name }) =>
+      name && (about !== "repository" || !readPackageName(name)),
+  )
+  if (misnamed !== -1) {
+    return invalid(
+      `problems.${misnamed}.package: an npm name, and only with about repository.`,
     )
   }
   const written = write(row.pullRun)
@@ -391,6 +408,11 @@ const waitFor = defineTool({
       .describe(
         "The number of the Kaido issue, or for pull_request the one at the forge. Leave it out for checks and tools.",
       ),
+    package: line(214, "An npm name.")
+      .optional()
+      .describe(
+        "Only for issue_live and kaido_issue_live: the npm name of a package that you need a new version of with that change, also where it is merged and only the version is missing. You go on once npm has a version from after the merge.",
+      ),
     why: words(
       3000,
       "Why, and what you found so far. For checks one sentence.",
@@ -409,8 +431,16 @@ const waitFor = defineTool({
           problem: `number: ${numbered ? "is missing" : `leave it out for ${what}`}.`,
         }
       }
+      const live = what === "issue_live" || what === "kaido_issue_live"
+      if (args.package && !(live && readPackageName(args.package))) {
+        return {
+          problem:
+            "package: an npm name, and only for issue_live and kaido_issue_live.",
+        }
+      }
+      const version = args.package ? ` in ${args.package}` : ""
       return {
-        said: `${WAIT_MARK} ${WAITS[what](number ?? 0)}\n${args.why}`,
+        said: `${WAIT_MARK} ${WAITS[what](number ?? 0)}${version}\n${args.why}`,
         reads: (text) =>
           what === "checks"
             ? readOutside(text) !== null

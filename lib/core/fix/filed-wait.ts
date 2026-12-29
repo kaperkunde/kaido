@@ -36,13 +36,14 @@ export async function fileAndWait(
       return false
     }
     const kept = [{ finding, fresh: false, wait }]
-    const issue = await issueToWaitFor(db, { fix: run }, kept, input.now)
-    if (!issue) return false
+    const found = await issueToWaitFor(db, { fix: run }, kept, input.now)
+    if (!found) return false
     const waits = await waitForIssue(
       db,
       run,
-      issue,
+      found.issue,
       {
+        package: found.package,
         note: run.abandonNote ?? "",
         saidAt: run.abandonSaidAt,
         branch: run.branch,

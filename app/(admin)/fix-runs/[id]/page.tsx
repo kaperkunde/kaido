@@ -177,7 +177,10 @@ export default async function FixRunPage({
       )}
 
       {run.waitingForIssue && (
-        <WaitsForIssue issue={run.waitingForIssue}>
+        <WaitsForIssue
+          issue={run.waitingForIssue}
+          forPackage={run.waitingForPackage}
+        >
           <FixerNote note={run.waitNote} step={run.step} />
         </WaitsForIssue>
       )}

@@ -259,6 +259,12 @@ const summary = z.object({
       "The other fix in this repository that it waits for. It asks nothing of a person and goes on by itself, but a person may have to merge that other one. In state branch_pushed it is ready, and its pull request opens once that one has merged.",
     ),
   waitingForIssue: issueWait,
+  waitingForPackage: z
+    .string()
+    .nullable()
+    .describe(
+      "With waitingForIssue: that change is merged, and the run waits until npm has a new version of this package. It goes on by itself. The pull request that releases it can need a person (list_pull_requests).",
+    ),
   waitingForPull: z
     .object({ number: z.number().int(), since: z.string() })
     .nullable()

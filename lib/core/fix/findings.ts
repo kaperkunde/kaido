@@ -6,6 +6,7 @@ import { parseRepoName } from "@/lib/core/forge/repo-name"
 import { heldFor } from "@/lib/core/issues/held"
 import { oldStatus } from "@/lib/core/issues/old-status"
 import { overrides } from "@/lib/core/overrides"
+import { readPackageName } from "@/lib/core/repos/npm"
 import { readsForPull, readsOf, sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type {
@@ -41,6 +42,8 @@ const MARK_LINE = /^KAIDO-ISSUE: (app|kaido)[ \t]*$/
 const isChange = (line: string) => line.startsWith(CHANGE_MARK)
 const TITLE_LINE = /^Title: *(\S.*)$/
 const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
+/** What it needs a new version of (`release.ts`). */
+const PACKAGE_LINE = /^Package: *(\S+)[ \t]*$/
 /** The issue belongs there and nothing is to do here (`handover.ts`). */
 const WHOLE_LINE = /^Whole: *yes[ \t.]*$/i
 
@@ -72,6 +75,8 @@ export type Told = {
   body: string
   /** Its change alone would let the run go on. */
   wait: boolean
+  /** The npm package of `repository` that it needs a new version of. */
+  package?: string
   /** Its whole issue belongs in `repository`. */
   whole?: true
 }
@@ -121,10 +126,16 @@ export function readFindings(message: string | undefined): {
       clean([TITLE_LINE.exec(block[titled]!)![1]!]),
       TITLE_MAX,
     )
+    const packageOf = (line: string) =>
+      isChange(mark) ? readPackageName(PACKAGE_LINE.exec(line)?.[1]) : null
     const rest = block.filter(
       (line, index) =>
-        index !== titled && !WAIT_LINE.test(line) && !WHOLE_LINE.test(line),
+        index !== titled &&
+        !WAIT_LINE.test(line) &&
+        !WHOLE_LINE.test(line) &&
+        !packageOf(line),
     )
+    const needs = block.map(packageOf).find(Boolean)
     const whole =
       repository !== null && block.some((line) => WHOLE_LINE.test(line))
     const body = clean(rest).slice(0, BODY_MAX)
@@ -137,6 +148,7 @@ export function readFindings(message: string | undefined): {
       body,
       // Nothing is left to do here before it is made there.
       wait: whole || block.some((line) => WAIT_LINE.test(line)),
+      ...(needs ? { package: needs } : {}),
       ...(whole ? { whole } : {}),
     })
   }
@@ -544,6 +556,7 @@ export async function keepFindings(
             title,
             body,
             wait,
+            package: asked.package,
             key,
             createdAt: now,
           },
@@ -592,7 +605,7 @@ export async function issueToWaitFor(
   run: Run,
   kept: Kept[],
   now: Date,
-): Promise<Issue | null> {
+): Promise<{ issue: Issue; package: string | null } | null> {
   // Every run on a pull request counts: a new one goes on where one stopped.
   const filed = await db.fixerFinding.findMany({
     where: {
@@ -626,7 +639,7 @@ export async function issueToWaitFor(
       where: { id: finding.id },
       data: { waitedAt: now },
     })
-    return found.issue
+    return { issue: found.issue, package: finding.package }
   }
   return null
 }

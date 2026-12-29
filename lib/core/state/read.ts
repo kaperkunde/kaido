@@ -1,6 +1,7 @@
 import { OF_LIVE_APP } from "@/lib/core/apps/live"
 import { batchViews, type BatchView } from "@/lib/core/batches/view"
 import { answerHeld } from "@/lib/core/fix/question"
+import { packageWaitedFor } from "@/lib/core/fix/release"
 import { askedPermission } from "@/lib/core/fix/permission"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { listOpenPulls, type PullRow } from "@/lib/core/pulls/list"
@@ -60,6 +61,8 @@ const RUN = {
   limitedAt: true,
   waitingForTools: true,
   waitingForPull: true,
+  waitPackage: true,
+  releaseSince: true,
   waitingFor: { select: { issue: NAMED } },
   waitingForIssue: { select: { ...NAMED.select, id: true, status: true } },
   toolCalls: {
@@ -127,6 +130,7 @@ export function runFacts(
         ? named(run.waitingFor.issue)
         : null,
     waitsForRelease: run.waitingForIssue?.status === "closed",
+    waitsForPackage: packageWaitedFor(run),
     waitsForPull: run.waitingForPull
       ? `${shortRepo(run.repo.fullName)} PR ${run.waitingForPull}`
       : null,

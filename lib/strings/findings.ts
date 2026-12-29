@@ -101,6 +101,24 @@ export const FINDING = {
     `The earlier session may have pushed work to the branch \`${branch}\`. Look there first, and take over into your own branch what is right.`,
 }
 
+/** A fix that needs a released package, and not only the merge. */
+export const RELEASE = {
+  title: (name: string) => `Waiting for a new version of ${name}`,
+  hint: "The change it needs is merged. It goes on by itself once npm has a version with it.",
+  /** On a card, before the pull request that releases. */
+  asks: "The release waits for you:",
+  /** In a run's timeline. */
+  waits: (name: string) => `Waiting for a new version of ${name}`,
+  waitsFor: "The change is merged. It goes on by itself once npm has it.",
+  isOut: (name: string, version: string) => `${name} ${version} is on npm.`,
+  tooLong: (name: string) =>
+    `It waited 14 days, and npm has no new version of ${name}.`,
+
+  /** To the session. */
+  solved: (name: string, version: string, base: string) =>
+    `What stopped you is solved, and the change is released: npm has \`${name}\` ${version}, published after the merge. First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then use that version, and check that it has what you need.`,
+}
+
 /** A fixer gives its whole issue to another repository. */
 export const HANDOVER = {
   /** In the run's timeline and the issue's activity. */

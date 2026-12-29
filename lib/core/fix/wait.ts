@@ -1,6 +1,7 @@
 import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
 import { WAIT_MARK } from "@/lib/core/fix/waits"
 import { forgeFor } from "@/lib/core/forge"
+import { readPackageName } from "@/lib/core/repos/npm"
 import type { Db } from "@/lib/db"
 import type { FixRun, WaitUntil } from "@/lib/generated/prisma/client"
 import { WAIT } from "@/lib/strings/fix"
@@ -21,7 +22,7 @@ import { move } from "./store"
 const FIRST_LINE = /^KAIDO-WAIT: #?(\d{1,9}) (merged|pull_request)[ \t]*$/
 const PULL_LINE = /^KAIDO-WAIT: pull request #?(\d{1,9})[ \t]*$/
 const TOOL_LINE = /^KAIDO-WAIT: tools[ \t]*$/
-const ISSUE_LINE = /^KAIDO-WAIT: (kaido )?#?(\d{1,9}) live[ \t]*$/
+const ISSUE_LINE = /^KAIDO-WAIT: (kaido )?#?(\d{1,9}) live(?: in (\S+))?[ \t]*$/
 
 /** A run waits at most this often, and once for each issue. */
 export const MAX_WAITS = 2
@@ -37,6 +38,8 @@ export type IssueWait = {
   until: "live"
   /** It is one of the app for problems with Kaido. */
   kaido: boolean
+  /** The npm package it needs a new version of (`release.ts`). */
+  package: string | null
   note: string
 }
 /** For a pull request of the repository, whoever opened it (`pull-wait.ts`). */
@@ -68,6 +71,7 @@ export const ISSUE_WAIT_RULES = [
   `  ${WAIT_MARK} <Kaido issue number> live`,
   "  <why, and what you found so far>",
   "  For an issue about Kaido itself, which gave you this task, write kaido before the number. This session goes on by itself when the wait is over.",
+  "  If you need it in a new version of a package, write `live in <npm name>`, also if it is merged: Kaido waits for npm. Ask nobody to publish it.",
 ].join("\n")
 
 /** What a task says about a pull request that is there already. */
@@ -89,6 +93,7 @@ export function readWait(message: string | undefined): Wait | null {
       issueNumber: Number(issue[2]),
       until: "live",
       kaido: issue[1] !== undefined,
+      package: readPackageName(issue[3]),
       note,
     }
   }

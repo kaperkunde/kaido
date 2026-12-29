@@ -20,6 +20,7 @@ import { forgeNames } from "@/lib/strings/forge"
 
 import { issueCard } from "./issue"
 import { pullCard } from "./pull"
+import { releasePull } from "./release"
 import type { CardView } from "./types"
 import { firstSentences } from "./words"
 
@@ -36,6 +37,7 @@ async function issueCardsOf(
   orgId: string,
   states: ReadonlyMap<string, IssueState>,
   pulls: ReadonlyMap<string, CardView>,
+  now: Date,
 ): Promise<Map<string, CardView>> {
   const ids = [...states.keys()]
   if (ids.length === 0) return new Map()
@@ -150,6 +152,10 @@ async function issueCardsOf(
                 public: forgeRepo.private !== true,
               }
             : null,
+        release:
+          state.reason === "package" && run?.releaseRepoId
+            ? await releasePull(db, orgId, run.releaseRepoId, now)
+            : null,
         pull: state.pull ? (pulls.get(keyOf(state.pull)) ?? null) : null,
       }),
     )
@@ -223,6 +229,7 @@ export async function pullCards(
           orgId,
           await issueStates(db, orgId, { id: { in: asked } }, now),
           new Map(),
+          now,
         )
       : new Map<string, CardView>()
   return rows.map((pull) =>
@@ -269,7 +276,7 @@ async function withPulls(
   const wanted = new Set(
     [...states.values()].flatMap(({ pull }) => (pull ? [keyOf(pull)] : [])),
   )
-  if (wanted.size === 0) return issueCardsOf(db, orgId, states, new Map())
+  if (wanted.size === 0) return issueCardsOf(db, orgId, states, new Map(), now)
   const { all } = await listOpenPulls(db, orgId, {}, now)
   const rows = all.filter((pull) => wanted.has(keyOf(pull)))
   const cards = await pullCards(db, orgId, rows, now)
@@ -278,6 +285,7 @@ async function withPulls(
     orgId,
     states,
     new Map(rows.map((pull, index) => [keyOf(pull), cards[index]!])),
+    now,
   )
 }
 

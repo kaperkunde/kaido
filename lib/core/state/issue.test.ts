@@ -28,6 +28,7 @@ const RUN: RunFacts = {
   waitsForTools: false,
   waitsForIssue: null,
   waitsForRelease: false,
+  waitsForPackage: null,
   waitsForPull: null,
   answerHeld: false,
   fixingOn: true,
