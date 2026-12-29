@@ -1,13 +1,8 @@
-import { Card, CardContent } from "@kaperkunde/ui/card"
-
-import { FIXER_TONE } from "@/components/fix/fixer-line"
-import { FixerSignIn } from "@/components/fix/fixer-sign-in"
 import { GeneralInstructionsForm } from "@/components/fix/general-instructions-form"
 import { KaidoProblemsForm } from "@/components/fix/kaido-problems-form"
+import { Providers } from "@/components/fix/providers"
 import { PullRuleForm } from "@/components/pulls/rule-form"
 import { PageHeader } from "@/components/shared/page-header"
-import { Pill } from "@/components/shared/pill"
-import { RelativeTime } from "@/components/shared/relative-time"
 import {
   getFixerStatus,
   getGeneralInstructions,
@@ -26,34 +21,11 @@ export default async function FixerPage() {
   const pulls = await runQuery(getPullRule, {})
   const problems = await runQuery(getKaidoProblemApp, {})
   if (!result.ok) return <p role="alert">{result.message}</p>
-  const { fixer } = result
 
   return (
     <>
       <PageHeader title={FIXER.title} description={FIXER.intro} />
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          <p className="flex flex-wrap items-center gap-2">
-            <Pill tone={FIXER_TONE[fixer.state]}>
-              {FIXER.state[fixer.state]}
-            </Pill>
-            {fixer.detail && <span className="break-all">{fixer.detail}</span>}
-          </p>
-          {fixer.checkedAt && (
-            <p className="text-muted-foreground text-sm">
-              {FIXER.checked} <RelativeTime date={fixer.checkedAt} />
-            </p>
-          )}
-          {fixer.state === "not_configured" ? (
-            <p>{FIXER.setUp}</p>
-          ) : (
-            <FixerSignIn
-              signedIn={fixer.state === "ready"}
-              loginUrl={fixer.loginUrl}
-            />
-          )}
-        </CardContent>
-      </Card>
+      <Providers providers={result.providers} choice={result.choice} />
       {general.ok && (
         <GeneralInstructionsForm {...general} max={GENERAL_INSTRUCTIONS_MAX} />
       )}

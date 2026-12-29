@@ -1,0 +1,181 @@
+import { coreOf, fakeHarness } from "@kaperkunde/agent-sessions/conformance"
+import { createSessionsMcpServer } from "@kaperkunde/agent-sessions/mcp"
+import { createMcpHandler } from "@modelcontextprotocol/server"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { overrides } from "@/lib/core/overrides"
+import { secretBox } from "@/lib/core/security/secrets"
+import { FIXERS } from "@/lib/strings/fixers"
+import { createTestDb, type TestDb } from "@/test/db"
+import { makeFixRun, makeIssue, makeRepo } from "@/test/factories"
+import { fakeFixer, resetOverrides, useFakes } from "@/test/fakes"
+
+import { finishFixerLogin, fixerProviders, startFixerLogin } from "./connection"
+import { fixerById } from "./fixer"
+import {
+  chooseHow,
+  connectFixer,
+  disconnectFixer,
+  fixerChoice,
+  providerUrl,
+  updateFixer,
+} from "./providers"
+
+const URL_ = "https://sessions.example.org/mcp"
+const now = new Date("2026-12-22T16:30:00Z")
+let test: TestDb
+let fakes: ReturnType<typeof useFakes>
+
+beforeAll(async () => {
+  test = await createTestDb()
+})
+afterAll(() => test.close())
+beforeEach(async () => {
+  resetOverrides()
+  fakes = useFakes()
+  await test.db.fixRun.deleteMany()
+  await test.db.fixerConnection.deleteMany()
+  await test.db.installSettings.deleteMany()
+})
+
+/** A provider in memory, behind the protocol's own server. */
+function server() {
+  const backend = coreOf(fakeHarness().backend)
+  const handler = createMcpHandler(() => createSessionsMcpServer(backend), {
+    legacy: "stateless",
+  })
+  return {
+    fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      handler.fetch(new Request(input as string, init)),
+  }
+}
+const connect = (token = "token-1", url = URL_) =>
+  connectFixer(test.db, { url, token }, now, server())
+async function connected() {
+  const result = await connect()
+  if (!result.ok) throw new Error(result.message)
+  overrides.fixers = { [result.id]: fakeFixer() }
+  return result.id
+}
+
+describe("connecting a provider", () => {
+  it("comes last, with nothing private and no unlimited use", async () => {
+    const id = await connected()
+    const row = await test.db.fixerConnection.findUniqueOrThrow({
+      where: { id },
+    })
+    expect(row).toMatchObject({
+      url: URL_,
+      position: 1,
+      enabled: true,
+      privateRepos: false,
+      uncapped: false,
+      signedIn: true,
+      signsIn: false,
+    })
+    expect(row.tokenBox).not.toContain("token-1")
+    expect(secretBox(`fixer:${id}`).open(row.tokenBox!)).toBe("token-1")
+    const all = await fixerProviders(test.db, now)
+    expect(all.map((one) => one.id)).toEqual(["install", id])
+    expect(JSON.stringify(all)).not.toContain(row.tokenBox)
+  })
+
+  it("takes a new token for the same address, and keeps the rest", async () => {
+    const id = await connected()
+    await updateFixer(test.db, id, { privateRepos: true })
+    expect(await connect("token-2")).toMatchObject({ ok: true, id })
+    const [row] = await test.db.fixerConnection.findMany({ where: { id } })
+    expect(row).toMatchObject({ privateRepos: true })
+    expect(secretBox(`fixer:${id}`).open(row!.tokenBox!)).toBe("token-2")
+  })
+
+  it("refuses one that does not answer", async () => {
+    const result = await connectFixer(test.db, { url: URL_, token: "t" }, now, {
+      fetch: async () => new Response("no", { status: 401 }),
+    })
+    expect(result).toMatchObject({ ok: false, message: FIXERS.noAnswer })
+    expect(await test.db.fixerConnection.count()).toBe(0)
+  })
+
+  it.each([
+    ["https://a.example/mcp/", "https://a.example/mcp"],
+    ["http://sessions:8080/mcp", "http://sessions:8080/mcp"],
+    ["http://10.0.0.5/mcp", "http://10.0.0.5/mcp"],
+    ["http://a.example/mcp", null],
+    ["http://8.8.8.8/mcp", null],
+    ["https://me:secret@a.example/mcp", null],
+    ["ftp://a.example", null],
+    ["nonsense", null],
+  ])("takes %s as %s", (given, url) => {
+    expect(providerUrl(given)).toBe(url)
+  })
+})
+
+describe("the settings", () => {
+  it("keeps an order of all of them, and how one is chosen", async () => {
+    const id = await connected()
+    expect(await fixerChoice(test.db)).toBe("automatic")
+    expect(await chooseHow(test.db, { order: [id] })).toMatchObject({
+      ok: false,
+      message: FIXERS.wholeOrder,
+    })
+    expect(
+      await chooseHow(test.db, { choice: "order", order: [id, "install"] }),
+    ).toEqual({ ok: true, choice: "order" })
+    const all = await fixerProviders(test.db, now)
+    expect(all.map((one) => one.id)).toEqual([id, "install"])
+  })
+
+  it("signs in at the one that is asked for", async () => {
+    const id = await connected()
+    const other = overrides.fixers![id] as ReturnType<typeof fakeFixer>
+    other.signedIn = false
+    expect(await startFixerLogin(test.db, id)).toMatchObject({ ok: true })
+    expect(await finishFixerLogin(test.db, "good-code", now)).toEqual({
+      ok: true,
+      state: "ready",
+    })
+    expect(other.signedIn).toBe(true)
+    expect(await startFixerLogin(test.db, "none")).toMatchObject({
+      code: "NOT_FOUND",
+    })
+  })
+
+  it("does not disconnect one that a run is on, nor the server's own", async () => {
+    const id = await connected()
+    const issue = await makeIssue(test.db)
+    const repo = await makeRepo(test.db, { appId: issue.appId })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "paused",
+      fixerId: id,
+      sessionId: "s",
+    })
+    expect(await disconnectFixer(test.db, id)).toMatchObject({
+      message: FIXERS.inUse(1),
+    })
+    expect(await disconnectFixer(test.db, "install")).toMatchObject({
+      ok: false,
+    })
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { state: "cancelled" },
+    })
+    expect(await disconnectFixer(test.db, id)).toMatchObject({ ok: true })
+    delete overrides.fixers
+    expect(await (await fixerById(test.db, id)).poll("s")).toMatchObject({
+      code: "NOT_FOUND",
+      message: FIXERS.gone,
+    })
+  })
+
+  it("works with only connected ones", async () => {
+    delete overrides.fixer
+    expect(await fixerProviders(test.db, now)).toEqual([])
+    const id = await connected()
+    const all = await fixerProviders(test.db, now)
+    expect(all.map((one) => one.id)).toEqual([id])
+    expect(fakes.fixer.sessions.size).toBe(0)
+  })
+})

@@ -313,7 +313,7 @@ export async function queueFixRun(
       now,
       RESUME.ended,
     )
-    await archiveSession(existing)
+    await archiveSession(db, existing)
   }
   const asking = reproduceOnly ? null : await waitingRun(db, issue.id)
   const paused = asking?.repoId === repo.id ? asking : null
@@ -354,7 +354,7 @@ export async function queueFixRun(
             }),
       },
     )
-    if (resumed && more) await archiveSession(paused)
+    if (resumed && more) await archiveSession(db, paused)
     if (resumed) return ok({ fixRun: resumed })
   }
   if (input.goOn && !reproduceOnly && !paused) {

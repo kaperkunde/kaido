@@ -1,8 +1,11 @@
-import { advancePull } from "@/lib/core/pulls/run"
+import { advancePull, stoppedAt } from "@/lib/core/pulls/run"
 import { isOver, PULL_BUSY } from "@/lib/core/pulls/store"
 import type { Db } from "@/lib/db"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
+import { FIXERS } from "@/lib/strings/fixers"
 
+import { chooseFixer, type Choice, type Job } from "./choose"
+import { fixerIdOf } from "./fixer"
 import { endIssueWaits } from "./issue-wait"
 import { holdsNoPlace } from "./free-machine"
 import { advance } from "./machine"
@@ -13,7 +16,7 @@ import { busyRuns, freePlaces } from "./places"
 import { wakeRepo } from "./queue"
 import { BUSY_STATES, CI, isFinal, NOT_WAITING } from "./states"
 import { endToolWaits } from "./tool-wait"
-import { giveTurnBack, mayStart } from "./usage"
+import { giveTurnBack, mayGoOn, pauseView } from "./usage"
 import { endWaits } from "./wait"
 
 /**
@@ -23,16 +26,14 @@ import { endWaits } from "./wait"
  * Several repositories run side by side too. A run that waits for another fix,
  * for an issue, for a pull request, for an answer about a tool, for something
  * outside the code, for a machine to run its checks or for its turn in a batch
- * holds no place, but only so many may wait for a machine (`places.ts`). While the fixer is paused (`usage.ts`) none starts and
- * none goes on.
+ * holds no place, but only so many may wait for a machine (`places.ts`). While
+ * the fixer is paused (`usage.ts`) none starts and none goes on. One that only
+ * waits for its own session provider lets the others go first.
  */
 
 const OLDEST = [{ createdAt: "asc" as const }]
 const oldestFix = [...OLDEST, { number: "asc" as const }]
 const oldestPull = [...OLDEST, { id: "asc" as const }]
-
-type Job =
-  { fix: FixRun; pull?: undefined } | { pull: PullRun; fix?: undefined }
 
 /** `wake`: look again at once, or only when somebody waits for the place. */
 type Done = { said: string; wake: "now" | "freed" | null }
@@ -40,6 +41,41 @@ type Done = { said: string; wake: "now" | "freed" | null }
 /** Its next step starts a session, or sends one on. */
 const needsSession = ({ fix, pull }: Job) =>
   ["queued", "starting"].includes((fix ?? pull).state)
+
+/** How a job goes on now. `turn`: the provider whose one turn it took. */
+type Go = { choice?: Choice; turn: string | null }
+
+/** "this": it waits for usage. "all": so does every other. */
+async function placeFor(
+  db: Db,
+  job: Job,
+  now: Date,
+): Promise<Go | "this" | "all"> {
+  if (!needsSession(job)) return { turn: null }
+  const run = job.fix ?? job.pull
+  // A session that is there goes on where it is.
+  if (job.fix ? job.fix.sessionId !== null : stoppedAt(job.pull) !== null) {
+    const id = fixerIdOf(run)
+    const may = await mayGoOn(db, id, now)
+    if (may !== "no") return { turn: may === "turn" ? id : null }
+    return (await pauseView(db, now)) ? "all" : "this"
+  }
+  const choice = await chooseFixer(db, job, now)
+  if (choice.seat) {
+    return { choice, turn: choice.seat.turn ? choice.seat.id : null }
+  }
+  if (!("wait" in choice)) return { choice, turn: null }
+  if (choice.wait === "this") await sayWaits(db, job)
+  return choice.wait
+}
+
+/** Others start meanwhile, so it says why it does not. */
+async function sayWaits(db: Db, { fix, pull }: Job) {
+  const data = { blockedOn: FIXERS.onlyWaiting }
+  const where = (run: FixRun | PullRun) => ({ id: run.id, blockedOn: null })
+  if (fix) await db.fixRun.updateMany({ where: where(fix), data })
+  else await db.pullRun.updateMany({ where: where(pull), data })
+}
 
 export async function fixPass(
   db: Db,
@@ -60,12 +96,12 @@ export async function fixPass(
   const done: Done[] = []
   const errors: unknown[] = []
   // One run that fails stops no other.
-  const work = async (job: Job, turn: boolean) => {
+  const work = async (job: Job, go: Go) => {
     try {
       done.push(
         job.fix
-          ? await fixStep(db, job.fix, now, turn)
-          : await pullStep(db, job.pull, now, turn),
+          ? await fixStep(db, job.fix, now, go)
+          : await pullStep(db, job.pull, now, go),
       )
     } catch (error) {
       errors.push(error)
@@ -75,22 +111,32 @@ export async function fixPass(
   let paused = false
   const under: Promise<void>[] = []
   for (const job of busy) {
-    const allowed = needsSession(job) ? await mayStart(db, now) : "yes"
-    if (allowed === "no") paused = true
-    else under.push(work(job, allowed === "turn"))
+    const go = await placeFor(db, job, now)
+    if (typeof go === "string") paused ||= go === "all"
+    else under.push(work(job, go))
   }
   await Promise.all(under)
 
   const tried: string[] = []
-  while (!paused && tried.length < free) {
+  let worked = 0
+  let waits = paused
+  while (!paused && worked < free) {
     const job = await nextJob(db, repoId, tried)
     if (!job) break
-    const allowed = await mayStart(db, now)
-    if (allowed === "no") paused = true
-    else await work(job, allowed === "turn")
+    const go = await placeFor(db, job, now)
+    if (typeof go === "string") paused = go === "all"
+    else {
+      // One that only its own providers refuse takes no place from the next.
+      const { choice } = go
+      if (!choice || choice.seat || !("every" in choice) || choice.every) {
+        worked += 1
+      }
+      await work(job, go)
+    }
+    waits ||= typeof go === "string"
     tried.push((job.fix ?? job.pull).id)
   }
-  if (paused) done.push(await greenMerges(db, repoId, now))
+  if (waits) done.push(await greenMerges(db, repoId, now))
 
   if (errors.length > 0) {
     if (done.length === 0) throw errors[0]
@@ -206,11 +252,13 @@ async function fixStep(
   db: Db,
   run: FixRun,
   now: Date,
-  turn: boolean,
+  { choice, turn }: Go,
 ): Promise<Done> {
-  await advance(db, run, now)
+  await advance(db, run, now, choice)
   const after = await db.fixRun.findUnique({ where: { id: run.id } })
-  if (turn && after?.state !== "session_running") await giveTurnBack(db, now)
+  if (turn && after?.state !== "session_running") {
+    await giveTurnBack(db, turn, now)
+  }
   if (!after) return { said: "gone", wake: null }
   const goOn =
     after.state !== run.state &&
@@ -238,11 +286,11 @@ async function pullStep(
   db: Db,
   run: PullRun,
   now: Date,
-  turn: boolean,
+  { choice, turn }: Go,
 ): Promise<Done> {
-  await advancePull(db, run, now)
+  await advancePull(db, run, now, { choice })
   const after = await db.pullRun.findUnique({ where: { id: run.id } })
-  if (turn && after?.state !== "running") await giveTurnBack(db, now)
+  if (turn && after?.state !== "running") await giveTurnBack(db, turn, now)
   if (!after) return { said: "gone", wake: null }
   return {
     said: `pull request ${after.prNumber}: ${after.state}`,

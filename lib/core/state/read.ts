@@ -9,6 +9,7 @@ import { stillWaits } from "@/lib/core/review/hold"
 import { reviewProgress } from "@/lib/core/review/progress"
 import { CI } from "@/lib/core/fix/states"
 import { timelineOf } from "@/lib/core/fix/store"
+import { fixerRows } from "@/lib/core/fix/fixer"
 import { pauseView } from "@/lib/core/fix/usage"
 import type { Db } from "@/lib/db"
 import { Prisma } from "@/lib/generated/prisma/client"
@@ -31,13 +32,13 @@ const AT_REST: string[] = ["pr_open", "pr_for_human"]
 export const issueName = (app: string, number: number) => `${app} #${number}`
 
 export async function fixerFacts(db: Db, now: Date): Promise<FixerFacts> {
-  const [pause, row] = await Promise.all([
-    pauseView(db, now),
-    db.fixerConnection.findUnique({ where: { id: "install" } }),
-  ])
+  const [pause, rows] = await Promise.all([pauseView(db, now), fixerRows(db)])
+  const used = rows.filter((row) => row.enabled)
   return {
     pause: pause && { reason: pause.reason, by: pause.by },
-    signedOut: row?.checkedAt != null && !row.signedIn,
+    signedOut:
+      used.length > 0 &&
+      used.every((row) => row.checkedAt !== null && !row.signedIn),
   }
 }
 

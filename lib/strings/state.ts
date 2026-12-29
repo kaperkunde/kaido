@@ -56,7 +56,7 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   release: (what) => `for ${what ? `the release of ${what}` : "a release"}`,
   package: (what) => `for a new version of ${what ?? "a package"}`,
   machine: () => "for a free machine",
-  usage: () => "for Claude usage",
+  usage: () => "for new usage",
   fixer_paused: (what) => `for the fixer, paused${what ? ` by ${what}` : ""}`,
   fixing_off: (what) =>
     `for fixing to be switched on${what ? ` for ${what}` : ""}`,

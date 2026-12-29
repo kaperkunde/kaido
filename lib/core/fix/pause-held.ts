@@ -5,7 +5,7 @@ import { HOLD_WORDS } from "@/lib/strings/state"
 import type { Result } from "@kaperkunde/next-kit"
 import { ok } from "@kaperkunde/next-kit"
 
-import { getFixer } from "./fixer"
+import { fixerOf } from "./fixer"
 import { wakeRepo } from "./queue"
 import { LISTENING } from "./states"
 import { move } from "./store"
@@ -80,8 +80,8 @@ export async function pausePull(
     )
     if (!paused) continue
     if (run.sessionId) {
-      await getFixer().stop(run.sessionId)
-      await getFixer().archive(run.sessionId)
+      await (await fixerOf(db, run)).stop(run.sessionId)
+      await (await fixerOf(db, run)).archive(run.sessionId)
     }
     await wakeRepo(db, repoId, "pull request on hold")
     return
@@ -131,7 +131,8 @@ export async function pauseRuns(
       HOLD_WORDS.run,
       `by ${by}`,
     )
-    if (paused?.sessionId) await getFixer().stop(paused.sessionId)
+    if (paused?.sessionId)
+      await (await fixerOf(db, paused)).stop(paused.sessionId)
     await wakeRepo(db, run.repoId, "issue on hold")
   }
   return ok()

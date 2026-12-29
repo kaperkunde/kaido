@@ -9,7 +9,7 @@ import { OUTSIDE, REPRODUCE, WAIT } from "@/lib/strings/fix"
 
 import { openQuestion } from "./abandon"
 import { questionSettled } from "./comments"
-import { getFixer } from "./fixer"
+import { fixerOf } from "./fixer"
 import { queueFixRun, wakeRepo } from "./queue"
 import { settle } from "./settle"
 import { ACTIVE_STATES, isFinal, NOT_WAITING } from "./states"
@@ -60,7 +60,7 @@ export async function stopFixRun(
     )
     if (!stopped) continue
     if (stopped.sessionId && !isFinal(run.state)) {
-      await getFixer().stop(stopped.sessionId)
+      await (await fixerOf(db, stopped)).stop(stopped.sessionId)
     }
     await settle(db, stopped)
     await wakeRepo(db, stopped.repoId, "run stopped")

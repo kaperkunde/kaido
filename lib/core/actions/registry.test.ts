@@ -105,6 +105,7 @@ describe("the action registry", () => {
         .sort(),
     ).toEqual([
       "add_comment",
+      "disconnect_fixer_provider",
       "disconnect_pcp",
       "post_comment_again",
       "remove_admin",

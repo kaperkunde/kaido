@@ -9,6 +9,9 @@ import { PauseButton } from "./pause-button"
 /** Pauses the queue by hand. Nothing while it is paused already. */
 export async function PauseFixes() {
   await requireAdmin()
-  if (!fixerConfigured() || (await pauseView(getDb(), new Date()))) return null
+  const db = getDb()
+  if (!(await fixerConfigured(db)) || (await pauseView(db, new Date()))) {
+    return null
+  }
   return <PauseButton paused label={LIMIT.pause} pending={LIMIT.pausing} />
 }

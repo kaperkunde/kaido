@@ -6,7 +6,7 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
-import { getFixer } from "@/lib/core/fix/fixer"
+import { fixerOf } from "@/lib/core/fix/fixer"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { wakeRepo } from "@/lib/core/fix/queue"
@@ -180,7 +180,8 @@ async function request(
       PULL_RUN.state.cancelled,
     )
     // One that waited for usage still has its session.
-    if (existing.sessionId) await getFixer().archive(existing.sessionId)
+    if (existing.sessionId)
+      await (await fixerOf(db, existing)).archive(existing.sessionId)
     existing = null
   }
   // A fix run at work on it goes first anyway.
@@ -509,8 +510,8 @@ export async function cancelMerge(
     )
     if (!cancelled) continue
     if (whole && cancelled.sessionId) {
-      await getFixer().stop(cancelled.sessionId)
-      await getFixer().archive(cancelled.sessionId)
+      await (await fixerOf(db, cancelled)).stop(cancelled.sessionId)
+      await (await fixerOf(db, cancelled)).archive(cancelled.sessionId)
     }
     await wakeRepo(db, cancelled.repoId, "merge cancelled")
     return ok({ runId: run.id })

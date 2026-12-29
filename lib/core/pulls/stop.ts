@@ -1,4 +1,4 @@
-import { getFixer } from "@/lib/core/fix/fixer"
+import { fixerOf } from "@/lib/core/fix/fixer"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
@@ -7,8 +7,11 @@ import { PULL_RUN } from "@/lib/strings/pulls"
 import { isOver, movePull } from "./store"
 
 /** Its session is over. */
-export async function archive(run: Pick<PullRun, "sessionId">) {
-  if (run.sessionId) await getFixer().archive(run.sessionId)
+export async function archive(
+  db: Db,
+  run: Pick<PullRun, "sessionId" | "fixerId">,
+) {
+  if (run.sessionId) await (await fixerOf(db, run)).archive(run.sessionId)
 }
 
 /** A person stops a run. */
@@ -43,8 +46,8 @@ export async function stopPullRun(
     )
     if (!stopped) continue
     if (stopped.sessionId) {
-      await getFixer().stop(stopped.sessionId)
-      await archive(stopped)
+      await (await fixerOf(db, stopped)).stop(stopped.sessionId)
+      await archive(db, stopped)
     }
     await wakeRepo(db, stopped.repoId, "pull request run stopped")
     return { ok: true }

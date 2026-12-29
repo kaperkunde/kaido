@@ -1,0 +1,89 @@
+/** The session providers the fixer works with. */
+
+export const FIXERS = {
+  // Settings
+  title: "Where fixes run",
+  none: "No session provider yet. Connect one below, or set KAIDO_FIXER_MCP_URL and KAIDO_FIXER_MCP_TOKEN on the server and restart Kaido.",
+  choice: "Which one a new run gets",
+  choices: {
+    automatic: {
+      name: "Automatic",
+      hint: "Kaido takes the one with the most usage left that suits the run.",
+    },
+    order: {
+      name: "My order",
+      hint: "The first one until its usage is spent, then the next. Once it has usage again, new runs go back to it.",
+    },
+  },
+  up: (name: string) => `Move ${name} up`,
+  down: (name: string) => `Move ${name} down`,
+  off: "Off",
+  limited: "Out of usage",
+  used: (percent: number, budget: boolean) =>
+    `${percent}% of its ${budget ? "budget" : "usage limit"} is used.`,
+  noUsage: (used: boolean) =>
+    `It does not show how much usage is left${used ? "" : ", so it gets no work until you allow that below"}.`,
+  use: "Use it for new runs",
+  private: "It may get private repositories",
+  privateHint: "And confidential issues.",
+  uncapped: "Use it without a limit",
+  uncappedHint:
+    "It shows none, so Kaido cannot stop before it costs more than you want.",
+  disconnect: "Disconnect",
+  disconnectConfirm: (name: string) => `Disconnect ${name}?`,
+  connectTitle: "Connect another provider",
+  connectHint:
+    "Any server that speaks the Agent Sessions protocol. It gets no private repositories until you allow it.",
+  url: "Address",
+  token: "Token",
+  connect: "Connect",
+  connecting: "Connecting…",
+
+  install: "Set up on the server",
+  unnamed: "Connected provider",
+
+  // Why nothing starts
+  notConfigured: "The fixer is not configured.",
+  gone: "The provider this session ran on is no longer connected.",
+  unreadable:
+    "The token of this provider cannot be read any more. Connect it again.",
+  allOff: "Every session provider is turned off.",
+  noPrivate:
+    "It needs a provider that may get private repositories, and none in use may.",
+  onlyWaiting:
+    "The providers that may take this one are out of usage. It starts when one has usage again.",
+  signedOut: "The fixer is not signed in to its provider.",
+  noLimit:
+    "The providers in use do not show how much usage is left, and may not be used without that.",
+  mayStillRun:
+    "A session may have started and could not be stopped. Archive it at the provider, then retry.",
+
+  // Connecting and changing them
+  notThere: "That provider is not connected.",
+  badUrl:
+    "Enter the server’s https address. http is only for a host in your own network.",
+  alreadyInstall: "That provider is already set up on the server.",
+  noAnswer: "It did not answer, or did not take the token.",
+  wholeOrder: "Give every provider once.",
+  installStays:
+    "This one is set up on the server and can only be turned off here.",
+  inUse: (runs: number) =>
+    `${runs === 1 ? "One run still has its session" : `${runs} runs still have their sessions`} there. Turn it off now, and disconnect it when they are over.`,
+
+  // Which one a run got, and why
+  ranOnLabel: "Ran on",
+  why: {
+    only: "It is the only provider in use.",
+    order: "It is the first in your order.",
+    next: "It is the next in your order that could take it.",
+    left: (percent: number) => `It has the most usage left (${percent}%).`,
+    budget: (percent: number) =>
+      `No plan has usage left. Its budget has the most left (${percent}%).`,
+    rest: "No other provider that can take it shows usage left.",
+    private: "It may get private repositories.",
+    failed: (names: string[]) => `${names.join(", ")} did not start it.`,
+  },
+  ranOn: (name: string, model: string | null) =>
+    model ? `${name}, ${model}` : name,
+  passedOver: (name: string) => `${name} did not start it, trying the next`,
+}

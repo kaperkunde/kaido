@@ -1,4 +1,6 @@
 import {
+  ERROR_KEY,
+  ModelListSchema,
   PlanUsageSchema,
   PROVIDERS,
   ProviderInfoSchema,
@@ -21,6 +23,7 @@ import type {
   FixerUsage,
 } from "@/lib/core/contracts/fixer"
 import { PERMISSION } from "@/lib/strings/fix"
+import { FIXERS } from "@/lib/strings/fixers"
 import { READS } from "@/lib/strings/reads"
 
 import { oneLine } from "./cut"
@@ -71,6 +74,7 @@ const getSession = z.object({
   session: z.object({
     branch: text,
     summary: text,
+    model: text.catch(undefined),
     pending_permission: z.unknown().optional(),
     limited: SessionDetailSchema.shape.limited.optional().catch(undefined),
   }),
@@ -84,12 +88,20 @@ const tokenUsage = TokenUsageSchema.pick({ budget: true })
 // A later version may name capabilities this one does not know.
 const providerInfo = ProviderInfoSchema.pick({ capabilities: true }).extend({
   capabilities: z.array(z.string()),
+  name: ProviderInfoSchema.shape.name.optional().catch(undefined),
+  limits: ProviderInfoSchema.shape.limits
+    .pick({ extra_repos: true })
+    .optional()
+    .catch(undefined),
 })
+type Model = z.output<typeof ModelListSchema>["models"][number]
 
 /** What a server with no `provider_info` can do: claude-sessions-mcp. */
-const CLAUDE: readonly string[] = PROVIDERS.find(
+const CLAUDE = PROVIDERS.find(
   (profile) => profile.kind === "claude_code_cloud",
-)!.capabilities
+)!
+/** A fix reads much code: a model with less room than this is passed over. */
+const CONTEXT_MIN = 64_000
 /** An upgraded provider is noticed after this long. */
 const PROFILE_MS = 5 * 60_000
 
@@ -156,33 +168,60 @@ const lacks = (error: unknown) =>
   (error as { code?: unknown } | null)?.code === -32601 ||
   LACKS.test(error instanceof Error ? error.message : "")
 
-/** The server's error for a session that runs without one of its repositories. */
-const STARTED_WITHOUT = /^Session ([A-Za-z0-9_-]+) started \(/
+/** A code of the protocol's own, where the server gives one. */
+const errorCode = z.object({ code: z.string() })
+const isUnsupported = (meta: Record<string, unknown> | undefined) =>
+  errorCode.safeParse(meta?.[ERROR_KEY]).data?.code === "unsupported"
+
+/**
+ * The server's error for a start that failed once there was, or may be, a
+ * session: one that runs without one of its repositories, for example.
+ */
+const STARTED = /^Session (\S{1,200}) started \(/
+const MAY_HAVE_STARTED = /^A session may have started \(/
+
+/**
+ * What a fix runs on where there is a choice: the provider's default, unless it
+ * is known not to do for one. Then the model with the most room.
+ */
+function pickModel(models: Model[]): string | undefined {
+  const able = models.filter((model) => model.tools !== false)
+  const room = (model: Model) => model.context_tokens ?? CONTEXT_MIN
+  const usual = able.find((model) => model.default)
+  if (usual && room(usual) >= CONTEXT_MIN) return usual.id
+  return able.toSorted((a, b) => room(b) - room(a))[0]?.id
+}
 
 export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
   const timeout = options.timeoutMs ?? 45_000
 
-  let known: { at: number; capabilities: readonly string[] } | null = null
+  type Profile = {
+    capabilities: readonly string[]
+    name?: string
+    readRepos?: number
+  }
+  let known: (Profile & { at: number }) | null = null
 
-  /** What the provider can do, or why it cannot be asked. */
-  async function capabilities(
-    fresh = false,
-  ): Promise<Result<{ capabilities: readonly string[] }>> {
-    if (!fresh && known && Date.now() - known.at < PROFILE_MS) {
-      return ok({ capabilities: known.capabilities })
-    }
+  /** What the provider is and can do, or why it cannot be asked. */
+  async function profile(fresh = false): Promise<Result<Profile>> {
+    if (!fresh && known && Date.now() - known.at < PROFILE_MS) return ok(known)
     const info = await call("provider_info", {}, providerInfo)
     if (!info.ok && info.code !== "NOT_FOUND") return info
+    const { capabilities, name } = info.ok ? info.data : CLAUDE
     known = {
       at: Date.now(),
-      capabilities: info.ok ? info.data.capabilities : CLAUDE,
+      capabilities,
+      ...(name ? { name: oneLine(name, 60) } : {}),
+      ...(info.ok && info.data.limits
+        ? { readRepos: info.data.limits.extra_repos }
+        : {}),
     }
-    return ok({ capabilities: known.capabilities })
+    return ok(known)
   }
 
   /** Whether it can. While it cannot be asked, the call itself will tell. */
   async function can(capability: Capability): Promise<boolean> {
-    const result = await capabilities()
+    const result = await profile()
     return !result.ok || result.capabilities.includes(capability)
   }
 
@@ -210,7 +249,12 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       )
       if (result.isError) {
         const said = result.content.find((part) => part.type === "text")
-        if (LACKS.test(said?.text?.trim() ?? "")) return lacking()
+        if (
+          isUnsupported(result._meta) ||
+          LACKS.test(said?.text?.trim() ?? "")
+        ) {
+          return lacking()
+        }
         return fail(
           "INVALID",
           oneLine(said?.text ?? "The fixer refused the request."),
@@ -245,6 +289,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         },
       ],
       extra: false,
+      budget: true,
     })
   }
 
@@ -289,19 +334,22 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
   return {
     async status() {
       // Asked afresh: with no sign-in, this is all that says it answers.
-      const profile = await capabilities(true)
-      if (!profile.ok) return profile
+      const about = await profile(true)
+      if (!about.ok) return about
+      const { capabilities, name, readRepos } = about
+      const is = {
+        ...(name ? { name } : {}),
+        ...(readRepos === undefined ? {} : { readRepos }),
+      }
       // A provider with no sign-in of its own (it has a key) is ready.
-      if (!profile.capabilities.includes("signin")) {
-        return ok({ signedIn: true })
-      }
+      const ready = ok({ ...is, signedIn: true, signsIn: false })
+      if (!capabilities.includes("signin")) return ready
       const result = await call("login_status", {}, loginStatus)
-      if (!result.ok) {
-        return result.code === "NOT_FOUND" ? ok({ signedIn: true }) : result
-      }
+      if (!result.ok) return result.code === "NOT_FOUND" ? ready : result
       const { signed_in, email, plan } = result.data
       const detail = [email, plan].filter(Boolean).join(" · ")
       return ok({
+        ...is,
         signedIn: signed_in,
         ...(signed_in && detail ? { detail: oneLine(detail, 120) } : {}),
       })
@@ -339,6 +387,11 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async start(run) {
+      // Without the list it starts on the provider's default.
+      const listed = (await can("models"))
+        ? await call("list_models", {}, ModelListSchema.pick({ models: true }))
+        : null
+      const model = listed?.ok ? pickModel(listed.data.models) : undefined
       const result = await call(
         "start_session",
         {
@@ -349,6 +402,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
           ...(run.readRepos?.length ? { extra_repos: run.readRepos } : {}),
           title: oneLine(run.title, 200) || "Kaido fix",
           ...(run.environmentId ? { environment_id: run.environmentId } : {}),
+          ...(model ? { model } : {}),
           // The session gets none of the owner's connectors. A provider that
           // has none to give takes this too.
           connectors: false,
@@ -356,10 +410,16 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         startSession,
       )
       if (!result.ok) {
-        // It started without a repository it was to have, and works on: nobody
+        const reads = run.readRepos ?? []
+        const mayRun = fail(
+          "CONFLICT",
+          reads.length > 0 ? READS.mayStillRun(reads) : FIXERS.mayStillRun,
+        )
+        if (MAY_HAVE_STARTED.test(result.message)) return mayRun
+        // It started without something it was to have, and works on: nobody
         // would watch it.
-        const left = STARTED_WITHOUT.exec(result.message)?.[1]
-        if (!left || !run.readRepos?.length) return result
+        const left = STARTED.exec(result.message)?.[1]
+        if (!left) return result
         const stopped = await call(
           "interrupt_session",
           { session_id: left },
@@ -370,9 +430,12 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
           { session_id: left },
           z.object({ archived: z.boolean() }),
         )
-        return stopped.ok && archived.ok && archived.data.archived
-          ? fail("INVALID", READS.noAccess(run.readRepos))
-          : fail("CONFLICT", READS.mayStillRun(run.readRepos))
+        if (!stopped.ok || !archived.ok || !archived.data.archived)
+          return mayRun
+        return fail(
+          "INVALID",
+          reads.length > 0 ? READS.noAccess(reads) : result.message,
+        )
       }
       const { session_id: externalId, url } = result.data
       if (!externalId) {
@@ -381,6 +444,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       return ok({
         externalId,
         url: url && /^https:\/\//i.test(url) ? url : null,
+        ...(model ? { model } : {}),
       })
     },
 
@@ -409,7 +473,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             : reported in BLOCKED
               ? "blocked"
               : "working"
-      const { branch, summary, pending_permission, limited } =
+      const { branch, summary, model, pending_permission, limited } =
         session.data.session
       // The provider's own word, where it gives one. Else, of a turn that
       // ended (when a limit can have stopped it), what the usage says.
@@ -432,6 +496,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         ...(limitedUntil ? { limitedUntil } : {}),
         ...(limited && !limitedUntil ? { limited: true } : {}),
         ...(branch ? { branch } : {}),
+        ...(model ? { model: oneLine(model, 80) } : {}),
         ...(summary ? { summary: oneLine(summary, 500) } : {}),
         ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),
         ...(reported === "needs_permission"

@@ -13,6 +13,7 @@ import {
 } from "./free-machine"
 import { outsideView } from "./outside"
 import { askedPermission } from "./permission"
+import { ranOnView } from "./ran-on"
 import { questionOf, questionSelect } from "./question"
 import { packageWaitedFor } from "./release"
 import { asksPerson, CI, NOT_WAITING } from "./states"
@@ -128,6 +129,7 @@ export async function runDetail(db: Db, run: Row) {
       private: read.private,
     })),
     sessionUrl: run.sessionUrl,
+    ranOn: ranOnView(run),
     prNumber: run.prNumber,
     ciState: run.ciState,
     summary: run.summary,

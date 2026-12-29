@@ -8,6 +8,8 @@ import type { FixStrategy } from "@/lib/generated/prisma/enums"
 import { BATCH } from "@/lib/strings/batches"
 import { SETUP } from "@/lib/strings/fix"
 
+import { environmentsOf } from "./choose"
+
 /** Which repositories may be fixed, and how. Set here, never by report text. */
 
 /** Offered for a repository nobody has set up yet. */
@@ -25,7 +27,7 @@ export const protectedPathsOf = (repo: {
     ? SUGGESTED_PROTECTED_PATHS
     : repo.protectedPaths
 
-/** Every session runs on one Claude account. */
+/** They all share what the session providers allow. */
 export const PARALLEL_MAX = 5
 export const BATCH_MAX = 10
 
@@ -49,6 +51,8 @@ export type FixSetupInput = {
   /** Off without mergeWorkflows. */
   judgeWorkflows?: boolean
   environmentId?: string | null
+  /** By provider, of those connected in the settings. Null: its default. */
+  providerEnvironments?: Record<string, string | null>
   /** 1 to 5. */
   parallelFixes?: number
   instructions?: string
@@ -174,6 +178,15 @@ export async function saveFixSetup(
     }
   }
 
+  const environments =
+    input.providerEnvironments &&
+    Object.fromEntries(
+      Object.entries({
+        ...environmentsOf(repo.fixerEnvironments),
+        ...input.providerEnvironments,
+      }).filter(([, environment]) => environment),
+    )
+
   await db.repo.update({
     where: { id: repo.id },
     data: {
@@ -190,6 +203,7 @@ export async function saveFixSetup(
       mergeWorkflows: input.mergeWorkflows,
       judgeWorkflows,
       fixerEnvironmentId: input.environmentId,
+      fixerEnvironments: environments,
       fixerInstructions: input.instructions,
       parallelFixes: input.parallelFixes,
       batching,

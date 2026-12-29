@@ -1,6 +1,6 @@
 import { addMessage } from "@/lib/core/chat/messages"
 import { REPLY_RULE } from "@/lib/core/chat/reply-rule"
-import { getFixer } from "@/lib/core/fix/fixer"
+import { fixerOf } from "@/lib/core/fix/fixer"
 import { scrub } from "@/lib/core/fix/scrub"
 import type { Db } from "@/lib/db"
 import type { Message, PullRun } from "@/lib/generated/prisma/client"
@@ -50,7 +50,7 @@ export async function tellUnheard(
   const messages = await unheardOf(db, run.id)
   if (messages.length === 0) return null
   if (!run.sessionId) return false
-  const fixer = getFixer()
+  const fixer = await fixerOf(db, run)
   const poll = await fixer.poll(run.sessionId)
   if (!poll.ok || poll.state === "gone") return false
   const said = Date.parse(poll.lastMessage?.at ?? "")

@@ -44,7 +44,7 @@ export const READS = {
   pullOpen:
     "Its pull request is open, so this fix cannot get another repository. Answer without it, or close the pull request and fix again.",
   mayStillRun: (names: string[]) =>
-    `A session started without ${list(names)} and could not be stopped. Archive it on claude.ai/code, then retry.`,
+    `A session started without ${list(names)} and could not be stopped. Archive it at its provider, then retry.`,
   noAccess: (names: string[]) =>
-    `The fixer’s Claude account cannot open ${list(names)}. Give its GitHub access to it, or send the fix without it.`,
+    `The fixer’s account cannot open ${list(names)}. Give its GitHub access to it, or send the fix without it.`,
 }

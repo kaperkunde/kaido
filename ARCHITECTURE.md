@@ -734,10 +734,19 @@ wizard does not take it for the user's own first app.
 
 ## Out of usage
 
-- Every session runs on one Claude account, so there is one pause for all of
-  them, on the `FixerConnection` row (`lib/core/fix/usage.ts`). `fixPass` asks
-  `mayStart` before a run's next step starts a session or sends one on. Steps
-  without a session (checks, merges, pull requests) go on.
+- Each session provider is one `FixerConnection` row with a pause of its own
+  (`lib/core/fix/usage.ts`). The row `install` is the one from the environment;
+  a person's pause is kept there and holds for all. The queue as a whole is
+  paused (`pauseView`) only once none of them has usage left.
+- `fixPass` asks before a run's next step starts a session or sends one on: a
+  session that is there goes on where it is (`mayGoOn`), and a new one gets a
+  provider from `chooseFixer` (`lib/core/fix/choose.ts`). A run that waits for
+  its own provider lets the others go first. Steps without a session (checks,
+  merges, pull requests) go on.
+- `FixRun.fixerId` and `PullRun.fixerId` say where the session is: everything
+  about it goes through `fixerOf(db, run)`. Null is the one from the
+  environment. `failedFixers` are those that did not start the session: they
+  come last, and while another is left it is no try of the run.
 - Known from the fixer's `usage()` (`plan_usage`), from the words Claude Code
   leaves where it stopped, from the session's record, and from a refusal
   (`lib/core/fix/limit.ts`). A session could write those words itself: all it

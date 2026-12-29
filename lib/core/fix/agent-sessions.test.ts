@@ -60,11 +60,16 @@ describe("an agent sessions provider", () => {
     const fixer = fixerFor(backend)
     expect(await fixer.usage()).toEqual({
       ok: true,
+      budget: true,
       extra: false,
       windows: [{ usedPercent: 96, resetsAt: new Date(RESETS), shared: true }],
     })
     // With no sign-in, prompts or archive, it says so and carries on.
-    expect(await fixer.status()).toEqual({ ok: true, signedIn: true })
+    expect(await fixer.status()).toMatchObject({
+      ok: true,
+      signedIn: true,
+      signsIn: false,
+    })
     expect(await fixer.decline("s", "No", "r")).toMatchObject({
       code: "NOT_FOUND",
     })
