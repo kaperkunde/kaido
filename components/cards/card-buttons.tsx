@@ -19,8 +19,19 @@ import { BUTTON, CONFIRM } from "@/lib/strings/cards"
 
 import { usePress } from "./act"
 
-/** 44 px, and as wide as the card on a phone. */
 const TALL = "h-auto min-h-11 px-4 py-2 text-[15px] font-semibold"
+
+/**
+ * Buttons joined to one row, as wide as the card on a phone. They go on in a
+ * second row where they do not fit: each brings the line to its left and above
+ * it, and the frame hides the outer ones.
+ */
+export const JOINED =
+  "border-border flex w-full flex-wrap overflow-hidden rounded-lg border sm:w-auto"
+export const JOIN = cn(
+  "h-auto min-h-11 max-w-[calc(100%+1px)] min-w-0 flex-auto shrink gap-2 px-3 py-2 text-[15px] font-semibold whitespace-normal sm:flex-none sm:px-4",
+  "border-border -mt-px -ml-px rounded-none border-0 border-t border-l bg-clip-border shadow-none focus-visible:ring-inset",
+)
 
 type Asking =
   | { act: Act; confirm: Confirm; label: string }
@@ -46,25 +57,19 @@ function Group({
 }) {
   if (buttons.length === 0) return null
   return (
-    <div
-      role="group"
-      className="flex w-full flex-col sm:w-auto sm:flex-row sm:flex-wrap"
-    >
+    <div role="group" className={JOINED}>
       {buttons.map((button, index) => {
         const variant = blue && index === 0 ? "default" : "outline"
-        const joined = cn(
-          TALL,
-          "relative -mt-px rounded-none first:mt-0 focus-visible:z-10 sm:mt-0 sm:-ml-px sm:first:ml-0",
-          "first:rounded-t-lg last:rounded-b-lg sm:first:rounded-l-lg sm:first:rounded-tr-none sm:last:rounded-r-lg sm:last:rounded-bl-none only:rounded-lg sm:only:rounded-lg",
-        )
         const key = `${button.kind}-${button.label}`
         return button.act?.do === "open" ? (
           <a
             key={key}
             href={button.act.url}
-            target="_blank"
-            rel="noreferrer"
-            className={cn(buttonVariants({ variant }), joined)}
+            // A setting of Kaido's own opens here.
+            {...(button.act.url.startsWith("/")
+              ? {}
+              : { target: "_blank", rel: "noreferrer" })}
+            className={cn(buttonVariants({ variant }), JOIN)}
           >
             {button.label}
           </a>
@@ -72,7 +77,7 @@ function Group({
           <Button
             key={key}
             variant={variant}
-            className={joined}
+            className={JOIN}
             disabled={pending}
             onClick={() => onPress(button)}
           >
@@ -172,7 +177,7 @@ export function CardButtons({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3">
         <Group buttons={answers} blue pending={pending} onPress={onPress} />
         <Group
           buttons={actions}

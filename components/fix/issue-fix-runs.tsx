@@ -1,24 +1,31 @@
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import Link from "next/link"
 
-import { FixStateBadge } from "@/components/shared/status-badge"
+import { StateLine } from "@/components/cards/state-line"
 import { runInclude, runSummary } from "@/lib/core/fix/read"
+import { fixRunViews } from "@/lib/core/state/runs"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
 import { requireAdmin } from "@/lib/server/session"
 import { OUTSIDE, RUNS } from "@/lib/strings/fix"
 
-export type IssueFixRunsProps = { issueId: string }
+export type IssueFixRunsProps = { orgId: string; issueId: string }
 
 /** The runs of one issue (screen 08b). Nothing when there are none. */
-export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
+export async function IssueFixRuns({ orgId, issueId }: IssueFixRunsProps) {
   await requireAdmin()
-  const rows = await getDb().fixRun.findMany({
-    where: { issueId },
+  const db = getDb()
+  const rows = await db.fixRun.findMany({
+    where: { orgId, issueId },
     orderBy: [{ createdAt: "desc" }, { number: "desc" }],
     include: runInclude,
   })
   if (rows.length === 0) return null
+  const views = await fixRunViews(
+    db,
+    orgId,
+    rows.map(({ id }) => id),
+  )
   return (
     <Card>
       <CardContent className="flex flex-col gap-2">
@@ -35,19 +42,7 @@ export async function IssueFixRuns({ issueId }: IssueFixRunsProps) {
                 <span className="min-w-0 break-all">
                   {RUNS.run} #{run.number} · {run.repo}
                 </span>
-                <FixStateBadge
-                  state={run.state}
-                  step={run.step}
-                  question={run.question}
-                  outOfUsage={run.outOfUsage}
-                  waitingFor={run.waitingFor}
-                  waitingForIssue={run.waitingForIssue}
-                  waitingForPull={run.waitingForPull}
-                  waitingForTools={run.waitingForTools}
-                  waitsForMachine={run.waitsForMachine}
-                  waitsForTurn={run.waitsForTurn}
-                  waitsForPermission={run.waitsForPermission}
-                />
+                <StateLine state={views.get(run.id)!.state} />
                 {run.waitsOutside && (
                   // The session's own words: plain text only.
                   <span className="text-muted-foreground w-full text-sm break-words">

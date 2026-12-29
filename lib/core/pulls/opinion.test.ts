@@ -11,6 +11,7 @@ import {
 } from "vitest"
 
 import { lookAtModel } from "@/lib/core/model/look"
+import { OPINION } from "@/lib/strings/pulls"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeFixRun, makeIssue } from "@/test/factories"
 import {
@@ -631,7 +632,7 @@ describe("Kaido's opinion on a pull request", () => {
       )
       return repo
     }
-    const UNCHECKED = "I couldn't check where this is used."
+    const UNCHECKED = OPINION.unchecked
 
     it("reads the files of the base branch, and finds the import", async () => {
       const repo = await update()

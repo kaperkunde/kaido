@@ -17,7 +17,8 @@ import type { StoredPull } from "./snapshot"
 /** `person` is an answer to "who decides", not to "what to do". */
 export type Advice = Exclude<PullVerdict, "person">
 
-export type Said = Pick<PullOpinion, "verdict" | "summary" | "step">
+export type Said = Pick<PullOpinion, "verdict" | "summary" | "step"> &
+  Partial<Pick<PullOpinion, "question">>
 
 type Row = Pick<
   PullOpinion,
@@ -64,22 +65,27 @@ export const plainWords = (text: string, max: number) =>
 /** What it changes for people; notes from before that line have the cause. */
 const WHAT = [/^What:\s*(.+)$/m, /^Cause:\s*(.+)$/m]
 
-/** What a fix run of Kaido's says of its own pull request. */
-export function ownWords(
-  run: {
-    state: string
-    headSha: string | null
-    mergeNote: string | null
-    outcome: string | null
-  },
-  head: string,
-): string | null {
+type OwnRun = {
+  state: string
+  headSha: string | null
+  mergeNote: string | null
+  outcome: string | null
+}
+
+/** What a fix run of Kaido's says that its pull request changes. */
+export function ownChange(run: OwnRun, head: string): string | null {
   const note = run.mergeNote
   if (run.headSha !== head || !note) return null
   const what = WHAT.map((line) => line.exec(note)?.[1]).find(Boolean)
+  return what ? plainWords(what, 400) : null
+}
+
+/** The same, and why it did not merge by itself. */
+export function ownWords(run: OwnRun, head: string): string | null {
+  if (run.headSha !== head || !run.mergeNote) return null
   return plainWords(
     [
-      what ?? OPINION.ownFix,
+      ownChange(run, head) ?? OPINION.ownFix,
       // Why it did not merge by itself.
       run.state === "pr_for_human" ? run.outcome : null,
     ]

@@ -5,9 +5,9 @@ import type { QueueItem } from "@/lib/core/issues/overview"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { stateView } from "@/lib/core/state/issue"
 import type { IssueState } from "@/lib/core/state/read"
+import type { Reason } from "@/lib/core/state/types"
 import { paths } from "@/lib/core/urls"
 import {
-  APP_DIALOG,
   BUTTON,
   CLOSE_DIALOG,
   CONFIRM,
@@ -22,12 +22,11 @@ import { TRY_AGAIN } from "@/lib/strings/state"
 
 import type { Act, CardButton, CardView, Choice, Confirm, Copy } from "./types"
 import {
-  countWords,
-  firstSentences,
   joined,
   questionProblem,
   shortLabel,
   summaryOr,
+  threeOf,
 } from "./words"
 
 /** The card of an issue, from what is stored: no reading, no writing. */
@@ -35,6 +34,8 @@ import {
 export type ToolAsk = {
   id: string
   tool: string
+  /** Whether it only reads, as PCP says. */
+  tier: string
   args: string
   why: string
   pcpUrl: string | null
@@ -65,6 +66,14 @@ export type IssueCardFacts = {
   move: { repoId: string; app: string; warning: string | null } | null
   /** A model is set up, and nobody has the issue in hand. */
   mayTriage: boolean
+  /** The fix run that counts. */
+  run: {
+    sessionUrl: string | null
+    prUrl: string | null
+    github: boolean
+    /** Why it did not get there. */
+    why: string | null
+  } | null
   /** Its first fix has yet to start, and reads every comment then. */
   inLine: boolean
   copy: Copy | null
@@ -79,52 +88,51 @@ export const actButton = (
   confirm?: Confirm,
 ): CardButton => ({ kind, label, act, ...(confirm ? { confirm } : {}) })
 
-/** Longer than this, a call is shown whole before it is allowed. */
-const ARGS_ON_CARD = 160
-
 const https = (url: string | null | undefined) =>
   url?.startsWith("https://") ? url : null
 
 /** Of a tool call. A person says yes to exactly what is sent. */
 export function toolQuestion(call: ToolAsk) {
-  const short =
-    call.args.length <= ARGS_ON_CARD && !call.args.trim().includes("\n")
   const page = https(call.pcpUrl)
-  const whole = short
-    ? undefined
-    : { text: CONFIRM.wholeCall, whole: call.args }
+  const open =
+    call.private === true
+      ? null
+      : call.private === false
+        ? PCP.publicRepo
+        : PCP.maybePublicRepo
+  const whole = {
+    text: [open, CONFIRM.wholeCall(call.tool)].filter(Boolean).join("\n\n"),
+    whole: call.args,
+  }
   const allow = (always: boolean) => ({
     do: "tool" as const,
     callId: call.id,
     always,
   })
   return {
-    summary: joined([
+    summary: threeOf(
       call.why,
-      SUMMARY.call(call.tool, short ? call.args.trim() : null),
-      call.private === true
-        ? null
-        : call.private === false
-          ? PCP.publicRepo
-          : PCP.maybePublicRepo,
-    ]),
+      call.tier === "read"
+        ? SUMMARY.call.read
+        : ["write", "destructive"].includes(call.tier)
+          ? SUMMARY.call.write
+          : SUMMARY.call.unknown,
+    ),
     question: QUESTION.tool,
     answers: page
       ? [actButton("answer", BUTTON.openPcp, { do: "open", url: page })]
       : [
-          actButton(
-            "answer",
-            BUTTON.allowOnce,
-            allow(false),
-            whole && { ...whole, yes: BUTTON.allowOnce },
-          ),
+          actButton("answer", BUTTON.allowOnce, allow(false), {
+            ...whole,
+            yes: BUTTON.allowOnce,
+          }),
           ...(call.eachTime
             ? []
             : [
                 actButton("answer", BUTTON.allowAlways, allow(true), {
-                  text: CONFIRM.always,
+                  ...whole,
+                  text: `${CONFIRM.always}\n\n${whole.text}`,
                   yes: BUTTON.allowAlways,
-                  ...(whole ? { whole: call.args } : {}),
                 }),
               ]),
           actButton("answer", BUTTON.dontAllow, {
@@ -138,7 +146,7 @@ export function toolQuestion(call: ToolAsk) {
 export function permissionQuestion(asked: PermissionAsked, pull: boolean) {
   const session = https(asked.sessionUrl)
   return {
-    summary: joined([SUMMARY.permission(asked.wants), asked.why]),
+    summary: threeOf(SUMMARY.permission(asked.wants), asked.why ?? ""),
     question: QUESTION.permission,
     answers: [
       actButton("answer", BUTTON.without, {
@@ -162,12 +170,72 @@ export function permissionQuestion(asked: PermissionAsked, pull: boolean) {
   }
 }
 
-type Asked = {
+export type Asked = {
   summary: string
   question: string | null
   answers: CardButton[]
   /** Of the row, what these answers do already. */
   covers: CardButton["kind"][]
+}
+
+/**
+ * What can only be answered somewhere else, or not at all from here: the way
+ * there, else to put it on hold. So nothing waits for a person without a
+ * question.
+ */
+export function elsewhere({
+  reason,
+  about,
+  sessionUrl,
+  prUrl,
+  github,
+  hold,
+}: {
+  reason: Reason
+  about: string
+  sessionUrl: string | null
+  prUrl: string | null
+  github: boolean
+  hold: Act
+}): Asked {
+  const go = (
+    know: string,
+    question: string,
+    label: string,
+    url: string,
+  ): Asked => ({
+    summary: threeOf(about, know),
+    question,
+    answers: [actButton("answer", label, { do: "open", url })],
+    covers: [],
+  })
+  const session = https(sessionUrl)
+  const page = https(prUrl)
+  if (reason === "signed_out") {
+    return go(
+      SUMMARY.signedOut,
+      QUESTION.signIn,
+      BUTTON.openSettings,
+      paths.settings("fixer"),
+    )
+  }
+  if ((reason === "session" || reason === "permission") && session) {
+    return go(SUMMARY.session, QUESTION.session, BUTTON.openSession, session)
+  }
+  if (["merge", "blocked_merge", "question"].includes(reason) && page) {
+    return go(
+      SUMMARY.noPull,
+      github ? QUESTION.onGithub : QUESTION.onForge,
+      BUTTON.openPull,
+      page,
+    )
+  }
+  return {
+    summary: threeOf(about, SUMMARY.blocked),
+    question: QUESTION.hold,
+    answers: [actButton("answer", BUTTON.hold, hold)],
+    covers: ["hold"],
+  }
 }
 
 const CLOSES = {
@@ -461,11 +529,9 @@ function questioned(facts: IssueCardFacts): Asked {
   const names = (rows: { repo: string }[]) => rows.map(({ repo }) => repo)
   // A question that does not fit is told, and Kaido asks for the first answer.
   const unfit = item.question && ask !== null && questionProblem(ask.question)
-  const summary = joined([
-    ask ? summaryOr(ask.summary, about) : about,
+  const said = ask ? summaryOr(ask.summary, about) : about
+  const known = joined([
     unfit ? ask.question : null,
-    // A session's reason, or Kaido's own notes. Triage's own is on the page.
-    ask?.why && countWords(ask.why) <= 40 ? firstSentences(ask.why, 2) : null,
     recommended?.kind === "ask"
       ? SUMMARY.toReporter(recommended.question)
       : null,
@@ -476,7 +542,10 @@ function questioned(facts: IssueCardFacts): Asked {
     item.fixRepos.length === 0 && !item.appUndecided
       ? SUMMARY.fixingOff(item.appName)
       : null,
+    // Why a fix failed, or a session's reason. Triage's own is on the page.
+    ask?.why,
   ])
+  const summary = threeOf(said, known)
   if (!ask) return { summary, question: null, answers: [], covers: [] }
 
   if (!item.question) {
@@ -589,25 +658,14 @@ function appQuestion({ item }: IssueCardFacts): Asked {
     label: name,
     act: { do: "app", number, app: slug },
   })
-  const shown = sorted.length > 4 ? sorted.slice(0, 3) : sorted
   return {
     summary: joined([appChoice?.reason]),
     question: QUESTION.app,
-    answers: [
-      ...shown.map((app): CardButton => ({ kind: "answer", ...choice(app) })),
-      ...(shown.length < sorted.length
-        ? [
-            {
-              kind: "answer" as const,
-              label: BUTTON.otherApp,
-              choose: {
-                title: APP_DIALOG.title,
-                options: sorted.slice(shown.length).map(choice),
-              },
-            },
-          ]
-        : []),
-    ],
+    // All of them, as nothing says better which it is.
+    answers: sorted.map((app): CardButton => ({
+      kind: "answer",
+      ...choice(app),
+    })),
     covers: [],
   }
 }
@@ -616,19 +674,28 @@ function askedOf(facts: IssueCardFacts): Asked {
   const { state, about, item } = facts
   const none = { question: null, answers: [], covers: [] }
   if (state.state !== "needs_you") return { summary: about, ...none }
+  const other = () =>
+    elsewhere({
+      reason: state.reason,
+      about,
+      sessionUrl: facts.run?.sessionUrl ?? null,
+      prUrl: facts.run?.prUrl ?? null,
+      github: facts.run?.github ?? true,
+      hold: { do: "hold", number: item.number },
+    })
   switch (state.reason) {
     case "app":
       return appQuestion(facts)
     case "permission":
       return facts.permission
         ? { ...permissionQuestion(facts.permission, false), covers: [] }
-        : { summary: about, ...none }
+        : other()
     case "tool":
-      return facts.tool
-        ? { ...toolQuestion(facts.tool), covers: [] }
-        : { summary: about, ...none }
-    case "question":
-      return questioned(facts)
+      return facts.tool ? { ...toolQuestion(facts.tool), covers: [] } : other()
+    case "question": {
+      const asked = questioned(facts)
+      return asked.question ? asked : other()
+    }
     case "failed":
     case "stopped":
     case "no_pull_request":
@@ -636,13 +703,16 @@ function askedOf(facts: IssueCardFacts): Asked {
       const button = fixButton(facts, "answer")
       return button
         ? {
-            summary: about,
+            summary: threeOf(about, facts.run?.why ?? ""),
             question: QUESTION.tryAgain,
             answers: [button],
             covers: ["fix"],
           }
         : {
-            summary: joined([about, SUMMARY.fixingOff(item.appName)]),
+            summary: threeOf(
+              about,
+              joined([facts.run?.why, SUMMARY.fixingOff(item.appName)]),
+            ),
             question: QUESTION.hold,
             answers: [
               actButton("answer", BUTTON.hold, {
@@ -654,8 +724,15 @@ function askedOf(facts: IssueCardFacts): Asked {
           }
     }
     default:
-      return { summary: about, ...none }
+      return other()
   }
+}
+
+/** What of the row the answers of its pull request do already. */
+const COVERS: Partial<Record<Act["do"], CardButton["kind"]>> = {
+  merge: "merge",
+  close_pull: "close",
+  hold_pull: "hold",
 }
 
 export function issueCard(facts: IssueCardFacts): CardView {
@@ -669,7 +746,11 @@ export function issueCard(facts: IssueCardFacts): CardView {
           summary: from.summary,
           question: from.question,
           answers: from.answers,
-          covers: [],
+          covers: from.answers.flatMap(({ act }) =>
+            act?.do === "merge" && act.fix
+              ? ("fix" as const)
+              : ((act && COVERS[act.do]) ?? []),
+          ),
         }
       : askedOf(facts)
   const covers = new Set(asked.covers)
@@ -695,11 +776,10 @@ export function issueCard(facts: IssueCardFacts): CardView {
         ...button("fix", () => {
           if (state.state === "fixing" || facts.busy) return null
           // The pull request's own Fix knows what is to be put right.
-          const own = from?.actions.find(({ kind }) => kind === "fix")
-          const answered = from?.answers.some(
-            ({ act }) => act?.do === "merge" && act.fix,
+          const own = from?.actions.find(
+            ({ kind, act }) => kind === "fix" && act?.do === "merge",
           )
-          return answered ? null : (own ?? fixButton(facts, "fix"))
+          return own ?? fixButton(facts, "fix")
         }),
         ...button("close", () => closeButton(facts)),
         ...button("hold", () =>

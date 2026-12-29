@@ -112,7 +112,8 @@ export async function reviewQueue(
   const states = await issuesIn(db, orgId, ["needs_you", "triage"], now)
   const ids = (reasons: Reason[]) =>
     [...states]
-      .filter(([, { reason }]) => reasons.includes(reason))
+      // What its pull request asks is that one's, not a suggestion of triage.
+      .filter(([, { reason, pull }]) => !pull && reasons.includes(reason))
       .map(([id]) => id)
   const waiting = ids(["question", "app"])
   const [rows, preparing] = await Promise.all([

@@ -1060,6 +1060,8 @@ model PullOpinion {
   summary   String?
   /// With `step`: what has to happen outside the code first.
   step      String?
+  /// With `step`: whether that is done, as one short question.
+  question  String?
   madeAt    DateTime?
   /// The model is still to be asked. False without a verdict: it gave none.
   pending   Boolean      @default(true)

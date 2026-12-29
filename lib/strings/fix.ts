@@ -199,8 +199,6 @@ export const RUNS = {
   stop: "Stop run",
   stopping: "Stopping…",
   stopConfirm: "Stop this run? Nothing will be merged.",
-  retry: "Retry",
-  retrying: "Queueing…",
   timeline: "Timeline",
   given: "What the fixer was given",
   givenReproducer: "What the reproducer was given",
@@ -232,16 +230,14 @@ export const RUNS = {
 }
 
 export const OUTCOMES = [
-  ["Merged", "The checks passed."],
+  ["Done · merged", "The checks passed."],
   [
-    "Pull request for you",
-    "The repository is set so, the checks failed, or a protected file changed.",
+    "Fixer needs you",
+    "It asks something, a person has to merge it, or the fix failed. The card has the question.",
   ],
-  ["Branch pushed", "The repository is set so. You take it from there."],
-  ["Failed", "The session broke off, also at a second try."],
-  ["Ended without a change", "The fixer says why."],
-  ["Not reproduced", "No test could show the bug. You decide."],
-  ["Passes again", "The cause was outside the code."],
+  ["Done · nothing to change", "The fixer says why."],
+  ["Done · the problem did not show", "No test could show the bug."],
+  ["Done · works again", "The cause was outside the code."],
 ] as const
 
 /** Why a fixer may end without a change. */
@@ -258,16 +254,15 @@ export const ABANDON = {
   whyAsked: "Why it needs you",
   done: "Background: what the fixer did and checked so far",
   asked: "Asked you a question",
-  waiting: "Waiting for your answer",
+  waiting: "Needs you",
   /** What has become of a question. */
   question: {
-    waiting: "Waiting for your answer",
+    waiting: "Needs you",
     answered: "Answered",
     ended: "Ended",
   },
   /** How the reason was written ahead of a question in stored timelines. */
   storedReason: /^(waiting for your answer|needs a person): /,
-  waitingTitle: "The fixer is waiting for your answer",
   /** It recommends to close the issue, and why follows. */
   advises: {
     wont_fix: "The fixer suggests closing this without a change.",
@@ -590,7 +585,6 @@ export const WAIT = {
   waited: "Why it waited",
   ready: (issue: number) =>
     `Ready. Its pull request opens when #${issue} has merged.`,
-  startNow: "Start now",
   starting: "Starting…",
   notWaiting: "That run is not waiting for anything it could go on without.",
   noReason: "It gave no reason.",

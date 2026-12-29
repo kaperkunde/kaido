@@ -69,6 +69,8 @@ export function callOf(act: Act): ActCall | null {
     }
     case "opinion":
       return { action: "request_pull_opinion", input: { ...act.pull } }
+    case "fix_pull":
+      return { action: "fix_pull_request", input: { ...act.pull } }
     case "close_pull":
       return {
         action: "close_pull_request",

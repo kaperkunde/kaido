@@ -6,8 +6,8 @@ import { embedSafely } from "@/lib/core/embeddings/safe"
 import { exactIssue } from "@/lib/core/intake/exact"
 import { nearestIssue } from "@/lib/core/intake/match"
 import { rememberApp } from "@/lib/core/outages/monitors"
-import { appUses } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { forgeErrors, routingActivity } from "@/lib/strings/forge"
 
 import { withIssueLock } from "./lock"
@@ -42,7 +42,8 @@ async function repoOf(
 
 /**
  * The apps the issue can go to: any for an outage, else those of its
- * repository, and none when it did not come from one.
+ * repository, and none when it did not come from one. While nobody knows its
+ * app there is always something to choose: any, where its repository has none.
  */
 export async function appChoices(
   db: Db,
@@ -52,22 +53,19 @@ export async function appChoices(
     appId: string
     forgeRepoId: string | null
     outage: boolean
+    appUndecided: boolean
   },
 ): Promise<{ id: string; slug: string; name: string }[]> {
-  if (issue.outage) {
-    return db.app.findMany({
-      where: { ...LIVE, orgId: issue.orgId },
+  const live = (where: Prisma.AppWhereInput) =>
+    db.app.findMany({
+      where: { ...LIVE, orgId: issue.orgId, ...where },
       orderBy: [{ name: "asc" }, { id: "asc" }],
       select: { id: true, slug: true, name: true },
     })
-  }
+  if (issue.outage) return live({})
   const repoId = await repoOf(db, issue)
-  if (!repoId) return []
-  return db.app.findMany({
-    where: { ...LIVE, repos: { some: { repoId } } },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    select: { id: true, slug: true, name: true },
-  })
+  const own = repoId ? await live({ repos: { some: { repoId } } }) : []
+  return own.length === 0 && issue.appUndecided ? live({}) : own
 }
 
 export type AppChoiceView = {
@@ -188,8 +186,7 @@ async function place(
     })
     const fits =
       anywhere ||
-      issue.outage ||
-      (repoId !== null && (await appUses(db, appId, repoId)))
+      (await appChoices(db, issue)).some((choice) => choice.id === appId)
     if (!app || !fits) {
       return fail("INVALID", forgeErrors.noOtherApp, { field: "app" })
     }

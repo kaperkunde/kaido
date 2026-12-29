@@ -3,15 +3,16 @@ import type { PullRow } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
 import { BUTTON, CONFIRM, QUESTION, SUMMARY } from "@/lib/strings/cards"
+import { PULL_ASK, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 
-import { actButton, permissionQuestion } from "./issue"
+import { actButton, elsewhere, permissionQuestion, type Asked } from "./issue"
 import type { Act, Badge, CardButton, CardView, Confirm, Copy } from "./types"
 import {
-  countWords,
   firstSentences,
   joined,
   questionProblem,
   summaryOr,
+  threeOf,
 } from "./words"
 
 /** The card of a pull request, from its row in the list. */
@@ -21,7 +22,7 @@ export type PullCardFacts = {
   /** The app it belongs to, else the repository. */
   app: string
   copy: Copy | null
-  /** Of its issue, where that is what asks. */
+  /** Of its open issue, whose fixer or whose Fix it is. */
   issue: CardView | null
 }
 
@@ -103,12 +104,12 @@ function mergeConfirm(
     : undefined
 }
 
-/** Sending it to the fixer, or null where there is nothing to put right. */
+/** Sending it to the fixer to put right what is wrong and merge it, or null. */
 function fixOf(pull: PullRow): Merge | null {
   if (!pull.github || pull.merged || pull.closed || pull.batch) return null
   if (!pull.ownBranch || !pull.fixing || pull.draft) return null
   const stuck = pull.fixer?.stuck === true
-  if (working(pull) && !stuck) return null
+  if (pull.at.state === "fixing" || (working(pull) && !stuck)) return null
   const red = pull.checks === "failed" || pull.conflicts === true
   if (!stuck && !red && !pull.toFix) return null
   return {
@@ -127,11 +128,16 @@ function fixOf(pull: PullRow): Merge | null {
   }
 }
 
-type Asked = {
-  summary: string
-  question: string | null
-  answers: CardButton[]
-  covers: CardButton["kind"][]
+/** With nothing red: back to the fixer, with what was said about it. */
+function sendBack(pull: PullRow): Act | null {
+  const over = pull.merged || pull.closed || pull.draft || pull.dropped
+  if (over || !pull.github || !pull.ownBranch || !pull.fixing) return null
+  if (working(pull) || pull.batch) return null
+  if (pull.at.state === "fixing" || pull.at.state === "on_hold") return null
+  return {
+    do: "fix_pull",
+    pull: { repoId: pull.repoId, number: pull.number },
+  }
 }
 
 const https = (url: string | null | undefined) =>
@@ -188,13 +194,20 @@ function blocked(pull: PullRow, about: string): Asked | null {
   }
 }
 
+/** Where nothing is asked: what it changes, and what comes next. */
+function told({ at, change, waitsFor, ...pull }: PullRow, about: string) {
+  if (pull.closed) return threeOf(change ?? "", pull.fixer?.outcome ?? "")
+  if (at.state === "waiting") return threeOf(about, waitsFor ?? "")
+  const itself =
+    at.state === "fixing" &&
+    (pull.batch || pull.fixRun?.merges || pull.fixer?.merge) &&
+    at.reason !== "merging"
+  return threeOf(about, itself ? PULL_ASK.itself : "")
+}
+
 function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
   const none: Asked = {
-    summary: joined([
-      firstSentences(about),
-      pull.waitsFor && !pull.merged && !pull.closed ? pull.waitsFor : null,
-      pull.closed ? (pull.fixer?.outcome ?? null) : null,
-    ]),
+    summary: told(pull, about),
     question: null,
     answers: [],
     covers: [],
@@ -224,14 +237,34 @@ function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
     }
   }
   const { ask } = pull
-  if (!ask) return blocked(pull, about) ?? none
+  if (!ask) {
+    const { reason } = pull.at
+    return (
+      blocked(pull, about) ??
+      elsewhere({
+        reason,
+        about,
+        sessionUrl: pull.fixer?.sessionUrl ?? pull.fixRun?.sessionUrl ?? null,
+        prUrl: pull.url,
+        github: pull.github,
+        hold: holdOf(pull),
+      })
+    )
+  }
 
-  const summary = joined([
-    summaryOr(ask.summary, pull.issue?.summary ?? ""),
-    ask.why && countWords(ask.why) <= 60 ? firstSentences(ask.why, 2) : null,
-    pull.protectedChange,
-    pull.inMain,
-  ])
+  // The title is on the card already.
+  const changes = ask.summary === pull.title ? "" : ask.summary
+  const summary = threeOf(
+    summaryOr(changes, about),
+    joined([
+      pull.protectedChange &&
+        (pull.protectedChange.includes(PULL_RUN.beyondConflicts)
+          ? PULLS.beyondShort
+          : PULLS.protectedShort),
+      pull.inMain,
+      ask.why,
+    ]),
+  )
   const merge = mergeOf(pull)
   const fix = fixOf(pull)
   const written = questionProblem(ask.question) ? null : ask.question
@@ -240,11 +273,10 @@ function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
     merge
       ? [actButton("answer", label, merge, mergeConfirm(pull, merge, answered))]
       : []
-  const step = pull.hold && pull.opinion?.verdict !== "close"
-  if (action === "hold" && step && merge) {
+  if (action === "hold" && pull.step && merge) {
     return {
       summary,
-      question: written ?? QUESTION.step,
+      question: written ?? PULL_ASK.thatStep,
       answers: [
         ...mergeAs(BUTTON.mergeAfterStep, true),
         actButton("answer", BUTTON.notYet, holdOf(pull)),
@@ -284,7 +316,7 @@ function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
   const made = options[action]?.()
   if (made && made.answers.length > 0) return made
   return {
-    summary: joined([summary, pull.waitsFor]),
+    summary,
     question: QUESTION.hold,
     answers: [actButton("answer", BUTTON.hold, holdOf(pull))],
     covers: ["hold"],
@@ -324,8 +356,7 @@ function closeOf(pull: PullRow, issue: CardView | null): CardButton | null {
 export function pullCard(facts: PullCardFacts): CardView {
   const { pull, app, issue } = facts
   const { at, repoId, number, opinion } = pull
-  const about =
-    pull.ask?.summary ?? opinion?.summary ?? pull.issue?.summary ?? ""
+  const about = pull.change ?? ""
   const asked = askedOf(facts, about)
   const covers = new Set(asked.covers)
   const button = (
@@ -378,7 +409,17 @@ export function pullCard(facts: PullCardFacts): CardView {
                 pull: { repoId, number },
               }),
           ),
-          ...button("fix", () => fix && actButton("fix", BUTTON.fix, fix)),
+          ...button("fix", () => {
+            if (fix) return actButton("fix", BUTTON.fix, fix)
+            // Its issue's fix goes on with the work that is there.
+            if (pull.issue?.open) {
+              return pull.onIssue && !pull.fixRun?.working
+                ? issue?.actions.find(({ kind }) => kind === "fix")
+                : null
+            }
+            const back = sendBack(pull)
+            return back && actButton("fix", BUTTON.fix, back)
+          }),
           ...button("close", () => closeOf(pull, issue)),
           ...button("hold", () =>
             at.state === "on_hold"

@@ -967,7 +967,8 @@ async function start(
       return
     }
     // A merge by the rule goes with it. One that a person pressed for stays.
-    if (run.mergeBy === null && !repo.org.pullCare && !asked) {
+    const wanted = asked || askedInChat(run)
+    if (run.mergeBy === null && !repo.org.pullCare && !wanted) {
       await end(db, run, now, "cancelled", PULL_RUN.careOff)
       return
     }
@@ -1109,6 +1110,7 @@ async function start(
     // One that merges by the rule has no press behind it.
     askedFor: run.merge && run.mergeBy !== null,
     askedInChat: inChat,
+    sentBack: run.toFix === PULL_RUN.sentBack,
     knownStep: run.merge ? run.acceptedHold : null,
     // The chat below has the words themselves.
     toFix: unfixed && !inChat ? run.toFix : null,

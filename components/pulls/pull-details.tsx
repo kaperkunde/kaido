@@ -8,11 +8,11 @@ import type { PullRow } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
 import { RUNS } from "@/lib/strings/fix"
-import { MERGE, OPINION, PULL_RUN, PULLS } from "@/lib/strings/pulls"
+import { MERGE, OPINION, PULLS } from "@/lib/strings/pulls"
 
 import { BatchActions } from "./batch-actions"
 import { CancelMerge } from "./cancel-merge"
-import { Judged, noOpinion, PullStatePill } from "./pull-state"
+import { Judged, noOpinion } from "./pull-state"
 import { Words } from "./words"
 
 const CHECK_TONES: Record<PullRow["checks"], Tone> = {
@@ -134,13 +134,6 @@ export function PullDetails({ pull }: { pull: PullRow }) {
       {fixer && (
         <section className={CARD}>
           <h2>{PULLS.background}</h2>
-          <p className="flex flex-wrap items-center gap-2">
-            {fixer.merge && fixer.state === "checking" ? (
-              <Pill tone="primary">{PULL_RUN.asked}</Pill>
-            ) : (
-              <PullStatePill state={fixer.state} />
-            )}
-          </p>
           {fixer.outcome && <Words text={fixer.outcome} />}
           {fixer.note && <Markdown text={fixer.note} />}
           <p className="flex flex-wrap gap-x-4">

@@ -25,7 +25,8 @@ export const lastFix = (db: Db, issueId: string) =>
     orderBy: { number: "desc" },
   })
 
-function whyOf(run: FixRun | null): string {
+/** Why it did not solve its issue, in a sentence. */
+export function whyOf(run: FixRun | null): string {
   if (!run || run.state === "merged") return TRY_AGAIN.reopened
   if (run.state === "branch_only") {
     return TRY_AGAIN.branch(run.branch ?? TRY_AGAIN.itsBranch)
