@@ -1,3 +1,4 @@
+import type { FixRun } from "@/lib/generated/prisma/client"
 import type { AbandonReason, FixState } from "@/lib/generated/prisma/enums"
 
 /**
@@ -70,6 +71,23 @@ export function asksPerson(run: {
     (run.state === "paused" || run.state === "abandoned")
   )
 }
+
+/**
+ * A person has its pull request for what it changes, not for its checks. When
+ * those fail its session gets them, as `ciState` does not say yet that it
+ * could not put them right (`protectedChecks` in `machine.ts`).
+ */
+export const repairsChecks = (
+  run: Pick<
+    FixRun,
+    "state" | "ciState" | "protectedFiles" | "sessionId" | "headSha"
+  >,
+): boolean =>
+  run.state === "pr_for_human" &&
+  run.protectedFiles.length > 0 &&
+  (run.ciState === null || run.ciState === CI.passed) &&
+  run.sessionId !== null &&
+  run.headSha !== null
 
 /** The outcome of a run whose pull request was turned down. */
 export const CLOSED_UNMERGED = "Closed without merging"
