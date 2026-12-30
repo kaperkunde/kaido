@@ -299,7 +299,6 @@ describe("reproduce, then fix", () => {
     expect(fakes.forge.pullRequests).toEqual([])
 
     branch(at, "claude/fix", ["test/export.test.ts", "src/export.ts"])
-    branch(at, "claude/fix", ["src/export.ts"], "claude/test")
     await end(id, "Done.", "claude/fix")
     await pass()
     expect(await read(id)).toMatchObject({ state: "pr_open" })
@@ -309,8 +308,8 @@ describe("reproduce, then fix", () => {
   })
 
   it.each([
-    ["is the same as it", []],
-    ["only changes the test", ["test/export.test.ts"]],
+    ["is the same as it, or only changes the test", []],
+    ["only merged the base branch", ["src/other.ts"]],
   ])("never delivers a fix branch that %s", async (_why, sinceTest) => {
     const at = await setUp()
     const id = await queue(at)
@@ -322,6 +321,19 @@ describe("reproduce, then fix", () => {
     await end(id, "Done.", "claude/fix")
     expect((await read(id)).state).toBe("failed")
     expect(fakes.forge.pullRequests).toEqual([])
+  })
+
+  it("delivers a fix that merged a base branch which moved a lot", async () => {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    await red(at, id)
+    branch(at, "claude/fix", ["test/export.test.ts", "src/export.ts"])
+    const moved = Array.from({ length: 300 }, (_, i) => `src/${i}.ts`)
+    branch(at, "claude/fix", moved, "claude/test")
+    await end(id, "Done.", "claude/fix")
+    await pass()
+    expect(await read(id)).toMatchObject({ state: "pr_open" })
   })
 
   it("never delivers the test branch itself", async () => {

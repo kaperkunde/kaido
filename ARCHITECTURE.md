@@ -1389,6 +1389,13 @@ wizard does not take it for the user's own first app.
   (`READING_RULE`), so that a session does not fill its context with whole files.
   It is a default: it gives way to these instructions, and a fix task with no
   room left goes without it.
+- A fix task says to merge the newest base branch once, just before the final
+  checks, and then to push even if it has moved again (`FRESH_BASE_RULE`): what
+  comes later is the merge's to solve. A session on a pull request does so only
+  over a conflict (`PULL_BASE_RULE`), as all that a merge brings in counts
+  against how large a change Kaido can compare, and may need the Workflows
+  permission. Both are defaults too, and a fix task with no room left goes
+  without.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.

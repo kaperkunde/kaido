@@ -6,7 +6,7 @@ import {
 } from "@/lib/core/actions/fix"
 import { executeAction } from "@/lib/core/contracts/action"
 import { buildPullTask, type PullTaskInput } from "@/lib/core/pulls/task"
-import { TEST_RULE } from "@/lib/strings/fix"
+import { FRESH_BASE_RULE, PULL_BASE_RULE, TEST_RULE } from "@/lib/strings/fix"
 import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeOrg, makeRepo } from "@/test/factories"
 
@@ -104,6 +104,31 @@ describe("how much to test", () => {
     }
     expect(TEST_RULE).toContain("Where the team says how much to test")
     expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(TEST_RULE)
+  })
+})
+
+describe("the newest base branch", () => {
+  it("is merged once, ahead of the final checks of every fix", () => {
+    const rule = FRESH_BASE_RULE(fix.baseBranch)
+    for (const task of [
+      buildTask(fix),
+      buildTask({ ...fix, test: { branch: "claude/test" } }),
+      buildTask({ ...fix, trusted: true, instructions: OWN }),
+    ]) {
+      expect(task.split(rule)).toHaveLength(2)
+      expect(task.indexOf(rule)).toBeLessThan(task.indexOf(TEST_RULE))
+    }
+    expect(rule).toContain("Unless the team says otherwise")
+    expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(rule)
+  })
+
+  it("is merged into a pull request only over a conflict", () => {
+    for (const conflicts of [false, true]) {
+      const task = buildPullTask({ ...pull, conflicts })
+      expect(task.split(PULL_BASE_RULE)).toHaveLength(2)
+    }
+    expect(PULL_BASE_RULE).toContain("only if yours conflicts with it")
+    expect(PULL_BASE_RULE).toContain("Unless the team says otherwise")
   })
 })
 
