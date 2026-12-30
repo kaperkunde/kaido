@@ -428,6 +428,52 @@ describe("a run", () => {
         return one!
       }
 
+      it.each([
+        [false, KEYED, "closed"],
+        [true, STRANGER, "closed"],
+        [true, KEYED, "new"],
+      ] as const)(
+        "applies finding approval on a repeat request (enabled %s, origin %j)",
+        async (fixFindings, origin, status) => {
+          const at = await open({ alwaysReviewFixes: false })
+          const one = await filedOn(at, await reported(at, origin))
+          await test.db.organization.update({
+            where: { id: at.orgId },
+            data: { fixFindings },
+          })
+          const old = await makeIssue(test.db, {
+            appId: one.issue!.appId,
+            status: "closed",
+            closeReason: "fixed",
+            closedAt: new Date(),
+          })
+          await makeReport(test.db, {
+            issueId: old.id,
+            channel: "admin",
+            adminId: admin.id,
+            text: "No tool",
+          })
+          const result = await applyDecision(test.db, {
+            issueId: one.issueId!,
+            source: "ai",
+            decision: {
+              kind: "duplicate",
+              duplicateOf: old.number,
+              sameScope: true,
+              reopen: true,
+              reasoning: "The same.",
+            },
+          })
+          expect(result.ok).toBe(true)
+          const read = (id: string) =>
+            test.db.issue.findUniqueOrThrow({ where: { id } })
+          expect((await read(old.id)).status).toBe(status)
+          expect((await read(one.issueId!)).status).toBe(
+            status === "new" ? "closed" : "waiting_review",
+          )
+        },
+      )
+
       async function starts(at: At, issueId: string) {
         const { status, run, reasoning } = await decide(at, issueId)
         expect(Boolean(run)).toBe(status === "fix_running")

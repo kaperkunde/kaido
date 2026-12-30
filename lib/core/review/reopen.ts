@@ -1,6 +1,7 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { endApproval } from "@/lib/core/fix/end"
 import { fromKeyless } from "@/lib/core/fix/keyless"
+import { findingNeedsPerson } from "@/lib/core/fix/origin"
 import { liveRun } from "@/lib/core/fix/live"
 import { CLOSED_UNMERGED } from "@/lib/core/fix/states"
 import { issueTitle } from "@/lib/core/issues/labels"
@@ -79,7 +80,8 @@ async function startsOnTrust(
   return (
     (app.alwaysReviewFixes ||
       app.org.askUntrusted ||
-      (await fromKeyless(db, issue.id))) &&
+      (await fromKeyless(db, issue.id)) ||
+      (await findingNeedsPerson(db, issue.id)) !== null) &&
     (await trustedReports(db, target)).length > 0
   )
 }

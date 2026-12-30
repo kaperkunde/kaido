@@ -1,0 +1,1 @@
+- Triage keeps new or expanded requests together on their own issue. It only reopens a closed issue for the same change and applies your approval settings to reports from the fixer.

@@ -96,6 +96,12 @@ const duplicate = z.object({
     .min(1)
     .max(2_147_483_647)
     .describe("The other issue's number."),
+  sameScope: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether both issues request exactly the same change. Required for triage to choose a closed duplicate.",
+    ),
   reopen: z
     .boolean()
     .optional()

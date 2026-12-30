@@ -290,11 +290,17 @@ async function unusable(
     if (target.target.confidential && !issue.confidential) {
       return "duplicateOf is not one of the issues offered"
     }
-    if (effect.reopen && target.target.status === "closed") {
-      if (!shown.includes(effect.duplicateOf)) {
+    if (target.target.status === "closed") {
+      if (
+        !shown.includes(target.target.number) ||
+        target.target.number !== effect.duplicateOf
+      ) {
         return "duplicateOf is not one of the issues offered"
       }
-      const no = cannotReopen(issue, target.target)
+      if (!effect.sameScope) {
+        return "Only identical scope permits a closed duplicate. Decide this issue separately if scope differs or is uncertain."
+      }
+      const no = effect.reopen && cannotReopen(issue, target.target)
       if (no) return no
     }
   }

@@ -478,6 +478,7 @@ describe("a fix a person got because its checks took too long", () => {
         decision: {
           kind: "duplicate",
           duplicateOf: old.number,
+          sameScope: true,
           reopen: true,
           reasoning: "The same.",
         },

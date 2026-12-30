@@ -354,7 +354,13 @@ describe("the reviewer", () => {
       data: { maybeDuplicateOfId: old.id },
     })
     answers = [
-      { ...base, kind: "duplicate", duplicateOf: old.number, reopen: true },
+      {
+        ...base,
+        kind: "duplicate",
+        duplicateOf: old.number,
+        sameScope: true,
+        reopen: true,
+      },
     ]
     const after = await one(issue.id)
     expect(JSON.stringify(requests[0])).toContain(
@@ -374,6 +380,46 @@ describe("the reviewer", () => {
     ])
   })
 
+  it.each([false, undefined])(
+    "reviews a broader feature on its own when sameScope is %s",
+    async (sameScope) => {
+      const { app, issue, repo } = await setup(
+        { alwaysReviewFixes: true },
+        { text: "Export CSV and PDF" },
+      )
+      const old = await makeIssue(test.db, {
+        appId: app.id,
+        status: "closed",
+        closeReason: "fixed",
+        closedAt: new Date(),
+      })
+      await makeReport(test.db, { issueId: old.id, text: "Export CSV" })
+      await test.db.issue.update({
+        where: { id: issue.id },
+        data: { maybeDuplicateOfId: old.id },
+      })
+      answers = [
+        {
+          ...base,
+          kind: "duplicate",
+          duplicateOf: old.number,
+          reopen: true,
+          sameScope,
+        },
+        { ...base, kind: "fix", repoId: repo!.id },
+      ]
+      const after = await one(issue.id)
+      expect(after).toMatchObject({
+        status: "waiting_review",
+        duplicateOfId: null,
+      })
+      expect(after.verdicts[0]?.recommended).toMatchObject({ kind: "fix" })
+      expect(
+        await test.db.issue.findUniqueOrThrow({ where: { id: old.id } }),
+      ).toMatchObject({ status: "closed" })
+    },
+  )
+
   it("opens no issue again that it was not shown", async () => {
     const { app, issue } = await setup()
     const old = await makeIssue(test.db, {
@@ -383,7 +429,13 @@ describe("the reviewer", () => {
       closedAt: new Date("2025-01-01T10:00:00Z"),
     })
     answers = [
-      { ...base, kind: "duplicate", duplicateOf: old.number, reopen: true },
+      {
+        ...base,
+        kind: "duplicate",
+        duplicateOf: old.number,
+        sameScope: true,
+        reopen: true,
+      },
       { ...base, kind: "hold" },
     ]
     const after = await one(issue.id)

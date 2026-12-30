@@ -446,7 +446,12 @@ describe("a trusted request", () => {
         where: { id: row.id },
         data: { maybeDuplicateOfId: old.id },
       })
-      answer = { kind: "duplicate", duplicateOf: old.number, reopen: true }
+      answer = {
+        kind: "duplicate",
+        duplicateOf: old.number,
+        sameScope: true,
+        reopen: true,
+      }
       await review(row.id)
       return { at, old, row, forge }
     }

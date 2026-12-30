@@ -73,7 +73,10 @@ reason.
   `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
   publishes its client.
 
-- Triage judges whether a closed issue it finds a duplicate of is really done.
+- Triage may mark a closed issue as a duplicate target only after confirming
+  the same requested change (`sameScope`). New, expanded or uncertain scope
+  stays together on its own issue for its own decision. For the same scope,
+  triage judges whether the earlier issue is really done.
   If not, `reopen` on the verdict opens that one again (`review/reopen.ts`) and
   closes the newer one into it. Triage gets the older one back, also where the
   fixer had it, unless a run's pull request still waits for a person.
@@ -87,7 +90,8 @@ reason.
   reason than fixed, where its fix is not merged (a run that is not over, or a
   pull request left open), and where it is a trusted request while
   `askUntrusted` or the app's `alwaysReviewFixes` is on, or the newer report was
-  sent without a key and never confirmed. The card says which issue it is and
+  sent without a key and never confirmed, or a fixer finding needs approval
+  (`findingNeedsPerson`). The card says which issue it is and
   how it was closed.
 - However an issue is opened again, what was approved before does not count any
   more (`endApproval` in `fix/end.ts`): a pull request that is there waits for a

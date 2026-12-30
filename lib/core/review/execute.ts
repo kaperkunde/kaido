@@ -598,6 +598,15 @@ export async function apply(
     )
     if (!found.ok) return found
     target = found.target
+    if (
+      input.source === "ai" &&
+      target.status === "closed" &&
+      (!effect.sameScope || effect.duplicateOf !== target.number)
+    ) {
+      return fail("INVALID", "A closed duplicate requires the same scope.", {
+        field: "duplicateOf",
+      })
+    }
     reopens = effect.reopen === true && target.status === "closed"
     const no = reopens ? cannotReopen(issue, target) : null
     if (no) return fail("INVALID", no, { field: "reopen" })

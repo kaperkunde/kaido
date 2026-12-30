@@ -17,11 +17,13 @@ import { fromFixer, sendKeys } from "./findings"
 export async function findingNeedsPerson(
   db: Db,
   issueId: string,
-  repoId: string,
+  repoId?: string,
 ): Promise<string | null> {
   if (!(await fromFixer(db, issueId))) return null
   if (await asksForChange(db, issueId)) {
-    return (await approvedAhead(db, issueId, repoId)) &&
+    // Reopening chooses no repository, so no repository approval applies.
+    return repoId &&
+      (await approvedAhead(db, issueId, repoId)) &&
       (await fromTrusted(db, issueId))
       ? null
       : FINDING.changeApproval

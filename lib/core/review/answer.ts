@@ -140,6 +140,11 @@ export function verdictToolSchema(input: {
       type: "integer",
       description: "For duplicate: the other issue's number.",
     },
+    sameScope: {
+      type: "boolean",
+      description:
+        "Required for a closed duplicate. True only for exactly the same requested change.",
+    },
     reopen: {
       type: "boolean",
       description:

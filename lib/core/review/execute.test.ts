@@ -150,6 +150,7 @@ describe("a person's verdict", () => {
           decision: {
             kind: "duplicate",
             duplicateOf: old.number,
+            sameScope: true,
             reopen,
             reasoning: "The same.",
           },
