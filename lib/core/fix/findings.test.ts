@@ -18,7 +18,7 @@ import { ingestReport } from "@/lib/core/intake/ingest"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import { overrides } from "@/lib/core/overrides"
 import { requestMerge } from "@/lib/core/pulls/merge"
-import { applyDecision } from "@/lib/core/review/execute"
+import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { WAIT } from "@/lib/strings/fix"
@@ -708,6 +708,153 @@ describe("a run", () => {
           data: { fixRunId: null, pullRunId: pull.id },
         })
         expect(await starts(at, from.issueId!)).toBe(own)
+      })
+    })
+
+    describe("that is the same as a closed one", () => {
+      const by = () => ({ userId: admin.id, name: admin.name })
+
+      /** Both approval settings are off, as `setUp` and the app have it. */
+      async function again({
+        trusted = true,
+        fixFindings = false,
+        known = true,
+        change = false,
+        older = async () => {},
+      }: {
+        trusted?: boolean
+        fixFindings?: boolean
+        /** The fixer worked on an app's keyed report, not on a stranger's. */
+        known?: boolean
+        /** It asks for a change that was approved ahead. */
+        change?: boolean
+        older?: (at: At, issueId: string) => Promise<unknown>
+      }) {
+        const at = await setUp()
+        await test.db.organization.update({
+          where: { id: at.orgId },
+          data: { fixFindings },
+        })
+        const old = await makeIssue(test.db, { appId: at.app.id })
+        await makeReport(test.db, {
+          issueId: old.id,
+          ...(trusted ? { channel: "admin", adminId: admin.id } : {}),
+        })
+        await close(old.id)
+        await older(at, old.id)
+        const work = await makeIssue(test.db, { appId: at.app.id })
+        await makeReport(test.db, {
+          issueId: work.id,
+          ...(known
+            ? { channel: "api", trust: "unverified_email" }
+            : { channel: "portal", trust: "anonymous" }),
+        })
+        const run = await fix(at, work.id)
+        await say(run.id, `${ASKS}\n${told("No tool")}`)
+        const [one] = await findings(run.id)
+        if (change) {
+          await test.db.repo.update({
+            where: { id: at.repo.id },
+            data: { companions: [at.repo.fullName] },
+          })
+          await test.db.fixerFinding.update({
+            where: { id: one!.id },
+            data: { repository: at.repo.fullName },
+          })
+        }
+        const issueId = one!.issueId!
+        const applied = await applyDecision(test.db, {
+          issueId,
+          source: "ai",
+          decision: {
+            kind: "duplicate",
+            duplicateOf: old.number,
+            reopen: true,
+            reasoning: "The same.",
+          },
+        })
+        expect(applied.ok).toBe(true)
+        const now = async (id: string) =>
+          test.db.issue.findUniqueOrThrow({
+            where: { id },
+            include: { verdicts: { orderBy: { createdAt: "desc" } } },
+          })
+        return { issueId, old: () => now(old.id), filed: () => now(issueId) }
+      }
+
+      it.each<[string, Parameters<typeof again>[0], boolean]>([
+        ["asks about a trusted request", {}, true],
+        ["opens one that nobody trusts", { trusted: false }, false],
+        [
+          "opens a trusted request where its own fix would start",
+          { fixFindings: true },
+          false,
+        ],
+        [
+          "asks where it goes back to a stranger",
+          { fixFindings: true, known: false },
+          true,
+        ],
+        [
+          "asks where only a change in one repository was approved ahead",
+          { fixFindings: true, change: true },
+          true,
+        ],
+      ])("%s", async (_, given, asks) => {
+        const { issueId, old, filed } = await again(given)
+        if (!asks) {
+          expect((await old()).status).toBe("new")
+          expect((await filed()).status).toBe("closed")
+          return
+        }
+        expect((await old()).status).toBe("closed")
+        const waits = await filed()
+        expect(waits.status).toBe("waiting_review")
+        expect(waits.verdicts[0]).toMatchObject({
+          recommended: { kind: "duplicate", reopen: true },
+          reasoning: expect.stringContaining(
+            "a trusted request that the fixer reports now",
+          ),
+        })
+        await approveReview(test.db, { issueId, by: by() })
+        expect((await old()).status).toBe("new")
+        expect((await filed()).status).toBe("closed")
+      })
+
+      it.each<[string, (at: At, issueId: string) => Promise<unknown>, string]>([
+        [
+          "a person closed that",
+          async (_, issueId) => {
+            await test.db.issue.update({
+              where: { id: issueId },
+              data: { status: "new", closeReason: null, closedAt: null },
+            })
+            await applyDecision(test.db, {
+              issueId,
+              source: "human",
+              by: by(),
+              decision: { kind: "close", reason: "wont_fix", reasoning: "" },
+            })
+          },
+          "by a person",
+        ],
+        [
+          "its fix was not merged",
+          (at, issueId) =>
+            makeFixRun(test.db, {
+              issueId,
+              repoId: at.repo.id,
+              state: "cancelled",
+              prNumber: 7,
+            }),
+          "its fix was not merged",
+        ],
+      ])("still asks where %s", async (_, older, why) => {
+        const { old, filed } = await again({ fixFindings: true, older })
+        expect((await old()).status).toBe("closed")
+        const waits = await filed()
+        expect(waits.status).toBe("waiting_review")
+        expect(waits.verdicts[0]!.reasoning).toContain(why)
       })
     })
 

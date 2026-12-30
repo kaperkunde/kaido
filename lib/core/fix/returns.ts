@@ -93,6 +93,10 @@ export function mayNotReturn(
   return mayRetry([...alike.map(({ key }) => key), failure.key]) ? null : "same"
 }
 
+/** Its checks came back while a person had it for its protected files. */
+export const staysForPerson = (run: Pick<FixRun, "timeline">): boolean =>
+  timelineOf(run).some(({ forPerson }) => forPerson)
+
 /** What the session has yet to be told of, and what came back before it. */
 export function untold(
   run: Pick<FixRun, "timeline">,

@@ -9,7 +9,7 @@ import {
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
 import { fullRepos } from "@/lib/core/fix/places"
 import { shortRepo } from "@/lib/core/issues/labels"
-import { CI, UNFINISHED_STATES } from "@/lib/core/fix/states"
+import { CI, repairsChecks, UNFINISHED_STATES } from "@/lib/core/fix/states"
 import {
   askedPermission,
   ASKS_PERMISSION,
@@ -307,6 +307,7 @@ export async function listOpenPulls(
       protectedFiles: true,
       protectedWhy: true,
       headSha: true,
+      sessionId: true,
       mergeNote: true,
       outcome: true,
       sessionUrl: true,
@@ -450,9 +451,19 @@ export async function listOpenPulls(
       run?.state === "pr_for_human" &&
       run.ciState === CI.turn &&
       run.headSha === pull.headSha
+    // The next look sends its failed checks back (`fix/tick.ts`).
+    const repairs =
+      active === null &&
+      run !== undefined &&
+      repairsChecks(run) &&
+      run.prNumber === pull.number &&
+      run.headSha === pull.headSha &&
+      pull.checks === "failed" &&
+      pull.fixing
     // The label stays on, also once it goes on without one.
     const goesOn =
       turn ||
+      repairs ||
       merges ||
       Boolean(active?.merge && (!isStuck(active) || waitsForTurn(active)))
     const needsPerson =
@@ -588,6 +599,7 @@ export async function listOpenPulls(
             },
             needsPerson,
             turn,
+            repairs,
             hold,
             advice:
               opinion?.state === "looking"
@@ -726,7 +738,11 @@ export async function listOpenPulls(
         blocked: block !== null,
         draft,
         testing: ["running", "unknown", "cancelled"].includes(pull.checks),
-        solves: alone ? (left?.who ?? (spent ? "day_limit" : "now")) : null,
+        solves: repairs
+          ? "now"
+          : alone
+            ? (left?.who ?? (spent ? "day_limit" : "now"))
+            : null,
         looking: opinion?.state === "looking",
         createdAt: new Date(pull.createdAt),
       },
@@ -793,7 +809,7 @@ export async function listOpenPulls(
       hold,
       step,
       // Its rule only says what happens anyway.
-      opinion: alone && opinion?.byRule ? null : opinion,
+      opinion: (alone || repairs) && opinion?.byRule ? null : opinion,
       toFix: toFix ? OPINION.fixFirst(toFix.summary ?? "") : null,
       protectedChange:
         touched && !merged && !closed

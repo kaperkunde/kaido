@@ -36,6 +36,7 @@ import {
   READING_RULE,
   SAVED_OUTPUT_RULE,
   SCRATCH_RULE,
+  TEST_RULE,
 } from "@/lib/strings/fix"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
@@ -249,6 +250,7 @@ export function buildPullTask(input: PullTaskInput): string {
     PULL_REPO_FILES_RULE,
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",
+    TEST_RULE,
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
     READING_RULE,

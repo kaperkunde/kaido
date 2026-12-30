@@ -26,6 +26,8 @@ export type EndedEmpty = {
 export type TimelineFacts = {
   /** What failed, for the session and to compare with the next failure. */
   failed?: { key: string; checks: FailedCheck[] }
+  /** Back for its checks alone: a person still merges it, whatever comes. */
+  forPerson?: true
   /** What the session said it did. Untrusted. */
   said?: string
   /** A permission Kaido declined by itself: which request, of which kind. */

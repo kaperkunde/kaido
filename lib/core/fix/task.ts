@@ -7,6 +7,7 @@ import {
   READING_RULE,
   SAVED_OUTPUT_RULE,
   SCRATCH_RULE,
+  TEST_RULE,
   WAIT,
 } from "@/lib/strings/fix"
 
@@ -186,7 +187,7 @@ function work(input: TaskInput): string[] {
       `- Start from the branch \`${input.test.branch}\`. It holds a failing test that a first session wrote.`,
       ...JUDGE,
       "- Run that test first and see it fail. It shows what the code does, not that this is wrong: judge that too. If the test is wrong, correct it first, in a commit of its own.",
-      "- Then fix the cause until that test and the rest of the tests pass.",
+      "- Then fix the cause until that test passes, and break no other.",
     ]
   }
   return [
@@ -414,10 +415,10 @@ export const teamComment = (body: string, number: number) =>
 /**
  * `short` leaves out what each repository holds, how to ask for one, how to
  * recommend closing the issue, how to set a question apart or ask it by a call,
- * where scratch files go, how to read saved output and code, how to wait for an issue
- * or a pull request, how to tell of a problem elsewhere or ask for a change in
- * another repository, and the repository's
- * own files: the session starts with those of its branch.
+ * how much to test, where scratch files go, how to read saved output
+ * and code, how to wait for an issue or a pull request, how to tell of a problem
+ * elsewhere or ask for a change in another repository, and the repository's own
+ * files: the session starts with those of its branch.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -438,6 +439,8 @@ function assemble(input: TaskInput, short: boolean) {
     ...readRules(input, mayPushExtra, short),
     ...protectedRules(input),
     "- Do not put secrets in the code, in commits or in a workflow.",
+    // A reproducer runs the one test it writes.
+    ...(short || reproducing ? [] : [TEST_RULE]),
     ...(short ? [] : [SCRATCH_RULE, SAVED_OUTPUT_RULE, READING_RULE]),
     input.confidential
       ? CONFIDENTIAL_RULE

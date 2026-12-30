@@ -54,6 +54,8 @@ export type Around = {
   needsPerson: boolean
   /** Its fix run goes on by itself after another one. */
   turn?: boolean
+  /** Its failed checks go back to its fix run's session by themselves. */
+  repairs?: boolean
   /** Why it must not be merged yet, however green (./hold). */
   hold: string | null
   /** Kaido's opinion is still to come, or says to fix something first. */
@@ -221,6 +223,7 @@ export function standing(
   }
   if (around.hold) return you(around.hold)
   if (closeWhy(pull, run)?.older === false) return you(WAITS.close)
+  if (around.repairs) return others(WAITS.fixer)
   if (pull.conflicts) {
     return around.solves
       ? { ...others(WAITS.solves(pull.base)), solves: true }
