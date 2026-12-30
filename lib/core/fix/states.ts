@@ -83,6 +83,8 @@ export const CI = {
   batch: "in a batch",
   passed: "passed",
   failed: "failed",
+  /** A protected change cannot go back automatically. */
+  review: "needs review",
   /** So a person has it: its own checks can all have passed. */
   failedInBatch: "failed in its batch",
   timedOut: "timed out",

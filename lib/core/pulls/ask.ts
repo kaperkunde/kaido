@@ -19,6 +19,7 @@ import { withoutRepeats } from "./know"
  * fail, gives way to Kaido's.
  */
 export function pullAsk(pull: {
+  protectedReview?: boolean
   title: string
   /** What the session that stopped here filled in. Untrusted. */
   form: unknown
@@ -112,7 +113,11 @@ export function pullAsk(pull: {
     question:
       about?.question ??
       form.question ??
-      PULL_ASK.question[asks === "fix" && !pull.hadFixer ? "fixFirst" : asks],
+      (asks === "merge" && pull.protectedReview
+        ? PULL_ASK.protectedMerge
+        : PULL_ASK.question[
+            asks === "fix" && !pull.hadFixer ? "fixFirst" : asks
+          ]),
     ...(why ? { why } : {}),
     ...(form.done ? { done: form.done } : {}),
     recommended,

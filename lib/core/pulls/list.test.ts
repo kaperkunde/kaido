@@ -105,6 +105,34 @@ describe("the list of open pull requests", () => {
     expect(result.total).toBe(6)
   })
 
+  it("waits for the first repair check and asks about the protected merge on green", async () => {
+    const { app, repo, orgId } = await setup()
+    const issue = await makeIssue(test.db, { appId: app.id })
+    const run = await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      prNumber: 8,
+      state: "pr_for_human",
+      sessionId: "original",
+      headSha: pull(8).headSha,
+      protectedFiles: [".github/workflows/build.yml"],
+    })
+    await stored(repo.id, [pull(8, { ...kaido, checks: "failed" })])
+    const card = async () => (await listOpenPulls(test.db, orgId)).items[0]
+    expect(await card()).toMatchObject({ needsYou: false, ask: null })
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { ciState: "needs review" },
+    })
+    expect(await card()).toMatchObject({ needsYou: true })
+    await test.db.pullRequestSnapshot.deleteMany()
+    await stored(repo.id, [pull(8, kaido)])
+    expect(await card()).toMatchObject({
+      needsYou: true,
+      ask: { question: expect.stringContaining("protected") },
+    })
+  })
+
   it("needs nobody while its fix run waits for its turn", async () => {
     const { app, repo, orgId } = await setup()
     const issue = await makeIssue(test.db, { appId: app.id })

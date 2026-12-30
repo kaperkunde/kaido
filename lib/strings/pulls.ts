@@ -529,6 +529,7 @@ export const HOLD = {
 /** What Kaido recommends for a pull request. */
 /** Kaido's own words on what a person is asked about a pull request. */
 export const PULL_ASK = {
+  protectedMerge: "Approve the protected changes and merge this pull request?",
   question: {
     merge: "May this be merged?",
     fix: "Send it back to the fixer?",

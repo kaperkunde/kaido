@@ -347,6 +347,25 @@ async function careForRepo(
     if (await db.pullRun.findUnique({ where: { activeKey: key } })) continue
     if (await fixClaim(db, repo.id, pull)) continue
     const byRule = input.trigger === "schedule"
+    // Its own session handles late failures, including the decision to stop
+    // retrying. A scheduled pull run would start a second retry budget.
+    if (
+      byRule &&
+      pull.checks === "failed" &&
+      (await db.fixRun.findFirst({
+        where: {
+          repoId: repo.id,
+          prNumber: pull.number,
+          state: "pr_for_human",
+          headSha: pull.headSha,
+          sessionId: { not: null },
+          strategy: { not: "branch_only" },
+          protectedFiles: { isEmpty: false },
+        },
+        select: { id: true },
+      }))
+    )
+      continue
     if (byRule && judging && (await isJudged(db, repo.id, pull, red))) {
       // Who merges it is settled. Its conflicts are solved for them.
       if (!clash) continue

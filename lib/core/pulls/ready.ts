@@ -67,6 +67,7 @@ export type Around = {
   care: boolean
   /** So it does with its conflicts, unasked (./conflicts). */
   solves?: boolean
+  checkingRepair?: boolean
   /** What came of the fixer's try at them. Untrusted. */
   unsolved?: string | null
   /** The fixer's latest run on it, or the merge that was pressed. */
@@ -226,6 +227,7 @@ export function standing(
       ? { ...others(WAITS.solves(pull.base)), solves: true }
       : you(WAITS.conflicts(pull.base, around.unsolved))
   }
+  if (around.checkingRepair) return others(WAITS.fixer)
   if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
   if (pull.checks === "held") return others(WAITS.held)
   if (pull.checks === "cancelled") {

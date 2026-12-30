@@ -3370,7 +3370,7 @@ const ownRuns = (repo: Batching, all: ForgeCheckRun[]): ForgeCheckRun[] => {
 /**
  * Late checks on a protected change can return failures to its session.
  * Only a timeout can put a merge back in line. It can go now or wait its
- * turn behind another late merge. Null means the forge did not answer.
+ * turn behind another late merge. Null means there is no decision yet.
  */
 async function lateStanding(
   db: Db,
@@ -3416,8 +3416,9 @@ async function lateStanding(
     review ? [] : stored.requiredChecks,
     CI_SETTLE_MS,
   )
+  // A failure can still arrive after this poll.
+  if (review && verdict.state !== "failed") return null
   if (verdict.state === "pending") return "stays"
-  if (review && verdict.state !== "failed") return "stays"
   // The person has one into the base branch, which can be another one.
   const pull = await forge.findPullRequest(repo, run.branch, target)
   if (!pull.ok) return null
@@ -3470,9 +3471,12 @@ export async function lateChecks(
   now: Date,
 ): Promise<boolean> {
   const standing = await lateStanding(db, run, now)
+  const leaveForReview = async () =>
+    (await move(db, run, { ciState: CI.review }, now)) !== null
+  if (standing === "stays" && run.protectedFiles.length) return leaveForReview()
   if (Array.isArray(standing)) {
     const facts = failed(standing)
-    if (mayNotReturn(run, facts.failed)) return false
+    if (mayNotReturn(run, facts.failed)) return leaveForReview()
     return (
       (await resumeRun(
         db,

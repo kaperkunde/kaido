@@ -306,6 +306,7 @@ export async function listOpenPulls(
       targetBranch: true,
       protectedFiles: true,
       protectedWhy: true,
+      sessionId: true,
       headSha: true,
       mergeNote: true,
       outcome: true,
@@ -551,6 +552,20 @@ export async function listOpenPulls(
     const ownRuns = (runsOn.get(`${pull.repoId}#${pull.number}`) ?? []).map(
       ([, run]) => run,
     )
+    // Give the original session its first check before offering a manual retry.
+    const checkingRepair =
+      run?.state === "pr_for_human" &&
+      run.prNumber === pull.number &&
+      run.protectedFiles.length > 0 &&
+      run.strategy !== "branch_only" &&
+      run.sessionId !== null &&
+      run.headSha === pull.headSha &&
+      run.ciState !== CI.review &&
+      run.issue.status !== "closed" &&
+      pull.fixing &&
+      pull.checks === "failed" &&
+      !pull.conflicts &&
+      !pullRun
     const solves =
       care &&
       onlyConflicts(pull) &&
@@ -587,6 +602,7 @@ export async function listOpenPulls(
               permission: waitsForPermission(holder),
             },
             needsPerson,
+            checkingRepair,
             turn,
             hold,
             advice:
@@ -641,6 +657,7 @@ export async function listOpenPulls(
       needsYou && github && !permission
         ? pullAsk({
             title: pull.title,
+            protectedReview: needsPerson && Boolean(touched),
             form: ended ? pullRun!.ask : null,
             change,
             know: toKnow({
@@ -725,7 +742,9 @@ export async function listOpenPulls(
         asksMerge: (ask?.recommended.action ?? "merge") === "merge",
         blocked: block !== null,
         draft,
-        testing: ["running", "unknown", "cancelled"].includes(pull.checks),
+        testing:
+          checkingRepair ||
+          ["running", "unknown", "cancelled"].includes(pull.checks),
         solves: alone ? (left?.who ?? (spent ? "day_limit" : "now")) : null,
         looking: opinion?.state === "looking",
         createdAt: new Date(pull.createdAt),
@@ -793,7 +812,7 @@ export async function listOpenPulls(
       hold,
       step,
       // Its rule only says what happens anyway.
-      opinion: alone && opinion?.byRule ? null : opinion,
+      opinion: (alone || checkingRepair) && opinion?.byRule ? null : opinion,
       toFix: toFix ? OPINION.fixFirst(toFix.summary ?? "") : null,
       protectedChange:
         touched && !merged && !closed

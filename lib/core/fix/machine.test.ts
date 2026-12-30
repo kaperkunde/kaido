@@ -822,6 +822,7 @@ describe("a change to a workflow", () => {
     expect(await read(id)).toMatchObject({
       state: "pr_for_human",
       strategy: "pr",
+      ciState: "needs review",
       protectedFiles: [file],
       protectedWhy: "Build on Linux.",
       prNumber: first.prNumber,

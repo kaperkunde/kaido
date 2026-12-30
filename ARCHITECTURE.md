@@ -1108,6 +1108,8 @@ wizard does not take it for the user's own first app.
   session's last commit. They can go back to that session under the limits
   below. The run switches to `pr` and keeps the protected files and reason
   through repairs and waits for checks. A person still merges it.
+  Scheduled pull care leaves these failures to that session. The card offers
+  a manual retry once the automatic repair stops (`CI.review`).
 - Where Kaido merges, failed checks and conflicts go back to the session first,
   with what failed before and what it did about that, quoted. The timeline keeps
   this (`lib/core/fix/returns.ts`). A person gets it when the last two failures

@@ -169,6 +169,21 @@ describe("a session on the pull request of a confidential issue", () => {
       })
   }
 
+  it("does not give a protected repair a second set of automatic attempts", async () => {
+    const repo = await bench.repo()
+    bench.open(repo.fullName, 1)
+    await fixes(repo)
+    await test.db.fixRun.updateMany({
+      data: {
+        headSha: "sha:topic-1",
+        sessionId: "original",
+        protectedFiles: [".github/workflows/build.yml"],
+      },
+    })
+    expect((await care(repo.orgId, "schedule")).started).toBe(0)
+    expect((await care(repo.orgId, "button")).started).toBe(1)
+  })
+
   it("is told to push neutral words", async () => {
     const repo = await bench.repo()
     bench.open(repo.fullName, 1)
