@@ -33,6 +33,7 @@ import type { PullVerdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import {
   CHECKS,
+  READING_RULE,
   SAVED_OUTPUT_RULE,
   SCRATCH_RULE,
   TEST_RULE,
@@ -252,6 +253,7 @@ export function buildPullTask(input: PullTaskInput): string {
     TEST_RULE,
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
+    READING_RULE,
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.reruns ? outsideRules(input.repo) : null,
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,
