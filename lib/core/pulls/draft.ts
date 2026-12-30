@@ -45,8 +45,21 @@ export type DraftWhy = {
 }
 
 const DESCRIPTION_MAX = 6000
+/** More than is kept: what is taken out makes it shorter. */
+const READ_MAX = 8000
 const SAID_MAX = 260
 const NEEDS_MAX = 5
+
+/**
+ * The start of it, up to the end of a word: half a secret is not known as one.
+ * Only a very long word is cut.
+ */
+function startOf(text: string): string {
+  if (text.length <= READ_MAX) return text
+  const start = text.slice(0, READ_MAX)
+  const end = Math.max(start.lastIndexOf(" "), start.lastIndexOf("\n"))
+  return end > DESCRIPTION_MAX ? start.slice(0, end) : start
+}
 
 /** What is kept of a description: plain text, without secrets or comments. */
 export function storedDescription(body: string): string {
@@ -57,7 +70,7 @@ export function storedDescription(body: string): string {
     .replace(/<details\b[\s\S]*?(?:<\/details>|$)/gi, "")
     // A package at a version is no address.
     .replace(/([\w-])@(?=\d+\.\d+\.\d)/g, "$1 ")
-  const lines = scrub(text)
+  const lines = scrub(startOf(text))
     .split(/\r?\n/)
     .map((line) =>
       line

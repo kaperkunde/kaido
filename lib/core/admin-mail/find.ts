@@ -10,6 +10,7 @@ import { EVENT_DETAIL } from "@/lib/strings/admin-mail"
 import { REASON } from "@/lib/strings/state"
 
 import type { AdminEvent } from "./events"
+import { pullLine } from "./line"
 import { wishes, type Wish } from "./settings"
 
 /**
@@ -49,9 +50,6 @@ const WHAT = {
   outage: true,
   mainBranch: true,
 } satisfies Prisma.IssueSelect
-
-const pullTitle = (repo: string, number: number, title?: string) =>
-  `${shortRepo(repo)} PR ${number}${title ? ` ${title}` : ""}`
 
 const pullKey = (repoId: string, number: number) => `${repoId}#${number}`
 
@@ -99,7 +97,7 @@ export async function mergedPulls(db: Db, from: Date, orgId?: string) {
       key: `pull_merged:${key}`,
       at,
       orgId: row.orgId,
-      title: pullTitle(row.repo.fullName, number, title),
+      title: pullLine(row.repo.fullName, number, title),
       path: paths.pull(row.repoId, number),
     })
   }
@@ -292,7 +290,7 @@ const SOURCES: Source[] = [
           ? { issueId: message.issueId }
           : message.repo && message.repoId && message.prNumber
             ? {
-                title: pullTitle(message.repo.fullName, message.prNumber),
+                title: pullLine(message.repo.fullName, message.prNumber),
                 path: paths.pull(message.repoId, message.prNumber),
               }
             : {}),
@@ -354,7 +352,7 @@ const SOURCES: Source[] = [
             key: `pull_opened:${pullKey(repoId, pull.number)}`,
             at: new Date(pull.createdAt),
             orgId: repo.orgId,
-            title: pullTitle(repo.fullName, pull.number, pull.title),
+            title: pullLine(repo.fullName, pull.number, pull.title),
             path: paths.pull(repoId, pull.number),
           })),
       )
@@ -460,7 +458,7 @@ async function askingIn(
           {
             event: "pull_needs_you",
             orgId,
-            title: pullTitle(pull.repo, pull.number, pull.title),
+            title: pullLine(pull.repo, pull.number, pull.title),
             detail: REASON[pull.at.reason](null),
             path: paths.pull(pull.repoId, pull.number),
           },

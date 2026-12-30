@@ -430,6 +430,28 @@ describe("the fixer's task", () => {
     expect(scrub("nothing here")).toBe("nothing here")
   })
 
+  it("scrubs each part of a text that runs on", () => {
+    expect(scrub("a@b.co+x@y.co, a@b, c@d.e.f")).toBe(
+      "[email][email], a@b, [email]",
+    )
+    expect(scrub("1http://me:pw@host https://host/a http://a:b")).toBe(
+      "1http://[redacted]@host https://host/a http://a:b",
+    )
+    expect(scrub("x-eyJa.b.c eyJa.b pcp_A1B2c3d4e5f6g7h8i pcp_name")).toBe(
+      "x-[redacted] eyJa.b [redacted] pcp_name",
+    )
+  })
+
+  it.each(["a", "a.", "_", "7", "eyJa-", "pcp_-", "a://b", "a@b-"])(
+    "scrubs a long word of %s at once",
+    (part) => {
+      const word = part.repeat(60_000 / part.length)
+      const start = performance.now()
+      expect(scrub(word)).toBe(word)
+      expect(performance.now() - start).toBeLessThan(1000)
+    },
+  )
+
   it("stays under the cap, keeps the first and newest, and says what it left", () => {
     const reports = Array.from(
       { length: 40 },

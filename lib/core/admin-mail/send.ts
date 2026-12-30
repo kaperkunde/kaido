@@ -8,7 +8,7 @@ import { ADMIN_MAIL, DAILY_MAIL, EVENTS } from "@/lib/strings/admin-mail"
 
 import { dailyText } from "./daily"
 import { DAILY, isAdminEvent } from "./events"
-import { issueLine, NAMED } from "./line"
+import { confidentialPulls, issueLine, NAMED } from "./line"
 
 /**
  * Sends what is due in the admins' outbox. What happened in the same minute
@@ -28,6 +28,12 @@ const INCLUDE = {
 } satisfies Prisma.AdminMailInclude
 
 type Row = Prisma.AdminMailGetPayload<{ include: typeof INCLUDE }>
+
+/** Its title is not that of a confidential issue's pull request any more. */
+const withoutTitle = (row: Row, kept: ReadonlyMap<string, string>): Row => ({
+  ...row,
+  title: kept.get(row.path ?? "") ?? row.title,
+})
 
 const about = (row: Row) =>
   row.issue
@@ -143,14 +149,18 @@ export async function sendAdminMail(
   await db.adminMail.deleteMany({
     where: { createdAt: { lt: new Date(now.getTime() - KEPT_MS) } },
   })
-  const due = await db.adminMail.findMany({
+  const found = await db.adminMail.findMany({
     where: { status: "pending", nextAttemptAt: { lte: now } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: BATCH,
     include: INCLUDE,
   })
   const count = { sent: 0, failed: 0 }
-  if (due.length === 0) return count
+  if (found.length === 0) return count
+  const kept = await confidentialPulls(db, [
+    ...new Set(found.flatMap(({ path, orgId }) => (path && orgId) ?? [])),
+  ])
+  const due = found.map((row) => withoutTitle(row, kept))
   const severalOrgs = (await db.organization.count()) > 1
   const mails = Map.groupBy(due, (row) =>
     row.event === DAILY ? row.id : row.userId,

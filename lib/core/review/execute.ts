@@ -28,7 +28,7 @@ import {
   type DeliveryRepo,
 } from "@/lib/core/fix/delivery"
 import { handedOver } from "@/lib/core/fix/handover"
-import { FROM_NOBODY } from "@/lib/core/fix/keyless"
+import { fromKeyless } from "@/lib/core/fix/keyless"
 import { findingNeedsPerson, untrustedNeedsPerson } from "@/lib/core/fix/origin"
 import { endRuns } from "@/lib/core/fix/end"
 import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
@@ -353,15 +353,6 @@ async function moveWatchers(
   })
 }
 
-/** Whether a part of it was sent without a key, by nobody known. */
-async function fromKeyless(db: Db, issueId: string): Promise<boolean> {
-  return (
-    (await db.report.count({
-      where: { issueId, ...FROM_NOBODY },
-    })) > 0
-  )
-}
-
 async function countSpam(db: Db, issueId: string): Promise<void> {
   const reporters = await db.report.findMany({
     where: { issueId },
@@ -470,7 +461,7 @@ export async function apply(
       const into = await duplicateTarget(db, issue, effect.duplicateOf)
       const why = [
         into.ok && effect.reopen && into.target.status === "closed" && !trusted
-          ? await reopenNeedsPerson(db, into.target)
+          ? await reopenNeedsPerson(db, issue, into.target)
           : null,
         // A report that only looks like it could bury a finding.
         into.ok &&

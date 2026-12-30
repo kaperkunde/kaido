@@ -161,4 +161,22 @@ No action is needed from the author.`,
     expect(kept).toBe("Hi\n\n[email] token=[redacted]\n\n@acme/sessions 1.2.3")
     expect(storedDescription("a ".repeat(9000)).length).toBeLessThan(6001)
   })
+
+  it("reads the start of a long description, up to the end of a word", () => {
+    const start = performance.now()
+    const kept = storedDescription(`Blocked by #12\n${"a".repeat(60_000)}`)
+    expect(performance.now() - start).toBeLessThan(1000)
+    expect(kept).toMatch(/^Blocked by #12\na+…$/)
+    expect(kept).toHaveLength(6000)
+
+    // What is taken out before it makes room for what is at the end.
+    const key = `-----BEGIN PRIVATE KEY-----\n${"x".repeat(7900)}\n-----END PRIVATE KEY-----`
+    expect(storedDescription(`${key}\n${"b".repeat(60)} sam@example.com`)).toBe(
+      "[redacted]",
+    )
+    const token = `password=${"x".repeat(7900)}`
+    expect(storedDescription(`${token} sam@${"b".repeat(200)}.com`)).toBe(
+      "password=[redacted]",
+    )
+  })
 })

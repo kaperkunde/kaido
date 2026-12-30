@@ -1,0 +1,1 @@
+- Mail to admins names the pull request of a confidential issue without its title, as it does the issue. Triage also asks you before it opens a trusted request again for a report that was sent without a key and that nobody confirmed. Long descriptions of drafts are read faster.
