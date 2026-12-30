@@ -17,16 +17,16 @@ export default async function MainBranchesPage() {
       </>
     )
   }
-  const { repositories, failing } = result
+  const { repositories, failing, settled } = result
   return (
     <>
       <PageHeader
         title={MAIN.title}
-        description={repositories.length > 0 && MAIN.count(failing)}
+        description={repositories.length > 0 && MAIN.count(failing, settled)}
       />
       <KeepFresh />
       {repositories.length > 0 ? (
-        <MainBranchCards withCards repos={repositories} />
+        <MainBranchCards repos={repositories} />
       ) : (
         <EmptyState title={MAIN.noRepos} />
       )}

@@ -5,7 +5,7 @@ import { listOpenPulls } from "@/lib/core/pulls/list"
 import type { Db } from "@/lib/db"
 import type { FixState, Prisma } from "@/lib/generated/prisma/client"
 
-import { storedRun } from "./checks"
+import { endedBefore, storedRun } from "./checks"
 
 /** What ran on the organization's main branches, from what is stored alone. */
 
@@ -21,10 +21,14 @@ export const MAIN_FIX = [
   "off",
   "choose_app",
   "closed",
+  "next_run",
   "soon",
   "no_app",
 ] as const
 export type MainFix = (typeof MAIN_FIX)[number]
+
+/** Its last run failed, and nobody has to do anything about that now. */
+const SETTLED: (MainFix | null)[] = ["closed", "next_run"]
 
 const ORDER = { failing: 0, running: 1, passing: 2 }
 
@@ -34,6 +38,9 @@ const withIssue = {
       select: {
         number: true,
         status: true,
+        closeReason: true,
+        closedAt: true,
+        updatedAt: true,
         appUndecided: true,
         fixRuns: {
           where: { reproduceOnly: false },
@@ -56,13 +63,19 @@ type Check = Prisma.MainBranchCheckGetPayload<typeof withIssue>
 const WAITING_PULL: FixState[] = ["pr_open", "pr_for_human"]
 
 function fixOf(
-  { issue }: Check,
+  { issue, latest }: Check,
   repo: { fixingEnabled: boolean; apps: unknown[] },
   paused: boolean,
 ): MainFix {
+  if (issue?.status === "closed") {
+    // A person let it be, whatever its next runs say.
+    if (issue.closeReason !== "fixed") return "closed"
+    const run = storedRun(latest)
+    if (run && endedBefore(run, issue)) return "next_run"
+  }
   if (repo.apps.length === 0) return "no_app"
-  if (!issue) return "soon"
-  if (issue.status === "closed") return "closed"
+  // It failed again after the fix: its issue opens again, or there is a new one.
+  if (!issue || issue.status === "closed") return "soon"
   if (issue.appUndecided) return "choose_app"
   const run = issue.fixRuns[0]
   const pull = Boolean(run && WAITING_PULL.includes(run.state))
@@ -146,7 +159,12 @@ export async function listMainBranches(
             step: row.step,
             errors: row.output,
             issueNumber: row.issue?.number ?? null,
+            issueOpen: row.issue !== null && row.issue.status !== "closed",
             fix,
+            fixedAt:
+              fix === "next_run"
+                ? (row.issue!.closedAt ?? row.issue!.updatedAt).toISOString()
+                : null,
             pull: fix === "pull_request" ? pullOf(row) : null,
           },
         ]
@@ -154,10 +172,13 @@ export async function listMainBranches(
       .sort(
         (a, b) =>
           ORDER[a.state] - ORDER[b.state] ||
+          Number(SETTLED.includes(a.fix)) - Number(SETTLED.includes(b.fix)) ||
           a.branch.localeCompare(b.branch) ||
           a.name.localeCompare(b.name),
       )
     const read = repo.mainBranchRead
+    const failed = checks.filter((check) => check.state === "failing")
+    const open = failed.filter((check) => !SETTLED.includes(check.fix))
     return {
       id: repo.id,
       fullName: repo.fullName,
@@ -166,7 +187,8 @@ export async function listMainBranches(
       /** Where a fix is merged once green, without anybody pressing Merge. */
       mergesInto:
         landing(repo, null) === "merge_dev" ? repo.targetBranch : null,
-      failing: checks.filter((check) => check.state === "failing").length,
+      failing: open.length,
+      settled: failed.length - open.length,
       checks,
       readAt: read?.readAt?.toISOString() ?? null,
       error: read?.error ?? null,
@@ -179,12 +201,16 @@ export async function listMainBranches(
   )
   return {
     failing: all.reduce((sum, repo) => sum + repo.failing, 0),
+    settled: all.reduce((sum, repo) => sum + repo.settled, 0),
     repositories: onlyFailing
       ? all
           .filter((repo) => repo.failing > 0)
           .map((repo) => ({
             ...repo,
-            checks: repo.checks.filter((check) => check.state === "failing"),
+            checks: repo.checks.filter(
+              (check) =>
+                check.state === "failing" && !SETTLED.includes(check.fix),
+            ),
           }))
       : all,
   }

@@ -112,6 +112,8 @@ export type IssueCardFacts = {
   pull: CardView | null
   /** The pull request that a new version waits for. */
   release?: { repoId: string; repo: string; number: number } | null
+  /** The last run of the workflow on a main branch that it is about. */
+  mainRun?: string | null
 }
 
 export const actButton = (
@@ -121,7 +123,7 @@ export const actButton = (
   confirm?: Confirm,
 ): CardButton => ({ kind, label, act, ...(confirm ? { confirm } : {}) })
 
-const https = (url: string | null | undefined) =>
+export const https = (url: string | null | undefined) =>
   url?.startsWith("https://") ? url : null
 
 /** Of a tool call. A person says yes to exactly what is sent. */
@@ -921,6 +923,7 @@ export function issueCard(facts: IssueCardFacts): CardView {
     return made ? [made] : []
   }
   const done = state.state === "done"
+  const mainRun = https(facts.mainRun)
   const actions: CardButton[] = done
     ? [actButton("reopen", BUTTON.reopen, { do: "reopen", number })]
     : [
@@ -948,6 +951,9 @@ export function issueCard(facts: IssueCardFacts): CardView {
             ? actButton("resume", BUTTON.resume, { do: "resume", number })
             : actButton("hold", BUTTON.hold, { do: "hold", number }),
         ),
+        ...(mainRun
+          ? [actButton("run", BUTTON.openRun, { do: "open", url: mainRun })]
+          : []),
       ]
   return {
     of: "issue",

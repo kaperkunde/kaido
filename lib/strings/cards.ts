@@ -54,6 +54,8 @@ export const BUTTON = {
   giveRead: "Let it read",
   onGithub: "Merge on GitHub",
   openPull: "Open pull request",
+  openRun: "Open the run",
+  openRepositories: "Open repositories",
   appSettings: "Open App settings",
   checkAgain: "Check again",
   tryNow: "Try now",
@@ -86,6 +88,7 @@ export const QUESTION = {
   close_pull_request: "Close this without merging?",
   onGithub: "Merge this one on GitHub?",
   onForge: "Merge this one where it is?",
+  linkApp: "Link an app to this repository?",
   workflows: "Give Kaido this permission on GitHub?",
   unclear: "Go on with what the fixer thinks best?",
 }

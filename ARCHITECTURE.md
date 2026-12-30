@@ -361,7 +361,8 @@ wizard does not take it for the user's own first app.
 
 ## The card
 
-- `lib/core/cards` makes one `CardView` from an issue or a pull request, with
+- `lib/core/cards` makes one `CardView` from an issue, a pull request or
+  a failure on a main branch, with
   its question, its answers and the fixed row of buttons in their order.
   `components/cards/work-card.tsx` draws it, on every screen. Neither has another
   way to show what waits.
@@ -526,6 +527,15 @@ wizard does not take it for the user's own first app.
   after a session at work has finished, and stops a fix that waits in the queue
   or for a person; a failure within a week reopens it. One
   a person closed otherwise stays closed until the workflow passed.
+- An issue closed as fixed after the last failure proves nothing, nor does
+  another workflow that passes. Until the workflow finishes a run, its check is
+  `next_run`: off the overview and the count of failures, and shown as waiting on
+  the page of main branches. This has no end of its own, as a workflow may run
+  once a month. Kaido starts no run (it may not, see above). A failure that a
+  person closed for another reason is off the overview as well.
+- Each failure is shown as a card (`lib/core/cards/main.ts`): that of its issue
+  while that is open, else one that says what it waits for. The overview leaves
+  out those whose card is above.
 - The AI issue reviewer judges it only when a person asks, and picks its app
   where several use the repository. It is not pushed to the forge, matched with reports or
   shown on the portal: its title names a repository.

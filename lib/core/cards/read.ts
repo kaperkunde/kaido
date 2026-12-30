@@ -4,6 +4,7 @@ import { ASKS_PERMISSION, askedPermission } from "@/lib/core/fix/permission"
 import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
 import { itemsOf } from "@/lib/core/issues/overview"
 import { rowInclude } from "@/lib/core/issues/query"
+import { storedRun } from "@/lib/core/main/checks"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { movesTo, moveWarning } from "@/lib/core/issues/move"
 import { accessAsked } from "@/lib/core/fix/access"
@@ -50,6 +51,11 @@ async function issueCardsOf(
       where: { id: issues },
       include: {
         ...rowInclude,
+        mainChecks: {
+          where: { state: "failing" },
+          take: 1,
+          select: { latest: true },
+        },
         forgeRepo: {
           select: { private: true, connection: { select: { provider: true } } },
         },
@@ -174,6 +180,7 @@ async function issueCardsOf(
           state.reason === "package" && run?.releaseRepoId
             ? await releasePull(db, orgId, run.releaseRepoId, now)
             : null,
+        mainRun: storedRun(row.mainChecks[0]?.latest)?.url ?? null,
         pull: state.pull ? (pulls.get(keyOf(state.pull)) ?? null) : null,
       }),
     )

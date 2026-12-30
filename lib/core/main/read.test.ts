@@ -92,6 +92,15 @@ describe("main branches", () => {
     ).map((entry) => entry.body)
   const shown = async () =>
     (await listMainBranches(test.db, repo.orgId)).repositories[0]!.checks
+  /** What the overview asks about. */
+  const failing = async () => {
+    const { repositories, ...counts } = await listMainBranches(
+      test.db,
+      repo.orgId,
+      { failing: true },
+    )
+    return { ...counts, checks: repositories.flatMap(({ checks }) => checks) }
+  }
   /** It failed long enough to be an issue. */
   const broken = async () => {
     shows(run(0, "failed"))
@@ -365,6 +374,7 @@ describe("main branches", () => {
       await pass(40)
       expect((await only()).status).toBe("closed")
       expect(await shown()).toMatchObject([{ fix: "closed" }])
+      expect(await failing()).toEqual({ failing: 0, settled: 1, checks: [] })
       shows(run(41, "passed"))
       await pass(42)
       shows(run(41, "passed"), run(43, "failed"))
@@ -373,6 +383,88 @@ describe("main branches", () => {
         { status: "closed" },
         { status: "waiting_review" },
       ])
+    })
+
+    describe("once its fix is merged, before it ran again", () => {
+      const ci = (minute: number) =>
+        run(minute, "passed", { key: "workflow:2", name: "ci" })
+      const fixed = async () => {
+        const issue = await broken()
+        const fix = await approve(issue.id)
+        await setRun(fix.id, "merged", { finishedAt: at(11) })
+        await test.db.issue.update({
+          where: { id: issue.id },
+          data: { status: "closed", closeReason: "fixed", closedAt: at(11) },
+        })
+        return issue
+      }
+
+      it("waits for its next run, whatever else passes", async () => {
+        const issue = await fixed()
+        shows(run(0, "failed"), ci(12))
+        for (const minute of [13, 60, 3 * 24 * 60]) await pass(minute)
+        expect(await failing()).toEqual({ failing: 0, settled: 1, checks: [] })
+        expect(await shown()).toMatchObject([
+          {
+            name: "release",
+            state: "failing",
+            fix: "next_run",
+            fixedAt: at(11).toISOString(),
+            issueNumber: issue.number,
+            issueOpen: false,
+          },
+          { name: "ci", state: "passing" },
+        ])
+        expect((await only()).status).toBe("closed")
+      })
+
+      it("is listed after what still has to be settled", async () => {
+        await fixed()
+        const other = { key: "workflow:3", name: "z-deploy" }
+        shows(run(0, "failed"), run(12, "failed", other))
+        await pass(13)
+        expect((await shown()).map(({ name }) => name)).toEqual([
+          "z-deploy",
+          "release",
+        ])
+      })
+
+      it("is over when that run passes", async () => {
+        await fixed()
+        shows(run(0, "failed"), run(20, "running"))
+        await pass(21)
+        expect(await shown()).toMatchObject([
+          { fix: "next_run", newerRunning: true },
+        ])
+        shows(run(0, "failed"), run(20, "passed"))
+        await pass(23)
+        expect(await shown()).toMatchObject([
+          { state: "passing", fix: null, fixedAt: null },
+        ])
+        expect(await failing()).toMatchObject({ failing: 0, settled: 0 })
+        expect((await only()).status).toBe("closed")
+      })
+
+      it.each([
+        ["a new run fails", run(20, "failed")],
+        ["the same run fails again", run(0, "failed", { finishedAt: at(20) })],
+      ])("asks again in the same issue when %s", async (_name, again) => {
+        const issue = await fixed()
+        shows(again)
+        for (const minute of [21, 31]) await pass(minute)
+        expect(await only()).toMatchObject({
+          id: issue.id,
+          status: "waiting_review",
+        })
+        expect(await failing()).toMatchObject({
+          failing: 1,
+          settled: 0,
+          checks: [{ fix: "ready", fixedAt: null, issueOpen: true }],
+        })
+        expect(
+          await test.db.fixRun.count({ where: { issueId: issue.id } }),
+        ).toBe(1)
+      })
     })
 
     it("asks nothing while a person holds it, and again after Resume", async () => {
