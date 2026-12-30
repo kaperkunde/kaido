@@ -823,12 +823,13 @@ describe("what a session is told of other work", () => {
     })
     const plain = await otherWork(test.db, await read(b.id))
     expect(plain!.text).toMatch(
-      /source="pull requests">\n40: Somebody's change \(branch feature\/x\)\n<\//,
+      /source="pull requests">\n40: Somebody's change \(branch feature\/x; files: src\/index\.ts\)\n<\//,
     )
     const run = { ...(await read(b.id)), trustedPerson: "github:1" }
     const shown = await otherWork(test.db, run)
     expect(shown!.waitFor).toEqual([a.number])
     expect(shown!.text).not.toMatch(/Export fails|Public words|Somebody/)
+    expect(shown!.text).toContain("40 (branch feature/x; files: src/index.ts)")
     const words = { issueNumber: a.number, note: "" }
     expect(
       await waitTarget(test.db, run, { ...words, until: "pull_request" }),
@@ -836,6 +837,82 @@ describe("what a session is told of other work", () => {
     expect(
       await waitTarget(test.db, run, { ...words, until: "merged" }),
     ).toMatchObject({ id: a.id })
+  })
+
+  it("names only branches that are on the remote, with their files", async () => {
+    const at = await setUp()
+    const mine = await fix(at)
+    const compare = fakes.forge.compare.bind(fakes.forge)
+    fakes.forge.compare = async (repo, base, head) =>
+      fakes.forge.branches.has(`${repo}:${head}`)
+        ? compare(repo, base, head)
+        : { ok: false, code: "NOT_FOUND", message: "Not there." }
+    const run = async (branch: string, files?: string[], hidden = false) => {
+      const issue = await makeIssue(test.db, {
+        appId: at.app.id,
+        confidential: hidden,
+      })
+      await makeFixRun(test.db, {
+        issueId: issue.id,
+        repoId: at.repo.id,
+        state: "paused",
+        branch,
+      })
+      if (!files) return
+      fakes.forge.branches.add(`${at.repo.fullName}:${branch}`)
+      fakes.forge.diffs.set(`${at.repo.fullName}:${branch}`, {
+        files,
+        additions: 1,
+        deletions: 0,
+      })
+    }
+    await run("claude/said-only")
+    await run("claude/pushed", ["src/a.ts", "src/b.ts"])
+    await run(
+      "claude/large",
+      Array.from({ length: 40 }, (_, i) => `src/large-${i}.ts`),
+    )
+    await run("claude/hidden", ["src/hole.ts"], true)
+    const pull = {
+      author: "x",
+      isBot: false,
+      draft: false,
+      base: "main",
+      ownBranch: true,
+      labels: [],
+      checks: "none",
+      conflicts: false,
+      createdAt: now.toISOString(),
+    }
+    await test.db.pullRequestSnapshot.create({
+      data: {
+        repoId: at.repo.id,
+        items: [
+          { ...pull, number: 41, title: "Gone", head: "feature/gone" },
+          {
+            ...pull,
+            number: 42,
+            title: "Theirs",
+            head: "main",
+            ownBranch: false,
+          },
+        ],
+      },
+    })
+    const row = await read(mine.id)
+    const shown = (await otherWork(test.db, row))!
+    expect(shown.text).not.toMatch(/said-only|feature\/gone|hole/)
+    expect(shown.text).toMatch(
+      /Branch: claude\/pushed\n(.*\n)?Files: src\/a\.ts, src\/b\.ts\n/,
+    )
+    expect(shown.text).toMatch(/src\/large-14\.ts, 25 more\n/)
+    expect(shown.text).toContain("Branch: claude/hidden")
+    expect(shown.text).toContain("41: Gone\n42: Theirs (from a fork)\n")
+    expect(shown.brief).toContain("Branch: claude/pushed")
+    expect(shown.brief).not.toContain("Files:")
+    // What a stranger pushed to a fork is no reading for a trusted run.
+    const kept = await otherWork(test.db, { ...row, trustedPerson: "github:1" })
+    expect(kept!.text).not.toMatch(/42|Gone/)
   })
 
   it("stays short", async () => {
