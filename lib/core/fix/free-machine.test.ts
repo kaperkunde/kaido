@@ -2,6 +2,8 @@ import { fail } from "@kaperkunde/next-kit"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
+import { reopenIssue } from "@/lib/core/issues/manage"
+import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { CHECKS, MACHINE } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -435,6 +437,74 @@ describe("a fix a person got because its checks took too long", () => {
   }
   const statesOf = async (ids: string[]) =>
     Promise.all(ids.map(async (id) => (await read(id)).state))
+
+  describe("whose issue was closed and opened again", () => {
+    const by = { userId: "user_x", name: "Kim" }
+    async function closed() {
+      const at = await timedOut()
+      await applyDecision(test.db, {
+        issueId: at.issueId,
+        source: "human",
+        by,
+        decision: { kind: "close", reason: "wont_fix", reasoning: "" },
+      })
+      at.set(check("passed"))
+      upToDate(at)
+      await later()
+      expect((await read(at.id)).state).toBe("pr_for_human")
+      return at
+    }
+    async function waitsForMerge(at: At) {
+      await later()
+      await later()
+      expect(await read(at.id)).toMatchObject({
+        state: "pr_for_human",
+        strategy: "pr",
+        outcome: CHECKS.reopened,
+      })
+      expect(at.into("dev")?.state).toBe("open")
+    }
+
+    it("is not merged for a report alike", async () => {
+      const at = await closed()
+      const old = await test.db.issue.findUniqueOrThrow({
+        where: { id: at.issueId },
+      })
+      const issue = await makeIssue(test.db, { appId: at.app.id })
+      await makeReport(test.db, { issueId: issue.id })
+      const done = await applyDecision(test.db, {
+        issueId: issue.id,
+        source: "ai",
+        decision: {
+          kind: "duplicate",
+          duplicateOf: old.number,
+          reopen: true,
+          reasoning: "The same.",
+        },
+      })
+      expect(done.ok).toBe(true)
+      const statusOf = async (id: string) =>
+        (await test.db.issue.findUniqueOrThrow({ where: { id } })).status
+      await later()
+      expect((await read(at.id)).state).toBe("pr_for_human")
+      expect(await statusOf(issue.id)).toBe("waiting_review")
+      expect(await statusOf(old.id)).toBe("closed")
+      // That it opens again is no yes to the merge.
+      await approveReview(test.db, { issueId: issue.id, by })
+      expect(await statusOf(old.id)).toBe("fix_running")
+      await waitsForMerge(at)
+    })
+
+    it("is not merged where a person opened it", async () => {
+      const at = await closed()
+      await test.db.issue.update({
+        where: { id: at.issueId },
+        data: { fixerSince: now },
+      })
+      await reopenIssue(test.db, { issueId: at.issueId, by, now })
+      await waitsForMerge(at)
+    })
+  })
 
   it("goes on one at a time for each target branch", async () => {
     const at = await timedOut()

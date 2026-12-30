@@ -1,6 +1,7 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { Decider } from "@/lib/core/contracts/seams"
+import { endApproval } from "@/lib/core/fix/end"
 import { liveRun } from "@/lib/core/fix/live"
 import { notifyWatchers } from "@/lib/core/notify"
 import { followByEmail } from "@/lib/core/portal/confirm"
@@ -129,26 +130,29 @@ export async function reopenIssue(
     // The fixer had it: a pull request that is still there is what it is at,
     // else a person says whether it tries again. Any other is triage's.
     const live = issue.fixerSince ? await liveRun(db, issueId) : null
-    await db.issue.update({
-      where: { id: issueId },
-      data: {
-        status: live
-          ? "fix_running"
-          : issue.appRouting
-            ? "new"
-            : issue.appUndecided
-              ? "waiting_review"
-              : "open",
-        closeReason: null,
-        closedAt: null,
-        openedAt: now,
-        duplicateOfId: null,
-        heldAt: null,
-        heldById: null,
-        heldByName: null,
-        // Looked at again on the next run.
-        lastReviewedAt: null,
-      },
+    await db.$transaction(async (tx) => {
+      await tx.issue.update({
+        where: { id: issueId },
+        data: {
+          status: live
+            ? "fix_running"
+            : issue.appRouting
+              ? "new"
+              : issue.appUndecided
+                ? "waiting_review"
+                : "open",
+          closeReason: null,
+          closedAt: null,
+          openedAt: now,
+          duplicateOfId: null,
+          heldAt: null,
+          heldById: null,
+          heldByName: null,
+          // Looked at again on the next run.
+          lastReviewedAt: null,
+        },
+      })
+      await endApproval(tx, issueId)
     })
     await db.activityEntry.create({
       data: {

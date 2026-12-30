@@ -203,6 +203,16 @@ async function goesOn(db: Db, now: Date) {
     await withIssueLock(id, async () => {
       const issue = await db.issue.findUnique({ where: { id } })
       if (issue?.status !== "open" || issue.heldAt) return
+      // It ended before the issue was opened again: a person says fix anew.
+      if (
+        !live &&
+        !issue.mainBranch &&
+        issue.openedAt &&
+        last.finishedAt &&
+        last.finishedAt <= issue.openedAt
+      ) {
+        return askToTryAgain(db, id, last, now, true)
+      }
       if (said) await answered(db, last, now)
       const queued = await queueFixRun(db, {
         issueId: id,

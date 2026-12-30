@@ -58,8 +58,25 @@ export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
 /** A duplicate of a closed issue that is not solved. */
 export const REOPEN = {
   reopened: (number: number) => `Opened again: #${number} is about the same`,
-  approval:
-    "The older issue is a trusted request and this report is not from who asked for it, so a person decides whether that one is opened again.",
+  /** Why a person decides. Two sentences: a card has room for no more. */
+  asks: (
+    issue: {
+      number: number
+      title: string
+      closeReason: keyof typeof VERDICT.close | null
+    },
+    why: "person" | "unmerged" | "trusted",
+  ) => {
+    const closed = issue.closeReason
+      ? VERDICT.close[issue.closeReason].replace("close", "closed")
+      : "closed"
+    const because = {
+      person: `${closed} by a person`,
+      unmerged: `${closed} while its fix was not merged`,
+      trusted: `${closed}, and it is a trusted request that somebody else reports now`,
+    }[why]
+    return `#${issue.number} was ${because}, so a person decides whether it opens again. It is about “${issue.title}”.`
+  },
   kaidos: (number: number) =>
     `#${number} cannot be opened again for this: Kaido opens and closes issues about an outage or a main branch by itself.`,
 }

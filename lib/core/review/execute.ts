@@ -463,18 +463,25 @@ export async function apply(
         .filter(Boolean)
         .join(" ") || null
     if (held) decision = heldBack(decision, held, trusted)
-    if (decision.kind === "duplicate") {
-      const into = await duplicateTarget(db, issue, decision.duplicateOf)
-      // A report that only looks like it could bury a finding.
-      const why =
-        into.ok && issue.confidential && !into.target.confidential
+    // Also where a person is asked already: the card says why it was closed.
+    const effect =
+      decision.kind === "human_review" ? decision.recommended : decision
+    if (effect.kind === "duplicate") {
+      const into = await duplicateTarget(db, issue, effect.duplicateOf)
+      const why = [
+        into.ok && effect.reopen && into.target.status === "closed" && !trusted
+          ? await reopenNeedsPerson(db, into.target)
+          : null,
+        // A report that only looks like it could bury a finding.
+        into.ok &&
+        decision.kind === "duplicate" &&
+        issue.confidential &&
+        !into.target.confidential
           ? confidentialCopy.intoOpen
-          : into.ok &&
-              decision.reopen &&
-              into.target.status === "closed" &&
-              !trusted
-            ? await reopenNeedsPerson(db, into.target)
-            : null
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" ")
       if (why) decision = heldBack(decision, why, trusted)
     }
     // One that ends with nothing but a person is that person's to begin.
