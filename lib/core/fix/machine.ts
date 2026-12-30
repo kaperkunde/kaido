@@ -94,7 +94,7 @@ import {
   pushedWork,
   withAsked,
   withSaid,
-  withoutKey,
+  withoutCode,
 } from "./ask-call"
 import { oneLine } from "./claude-sessions"
 import {
@@ -192,6 +192,7 @@ import {
 } from "./returns"
 import { readProtectedWhy } from "./protected"
 import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
+import { keyAgain, nextKeyCall } from "./run-key"
 import { hasSessionTools } from "./session-tools"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED, repairsChecks } from "./states"
@@ -601,7 +602,8 @@ async function start(
     : false
   const comments = await taskComments(db, issue.id, { tools: endTools })
   const pairs = await pairedFor(db, run, repo, issue, extra)
-  const toolCall = run.step === "fix" ? await newToolAccess(db, run) : null
+  const toolCall =
+    run.step === "fix" ? await newToolAccess(db, run, askCall) : null
   const toolsNamed =
     toolCall && verdict ? await namedTools(db, run, verdict.tools, now) : []
   const taskInput = {
@@ -708,7 +710,7 @@ async function start(
     {
       state: "starting",
       attempts: run.attempts + 1,
-      taskText: withoutKey(withoutKey(task, askCall), toolCall),
+      taskText: withoutCode(task, askCall),
       trustedReportIds: trusted ? used.map((report) => report.id) : [],
       toldConfidentialAt: issue.confidential ? now : null,
       reads: extra.reads,
@@ -1195,11 +1197,15 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!starting || (await heldMeanwhile(db, starting, run, now))) return
   // What it asked before the usage limit still stands.
   await mayAskAgain(db, { fixRunId: run.id }, run.limitedAt !== null)
+  const keyCall = await nextKeyCall(db, { fixRunId: run.id })
   const outside = await outsideWords(db, starting)
   const untoldYet = issue.confidential && !run.toldConfidentialAt
   const replies = await repliesFor(db, starting)
   const sent = await sendWaiting(db, starting, (comments) =>
-    resumeMessage(starting, comments, waited, outside, untoldYet, replies),
+    [
+      resumeMessage(starting, comments, waited, outside, untoldYet, replies),
+      ...(keyCall ? [keyAgain(keyCall)] : []),
+    ].join("\n\n"),
   )
   const limit = sent.ok ? null : limitInError(sent.message, now)
   if (limit) {

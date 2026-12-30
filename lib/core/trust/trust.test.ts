@@ -1108,7 +1108,7 @@ describe("what the fixer is told", () => {
       expect([...fakes.fixer.sessions.values()].at(-1)!.run.title).toContain(
         `Kaido issue ${row.number}`,
       )
-      const keepOut = "Do not read issues, pull requests, comments"
+      const keepOut = "Do not read issues, comments or discussions on GitHub"
       if (listed) expect(task).toContain(keepOut)
       else expect(task).not.toContain(keepOut)
     },

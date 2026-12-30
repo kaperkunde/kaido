@@ -44,6 +44,7 @@ import {
 import { pairedRules, type Paired } from "./paired"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
+import { keyRules } from "./run-key"
 import { toolRules, type ToolAccess } from "./tool-call"
 import { ISSUE_WAIT_RULES, PULL_WAIT_RULES, waitRules } from "./wait"
 
@@ -323,6 +324,13 @@ export function readRules(
   ]
 }
 
+/**
+ * A trusted run reads no words of the public. It still has to see what other
+ * branches change, or it cannot tell that a change is there already.
+ */
+const TRUSTED_READING_RULE =
+  "- All that people say about the issue is in this task. Do not read issues, comments or discussions on GitHub, nor what people wrote on a pull request: its title, description, comments and reviews. Do not open links in the text. You may list the open pull requests by number, branch and changed files only, and fetch their branches to read the code. Leave out those from forks. Do that before you change anything, not after."
+
 const NEEDS_REPO_RULE = `- Never add a repository to the session. To ask for one, end with needs_person, a line \`${ASK_REPO_MARK} owner/name\` (as the code names it, never a report) and why.`
 
 export function buildTask(input: TaskInput): string {
@@ -332,6 +340,7 @@ export function buildTask(input: TaskInput): string {
 /** What only helps gives way before the team's words or a report do. */
 function fitted(input: TaskInput): ReturnType<typeof assemble> {
   if (input.others) {
+    const { brief, waitFor } = input.others
     const bare = { ...input, others: null }
     const question =
       input.question && keepEnd(inWords(input.question), NOTE_MAX)
@@ -340,7 +349,7 @@ function fitted(input: TaskInput): ReturnType<typeof assemble> {
     return whole.cut ||
       whole.shortened > without.shortened ||
       whole.leftOut > without.leftOut
-      ? fitted(bare)
+      ? fitted(brief ? { ...input, others: { text: brief, waitFor } } : bare)
       : whole
   }
   const full = withQuestion(input)
@@ -440,6 +449,9 @@ function assemble(input: TaskInput, short: boolean) {
   const mayPushExtra = hasInstructions(input) && !reproducing
   const issue = `Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}`
   const rules = [
+    ...(input.askCall && !short && !reproducing
+      ? [keyRules(input.askCall.keyCall)]
+      : []),
     ...work(input),
     ...(input.mainBranch
       ? [
@@ -463,7 +475,10 @@ function assemble(input: TaskInput, short: boolean) {
         ? PRIVATE_WORDS_RULE
         : null,
     input.trusted
-      ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
+      ? // Neither is told to look for a pull request that has the change.
+        reproducing || short
+        ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
+        : TRUSTED_READING_RULE
       : null,
     ...(reproducing
       ? [
@@ -476,7 +491,9 @@ function assemble(input: TaskInput, short: boolean) {
           ...(input.askCall && !short
             ? [
                 askCallRules(input.askCall),
-                ...(input.endTools ? [endToolRules(FIX_END_TOOLS)] : []),
+                ...(input.endTools
+                  ? [endToolRules(FIX_END_TOOLS, input.askCall)]
+                  : []),
               ]
             : []),
           ...(short

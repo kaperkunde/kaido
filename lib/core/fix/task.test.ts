@@ -633,7 +633,37 @@ describe("the team's instructions", () => {
 
   it("keeps a trusted request from being read elsewhere", () => {
     const rules = buildTask({ ...given, trusted: true })
-    expect(rules).toContain("Do not read issues, pull requests, comments")
+    expect(rules).toContain("Do not read issues, comments or discussions")
+    expect(rules).toContain("nor what people wrote on a pull request")
+  })
+
+  it("lets a trusted fix look at the code of open pull requests", () => {
+    const rules = buildTask({ ...given, trusted: true })
+    expect(rules).toContain("KAIDO-WAIT: pull request")
+    expect(rules).toContain("You may list the open pull requests by number")
+    expect(rules).not.toContain("Do not read issues, pull requests")
+    const reproducer = buildTask({ ...given, trusted: true, step: "reproduce" })
+    expect(reproducer).toContain("Do not read issues, pull requests, comments")
+  })
+
+  it("leaves out the files of other work before the other work", () => {
+    const others = {
+      text: `Other work\nFiles: ${"f".repeat(2500)}`,
+      brief: "Other work",
+      waitFor: [240],
+    }
+    const fits = (length: number) =>
+      buildTask({
+        ...given,
+        trusted: true,
+        others,
+        reports: ["r".repeat(length)],
+      })
+    const tasks = Array.from({ length: 100 }, (_, i) => fits(i * 200))
+    const at = tasks.findIndex((task) => !task.includes("Files: fff"))
+    expect(at).toBeGreaterThan(0)
+    expect(tasks[at]).toContain("\nOther work\n")
+    expect(tasks[at]).toContain("You can wait for: 240.")
   })
 
   describe("and the room a task has", () => {

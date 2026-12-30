@@ -18,6 +18,7 @@ import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeIssue, makeRepo } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { pullBench } from "@/test/pulls"
+import { askKeyCall, codeIn, keyFor } from "@/test/run-key"
 
 import { ASK_CALLS_MAX, handleAsk } from "./ask-call"
 import { addFixerComment } from "./comments"
@@ -63,7 +64,7 @@ async function pass(minutes = 1) {
 const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
 const session = async (id: string) =>
   fakes.fixer.sessions.get((await read(id)).sessionId!)!
-const keyIn = (task: string) => /kd_ask_[\w-]+/.exec(task)?.[0]
+const keyIn = (task: string) => keyFor(test.db, task)
 
 /** A fix whose session is at work, and the key in its task. */
 async function running() {
@@ -81,7 +82,7 @@ async function running() {
   await pass()
   const { id } = queued.fixRun
   const { task } = (await session(id)).run
-  return { id, issue, repo, task, key: keyIn(task)! }
+  return { id, issue, repo, task, key: (await keyIn(task))! }
 }
 
 let caller = 0
@@ -116,23 +117,72 @@ const cards = (issueId: string) =>
 const NEEDS = "KAIDO-ABANDON: needs_person"
 
 describe("the key", () => {
-  it("is in the task that is sent, and nowhere in what is stored", async () => {
+  it("is in no task, whose code is nowhere in what is stored", async () => {
     const { id, key, task } = await running()
+    const code = codeIn(task)!
+    expect(task).not.toContain("kd_ask_")
     expect(task).toContain("https://kaido.example/api/v1/ask")
     const run = await read(id)
-    expect(run.taskText).toBe(task.replaceAll(key, "[the key of this run]"))
+    expect(run.taskText).toBe(task.replaceAll(code, "[a code for this run]"))
     const row = await test.db.askKey.findUniqueOrThrow({
       where: { fixRunId: id },
     })
     expect(row.keyHash).toBe(hashToken(key))
     expect(JSON.stringify([run, row])).not.toContain(key)
-    expect(scrub(`I used ${key} for it`)).toBe("I used [redacted] for it")
+    expect(JSON.stringify([run, row])).not.toContain(code)
+    for (const secret of [key, code]) {
+      expect(scrub(`I used ${secret} for it`)).toBe("I used [redacted] for it")
+    }
+  })
+
+  it("is given once for a code, and only while that is new", async () => {
+    const { id, key, task } = await running()
+    expect((await askKeyCall(test.db, codeIn(task))).status).toBe(401)
+    expect((await askKeyCall(test.db)).status).toBe(401)
+    expect((await call(key)).status).toBe(200)
+    // A code is no key, and an old one is nothing.
+    const { text: code } = await askKeyCall(test.db, key)
+    await test.db.askKey.update({
+      where: { fixRunId: id },
+      data: { codeUntil: new Date(Date.now() - 1000) },
+    })
+    expect((await askKeyCall(test.db, code)).status).toBe(401)
+    expect((await call(key)).status).toBe(200)
+  })
+
+  it("is given to one of two that ask at once", async () => {
+    const { key } = await running()
+    const { text: code } = await askKeyCall(test.db, key)
+    const both = await Promise.all([
+      askKeyCall(test.db, code),
+      askKeyCall(test.db, code),
+    ])
+    expect(both.map(({ status }) => status).sort()).toEqual([200, 401])
+  })
+
+  it("is renewed by the message that sends a session on", async () => {
+    const { id, key, issue } = await running()
+    await say(id, `${NEEDS}\nI need you.\n${askLine()}`)
+    // Nothing is given out while no session is at work.
+    expect((await askKeyCall(test.db, key)).status).toBe(401)
+    await addFixerComment(test.db, {
+      issueId: issue.id,
+      body: "Take the first.",
+      by: { userId: null, name: "Sam" },
+      now,
+    })
+    await pass()
+    const { messages } = await session(id)
+    const next = await keyFor(test.db, messages.at(-1)!)
+    expect(next).toBeDefined()
+    expect((await call(key)).status).toBe(401)
+    expect((await call(next)).status).toBe(200)
   })
 
   it("is not made where the call would not go over https", async () => {
     setUrl("http://localhost:3000")
     const { id, task } = await running()
-    expect(keyIn(task)).toBeUndefined()
+    expect(codeIn(task)).toBeUndefined()
     expect(task).toContain("KAIDO-ASK:")
     expect(await test.db.askKey.count({ where: { fixRunId: id } })).toBe(0)
   })
@@ -150,7 +200,7 @@ describe("the key", () => {
     await pass()
     const { task } = (await session(queued.fixRun.id)).run
     expect(task).toContain("KAIDO-REPRODUCED")
-    expect(keyIn(task)).toBeUndefined()
+    expect(codeIn(task)).toBeUndefined()
   })
 
   it("asks for its own run only", async () => {
@@ -187,7 +237,7 @@ describe("the key", () => {
     const { id, key } = await running()
     await say(id, "I give up.")
     await pass()
-    const next = keyIn((await session(id)).run.task)
+    const next = await keyIn((await session(id)).run.task)
     expect(next).toBeDefined()
     expect(next).not.toBe(key)
     expect((await call(key)).status).toBe(401)
@@ -464,7 +514,7 @@ describe("a session on a pull request", () => {
     expect(pressed).toMatchObject({ ok: true })
     await bench.pass()
     const run = await bench.run(repo.id)
-    const key = keyIn(fakes.fixer.sessions.get(run.sessionId!)!.run.task)
+    const key = await keyIn(fakes.fixer.sessions.get(run.sessionId!)!.run.task)
     return { repo, run, key }
   }
 
@@ -496,6 +546,23 @@ describe("a session on a pull request", () => {
     })
     await bench.pass()
     expect((await bench.run(repo.id)).ask).toEqual(PULL)
+  })
+
+  it("gets a new key when it is sent on after the usage limit", async () => {
+    const { repo, run, key } = await atWork()
+    fakes.fixer.set(run.sessionId!, {
+      state: "turn_ended",
+      limitedUntil: new Date(bench.now().getTime() + 5 * 60_000).toISOString(),
+      lastMessage: { text: "You've hit your limit." },
+    })
+    await bench.pass()
+    expect((await bench.run(repo.id)).limitedAt).not.toBeNull()
+    await bench.pass(30)
+    const { messages } = fakes.fixer.sessions.get(run.sessionId!)!
+    expect(messages).toHaveLength(1)
+    const next = await keyFor(test.db, messages[0]!)
+    expect((await call(key, PULL)).status).toBe(401)
+    expect((await call(next, PULL)).status).toBe(200)
   })
 
   it("asks with its own key and its own choices", async () => {

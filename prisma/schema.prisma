@@ -2121,8 +2121,12 @@ model FixRun {
 /// deleted when the run ends.
 model AskKey {
   id        String    @id @default(cuid())
-  /// SHA-256 hex of the whole key. The key itself is never stored.
-  keyHash   String    @unique
+  /// SHA-256 hex of the whole key. The key itself is never stored. Null: the
+  /// session has not got one yet (`lib/core/fix/run-key.ts`).
+  keyHash   String?   @unique
+  /// The same of a code that works once: for the key, or for one tool call.
+  codeHash  String?   @unique
+  codeUntil DateTime?
   /// One of the two.
   fixRunId  String?   @unique
   fixRun    FixRun?   @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
@@ -2139,11 +2143,12 @@ model AskKey {
   createdAt DateTime  @default(now())
 }
 
-/// What the session of a fix run uses the connected PCP's tools with.
+/// That the session of a fix run may use the connected PCP's tools. It does so
+/// with the key of its run (`AskKey`).
 model ToolKey {
   id        String   @id @default(cuid())
-  /// SHA-256 hex of the whole key. The key itself is never stored.
-  keyHash   String   @unique
+  /// Of a key for these alone, as sessions had one before. Null: none.
+  keyHash   String?  @unique
   fixRunId  String   @unique
   fixRun    FixRun   @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())

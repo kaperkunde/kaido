@@ -12,7 +12,7 @@ export const replyRule = (tools: boolean) =>
   [
     `The team wrote this in Kaido's chat and reads your answer there. Answer in a few plain sentences${
       tools
-        ? ": with the tool answer_chat of Kaido's MCP server if you have it, with the key of this run. Without it, put"
+        ? ": with the tool answer_chat of Kaido's MCP server if you have it, with a new code as its key, as your task says. Without it, put"
         : ". Put your answer"
     } at the very end of your last message, after everything else:`,
     `${REPLY_MARK} <your answer>`,

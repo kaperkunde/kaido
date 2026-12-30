@@ -26,6 +26,7 @@ import { makeAdmin, makeIssue, makeReport } from "@/test/factories"
 import { fakePcp } from "@/test/fake-pcp"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { pullBench } from "@/test/pulls"
+import { keyFor } from "@/test/run-key"
 
 import { appTools, restrictTools, turnToolsOn } from "./apps"
 import {
@@ -120,7 +121,7 @@ async function setUp(on = true) {
 const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
 const session = async (id: string) =>
   fakes.fixer.sessions.get((await read(id)).sessionId!)!
-const keyIn = (task: string) => /kd_tools_[\w-]+/.exec(task)?.[0]
+const keyIn = (task: string) => keyFor(test.db, task)
 
 async function fix(
   { repo, app }: Awaited<ReturnType<typeof setUp>>,
@@ -139,7 +140,7 @@ async function fix(
   await bench.pass()
   const { id } = queued.fixRun
   const { task } = (await session(id)).run
-  return { id, issue, task, key: keyIn(task) }
+  return { id, issue, task, key: await keyIn(task) }
 }
 
 /** A fix of what the fixer of another run filed. */
@@ -645,19 +646,19 @@ describe("a fixer", () => {
     // Also where it is switched on, as after disconnecting.
     await turnToolsOn(test.db, at.of)
     const without = await fix(at)
-    expect(without.key).toBeUndefined()
     expect(without.task).not.toMatch(/pcp|api\/v1\/tools/i)
     await restrictTools(test.db, { ...at.of, off: true }, bench.now())
     await connect(at.repo.orgId)
-    expect((await fix(at)).key).toBeUndefined()
+    expect((await fix(at)).task).not.toMatch(/pcp|api\/v1\/tools/i)
+    expect(await test.db.toolKey.count()).toBe(0)
     await turnToolsOn(test.db, at.of)
     const { id, key, task } = await fix(at)
     expect(task).toContain("https://kaido.example/api/v1/tools")
     const run = await read(id)
     expect(run.taskText).not.toContain(key)
+    expect(task).not.toMatch(/kd_(ask|tools)_/)
     const row = await test.db.toolKey.findFirstOrThrow()
-    expect(row.keyHash).toBe(hashToken(key!))
-    expect(scrub(`with ${key}`)).toBe("with [redacted]")
+    expect(row).toMatchObject({ fixRunId: id, keyHash: null })
   })
 
   it("finds the tools of PCP's servers, and never PCP's own", async () => {
@@ -675,6 +676,23 @@ describe("a fixer", () => {
       expect((await send(key, { ...FIND, tool })).status).toBe(400)
     }
     expect(pcp.ran).toEqual([])
+  })
+
+  it("cannot use them with the key of a run that may use none", async () => {
+    const at = await setUp()
+    await restrictTools(test.db, { ...at.of, off: true }, bench.now())
+    const { key } = await fix(at)
+    expect(key).toBeDefined()
+    expect((await send(key, FIND)).status).toBe(401)
+  })
+
+  it("goes on with the key it had for tools alone", async () => {
+    const { id } = await fix(await setUp())
+    await test.db.toolKey.update({
+      where: { fixRunId: id },
+      data: { keyHash: hashToken("kd_tools_before") },
+    })
+    expect((await send("kd_tools_before", FIND)).said.state).toBe("waiting")
   })
 
   it("cannot use a key that is wrong, or whose run ended", async () => {

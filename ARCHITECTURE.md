@@ -143,8 +143,10 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   so approving it cannot merge. A fix a person picks for it is a pull request
   too, unless they name a merge.
 - The fixer's task holds only the trusted text, whole, and says to read nothing
-  else on GitHub. Trust is checked again when the run starts and before the
-  merge; `.github/**` is protected. How many a person asks for is not limited.
+  else that people wrote on GitHub. It may list open pull requests by number,
+  branch and files, and read the code of those not from a fork. Trust is
+  checked again when the run starts and before the merge; `.github/**` is
+  protected. How many a person asks for is not limited.
 - Confirming a proposed person looks their account up again by its id.
 - With `Organization.askUntrusted` (on by default) everybody else's reports wait
   for a person before a fix, by code and not by the rules' text
@@ -1056,10 +1058,12 @@ wizard does not take it for the user's own first app.
   at once on one issue or one pull request.
 - Overlap is repaired afterwards, not predicted. A task lists the other work
   (`lib/core/fix/inflight.ts`): at most 3,000 characters, the first to go when
-  the task is full. Public words in it are quoted, and a trusted run gets
-  numbers, states and branches only. It stands after the issue's own reports,
-  whose heading names the issue: right before them, they were read as reports
-  about the last issue in the list.
+  the task is full, its file names before the rest. A branch is named only when
+  the forge has it, with the files it changes (not for a confidential issue).
+  Public words in it are quoted, and a trusted run gets numbers, states,
+  branches and file names only, and nothing of a fork. It stands after the
+  issue's own reports, whose heading names the issue: right before them, they
+  were read as reports about the last issue in the list.
 - A session that depends on another fix ends with `KAIDO-WAIT: <issue> merged`
   or `pull_request` (`lib/core/fix/wait.ts`). Only the number and the word have
   an effect, and a pushed change counts over them. It is not offered to a test
@@ -1583,10 +1587,18 @@ that fills a seam there must keep honouring its override.
   with a note about its change, no longer asks. Nor does one that pushed more
   work after it asked (`AskKey.askedAt` against the forge's `readLastPush`) and
   does not say needs_person at the end: its work is taken as usual.
-- Every session that may ask gets a key of its own in its task. The stored task
-  has it left out, `scrub` takes it out of a session's words, and the database
-  has its hash. It works while a session of that run is at work, and is deleted
-  when the run ends. A run taken up again after that asks in its last message.
+- Every session that may ask has a key of its own. A session's conversation is
+  kept, so the key is never in a task or a message. Those have a code (`lib/core/fix/run-key.ts`) that works once and for 30
+  minutes: the session sends it to `POST /api/v1/key` first of all, and curl puts
+  the key into a file that later calls name (`-H @file`). The sessions protocol
+  has no way to give a session a secret as it starts.
+- A session that is sent on gets a new code, as its machine and that file may be
+  gone. The key it had works until it uses the code. Where a session gets no key,
+  it says what it has to in its last message.
+- The stored task has the code left out, `scrub` takes codes and keys out of a
+  session's words, and the database has their hashes. A key works while a session
+  of that run is at work, and is deleted when the run ends. A run taken up again
+  after that asks in its last message.
 - Ten calls each time a session is started or sent on, good or bad.
 - With a leaked key somebody could put a wrong question on that run's card, so
   that the run waits for a person, or use up its calls. The key reads nothing and
@@ -1596,8 +1608,10 @@ that fills a seam there must keep honouring its override.
   pull request session ends: `ask_person`, `end_without_change`, `wait_for`,
   `hand_over_change` and `end_pull_request_work`. `start_session` gives a session
   no MCP server of its own, so a team adds it to the repository's `.mcp.json`.
-  That is the same for every session, so each call has the run's key as an
-  argument. Listing the tools takes none. It is not the admins' server.
+  That is the same for every session, so each call names its run by an
+  argument. That is part of the conversation too, so it is a code for one call,
+  which `POST /api/v1/key` gives for the key. Listing the tools
+  takes none. It is not the admins' server.
 - A task, and what a session is sent later, names those tools only where the
   session gets them: `hasSessionTools` (`lib/core/fix/session-tools.ts`) looks for
   this address in that file, and a session with several repositories does not load
@@ -1651,12 +1665,12 @@ that fills a seam there must keep honouring its override.
   second use ends the sign-in, so a renewal holds the row (`pcpToken`). Kaido
   sends nothing to another origin than the address the admin gave, whatever the
   answers name (`pcpFetch`), and follows no redirect.
-- A fix session gets a key of its own for `POST /api/v1/tools`
-  (`lib/core/fix/tool-call.ts`), handled like the one for `/api/v1/ask`, only if
-  its app has `fixerTools` on. It can search, read what a tool takes, ask for a
+- A fix session may use `POST /api/v1/tools` (`lib/core/fix/tool-call.ts`), with
+  the key it has for `/api/v1/ask`, only if its app has `fixerTools` on when it
+  starts (`ToolKey`). It can search, read what a tool takes, ask for a
   call and read what came of one. Only tools of the servers in PCP have a name
   here (`TOOL_NAME`): PCP's own, such as its memories, do not. Pull request runs
-  and runs that only reproduce get no key.
+  and runs that only reproduce may not.
 - Triage can search and read what a tool takes too, under the same switch
   (`lib/core/review/tools.ts`), a few times for each issue. It has no way to call
   one. Its verdict names tools the fix will need (`Verdict.tools`), only from
