@@ -38,6 +38,14 @@ export const FIXERS = {
   token: "Token",
   connect: "Connect",
   connecting: "Connecting…",
+  proposedTitle: "Proposed providers",
+  proposedHint:
+    "Each gets nothing until you connect it. Its token goes to this address, so connect only one you know.",
+  proposedBy: (name: string, agent: boolean) =>
+    `Proposed by ${agent ? `an agent of ${name}` : name}`,
+  reconnects: "It is connected, but does not answer. This replaces its token.",
+  lastTry: (why: string) => `The last try failed. ${why}`,
+  discard: "Discard",
 
   install: "Set up on the server",
   unnamed: "Connected provider",
@@ -63,7 +71,16 @@ export const FIXERS = {
   badUrl:
     "Enter the server’s https address. http is only for a host in your own network.",
   alreadyInstall: "That provider is already set up on the server.",
-  noAnswer: "It did not answer, or did not take the token.",
+  problems: {
+    unreachable:
+      "Kaido could not reach a server at this address. Check that it runs, and that the machine Kaido runs on can find and reach it: a name or address of another private network needs a route from there.",
+    token_refused: "The server answered, but did not take the token.",
+    not_a_provider:
+      "Something answered at this address, but not as an Agent Sessions server. Check the path: it often ends in /mcp.",
+  },
+  noProposal: "That proposal is not there any more.",
+  manyProposals:
+    "Ten proposals wait already. Connect or discard some of them first.",
   wholeOrder: "Give every provider once.",
   installStays:
     "This one is set up on the server and can only be turned off here.",

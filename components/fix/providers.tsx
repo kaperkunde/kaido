@@ -19,6 +19,7 @@ import {
   allowFixerProviderAction,
   connectFixerProviderAction,
   disconnectFixerProviderAction,
+  discardFixerProposalAction,
   setFixerChoiceAction,
   updateFixerProviderAction,
 } from "@/lib/actions/fix"
@@ -49,12 +50,23 @@ export type ProviderRow = {
   limited: { triesAt: string | null } | null
 }
 
+export type ProposalRow = {
+  id: string
+  url: string
+  provider: string | null
+  proposedBy: string
+  throughAgent: boolean
+  problem: keyof typeof FIXERS.problems | null
+}
+
 /** Where fixes run, and which one a new run gets. */
 export function Providers({
   providers,
+  proposals,
   choice,
 }: {
   providers: ProviderRow[]
+  proposals: ProposalRow[]
   choice: "automatic" | "order"
 }) {
   const router = useRouter()
@@ -138,6 +150,24 @@ export function Providers({
             </li>
           ))}
         </ol>
+        {proposals.length > 0 && (
+          <section className="flex flex-col gap-3 border-t pt-4">
+            <h3>{FIXERS.proposedTitle}</h3>
+            <p className="text-muted-foreground text-sm">
+              {FIXERS.proposedHint}
+            </p>
+            <ul className="flex flex-col gap-3">
+              {proposals.map((one) => (
+                <li
+                  key={one.id}
+                  className="border-warning rounded-card flex flex-col gap-3 border p-4"
+                >
+                  <Proposal proposal={one} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <Disclosure title={FIXERS.connectTitle}>
           <Connect />
         </Disclosure>
@@ -261,11 +291,46 @@ function Provider({
   )
 }
 
-function Connect() {
+function Proposal({ proposal }: { proposal: ProposalRow }) {
+  const router = useRouter()
+  const { pending, error, run } = useRun()
+
+  return (
+    <>
+      <p className="font-mono text-sm break-all">{proposal.url}</p>
+      <div className="text-muted-foreground flex flex-col gap-1 text-sm">
+        <p>{FIXERS.proposedBy(proposal.proposedBy, proposal.throughAgent)}</p>
+        {proposal.provider && <p>{FIXERS.reconnects}</p>}
+        {proposal.problem && (
+          <p>{FIXERS.lastTry(FIXERS.problems[proposal.problem])}</p>
+        )}
+      </div>
+      <Connect to={proposal.url} />
+      <Button
+        variant="outline"
+        className={`${TARGET} self-start`}
+        disabled={pending}
+        onClick={() =>
+          run(
+            () => discardFixerProposalAction({ proposal: proposal.id }),
+            () => router.refresh(),
+          )
+        }
+      >
+        {FIXERS.discard}
+      </Button>
+      <FormError error={error} />
+    </>
+  )
+}
+
+/** `to`: the address that was proposed. Only its token is asked for. */
+function Connect({ to }: { to?: string }) {
   const router = useRouter()
   const { pending, error, run } = useRun()
   const id = useId()
-  const [url, setUrl] = useState("")
+  const [typed, setUrl] = useState("")
+  const url = to ?? typed
   const [token, setToken] = useState("")
 
   return (
@@ -283,19 +348,23 @@ function Connect() {
         )
       }}
     >
-      <p className="text-muted-foreground text-sm">{FIXERS.connectHint}</p>
-      <Field label={FIXERS.url} htmlFor={`${id}-url`}>
-        <Input
-          id={`${id}-url`}
-          className="min-h-11"
-          type="url"
-          placeholder="https://sessions.example.org/mcp"
-          autoComplete="off"
-          required
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-        />
-      </Field>
+      {to === undefined && (
+        <>
+          <p className="text-muted-foreground text-sm">{FIXERS.connectHint}</p>
+          <Field label={FIXERS.url} htmlFor={`${id}-url`}>
+            <Input
+              id={`${id}-url`}
+              className="min-h-11"
+              type="url"
+              placeholder="https://sessions.example.org/mcp"
+              autoComplete="off"
+              required
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          </Field>
+        </>
+      )}
       <Field label={FIXERS.token} htmlFor={`${id}-token`}>
         <Input
           id={`${id}-token`}

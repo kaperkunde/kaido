@@ -776,6 +776,11 @@ wizard does not take it for the user's own first app.
   paused (`pauseView`) only once none of them has usage left.
 - One connected in the settings may be in a network of one's own, but not at a
   link-local address (`lib/core/fix/reach.ts`).
+- An agent can propose one (`lib/core/fix/proposals.ts`, `FixerProposal`): an
+  address and nothing else, so no token passes through a model. It is a table of
+  its own, so that nothing that picks or asks a provider ever sees it, and Kaido
+  sends nothing there: an agent must not make it look around its network. An
+  admin's `connectFixer` with that address ends it, or keeps why it failed.
 - `fixPass` asks before a run's next step starts a session or sends one on: a
   session that is there goes on where it is (`mayGoOn`), and a new one gets a
   provider from `chooseFixer` (`lib/core/fix/choose.ts`). A run that waits for

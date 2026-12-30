@@ -23,7 +23,13 @@ import {
 import { environmentAt } from "@/lib/core/fix/choose"
 import { fixerName, fixerRows, INSTALL } from "@/lib/core/fix/fixer"
 import {
+  discardProposal,
+  fixerProposals,
+  proposeFixer,
+} from "@/lib/core/fix/proposals"
+import {
   chooseHow,
+  connectProblem,
   disconnectFixer,
   fixerChoice,
   updateFixer,
@@ -62,6 +68,7 @@ import {
 } from "@/lib/generated/prisma/enums"
 import { permissionSteps } from "@/lib/core/pulls/block"
 import { overtakenIn, overtakenSchema } from "@/lib/core/pulls/in-main"
+import { absolute, paths } from "@/lib/core/urls"
 import { KAIDO_PROBLEMS } from "@/lib/strings/findings"
 
 const id = z.string().min(1).max(64)
@@ -1084,6 +1091,30 @@ export const getFixerStatus = defineAction({
     pause: pauseOut,
     choice,
     providers: z.array(providerView).describe("In their order."),
+    proposals: z
+      .array(
+        z.object({
+          id: z.string(),
+          url: z.string(),
+          provider: z
+            .string()
+            .nullable()
+            .describe(
+              "The connected provider with this address, which gets a new token.",
+            ),
+          proposedBy: z.string(),
+          throughAgent: z.boolean(),
+          proposedAt: z.string(),
+          problem: connectProblem
+            .nullable()
+            .describe(
+              "Why the last try to connect it failed. unreachable: no server answers there from the machine Kaido runs on. token_refused: it did not take the token. not_a_provider: what answers is no Agent Sessions server. Null: not tried yet.",
+            ),
+        }),
+      )
+      .describe(
+        "Proposed (propose_fixer_provider), and used for nothing until an admin connects them in the browser.",
+      ),
   }),
   async run(ctx) {
     const providers = await fixerProviders(ctx.db, ctx.now, 0)
@@ -1092,6 +1123,7 @@ export const getFixerStatus = defineAction({
       pause: pauseOf(await pauseView(ctx.db, ctx.now)),
       choice: await fixerChoice(ctx.db),
       providers: providers.map(viewProvider),
+      proposals: await fixerProposals(ctx.db),
     })
   },
 })
@@ -1126,7 +1158,7 @@ export const updateProvider = defineAction({
   name: "update_fixer_provider",
   title: "Change a session provider",
   description:
-    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit. Only a person connects one or allows it more, in the browser, under Settings, Fixer. Sessions it has go on either way.",
+    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit. Only a person connects one (propose_fixer_provider asks for that) or allows it more, in the browser, under Settings, Fixer. Sessions it has go on either way.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -1152,6 +1184,70 @@ export const updateProvider = defineAction({
   output: z.object({ provider: z.string() }),
   async run(ctx, { provider: at, ...change }) {
     return updateFixer(ctx.db, at, change)
+  },
+})
+
+export const proposeProvider = defineAction({
+  name: "propose_fixer_provider",
+  title: "Propose a session provider",
+  description:
+    "Use this when an admin wants the fixer to use another Agent Sessions server that runs already, or one that is connected needs a new token. It takes the address alone: never ask for the token or pass it on. An admin opens settingsUrl and connects it there with its token; until then Kaido sends nothing to a new address and no run uses it. get_fixer_status then lists it under providers, or under proposals with why it could not be connected.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    url: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .describe(
+        "The server's MCP address, as the machine Kaido runs on reaches it, without a user, password or query. https, or http for a host in a network of one's own.",
+      ),
+  }),
+  output: z.object({
+    state: z
+      .enum(["waiting", "connected"])
+      .describe(
+        "waiting: for an admin to connect it. connected: it is already, and answers; nothing was proposed.",
+      ),
+    proposal: z.string().nullable().describe("The proposal's id."),
+    provider: z
+      .string()
+      .nullable()
+      .describe("The id of the connected provider with this address."),
+    settingsUrl: z.string().describe("Where an admin connects it."),
+  }),
+  async run(ctx, input) {
+    const result = await proposeFixer(ctx.db, {
+      url: input.url,
+      by: ctx.admin.name,
+      throughMcp: ctx.door === "mcp",
+      now: ctx.now,
+    })
+    if (!result.ok) return result
+    const { proposal, provider } = result
+    return ok({
+      state: proposal ? ("waiting" as const) : ("connected" as const),
+      proposal,
+      provider,
+      settingsUrl: absolute(paths.settings("fixer")),
+    })
+  },
+})
+
+export const discardProviderProposal = defineAction({
+  name: "discard_fixer_proposal",
+  title: "Discard a proposed session provider",
+  description:
+    "Use this when a proposed session provider should not be connected. One that is connected stays as it is.",
+  kind: "write",
+  input: z.object({
+    proposal: id.describe("The proposal's id (get_fixer_status)."),
+  }),
+  output: z.object({ proposal: z.string() }),
+  async run(ctx, input) {
+    return discardProposal(ctx.db, input.proposal)
   },
 })
 
@@ -1304,6 +1400,8 @@ export const actions: AnyAction[] = [
   getFixerStatus,
   setFixerPause,
   updateProvider,
+  proposeProvider,
+  discardProviderProposal,
   setChoice,
   disconnectProvider,
   fileFixerFinding,

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { isIP } from "node:net"
 
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
+import { z } from "zod"
 
 import { PULL_ACTIVE } from "@/lib/core/pulls/store"
 import { secretBox } from "@/lib/core/security/secrets"
@@ -14,7 +15,7 @@ import {
   claudeSessionsFixer,
   type ClaudeSessionsOptions,
 } from "./claude-sessions"
-import { look, saveFixer } from "./connection"
+import { answers, look, saveFixer } from "./connection"
 import { SETTINGS_ID } from "./findings"
 import { fixerRows, INSTALL } from "./fixer"
 import { mayConnect, reach } from "./reach"
@@ -48,10 +49,37 @@ export function providerUrl(value: string): string | null {
   }
 }
 
+/** The one from the environment is set up on the server, not here. */
+export function isInstallUrl(url: string): boolean {
+  const own = env().KAIDO_FIXER_MCP_URL
+  return Boolean(own) && providerUrl(own!) === url
+}
+
+/** Why one could not be connected. */
+export const connectProblem = z.enum([
+  "unreachable",
+  "token_refused",
+  "not_a_provider",
+])
+export type ConnectProblem = z.infer<typeof connectProblem>
+export const problemOf = (value: string | null): ConnectProblem | null =>
+  connectProblem.safeParse(value).data ?? null
+
+/** From the HTTP answers there were: none, or only a proxy's, is no server. */
+function whyNot(statuses: number[]): ConnectProblem {
+  if (statuses.some((status) => status === 401 || status === 403)) {
+    return "token_refused"
+  }
+  return statuses.every((status) => status >= 502 && status <= 504)
+    ? "unreachable"
+    : "not_a_provider"
+}
+
 /**
  * Connects one that answers, as the last in the order. It gets nothing private
  * and, where it shows no limit, no work at all until an admin says so. The
- * same address again only takes the new token.
+ * same address again only takes the new token. A proposal of that address ends,
+ * or keeps why it did not work.
  */
 export async function connectFixer(
   db: Db,
@@ -62,16 +90,26 @@ export async function connectFixer(
 ): Promise<Result<{ id: string; name: string }>> {
   const url = providerUrl(input.url)
   if (!url) return fail("INVALID", FIXERS.badUrl, { field: "url" })
-  const own = env().KAIDO_FIXER_MCP_URL
-  if (own && providerUrl(own) === url) {
+  if (isInstallUrl(url)) {
     return fail("CONFLICT", FIXERS.alreadyInstall, { field: "url" })
   }
+  const send = options.fetch ?? reach
+  const statuses: number[] = []
+  const watched: typeof fetch = async (...args) => {
+    const response = await send(...args)
+    statuses.push(response.status)
+    return response
+  }
   const seen = await look(
-    claudeSessionsFixer({ url, token: input.token, fetch: reach, ...options }),
+    claudeSessionsFixer({ url, token: input.token, fetch: watched }),
     now,
   )
-  if (!seen.signedIn && seen.signsIn === undefined) {
-    return fail("UNAVAILABLE", FIXERS.noAnswer, { field: "url" })
+  if (!answers(seen)) {
+    const problem = whyNot(statuses)
+    await db.fixerProposal.updateMany({ where: { url }, data: { problem } })
+    return fail("UNAVAILABLE", FIXERS.problems[problem], {
+      field: problem === "token_refused" ? "token" : "url",
+    })
   }
   const rows = await fixerRows(db)
   const before = await db.fixerConnection.findFirst({ where: { url } })
@@ -93,6 +131,7 @@ export async function connectFixer(
           position: Math.max(0, ...rows.map((one) => one.position)) + 1,
         },
       })
+  await db.fixerProposal.deleteMany({ where: { url } })
   await wakeAll(db)
   return ok({ id, name: row.name ?? FIXERS.unnamed })
 }

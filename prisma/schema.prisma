@@ -391,6 +391,19 @@ model FixerConnection {
   updatedAt      DateTime  @default(now()) @updatedAt
 }
 
+/// A session provider that was proposed, mostly by an agent. It is an address
+/// alone and does nothing: an admin connects it with its token in the browser,
+/// or discards it. Either way the row goes.
+model FixerProposal {
+  id             String   @id @default(cuid())
+  url            String   @unique
+  proposedByName String
+  proposedViaMcp Boolean  @default(false)
+  proposedAt     DateTime @default(now())
+  /// Why the last try to connect it failed (`ConnectProblem`).
+  problem        String?
+}
+
 /// A hashed bearer token for the admin MCP, for agents without OAuth.
 model AdminToken {
   id         String    @id @default(cuid())

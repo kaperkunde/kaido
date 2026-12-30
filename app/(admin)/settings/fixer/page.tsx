@@ -25,7 +25,11 @@ export default async function FixerPage() {
   return (
     <>
       <PageHeader title={FIXER.title} description={FIXER.intro} />
-      <Providers providers={result.providers} choice={result.choice} />
+      <Providers
+        providers={result.providers}
+        proposals={result.proposals}
+        choice={result.choice}
+      />
       {general.ok && (
         <GeneralInstructionsForm {...general} max={GENERAL_INSTRUCTIONS_MAX} />
       )}

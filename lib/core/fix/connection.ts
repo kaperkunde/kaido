@@ -125,6 +125,9 @@ export async function look(
   }
 }
 
+/** Whether it answered as a session provider, signed in there or not. */
+export const answers = (seen: Seen): boolean => seen.signsIn !== undefined
+
 function viewOf(row: FixerConnection, now: Date): ProviderView {
   const pending =
     !row.signedIn && row.loginExpiresAt !== null && row.loginExpiresAt > now
