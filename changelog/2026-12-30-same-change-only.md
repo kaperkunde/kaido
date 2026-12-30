@@ -1,0 +1,1 @@
+- Triage opens an older issue again only when the new one asks for exactly the same change. One that asks for more or for something else, or where triage cannot tell, stays an issue of its own with its own decision. For an issue the fixer filed, you are also asked before a trusted request is opened again, unless a fix for that issue would start by itself.

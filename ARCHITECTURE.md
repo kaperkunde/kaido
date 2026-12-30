@@ -74,9 +74,12 @@ reason.
   publishes its client.
 
 - Triage judges whether a closed issue it finds a duplicate of is really done.
-  If not, `reopen` on the verdict opens that one again (`review/reopen.ts`) and
-  closes the newer one into it. Triage gets the older one back, also where the
-  fixer had it, unless a run's pull request still waits for a person.
+  That needs exactly the same change asked for: one that asks for more or
+  something else, or where triage cannot tell, stays an issue of its own with a
+  decision of its own (`REVIEWER_BRIEF`). If it is not done, `reopen` on the
+  verdict opens that one again (`review/reopen.ts`) and closes the newer one
+  into it. Triage gets the older one back, also where the fixer had it, unless
+  a run's pull request still waits for a person.
 - The newer one keeps its reports, and the older one gets copies with all that
   says who wrote them, so trust and approvals are judged as for any report.
   A copy's `forgeRef` names the first one (`trust/copies.ts`): what its author
@@ -87,8 +90,10 @@ reason.
   reason than fixed, where its fix is not merged (a run that is not over, or a
   pull request left open), and where it is a trusted request while
   `askUntrusted` or the app's `alwaysReviewFixes` is on, or the newer report was
-  sent without a key and never confirmed. The card says which issue it is and
-  how it was closed.
+  sent without a key and never confirmed, or a fixer filed the newer one and a
+  fix for it would wait for a person (`findingNeedsPerson`). A change approved
+  ahead for one repository does not count here. The card says which issue it is
+  and how it was closed.
 - However an issue is opened again, what was approved before does not count any
   more (`endApproval` in `fix/end.ts`): a pull request that is there waits for a
   person to merge it, and a run that ended goes on only after a new Fix.

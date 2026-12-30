@@ -12,16 +12,18 @@ import { fromFixer, sendKeys } from "./findings"
  * Why a person approves a fix that the AI issue reviewer wants, or null: the
  * fixer filed the issue, or a part of it, and gives itself no work, unless the
  * organization lets it and it all began with somebody trusted. For a change in
- * another repository only an admin's approval ahead for `repoId` lets it.
+ * another repository only an admin's approval ahead for `repoId` lets it: never
+ * where that is null, as it is not known yet what is fixed.
  */
 export async function findingNeedsPerson(
   db: Db,
   issueId: string,
-  repoId: string,
+  repoId: string | null,
 ): Promise<string | null> {
   if (!(await fromFixer(db, issueId))) return null
   if (await asksForChange(db, issueId)) {
-    return (await approvedAhead(db, issueId, repoId)) &&
+    return repoId !== null &&
+      (await approvedAhead(db, issueId, repoId)) &&
       (await fromTrusted(db, issueId))
       ? null
       : FINDING.changeApproval
