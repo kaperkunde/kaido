@@ -1,5 +1,6 @@
 import type { Job } from "@kaperkunde/next-kit/scheduler"
 
+import { tick as adminMail } from "@/lib/core/admin-mail/tick"
 import { tick as fix } from "@/lib/core/fix/tick"
 import { tick as forge } from "@/lib/core/forge/tick"
 import { tick as main } from "@/lib/core/main/read"
@@ -17,7 +18,7 @@ type Areas = Record<string, (db: Db, now: Date) => Promise<string>>
 /**
  * A job that is still at work misses its next minute, and a pass of the fixer
  * can take many. The reviewer has a job of its own, so that new issues do not
- * wait for that.
+ * wait for that, and so has the mail to admins.
  */
 const REVIEWER: Areas = { model, review, cards }
 const OTHERS: Areas = {
@@ -29,12 +30,14 @@ const OTHERS: Areas = {
   main,
   outages,
 }
+const ADMINS: Areas = { adminMail }
 const KEPT_MS = 7 * 24 * 60 * 60 * 1000
 
 /** The scheduled jobs: every minute, each area's tick. */
 export const tickJobs = (db: Db): Job[] => [
   tickJob(db, "tick:reviewer", REVIEWER),
   tickJob(db, "tick", OTHERS),
+  tickJob(db, "tick:admins", ADMINS),
 ]
 
 function tickJob(db: Db, name: string, areas: Areas): Job {

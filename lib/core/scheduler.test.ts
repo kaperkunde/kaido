@@ -22,6 +22,7 @@ vi.mock("@/lib/core/review/tick", () => ({
   },
 }))
 const idle = vi.hoisted(() => () => ({ tick: () => Promise.resolve("idle") }))
+vi.mock("@/lib/core/admin-mail/tick", idle)
 vi.mock("@/lib/core/forge/tick", idle)
 vi.mock("@/lib/core/main/read", idle)
 vi.mock("@/lib/core/model/look", idle)

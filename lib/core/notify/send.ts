@@ -28,8 +28,8 @@ export type SendDeps = {
 const DEPS: SendDeps = { fetch: publicFetch }
 
 /** After the n-th failure, wait this long; then give up. */
-const BACKOFF_MINUTES = [1, 5, 30, 120, 720]
-const LEASE_MS = 5 * 60 * 1000
+export const BACKOFF_MINUTES = [1, 5, 30, 120, 720]
+export const LEASE_MS = 5 * 60 * 1000
 const BATCH = 50
 
 const include = {

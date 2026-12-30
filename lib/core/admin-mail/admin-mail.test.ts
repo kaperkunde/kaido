@@ -1,0 +1,387 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import type { MailMessage } from "@/lib/core/contracts/seams"
+import { overrides } from "@/lib/core/overrides"
+import type { Db } from "@/lib/db"
+import { EVENT_GROUPS } from "@/lib/strings/admin-mail"
+import { createTestDb, type TestDb } from "@/test/db"
+import {
+  makeAdmin,
+  makeApp,
+  makeFixRun,
+  makeIssue,
+  makeOrg,
+  makeRepo,
+  makeReport,
+} from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
+
+import { ADMIN_EVENTS, type AdminEvent } from "./events"
+import { changeMailSettings, mailSettings } from "./settings"
+import { tick } from "./tick"
+
+const MINUTE = 60_000
+/** Before the usual time of the summary, in UTC. */
+const START = new Date("2026-06-10T03:00:00Z")
+const after = (minutes: number) => new Date(START.getTime() + minutes * MINUTE)
+const at = (time: string) => new Date(`2026-06-${time}Z`)
+
+const words = (mail: MailMessage | undefined) =>
+  (mail?.paragraphs ?? [])
+    .map((one) =>
+      typeof one === "string"
+        ? one
+        : one
+            .map((part) => (typeof part === "string" ? part : part.strong))
+            .join(""),
+    )
+    .join("\n")
+
+describe("mail to admins", () => {
+  let test: TestDb
+  let db: Db
+  let mail: MailMessage[]
+
+  beforeAll(async () => {
+    test = await createTestDb()
+    db = test.db
+  })
+  afterAll(async () => {
+    resetOverrides()
+    await test.close()
+  })
+  beforeEach(async () => {
+    mail = useFakes().mail
+    await db.adminMail.deleteMany()
+    await db.adminMailWatch.deleteMany()
+    await db.user.deleteMany()
+    await db.organization.deleteMany()
+  })
+
+  const listen = (userId: string, ...turnOn: AdminEvent[]) =>
+    changeMailSettings(db, userId, { daily: false, turnOn }, START)
+
+  it("has a switch for every event", () => {
+    expect(EVENT_GROUPS.flatMap(({ events }) => events).sort()).toEqual(
+      [...ADMIN_EVENTS].sort(),
+    )
+  })
+
+  describe("the daily summary", () => {
+    it("is on and every event off until an admin chooses", async () => {
+      const { id } = await makeAdmin(db)
+      const settings = await mailSettings(db, id)
+      expect(settings.daily).toEqual({
+        on: true,
+        time: "08:00",
+        timezone: "UTC",
+      })
+      expect(settings.events.filter(({ on }) => on)).toEqual([])
+    })
+
+    it("comes once a day, with what is open and what was completed", async () => {
+      const admin = await makeAdmin(db)
+      const app = await makeApp(db, { name: "Shop" })
+      const old = at("01T00:00:00")
+      await makeIssue(db, { appId: app.id, title: "Slow cart", createdAt: old })
+      await makeIssue(db, {
+        appId: app.id,
+        title: "Broken login",
+        createdAt: old,
+        status: "closed",
+        closeReason: "fixed",
+        closedAt: at("10T01:00:00"),
+      })
+      await makeIssue(db, {
+        appId: app.id,
+        title: "Fixed long ago",
+        createdAt: old,
+        status: "closed",
+        closeReason: "fixed",
+        closedAt: at("02T00:00:00"),
+      })
+      await tick(db, at("10T07:59:00"))
+      expect(mail).toHaveLength(0)
+      await tick(db, at("10T08:00:00"))
+      await tick(db, at("10T08:01:00"))
+      expect(mail).toHaveLength(1)
+      expect(mail[0]!.to).toBe(admin.email)
+      expect(words(mail[0])).toContain("Completed: 1\nShop #2 Broken login")
+      expect(words(mail[0])).toContain("Open issues: 1 (Triage: 1)")
+      expect(words(mail[0])).not.toContain("Fixed long ago")
+      expect(mail[0]!.links?.[0]?.url).toContain("/settings/notifications")
+
+      // The next one starts where this one ended.
+      await tick(db, at("11T08:00:00"))
+      expect(mail).toHaveLength(2)
+      expect(words(mail[1])).not.toContain("Completed")
+    })
+
+    it("says what needs a person, and is about every organization", async () => {
+      await makeAdmin(db)
+      const orgs = [
+        await makeOrg(db, { name: "Acme" }),
+        await makeOrg(db, { name: "Beta" }),
+        await makeOrg(db, { name: "Empty" }),
+      ]
+      for (const { id: orgId } of orgs.slice(0, 2)) {
+        const app = await makeApp(db, { orgId, name: "Shop" })
+        await makeIssue(db, {
+          appId: app.id,
+          title: "Which one?",
+          appUndecided: true,
+        })
+      }
+      await tick(db, at("10T08:00:00"))
+      expect(mail).toHaveLength(1)
+      const text = words(mail[0])
+      expect(text).toMatch(/— Acme —[\s\S]*— Beta —/)
+      expect(text).not.toContain("Empty")
+      expect(text).toContain("Need you: 1\nShop #1 Which one? (app)")
+    })
+
+    it("does not come without anything to tell", async () => {
+      await makeAdmin(db)
+      await makeApp(db)
+      await tick(db, at("10T08:00:00"))
+      expect(mail).toHaveLength(0)
+    })
+
+    it("follows each admin's own time and zone, or is off", async () => {
+      const [early, off] = [await makeAdmin(db), await makeAdmin(db)]
+      await makeIssue(db)
+      const time = { time: "07:30", timezone: "Europe/Amsterdam" }
+      await changeMailSettings(db, early.id, time, START)
+      await changeMailSettings(db, off.id, { daily: false }, START)
+      await tick(db, at("10T05:29:00"))
+      expect(mail).toHaveLength(0)
+      await tick(db, at("10T05:30:00"))
+      await tick(db, at("10T08:00:00"))
+      expect(mail.map(({ to }) => to)).toEqual([early.email])
+    })
+
+    it("is tried again when the mail server does not take it", async () => {
+      const { id } = await makeAdmin(db)
+      await makeIssue(db)
+      const works = overrides.mail
+      overrides.mail = () => Promise.reject(new Error("down"))
+      await tick(db, at("10T08:00:00"))
+      expect((await mailSettings(db, id)).lastFailed).toBe(true)
+      overrides.mail = works
+      await tick(db, at("10T08:00:30"))
+      expect(mail).toHaveLength(0)
+      await tick(db, at("10T08:01:00"))
+      expect(mail).toHaveLength(1)
+      expect((await mailSettings(db, id)).lastFailed).toBe(false)
+    })
+  })
+
+  describe("an event", () => {
+    it("is mailed once, and only to who turned it on", async () => {
+      const [admin, other] = [await makeAdmin(db), await makeAdmin(db)]
+      await listen(admin.id, "issue_new")
+      await listen(other.id, "issue_fixed")
+      const app = await makeApp(db, { name: "Shop" })
+      const made = { appId: app.id, title: "Broken cart" }
+      await makeIssue(db, { ...made, createdAt: after(1) })
+      await tick(db, after(1))
+      await tick(db, after(2))
+      expect(mail).toMatchObject([
+        { to: admin.email, subject: "New issue: Shop #1 Broken cart" },
+      ])
+      expect(mail[0]!.cta?.url).toMatch(/\/issues\/1$/)
+    })
+
+    it("from before it was turned on is not told", async () => {
+      const admin = await makeAdmin(db)
+      await makeIssue(db, { createdAt: after(-10) })
+      await listen(admin.id, "issue_new")
+      await tick(db, after(1))
+      expect(mail).toHaveLength(0)
+    })
+
+    it("comes in one mail with the others of that minute", async () => {
+      const admin = await makeAdmin(db)
+      await listen(admin.id, "issue_new")
+      const app = await makeApp(db)
+      for (let i = 0; i < 30; i++) {
+        await makeIssue(db, { appId: app.id, createdAt: after(1) })
+      }
+      await tick(db, after(1))
+      expect(mail).toHaveLength(1)
+      expect(mail[0]!.subject).toBe("30 updates from Kaido")
+      expect(words(mail[0])).toContain("And 5 more.")
+    })
+
+    it("does not give away a confidential issue's title", async () => {
+      const admin = await makeAdmin(db)
+      await listen(admin.id, "issue_new")
+      await makeIssue(db, {
+        title: "Secret hole",
+        confidential: true,
+        createdAt: after(1),
+      })
+      await tick(db, after(1))
+      expect(mail).toHaveLength(1)
+      expect(JSON.stringify(mail)).not.toContain("Secret hole")
+      expect(mail[0]!.subject).toContain("Confidential issue")
+    })
+
+    it("links to its own organization where there are several", async () => {
+      const admin = await makeAdmin(db)
+      await listen(admin.id, "issue_new")
+      await makeOrg(db)
+      const org = await makeOrg(db, { slug: "beta", name: "Beta" })
+      const app = await makeApp(db, { orgId: org.id })
+      await makeIssue(db, { appId: app.id, createdAt: after(1) })
+      await tick(db, after(1))
+      expect(mail[0]!.cta?.url).toContain("/api/open?org=beta&to=%2Fissues%2F1")
+      expect(words(mail[0])).toMatch(/^Beta: /)
+    })
+
+    it("that is turned off is not sent any more", async () => {
+      const admin = await makeAdmin(db)
+      await listen(admin.id, "issue_new")
+      await makeIssue(db, { createdAt: after(1) })
+      const works = overrides.mail
+      overrides.mail = () => Promise.reject(new Error("down"))
+      await tick(db, after(1))
+      overrides.mail = works
+      const off = { turnOff: ["issue_new" as const] }
+      await changeMailSettings(db, admin.id, off, after(2))
+      await tick(db, after(5))
+      expect(mail).toHaveLength(0)
+    })
+
+    it("that something needs you is told when it begins to", async () => {
+      const admin = await makeAdmin(db)
+      await listen(admin.id, "issue_needs_you")
+      const app = await makeApp(db)
+      const asks = { appId: app.id, appUndecided: true }
+      await makeIssue(db, asks)
+      // What asked already is on the list, and no news.
+      await tick(db, after(1))
+      expect(mail).toHaveLength(0)
+      const next = await makeIssue(db, asks)
+      await tick(db, after(2))
+      await tick(db, after(3))
+      expect(mail).toHaveLength(1)
+      expect(mail[0]!.subject).toMatch(/^An issue needs you: .+ #2 /)
+      // Answered, and asked again.
+      const undecided = (appUndecided: boolean) =>
+        db.issue.update({ where: { id: next.id }, data: { appUndecided } })
+      await undecided(false)
+      await tick(db, after(4))
+      await undecided(true)
+      await tick(db, after(5))
+      expect(mail).toHaveLength(2)
+    })
+
+    it("is found for each kind", async () => {
+      const admin = await makeAdmin(db, { createdAt: after(-60) })
+      const kinds = ADMIN_EVENTS.filter((event) => !event.endsWith("needs_you"))
+      await listen(admin.id, ...kinds)
+      // So that what stops the fixer is new afterwards.
+      await tick(db, START)
+      const now = after(1)
+      const app = await makeApp(db)
+      const { orgId } = app
+      const repo = await makeRepo(db, { orgId })
+      const issue = (data: Parameters<typeof makeIssue>[1]) =>
+        makeIssue(db, { appId: app.id, createdAt: after(-60), ...data })
+      const closed = { status: "closed" as const, closedAt: now }
+
+      const fresh = await issue({ createdAt: now })
+      await issue({ createdAt: now, outage: true })
+      await issue({ createdAt: now, mainBranch: true })
+      await issue({ status: "open", openedAt: now })
+      await issue({ ...closed, closeReason: "fixed" })
+      await issue({ ...closed, closeReason: "fixed", mainBranch: true })
+      await issue({ ...closed, closeReason: "recovered", outage: true })
+      await issue({ ...closed, closeReason: "wont_fix" })
+      const report = await makeReport(db, {
+        issueId: fresh.id,
+        kind: "reply",
+        createdAt: now,
+      })
+      await db.reporter.update({
+        where: { id: report.reporterId },
+        data: { flaggedAt: now },
+      })
+      await db.verdict.create({
+        data: { issueId: fresh.id, source: "ai", kind: "hold", createdAt: now },
+      })
+      await db.message.create({
+        data: {
+          orgId,
+          issueId: fresh.id,
+          from: "fixer",
+          body: "Done",
+          createdAt: now,
+        },
+      })
+      const run = { issueId: fresh.id, repoId: repo.id }
+      await makeFixRun(db, { ...run, state: "failed", finishedAt: now })
+      await makeFixRun(db, { ...run, state: "session_running", startedAt: now })
+      await makeFixRun(db, {
+        ...run,
+        state: "merged",
+        prNumber: 7,
+        updatedAt: now,
+      })
+      await db.pullRun.create({
+        data: {
+          orgId,
+          repoId: repo.id,
+          // The same one: told once.
+          prNumber: 7,
+          title: "Mend the cart",
+          headRef: "fix",
+          baseRef: "main",
+          trigger: "button",
+          startSha: "a",
+          headSha: "a",
+          state: "merged",
+          finishedAt: now,
+        },
+      })
+      await db.pullRequestSnapshot.create({
+        data: {
+          repoId: repo.id,
+          items: [
+            {
+              number: 8,
+              title: "Add a page",
+              author: "someone",
+              isBot: false,
+              draft: false,
+              base: "main",
+              head: "page",
+              ownBranch: true,
+              labels: [],
+              checks: "passed",
+              conflicts: false,
+              createdAt: now.toISOString(),
+            },
+          ],
+        },
+      })
+      await db.reviewRun.create({
+        data: { orgId, trigger: "manual", issuesReviewed: 2, finishedAt: now },
+      })
+      await db.fixerConnection.create({
+        data: { id: "install", pausedAt: now, pausedBy: "Somebody" },
+      })
+      await makeAdmin(db, { createdAt: now })
+
+      await tick(db, now)
+      const rows = await db.adminMail.findMany({ where: { userId: admin.id } })
+      expect(rows.map(({ event }) => event).sort()).toEqual([...kinds].sort())
+      await tick(db, after(2))
+      expect(await db.adminMail.count({ where: { userId: admin.id } })).toBe(
+        kinds.length,
+      )
+      await db.fixerConnection.deleteMany()
+    })
+  })
+})

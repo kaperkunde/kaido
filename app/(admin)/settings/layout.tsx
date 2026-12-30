@@ -1,5 +1,6 @@
 import { LinkTabs } from "@/components/shared/link-tabs"
 import { paths } from "@/lib/core/urls"
+import { NOTIFICATIONS } from "@/lib/strings/admin-mail"
 import { MODEL } from "@/lib/strings/model"
 import { OUTAGES } from "@/lib/strings/outages"
 import { PCP } from "@/lib/strings/pcp"
@@ -16,6 +17,10 @@ export default function SettingsLayout({
         label="Settings"
         tabs={[
           { href: paths.settings("organization"), label: "Organization" },
+          {
+            href: paths.settings("notifications"),
+            label: NOTIFICATIONS.tab,
+          },
           { href: paths.settings("branding"), label: "Branding" },
           { href: paths.settings("model"), label: MODEL.tab },
           { href: paths.settings("fixer"), label: "Fixer" },

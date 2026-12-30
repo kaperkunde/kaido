@@ -197,6 +197,27 @@ webhook. Never put it on the forge or in the public API's answer.
 - "My issues" lists what the address filed on the portal, or an admin passed on
   for it, once confirmed and only where the portal may show it (`ON_PORTAL`).
 
+## Mail to admins
+
+- `lib/core/admin-mail` mails each admin a daily summary (on at first) and the
+  events they turned on (`events.ts`, none at first). It is apart from
+  `lib/core/notify`, which tells reporters and watchers about their issue. Both
+  send with `sendMail`, over `@kaperkunde/mail`, and so does Better Auth: it has
+  no mail of its own.
+- `find.ts` looks once a minute for what happened, in what is stored: nothing
+  that closes an issue or merges a pull request has to say so. A new event is an
+  id in `events.ts`, a source in `find.ts` and its words in
+  `lib/strings/admin-mail.ts`. Its `key` makes that each admin hears of it once,
+  also when it is found again.
+- What has no moment of its own, such as that something needs a person, is
+  compared with the last look (`AdminMailWatch`). The first look tells nothing.
+- What is found in one minute goes to an admin in one mail. It has a scheduler
+  job of its own, so a long pass of the fixer does not hold it up.
+- An issue's title is read when the mail is sent, and a confidential one's is
+  left out: mail passes other servers.
+- With several organizations a link goes through `/api/open`, which switches to
+  the right one, as numbers are per organization.
+
 ## Confidential issues
 
 - An admin or an agent files one with `confidential` (`create_request`,
