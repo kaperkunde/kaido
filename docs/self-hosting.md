@@ -392,6 +392,11 @@ request: review them yourself. Those rules are what the session is told, not a
 lock: what it can reach is what your Claude account and its GitHub access
 allow.
 
+Unless your texts say otherwise, a session runs lint, type checks and the tests
+its change is likely to break, and leaves the full suite to your checks. Where
+no checks run the tests, it runs the full suite once itself. If your CI has
+little room, or a lot of it, say here how much to test before a push.
+
 For example, for a fork:
 
 > When a fix is also useful upstream (owner/name), open one small pull request

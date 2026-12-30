@@ -9,8 +9,8 @@ pnpm db:migrate:deploy
 pnpm dev               # the log prints the setup token for /setup
 ```
 
-Before a pull request, run the gate in CLAUDE.md. ARCHITECTURE.md says where
-things go.
+Before a pull request, run what CLAUDE.md lists under "Before pushing".
+ARCHITECTURE.md says where things go.
 
 ## Changelog
 
