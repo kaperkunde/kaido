@@ -35,6 +35,7 @@ export const BUTTON = {
   move: (app: string) => `Move to ${app}`,
   askReporter: "Ask the reporter",
   sameAs: (number: number) => `Same as #${number}`,
+  reopenOther: (number: number) => `Reopen #${number}`,
   waitFor: (number: number) => `Wait for #${number}`,
   closeAs: {
     fixed: "Close as fixed",
@@ -69,6 +70,8 @@ export const QUESTION = {
   close_spam: "Close this as spam?",
   ask_reporter: "Ask the reporter this?",
   duplicate: (number: number) => `Is this the same as #${number}?`,
+  reopen: (number: number) =>
+    `Is this the same as #${number}, and should that one open again?`,
   waitFor: (number: number) => `Wait until #${number} is done?`,
   move: (app: string) => `Move this issue to ${app} and fix it there?`,
   app: "Which app is this about?",

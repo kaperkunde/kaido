@@ -562,8 +562,14 @@ function suggested(facts: IssueCardFacts): {
       }
     case "duplicate":
       return {
-        question: QUESTION.duplicate(recommended.duplicateOf),
-        button: approve(BUTTON.sameAs(recommended.duplicateOf)),
+        question: recommended.reopen
+          ? QUESTION.reopen(recommended.duplicateOf)
+          : QUESTION.duplicate(recommended.duplicateOf),
+        button: approve(
+          recommended.reopen
+            ? BUTTON.reopenOther(recommended.duplicateOf)
+            : BUTTON.sameAs(recommended.duplicateOf),
+        ),
         covers: [],
       }
     case "hold":

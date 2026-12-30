@@ -96,6 +96,12 @@ const duplicate = z.object({
     .min(1)
     .max(2_147_483_647)
     .describe("The other issue's number."),
+  reopen: z
+    .boolean()
+    .optional()
+    .describe(
+      "Where the other issue is closed but not solved, or the problem is back: open it again, with a copy of this one's reports. Triage then looks at it.",
+    ),
 })
 const hold = z.object({
   kind: z.literal("hold").describe("Leave open and look again next run."),

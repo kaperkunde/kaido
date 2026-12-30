@@ -140,6 +140,11 @@ export function verdictToolSchema(input: {
       type: "integer",
       description: "For duplicate: the other issue's number.",
     },
+    reopen: {
+      type: "boolean",
+      description:
+        "For duplicate of a closed issue: true opens that one again. Otherwise leave out.",
+    },
     waitsFor: {
       type: "integer",
       description:

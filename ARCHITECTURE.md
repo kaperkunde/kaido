@@ -73,6 +73,20 @@ reason.
   `embeddings/client.ts` calls `/embeddings` itself until `@kaperkunde/ai`
   publishes its client.
 
+- Triage judges whether a closed issue it finds a duplicate of is really done.
+  If not, `reopen` on the verdict opens that one again (`review/reopen.ts`) and
+  closes the newer one into it. Triage gets the older one back, also where the
+  fixer had it, unless a run's pull request still waits for a person.
+- The newer one keeps its reports, and the older one gets copies with all that
+  says who wrote them, so trust and approvals are judged as for any report.
+  A copy's `forgeRef` names the first one (`trust/copies.ts`): what its author
+  adds there later counts for the copy too. A confidential issue's reports are
+  not copied into an open one.
+- A trusted request that is closed is opened again by triage only for another
+  trusted one. For anybody else's report a person decides, while the
+  organization asks about those. Outages and failing main branches open and
+  close by themselves, so no verdict opens one.
+
 ## Trusted requesters
 
 What a listed person asks for is fixed, whatever the AI issue reviewer would
@@ -101,8 +115,8 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   address an admin gives, there or with `add_watcher`, is mailed unconfirmed.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
-- The reviewer may ask, point to a duplicate, or hold it for an issue that will be
-  worked on. Anything else becomes a fix.
+- The reviewer may ask, point to a duplicate that will be worked on or that it
+  opens again, or hold it for an issue that will be worked on. Anything else becomes a fix.
 - A comment or portal reply by the requester after opening is not trusted and not ignored: a
   person decides, before the review, the session and the merge. The same holds
   when anybody but Kaido closes the issue. A comment handled before its issue

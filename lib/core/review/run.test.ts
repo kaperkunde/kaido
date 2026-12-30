@@ -341,6 +341,56 @@ describe("the reviewer", () => {
     expect(told.map((row) => row.kind)).toEqual(["merged"])
   })
 
+  it("sees how an older issue was closed, and opens it again", async () => {
+    const { app, issue } = await setup()
+    const old = await makeIssue(test.db, {
+      appId: app.id,
+      status: "closed",
+      closeReason: "fixed",
+      closedAt: new Date("2026-02-03T10:00:00Z"),
+    })
+    await test.db.issue.update({
+      where: { id: issue.id },
+      data: { maybeDuplicateOfId: old.id },
+    })
+    answers = [
+      { ...base, kind: "duplicate", duplicateOf: old.number, reopen: true },
+    ]
+    const after = await one(issue.id)
+    expect(JSON.stringify(requests[0])).toContain(
+      `#${old.number}: closed as fixed on 2026-02-03`,
+    )
+    expect(after).toMatchObject({
+      closeReason: "duplicate",
+      duplicateOfId: old.id,
+    })
+    const again = await test.db.issue.findUniqueOrThrow({
+      where: { id: old.id },
+      include: { reports: true },
+    })
+    expect(again.status).toBe("new")
+    expect(again.reports.map((report) => report.text)).toEqual([
+      "Sync is broken",
+    ])
+  })
+
+  it("opens no issue again that it was not shown", async () => {
+    const { app, issue } = await setup()
+    const old = await makeIssue(test.db, {
+      appId: app.id,
+      status: "closed",
+      closeReason: "fixed",
+      closedAt: new Date("2025-01-01T10:00:00Z"),
+    })
+    answers = [
+      { ...base, kind: "duplicate", duplicateOf: old.number, reopen: true },
+      { ...base, kind: "hold" },
+    ]
+    const after = await one(issue.id)
+    expect(requests).toHaveLength(2)
+    expect(after.duplicateOfId).toBeNull()
+  })
+
   it("has nobody hold an issue but a person, and asks once", async () => {
     const { org, issue } = await setup()
     answers = [{ ...base, kind: "hold" }]

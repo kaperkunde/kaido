@@ -1,0 +1,1 @@
+- When triage finds that a new issue is the same as an older one that was closed but is not solved, it opens the older one again with the new report in it, and closes the new one as its duplicate. Triage then decides about the older one. If the older one is a trusted request and the new report is somebody else's, you are asked first.

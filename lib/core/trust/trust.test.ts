@@ -433,6 +433,70 @@ describe("a trusted request", () => {
     expect(await latestVerdict(row.id)).toMatchObject({ kind: "fix" })
   })
 
+  describe("where the older issue is closed", () => {
+    async function again(oldUser: typeof SAM, newUser: typeof SAM) {
+      const at = await setUp({}, { alwaysReviewFixes: false })
+      const { row: old } = await opened(at, { user: oldUser })
+      const { row, forge } = await opened(at, { user: newUser })
+      await test.db.issue.update({
+        where: { id: old.id },
+        data: { status: "closed", closeReason: "fixed", closedAt: new Date() },
+      })
+      await test.db.issue.update({
+        where: { id: row.id },
+        data: { maybeDuplicateOfId: old.id },
+      })
+      answer = { kind: "duplicate", duplicateOf: old.number, reopen: true }
+      await review(row.id)
+      return { at, old, row, forge }
+    }
+
+    it("opens it again, and that one is trusted with it", async () => {
+      const { at, old, row, forge } = await again(SAM, SAM)
+      expect((await issueRow(row.id)).closeReason).toBe("duplicate")
+      const reopened = await issueRow(old.id)
+      expect(reopened.status).toBe("new")
+      expect(await trustedReports(test.db, reopened)).toHaveLength(2)
+      expect(await onlyTrustedWords(test.db, reopened)).toBe(true)
+
+      // What they add to the newer one is read by a person first.
+      await test.db.report.updateMany({
+        where: { issueId: row.id, forgeRef: `issue:${forge.number}` },
+        data: { repliedAt: new Date() },
+      })
+      expect(
+        (await trustedReports(test.db, reopened)).map((own) => own.replied),
+      ).toEqual([false, true])
+
+      answer = { kind: "fix", repoId: at.repo.id }
+      await review(old.id)
+      expect((await latestVerdict(old.id)).kind).toBe("human_review")
+    })
+
+    it("starts a fix from there for a trusted request", async () => {
+      const { at, old } = await again(SAM, SAM)
+      answer = { kind: "fix", repoId: at.repo.id }
+      await review(old.id)
+      expect((await latestVerdict(old.id)).kind).toBe("fix")
+    })
+
+    it("asks a person before a stranger opens a trusted one", async () => {
+      const { old, row } = await again(SAM, KIM)
+      expect((await issueRow(old.id)).status).toBe("closed")
+      expect(await latestVerdict(row.id)).toMatchObject({
+        kind: "human_review",
+        recommended: { kind: "duplicate", reopen: true },
+      })
+    })
+
+    it("does not start a fix for a stranger's", async () => {
+      const { at, old } = await again(KIM, KIM)
+      answer = { kind: "fix", repoId: at.repo.id }
+      await review(old.id)
+      expect((await latestVerdict(old.id)).kind).toBe("human_review")
+    })
+  })
+
   it.each([
     ["trusted", "hold"],
     ["anybody's", "fix"],

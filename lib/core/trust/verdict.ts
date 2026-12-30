@@ -8,6 +8,7 @@ import type {
 import { foundBy } from "@/lib/core/review/card"
 import { duplicateTarget, fixRepos } from "@/lib/core/review/execute"
 import { holdTarget } from "@/lib/core/review/hold"
+import { cannotReopen, takesReports } from "@/lib/core/review/reopen"
 import { ACTIVE_STATES, FINAL_STATES } from "@/lib/core/fix/states"
 import type { Db } from "@/lib/db"
 import type { Issue } from "@/lib/generated/prisma/client"
@@ -111,14 +112,16 @@ export async function trustedVerdict(
   const replied = requesters.some((row) => row.replied)
   if (!replied) {
     if (decision.kind === "ask") return as(decision)
-    if (
-      decision.kind === "duplicate" &&
-      (await willBeDone(
-        db,
-        await duplicateTarget(db, issue, decision.duplicateOf),
-      ))
-    ) {
-      return as(decision)
+    if (decision.kind === "duplicate") {
+      const into = await duplicateTarget(db, issue, decision.duplicateOf)
+      // Opened again with this request in it, that one is trusted as well.
+      const reopens =
+        into.ok &&
+        decision.reopen === true &&
+        into.target.status === "closed" &&
+        takesReports(issue, into.target) &&
+        cannotReopen(issue, into.target) === null
+      if (reopens || (await willBeDone(db, into))) return as(decision)
     }
     if (
       decision.kind === "hold" &&

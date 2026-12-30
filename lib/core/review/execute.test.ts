@@ -8,6 +8,7 @@ import {
   it,
 } from "vitest"
 
+import { reopenIssue } from "@/lib/core/issues/manage"
 import { reviewQueue } from "@/lib/core/issues/overview"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -22,6 +23,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { applyDecision, approveReview } from "./execute"
 import { fixRunSettled } from "./hooks"
+import { issuesToReview } from "./select"
 
 const by = { userId: "user_x", name: "Kim" }
 
@@ -115,6 +117,130 @@ describe("a person's verdict", () => {
     expect(await close((await make(true)).id, other.number)).toMatchObject({
       status: "closed",
       duplicateOfId: other.id,
+    })
+  })
+
+  describe("on a duplicate of a closed issue", () => {
+    async function pair(older: object = {}, newer: object = {}) {
+      const app = await makeApp(test.db)
+      const reporter = await makeReporter(test.db, { appId: app.id })
+      const old = await makeIssue(test.db, {
+        appId: app.id,
+        status: "closed",
+        closeReason: "fixed",
+        closedAt: new Date(Date.now() - 86_400_000),
+        fixerSince: new Date(Date.now() - 2 * 86_400_000),
+        lastReviewedAt: new Date(Date.now() - 2 * 86_400_000),
+        reportCount: 1,
+        ...older,
+      })
+      await makeReport(test.db, { issueId: old.id, reporterId: reporter.id })
+      const issue = await makeIssue(test.db, { appId: app.id, ...newer })
+      await makeReport(test.db, {
+        issueId: issue.id,
+        reporterId: reporter.id,
+        text: "It is back in 2.1",
+      })
+      const decide = (source: "ai" | "human", reopen = true) =>
+        applyDecision(test.db, {
+          issueId: issue.id,
+          source,
+          ...(source === "human" ? { by } : {}),
+          decision: {
+            kind: "duplicate",
+            duplicateOf: old.number,
+            reopen,
+            reasoning: "The same.",
+          },
+        })
+      const texts = async (issueId: string) =>
+        (
+          await test.db.report.findMany({
+            where: { issueId },
+            orderBy: { createdAt: "asc" },
+          })
+        ).map((report) => report.text)
+      return { app, old, issue, decide, texts }
+    }
+
+    it("opens that one again for triage, with the new report", async () => {
+      const { app, old, issue, decide, texts } = await pair()
+      expect((await decide("ai")).ok).toBe(true)
+      expect(await state(issue.id)).toMatchObject({
+        status: "closed",
+        closeReason: "duplicate",
+        duplicateOfId: old.id,
+      })
+      expect(await state(old.id)).toMatchObject({
+        status: "new",
+        closeReason: null,
+        closedAt: null,
+        fixerSince: null,
+        lastReviewedAt: null,
+        reportCount: 2,
+      })
+      expect(await texts(old.id)).toContain("It is back in 2.1")
+      expect(await texts(issue.id)).toEqual(["It is back in 2.1"])
+      const due = await issuesToReview(test.db, app.orgId, true)
+      expect(due.map(({ id }) => id)).toEqual([old.id])
+    })
+
+    it("leaves it closed where triage finds it done", async () => {
+      const { old, issue, decide, texts } = await pair()
+      expect((await decide("ai", false)).ok).toBe(true)
+      expect((await state(issue.id)).status).toBe("closed")
+      expect((await state(old.id)).status).toBe("closed")
+      expect(await texts(old.id)).toHaveLength(1)
+    })
+
+    it("goes on with a pull request that still waits", async () => {
+      const { old, decide } = await pair()
+      const repo = await makeRepo(test.db, { appId: old.appId })
+      await makeFixRun(test.db, {
+        issueId: old.id,
+        repoId: repo.id,
+        state: "pr_for_human",
+      })
+      expect((await decide("ai")).ok).toBe(true)
+      const after = await state(old.id)
+      expect(after.status).toBe("fix_running")
+      expect(after.fixerSince).not.toBeNull()
+    })
+
+    it("copies nothing confidential into an open one", async () => {
+      const { old, issue, decide, texts } = await pair(
+        {},
+        { confidential: true },
+      )
+      await decide("ai")
+      expect((await state(issue.id)).status).toBe("waiting_review")
+      expect((await state(old.id)).status).toBe("closed")
+      await approveReview(test.db, { issueId: issue.id, by })
+      expect((await state(old.id)).status).toBe("new")
+      expect(await texts(old.id)).not.toContain("It is back in 2.1")
+    })
+
+    it("does not open an outage", async () => {
+      const { old, issue, decide } = await pair({ outage: true })
+      expect(await decide("human")).toMatchObject({
+        ok: false,
+        field: "reopen",
+      })
+      expect((await state(old.id)).status).toBe("closed")
+      expect((await state(issue.id)).status).not.toBe("closed")
+    })
+
+    it("copies a report once, however often it is closed into it", async () => {
+      const { old, issue, decide, texts } = await pair()
+      await decide("human")
+      await reopenIssue(test.db, { issueId: issue.id, by, now: new Date() })
+      await test.db.issue.update({
+        where: { id: old.id },
+        data: { status: "closed", closeReason: "fixed" },
+      })
+      expect((await decide("human")).ok).toBe(true)
+      expect(await texts(old.id)).toHaveLength(2)
+      expect((await state(old.id)).reportCount).toBe(2)
     })
   })
 

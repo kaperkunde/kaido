@@ -20,8 +20,10 @@ export const VERDICT = {
     recovered: "close as recovered",
   },
   closeAlone: "close",
-  duplicate: (number?: number | null) =>
-    number ? `duplicate of #${number}` : "duplicate",
+  duplicate: (number?: number | null, reopens = false) =>
+    number
+      ? `duplicate of #${number}${reopens ? ", which opens again" : ""}`
+      : "duplicate",
   human_review: "needs a decision",
   hold: "hold",
 }
@@ -39,7 +41,8 @@ export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
   { verdict: VERDICT.close.spam, meaning: "Counts against the reporter" },
   {
     verdict: VERDICT.duplicate(),
-    meaning: "Close it and point to another issue",
+    meaning:
+      "Close it and point to another issue. One that was closed but is not solved opens again",
   },
   {
     verdict: VERDICT.human_review,
@@ -51,6 +54,15 @@ export const VERDICT_TABLE: readonly { verdict: string; meaning: string }[] = [
       "Leave it open and look again next time, or once the issue it waits for is solved",
   },
 ]
+
+/** A duplicate of a closed issue that is not solved. */
+export const REOPEN = {
+  reopened: (number: number) => `Opened again: #${number} is about the same`,
+  approval:
+    "The older issue is a trusted request and this report is not from who asked for it, so a person decides whether that one is opened again.",
+  kaidos: (number: number) =>
+    `#${number} cannot be opened again for this: Kaido opens and closes issues about an outage or a main branch by itself.`,
+}
 
 /** A hold that waits for another issue. */
 export const HOLD = {

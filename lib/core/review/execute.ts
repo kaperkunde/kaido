@@ -18,6 +18,11 @@ import { recommendationId, verdictOf } from "@/lib/core/review/recommendation"
 import { actionOf, cardOf, giveCard } from "@/lib/core/review/card"
 import { holdTarget } from "@/lib/core/review/hold"
 import {
+  cannotReopen,
+  reopenNeedsPerson,
+  reopenWith,
+} from "@/lib/core/review/reopen"
+import {
   deliveryChoice,
   keptDelivery,
   type DeliveryRepo,
@@ -202,6 +207,8 @@ async function isSame(
   if (decision.kind === "duplicate") {
     const target = await duplicateTarget(db, issue, decision.duplicateOf)
     if (!target.ok || target.target.id !== latest.duplicateOfId) return false
+    // It was closed without that: no second click.
+    if (decision.reopen && target.target.status === "closed") return false
   }
   if (decision.kind === "hold") {
     const target =
@@ -456,12 +463,19 @@ export async function apply(
         .filter(Boolean)
         .join(" ") || null
     if (held) decision = heldBack(decision, held, trusted)
-    if (issue.confidential && decision.kind === "duplicate") {
-      // A report that only looks like it could bury a finding.
+    if (decision.kind === "duplicate") {
       const into = await duplicateTarget(db, issue, decision.duplicateOf)
-      if (into.ok && !into.target.confidential) {
-        decision = heldBack(decision, confidentialCopy.intoOpen, trusted)
-      }
+      // A report that only looks like it could bury a finding.
+      const why =
+        into.ok && issue.confidential && !into.target.confidential
+          ? confidentialCopy.intoOpen
+          : into.ok &&
+              decision.reopen &&
+              into.target.status === "closed" &&
+              !trusted
+            ? await reopenNeedsPerson(db, into.target)
+            : null
+      if (why) decision = heldBack(decision, why, trusted)
     }
     // One that ends with nothing but a person is that person's to begin.
     if (decision.kind === "hold" && !decision.waitsFor) {
@@ -576,6 +590,7 @@ export async function apply(
     }
   }
   let target: Issue | null = null
+  let reopens = false
   if (effect.kind === "duplicate") {
     const found = await duplicateTarget(
       db,
@@ -585,6 +600,9 @@ export async function apply(
     )
     if (!found.ok) return found
     target = found.target
+    reopens = effect.reopen === true && target.status === "closed"
+    const no = reopens ? cannotReopen(issue, target) : null
+    if (no) return fail("INVALID", no, { field: "reopen" })
   }
   let waitsFor: Issue | null = null
   if (effect.kind === "hold" && effect.waitsFor) {
@@ -682,6 +700,11 @@ export async function apply(
     await endPaused(db, { issueId: issue.id }, now)
   }
 
+  // First, so that no failure leaves both closed.
+  if (decision.kind === "duplicate" && target && reopens) {
+    await reopenWith(db, { issue, target, by: input.by, now })
+  }
+
   await db.issue.update({
     where: { id: issue.id },
     data: {
@@ -720,6 +743,7 @@ export async function apply(
           kind: decision.kind,
           repo: repoName,
           duplicateOf: target?.number,
+          reopens,
           waitsFor: waitsFor?.number,
           closeReason: verdict.closeReason,
           delivery,
