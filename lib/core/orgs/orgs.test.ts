@@ -142,6 +142,20 @@ describe("organization and admin actions", () => {
       done: { repository: true, credentials: true, fixing: false },
       fixerSignedIn: true,
     })
+    // On from the start: the step is open until somebody can do the fixing.
+    await test.db.repo.updateMany({ data: { fixingEnabled: true } })
+    expect(await run(orgActions.getSetupProgress, {}, ctx)).toMatchObject({
+      nextStep: 6,
+      done: { fixing: true },
+    })
+    const signedOut = fakeFixer()
+    signedOut.signedIn = false
+    overrides.fixer = signedOut
+    expect(await run(orgActions.getSetupProgress, {}, ctx)).toMatchObject({
+      nextStep: 5,
+      done: { fixing: false },
+      fixerSignedIn: false,
+    })
     // Another organization's app is not looked at.
     const other = await makeOrg(test.db)
     expect(

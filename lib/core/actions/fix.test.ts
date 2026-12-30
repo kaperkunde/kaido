@@ -213,6 +213,22 @@ describe("fix setup", () => {
     expect(await on(repo.id)).toMatchObject({ ok: false, code: "FORBIDDEN" })
   })
 
+  it("turns on for an empty repository, which has no branch yet", async () => {
+    const { repo } = await setUp()
+    fakes.forge.branches.clear()
+    // Only the default branch can come with the first commit.
+    for (const over of [
+      { baseBranch: "trunk" },
+      { strategy: "merge_dev", targetBranch: "dev" },
+    ]) {
+      expect(await on(repo.id, over)).toMatchObject({ ok: false })
+    }
+    expect(await on(repo.id)).toMatchObject({ ok: true })
+    expect(
+      await test.db.repo.findUniqueOrThrow({ where: { id: repo.id } }),
+    ).toMatchObject({ fixingEnabled: true, baseBranch: "main" })
+  })
+
   it("keeps the rules' say when it is left out, and a branch for them", async () => {
     const { repo } = await setUp()
     fakes.forge.branches.add(`${repo.fullName}:dev`)

@@ -8,6 +8,7 @@ import { secretBox } from "@/lib/core/security/secrets"
 import { resetEnv } from "@/lib/env"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeFixRun, makeIssue } from "@/test/factories"
+import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { forgetInstallationTokens } from "./github/app"
 import { setForgeFetch } from "./http"
@@ -209,12 +210,35 @@ describe("connecting a forge", () => {
     })
     expect(await test.db.repo.findFirst()).toMatchObject({
       baseBranch: "trunk",
+      // The App lacks what a fix needs.
       fixingEnabled: false,
     })
     expect(await run("disconnect_forge", { connectionId })).toMatchObject({
       ok: false,
       code: "CONFLICT",
     })
+  })
+
+  it("turns fixing on for a new repository, with its workflows protected", async () => {
+    useFakes()
+    try {
+      const { id: connectionId } =
+        await test.db.forgeConnection.findFirstOrThrow()
+      const added = await run("add_repository", {
+        connectionId,
+        repository: "acme/new",
+      })
+      expect(added).toMatchObject({ ok: true, fixing: true })
+      const where = { id: added.repositoryId as string }
+      expect(await test.db.repo.findUnique({ where })).toMatchObject({
+        fixingEnabled: true,
+        strategy: "pr",
+        protectedPaths: expect.arrayContaining([".github/**"]),
+      })
+      await test.db.repo.delete({ where })
+    } finally {
+      resetOverrides()
+    }
   })
 
   it("lists what a connection reaches, and what is linked", async () => {
@@ -298,7 +322,12 @@ describe("connecting a forge", () => {
       connectionId,
       repository: "acme/lib",
     })
-    expect(linked).toMatchObject({ ok: true, sync: "webhook", missing: [] })
+    expect(linked).toMatchObject({
+      ok: true,
+      sync: "webhook",
+      missing: [],
+      fixing: false,
+    })
     const listed = await run("list_repositories", { app: appId })
     expect(listed.repositories).toMatchObject([
       { fullName: "acme/web", fixingAvailable: true },

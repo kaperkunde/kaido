@@ -4,6 +4,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
 import { LIVE } from "@/lib/core/apps/live"
+import { firstFixSetup } from "@/lib/core/fix/setup"
 import { endPaused } from "@/lib/core/fix/settle"
 import { overtakenIn, overtakenSchema } from "@/lib/core/pulls/in-main"
 import { goOnPermitted } from "@/lib/core/pulls/run"
@@ -495,7 +496,7 @@ export const addRepository = defineAction({
   name: "add_repository",
   title: "Add a repository",
   description:
-    "Use this when a repository on a connected forge should be added to the organization, so apps can pull issues from it and later fix it. Give an app to use it there at once: its open issues are then pulled in.",
+    "Use this when a repository on a connected forge should be added to the organization, so apps can pull issues from it and fix it. Fixing is on from the start where it can work, with a pull request for each fix (update_fix_setup changes that). Give an app to use it there at once: its open issues are then pulled in.",
   kind: "write",
   openWorld: true,
   input: z.object({
@@ -511,6 +512,11 @@ export const addRepository = defineAction({
     sync: z.enum(["webhook", "polling"]),
     /** Permissions the connection lacks. */
     missing: z.array(z.string()),
+    fixing: z
+      .boolean()
+      .describe(
+        "Fixing is on. False: it is not GitHub, or the GitHub App lacks a permission that fixing needs (missing).",
+      ),
   }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
@@ -577,6 +583,7 @@ export const addRepository = defineAction({
           connectionId: connection.id,
           fullName,
           baseBranch: access.defaultBranch,
+          ...firstFixSetup(connection.provider, access),
           syncState: sync,
           syncError: webhook.error,
           webhookExternalId: webhook.externalId,
@@ -585,7 +592,12 @@ export const addRepository = defineAction({
         },
       })
       if (appId) await queueImport(ctx.db, repo.id)
-      return ok({ repositoryId: repo.id, sync, missing: access.missing })
+      return ok({
+        repositoryId: repo.id,
+        sync,
+        missing: access.missing,
+        fixing: repo.fixingEnabled,
+      })
     })
   },
 })

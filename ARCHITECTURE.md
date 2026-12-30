@@ -1420,6 +1420,12 @@ stays null until all were looked at, so a failed or interrupted one is taken up
 again. It tells nobody and writes nothing on the forge; a sync afterwards reads
 only what changed.
 
+A GitHub repository is added with fixing on (`firstFixSetup`, `fix/setup.ts`),
+unless the App lacks a permission for it. `Repo.fixingEnabled` is still off by
+default in the database. A default branch that does not exist means that the
+repository is empty: the setup accepts it, and the first run to start makes it
+with a README (`fix/empty-repo.ts`). No session ever pushes there.
+
 UI seams: `ConnectRepoForm`, `ForgeInputsCard`, `ForgeIssueLink` (forge),
 `FixSetupForm`, `RecentFixRuns`, `IssueFixRuns` (fixer), `TestReportCard`
 (intake), `RunReviewerButton` (review).

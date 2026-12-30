@@ -571,6 +571,14 @@ export function fakeForge(): FakeForge {
       forge.heads.set(`${repo}:${name}`, at)
       return ok({ sha: at })
     },
+    async createFirstCommit(repo, file) {
+      record("createFirstCommit", repo, file)
+      if (forge.branches.has(`${repo}:main`)) {
+        return fail("INVALID", "It exists.")
+      }
+      forge.branches.add(`${repo}:main`)
+      return ok({ sha: headOf(repo, "main") })
+    },
     async pushEmpty(repo, branch, sha, message) {
       record("pushEmpty", repo, branch, sha, message)
       if (forge.refuseAdvance || headOf(repo, branch) !== sha) {

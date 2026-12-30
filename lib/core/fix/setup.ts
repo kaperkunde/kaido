@@ -4,7 +4,7 @@ import { isProven } from "@/lib/core/batches/view"
 import { forgeFor } from "@/lib/core/forge"
 import { sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
-import type { FixStrategy } from "@/lib/generated/prisma/enums"
+import type { FixStrategy, ForgeProvider } from "@/lib/generated/prisma/enums"
 import { BATCH } from "@/lib/strings/batches"
 import { SETUP } from "@/lib/strings/fix"
 
@@ -26,6 +26,19 @@ export const protectedPathsOf = (repo: {
   !repo.fixingEnabled && repo.protectedPaths.length === 0
     ? SUGGESTED_PROTECTED_PATHS
     : repo.protectedPaths
+
+/** What the GitHub App lacks to fix. Only a workflow's merge needs that one. */
+const lacking = (missing: string[]) =>
+  missing.filter((name) => name !== "workflows")
+
+/** The setup of a repository that was just added: on where fixing can work. */
+export const firstFixSetup = (
+  provider: ForgeProvider,
+  { missing }: { missing: string[] },
+) =>
+  provider === "github" && lacking(missing).length === 0
+    ? { fixingEnabled: true, protectedPaths: SUGGESTED_PROTECTED_PATHS }
+    : { fixingEnabled: false }
 
 /** They all share what the session providers allow. */
 export const PARALLEL_MAX = 5
@@ -156,8 +169,7 @@ export async function saveFixSetup(
     if (!linked.ok) return linked
     const access = await linked.forge.verifyAccess(linked.repo)
     if (!access.ok) return access
-    // Only the merge of a workflow change needs this one.
-    const missing = access.missing.filter((name) => name !== "workflows")
+    const missing = lacking(access.missing)
     if (missing.length > 0) {
       return fail(
         "FORBIDDEN",
@@ -172,7 +184,9 @@ export async function saveFixSetup(
       if (!name) continue
       const found = await linked.forge.getBranch(linked.repo, name)
       if (!found.ok) return found
-      if (!found.branch) {
+      // The default branch is only missing while the repository is empty: it is
+      // made once a fix starts (`readyBase`).
+      if (!found.branch && name !== access.defaultBranch) {
         return fail("INVALID", `There is no branch "${name}".`, { field })
       }
     }
