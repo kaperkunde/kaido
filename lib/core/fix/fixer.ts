@@ -116,6 +116,7 @@ const NEVER_SEEN: FixerConnection = {
   enabled: true,
   privateRepos: true,
   uncapped: true,
+  maxPercent: 90,
   signsIn: true,
   usage: null,
   signedIn: false,

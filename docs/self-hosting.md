@@ -181,8 +181,11 @@ you choose how a new run gets its provider:
 - **Automatic:** the one with the most usage left that suits the run: a plan
   before a budget, and one that shows no limit last. A run that reads other
   repositories goes to one that can clone them.
-- **My order:** the first one until its usage is spent, then the next. Once it
-  has usage again, new runs go back to it.
+- **My order:** the first one until it reaches its maximum, then the next. Once
+  its usage resets, new runs go back to it. The maximum is set for each provider,
+  in percent of its usage limit: 90 unless you change it. Once all are at theirs,
+  runs wait. A plan that goes on for extra money does so only with 100. One that
+  shows no usage has no maximum.
 
 One that does not start a session is passed over for the next. A session stays
 at its provider: one that stopped on the limit or waited for an answer goes on

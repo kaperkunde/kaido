@@ -63,3 +63,36 @@ it("answers one request on a page of its own, turned off at first", () => {
   expect(show(null)).toContain(FIXERS.request.over)
   expect(show(null)).not.toContain("<form")
 })
+
+it("asks for a maximum only in order, of one that shows its usage", () => {
+  const provider = {
+    id: "a",
+    name: "First",
+    install: true,
+    enabled: true,
+    privateRepos: true,
+    uncapped: true,
+    maxPercent: 87,
+    signsIn: false,
+    state: "ready" as const,
+    detail: null,
+    checkedAt: null,
+    loginUrl: null,
+    usage: { percent: 10, resetsAt: null, extra: false, budget: false },
+    limited: null,
+  }
+  const show = (
+    choice: "automatic" | "order",
+    usage: typeof provider.usage | null = provider.usage,
+  ) =>
+    renderToStaticMarkup(
+      <Providers
+        providers={[{ ...provider, usage }]}
+        proposals={[]}
+        choice={choice}
+      />,
+    )
+  expect(show("order")).toContain('<option value="87" selected="">87%</option>')
+  expect(show("automatic")).not.toContain(FIXERS.max)
+  expect(show("order", null)).not.toContain(FIXERS.max)
+})

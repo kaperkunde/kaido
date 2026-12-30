@@ -161,7 +161,8 @@ export const FIXER_CARD = {
   byPerson: "New fixes wait in line. Sessions at work go on.",
   reached: "The usage limit is reached. Fixes go on by themselves.",
   near: (percent: number) =>
-    `${percent}% of the usage limit is used. The rest is for fixes at work.`,
+    `${percent}% of the usage limit is used, so new fixes wait. Sessions at work go on.`,
+  trying: "Kaido is trying whether they can go on.",
   goesOn: "They go on at",
   triesAgain: "Kaido tries again at",
 }

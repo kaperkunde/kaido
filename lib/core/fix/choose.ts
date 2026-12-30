@@ -20,14 +20,13 @@ import { FIXERS } from "@/lib/strings/fixers"
 
 import { confidentialPull } from "./confidential"
 import { ANYWHERE, placesOf, type Places } from "./elsewhere"
-import { SETTINGS_ID } from "./findings"
 import { fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
-import { pausedByPerson, roomAt, STOP_STARTING_AT, takeRoom } from "./usage"
+import { fixerChoice, pausedByPerson, roomAt, stopAt, takeRoom } from "./usage"
 
 /**
  * Which session provider a new session starts on. Automatic: a plan with room
  * before a budget, and one that shows no limit last; among the same kind, the
- * one with the most left. In order: the first one that has usage left. Either
+ * one with the most left. In order: the first one below its maximum. Either
  * way one that did not start this session comes after the others, and what is
  * private goes only to a provider that may have it. One whose sessions of this
  * run keep ending with nothing gets no more of them (`elsewhere.ts`). A session
@@ -171,6 +170,8 @@ async function rank(
     (row) => (row.privateRepos || !need.private) && !spent.includes(row.id),
   )
 
+  const choice = await fixerChoice(db)
+  const inOrder = choice === "order"
   let waits = false
   let reason: string | null = null
   const looked = await Promise.all(
@@ -192,7 +193,7 @@ async function rank(
         reason = status.ok ? FIXERS.signedOut : status.message
         return null
       }
-      const paid = left !== null && left <= 100 - STOP_STARTING_AT
+      const paid = left !== null && left <= 100 - stopAt(row, choice)
       return {
         row,
         status: status?.ok ? status : null,
@@ -204,11 +205,6 @@ async function rank(
       }
     }),
   )
-  const settings = await db.installSettings.findUnique({
-    where: { id: SETTINGS_ID },
-    select: { fixerChoice: true },
-  })
-  const inOrder = settings?.fixerChoice === "order"
   const short = ({ status }: Able) =>
     status?.readRepos !== undefined && status.readRepos < need.reads
   // `rows` are in the order an admin gave them, and sorting keeps it.

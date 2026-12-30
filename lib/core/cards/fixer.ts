@@ -26,9 +26,11 @@ export function fixerCard(pause: PauseView): CardView {
     }),
     summary: byPerson
       ? FIXER_CARD.byPerson
-      : pause.percent !== null
-        ? FIXER_CARD.near(pause.percent)
-        : FIXER_CARD.reached,
+      : pause.trying
+        ? FIXER_CARD.trying
+        : pause.percent !== null
+          ? FIXER_CARD.near(pause.percent)
+          : FIXER_CARD.reached,
     until: at && {
       words: pause.resetsAt ? FIXER_CARD.goesOn : FIXER_CARD.triesAgain,
       at: at.toISOString(),

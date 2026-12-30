@@ -12,13 +12,13 @@ export const FIXERS = {
     },
     order: {
       name: "My order",
-      hint: "The first one until its usage is spent, then the next. Once it has usage again, new runs go back to it.",
+      hint: "The first one until it reaches its maximum, then the next. Once its usage resets, new runs go back to it.",
     },
   },
   up: (name: string) => `Move ${name} up`,
   down: (name: string) => `Move ${name} down`,
   off: "Off",
-  limited: "Out of usage",
+  limited: "Usage limit reached",
   used: (percent: number, budget: boolean) =>
     `${percent}% of its ${budget ? "budget" : "usage limit"} is used.`,
   noUsage: (used: boolean) =>
@@ -29,6 +29,9 @@ export const FIXERS = {
   uncapped: "Use it without a limit",
   uncappedHint:
     "It shows none, so Kaido cannot stop before it costs more than you want.",
+  max: "Use at most",
+  maxHint:
+    "Of its usage limit. From there on no session starts here until the limit resets.",
   disconnect: "Disconnect",
   disconnectConfirm: (name: string) => `Disconnect ${name}?`,
   connectTitle: "Connect another provider",
@@ -70,7 +73,7 @@ export const FIXERS = {
   noPrivate:
     "It needs a provider that may get private repositories, and none in use may.",
   onlyWaiting:
-    "The providers that may take this one are out of usage. It starts when one has usage again.",
+    "The providers that may take this one have reached their usage limit. It starts when one has usage again.",
   signedOut: "The fixer is not signed in to its provider.",
   noLimit:
     "The providers in use do not show how much usage is left, and may not be used without that.",
@@ -129,7 +132,7 @@ export const FIXERS = {
   tryAt: "Choose provider",
   tryAtTitle: "Try again at which provider?",
   notNow: (name: string) => `${name} cannot take a session now.`,
-  outOfUsage: (name: string) => `${name} is out of usage.`,
+  outOfUsage: (name: string) => `${name} has reached its usage limit.`,
   notPrivate: (name: string) =>
     `${name} may not get private repositories or confidential issues.`,
   isOff: (name: string) => `${name} is turned off.`,

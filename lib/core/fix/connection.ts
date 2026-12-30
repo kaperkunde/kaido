@@ -47,11 +47,13 @@ export type ProviderView = FixerStatusView & {
   enabled: boolean
   privateRepos: boolean
   uncapped: boolean
+  /** In an admin's own order, how much of its limit may be used, in percent. */
+  maxPercent: number
   /** Whether an account is signed in there. */
   signsIn: boolean
   /** Null: it does not show how much is left. */
   usage: UsageSeen | null
-  /** Out of usage, and when it is tried again. */
+  /** Out of usage or at its maximum, and when it is tried again. */
   limited: { triesAt: Date | null } | null
 }
 
@@ -76,7 +78,7 @@ export async function saveFixer(
     Partial<
       Pick<
         FixerConnection,
-        "enabled" | "privateRepos" | "uncapped" | "position"
+        "enabled" | "privateRepos" | "uncapped" | "maxPercent" | "position"
       >
     >,
 ): Promise<FixerConnection | null> {
@@ -143,6 +145,7 @@ function viewOf(row: FixerConnection, now: Date): ProviderView {
     enabled: row.enabled,
     privateRepos: row.privateRepos,
     uncapped: row.uncapped,
+    maxPercent: row.maxPercent,
     signsIn: row.signsIn,
     state: row.signedIn
       ? "ready"

@@ -20,7 +20,7 @@ import { SETTINGS_ID } from "./findings"
 import { fixerRows, INSTALL } from "./fixer"
 import { mayConnect, reach } from "./reach"
 import { UNFINISHED_STATES } from "./states"
-import { wakeAll } from "./usage"
+import { fixerChoice, lookAgain, wakeAll } from "./usage"
 
 /** What an admin sets about the fixer's session providers. */
 
@@ -141,12 +141,19 @@ export async function connectFixer(
 export async function updateFixer(
   db: Db,
   id: string,
-  change: { enabled?: boolean; privateRepos?: boolean; uncapped?: boolean },
+  change: {
+    enabled?: boolean
+    privateRepos?: boolean
+    uncapped?: boolean
+    maxPercent?: number
+  },
+  now = new Date(),
 ): Promise<Result<{ provider: string }>> {
   if (!(await fixerRows(db)).some((row) => row.id === id)) {
     return fail("NOT_FOUND", FIXERS.notThere)
   }
   await saveFixer(db, id, change)
+  if (change.maxPercent !== undefined) await lookAgain(db, now, id)
   await wakeAll(db)
   return ok({ provider: id })
 }
@@ -154,6 +161,7 @@ export async function updateFixer(
 export async function chooseHow(
   db: Db,
   input: { choice?: FixerChoice; order?: string[] },
+  now = new Date(),
 ): Promise<Result<{ choice: FixerChoice }>> {
   const { choice, order } = input
   if (order) {
@@ -171,17 +179,10 @@ export async function chooseHow(
       create: { id: SETTINGS_ID, fixerChoice: choice },
       update: { fixerChoice: choice },
     })
+    await lookAgain(db, now)
   }
   await wakeAll(db)
   return ok({ choice: await fixerChoice(db) })
-}
-
-export async function fixerChoice(db: Db): Promise<FixerChoice> {
-  const settings = await db.installSettings.findUnique({
-    where: { id: SETTINGS_ID },
-    select: { fixerChoice: true },
-  })
-  return settings?.fixerChoice ?? "automatic"
 }
 
 /** Not while a run has its session there: that would be lost. */
