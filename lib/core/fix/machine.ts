@@ -171,6 +171,7 @@ import {
   type Seen,
 } from "./outside"
 import { handedOver, handoverNote, moveNote, readHandover } from "./handover"
+import { evidenceFor } from "./evidence"
 import { findingNeedsPerson, untrustedNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
@@ -475,7 +476,14 @@ async function start(
       reports: {
         where: { pendingEmail: false, NOT: without },
         orderBy: { createdAt: "asc" },
-        select: { id: true, text: true, reporterId: true },
+        select: {
+          id: true,
+          text: true,
+          reporterId: true,
+          channel: true,
+          metadata: true,
+          adminId: true,
+        },
         take: 200,
       },
     },
@@ -600,6 +608,19 @@ async function start(
     run.step === "fix" ? await newToolAccess(db, run, askCall) : null
   const toolsNamed =
     toolCall && verdict ? await namedTools(db, run, verdict.tools, now) : []
+  const inTaskIds = used.map(({ id }) => id)
+  const written = inTaskIds.flatMap(
+    (id) => issue.reports.find((report) => report.id === id) ?? [],
+  )
+  const evidence = await evidenceFor(db, run, {
+    repo,
+    reports: written,
+    teamWords: [
+      ...written.filter(({ adminId }) => adminId).map(({ text }) => text),
+      ...comments.shown.map(({ body }) => body),
+    ],
+    trusted: Boolean(trusted ?? heard),
+  })
   const input = fitComments({
     askCall,
     endTools,
@@ -615,17 +636,15 @@ async function start(
     reasoning:
       reasoning && (await namesPrivate(db, run, reasoning)) ? null : reasoning,
     reports: used.map((report) => report.text),
+    evidence,
     baseBranch: run.baseBranch,
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),
     mainBranch: issue.mainBranch,
     confidential: issue.confidential,
     privateWords:
-      (await hiddenFrom(
-        db,
-        used.map(({ id }) => id),
-        repo,
-      )) ||
+      (await hiddenFrom(db, inTaskIds, repo)) ||
+      (evidence.internal && repo.private !== true) ||
       (repo.private !== true && (await fromPrivateRepo(db, issue.id, repo.id))),
     wanted: verdict?.source === "human",
     neededBy: await goingOnWithout(db, issue.id),

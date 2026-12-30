@@ -1403,6 +1403,25 @@ wizard does not take it for the user's own first app.
   it had not started. A run that does not fit without comments either fails and
   says so.
 
+## What a task has beside the reports
+
+- A session can open nothing in Kaido, so a fix's task quotes what Kaido has
+  on record beside the text of the reports (`lib/core/fix/evidence.ts`): what an
+  app sent along with a report (`Report.metadata`), and the timelines of the runs
+  that an admin's report or comment names ("fix run #12", a session's title, a
+  link) or that the fixer filed the issue in. At most three runs.
+- Nobody else's words fetch a run: what a session reads can end up in what it
+  pushes. For the same reason a run is not given where its session could read
+  something that is not public and the repository may be public, nor one for
+  another confidential issue. The task then names it as not given.
+- For a trusted request the metadata stays out, and so do the details of a
+  timeline unless all that led to that run is trusted too.
+- It takes the room that is left, after the reports, and the task names what
+  found none. The files of other work give way to it, the other work does not.
+- What a report points to and Kaido does not have, the session may not guess
+  (`EVIDENCE.rule`): it asks for it, or its note says that the cause is not
+  confirmed. A fix task with no room left goes without that rule.
+
 ## Repositories a fix may read
 
 A session has the repository it fixes, and those the issue needs to read

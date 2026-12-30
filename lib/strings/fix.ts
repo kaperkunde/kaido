@@ -456,6 +456,22 @@ export const SAVED_OUTPUT_RULE =
 export const READING_RULE =
   "- Unless the team's instructions say otherwise, read only what you need: search first, then read the lines that matter, one large file at a time, also in long output. For wide exploration of work with several parts, use a subagent that returns a short digest, if you have one."
 
+/** What goes into a fix's task beside the text of the reports. */
+export const EVIDENCE = {
+  fixRun: (number: number) => `fix run #${number}`,
+  pullRun: (pr: number) => `the fixer's run on pull request #${pr}`,
+  timeline: (run: string) => `timeline of ${run}`,
+  /** The app's own words about a report. */
+  context: (index: number) => `what the app sent with report ${index + 1}`,
+  heading: "What Kaido has on record beside the reports:",
+  /** They are pointed to, and may not go in. */
+  withheld: (names: string[]) =>
+    `(Not given, as it is not in this organization, may hold something private, or is one too many: the timeline of ${names.join(", ")}.)`,
+  noRoom: (labels: string[]) => `(Left out for length: ${labels.join(", ")}.)`,
+  /** To a session that fixes. */
+  rule: "- A report can point to a log, file or service that is not here and that you cannot open. Never guess what it says. If the fix depends on it, end with needs_person (c) and name exactly what to give you. If not, say under `Cause` whether it is confirmed or likely, and under `Not checked` what you could not see.",
+} as const
+
 /** Checks that are queued: no machine is free to run them. */
 export const MACHINE = {
   chip: "Waits for a free machine",
