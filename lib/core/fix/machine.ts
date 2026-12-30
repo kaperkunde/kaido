@@ -187,6 +187,7 @@ import {
 } from "./returns"
 import { readProtectedWhy } from "./protected"
 import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
+import { hasSessionTools } from "./session-tools"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED, repairsChecks } from "./states"
 import { eventAt, move, timelineOf, type EndedEmpty } from "./store"
@@ -583,15 +584,23 @@ async function start(
     ? trusted.map((row) => ({ id: row.reportId, text: row.text }))
     : issue.reports.filter((row) => !heard || heard.includes(row.reporterId))
   const reasoning = (!trusted && verdict?.reasoning) || null
-  const comments = await taskComments(db, issue.id)
   // One that only reproduces has nothing to ask.
   const askCall =
     run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
+  const linked = askCall && (await forgeFor(db, run.repoId))
+  const endTools = linked?.ok
+    ? await hasSessionTools(linked, {
+        branch: run.testBranch || run.baseBranch,
+        reads: extra.reads.length,
+      })
+    : false
+  const comments = await taskComments(db, issue.id, { tools: endTools })
   const toolCall = run.step === "fix" ? await newToolAccess(db, run) : null
   const toolsNamed =
     toolCall && verdict ? await namedTools(db, run, verdict.tools, now) : []
   const input = fitComments({
     askCall,
+    endTools,
     toolCall,
     toolsNamed,
     accessCall: accessCall(askCall),

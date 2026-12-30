@@ -229,8 +229,10 @@ exact form, so that Kaido tells them at once what is wrong. Commit this as
 
 It holds no secret: each session uses the key from its own task. Everybody who
 opens the repository in Claude Code is offered that server too, and it is of no use
-to them. A session that has several repositories does not load the file. Without
-these tools, sessions end in words as before.
+to them. A session that has several repositories does not load the file. Kaido
+reads the file on the branch a session starts from, and names the tools to it only
+where the address is there, written out as above. Without these tools, sessions end
+in words as before.
 
 A session can also stop because Claude's safety check wants a person to allow a
 command. Kaido never allows one. It declines it and the session goes on without;

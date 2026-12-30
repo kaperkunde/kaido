@@ -116,6 +116,8 @@ export type TaskInput = Instructions & {
   neededBy?: number[]
   /** How the session asks a person by a call. Null: in its last message. */
   askCall?: AskCall | null
+  /** With a key: the repository gives it the tools to end with. */
+  endTools?: boolean
   /** How it uses the connected PCP's tools. Null: it may not. */
   toolCall?: ToolAccess | null
   /** The tools that triage says it needs, and whether it may use them. */
@@ -459,7 +461,10 @@ function assemble(input: TaskInput, short: boolean) {
       : [
           short ? SHORT_ABANDON_RULES : ABANDON_RULES,
           ...(input.askCall && !short
-            ? [askCallRules(input.askCall), endToolRules(FIX_END_TOOLS)]
+            ? [
+                askCallRules(input.askCall),
+                ...(input.endTools ? [endToolRules(FIX_END_TOOLS)] : []),
+              ]
             : []),
           ...(short
             ? []

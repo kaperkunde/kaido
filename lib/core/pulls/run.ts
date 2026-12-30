@@ -90,6 +90,7 @@ import { onPermission } from "@/lib/core/fix/permission"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { readQuiet } from "@/lib/core/fix/quiet"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
+import { hasSessionTools } from "@/lib/core/fix/session-tools"
 import { eventAt, timelineOf } from "@/lib/core/fix/store"
 import {
   confirmLimit,
@@ -190,7 +191,7 @@ import { markPullsStale } from "./read"
 import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { changedOtherwise, onBothSides, readRebase, sameTitle } from "./rebase"
 import { FROM_THE_START } from "./restart"
-import { appRules, effectiveRule } from "./rule"
+import { appRules, ruleFor } from "./rule"
 import { archive } from "./stop"
 import {
   activeKey,
@@ -734,7 +735,7 @@ async function goOnWords(
       ? [OUTSIDE.words[why], currentFailure({ checks: wrong })]
       : [LIMIT.words]),
     ...(confidential ? [CONFIDENTIAL_WORDS] : []),
-    ...unheardWords(unheard),
+    ...unheardWords(run, unheard),
     RESUME.goOn,
     ...(repo ? [`${OUTSIDE.rules}\n${outsideRules(repo)}`] : []),
   ].join("\n\n")
@@ -1134,16 +1135,23 @@ async function start(
     ? failuresOf(run)
     : withFailure(run, "code", wrong, true).failures
   const askCall = await newAskCall(db, { pullRunId: run.id })
+  const endTools =
+    askCall !== null &&
+    (await hasSessionTools(linked, {
+      branch: run.headRef,
+      reads: names.length,
+    }))
   const confidential = await confidentialPull(db, run)
   const task = buildPullTask({
     askCall,
+    endTools,
     repo: repo.fullName,
     number: run.prNumber,
     title: pr.title,
     author: pr.author,
     headRef: run.headRef,
     baseRef: run.baseRef,
-    rule: effectiveRule(repo.org.pullRule),
+    rule: ruleFor(repo.org.pullRule, judging),
     appRules: await appRules(db, repo.id),
     judge: judging,
     // One that merges by the rule has no press behind it.
@@ -1167,7 +1175,7 @@ async function start(
       Math.floor((now.getTime() - pr.createdAt.getTime()) / DAY),
     ),
     protectedPaths: protectedFor(repo),
-    ...(await pullTalk(db, run)),
+    ...(await pullTalk(db, run, endTools)),
     generalInstructions: repo.org.fixInstructions,
     instructions: repo.fixerInstructions,
     reads: extra.reads,

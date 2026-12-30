@@ -1,6 +1,6 @@
 import { ok, type Result } from "@kaperkunde/next-kit"
 
-import { REPLY_RULE } from "@/lib/core/chat/reply-rule"
+import { replyRule } from "@/lib/core/chat/reply-rule"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
@@ -8,6 +8,7 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import { ABANDON, COMMENTS, RESUME } from "@/lib/strings/fix"
 
 import { waitingRun } from "./abandon"
+import { toldOfTools } from "./ask-call"
 import { landing } from "./delivery"
 import { fixerOf } from "./fixer"
 import { limitInError } from "./limit"
@@ -49,7 +50,11 @@ export function issueComments(db: Db, issueId: string) {
  * What a task takes of them: the newest that fit, oldest first. The older ones
  * count as handed over, so none is sent on its own later.
  */
-export async function taskComments(db: Db, issueId: string) {
+export async function taskComments(
+  db: Db,
+  issueId: string,
+  { tools }: { tools: boolean },
+) {
   const all = await issueComments(db, issueId)
   let used = 0
   let from = all.length
@@ -63,16 +68,20 @@ export async function taskComments(db: Db, issueId: string) {
     shown: all.slice(from),
     older: ids.slice(0, from),
     /** What a session answers in the chat, or null. */
-    rule: await replyRule(db, ids),
+    rule: await ruleFor(db, ids, tools),
   }
 }
 
 /** With these goes that a person waits for an answer in the chat. */
-async function replyRule(db: Db, ids: string[]): Promise<string | null> {
+async function ruleFor(
+  db: Db,
+  ids: string[],
+  tools: boolean,
+): Promise<string | null> {
   const waiting = await db.message.count({
     where: { activityId: { in: ids }, from: "person", state: "waiting" },
   })
-  return waiting > 0 ? REPLY_RULE : null
+  return waiting > 0 ? replyRule(tools) : null
 }
 
 /** Notes which comments go into a run's task, before the session starts. */
@@ -120,7 +129,7 @@ async function send(
     skipDuplicates: true,
   })
   if (count === 0) return null
-  const rule = await replyRule(db, [comment.id])
+  const rule = await ruleFor(db, [comment.id], toldOfTools(run))
   const sent = await (
     await fixerOf(db, run)
   ).send(
@@ -196,7 +205,7 @@ export async function sendWaiting(
     const comments = await unsentComments(db, run)
     const ids = comments.map((comment) => comment.id)
     await claimForTask(db, run.id, ids)
-    const rule = await replyRule(db, ids)
+    const rule = await ruleFor(db, ids, toldOfTools(run))
     const sent = await (
       await fixerOf(db, run)
     ).send(
