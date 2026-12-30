@@ -17,7 +17,7 @@ import {
 import { MAIN, MAIN_ISSUE } from "@/lib/strings/main"
 import { NOTICES } from "@/lib/strings/review"
 
-import { MAIN_REPORTER, storedRun, type StoredRun } from "./checks"
+import { endedBefore, MAIN_REPORTER, storedRun, type StoredRun } from "./checks"
 
 /**
  * The one issue of a workflow that fails on a main branch. It waits for a
@@ -282,7 +282,7 @@ function afterClosing(check: Failing, issue: Issue): Closed {
   const closedAt = issue.closedAt ?? issue.updatedAt
   // A person let it be: until it passes, that holds.
   if (issue.closeReason !== "fixed") return "leave"
-  if (at(check.latestRun) <= closedAt) return "leave"
+  if (endedBefore(check.latestRun, issue)) return "leave"
   return at(check.latestRun).getTime() - closedAt.getTime() > SAME_ISSUE_MS
     ? "new"
     : "reopen"

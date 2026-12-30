@@ -46,6 +46,7 @@ export const REASONS = [
   "merge",
   "blocked_merge",
   "signed_out",
+  "no_app",
   // fixing
   "in_line",
   "working",
@@ -71,6 +72,8 @@ export const REASONS = [
   "outside",
   "author",
   "forge",
+  "next_run",
+  "may_pass",
   // on_hold
   "held",
   // done

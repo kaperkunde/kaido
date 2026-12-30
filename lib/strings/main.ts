@@ -12,19 +12,24 @@ export const MAIN = {
   title: "Main branches",
   tabs: "Pull requests and main branches",
   failing: "Failing on main branches",
-  count: (failing: number) =>
-    failing === 0 ? "Nothing fails" : `${failing} failing`,
+  count: (failing: number, settled: number) =>
+    failing + settled === 0
+      ? "Nothing fails"
+      : [
+          `${failing} failing`,
+          ...(settled > 0 ? [`${settled} fixed or closed since`] : []),
+        ].join(" · "),
   noRepos: "Connect a GitHub repository to see its main branch here.",
   all: "All main branches",
   none: "Nothing has run on it.",
   state: { failing: "Failed", passing: "Passed", running: "Running" },
+  notRunSince: "Not run since its fix",
   rerunning: "A newer run is under way",
   since: "Fails since",
   sinceCommit: (run: Run) => `First failed on ${short(run)}`,
   latest: (run: Run) => `Last run on ${short(run)}`,
   step: (step: string) => `Failed at ${step}`,
   run: "Open the run",
-  issue: (number: number) => `Issue #${number}`,
   unreadable: "Its main branch could not be read.",
   showingFrom: "Shown as of",
   notReadYet: "Not read yet. It is within a few minutes.",
@@ -32,23 +37,25 @@ export const MAIN = {
   fixing: "Starting…",
   confirmMerge: (branch: string) => `Fix, then merge into ${branch}`,
   cancel: "Cancel",
-  fixState: {
-    queued: "It waits for its turn with the fixer.",
-    paused: "The fixer is paused. This goes on when the fixer does.",
-    running: "The fixer is working on it.",
-    asked: "The fixer needs you. Answer it on the issue.",
-    waits:
-      "The fixer waits for something outside the code. It goes on by itself.",
-    pull_request: "There is a pull request with a fix.",
-    off: "Fixing is off for this repository.",
-    choose_app: "Choose its app on the issue first.",
-    closed: "Its issue is closed. Reopen it to fix this.",
+  card: {
+    fails: (name: string, branch: string) => `${name} fails on ${branch}`,
+    failed: (name: string, branch: string) => `${name} failed on ${branch}`,
+    noApp: "No app uses this repository, so it cannot be fixed from here.",
     soon: "It becomes an issue if it still fails in 10 minutes.",
-    no_app: "No app uses this repository, so it cannot be fixed from here.",
+    /** A run that is under way is waited for. */
+    soonRunning: "It becomes an issue if that one fails too.",
+    /** Its issue was closed as fixed, and it failed after that. */
+    again:
+      "It failed again after its fix. Kaido opens an issue for it by itself.",
+    notProven:
+      "Its issue was closed as fixed, and it has not finished a run since.",
+    /** Kaido may not start a run (ARCHITECTURE.md, "Main branches"). */
+    nextRun:
+      "Its next run settles this by itself: a failure opens the issue again. To know sooner, start a new run on GitHub.",
+    underWay:
+      "A newer run is under way. It settles this by itself: a failure opens the issue again.",
+    issue: "Its issue:",
   },
-  pull: (number: number) => `Pull request #${number}`,
-  fixSetup: "Fix setup",
-  repositories: "Repositories",
   by: "Kaido",
 }
 

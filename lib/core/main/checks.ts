@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import type { ForgeBranchRun } from "@/lib/core/contracts/forge"
 import { clean } from "@/lib/core/pulls/snapshot"
-import type { MainBranchCheck } from "@/lib/generated/prisma/client"
+import type { Issue, MainBranchCheck } from "@/lib/generated/prisma/client"
 
 /**
  * From runs to the state of each workflow on a main branch. No database here.
@@ -29,6 +29,15 @@ export type StoredRun = z.output<typeof run>
 
 export const storedRun = (value: unknown): StoredRun | null =>
   run.safeParse(value).data ?? null
+
+/**
+ * Whether its issue was closed after this run ended. Then the run says nothing
+ * of what closed it: only a newer one does, or the same one run again.
+ */
+export const endedBefore = (
+  { finishedAt }: StoredRun,
+  issue: Pick<Issue, "closedAt" | "updatedAt">,
+): boolean => new Date(finishedAt) <= (issue.closedAt ?? issue.updatedAt)
 
 export type CheckState = Pick<
   MainBranchCheck,

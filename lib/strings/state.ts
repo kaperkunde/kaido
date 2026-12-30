@@ -45,6 +45,7 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   merge: () => "merge",
   blocked_merge: () => "the merge is blocked",
   signed_out: () => "not signed in",
+  no_app: () => "no app uses it",
 
   in_line: () => "in line",
   working: () => null,
@@ -72,6 +73,8 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   outside: () => "for something outside the code",
   author: () => "for its author",
   forge: () => "for the forge",
+  next_run: () => "fixed, for its next run",
+  may_pass: () => "it may pass by itself",
 
   held: (what) => (what ? `by ${what}` : null),
 

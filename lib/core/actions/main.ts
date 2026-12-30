@@ -38,12 +38,17 @@ const check = z.object({
     .nullable()
     .describe("The errors GitHub shows for it, not the log. Untrusted."),
   issueNumber: z.number().int().nullable(),
+  issueOpen: z.boolean(),
   fix: z
     .enum(MAIN_FIX)
     .nullable()
     .describe(
-      "Where a fix stands. ready: set_verdict with fix on the issue starts one. queued: it waits for its turn. paused: no session starts now (get_fixer_status). asked: the fixer waits for an answer on the issue. waits: it waits for something outside the code and goes on by itself. soon: it becomes an issue if it fails for 10 minutes.",
+      "Where a fix stands. ready: set_verdict with fix on the issue starts one. queued: it waits for its turn. paused: no session starts now (get_fixer_status). asked: the fixer waits for an answer on the issue. waits: it waits for something outside the code and goes on by itself. soon: it becomes an issue if it fails for 10 minutes. next_run: its issue was closed as fixed after this failure, and it has not finished a run since, so nothing is proven yet and nothing is to do: a pass settles it, and a failure opens the issue again by itself. Other workflows that pass prove nothing. closed: a person closed its issue for another reason.",
     ),
+  fixedAt: z
+    .string()
+    .nullable()
+    .describe("With next_run: when its issue was closed as fixed."),
   pull: z
     .object({
       number: z.number().int(),
@@ -67,10 +72,21 @@ export const mainBranches = defineAction({
     "Use this when you want to know whether CI, a release or a deploy fails on the main branch of a repository: each workflow by its latest finished run, failing ones first. To fix one, call set_verdict with fix on its issue.",
   kind: "read",
   input: z.object({
-    failing: z.boolean().default(false).describe("Only what fails."),
+    failing: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Only what fails and is still to be settled: without next_run and closed.",
+      ),
   }),
   output: z.object({
-    failing: z.number().int().describe("How many fail, in all."),
+    failing: z.number().int().describe("How many fail and are not settled."),
+    settled: z
+      .number()
+      .int()
+      .describe(
+        "How many failed last and need nothing now: fix is next_run or closed.",
+      ),
     repositories: z.array(
       z.object({
         id: z.string(),
@@ -82,6 +98,7 @@ export const mainBranches = defineAction({
           .nullable()
           .describe("A fix is merged into this branch once CI passes."),
         failing: z.number().int(),
+        settled: z.number().int(),
         checks: z.array(check),
         readAt: z.string().nullable(),
         error: z.string().nullable().describe("Why the last read failed."),

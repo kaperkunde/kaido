@@ -56,6 +56,10 @@ person checked as a new issue of the right app.
 
 `list_main_branches` says which workflow fails on a main branch, since when and
 on which issue. To fix one, call `set_verdict` with `fix` on that issue.
+`fix: next_run` means that its issue was closed as fixed after this failure and
+the workflow has not finished a run since: nothing is to do, and nothing is
+proven yet. `failing` leaves those out, and those a person closed for another
+reason; `settled` counts them.
 
 `leftOut` in `list_pull_requests`, `list_issues` and `list_fix_runs` names what
 belongs in the list but could not be given, and why. It is empty unless

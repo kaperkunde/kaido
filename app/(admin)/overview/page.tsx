@@ -107,7 +107,7 @@ export default async function OverviewPage() {
 
           <FixerCard />
 
-          <OverviewMain />
+          <OverviewMain above={waiting.cards.map(({ key }) => key)} />
           <OverviewPulls />
 
           <RecentFixRuns orgId={org.id} limit={5} />

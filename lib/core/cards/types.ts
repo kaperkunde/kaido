@@ -50,7 +50,7 @@ export type Act =
   | { do: "resume_pull"; pull: PullRef }
   | { do: "recheck"; repoId: string }
   | { do: "resume_fixer" }
-  /** A page of Kaido, or checked to be https on a host that it knows. */
+  /** A page of Kaido, or checked to be https. */
   | { do: "open"; url: string }
 
 /** What is asked once more before it happens. */
@@ -76,6 +76,7 @@ export const GROUP = [
   "hold",
   "resume",
   "reopen",
+  "run",
 ] as const
 export type ButtonKind = "answer" | (typeof GROUP)[number]
 
@@ -93,9 +94,9 @@ export type Badge =
 export type Copy = { forge: string; public: boolean }
 
 export type CardView = {
-  of: "issue" | "pull" | "fixer"
+  of: "issue" | "pull" | "fixer" | "main"
   key: string
-  /** "Shop #12" or "Shop PR 40". */
+  /** "Shop #12" or "Shop PR 40". The repository, for a main branch. */
   name: string
   href: string
   badge: Badge | null
