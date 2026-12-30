@@ -33,6 +33,7 @@ import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import type { PullVerdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import {
+  BROKEN_TEST_RULE,
   CHECKS,
   PULL_BASE_RULE,
   READING_RULE,
@@ -256,6 +257,7 @@ export function buildPullTask(input: PullTaskInput): string {
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",
     TEST_RULE,
+    BROKEN_TEST_RULE,
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
     READING_RULE,

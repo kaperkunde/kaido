@@ -2,6 +2,7 @@ import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import {
+  BROKEN_TEST_RULE,
   COMMENTS,
   FRESH_BASE_RULE,
   RETRY,
@@ -427,10 +428,11 @@ export const teamComment = (body: string, number: number) =>
 /**
  * `short` leaves out what each repository holds, how to ask for one, how to
  * recommend closing the issue, how to set a question apart or ask it by a call,
- * when to merge the base branch, how much to test, where scratch files go, how
- * to read saved output and code, how to wait for an issue or a pull request, how
- * to tell of a problem elsewhere or ask for a change in another repository, and
- * the repository's own files: the session starts with those of its branch.
+ * when to merge the base branch, how much to test, what to do about a test that
+ * was broken before, where scratch files go, how to read saved output and code,
+ * how to wait for an issue or a pull request, how to tell of a problem elsewhere
+ * or ask for a change in another repository, and the repository's own files: the
+ * session starts with those of its branch.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -457,7 +459,7 @@ function assemble(input: TaskInput, short: boolean) {
     // A reproducer runs the one test it writes.
     ...(short || reproducing
       ? []
-      : [FRESH_BASE_RULE(input.baseBranch), TEST_RULE]),
+      : [FRESH_BASE_RULE(input.baseBranch), TEST_RULE, BROKEN_TEST_RULE]),
     ...(short ? [] : [SCRATCH_RULE, SAVED_OUTPUT_RULE, READING_RULE]),
     input.confidential
       ? CONFIDENTIAL_RULE

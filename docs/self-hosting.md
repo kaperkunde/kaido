@@ -404,6 +404,10 @@ own branch, once, and then pushes even if the base branch has moved again. A
 session on a pull request does that only if there is a conflict. If your team
 wants it otherwise, say so here.
 
+A test that was broken or flaky before, a session leaves to a branch that fixes
+it already. Else it fixes it only where its own checks need that, or reports it
+once. If your team wants it otherwise, say so here.
+
 For example, for a fork:
 
 > When a fix is also useful upstream (owner/name), open one small pull request

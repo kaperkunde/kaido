@@ -451,6 +451,14 @@ export const PULL_BASE_RULE =
   "- To solve conflicts, merge the base branch into your branch. Unless the team says otherwise: if you have a change to push, fetch the newest base branch once, just before the final checks, and merge it only if yours conflicts with it. Then run the checks, push and end, even if it has moved again: Kaido sees to that."
 
 /**
+ * To every session that changes code: many run at once, and each meets the same
+ * broken test. Fixed or told of, never both, or another session fixes it again.
+ * A default too: what the team wrote wins.
+ */
+export const BROKEN_TEST_RULE =
+  "- A test outside your task fails? Unless the team says otherwise, first run it alone, nothing beside it, on the newest code of the branch yours goes into. Passes there each time: your change or your parallel runs cause it, so do not report it. Fails there too: if an unmerged branch fixes it, leave it. Else fix its cause only if your checks need that, in its own commit, and say so in your note; if not, report it once."
+
+/**
  * To every session. Claude saves long output in a folder of its own, where a
  * command can stop it for a permission and its file tools do not.
  */

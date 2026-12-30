@@ -6,7 +6,12 @@ import {
 } from "@/lib/core/actions/fix"
 import { executeAction } from "@/lib/core/contracts/action"
 import { buildPullTask, type PullTaskInput } from "@/lib/core/pulls/task"
-import { FRESH_BASE_RULE, PULL_BASE_RULE, TEST_RULE } from "@/lib/strings/fix"
+import {
+  BROKEN_TEST_RULE,
+  FRESH_BASE_RULE,
+  PULL_BASE_RULE,
+  TEST_RULE,
+} from "@/lib/strings/fix"
 import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeOrg, makeRepo } from "@/test/factories"
 
@@ -129,6 +134,22 @@ describe("the newest base branch", () => {
     }
     expect(PULL_BASE_RULE).toContain("only if yours conflicts with it")
     expect(PULL_BASE_RULE).toContain("Unless the team says otherwise")
+  })
+})
+
+describe("a test that was broken before", () => {
+  it("has one rule for every session that changes code, and the team can change it", () => {
+    for (const task of [
+      buildTask(fix),
+      buildTask({ ...fix, trusted: true }),
+      buildPullTask(pull),
+    ]) {
+      expect(task.split(BROKEN_TEST_RULE)).toHaveLength(2)
+    }
+    expect(BROKEN_TEST_RULE).toContain("Unless the team says otherwise")
+    expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(
+      BROKEN_TEST_RULE,
+    )
   })
 })
 
