@@ -25,6 +25,7 @@ const ACTS: { [Do in Act["do"]]: Extract<Act, { do: Do }> } = {
   move: { do: "move", number: 1, repoId: "r1", acceptPublic: true },
   without: { do: "without", runId: "run1" },
   stop: { do: "stop", runId: "run1", pull: true },
+  retry: { do: "retry", runId: "run1", provider: "p1" },
   tool: { do: "tool", callId: "t1", always: false },
   decline: { do: "decline", callId: "t1" },
   access: { do: "access", ids: ["a1", "a2"] },

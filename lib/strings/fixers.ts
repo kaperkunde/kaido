@@ -110,8 +110,32 @@ export const FIXERS = {
     rest: "No other provider that can take it shows usage left.",
     private: "It may get private repositories.",
     failed: (names: string[]) => `${names.join(", ")} did not start it.`,
+    empty: (names: string[]) =>
+      `${names.join(", ")} ended its sessions without a result.`,
+    named: "It was chosen for this try.",
   },
   ranOn: (name: string, model: string | null) =>
     model ? `${name}, ${model}` : name,
+  /** `counts`: how many sessions each provider ended with nothing. */
+  endedEmpty: (counts: { name: string; count: number }[]) =>
+    `${counts
+      .map(
+        ({ name, count }) =>
+          `${name} ended ${count} session${count === 1 ? "" : "s"}`,
+      )
+      .join(" and ")} without a result.`,
+  lastSaid: (said: string) => `The last one said: “${said}”`,
+  goesElsewhere: "Going on at another provider",
+  tryAt: "Choose provider",
+  tryAtTitle: "Try again at which provider?",
+  notNow: (name: string) => `${name} cannot take a session now.`,
+  outOfUsage: (name: string) => `${name} is out of usage.`,
+  notPrivate: (name: string) =>
+    `${name} may not get private repositories or confidential issues.`,
+  isOff: (name: string) => `${name} is turned off.`,
+  underWay:
+    "A fix for this issue is under way already, so no provider can be chosen.",
+  pullStays:
+    "Its pull request is open, so it can only go on at the provider it ran on.",
   passedOver: (name: string) => `${name} did not start it, trying the next`,
 }

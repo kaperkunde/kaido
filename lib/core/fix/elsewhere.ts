@@ -1,0 +1,96 @@
+import type { FixRun } from "@/lib/generated/prisma/client"
+import { firstSentences } from "@/lib/core/cards/words"
+import { ABANDON } from "@/lib/strings/fix"
+import { FIXERS } from "@/lib/strings/fixers"
+
+import { oneLine } from "./cut"
+import { fixerIdOf } from "./fixer"
+import { PUSHED } from "./returns"
+import { scrub } from "./scrub"
+import { timelineOf, type EndedEmpty } from "./store"
+
+/**
+ * Sessions that ended with nothing: no push, no question and no reason. After
+ * a few at one provider the run goes on at another one. The timeline holds
+ * them, and what a person who tried it again said about where.
+ */
+
+/** So many at one provider, then the next one gets the run. */
+export const EMPTY_MAX = 2
+
+/** This session, as one that ended with nothing. `text`: its last words. */
+export const endedEmpty = (
+  run: FixRun,
+  text: string | undefined,
+): EndedEmpty => ({
+  provider: fixerIdOf(run),
+  name: run.fixerName ?? FIXERS.install,
+  step: run.step,
+  said: (text && oneLine(scrub(oneLine(text, 4000)), 300)) || null,
+})
+
+type OfRun = Pick<FixRun, "timeline" | "step">
+
+/** In a row: a push, a question or another try by a person starts anew. */
+export function emptyOf(run: OfRun): EndedEmpty[] {
+  const entries = timelineOf(run)
+  const since = entries.findLastIndex(
+    ({ event, again }) =>
+      again !== undefined || event === PUSHED || event === ABANDON.asked,
+  )
+  return entries
+    .slice(since + 1)
+    .flatMap(({ ended }) => (ended?.step === run.step ? [ended] : []))
+}
+
+/** Each provider once, the one that ended last at the end. */
+const inOrder = (ended: EndedEmpty[]) =>
+  [...new Set(ended.map(({ provider }) => provider).toReversed())].toReversed()
+
+const countAt = (ended: EndedEmpty[], id: string) =>
+  ended.filter(({ provider }) => provider === id).length
+
+/** The providers that had all their tries. */
+export const spentIn = (ended: EndedEmpty[]): string[] =>
+  inOrder(ended).filter((id) => countAt(ended, id) >= EMPTY_MAX)
+
+/** Where a new session of the run may go, beside what holds for every run. */
+export type Places = {
+  /** They get no session of it. */
+  spent: string[]
+  /** A person named it: it goes first. */
+  named: string | null
+  /** They failed before a person tried again: they go last, in this order. */
+  last: string[]
+}
+
+export const ANYWHERE: Places = { spent: [], named: null, last: [] }
+
+export function placesOf(run: OfRun): Places {
+  const again = timelineOf(run).findLast((entry) => entry.again)?.again
+  return {
+    spent: spentIn(emptyOf(run)),
+    named: again?.provider ?? null,
+    last: again?.last ?? [],
+  }
+}
+
+/** Those that failed at it so far, for when it is tried again. */
+export function failedAt(run: OfRun): string[] {
+  const now = inOrder(emptyOf(run))
+  return [...placesOf(run).last.filter((id) => !now.includes(id)), ...now]
+}
+
+/** Which provider, how often, and what its last session said. */
+export function whyEmpty(ended: EndedEmpty[], reason: string): string {
+  const said = ended.at(-1)?.said
+  const counts = inOrder(ended).map((id) => ({
+    name: ended.findLast(({ provider }) => provider === id)!.name,
+    count: countAt(ended, id),
+  }))
+  return [
+    FIXERS.endedEmpty(counts),
+    // One sentence: a card has room for no more.
+    said ? FIXERS.lastSaid(firstSentences(said, 1)) : reason,
+  ].join(" ")
+}

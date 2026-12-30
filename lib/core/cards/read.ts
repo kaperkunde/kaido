@@ -1,6 +1,7 @@
 import { batchViews } from "@/lib/core/batches/view"
 import { CI } from "@/lib/core/fix/states"
 import { ASKS_PERMISSION, askedPermission } from "@/lib/core/fix/permission"
+import { fixerName, fixerRows } from "@/lib/core/fix/fixer"
 import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
 import { itemsOf } from "@/lib/core/issues/overview"
 import { rowInclude } from "@/lib/core/issues/query"
@@ -20,9 +21,11 @@ import { issueStates, issuesIn, type IssueState } from "@/lib/core/state/read"
 import type { Reason } from "@/lib/core/state/types"
 import { paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
+import type { FixerConnection, FixRun } from "@/lib/generated/prisma/client"
 import { forgeNames } from "@/lib/strings/forge"
+import { TRY_AGAIN } from "@/lib/strings/state"
 
-import { issueCard } from "./issue"
+import { issueCard, type IssueCardFacts } from "./issue"
 import { pullCard } from "./pull"
 import { releasePull } from "./release"
 import type { CardView } from "./types"
@@ -36,6 +39,31 @@ const keyOf = ({ repoId, number }: { repoId: string; number: number }) =>
 /** How a fix run ended without solving its issue. */
 const ENDED: Reason[] = ["failed", "stopped", "no_pull_request", "reopened"]
 
+/**
+ * Where a person can have a run tried again, or null without a choice. By what
+ * is stored: the press asks the providers.
+ */
+function retryAt(
+  run: FixRun,
+  confidential: boolean,
+  repos: { id: string; private: boolean | null }[],
+  fixers: FixerConnection[],
+): IssueCardFacts["retry"] {
+  if (run.state !== "failed" && run.state !== "cancelled") return null
+  // Its pull request stays with the session that opened it.
+  if (run.prNumber) return null
+  const open =
+    !confidential &&
+    repos.find(({ id }) => id === run.repoId)?.private === false
+  const able = fixers.filter((row) => row.enabled && (open || row.privateRepos))
+  return able.length > 1
+    ? {
+        runId: run.id,
+        providers: able.map((row) => ({ id: row.id, name: fixerName(row) })),
+      }
+    : null
+}
+
 async function issueCardsOf(
   db: Db,
   orgId: string,
@@ -46,52 +74,59 @@ async function issueCardsOf(
   const ids = [...states.keys()]
   if (ids.length === 0) return new Map()
   const issues = { in: ids }
-  const [rows, calls, access, asking, setups, runs] = await Promise.all([
-    db.issue.findMany({
-      where: { id: issues },
-      include: {
-        ...rowInclude,
-        mainChecks: {
-          where: { state: "failing" },
-          take: 1,
-          select: { latest: true },
+  const [rows, calls, access, asking, setups, runs, fixers] = await Promise.all(
+    [
+      db.issue.findMany({
+        where: { id: issues },
+        include: {
+          ...rowInclude,
+          mainChecks: {
+            where: { state: "failing" },
+            take: 1,
+            select: { latest: true },
+          },
+          forgeRepo: {
+            select: {
+              private: true,
+              connection: { select: { provider: true } },
+            },
+          },
         },
-        forgeRepo: {
-          select: { private: true, connection: { select: { provider: true } } },
+        orderBy: { number: "asc" },
+      }),
+      callsAsked(db, orgId),
+      accessAsked(db, orgId),
+      db.fixRun.findMany({
+        where: { issueId: issues, ...ASKS_PERMISSION },
+        select: {
+          id: true,
+          issueId: true,
+          sessionId: true,
+          sessionUrl: true,
+          state: true,
+          blockedOn: true,
+          timeline: true,
         },
-      },
-      orderBy: { number: "asc" },
-    }),
-    callsAsked(db, orgId),
-    accessAsked(db, orgId),
-    db.fixRun.findMany({
-      where: { issueId: issues, ...ASKS_PERMISSION },
-      select: {
-        id: true,
-        issueId: true,
-        sessionId: true,
-        sessionUrl: true,
-        state: true,
-        blockedOn: true,
-        timeline: true,
-      },
-    }),
-    db.repo.findMany({
-      where: { orgId },
-      select: {
-        id: true,
-        strategy: true,
-        targetBranch: true,
-        rulesChooseDelivery: true,
-        connection: { select: { provider: true } },
-      },
-    }),
-    db.fixRun.findMany({
-      where: { issueId: issues, reproduceOnly: false },
-      orderBy: { number: "asc" },
-      select: { issueId: true, repoId: true },
-    }),
-  ])
+      }),
+      db.repo.findMany({
+        where: { orgId },
+        select: {
+          id: true,
+          strategy: true,
+          targetBranch: true,
+          rulesChooseDelivery: true,
+          private: true,
+          connection: { select: { provider: true } },
+        },
+      }),
+      db.fixRun.findMany({
+        where: { issueId: issues, reproduceOnly: false },
+        orderBy: { number: "asc" },
+        select: { issueId: true, repoId: true },
+      }),
+      fixerRows(db),
+    ],
+  )
   const items = await itemsOf(db, orgId, rows, states)
   const deliveries = Object.fromEntries(setups.map((one) => [one.id, one]))
   const fixedIn = new Map(runs.map((run) => [run.issueId, run.repoId]))
@@ -107,11 +142,13 @@ async function issueCardsOf(
     const item = items[index]!
     const state = states.get(row.id)!
     const run = await liveRun(db, row.id)
-    // Its story is only read where the card tells it.
-    const last =
-      state.state === "needs_you" && state.reason !== "question"
+    const triedAgain = item.ask?.question === TRY_AGAIN.question
+    const ended =
+      state.state === "needs_you" && (state.reason !== "question" || triedAgain)
         ? (run ?? (await lastFix(db, row.id)))
         : null
+    // Its story is only read where the card tells it.
+    const last = state.reason === "question" ? null : ended
     const permission = asking.find(({ issueId }) => issueId === row.id)
     const { forgeRepo } = row
     const move =
@@ -155,6 +192,7 @@ async function issueCardsOf(
           github: githubRepos.has(last.repoId),
           why: ENDED.includes(state.reason) ? whyOf(last) : null,
         },
+        retry: ended && retryAt(ended, row.confidential, setups, fixers),
         live: run && {
           began: run.sessionId !== null,
           into: run.strategy === "merge_dev" ? run.targetBranch : null,

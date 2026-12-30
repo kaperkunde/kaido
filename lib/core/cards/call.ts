@@ -61,6 +61,11 @@ export function callOf(act: Act): ActCall | null {
         action: act.pull ? "stop_pull_run" : "stop_fix_run",
         input: { runId: act.runId },
       }
+    case "retry":
+      return {
+        action: "retry_fix_run",
+        input: { runId: act.runId, provider: act.provider },
+      }
     case "decline":
       return { action: "decline_tool_call", input: { callId: act.callId } }
     case "no_access":

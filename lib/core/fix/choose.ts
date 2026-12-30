@@ -1,4 +1,4 @@
-import type { Result } from "@kaperkunde/next-kit"
+import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
 import type { FixerStatus, FixerUsage } from "@/lib/core/contracts/fixer"
@@ -19,6 +19,7 @@ import type {
 import { FIXERS } from "@/lib/strings/fixers"
 
 import { confidentialPull } from "./confidential"
+import { ANYWHERE, placesOf, type Places } from "./elsewhere"
 import { SETTINGS_ID } from "./findings"
 import { fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
 import { pausedByPerson, roomAt, STOP_STARTING_AT, takeRoom } from "./usage"
@@ -28,8 +29,9 @@ import { pausedByPerson, roomAt, STOP_STARTING_AT, takeRoom } from "./usage"
  * before a budget, and one that shows no limit last; among the same kind, the
  * one with the most left. In order: the first one that has usage left. Either
  * way one that did not start this session comes after the others, and what is
- * private goes only to a provider that may have it. A session that is there
- * already stays where it is.
+ * private goes only to a provider that may have it. One whose sessions of this
+ * run keep ending with nothing gets no more of them (`elsewhere.ts`). A session
+ * that is there already stays where it is.
  */
 
 export type Seat = {
@@ -51,7 +53,13 @@ export type Choice =
    */
   | { seat: null; wait: "all" | "this" }
   /** No provider takes it. `every`: nor any other session. */
-  | { seat: null; reason: string; every: boolean }
+  | {
+      seat: null
+      reason: string
+      every: boolean
+      /** All it could have gone to ended its sessions with nothing. */
+      spent?: true
+    }
 
 /** What a session needs of its provider. */
 export type Need = { private: boolean; reads: number; failed: string[] }
@@ -134,22 +142,34 @@ type Able = {
   failed: boolean
 }
 
-export async function chooseFixer(
+type Ranked = {
+  every: FixerConnection[]
+  /** Those in use, and which of them may have this one. */
+  rows: FixerConnection[]
+  allowed: FixerConnection[]
+  need: Need
+  inOrder: boolean
+  /** Those that can take it now, the first choice first. */
+  ranked: Able[]
+  /** One of the others is only out of usage. */
+  waits: boolean
+  /** Why the last of the others cannot. */
+  reason: string | null
+}
+
+/** Looks at every provider that may have it, and takes nothing. */
+async function rank(
   db: Db,
   job: Job,
+  { spent, named, last }: Places,
   now: Date,
-): Promise<Choice> {
-  if (await pausedByPerson(db)) return { seat: null, wait: "all" }
+): Promise<Ranked> {
   const every = await fixerRows(db)
-  if (every.length === 0)
-    return { seat: null, reason: FIXERS.notConfigured, every: true }
   const rows = every.filter((row) => row.enabled)
-  if (rows.length === 0)
-    return { seat: null, reason: FIXERS.allOff, every: true }
   const need = await needOf(db, job, rows)
-  const allowed = rows.filter((row) => row.privateRepos || !need.private)
-  if (allowed.length === 0)
-    return { seat: null, reason: FIXERS.noPrivate, every: false }
+  const allowed = rows.filter(
+    (row) => (row.privateRepos || !need.private) && !spent.includes(row.id),
+  )
 
   let waits = false
   let reason: string | null = null
@@ -167,7 +187,7 @@ export async function chooseFixer(
         return null
       }
       // The one there is gets asked by whoever starts it.
-      const status = allowed.length > 1 ? await fixerOfRow(row).status() : null
+      const status = rows.length > 1 ? await fixerOfRow(row).status() : null
       if (status && (!status.ok || !status.signedIn)) {
         reason = status.ok ? FIXERS.signedOut : status.message
         return null
@@ -197,12 +217,73 @@ export async function chooseFixer(
     .toSorted(
       (a, b) =>
         Number(a.failed) - Number(b.failed) ||
+        Number(b.row.id === named) - Number(a.row.id === named) ||
+        last.indexOf(a.row.id) - last.indexOf(b.row.id) ||
         (inOrder
           ? Number(a.paid) - Number(b.paid)
           : Number(short(a)) - Number(short(b)) ||
             a.kind - b.kind ||
             (b.left ?? 0) - (a.left ?? 0)),
     )
+  return { every, rows, allowed, need, inOrder, ranked, waits, reason }
+}
+
+/** Whether a provider other than `not` could take the run's next session now. */
+export async function takenElsewhere(
+  db: Db,
+  run: FixRun,
+  not: { id: string; spent: string[] },
+  now: Date,
+): Promise<boolean> {
+  const { ranked } = await rank(
+    db,
+    { fix: run },
+    { ...ANYWHERE, spent: not.spent },
+    now,
+  )
+  return ranked.some(({ row }) => row.id !== not.id)
+}
+
+/** Whether the provider that a person named could take the run now. */
+export async function mayTake(
+  db: Db,
+  run: FixRun,
+  id: string,
+  now: Date,
+): Promise<Result<{ provider: string }>> {
+  const row = (await fixerRows(db)).find((one) => one.id === id)
+  if (!row) return fail("NOT_FOUND", FIXERS.notThere, { field: "provider" })
+  const no = (why: (name: string) => string) =>
+    fail("CONFLICT", why(fixerName(row)), { field: "provider" })
+  if (!row.enabled) return no(FIXERS.isOff)
+  const { allowed, ranked } = await rank(db, { fix: run }, ANYWHERE, now)
+  if (!allowed.some((one) => one.id === id)) return no(FIXERS.notPrivate)
+  if (ranked.some((able) => able.row.id === id)) return ok({ provider: id })
+  return no((await roomAt(db, row, now)) ? FIXERS.notNow : FIXERS.outOfUsage)
+}
+
+export async function chooseFixer(
+  db: Db,
+  job: Job,
+  now: Date,
+): Promise<Choice> {
+  if (await pausedByPerson(db)) return { seat: null, wait: "all" }
+  const places = job.fix ? placesOf(job.fix) : ANYWHERE
+  const found = await rank(db, job, places, now)
+  const { every, rows, allowed, need, inOrder, ranked, reason } = found
+  let { waits } = found
+  if (every.length === 0)
+    return { seat: null, reason: FIXERS.notConfigured, every: true }
+  if (rows.length === 0)
+    return { seat: null, reason: FIXERS.allOff, every: true }
+  if (allowed.length === 0) {
+    return {
+      seat: null,
+      reason: FIXERS.noPrivate,
+      every: false,
+      ...(places.spent.length > 0 ? { spent: true } : {}),
+    }
+  }
 
   for (const able of ranked) {
     const { row, status, knowsUsage } = able
@@ -213,17 +294,23 @@ export async function chooseFixer(
     }
     const nameOf = (one: FixerConnection) =>
       (one === row && status?.name) || fixerName(one)
-    const failed = every.filter(
-      (one) => one !== row && need.failed.includes(one.id),
-    )
+    const others = (ids: string[]) =>
+      every.filter((one) => one !== row && ids.includes(one.id)).map(nameOf)
+    const failed = others(need.failed)
+    const empty = others([...places.spent, ...places.last])
     return {
       seat: {
         id: row.id,
         name: nameOf(row),
         why: [
-          ...(failed.length > 0 ? [FIXERS.why.failed(failed.map(nameOf))] : []),
-          whyOf(able, rows, inOrder),
-          ...(allowed.length < rows.length ? [FIXERS.why.private] : []),
+          ...(failed.length > 0 ? [FIXERS.why.failed(failed)] : []),
+          ...(empty.length > 0 ? [FIXERS.why.empty(empty)] : []),
+          row.id === places.named
+            ? FIXERS.why.named
+            : whyOf(able, rows, inOrder),
+          ...(need.private && rows.some((one) => !one.privateRepos)
+            ? [FIXERS.why.private]
+            : []),
         ].join(" "),
         turn: taken === "turn",
         others: ranked.some((one) => one !== able && !one.failed),

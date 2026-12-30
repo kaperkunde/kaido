@@ -148,6 +148,11 @@ export type QueueFixInput = {
    * pull request. A person said fix, or what they waited for is over.
    */
   goOn?: boolean
+  /**
+   * Tried again: the session provider that the person named, and those that
+   * failed at the run before (`lib/core/fix/elsewhere.ts`).
+   */
+  again?: { provider: string | null; last: string[] }
 }
 
 export type QueuedFix = { fixRun: FixRun }
