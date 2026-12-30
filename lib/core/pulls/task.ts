@@ -27,6 +27,7 @@ import {
   PUSHED_WORKFLOW_RULE,
   WORKFLOW_RULE,
 } from "@/lib/core/fix/protected"
+import { keyRules } from "@/lib/core/fix/run-key"
 import { scrub } from "@/lib/core/fix/scrub"
 import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import type { PullVerdict } from "@/lib/generated/prisma/client"
@@ -236,6 +237,7 @@ export function buildPullTask(input: PullTaskInput): string {
       : []),
     "",
     "Rules:",
+    input.askCall ? keyRules(input.askCall.keyCall) : null,
     "- This session starts from the pull request's branch. Commit on top of it and push only to your session's claude/ branch. Kaido adds your commits to the pull request.",
     "- Never push to the pull request's branch or any other branch.",
     "- Only add commits: never rebase, amend or force-push.",
@@ -263,7 +265,9 @@ export function buildPullTask(input: PullTaskInput): string {
     "<in one or two plain sentences: what is in the way, and what the person must do and where>",
     ...PULL_ASK_RULES,
     input.askCall ? askCallRules(input.askCall) : null,
-    input.askCall && input.endTools ? endToolRules(PULL_END_TOOLS) : null,
+    input.askCall && input.endTools
+      ? endToolRules(PULL_END_TOOLS, input.askCall)
+      : null,
     `- If it is fine in itself, but must not be merged and deployed before a step outside the code is done, start your last message with a line \`${STEP_MARK} <which step, in one or two plain sentences>\`. An example is a database image of a new major version: checks start with an empty database, and the real data has to be moved first. Only what you find in the code decides that. Push what gets its checks green all the same, and put your note below that line. A person then decides.`,
     ...(input.judge ? JUDGE_RULES : LEAVE_RULES),
     `${

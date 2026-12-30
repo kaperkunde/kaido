@@ -43,13 +43,13 @@ const NEEDS_MAX = 5
 
 /** Where the run's session asks, with the key that it has already. */
 export const accessCall = (call: AskCall | null): AskCall | null =>
-  call && { url: absolute(paths.apiAccess()), key: call.key }
+  call && { ...call, url: absolute(paths.apiAccess()) }
 
 /** For a task. Tools are only spoken of where the session may use them. */
-export const accessRules = ({ url, key }: AskCall, tools: boolean) =>
+export const accessRules = ({ url, file }: AskCall, tools: boolean) =>
   [
     `- When you find that you cannot do without another repository to read${tools ? ", or a tool" : ""}, ask for it and work on. Never add a repository to the session. Write a JSON file outside the repository and send it:`,
-    `  curl -sS -m 60 ${url} -H 'Authorization: Bearer ${key}' -H 'Content-Type: application/json' --data-binary @<file>`,
+    `  curl -sS -m 60 ${url} -H @${file} -H 'Content-Type: application/json' --data-binary @<file>`,
     '  {"repositories": [{"name": "<owner/name>", "why": "<one sentence for the person who decides>"}]} asks. {} says what became of all you asked for. {"cloned": ["<owner/name>"]} says that you could clone it yourself.',
     ...(tools
       ? [

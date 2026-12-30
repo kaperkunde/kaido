@@ -43,6 +43,7 @@ import {
 } from "./protected"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
+import { keyRules } from "./run-key"
 import { toolRules, type ToolAccess } from "./tool-call"
 import { ISSUE_WAIT_RULES, PULL_WAIT_RULES, waitRules } from "./wait"
 
@@ -436,6 +437,9 @@ function assemble(input: TaskInput, short: boolean) {
   const mayPushExtra = hasInstructions(input) && !reproducing
   const issue = `Kaido issue ${input.issueNumber} of ${input.appName} in the repository ${input.repo}`
   const rules = [
+    ...(input.askCall && !short && !reproducing
+      ? [keyRules(input.askCall.keyCall)]
+      : []),
     ...work(input),
     ...(input.mainBranch
       ? [
@@ -474,7 +478,9 @@ function assemble(input: TaskInput, short: boolean) {
           ...(input.askCall && !short
             ? [
                 askCallRules(input.askCall),
-                ...(input.endTools ? [endToolRules(FIX_END_TOOLS)] : []),
+                ...(input.endTools
+                  ? [endToolRules(FIX_END_TOOLS, input.askCall)]
+                  : []),
               ]
             : []),
           ...(short

@@ -58,7 +58,8 @@ import type { PullRun } from "@/lib/generated/prisma/client"
 /**
  * `/mcp/session`: how a session that Kaido started says that it ends, as tools
  * with a schema. Not the admins' server (`mcp.ts`). One address serves every
- * session, so each call names its run by the key in the session's task.
+ * session, so each call names its run by a code that works once
+ * (`lib/core/fix/run-key.ts`).
  *
  * A tool writes the last message that the task describes, checks it with what
  * reads such a message, and keeps it (`AskKey.said`). It counts once the turn
@@ -94,7 +95,9 @@ const key = z
   .string()
   .min(1)
   .max(200)
-  .describe("The key of this run, from your task. It is a secret.")
+  .describe(
+    "A code for this one call. Your task says how to get it. Each call needs a new one.",
+  )
 
 const problems = z
   .array(
@@ -593,7 +596,7 @@ const serve = statelessMcp<App>({
       { name: "kaido-session", version: "0.1.0" },
       {
         instructions:
-          "For a session that Kaido started and gave a key in its task: call one of these tools once, at the end of your work, to say how it ended. Without such a task they are of no use.",
+          "For a session that Kaido started and gave a key: call one of these tools once, at the end of your work, to say how it ended. Without such a task they are of no use.",
       },
     )
     registerTools(server, SESSION_TOOLS, { app })

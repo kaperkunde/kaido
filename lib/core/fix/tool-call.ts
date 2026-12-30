@@ -23,8 +23,8 @@ import {
 import { describeTool, searchTools, TOOL_NAME } from "@/lib/core/pcp/client"
 import { quoteUntrusted } from "@/lib/core/security/quote"
 import {
+  ASK_KEY_PREFIX,
   hashToken,
-  newToken,
   TOOL_KEY_PREFIX,
 } from "@/lib/core/security/tokens"
 import { absolute, paths } from "@/lib/core/urls"
@@ -34,42 +34,42 @@ import type { FixRun, ToolCall } from "@/lib/generated/prisma/client"
 import { pcpErrors } from "@/lib/strings/pcp"
 
 import type { AccessAnswer } from "./access"
+import type { AskCall } from "./ask-call"
 
 /**
  * `POST /api/v1/tools`: a fix session at work uses the tools of the connected
  * PCP. It looks one up and asks for a call; Kaido makes the call, with a token
- * the session never sees. Its key opens this address alone, and only while its
- * run is at work.
+ * the session never sees. It uses the key it asks a person with, which opens
+ * this only where its run may use tools, and only while that is at work.
  */
 
-export type ToolAccess = { url: string; key: string }
+export type ToolAccess = { url: string; file: string }
 
 /** For guessing keys. Sessions may share an address. */
 const IP_LIMIT: RateLimit = { max: 120, windowMs: 60_000 }
 /** Of one run. */
 const KEY_LIMIT: RateLimit = { max: 60, windowMs: 60_000 }
 
-/** A new key for the run's next session, or null where it may use no tools. */
+/** For the run's next session, or null where it may use no tools. */
 export async function newToolAccess(
   db: Db,
   run: FixRun,
+  askCall: AskCall | null,
 ): Promise<ToolAccess | null> {
   await db.toolKey.deleteMany({ where: { fixRunId: run.id } })
-  const url = absolute(paths.apiTools())
-  if (!url.startsWith("https://") || !(await mayUseTools(db, run))) return null
-  const { token, hash } = newToken(TOOL_KEY_PREFIX)
-  await db.toolKey.create({ data: { fixRunId: run.id, keyHash: hash } })
-  return { url, key: token }
+  if (!askCall || !(await mayUseTools(db, run))) return null
+  await db.toolKey.create({ data: { fixRunId: run.id } })
+  return { url: absolute(paths.apiTools()), file: askCall.file }
 }
 
 /** For a task: what there is, and that a person decides. */
 export const toolRules = (
-  { url, key }: ToolAccess,
+  { url, file }: ToolAccess,
   named: AccessAnswer[] = [],
 ) =>
   [
     "- You can use tools of the team through Kaido, for example to look something up that your issue needs and the repositories do not have. Use one only when you cannot do without it. Write a JSON file outside the repository and send it:",
-    `  curl -sS -m 150 ${url} -H 'Authorization: Bearer ${key}' -H 'Content-Type: application/json' --data-binary @<file>`,
+    `  curl -sS -m 150 ${url} -H @${file} -H 'Content-Type: application/json' --data-binary @<file>`,
     '  {"search": "<a few words>"} lists tools, {"describe": "<server/tool>"} says what one takes.',
     '  {"tool": "<server/tool>", "arguments": {…}, "why": "<one sentence for the person who decides>"} asks for a call. If the tool is allowed already, you get its answer at once. Else a person sees exactly this call and says yes or no.',
     `  When an answer says "waiting", do first what does not need it. Then end your turn with a last message that is exactly this, with nothing before it: \`${WAIT_MARK} tools\`, and on the next line what you wait for. This session goes on by itself with the answers.`,
@@ -81,7 +81,6 @@ export const toolRules = (
           ...named.map(({ name, next }) => `  - ${name}: ${next}`),
         ]
       : []),
-    "  The key is a secret of this session: never write it anywhere else.",
   ].join("\n")
 
 const tool = z
@@ -132,12 +131,18 @@ export async function handleTools(db: Db, request: Request): Promise<Response> {
   if (refused) return refused
 
   const key = bearerToken(request.headers.get("authorization"))
-  const row = key?.startsWith(TOOL_KEY_PREFIX)
-    ? await db.toolKey.findUnique({
-        where: { keyHash: hashToken(key) },
+  const row = key?.startsWith(ASK_KEY_PREFIX)
+    ? await db.toolKey.findFirst({
+        where: { fixRun: { askKey: { keyHash: hashToken(key) } } },
         include: { fixRun: true },
       })
-    : null
+    : // As sessions had one that started before they shared the other.
+      key?.startsWith(TOOL_KEY_PREFIX)
+      ? await db.toolKey.findUnique({
+          where: { keyHash: hashToken(key) },
+          include: { fixRun: true },
+        })
+      : null
   if (!row) {
     return problemResponse(
       401,

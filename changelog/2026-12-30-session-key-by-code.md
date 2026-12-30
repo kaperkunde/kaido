@@ -1,0 +1,1 @@
+- A session gets its key for calls to Kaido with a code that works once, and keeps it in a file, apart from its task. A session that is sent on gets a new one. Nothing has to be set up for it.

@@ -81,6 +81,8 @@ export const paths = {
     `/api/v1/apps/${org}/${app}/reports`,
   apiOutages: () => "/api/v1/outages",
   apiAsk: () => "/api/v1/ask",
+  /** Where a session gets the key for that and the next two. */
+  apiKey: () => "/api/v1/key",
   apiTools: () => "/api/v1/tools",
   apiAccess: () => "/api/v1/access",
   openapi: () => "/api/v1/openapi.json",

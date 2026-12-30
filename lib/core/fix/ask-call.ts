@@ -14,8 +14,11 @@ import {
   problemResponse,
   readBody,
 } from "@/lib/core/intake/api"
-import { PULL_BUSY } from "@/lib/core/pulls/store"
-import { ASK_KEY_PREFIX, hashToken, newToken } from "@/lib/core/security/tokens"
+import {
+  ASK_KEY_PREFIX,
+  CODE_PREFIX,
+  hashToken,
+} from "@/lib/core/security/tokens"
 import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
@@ -25,7 +28,6 @@ import {
   type FixRun,
   type PullRun,
 } from "@/lib/generated/prisma/client"
-import type { FixState } from "@/lib/generated/prisma/enums"
 
 import { ABANDON_MARK, readAbandon, readSaid } from "./abandon"
 import {
@@ -38,6 +40,14 @@ import {
 } from "./ask"
 import { readFindings } from "./findings"
 import { saysLimit } from "./limit"
+import {
+  atWork,
+  newKeyCall,
+  toolCodeRule,
+  spendCode,
+  type KeyCall,
+  type Of,
+} from "./run-key"
 
 /**
  * `POST /api/v1/ask`: a session at work asks a person, and hears at once what
@@ -51,34 +61,29 @@ import { saysLimit } from "./limit"
  * way.
  */
 
-export type AskCall = { url: string; key: string }
-type Of = { fixRunId: string } | { pullRunId: string }
+/** `file` has the session's key, as `keyCall` puts it there. */
+export type AskCall = { url: string; file: string; keyCall: KeyCall }
 
 /** Good and bad ones, each time the session is started or sent on. */
 export const ASK_CALLS_MAX = 10
 /** For guessing keys. Sessions may share an address. */
 const IP_LIMIT: RateLimit = { max: 120, windowMs: 60_000 }
 
-/** The states in which a session is at work. */
-const FIX_AT_WORK: FixState[] = ["starting", "session_running", "blocked"]
-
 /**
- * A new key for the run's next session; the one before stops working. Null
- * where a cloud session cannot reach this install or would send the key in the
- * open: it then asks in its last message.
+ * How the run's next session asks; the key before stops working. Null where a
+ * cloud session cannot reach this install or would send the key in the open: it
+ * then asks in its last message.
  */
 export async function newAskCall(db: Db, of: Of): Promise<AskCall | null> {
-  await db.askKey.deleteMany({ where: of })
-  const url = absolute(paths.apiAsk())
-  if (!url.startsWith("https://")) return null
-  const { token, hash } = newToken(ASK_KEY_PREFIX)
-  await db.askKey.create({ data: { ...of, keyHash: hash } })
-  return { url, key: token }
+  const keyCall = await newKeyCall(db, of)
+  return (
+    keyCall && { url: absolute(paths.apiAsk()), file: keyCall.file, keyCall }
+  )
 }
 
 /** The task as it is stored and shown. */
-export const withoutKey = (task: string, call: AskCall | null) =>
-  call ? task.replaceAll(call.key, "[the key of this run]") : task
+export const withoutCode = (task: string, call: AskCall | null) =>
+  call ? task.replaceAll(call.keyCall.code, "[a code for this run]") : task
 
 /** Its session is sent on: what it asked before has been answered. */
 export async function mayAskAgain(db: Db, of: Of, keep: boolean) {
@@ -150,12 +155,11 @@ export async function pushedWork(
 }
 
 /** For a task, right after the form and how to end with it. */
-export const askCallRules = ({ url, key }: AskCall) =>
+export const askCallRules = ({ url, file }: AskCall) =>
   [
     `- Send that form to Kaido before you end with needs_person: it checks it at once. Write the JSON, without ${ASK_MARK}, to a file outside the repository, and run:`,
-    `  curl -sS -m 30 ${url} -H 'Authorization: Bearer ${key}' -H 'Content-Type: application/json' --data-binary @<file>`,
+    `  curl -sS -m 30 ${url} -H @${file} -H 'Content-Type: application/json' --data-binary @<file>`,
     `  Put right what it says is wrong and send it again. Once it answers "asked": true, end as above, but leave the form out of the message. If the call cannot be made or keeps failing, keep the form in the message.`,
-    "  The key is a secret of this session: never write it anywhere else.",
   ].join("\n")
 
 const TOOLS_OF = "of an MCP server of Kaido"
@@ -164,9 +168,9 @@ const TOOLS_OF = "of an MCP server of Kaido"
  * For a task, by the kind of run, where the session gets the tools
  * (`session-tools.ts`). What to call is in the tools themselves.
  */
-export const endToolRules = (names: readonly string[]) =>
+export const endToolRules = (names: readonly string[], { keyCall }: AskCall) =>
   [
-    `- If you have the tools ${names.join(", ")} ${TOOLS_OF}, end with one of them in place of a last message or a form that these rules ask for: what is wrong comes back at once. key is the key above. Then end your turn with one short sentence.`,
+    `- If you have the tools ${names.join(", ")} ${TOOLS_OF}, end with one of them in place of a last message or a form that these rules ask for: what is wrong comes back at once. ${toolCodeRule(keyCall)} Then end your turn with one short sentence.`,
     "  Without them, or if they keep failing, end as these rules say.",
   ].join("\n")
 
@@ -184,14 +188,6 @@ const survives = (ask: Ask, allowed: AskAction[]) =>
     )?.note ?? null,
     allowed,
   ).ask !== null
-
-const workOf = (id: string) => ({
-  id,
-  OR: [
-    { fixRun: { state: { in: FIX_AT_WORK } } },
-    { pullRun: { state: { in: PULL_BUSY } } },
-  ],
-})
 
 type Refusal = {
   status: 401 | 409 | 429
@@ -214,8 +210,9 @@ const TOO_MANY: Refusal = {
 const ANSWERS_MAX = 50
 
 /**
- * The run a key speaks for, while its session is at work. Counts the call, but
- * for an answer in the chat, which has a limit of its own.
+ * The run a key, or a code for one call, speaks for, while its session is at
+ * work. Counts the call, but for an answer in the chat, which has a limit of its
+ * own.
  */
 export async function admitCall(
   db: Db,
@@ -224,9 +221,15 @@ export async function admitCall(
 ): Promise<
   { row: AskKey & { fixRun: FixRun | null; pullRun: PullRun | null } } | Refusal
 > {
-  const row = key?.startsWith(ASK_KEY_PREFIX)
+  const once = key?.startsWith(CODE_PREFIX) ? await spendCode(db, key) : null
+  const where = once
+    ? { id: once }
+    : key?.startsWith(ASK_KEY_PREFIX)
+      ? { keyHash: hashToken(key) }
+      : null
+  const row = where
     ? await db.askKey.findUnique({
-        where: { keyHash: hashToken(key) },
+        where,
         include: { fixRun: true, pullRun: true },
       })
     : null
@@ -237,7 +240,7 @@ export async function admitCall(
       message: "That key is not valid, or its run has ended.",
     }
   }
-  if ((await db.askKey.count({ where: workOf(row.id) })) === 0) return IDLE
+  if ((await db.askKey.count({ where: atWork(row.id) })) === 0) return IDLE
   if (answer) {
     const given = await db.message.count({
       where: row.fixRunId
@@ -262,7 +265,7 @@ export async function keepCall(
 ): Promise<Refusal | null> {
   // The run may have ended or stopped meanwhile.
   const { count } = await db.askKey.updateMany({
-    where: workOf(id),
+    where: atWork(id),
     data: { asked: ask ?? Prisma.DbNull, said, askedAt: new Date() },
   })
   return count === 0 ? IDLE : null

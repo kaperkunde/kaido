@@ -210,7 +210,9 @@ which checks it at once. For that, `KAIDO_URL` has to be https and reachable fro
 the cloud environment the session runs in: with limited network access there, add
 Kaido's host to the allowed domains. If it cannot be reached, nothing is lost: the
 session puts the question in its last message instead. Each session has a key of
-its own that can only ask for its run and ends with it.
+its own that works only for its run and ends with it. The key is not in the
+session's conversation: the task has a code that works once, and the session gets
+the key for it from `POST /api/v1/key` and keeps it in a file.
 
 Sessions can also end through tools with a schema instead of a message in an
 exact form, so that Kaido tells them at once what is wrong. Commit this as
@@ -227,7 +229,7 @@ exact form, so that Kaido tells them at once what is wrong. Commit this as
 }
 ```
 
-It holds no secret: each session uses the key from its own task. Everybody who
+It holds no secret: each session gets a code of its own for each call. Everybody who
 opens the repository in Claude Code is offered that server too, and it is of no use
 to them. A session that has several repositories does not load the file. Kaido
 reads the file on the branch a session starts from, and names the tools to it only

@@ -22,6 +22,7 @@ import { makeAdmin, makeIssue, makeReport } from "@/test/factories"
 import { fakePcp } from "@/test/fake-pcp"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { pullBench } from "@/test/pulls"
+import { keyFor } from "@/test/run-key"
 
 import { accessAsked, decideAccess } from "./access"
 import { handleAccess } from "./access-call"
@@ -118,7 +119,7 @@ type At = Awaited<ReturnType<typeof setUp>>
 const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
 const sessionOf = async (id: string) =>
   fakes.fixer.sessions.get((await read(id)).sessionId!)!
-const keyIn = (task: string) => /kd_ask_[\w-]+/.exec(task)?.[0]
+const keyIn = (task: string) => keyFor(test.db, task)
 
 async function fix(
   { repo, app }: At,
@@ -156,7 +157,7 @@ async function fix(
   await bench.pass()
   const { id } = queued.fixRun
   const { task } = (await sessionOf(id)).run
-  return { id, issue, task, key: keyIn(task) }
+  return { id, issue, task, key: await keyIn(task) }
 }
 
 let caller = 0
@@ -491,8 +492,7 @@ describe("without a PCP", () => {
 })
 
 describe("with a PCP", () => {
-  const callTool = async (task: string, tool: string) => {
-    const key = /kd_tools_[\w-]+/.exec(task)?.[0]
+  const callTool = async (key: string | undefined, tool: string) => {
     const answer = await handleTools(
       test.db,
       post("/api/v1/tools", key, { tool, arguments: { query: "x" }, why: "y" }),
@@ -528,25 +528,25 @@ describe("with a PCP", () => {
     const at = await setUp({ withPcp: true })
     const one = await fix(at)
     await send(one.key, wantsTool("shop/refund"))
-    expect((await callTool(one.task, "shop/refund")).state).toBe("waiting")
+    expect((await callTool(one.key, "shop/refund")).state).toBe("waiting")
     await decide(at, true)
-    expect((await callTool(one.task, "shop/refund")).state).toBe("done")
+    expect((await callTool(one.key, "shop/refund")).state).toBe("done")
     expect(pcp.ran).toHaveLength(1)
 
     const two = await fix(at)
-    expect((await callTool(two.task, "shop/refund")).state).toBe("waiting")
+    expect((await callTool(two.key, "shop/refund")).state).toBe("waiting")
     // What it does is not what was allowed.
     pcp.tools.set("shop/refund", {
       tier: "write",
       schema: { type: "object", properties: { all: { type: "boolean" } } },
     })
-    expect((await callTool(one.task, "shop/refund")).state).toBe("waiting")
+    expect((await callTool(one.key, "shop/refund")).state).toBe("waiting")
   })
 
   it("takes a yes only for the request that the card showed", async () => {
     const at = await setUp({ withPcp: true })
     pcp.tools.set("shop/refund", { tier: "read" })
-    const { id, key, task } = await fix(at)
+    const { id, key } = await fix(at)
     await send(key, wantsTool("shop/refund"))
     const shown = await idsAsked(at)
     await cancelAccess(test.db, id, bench.now())
@@ -554,9 +554,9 @@ describe("with a PCP", () => {
     await send(key, wantsTool("shop/refund"))
     expect(await decide(at, true, shown)).toMatchObject({ ok: false })
     expect((await cards(at))[0]!.asks).toMatchObject([{ tier: "write" }])
-    expect((await callTool(task, "shop/refund")).state).toBe("waiting")
+    expect((await callTool(key, "shop/refund")).state).toBe("waiting")
     expect(await decide(at, true)).toMatchObject({ ok: true })
-    expect((await callTool(task, "shop/refund")).state).toBe("done")
+    expect((await callTool(key, "shop/refund")).state).toBe("done")
   })
 
   it("gives nothing in advance on a stranger's word", async () => {
