@@ -380,7 +380,7 @@ describe("the fixer's task", () => {
       const full = {
         ...input,
         trusted: true,
-        reports: [`${"r".repeat(7990)} the end`],
+        reports: [`${"r".repeat(7000)} the end`],
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
       const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length

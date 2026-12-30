@@ -6,6 +6,7 @@ import {
 } from "@/lib/core/actions/fix"
 import { executeAction } from "@/lib/core/contracts/action"
 import { buildPullTask, type PullTaskInput } from "@/lib/core/pulls/task"
+import { TEST_RULE } from "@/lib/strings/fix"
 import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeOrg, makeRepo } from "@/test/factories"
 
@@ -87,6 +88,22 @@ describe("general instructions", () => {
     expect(doesNotFit(full)).toBe(false)
     expect(buildTask(full)).toContain("the end")
     expect(buildTask(full)).toContain("Not checked:")
+  })
+})
+
+describe("how much to test", () => {
+  it("is said to every session that changes code, and the team can change it", () => {
+    for (const task of [
+      buildTask(fix),
+      buildTask({ ...fix, test: { branch: "claude/test" } }),
+      buildPullTask(pull),
+      buildPullTask({ ...pull, conflicts: true }),
+    ]) {
+      expect(task).toContain(TEST_RULE)
+      expect(task).not.toContain("rest of the tests")
+    }
+    expect(TEST_RULE).toContain("Where the team says how much to test")
+    expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(TEST_RULE)
   })
 })
 

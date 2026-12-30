@@ -31,7 +31,12 @@ import { scrub } from "@/lib/core/fix/scrub"
 import { readRules, type TaskInput } from "@/lib/core/fix/task"
 import type { PullVerdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
-import { CHECKS, SAVED_OUTPUT_RULE, SCRATCH_RULE } from "@/lib/strings/fix"
+import {
+  CHECKS,
+  SAVED_OUTPUT_RULE,
+  SCRATCH_RULE,
+  TEST_RULE,
+} from "@/lib/strings/fix"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 /**
@@ -244,6 +249,7 @@ export function buildPullTask(input: PullTaskInput): string {
     PULL_REPO_FILES_RULE,
     ...readRules(input),
     "- Do not put secrets in the code or in commits.",
+    TEST_RULE,
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
     input.confidential ? CONFIDENTIAL_RULE : null,
