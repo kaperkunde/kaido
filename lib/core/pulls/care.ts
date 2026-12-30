@@ -4,6 +4,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
 import { ownListed } from "@/lib/core/batches/line"
 import { wakeRepo } from "@/lib/core/fix/queue"
+import { repairsChecks } from "@/lib/core/fix/states"
 import { forgeFor } from "@/lib/core/forge"
 import type { Db } from "@/lib/db"
 import type {
@@ -347,6 +348,14 @@ async function careForRepo(
     if (await db.pullRun.findUnique({ where: { activeKey: key } })) continue
     if (await fixClaim(db, repo.id, pull)) continue
     const byRule = input.trigger === "schedule"
+    if (byRule && pull.checks === "failed") {
+      // The session that wrote it gets them (`protectedChecks`).
+      const own = await db.fixRun.findFirst({
+        where: { repoId: repo.id, prNumber: pull.number },
+        orderBy: { number: "desc" },
+      })
+      if (own?.headSha === pull.headSha && repairsChecks(own)) continue
+    }
     if (byRule && judging && (await isJudged(db, repo.id, pull, red))) {
       // Who merges it is settled. Its conflicts are solved for them.
       if (!clash) continue

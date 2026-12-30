@@ -15,7 +15,7 @@ import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
 import { repairIssues } from "./repair"
 import { endPaused, settle } from "./settle"
-import { lateChecks } from "./machine"
+import { lateChecks, protectedChecks } from "./machine"
 import { BUSY_STATES, CLOSED_UNMERGED } from "./states"
 import { move } from "./store"
 import { endIdlePause } from "./usage"
@@ -57,7 +57,13 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
         "It was not merged",
       )
       if (closed) await settle(db, closed)
-    } else if (!pr || !(await lateChecks(db, run, now))) {
+    } else if (
+      !pr ||
+      !(
+        (await lateChecks(db, run, now)) ||
+        (await protectedChecks(db, run, now))
+      )
+    ) {
       // Looked at: not again for a while.
       await move(db, run, {}, now)
     }
