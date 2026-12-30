@@ -110,7 +110,8 @@ it does not merge issues that already exist.
   issues are polled. An App made before Kaido asked for check and push events
   shows a finished check after a minute or so, and sees after five what reached
   the main branch outside Kaido. For seconds, open the App's settings on GitHub,
-  Permissions & events, and tick **Check suite**, **Status** and **Push**.
+  Permissions & events, and tick **Check suite**, **Status** and **Push**. The
+  Repositories page says when the App lacks something, with a link to that page.
 - **GitHub, pull requests that change workflows:** GitHub lets an App merge those
   only with the **Workflows** permission. A new App asks for it. An App made
   before needs two steps by hand, the first by its owner, the second by an owner
@@ -257,7 +258,9 @@ A fix sometimes needs something the repositories do not have, such as an entry i
 an error tracker. If you run a [PCP](https://github.com/kaperkunde/pcp), connect it
 under Settings > PCP: you sign in there and choose which servers Kaido may reach.
 Then switch it on for an app, on its Fix setup page. All of it is optional:
-without a PCP, Kaido works in full and names it nowhere else.
+without a PCP, Kaido works in full and names it nowhere else. An agent can ask for
+both over MCP (`connect_pcp`, `propose_fixer_tools`) and gives you a link: you say
+yes there, once for all the apps and tools it lists.
 
 - A fixer starts with no tool allowed. Each call it asks for waits on the issue,
   with the tool, the arguments and the reason. Allow it once, always for this app,

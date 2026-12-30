@@ -84,6 +84,82 @@ export const forgeErrors = {
   uninstalled: "The GitHub App was uninstalled or suspended.",
   noAccess: "The GitHub App no longer has access to this repository.",
   state: "Unknown state.",
+  appUnclear: "GitHub did not say what the App's events and permissions are.",
+}
+
+/**
+ * What the GitHub App needs, as GitHub's page names it, and what goes without
+ * it. The keys are those of APP_EVENTS and APP_PERMISSIONS.
+ */
+export const appNeeds = {
+  events: {
+    issues: {
+      label: "Issues",
+      cost: "New and changed issues arrive minutes later, and one that a trusted person opens on GitHub does not count as theirs.",
+    },
+    issue_comment: {
+      label: "Issue comment",
+      cost: "What people comment on issues and pull requests on GitHub does not arrive in Kaido.",
+    },
+    pull_request: {
+      label: "Pull request",
+      cost: "A pull request that is opened, changed or closed on GitHub shows up to five minutes later.",
+    },
+    check_suite: {
+      label: "Check suite",
+      cost: "A finished check shows after a minute or more, not within seconds.",
+    },
+    status: {
+      label: "Status",
+      cost: "A finished check of a service that reports a commit status shows after a minute or more, not within seconds.",
+    },
+    push: {
+      label: "Push",
+      cost: "What reaches the main branch outside Kaido shows after about five minutes.",
+    },
+  },
+  permissions: {
+    issues: {
+      label: "Issues",
+      cost: "Kaido cannot create, comment on or close issues, and fixing cannot be turned on.",
+    },
+    pull_requests: {
+      label: "Pull requests",
+      cost: "Kaido cannot open or merge pull requests, so fixing cannot be turned on.",
+    },
+    contents: {
+      label: "Contents",
+      cost: "Kaido cannot merge or update branches, so fixing cannot be turned on.",
+    },
+    checks: {
+      label: "Checks",
+      cost: "Kaido cannot see whether checks passed, so fixing cannot be turned on.",
+    },
+    statuses: {
+      label: "Commit statuses",
+      cost: "Kaido cannot see commit statuses, so fixing cannot be turned on.",
+    },
+    metadata: {
+      label: "Metadata",
+      cost: "Kaido cannot read the repositories.",
+    },
+    workflows: {
+      label: "Workflows",
+      cost: "Kaido cannot merge pull requests that change workflow files. All else works.",
+    },
+  },
+} as const
+
+export const appCheckCopy = {
+  title: "Your GitHub App lacks something",
+  intro:
+    "Kaido works without most of it, but slower or with less. Only the App's owner can add it, on GitHub.",
+  event: (label: string) => `Event “${label}”`,
+  permission: (label: string, level: string) =>
+    `Permission “${label}”: ${level === "write" ? "Read and write" : "Read-only"}`,
+  accept:
+    "After adding a permission, each account that has the App has to accept it on GitHub.",
+  open: "Open Permissions & events ↗",
 }
 
 /** What does not work without a permission that only one thing needs. */

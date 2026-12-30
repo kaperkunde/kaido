@@ -42,19 +42,27 @@ async function limited(what: string, email?: string): Promise<boolean> {
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "")
 
+/** What a sign-in can lead back to: a request whose link was opened. */
+const REQUESTS = [
+  ["connect", paths.connectProvider],
+  ["pcp", paths.connectPcp],
+  ["tools", paths.giveTools],
+] as const
+
 /**
- * Where to go after signing in: back to a connecting app, to the provider
- * request whose link was opened, or the overview. Never to an address given.
+ * Where to go after signing in: back to a connecting app, to the request whose
+ * link was opened, or the overview. Never to an address given.
  */
 function next(form: FormData): string {
   const resume = text(form, "resume")
-  const request = new URLSearchParams(resume).get("connect")
-  return (
-    resumeAuthorizeUrl(resume) ??
-    (request && /^[a-z0-9]{1,40}$/i.test(request)
-      ? paths.connectProvider(request)
-      : paths.overview())
-  )
+  const query = new URLSearchParams(resume)
+  const connecting = resumeAuthorizeUrl(resume)
+  if (connecting) return connecting
+  for (const [name, page] of REQUESTS) {
+    const request = query.get(name)
+    if (request && /^[a-z0-9]{1,40}$/i.test(request)) return page(request)
+  }
+  return paths.overview()
 }
 
 /** Never throws: nobody waits for it. */

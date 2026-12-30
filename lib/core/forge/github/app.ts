@@ -21,6 +21,14 @@ export const APP_PERMISSIONS = {
   workflows: "write",
 } as const
 
+/** The App itself, not one of its installations, as GitHub has it now. */
+export type AppSetup = {
+  events: string[] | null
+  permissions: Record<string, string> | null
+  /** Where its owner sets both. The App's own page where GitHub does not say. */
+  page: string
+}
+
 /** The last three need no permission that is not above. */
 export const APP_EVENTS = [
   "issues",
@@ -29,7 +37,7 @@ export const APP_EVENTS = [
   "check_suite",
   "status",
   "push",
-]
+] as const
 
 /** The web address of the GitHub the App lives on. */
 export type GithubHost = { web: string; api: string; userGiven: boolean }
@@ -207,10 +215,38 @@ export async function workflowToken(
   return response.ok ? ok({ token: response.data.token }) : response
 }
 
+/** Built from the App's own host, never from an address GitHub answers. */
+const settingsOf = (app: GithubApp, owner: string, organization: boolean) => {
+  const { web } = githubHost(app.htmlUrl)
+  return organization
+    ? `${web}/organizations/${encodeURIComponent(owner)}/settings`
+    : `${web}/settings`
+}
+
+export async function readAppSetup(app: GithubApp): Promise<Result<AppSetup>> {
+  const about = await forgeRequest<{
+    slug?: string
+    owner?: Account
+    events?: string[]
+    permissions?: Record<string, string>
+  }>(appClient(app), "GET", "/app")
+  if (!about.ok) return about
+  const { slug, owner, events, permissions } = about.data ?? {}
+  const owned = isOrganization(owner)
+  return ok({
+    events: events ?? null,
+    permissions: permissions ?? null,
+    page:
+      owned === null
+        ? app.htmlUrl
+        : `${settingsOf(app, owner?.login ?? app.ownerLogin, owned)}/apps/${encodeURIComponent(slug || app.slug)}/permissions`,
+  })
+}
+
 /**
  * Whether the installation has `workflows`, and the pages where a person sees
- * to it. The addresses are built from the App's own host. Where GitHub does not
- * say whose something is, a page that leads there does.
+ * to it. Where GitHub does not say whose something is, a page that leads there
+ * does.
  */
 export async function readGithubGrant(
   app: GithubApp,
@@ -219,34 +255,23 @@ export async function readGithubGrant(
   const found = await getInstallation(app, installationId)
   if (!found.ok) return found
   const { id, login, organization, permissions } = found.installation
-  const about = await forgeRequest<{ slug?: string; owner?: Account }>(
-    appClient(app),
-    "GET",
-    "/app",
-  )
-  const { web } = githubHost(app.htmlUrl)
-  const settings = (owner: string, isOrg: boolean) =>
-    isOrg
-      ? `${web}/organizations/${encodeURIComponent(owner)}/settings`
-      : `${web}/settings`
-  const owner = about.ok ? about.data?.owner : null
-  const owned = isOrganization(owner)
-  const slug = (about.ok && about.data?.slug) || app.slug
+  const setup = await readAppSetup(app)
   return ok({
     workflows: permissions.workflows === "write",
-    appPage:
-      owned === null
-        ? app.htmlUrl
-        : `${settings(owner?.login ?? app.ownerLogin, owned)}/apps/${encodeURIComponent(slug)}/permissions`,
+    appPage: setup.ok ? setup.page : app.htmlUrl,
     installationPage:
       organization === null
         ? `${app.htmlUrl}/installations/new`
-        : `${settings(login, organization)}/installations/${encodeURIComponent(id)}`,
+        : `${settingsOf(app, login, organization)}/installations/${encodeURIComponent(id)}`,
   })
 }
 
-export function missingPermissions(granted: Record<string, string>): string[] {
-  return Object.entries(APP_PERMISSIONS)
+export function missingPermissions(
+  granted: Record<string, string>,
+): (keyof typeof APP_PERMISSIONS)[] {
+  return (
+    Object.entries(APP_PERMISSIONS) as [keyof typeof APP_PERMISSIONS, string][]
+  )
     .filter(([name, level]) => {
       const has = granted[name]
       return !has || (level === "write" && has === "read")

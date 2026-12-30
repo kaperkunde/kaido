@@ -1613,8 +1613,8 @@ that fills a seam there must keep honouring its override.
   client of it like any other: it registers itself (no client secret), an admin
   signs in there and picks what the token reaches.
 - **It is optional.** Without one, only Settings > PCP names it: an app's Fix
-  setup has no card for it, no task mentions tools, and MCP does not list its
-  tools (`servedActions`). A connection that was lost still counts, so that an
+  setup has no card for it, no task mentions tools, and MCP lists only what
+  connects one (`connecting` in `lib/core/actions/pcp.ts`, `servedActions`). A connection that was lost still counts, so that an
   admin sees it, until they connect again or disconnect.
   What has a part for tools and a part for something else keeps the two apart
   and works whole without the first, as `/api/v1/access` does.
@@ -1653,6 +1653,14 @@ that fills a seam there must keep honouring its override.
   connecting, switching an app on, allowing a tool or a call
   (`lib/actions/pcp.ts`, as for trusted requesters). What takes away is one, for
   both doors. No text of a report or a session changes any of it.
+- **An agent can ask for it** (`connect_pcp`, `propose_fixer_tools`,
+  `lib/core/pcp/proposals.ts`). That is a row which gives nothing, and a link to a
+  page of its own, where an admin says yes or no, also when they have to sign in
+  first. A row never changes, so the yes is for what the page showed: another
+  address is a new request, and tools are kept as they were (tier and input
+  schema) and compared with PCP again at the yes. Kaido sends nothing to a
+  proposed address before it. Connecting or disconnecting ends the requests for
+  tools.
 - The card shows the whole call, with what would not show written out
   (`shownArgs`), and those bytes are what is sent. So arguments that PCP would
   fill in itself (`{"$result": …}`, its words in brackets) are refused, by the

@@ -1,9 +1,11 @@
 import { Disclosure } from "@kaperkunde/ui/disclosure"
 import { FormError } from "@kaperkunde/ui/form-status"
 import type { Metadata } from "next"
+import { Suspense } from "react"
 
 import { SetupHint } from "@/components/admin/setup-hint"
 import { FixSetupForm } from "@/components/fix/fix-setup-form"
+import { AppCheckCard } from "@/components/forge/app-check-card"
 import { ConnectRepoForm } from "@/components/forge/connect-repo-form"
 import { RepositoryHeading } from "@/components/forge/repository-heading"
 import {
@@ -58,6 +60,10 @@ export default async function RepositoriesPage({
         title={forgeCopy.repositories}
         description={forgeCopy.pageIntro}
       />
+      {/* It asks GitHub: the page does not wait for that. */}
+      <Suspense>
+        <AppCheckCard />
+      </Suspense>
       {repos.repositories.length === 0 ? (
         <EmptyState title={forgeCopy.none} />
       ) : (

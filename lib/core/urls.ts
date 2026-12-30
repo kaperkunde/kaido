@@ -8,6 +8,11 @@ export const paths = {
   /** Then back to `connectProvider`. */
   signInToConnect: (request: string) =>
     `/sign-in?connect=${encodeURIComponent(request)}`,
+  /** Then back to `connectPcp` or `giveTools`. */
+  signInToPcp: (request: string) =>
+    `/sign-in?pcp=${encodeURIComponent(request)}`,
+  signInToTools: (request: string) =>
+    `/sign-in?tools=${encodeURIComponent(request)}`,
   /** For reporters. An admin's link is Better Auth's. */
   signInLink: (token: string) =>
     `/sign-in/link?token=${encodeURIComponent(token)}`,
@@ -74,6 +79,11 @@ export const paths = {
   /** Where an admin answers an agent's request to connect a session provider. */
   connectProvider: (request: string) =>
     `/settings/fixer/connect/${encodeURIComponent(request)}`,
+  /** And one to connect a PCP, or to give fixers its tools. */
+  connectPcp: (request: string) =>
+    `/settings/pcp/connect/${encodeURIComponent(request)}`,
+  giveTools: (request: string) =>
+    `/settings/pcp/tools/${encodeURIComponent(request)}`,
 
   apiReports: () => "/api/v1/reports",
   /** Without a key, for an app whose portal is on. */

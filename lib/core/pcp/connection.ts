@@ -33,7 +33,7 @@ const REQUEST_MS = 15_000
 /** A token that ends sooner than this is renewed first. */
 const RENEW_MS = 60_000
 /** For a renewal, which holds the row. */
-const LOCK = { timeout: 45_000, maxWait: 45_000 }
+export const LOCK = { timeout: 45_000, maxWait: 45_000 }
 
 const tokensSchema = z.object({ access: z.string(), refresh: z.string() })
 type Tokens = z.infer<typeof tokensSchema>
@@ -224,7 +224,13 @@ export async function finishPcp(
   if (count === 0 || !row.verifierBox || !(row.stateExpiresAt! > now)) {
     return fail("INVALID", pcpErrors.signIn)
   }
-  if (!input.code) return ok({ declined: true })
+  if (!input.code) {
+    // Their no answers the request that led there too.
+    await db.pcpProposal.deleteMany({
+      where: { orgId: row.orgId, address: row.address },
+    })
+    return ok({ declined: true })
+  }
   let given
   try {
     given = await exchangeAuthorization(row.address, {
@@ -261,6 +267,8 @@ export async function finishPcp(
     if (count === 0) return false
     // What was allowed was allowed for the connection before.
     await tx.allowedTool.deleteMany({ where: { app: { orgId: row.orgId } } })
+    await tx.toolProposal.deleteMany({ where: { orgId: row.orgId } })
+    await tx.pcpProposal.deleteMany({ where: { orgId: row.orgId } })
     await dropToolAccess(tx, { orgId: row.orgId }, now)
     return true
   }, LOCK)
@@ -286,7 +294,7 @@ function sealed(
 }
 
 /** Null also where they cannot be read, as after a change of the secret key. */
-function opened(row: PcpConnection): Tokens | null {
+export function opened(row: PcpConnection): Tokens | null {
   if (!row.tokensBox) return null
   try {
     return tokensSchema.parse(JSON.parse(box(row.id).open(row.tokensBox)))
@@ -298,7 +306,10 @@ function opened(row: PcpConnection): Tokens | null {
 type Tx = Prisma.TransactionClient
 
 /** The organization's row, held until the transaction ends. */
-async function held(tx: Tx, orgId: string): Promise<PcpConnection | null> {
+export async function held(
+  tx: Tx,
+  orgId: string,
+): Promise<PcpConnection | null> {
   await tx.$queryRaw`SELECT "id" FROM "PcpConnection" WHERE "orgId" = ${orgId} FOR UPDATE`
   return tx.pcpConnection.findUnique({ where: { orgId } })
 }
@@ -400,6 +411,7 @@ export async function disconnectPcp(
     })
     await cancelCalls(tx, { orgId }, now)
     await dropToolAccess(tx, { orgId }, now)
+    await tx.toolProposal.deleteMany({ where: { orgId } })
     return { row, tokens }
   }, LOCK)
   if (!had) return fail("NOT_FOUND", pcpErrors.notConnected)
