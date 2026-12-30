@@ -229,7 +229,9 @@ describe("a comment for the fixer", () => {
     await comment(at.issue.id, `${long}1`)
     await comment(at.issue.id, `${long}2`)
     expect(await shown(at.issue.id)).toHaveLength(2)
-    const { shown: taken, older } = await taskComments(test.db, at.issue.id)
+    const { shown: taken, older } = await taskComments(test.db, at.issue.id, {
+      tools: false,
+    })
     expect(taken.map(({ body }) => body)).toEqual([`${long}2`])
     expect(older).toHaveLength(1)
   })
@@ -341,7 +343,9 @@ describe("a comment for the fixer", () => {
         createdAt: new Date(now.getTime() + i),
       })),
     })
-    const { shown: taken } = await taskComments(test.db, at.issue.id)
+    const { shown: taken } = await taskComments(test.db, at.issue.id, {
+      tools: false,
+    })
     const written = taken.map(({ body }) => body)
     expect(written.length).toBeLessThan(400)
     const request = `${"a".repeat(7990)} the end`

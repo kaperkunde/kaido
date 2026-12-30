@@ -102,6 +102,8 @@ export type PullTaskInput = Instructions & {
   reruns: boolean
   /** How the session asks a person by a call. Null: in its last message. */
   askCall?: AskCall | null
+  /** With a key: the repository gives it the tools to end with. */
+  endTools?: boolean
 }
 
 const VERDICTS: Record<Exclude<PullVerdict, "step">, string> = {
@@ -253,7 +255,7 @@ export function buildPullTask(input: PullTaskInput): string {
     "<in one or two plain sentences: what is in the way, and what the person must do and where>",
     ...PULL_ASK_RULES,
     input.askCall ? askCallRules(input.askCall) : null,
-    input.askCall ? endToolRules(PULL_END_TOOLS) : null,
+    input.askCall && input.endTools ? endToolRules(PULL_END_TOOLS) : null,
     `- If it is fine in itself, but must not be merged and deployed before a step outside the code is done, start your last message with a line \`${STEP_MARK} <which step, in one or two plain sentences>\`. An example is a database image of a new major version: checks start with an empty database, and the real data has to be moved first. Only what you find in the code decides that. Push what gets its checks green all the same, and put your note below that line. A person then decides.`,
     ...(input.judge ? JUDGE_RULES : LEAVE_RULES),
     `${

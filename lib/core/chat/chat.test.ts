@@ -302,7 +302,11 @@ describe("the chat", () => {
     const said = await say(at, "Use the new colour.")
     expect(said.state.owner).toBe("fixer")
     await pass()
-    expect(at.session.messages.join("\n")).toContain("Use the new colour.")
+    const told = at.session.messages.join("\n")
+    expect(told).toContain("Use the new colour.")
+    expect(told).toContain("KAIDO-REPLY:")
+    // Its repository gives it no tools.
+    expect(told).not.toContain("answer_chat")
     await at.ends(
       withAsk(
         "KAIDO-REPLY: Done, it is blue.\n\nKAIDO-ABANDON: needs_person\nWhich?",

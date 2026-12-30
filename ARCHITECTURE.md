@@ -1565,6 +1565,10 @@ that fills a seam there must keep honouring its override.
   no MCP server of its own, so a team adds it to the repository's `.mcp.json`.
   That is the same for every session, so each call has the run's key as an
   argument. Listing the tools takes none. It is not the admins' server.
+- A task, and what a session is sent later, names those tools only where the
+  session gets them: `hasSessionTools` (`lib/core/fix/session-tools.ts`) looks for
+  this address in that file, and a session with several repositories does not load
+  it. Where that is not known, the task says it in words only.
 - A tool writes the last message that the task describes, checks it with what
   reads such a message, and keeps it (`AskKey.said`). `withSaid` puts it in place
   of the last message once the turn has ended, so an end means one thing however

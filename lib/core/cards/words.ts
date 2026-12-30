@@ -1,4 +1,9 @@
-import type { Ask, AskDraft, AskOption } from "@/lib/core/contracts/ask"
+import {
+  ASK_MAX,
+  type Ask,
+  type AskDraft,
+  type AskOption,
+} from "@/lib/core/contracts/ask"
 import { cutShort } from "@/lib/core/fix/cut"
 
 /**
@@ -88,8 +93,8 @@ export function fittingWords(draft: AskDraft): AskDraft {
 
 /** For a task or a prompt: how the words of a form have to be. */
 export const WORD_RULES = [
-  `summary: 1 to ${WORDS_MAX.sentences} sentences: what is wrong or wanted, and what the person needs to know to decide. Plain words, no names of files.`,
-  `question: one short sentence that ends in "?". It asks exactly for what the recommended button does, as in "Move this issue to the website and fix it there?" with the button "Move to website".`,
+  `summary: 1 to ${WORDS_MAX.sentences} sentences, at most ${ASK_MAX.text} characters: what is wrong or wanted, and what the person needs to know to decide. Plain words, no names of files.`,
+  `question: one short sentence of at most ${WORDS_MAX.question} characters that ends in "?". It asks exactly for what the recommended button does, as in "Move this issue to the website and fix it there?" with the button "Move to website".`,
   `answer: the button itself, at most ${WORDS_MAX.answer} words, without an explanation. Nothing explains a button, so what it means has to be clear from the summary and the question.`,
   'Never say "I" or "we": no person speaks on the card.',
 ]
