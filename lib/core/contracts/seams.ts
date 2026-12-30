@@ -1,3 +1,5 @@
+import type { EmailParagraph } from "@kaperkunde/mail"
+
 import type {
   Channel,
   FixRun,
@@ -154,10 +156,13 @@ export type MailMessage = {
   to: string
   subject: string
   heading: string
-  paragraphs: string[]
+  /** Plain text, or text with bold runs in it. */
+  paragraphs: EmailParagraph[]
   /** Someone else's words, drawn as a quote. */
   quote?: string[]
   cta?: { text: string; url: string }
+  /** Links of this message alone, such as the way to stop this kind of mail. */
+  links?: { label: string; url: string }[]
   /** Why this address gets the mail. */
   reason: string
 }
