@@ -1385,6 +1385,10 @@ wizard does not take it for the user's own first app.
   (`READING_RULE`), so that a session does not fill its context with whole files.
   It is a default: it gives way to these instructions, and a fix task with no
   room left goes without it.
+- A task that changes code also says what to do about a test that was broken
+  before (`BROKEN_TEST_RULE`): leave it to a branch that fixes it, fix it only
+  where the session's checks need that, or report it once. Sessions run at the
+  same time, and would else each fix it. It gives way in the same two cases.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
