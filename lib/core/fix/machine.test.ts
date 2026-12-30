@@ -779,6 +779,98 @@ describe("protected paths", () => {
 })
 
 describe("a change to a workflow", () => {
+  it("takes a late failure back once while the merge stays with a person", async () => {
+    const id = await queue(
+      await setUp({
+        strategy: "merge_dev",
+        targetBranch: "dev",
+        protectedPaths: [],
+      }),
+    )
+    await pass()
+    const file = ".github/workflows/build.yml"
+    const { repo } = await push(
+      id,
+      [file],
+      "KAIDO-NOTE\nProtected: Build on Linux.",
+    )
+    await pass()
+    await pass()
+    const first = await read(id)
+    expect(first.state).toBe("pr_for_human")
+    fakes.forge.checks.set(first.headSha!, [
+      check("failed", "integration"),
+      { ...check("pending", "preview"), stopped: true },
+    ])
+    await pass(11)
+    await pass()
+    const session = fakes.fixer.sessions.get(first.sessionId!)!
+    expect(session.messages).toHaveLength(1)
+    expect(session.messages[0]).toContain("integration")
+    fakes.fixer.set(first.sessionId!, {
+      state: "turn_ended",
+      branch: first.branch!,
+      lastMessage: {
+        text: "No further changes.",
+        at: new Date(+now + 1000).toISOString(),
+      },
+    })
+    await pass()
+    await pass()
+    await pass(11)
+    expect(session.messages).toHaveLength(1)
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      strategy: "pr",
+      protectedFiles: [file],
+      protectedWhy: "Build on Linux.",
+      prNumber: first.prNumber,
+      sessionId: first.sessionId,
+    })
+    expect(prsOf(repo)).toMatchObject([{ base: "main", merged: false }])
+  })
+
+  it("leaves a different head alone and keeps review after a successful repair", async () => {
+    const file = ".github/workflows/build.yml"
+    const id = await queue(
+      await setUp({ strategy: "pr", protectedPaths: [".github/**"] }),
+    )
+    await pass()
+    const { branch, repo } = await push(id, [file])
+    await pass()
+    await pass()
+    const first = await read(id)
+    const key = `${repo}:${branch}`
+    fakes.forge.heads.set(key, "someone-else")
+    fakes.forge.checks.set(first.headSha!, [check("failed")])
+    fakes.forge.checks.set("someone-else", [check("failed")])
+    await pass(11)
+    expect((await read(id)).state).toBe("pr_for_human")
+    fakes.forge.heads.set(key, first.headSha!)
+    await pass(11)
+    await pass()
+    expect((await read(id)).state).toBe("session_running")
+    fakes.forge.heads.set(key, "repaired")
+    fakes.forge.checks.set("repaired", [check("passed")])
+    fakes.fixer.set(first.sessionId!, {
+      state: "turn_ended",
+      branch,
+      lastMessage: {
+        text: "Updated the test.",
+        at: new Date(+now + 1000).toISOString(),
+      },
+    })
+    await pass()
+    await pass()
+    await pass(11)
+    expect(await read(id)).toMatchObject({
+      state: "pr_for_human",
+      headSha: "repaired",
+      protectedFiles: [file],
+    })
+    expect(prsOf(repo)).toMatchObject([{ merged: false }])
+  })
+
   it("is never merged by Kaido, also where the setting leaves it out", async () => {
     const at = await setUp({
       strategy: "merge_dev",

@@ -183,7 +183,7 @@ import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED } from "./states"
 import { eventAt, move, timelineOf } from "./store"
-import { isHeld } from "./pause-held"
+import { isHeld, pullIsHeld } from "./pause-held"
 import { repliesFor } from "./answered"
 import {
   buildTask,
@@ -895,6 +895,10 @@ async function hold(db: Db, run: FixRun, now: Date, limit: MetLimit) {
 const mergesInto = (run: FixRun) =>
   run.strategy === "merge_dev" ? run.targetBranch : null
 
+/** Even without a new commit, restore the decision a person still has to make. */
+const afterTurn = (run: FixRun) =>
+  mergesInto(run) || run.protectedFiles.length ? "branch_pushed" : "pr_open"
+
 /**
  * Whether all that came onto the run's branch since `headSha` is Kaido's own.
  * Its branch is open to the team, and Kaido merges only what it knows. `turned`:
@@ -1197,10 +1201,7 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
       kept,
       // What a session that did get the message pushed is checked first.
       {
-        state:
-          run.state === "queued" && !mergesInto(run)
-            ? "pr_open"
-            : "branch_pushed",
+        state: run.state === "queued" ? afterTurn(run) : "branch_pushed",
         limitedAt: null,
         blockedOn: null,
       },
@@ -1772,7 +1773,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       db,
       run,
       {
-        state: mergesInto(run) ? "branch_pushed" : "pr_open",
+        state: afterTurn(run),
         summary,
         blockedOn: null,
         error: null,
@@ -1955,7 +1956,7 @@ async function outsideOver(db: Db, run: FixRun, now: Date, event: string) {
     db,
     run,
     {
-      state: mergesInto(run) ? "branch_pushed" : "pr_open",
+      state: afterTurn(run),
       ...NOT_OUTSIDE,
     },
     now,
@@ -2595,11 +2596,12 @@ async function forHuman(
       prNumber: opened.pr.number,
       prUrl: opened.pr.url,
       ciState,
-      protectedFiles,
+      protectedFiles: [...new Set([...run.protectedFiles, ...protectedFiles])],
       protectedWhy: protectedFiles.length
-        ? [readProtectedWhy(run.mergeNote), asks].filter(Boolean).join(" ") ||
-          null
-        : null,
+        ? [run.protectedWhy, readProtectedWhy(run.mergeNote), asks]
+            .filter((why, i) => why && (!i || !run.protectedWhy?.includes(why)))
+            .join(" ") || null
+        : run.protectedWhy,
       outcome: reason,
       blockedOn: null,
       error: null,
@@ -2835,13 +2837,16 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   const checked = await guardMerge(db, run, linked, branch)
   if (!checked.ok) return forgeTrouble(db, run, now, checked.message, giveUp)
-  if (checked.violation) {
+  if (checked.violation || run.protectedFiles.length) {
+    // A repair cannot grant permission to merge, even if the new diff
+    // would no longer trigger the original review.
     const result = await forHuman(
       db,
       run,
       now,
       linked,
-      checked.violation,
+      checked.violation ??
+        `A person must review the protected change to ${run.protectedFiles.join(", ")}.`,
       [],
       null,
       checked,
@@ -3363,19 +3368,22 @@ const ownRuns = (repo: Batching, all: ForgeCheckRun[]): ForgeCheckRun[] => {
 }
 
 /**
- * What a run is to do that a person got only because its checks were not done
- * in time. `go`: they are in. `turn`: too, but another late one is under way
- * into its branch. `stays`: with the person. Null: the forge does not say.
+ * Late checks on a protected change can return failures to its session.
+ * Only a timeout can put a merge back in line. It can go now or wait its
+ * turn behind another late merge. Null means the forge did not answer.
  */
 async function lateStanding(
   db: Db,
   run: FixRun,
   now: Date,
-): Promise<"go" | "turn" | "stays" | null> {
-  const target = mergesInto(run)
+): Promise<"go" | "turn" | "stays" | FailedCheck[] | null> {
+  const review = run.protectedFiles.length > 0
+  const target = review ? (tookOver(run) ?? run.baseBranch) : mergesInto(run)
   if (
     run.state !== "pr_for_human" ||
-    (run.ciState !== CI.timedOut && run.ciState !== CI.turn) ||
+    (review
+      ? !run.sessionId || run.strategy === "branch_only"
+      : run.ciState !== CI.timedOut && run.ciState !== CI.turn) ||
     !target ||
     !run.branch ||
     !run.headSha ||
@@ -3405,14 +3413,16 @@ async function lateStanding(
   if (!checks.ok) return null
   const verdict = judgeChecks(
     ownRuns(stored, checks.runs),
-    stored.requiredChecks,
+    review ? [] : stored.requiredChecks,
     CI_SETTLE_MS,
   )
   if (verdict.state === "pending") return "stays"
+  if (review && verdict.state !== "failed") return "stays"
   // The person has one into the base branch, which can be another one.
   const pull = await forge.findPullRequest(repo, run.branch, target)
   if (!pull.ok) return null
   if (pull.pullRequest?.state !== "open") return "stays"
+  if (review && pull.pullRequest.number !== run.prNumber) return "stays"
   const taken = await db.pullRun.count({
     where: {
       repoId: run.repoId,
@@ -3429,6 +3439,15 @@ async function lateStanding(
   })
   if (!held.ok) return null
   if (held.why) return "stays"
+  if (review && verdict.state === "failed") {
+    if (
+      (await pullIsHeld(db, { repoId: run.repoId, prNumber: run.prNumber })) ||
+      (await lostTrust(db, run))
+    ) {
+      return "stays"
+    }
+    return readFailures(forge, repo, verdict.failing)
+  }
   return !stored.batching &&
     (await lateUnderWay(db, { repoId: run.repoId, branch: target }, now))
     ? "turn"
@@ -3436,6 +3455,7 @@ async function lateStanding(
 }
 
 /**
+ * A protected change may go back to its session for repairs, never for a merge.
  * A run a person got only because its checks were not done in time: once they
  * are, it goes on as it was set to, and everything is looked at again on the
  * way (`deliver`). Not where its branch has moved, or somebody else is at it.
@@ -3450,6 +3470,21 @@ export async function lateChecks(
   now: Date,
 ): Promise<boolean> {
   const standing = await lateStanding(db, run, now)
+  if (Array.isArray(standing)) {
+    const facts = failed(standing)
+    if (mayNotReturn(run, facts.failed)) return false
+    return (
+      (await resumeRun(
+        db,
+        run,
+        CHECKS.sentBack,
+        now,
+        { strategy: "pr", deliveryByRules: false, ciState: CI.failed },
+        standing.map(({ name }) => name).join(", "),
+        facts,
+      )) !== null
+    )
+  }
   const waits = run.ciState === CI.turn
   if (standing === "turn" && !waits) {
     const change = { ciState: CI.turn, outcome: MACHINE.turn }

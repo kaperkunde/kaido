@@ -1104,6 +1104,10 @@ wizard does not take it for the user's own first app.
   checks or a conflict (`ciState`), it is still merged once those are solved.
   For any other reason it is from then on a pull request for a person
   (`strategy` becomes `pr`), also when somebody else pushed to it. The tick sees when it is merged or closed.
+- For a protected change the same tick looks for failed checks on the
+  session's last commit. They can go back to that session under the limits
+  below. The run switches to `pr` and keeps the protected files and reason
+  through repairs and waits for checks. A person still merges it.
 - Where Kaido merges, failed checks and conflicts go back to the session first,
   with what failed before and what it did about that, quoted. The timeline keeps
   this (`lib/core/fix/returns.ts`). A person gets it when the last two failures

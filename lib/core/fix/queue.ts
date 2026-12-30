@@ -88,8 +88,9 @@ export async function resumeRun(
     run,
     {
       ...change,
-      protectedFiles: [],
-      protectedWhy: null,
+      ...(facts?.failed || run.state === "waiting_outside"
+        ? {}
+        : { protectedFiles: [], protectedWhy: null }),
       ...(handed && !stillMerges
         ? { strategy: "pr", deliveryByRules: false }
         : {}),
