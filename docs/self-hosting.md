@@ -399,6 +399,10 @@ its change is likely to break, and leaves the full suite to your checks. Where
 no checks run the tests, it runs the full suite once itself. If your CI has
 little room, or a lot of it, say here how much to test before a push.
 
+A test that was broken or flaky before, a session leaves to a branch that fixes
+it already. Else it fixes it only where its own checks need that, or reports it
+once. If your team wants it otherwise, say so here.
+
 For example, for a fork:
 
 > When a fix is also useful upstream (owner/name), open one small pull request

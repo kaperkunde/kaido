@@ -380,7 +380,7 @@ describe("the fixer's task", () => {
       const full = {
         ...input,
         trusted: true,
-        reports: [`${"r".repeat(7000)} the end`],
+        reports: [`${"r".repeat(6500)} the end`],
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
       const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
@@ -508,14 +508,14 @@ describe("repositories to read", () => {
       reads: [{ ...reads[0]!, holds: "h".repeat(300) }],
       fixedPrivate: false,
       trusted: true,
-      reports: ["r".repeat(7500)],
+      reports: ["r".repeat(7000)],
     }
     // Leaves less than what may give way takes.
     const left = FIXER_TASK_MAX - buildTask(room).length
     const full = { ...room, comments: ["c".repeat(left - 250)] }
     expect(doesNotFit(full)).toBe(false)
     const task = buildTask(full)
-    expect(task).toContain("r".repeat(7500))
+    expect(task).toContain("r".repeat(7000))
     expect(task).toContain("`acme/core` (private)")
     expect(task).not.toContain("hhh")
     expect(task).not.toContain("KAIDO-REPOSITORY")
