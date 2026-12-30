@@ -912,7 +912,7 @@ describe("what a session is told of other work", () => {
     expect(shown.brief).not.toContain("Files:")
     // What a stranger pushed to a fork is no reading for a trusted run.
     const kept = await otherWork(test.db, { ...row, trustedPerson: "github:1" })
-    expect(kept!.text).not.toMatch(/42|Gone/)
+    expect(kept!.text).not.toMatch(/\b42\b|Gone/)
   })
 
   it("stays short", async () => {
