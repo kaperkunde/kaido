@@ -1368,6 +1368,10 @@ wizard does not take it for the user's own first app.
   on that one's branch, with its version of them: its task says where to read
   the right one. That is an instruction, not a lock. A fix task with no room
   left goes without it: its session starts from the base branch anyway.
+- Every task also says to search first and read only the lines that matter
+  (`READING_RULE`), so that a session does not fill its context with whole files.
+  It is a default: it gives way to these instructions, and a fix task with no
+  room left goes without it.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.

@@ -384,7 +384,8 @@ describe("the fixer's task", () => {
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
       const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
-      const comments = ["c".repeat(room - 1500)]
+      // Leaves room for the words around a comment, not for the other work.
+      const comments = ["c".repeat(room - 1000)]
       expect(doesNotFit({ ...full, comments })).toBe(false)
       const task = buildTask({ ...full, comments })
       expect(task.split(heading)[1]).toMatch(/^<untrusted-[^\n]+\nr+ the end\n/)
