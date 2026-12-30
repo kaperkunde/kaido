@@ -1,0 +1,1 @@
+- Fixing is on from the start for a GitHub repository you add, if the GitHub App has the permissions for it: each fix is a pull request that you merge. Repositories you added before stay as they are. Fixing can now also be turned on for an empty repository. When its first fix starts, Kaido commits a README to it, so that there is a branch to start from.

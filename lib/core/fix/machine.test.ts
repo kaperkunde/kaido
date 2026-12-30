@@ -12,7 +12,7 @@ import {
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
-import { INSTRUCTIONS, KEYLESS, RUNS } from "@/lib/strings/fix"
+import { EMPTY_REPO, INSTRUCTIONS, KEYLESS, RUNS } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeOrg,
@@ -69,6 +69,7 @@ async function setUp(repo: Partial<Prisma.RepoUncheckedCreateInput> = {}) {
     orgId: (await makeOrg(test.db, { askUntrusted: false })).id,
   })
   const row = await makeRepo(test.db, { appId: app.id, ...repo })
+  fakes.forge.branches.add(`${row.fullName}:main`)
   return { app, repo: row }
 }
 
@@ -154,6 +155,56 @@ describe("the pr strategy", () => {
       "Pull request opened",
       "Merged",
     ])
+  })
+
+  describe("in a repository without the base branch", () => {
+    const firstCommits = () =>
+      fakes.forge.calls.filter((call) => call.method === "createFirstCommit")
+
+    it("makes the first commit of an empty one, once", async () => {
+      const at = await setUp()
+      const { fullName } = at.repo
+      fakes.forge.branches.delete(`${fullName}:main`)
+      const ids = [await queue(at), await queue(at)]
+      await pass()
+      await pass()
+      const runs = await Promise.all(ids.map(read))
+      expect(runs.map((run) => run.state)).toEqual([
+        "session_running",
+        "session_running",
+      ])
+      expect(firstCommits()).toHaveLength(1)
+      expect(fakes.forge.branches.has(`${fullName}:main`)).toBe(true)
+      expect(
+        runs
+          .flatMap(timelineOf)
+          .filter(({ event }) => event === EMPTY_REPO.made),
+      ).toHaveLength(1)
+    })
+
+    it("adds nothing where only that branch is gone", async () => {
+      const at = await setUp({ baseBranch: "old" })
+      const id = await queue(at)
+      await pass()
+      expect((await read(id)).state).toBe("session_running")
+      expect(firstCommits()).toEqual([])
+    })
+
+    it("starts no session until the commit is there", async () => {
+      const at = await setUp()
+      fakes.forge.branches.delete(`${at.repo.fullName}:main`)
+      const { createFirstCommit } = fakes.forge
+      fakes.forge.createFirstCommit = async () => fail("FORBIDDEN", "No.")
+      const id = await queue(at)
+      await pass()
+      expect(await read(id)).toMatchObject({
+        state: "queued",
+        blockedOn: "No.",
+      })
+      fakes.forge.createFirstCommit = createFirstCommit
+      await pass()
+      expect((await read(id)).state).toBe("session_running")
+    })
   })
 
   describe("closed while its pull request is being opened", () => {

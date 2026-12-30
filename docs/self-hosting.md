@@ -278,6 +278,16 @@ without a PCP, Kaido works in full and names it nowhere else.
 `KAIDO_URL` has to be https, and the sessions have to reach it, as for their
 questions (above).
 
+### Repositories you add
+
+Fixing is on for a GitHub repository from the moment you add it, if the GitHub
+App has the permissions for it. Each fix is a pull request that you merge, and
+the suggested protected paths are set. Change that, or turn it off, in the
+repository's **Fix setup**.
+
+A new, empty repository works too: when its first fix starts, Kaido commits a
+`README.md` to its default branch, since a fix needs a branch to start from.
+
 ### Letting the rules choose how a fix lands
 
 Each repository has a strategy: open a pull request, merge to a branch once CI
@@ -480,7 +490,7 @@ report adds an app named Kaido to your first organization, or uses the app you
 already have with the slug `kaido`.
 
 To have such issues fixed, fork Kaido, give your GitHub App access to the fork,
-connect it on the app's repositories tab and turn fixing on. A fix reaches your
+connect it on the app's repositories tab. A fix reaches your
 install when you build and deploy it from the fork: the published image does not
 have it.
 

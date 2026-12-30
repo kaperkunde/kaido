@@ -221,6 +221,25 @@ describe("the GitHub adapter", () => {
     })
   })
 
+  it("makes the first commit of an empty repository", async () => {
+    route = () => ({ status: 201, body: { commit: { sha: "abc" } } })
+    expect(
+      await adapter().createFirstCommit("acme/web", {
+        path: "README.md",
+        text: "# web\n",
+        message: "Add a README",
+      }),
+    ).toEqual({ ok: true, sha: "abc" })
+    expect(server.requests.at(-1)).toMatchObject({
+      method: "PUT",
+      url: "/repos/acme/web/contents/README.md",
+    })
+    expect(server.requests.at(-1)!.body).toEqual({
+      message: "Add a README",
+      content: "IyB3ZWIK",
+    })
+  })
+
   it("tells who made the commits of a branch, and only all of them", async () => {
     const commit = (sha: string, login: string | null, verified: boolean) => ({
       sha,

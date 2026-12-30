@@ -380,6 +380,15 @@ export const WORKFLOW_JUDGE = {
     "Its checks passed, but the GitHub App lacks the “Workflows” permission to merge a workflow change.",
 }
 
+/** A repository without a commit, when its first fix starts. */
+export const EMPTY_REPO = {
+  commit: "Add a README",
+  /** In a run's timeline. */
+  made: "Made the first commit",
+  madeDetail: (branch: string) =>
+    `The repository was empty. ${branch} now has a README, so that a fix can start from it.`,
+}
+
 /** A session that stops because it wants a person to allow something. */
 export const PERMISSION = {
   /** Also what a run's `blockedOn` holds while it waits for a person. */

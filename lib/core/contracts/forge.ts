@@ -478,6 +478,14 @@ export interface ForgeAdapter {
     options?: { empty: string },
   ): Promise<Result<{ sha: string }>>
   /**
+   * The first commit of an empty repository, with this one file. It makes the
+   * default branch. CONFLICT or INVALID: the file exists.
+   */
+  createFirstCommit(
+    repo: RepoName,
+    file: { path: string; text: string; message: string },
+  ): Promise<Result<{ sha: string }>>
+  /**
    * Puts a commit without changes on a branch whose head is `sha`, so that its
    * checks run again. INVALID: the branch has moved.
    */

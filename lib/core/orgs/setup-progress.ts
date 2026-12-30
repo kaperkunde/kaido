@@ -49,20 +49,24 @@ export async function setupProgress(
         },
       })
     : null
+  const repository = (app?.repos.length ?? 0) > 0
+  const testReport = (app?._count.reports ?? 0) > 0
+  const on = app?.repos.some(({ repo }) => repo.fixingEnabled) ?? false
+  // Asked only where it matters: it reaches the fixer's service.
+  const status =
+    repository && !(on && testReport)
+      ? await fixerStatus(db, new Date(), 0)
+      : null
   const done: Record<SetupStep, boolean> = {
     organization: orgId !== null,
     app: app !== null,
-    repository: (app?.repos.length ?? 0) > 0,
+    repository,
     credentials: (app?._count.apiKeys ?? 0) > 0,
-    fixing: app?.repos.some(({ repo }) => repo.fixingEnabled) ?? false,
-    testReport: (app?._count.reports ?? 0) > 0,
+    // It is on from the start, so the step is about who does the fixing.
+    fixing: on && (status === null || status.state === "ready"),
+    testReport,
   }
   const next = SETUP_STEPS.findIndex((step) => !done[step])
-  // Asked only where it matters: it reaches the fixer's service.
-  const status =
-    done.repository && !done.fixing
-      ? await fixerStatus(db, new Date(), 0)
-      : null
   return {
     app: app ? { slug: app.slug, name: app.name } : null,
     done,

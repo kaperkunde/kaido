@@ -45,6 +45,7 @@ import {
   ABANDON,
   CHECKS,
   COMMENTS,
+  EMPTY_REPO,
   INSTRUCTIONS,
   LIMIT,
   MACHINE,
@@ -117,6 +118,7 @@ import {
 import { goingOnWithout, namesPrivate } from "./companion"
 import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
 import { chooseFixer, environmentAt, type Choice } from "./choose"
+import { readyBase } from "./empty-repo"
 import { didNotStart, modelOf, noteModel } from "./ran-on"
 import { fixerById, fixerIdOf, fixerOf } from "./fixer"
 import { pullRequestMerged } from "./hooks"
@@ -525,6 +527,14 @@ async function start(
   }
   if (run.attempts >= MAX_ATTEMPTS) {
     return fail(db, run, now, run.error ?? "The session could not be started.")
+  }
+  const base = await readyBase(db, run)
+  if (!base.ok) return forgeSilent(db, run, now, base.message)
+  if (base.made) {
+    const { made, madeDetail } = EMPTY_REPO
+    const moved = await move(db, run, {}, now, made, madeDetail(run.baseBranch))
+    if (!moved) return
+    run = moved
   }
   const extra = await readsForSession(db, run, repo)
   if (!extra.ok) return forgeSilent(db, run, now, extra.message)

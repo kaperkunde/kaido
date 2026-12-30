@@ -47,7 +47,8 @@ To wire up an app from its own repository, ask your agent to call
 - **connected PCP:** `get_pcp`, `disconnect_pcp`, `list_tool_calls`, `decline_tool_call`, `get_fixer_tools`, `restrict_fixer_tools`. Connecting one, and allowing a fixer a tool or a call, is done by a person in the browser: there is no tool for it. These are listed only while an organization has one connected, or has lost the connection.
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 
-Repositories belong to the organization: `add_repository` adds one, and
+Repositories belong to the organization: `add_repository` adds one, with fixing
+on where it can work (`fixing` in the answer), and
 `link_repository` or `unlink_repository` say which apps use it. `set_forge_sync`
 and `update_fix_setup` act on the repository, for all of its apps. When several
 apps use it, triage picks the app of each new issue;

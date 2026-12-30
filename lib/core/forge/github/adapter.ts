@@ -660,6 +660,17 @@ export function githubAdapter({
       return result.ok ? ok({ sha: at }) : result
     },
 
+    // GitHub refuses blobs, commits and refs in an empty repository, but not this.
+    async createFirstCommit(repo, { path: file, text, message }) {
+      const result = await call<{ commit: { sha: string } }>(
+        "PUT",
+        repo,
+        `/contents/${refPath(file)}`,
+        { message, content: Buffer.from(text).toString("base64") },
+      )
+      return result.ok ? ok({ sha: result.data.commit.sha }) : result
+    },
+
     async pushEmpty(repo, branch, sha, message) {
       const made = await emptyCommit(repo, sha, message)
       if (!made.ok) return made
