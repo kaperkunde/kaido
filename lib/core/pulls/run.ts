@@ -29,7 +29,7 @@ import {
   pushedWork,
   withAsked,
   withSaid,
-  withoutKey,
+  withoutCode,
 } from "@/lib/core/fix/ask-call"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
@@ -87,6 +87,7 @@ import {
 } from "@/lib/core/fix/restart"
 import { isLatePull, lateUnderWay, UPDATES_MAX } from "@/lib/core/fix/late"
 import { onPermission } from "@/lib/core/fix/permission"
+import { keyAgain, nextKeyCall } from "@/lib/core/fix/run-key"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { readQuiet } from "@/lib/core/fix/quiet"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
@@ -789,10 +790,14 @@ async function goOn(
   const unheard = alone ? [] : await unheardOf(db, run.id)
   if (!alone) {
     await mayAskAgain(db, { pullRunId: run.id }, run.limitedAt !== null)
+    const keyCall = await nextKeyCall(db, { pullRunId: run.id })
     const sent = there.ok
       ? await fixer.send(
           sessionId,
-          await goOnWords(db, run, wrong, untold, unheard),
+          [
+            await goOnWords(db, run, wrong, untold, unheard),
+            ...(keyCall ? [keyAgain(keyCall)] : []),
+          ].join("\n\n"),
         )
       : there
     if (!sent.ok) {
@@ -1185,7 +1190,7 @@ async function start(
       attempts: run.attempts + 1,
       conflicted: run.conflicted || conflicts,
       failures,
-      taskText: withoutKey(task, askCall),
+      taskText: withoutCode(task, askCall),
       toldConfidentialAt: confidential ? now : null,
       sessionId: null,
       sessionUrl: null,

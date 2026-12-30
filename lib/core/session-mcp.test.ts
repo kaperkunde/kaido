@@ -19,6 +19,7 @@ import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { pullBench } from "@/test/pulls"
+import { askKeyCall, keyFor } from "@/test/run-key"
 
 import { ASK_CALLS_MAX } from "./fix/ask-call"
 import { queueFixRun } from "./fix/queue"
@@ -58,7 +59,7 @@ async function pass(minutes = 1) {
   await tick(test.db, now)
 }
 const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
-const keyIn = (task: string) => /kd_ask_[\w-]+/.exec(task)?.[0]
+const keyIn = (task: string) => keyFor(test.db, task)
 
 async function running() {
   const app = await makeApp(test.db)
@@ -75,7 +76,7 @@ async function running() {
   await pass()
   const { id } = queued.fixRun
   const { task } = fakes.fixer.sessions.get((await read(id)).sessionId!)!.run
-  return { id, issue, repo, task, key: keyIn(task)! }
+  return { id, issue, repo, task, key: (await keyIn(task))! }
 }
 
 async function rpc(method: string, params: Record<string, unknown> = {}) {
@@ -128,6 +129,17 @@ describe("the tools", () => {
     )
     const { task } = await running()
     for (const name of FIX_END_TOOLS) expect(task).toContain(name)
+  })
+
+  it("take a code that works for one call", async () => {
+    const { key } = await running()
+    const given = { reason: "not_a_bug", found: "It is meant so." }
+    const { text: code } = await askKeyCall(test.db, key)
+    expect(code).toMatch(/^kd_code_/)
+    const first = await call("end_without_change", { key: code, ...given })
+    expect(first.failed).toBe(false)
+    const second = await call("end_without_change", { key: code, ...given })
+    expect(second.text).toContain("not valid")
   })
 
   it("want the key of a run at work, and count its calls", async () => {
@@ -450,7 +462,7 @@ describe("a pull request run", () => {
       await bench.pass()
       return bench.run(repo.id)
     }
-    return { key: keyIn(task)!, end }
+    return { key: (await keyIn(task))!, end }
   }
 
   it("asks a person with its own choices", async () => {

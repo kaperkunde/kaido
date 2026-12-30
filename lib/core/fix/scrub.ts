@@ -15,7 +15,7 @@ export function scrub(text: string, { keepEmails = false } = {}): string {
       "[redacted]",
     )
     .replace(
-      /\b(gh[pousr]_|github_pat_|kd_live_|kd_outage_|kd_ask_|kd_tools_|whsec_|xox[abprs]-|sk_|AKIA)[A-Za-z0-9_-]{8,}/g,
+      /\b(gh[pousr]_|github_pat_|kd_live_|kd_outage_|kd_ask_|kd_code_|kd_tools_|whsec_|xox[abprs]-|sk_|AKIA)[A-Za-z0-9_-]{8,}/g,
       "[redacted]",
     )
     // PCP's: long and random. Names that begin so are words in small letters.
