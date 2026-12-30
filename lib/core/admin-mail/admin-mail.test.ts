@@ -227,6 +227,101 @@ describe("mail to admins", () => {
       expect(mail[0]!.subject).toContain("Confidential issue")
     })
 
+    describe("about the pull request of a confidential issue", () => {
+      const TITLE = "Mend the hole"
+
+      async function open(confidential: boolean, byBranch = false) {
+        const admin = await makeAdmin(db)
+        const app = await makeApp(db)
+        const { orgId } = app
+        const repo = await makeRepo(db, { orgId, fullName: "acme/web" })
+        const issue = await makeIssue(db, {
+          appId: app.id,
+          confidential,
+          createdAt: after(-60),
+          status: "closed",
+          closeReason: "fixed",
+          closedAt: after(-30),
+        })
+        await makeFixRun(db, {
+          issueId: issue.id,
+          repoId: repo.id,
+          state: "cancelled",
+          branch: "topic",
+          prNumber: byBranch ? null : 8,
+        })
+        const pull = {
+          title: TITLE,
+          author: "someone",
+          isBot: false,
+          draft: false,
+          base: "main",
+          head: "topic",
+          ownBranch: true,
+          labels: [],
+          checks: "failed",
+          conflicts: false,
+          createdAt: after(1).toISOString(),
+        }
+        await db.pullRequestSnapshot.create({
+          data: {
+            repoId: repo.id,
+            items: [
+              { ...pull, number: 8 },
+              // The same name in a fork is another branch.
+              { ...pull, number: 9, title: "Add a page", ownBranch: false },
+            ],
+          },
+        })
+        return { admin, issue }
+      }
+
+      it.each([
+        ["its number", false],
+        ["its branch", true],
+      ])("leaves its title out, known by %s", async (_, byBranch) => {
+        const { admin } = await open(true, byBranch)
+        await listen(admin.id, "pull_opened")
+        await tick(db, after(1))
+        expect(mail).toHaveLength(1)
+        expect(JSON.stringify(mail)).not.toContain(TITLE)
+        expect(words(mail[0])).toContain("web PR 8 Confidential issue")
+        expect(words(mail[0])).toContain("web PR 9 Add a page")
+      })
+
+      it("leaves it out of the daily summary", async () => {
+        await open(true)
+        await tick(db, at("10T08:00:00"))
+        expect(mail).toHaveLength(1)
+        expect(words(mail[0])).toContain("web PR 8 Confidential issue")
+        expect(JSON.stringify(mail)).not.toContain(TITLE)
+        expect(words(mail[0])).toContain("web PR 9 Add a page")
+      })
+
+      it("goes by what the issue is when the mail is sent", async () => {
+        const { admin, issue } = await open(false)
+        await listen(admin.id, "pull_opened")
+        const works = overrides.mail
+        overrides.mail = () => Promise.reject(new Error("down"))
+        await tick(db, after(1))
+        overrides.mail = works
+        await db.issue.update({
+          where: { id: issue.id },
+          data: { confidential: true },
+        })
+        await tick(db, after(5))
+        expect(mail).toHaveLength(1)
+        expect(JSON.stringify(mail)).not.toContain(TITLE)
+      })
+
+      it("has the title of any other", async () => {
+        const { admin } = await open(false)
+        await listen(admin.id, "pull_opened")
+        await tick(db, after(1))
+        expect(words(mail[0])).toContain(`web PR 8 ${TITLE}`)
+      })
+    })
+
     it("links to its own organization where there are several", async () => {
       const admin = await makeAdmin(db)
       await listen(admin.id, "issue_new")

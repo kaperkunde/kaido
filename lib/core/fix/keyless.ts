@@ -8,6 +8,10 @@ export const FROM_NOBODY = {
   confirmedAt: null,
 } satisfies Prisma.ReportWhereInput
 
+/** Whether a part of an issue was sent without a key, by nobody known. */
+export const fromKeyless = async (db: Db, issueId: string): Promise<boolean> =>
+  (await db.report.count({ where: { issueId, ...FROM_NOBODY } })) > 0
+
 /**
  * The reports whose text a run's session does not get: without a key, from no
  * confirmed address, and newer than the last time a person decided on the run.

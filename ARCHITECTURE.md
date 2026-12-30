@@ -86,8 +86,9 @@ reason.
   person decides (`reopenNeedsPerson`) where a person closed it for another
   reason than fixed, where its fix is not merged (a run that is not over, or a
   pull request left open), and where it is a trusted request while
-  `askUntrusted` or the app's `alwaysReviewFixes` is on. The card says which
-  issue it is and how it was closed.
+  `askUntrusted` or the app's `alwaysReviewFixes` is on, or the newer report was
+  sent without a key and never confirmed. The card says which issue it is and
+  how it was closed.
 - However an issue is opened again, what was approved before does not count any
   more (`endApproval` in `fix/end.ts`): a pull request that is there waits for a
   person to merge it, and a run that ended goes on only after a new Fix.
@@ -221,7 +222,8 @@ webhook. Never put it on the forge or in the public API's answer.
 - What is found in one minute goes to an admin in one mail. It has a scheduler
   job of its own, so a long pass of the fixer does not hold it up.
 - An issue's title is read when the mail is sent, and a confidential one's is
-  left out: mail passes other servers.
+  left out: mail passes other servers. So is that of its pull request, whoever
+  opened it (`confidentialPulls` in `line.ts`).
 - With several organizations a link goes through `/api/open`, which switches to
   the right one, as numbers are per organization.
 

@@ -259,6 +259,42 @@ describe("a person's verdict", () => {
       },
     )
 
+    it.each([
+      [true, null, "closed"],
+      [true, new Date(), "new"],
+      [false, null, "new"],
+    ] as const)(
+      "asks about a trusted request where nobody known reports it now (trusted %s, confirmed %s)",
+      async (trusted, confirmedAt, status) => {
+        const { app, old, issue, decide } = await pair()
+        await test.db.organization.update({
+          where: { id: app.orgId },
+          data: { askUntrusted: false },
+        })
+        if (trusted) {
+          const admin = await makeAdmin(test.db)
+          await makeReport(test.db, {
+            issueId: old.id,
+            channel: "admin",
+            adminId: admin.id,
+          })
+        }
+        await makeReport(test.db, {
+          issueId: issue.id,
+          channel: "portal",
+          keyless: true,
+          confirmedAt,
+        })
+        await decide("ai")
+        expect((await state(old.id)).status).toBe(status)
+        if (status === "closed") {
+          expect(await asked(issue.id)).toContain("trusted request")
+          await approveReview(test.db, { issueId: issue.id, by })
+          expect((await state(old.id)).status).toBe("new")
+        }
+      },
+    )
+
     it("opens it by itself for a trusted request, whoever closed it", async () => {
       const { old, issue, decide } = await pair({
         status: "new",

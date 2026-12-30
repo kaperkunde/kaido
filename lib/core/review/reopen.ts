@@ -1,5 +1,6 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { endApproval } from "@/lib/core/fix/end"
+import { fromKeyless } from "@/lib/core/fix/keyless"
 import { liveRun } from "@/lib/core/fix/live"
 import { CLOSED_UNMERGED } from "@/lib/core/fix/states"
 import { issueTitle } from "@/lib/core/issues/labels"
@@ -63,7 +64,11 @@ async function unmerged(db: Db, target: Issue): Promise<boolean> {
 }
 
 /** Its own trust would start a fix that the newer report alone would not. */
-async function startsOnTrust(db: Db, target: Issue): Promise<boolean> {
+async function startsOnTrust(
+  db: Db,
+  issue: Pick<Issue, "id">,
+  target: Issue,
+): Promise<boolean> {
   const app = await db.app.findUniqueOrThrow({
     where: { id: target.appId },
     select: {
@@ -72,7 +77,9 @@ async function startsOnTrust(db: Db, target: Issue): Promise<boolean> {
     },
   })
   return (
-    (app.alwaysReviewFixes || app.org.askUntrusted) &&
+    (app.alwaysReviewFixes ||
+      app.org.askUntrusted ||
+      (await fromKeyless(db, issue.id))) &&
     (await trustedReports(db, target)).length > 0
   )
 }
@@ -83,13 +90,14 @@ async function startsOnTrust(db: Db, target: Issue): Promise<boolean> {
  */
 export async function reopenNeedsPerson(
   db: Db,
+  issue: Pick<Issue, "id">,
   target: Issue,
 ): Promise<string | null> {
   const why = (await turnedDown(db, target))
     ? "person"
     : (await unmerged(db, target))
       ? "unmerged"
-      : (await startsOnTrust(db, target))
+      : (await startsOnTrust(db, issue, target))
         ? "trusted"
         : null
   if (!why) return null

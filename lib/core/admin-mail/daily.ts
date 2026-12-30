@@ -5,7 +5,7 @@ import { listOpenPulls } from "@/lib/core/pulls/list"
 import { dueKey } from "@/lib/core/review/schedule"
 import { issuesIn } from "@/lib/core/state/read"
 import { STATES, type StateName } from "@/lib/core/state/types"
-import { shortRepo } from "@/lib/core/issues/labels"
+import { paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { DAILY_MAIL } from "@/lib/strings/admin-mail"
@@ -13,7 +13,7 @@ import { REASON } from "@/lib/strings/state"
 
 import { DAILY } from "./events"
 import { mergedPulls } from "./find"
-import { issueLine, NAMED } from "./line"
+import { confidentialPulls, issueLine, NAMED, pullLine } from "./line"
 import { dailyChoices } from "./settings"
 
 /** The daily summary: one mail for each admin, about every organization. */
@@ -95,7 +95,7 @@ async function aboutOrg(
       { closeReason: { notIn: ["fixed", "recovered"] } },
     ],
   })
-  const [open, pulls, merged, newCount, doneCount, otherCount, failed] =
+  const [open, pulls, kept, merged, newCount, doneCount, otherCount, failed] =
     await Promise.all([
       issuesIn(db, orgId, [...STATES], now),
       listOpenPulls(
@@ -104,6 +104,7 @@ async function aboutOrg(
         { needsYou: true, apart: true, hideMerged: true, limit: SHOWN },
         now,
       ),
+      confidentialPulls(db, [orgId]),
       mergedPulls(db, since, orgId),
       db.issue.count({ where: added }),
       db.issue.count({ where: done }),
@@ -139,7 +140,9 @@ async function aboutOrg(
           issueLine(issue, REASON[open.get(issue.id)!.reason](null)),
         ),
         ...pulls.items.map(
-          (pull) => `${shortRepo(pull.repo)} PR ${pull.number} ${pull.title}`,
+          (pull) =>
+            kept.get(paths.pull(pull.repoId, pull.number)) ??
+            pullLine(pull.repo, pull.number, pull.title),
         ),
       ],
       needing.length + pullsNeeding,
