@@ -291,7 +291,14 @@ function Provider({
   )
 }
 
-function Proposal({ proposal }: { proposal: ProposalRow }) {
+export function Proposal({
+  proposal,
+  onDone,
+}: {
+  proposal: ProposalRow
+  /** `name`: of the one that is connected now. Null: discarded. */
+  onDone?: (name: string | null) => void
+}) {
   const router = useRouter()
   const { pending, error, run } = useRun()
 
@@ -305,7 +312,11 @@ function Proposal({ proposal }: { proposal: ProposalRow }) {
           <p>{FIXERS.lastTry(FIXERS.problems[proposal.problem])}</p>
         )}
       </div>
-      <Connect to={proposal.url} />
+      <Connect
+        to={proposal.url}
+        again={proposal.provider !== null}
+        onDone={onDone}
+      />
       <Button
         variant="outline"
         className={`${TARGET} self-start`}
@@ -313,7 +324,10 @@ function Proposal({ proposal }: { proposal: ProposalRow }) {
         onClick={() =>
           run(
             () => discardFixerProposalAction({ proposal: proposal.id }),
-            () => router.refresh(),
+            () => {
+              onDone?.(null)
+              router.refresh()
+            },
           )
         }
       >
@@ -324,14 +338,26 @@ function Proposal({ proposal }: { proposal: ProposalRow }) {
   )
 }
 
-/** `to`: the address that was proposed. Only its token is asked for. */
-function Connect({ to }: { to?: string }) {
+/**
+ * `to`: the address that was proposed. Only its token is asked for, and whether
+ * a new one is used at once; one connected `again` keeps its settings.
+ */
+function Connect({
+  to,
+  again = false,
+  onDone,
+}: {
+  to?: string
+  again?: boolean
+  onDone?: (name: string) => void
+}) {
   const router = useRouter()
   const { pending, error, run } = useRun()
   const id = useId()
   const [typed, setUrl] = useState("")
   const url = to ?? typed
   const [token, setToken] = useState("")
+  const [enabled, setEnabled] = useState(to === undefined)
 
   return (
     <form
@@ -339,8 +365,9 @@ function Connect({ to }: { to?: string }) {
       onSubmit={(event) => {
         event.preventDefault()
         run(
-          () => connectFixerProviderAction({ url, token }),
-          () => {
+          () => connectFixerProviderAction({ url, token, enabled }),
+          ({ name }) => {
+            onDone?.(name)
             setUrl("")
             setToken("")
             router.refresh()
@@ -376,6 +403,16 @@ function Connect({ to }: { to?: string }) {
           onChange={(event) => setToken(event.target.value)}
         />
       </Field>
+      {!again && (
+        <SwitchRow
+          id={`${id}-use`}
+          label={FIXERS.use}
+          description={enabled ? undefined : FIXERS.staged}
+          checked={enabled}
+          disabled={pending}
+          onChange={(event) => setEnabled(event.target.checked)}
+        />
+      )}
       <FormError error={error} />
       <Button
         type="submit"

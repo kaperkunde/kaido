@@ -1,0 +1,1 @@
+- An agent can now ask you to connect a session provider with one link (`connect_fixer_provider`, in place of `propose_fixer_provider`). The page shows the address, takes the token and connects it at once, also when you have to sign in first. A provider connected this way is off until you turn it on. `get_fixer_status` now shows each provider's address.

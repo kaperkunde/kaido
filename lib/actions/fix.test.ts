@@ -86,7 +86,7 @@ it("gives a provider more only for an admin on Kaido's own pages", async () => {
   expect(await connect()).toMatchObject({ status: "ok", id: "p" })
   expect(core.connectFixer).toHaveBeenCalledWith(
     "db",
-    { url: "https://a.example/mcp", token: "t" },
+    { url: "https://a.example/mcp", token: "t", enabled: true },
     expect.any(Date),
   )
   expect(await allow()).toMatchObject({ status: "ok" })

@@ -37,7 +37,7 @@ To wire up an app from its own repository, ask your agent to call
 - **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
-- **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `update_fixer_provider`, `propose_fixer_provider`, `discard_fixer_proposal`, `set_fixer_choice`, `disconnect_fixer_provider`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`. Connecting a session provider, signing in to one, and allowing one private work or use without a limit, is done by a person in the browser: there is no tool for it. `propose_fixer_provider` puts an address there for them to connect.
+- **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `update_fixer_provider`, `connect_fixer_provider`, `discard_fixer_proposal`, `set_fixer_choice`, `disconnect_fixer_provider`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`. `connect_fixer_provider` needs a person's yes in the browser, where they give the token. Signing in to a provider, and allowing one private work or use without a limit, is done there too: there is no tool for it.
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
 - **what a fixer asks for:** `list_access_requests`, `decline_access`. Allowing it a repository or a tool while it works is done by a person in the browser: there is no tool for it.
@@ -133,18 +133,21 @@ replace the suggested ones, `set_verdict` takes them in the decision.
 
 ## Another session provider
 
-1. `propose_fixer_provider` with the server's MCP address, as the machine Kaido
+1. `connect_fixer_provider` with the server's MCP address, as the machine Kaido
    runs on reaches it. Never send the token: there is no place for it.
-2. An admin opens `settingsUrl`, checks the address, types the token and
-   connects it. Until then Kaido sends nothing to a new address.
-3. `get_fixer_status` lists it under `providers`. If it could not be connected, it stays
-   under `proposals` with `problem`: `unreachable` (no way there from Kaido's
-   machine), `token_refused` or `not_a_provider`.
+2. An admin opens `approvalUrl`, signing in first if need be, checks the address,
+   gives the token there and connects it. Until then Kaido sends nothing to a new
+   address.
+3. `get_fixer_status` lists it under `providers`, by its `url`. If it could not be
+   connected, it stays under `proposals` with `problem`: `unreachable` (no way
+   there from Kaido's machine), `token_refused` or `not_a_provider`. In neither,
+   the admin declined.
+4. It is off, unless the admin turned it on while connecting it:
+   `update_fixer_provider` with `enabled` turns it on.
 
-An address that is connected and answers is not proposed again (`state`
-`connected`). One that no longer answers can be: connecting it then replaces its
-token and keeps its settings. Nothing private and no use without a limit is
-allowed by connecting.
+An address that is connected and answers needs nothing (`state` `connected`). For
+one that no longer answers, the same steps replace its token and keep its
+settings. Nothing private and no use without a limit is allowed by connecting.
 
 ## Scheduled pull-fixer capacity
 

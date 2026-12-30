@@ -776,8 +776,12 @@ wizard does not take it for the user's own first app.
   paused (`pauseView`) only once none of them has usage left.
 - One connected in the settings may be in a network of one's own, but not at a
   link-local address (`lib/core/fix/reach.ts`).
-- An agent can propose one (`lib/core/fix/proposals.ts`, `FixerProposal`): an
-  address and nothing else, so no token passes through a model. It is a table of
+- An agent can ask to connect one (`connect_fixer_provider`,
+  `lib/core/fix/proposals.ts`, `FixerProposal`): an address and nothing else, so
+  no token passes through a model. Kaido could not tell a token that a client
+  filled in from one that a model wrote, so the tool takes neither. The answer
+  links to a page of its own (`paths.connectProvider`), where an admin gives the
+  token and says yes in one step, also when they have to sign in first. It is a table of
   its own, so that nothing that picks or asks a provider ever sees it, and Kaido
   sends nothing there: an agent must not make it look around its network. An
   admin's `connectFixer` with that address ends it, or keeps why it failed.

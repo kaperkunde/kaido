@@ -92,7 +92,7 @@ export const reproduceIssueAction = callAction(fix.reproduceBug)
 export const getFixerStatusAction = callAction(fix.getFixerStatus)
 export const setFixerPauseAction = callAction(fix.setFixerPause)
 export const updateFixerProviderAction = callAction(fix.updateProvider)
-export const proposeFixerProviderAction = callAction(fix.proposeProvider)
+export const requestFixerProviderAction = callAction(fix.requestProvider)
 export const discardFixerProposalAction = callAction(
   fix.discardProviderProposal,
 )
@@ -127,6 +127,8 @@ const byPerson = async <T extends object>(
 export async function connectFixerProviderAction(input: {
   url: string
   token: string
+  /** Of a new one: whether runs may start there. Left out: they may. */
+  enabled?: boolean
 }) {
   return byPerson<{ id: string; name: string }>(async () => {
     const url = String(input.url).trim()
@@ -135,7 +137,8 @@ export async function connectFixerProviderAction(input: {
     if (url.length > 500 || token.length > 4000) {
       return fail("INVALID", "That is too long.")
     }
-    return connectFixer(getDb(), { url, token }, new Date())
+    const enabled = input.enabled !== false
+    return connectFixer(getDb(), { url, token, enabled }, new Date())
   })
 }
 

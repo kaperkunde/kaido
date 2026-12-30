@@ -40,6 +40,8 @@ export type UsageSeen = z.infer<typeof usageSeen>
 export type ProviderView = FixerStatusView & {
   id: string
   name: string
+  /** Null: the one from the environment. */
+  url: string | null
   /** The one from the environment: it can be turned off, not taken away. */
   install: boolean
   enabled: boolean
@@ -136,6 +138,7 @@ function viewOf(row: FixerConnection, now: Date): ProviderView {
   return {
     id: row.id,
     name: fixerName(row),
+    url: row.url,
     install: row.id === INSTALL,
     enabled: row.enabled,
     privateRepos: row.privateRepos,

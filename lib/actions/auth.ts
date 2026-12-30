@@ -42,9 +42,20 @@ async function limited(what: string, email?: string): Promise<boolean> {
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "")
 
-/** Where to go after signing in: back to a connecting app, or the overview. */
-const next = (form: FormData) =>
-  resumeAuthorizeUrl(text(form, "resume")) ?? paths.overview()
+/**
+ * Where to go after signing in: back to a connecting app, to the provider
+ * request whose link was opened, or the overview. Never to an address given.
+ */
+function next(form: FormData): string {
+  const resume = text(form, "resume")
+  const request = new URLSearchParams(resume).get("connect")
+  return (
+    resumeAuthorizeUrl(resume) ??
+    (request && /^[a-z0-9]{1,40}$/i.test(request)
+      ? paths.connectProvider(request)
+      : paths.overview())
+  )
+}
 
 /** Never throws: nobody waits for it. */
 async function mailLink(

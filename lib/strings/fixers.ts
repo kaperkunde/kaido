@@ -46,6 +46,17 @@ export const FIXERS = {
   reconnects: "It is connected, but does not answer. This replaces its token.",
   lastTry: (why: string) => `The last try failed. ${why}`,
   discard: "Discard",
+  staged: "While this is off, it is connected but gets no work.",
+
+  // The page an agent's link opens
+  request: {
+    title: "Connect a session provider",
+    over: "This request is not there any more: it was connected or discarded.",
+    connected: (name: string) =>
+      `${name} is connected. You can go back to your assistant.`,
+    discarded: "Discarded. Nothing was sent to this address.",
+    settings: "Open the fixer settings",
+  },
 
   install: "Set up on the server",
   unnamed: "Connected provider",
