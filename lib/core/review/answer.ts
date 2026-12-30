@@ -143,7 +143,7 @@ export function verdictToolSchema(input: {
     reopen: {
       type: "boolean",
       description:
-        "For duplicate of a closed issue: true opens that one again. Otherwise leave out.",
+        "For duplicate of a closed issue that asks for exactly the same change and is not done: true opens that one again. Otherwise leave out.",
     },
     waitsFor: {
       type: "integer",

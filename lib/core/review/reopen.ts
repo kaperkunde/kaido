@@ -1,7 +1,9 @@
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { endApproval } from "@/lib/core/fix/end"
+import { fromFixer } from "@/lib/core/fix/findings"
 import { fromKeyless } from "@/lib/core/fix/keyless"
 import { liveRun } from "@/lib/core/fix/live"
+import { findingNeedsPerson } from "@/lib/core/fix/origin"
 import { CLOSED_UNMERGED } from "@/lib/core/fix/states"
 import { issueTitle } from "@/lib/core/issues/labels"
 import type { Decider } from "@/lib/core/contracts/seams"
@@ -79,7 +81,9 @@ async function startsOnTrust(
   return (
     (app.alwaysReviewFixes ||
       app.org.askUntrusted ||
-      (await fromKeyless(db, issue.id))) &&
+      (await fromKeyless(db, issue.id)) ||
+      // As for its own fix. Which repository the older one's is for is open.
+      (await findingNeedsPerson(db, issue.id, null)) !== null) &&
     (await trustedReports(db, target)).length > 0
   )
 }
@@ -98,7 +102,9 @@ export async function reopenNeedsPerson(
     : (await unmerged(db, target))
       ? "unmerged"
       : (await startsOnTrust(db, issue, target))
-        ? "trusted"
+        ? (await fromFixer(db, issue.id))
+          ? "finding"
+          : "trusted"
         : null
   if (!why) return null
   const first = await db.report.findFirst({

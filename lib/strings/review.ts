@@ -65,7 +65,7 @@ export const REOPEN = {
       title: string
       closeReason: keyof typeof VERDICT.close | null
     },
-    why: "person" | "unmerged" | "trusted",
+    why: "person" | "unmerged" | "trusted" | "finding",
   ) => {
     const closed = issue.closeReason
       ? VERDICT.close[issue.closeReason].replace("close", "closed")
@@ -74,6 +74,7 @@ export const REOPEN = {
       person: `${closed} by a person`,
       unmerged: `${closed} while its fix was not merged`,
       trusted: `${closed}, and it is a trusted request that somebody else reports now`,
+      finding: `${closed}, and it is a trusted request that the fixer reports now`,
     }[why]
     return `#${issue.number} was ${because}, so a person decides whether it opens again. It is about “${issue.title}”.`
   },
