@@ -82,10 +82,17 @@ reason.
   A copy's `forgeRef` names the first one (`trust/copies.ts`): what its author
   adds there later counts for the copy too. A confidential issue's reports are
   not copied into an open one.
-- A trusted request that is closed is opened again by triage only for another
-  trusted one. For anybody else's report a person decides, while the
-  organization asks about those. Outages and failing main branches open and
-  close by themselves, so no verdict opens one.
+- For a trusted report triage opens it again by itself. For anybody else's a
+  person decides (`reopenNeedsPerson`) where a person closed it for another
+  reason than fixed, where its fix is not merged (a run that is not over, or a
+  pull request left open), and where it is a trusted request while
+  `askUntrusted` or the app's `alwaysReviewFixes` is on. The card says which
+  issue it is and how it was closed.
+- However an issue is opened again, what was approved before does not count any
+  more (`endApproval` in `fix/end.ts`): a pull request that is there waits for a
+  person to merge it, and a run that ended goes on only after a new Fix.
+- Outages and failing main branches open and close by themselves, so no verdict
+  opens one.
 
 ## Trusted requesters
 

@@ -321,6 +321,8 @@ export const CHECKS = {
   /** Also in the timeline. */
   byOthers: "Somebody else pushed to it, so a person merges it.",
   timedOut: "CI did not finish in time.",
+  reopened:
+    "Its issue was closed and opened again since, so a person merges it.",
   noMachine:
     "No machine picked its tests up in 3 days. Look at what runs them. It still merges by itself once they pass.",
   keepsCancelled:

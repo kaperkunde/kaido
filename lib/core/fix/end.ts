@@ -1,11 +1,11 @@
-import type { Db } from "@/lib/db"
+import type { Db, DbTx } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
-import { RESUME } from "@/lib/strings/fix"
+import { CHECKS, RESUME } from "@/lib/strings/fix"
 
 import { fixerOf } from "./fixer"
 import { wakeRepo } from "./queue"
 import { archiveSession } from "./settle"
-import { UNFINISHED_STATES } from "./states"
+import { CI, UNFINISHED_STATES } from "./states"
 import { move } from "./store"
 
 /** Its pull request is with a person, and no session works on it. */
@@ -47,4 +47,31 @@ export async function endRuns(
       await wakeRepo(db, ended.repoId, "issue closed")
     }
   }
+}
+
+/**
+ * The issue is opened again: what was approved before it was closed does not
+ * count any more. A run that is still there keeps its pull request, and a
+ * person merges it. In one transaction with the issue's own change, so that no
+ * pass finds the one without the other.
+ */
+export async function endApproval(tx: DbTx, issueId: string): Promise<void> {
+  const runs = {
+    issueId,
+    strategy: "merge_dev",
+    state: { in: UNFINISHED_STATES },
+  } as const
+  // They would have gone on by themselves, and say so.
+  await tx.fixRun.updateMany({
+    where: {
+      ...runs,
+      state: "pr_for_human",
+      ciState: { in: [CI.timedOut, CI.turn] },
+    },
+    data: { ciState: CI.timedOut, outcome: CHECKS.reopened },
+  })
+  await tx.fixRun.updateMany({
+    where: runs,
+    data: { strategy: "pr", deliveryByRules: false },
+  })
 }

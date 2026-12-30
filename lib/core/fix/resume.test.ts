@@ -13,7 +13,9 @@ import {
 import { resumeHeld } from "@/lib/core/actions/chat"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import type { ForgeCommit } from "@/lib/core/contracts/forge"
+import type { VerdictInput } from "@/lib/core/contracts/verdict"
 import { issueDetail } from "@/lib/core/issues/detail"
+import { reopenIssue } from "@/lib/core/issues/manage"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import { fixClaim } from "@/lib/core/pulls/claims"
 import { applyDecision } from "@/lib/core/review/execute"
@@ -225,6 +227,37 @@ describe("a fixer that needs a person", () => {
     expect(await test.db.verdict.count({ where: { state: "awaiting_review" } }))
       // Nothing is left waiting on the issue.
       .toBe(0)
+  })
+
+  it("asks again after a reply where the issue was opened again since", async () => {
+    const at = await setUp()
+    await pass()
+    const by = { userId: admin.id, name: admin.name }
+    const decide = (decision: VerdictInput) =>
+      applyDecision(test.db, {
+        issueId: at.issue.id,
+        source: "human",
+        by,
+        decision,
+        now,
+      })
+    await decide({ kind: "close", reason: "wont_fix", reasoning: "" })
+    expect((await read(at.id)).state).toBe("cancelled")
+    now = new Date(now.getTime() + 60_000)
+    await reopenIssue(test.db, { issueId: at.issue.id, by, now })
+    await decide({ kind: "ask", question: "Which one?", reasoning: "" })
+    now = new Date(now.getTime() + 60_000)
+    // As a reply leaves it.
+    await test.db.issue.update({
+      where: { id: at.issue.id },
+      data: { status: "open", answeredAt: now },
+    })
+    await pass()
+    expect((await read(at.id)).state).toBe("cancelled")
+    expect(await statusOf(at)).toBe("waiting_review")
+    // The new yes.
+    await answer(at)
+    expect((await read(at.id)).state).toBe("queued")
   })
 
   describe("answered while fixing is off", () => {

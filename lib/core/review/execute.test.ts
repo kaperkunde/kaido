@@ -12,6 +12,7 @@ import { reopenIssue } from "@/lib/core/issues/manage"
 import { reviewQueue } from "@/lib/core/issues/overview"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
+  makeAdmin,
   makeApp,
   makeFixRun,
   makeIssue,
@@ -193,8 +194,110 @@ describe("a person's verdict", () => {
       expect(await texts(old.id)).toHaveLength(1)
     })
 
-    it("goes on with a pull request that still waits", async () => {
-      const { old, decide } = await pair()
+    /** The card of the newer issue, which waits for a person. */
+    async function asked(id: string) {
+      const { status, verdicts } = await state(id)
+      expect(status).toBe("waiting_review")
+      const card = verdicts.at(-1)!
+      expect(card.recommended).toMatchObject({ kind: "duplicate" })
+      return card.reasoning
+    }
+
+    it.each(["wont_fix", "not_a_bug"] as const)(
+      "asks first where a person closed it as %s",
+      async (reason) => {
+        const { old, issue, decide } = await pair({
+          status: "new",
+          closeReason: null,
+          closedAt: null,
+          fixerSince: null,
+          title: "Sync stops",
+        })
+        await applyDecision(test.db, {
+          issueId: old.id,
+          source: "human",
+          by,
+          decision: { kind: "close", reason, reasoning: "" },
+        })
+        await decide("ai")
+        const why = await asked(issue.id)
+        expect(why).toContain(`#${old.number} was closed as`)
+        expect(why).toContain("by a person")
+        expect(why).toContain("Sync stops")
+        expect((await state(old.id)).status).toBe("closed")
+        await approveReview(test.db, { issueId: issue.id, by })
+        expect((await state(old.id)).status).toBe("new")
+      },
+    )
+
+    it.each([
+      [true, false],
+      [false, true],
+      [false, false],
+    ])(
+      "opens a trusted request by itself only where no fix is asked about (always %s, others %s)",
+      async (alwaysReviewFixes, askUntrusted) => {
+        const { app, old, issue, decide } = await pair()
+        await test.db.app.update({
+          where: { id: app.id },
+          data: { alwaysReviewFixes },
+        })
+        await test.db.organization.update({
+          where: { id: app.orgId },
+          data: { askUntrusted },
+        })
+        const admin = await makeAdmin(test.db)
+        await makeReport(test.db, {
+          issueId: old.id,
+          channel: "admin",
+          adminId: admin.id,
+        })
+        await decide("ai")
+        const asks = alwaysReviewFixes || askUntrusted
+        if (asks) expect(await asked(issue.id)).toContain("trusted request")
+        expect((await state(old.id)).status).toBe(asks ? "closed" : "new")
+      },
+    )
+
+    it("opens it by itself for a trusted request, whoever closed it", async () => {
+      const { old, issue, decide } = await pair({
+        status: "new",
+        closeReason: null,
+        closedAt: null,
+      })
+      await applyDecision(test.db, {
+        issueId: old.id,
+        source: "human",
+        by,
+        decision: { kind: "close", reason: "wont_fix", reasoning: "" },
+      })
+      const admin = await makeAdmin(test.db)
+      await makeReport(test.db, {
+        issueId: issue.id,
+        channel: "admin",
+        adminId: admin.id,
+      })
+      await decide("ai")
+      expect((await state(issue.id)).status).toBe("closed")
+      expect((await state(old.id)).status).toBe("new")
+    })
+
+    it("asks first where a stopped run left its pull request", async () => {
+      const { old, issue, decide } = await pair()
+      const repo = await makeRepo(test.db, { appId: old.appId })
+      await makeFixRun(test.db, {
+        issueId: old.id,
+        repoId: repo.id,
+        state: "cancelled",
+        prNumber: 7,
+      })
+      await decide("ai")
+      expect(await asked(issue.id)).toContain("its fix was not merged")
+      expect((await state(old.id)).status).toBe("closed")
+    })
+
+    it("goes on with a pull request that still waits, once a person says so", async () => {
+      const { old, issue, decide } = await pair()
       const repo = await makeRepo(test.db, { appId: old.appId })
       await makeFixRun(test.db, {
         issueId: old.id,
@@ -202,6 +305,9 @@ describe("a person's verdict", () => {
         state: "pr_for_human",
       })
       expect((await decide("ai")).ok).toBe(true)
+      expect(await asked(issue.id)).toContain("its fix was not merged")
+      expect((await state(old.id)).status).toBe("closed")
+      await approveReview(test.db, { issueId: issue.id, by })
       const after = await state(old.id)
       expect(after.status).toBe("fix_running")
       expect(after.fixerSince).not.toBeNull()

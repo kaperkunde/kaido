@@ -3,6 +3,7 @@ import type {
   ForgeDeliveryFacts,
   ForgeIssue,
 } from "@/lib/core/contracts/forge"
+import { endApproval } from "@/lib/core/fix/end"
 import { liveRun } from "@/lib/core/fix/live"
 import { askToTryAgain, lastFix } from "@/lib/core/review/try-again"
 import { addFixerComment, COMMENTS_MAX } from "@/lib/core/fix/comments"
@@ -263,20 +264,24 @@ async function reopenFromForge(
   if (!issue) return false
   // As in `reopenIssue`: back to whoever had it.
   const live = issue.fixerSince ? await liveRun(db, issueId) : null
-  const { count } = await db.issue.updateMany({
-    where: { id: issueId, status: "closed" },
-    data: {
-      status: live
-        ? "fix_running"
-        : issue.appRouting
-          ? "new"
-          : issue.appUndecided
-            ? "waiting_review"
-            : "open",
-      closeReason: null,
-      closedAt: null,
-      openedAt: now,
-    },
+  const count = await db.$transaction(async (tx) => {
+    const { count } = await tx.issue.updateMany({
+      where: { id: issueId, status: "closed" },
+      data: {
+        status: live
+          ? "fix_running"
+          : issue.appRouting
+            ? "new"
+            : issue.appUndecided
+              ? "waiting_review"
+              : "open",
+        closeReason: null,
+        closedAt: null,
+        openedAt: now,
+      },
+    })
+    if (count > 0) await endApproval(tx, issueId)
+    return count
   })
   if (count === 0) return false
   await db.activityEntry.create({
