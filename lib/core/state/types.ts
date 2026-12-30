@@ -71,6 +71,8 @@ export const REASONS = [
   "day_limit",
   "outside",
   "author",
+  "dependency",
+  "draft",
   "forge",
   "next_run",
   "may_pass",

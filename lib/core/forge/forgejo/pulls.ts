@@ -17,6 +17,7 @@ type Branch = { ref?: string; sha?: string; repo_id?: number }
 type Pull = {
   number: number
   title?: string
+  body?: string | null
   user?: { login?: string } | null
   created_at: string
   draft?: boolean
@@ -106,6 +107,7 @@ export async function listForgejoPulls(
       author,
       isBot: looksLikeBot(author),
       draft,
+      ...(draft ? { body: row.body ?? "" } : {}),
       base: row.base?.ref ?? "",
       head: row.head?.ref ?? "",
       ownBranch: row.head?.repo_id === row.base?.repo_id,

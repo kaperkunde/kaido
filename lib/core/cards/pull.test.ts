@@ -26,6 +26,7 @@ const PULL = {
   merged: false,
   closed: false,
   draft: false,
+  draftWhy: null,
   dropped: false,
   block: null,
   batch: null,
@@ -84,6 +85,24 @@ const shown = ({ question, answers, actions }: CardView) =>
     .join(" ")
 
 const RED = { checks: "failed", toFix: "Its tests fail." }
+
+describe("the summary of a draft", () => {
+  const summary = (waitsFor: string) =>
+    card("waiting", "dependency", {
+      ask: null,
+      draft: true,
+      draftWhy: {},
+      change: "Adds a page.",
+      waitsFor,
+    }).summary
+
+  it("keeps the reason and the next step whole, before what it changes", () => {
+    const why =
+      "It is a draft that waits for #4. Its description says: Pending #4. Next: Update it."
+    expect(summary(why)).toBe(why)
+    expect(summary("It is a draft.")).toBe("Adds a page. It is a draft.")
+  })
+})
 
 describe("the buttons of a pull request", () => {
   it.each<[string, string, CardView]>([

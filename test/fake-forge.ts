@@ -297,6 +297,7 @@ export function fakeForge(): FakeForge {
             author: pr.author,
             isBot: pr.isBot ?? false,
             draft: pr.draft,
+            ...(pr.draft ? { body: pr.body ?? "" } : {}),
             base: pr.base,
             head: pr.head,
             ownBranch: pr.ownBranch,

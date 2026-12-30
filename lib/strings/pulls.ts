@@ -145,12 +145,39 @@ function named(names: string[]) {
   return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown
 }
 
+const ended = (text: string) => (/[.!?…:]$/.test(text) ? text : `${text}.`)
+
 const within = (minutes: number) =>
   minutes > 1 ? `in ${minutes} minutes` : "within a minute or so"
 
+/** Why one is still a draft. The words of its description are untrusted. */
+export const DRAFT = {
+  title: "Why it is a draft",
+  names: named,
+  waits: (names: string, open: boolean) =>
+    `It is a draft that waits for ${names}${open ? ", still open" : ""}.`,
+  stacked: (name: string) =>
+    `It is a draft that builds on ${name}, which is still open.`,
+  over: (names: string) =>
+    `It is a draft, and what it waited for is no longer open: ${names}.`,
+  author: "It is a draft, and its author still has work to do.",
+  review: "It is a draft, and a review asks its author for changes.",
+  is: "It is a draft.",
+  silent: "It is a draft, and its description does not say why.",
+  unread: "It is a draft, and its description has not been read yet.",
+  says: (text: string) => `Its description says: ${ended(text)}`,
+  next: (text: string) => `Next: ${ended(text)}`,
+  needs: "Waits for",
+  open: "Open",
+  closed: "No longer open",
+  unknown: "Not tracked here",
+  after: "Next",
+  description: "Its description",
+  empty: "It has no description.",
+}
+
 /** Why a pull request is not ready to merge. */
 export const WAITS = {
-  draft: "Waits for its author: it is a draft",
   fixer: "Waits for the fixer",
   fixerAsks: "Waits for you: the fixer needs an answer",
   /** The merge is wanted, and something only a person can solve is in the way. */

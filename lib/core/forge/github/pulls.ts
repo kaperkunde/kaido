@@ -214,6 +214,48 @@ const askPage = (
     variables,
   })
 
+const BODIES_AT_ONCE = 50
+
+/**
+ * The drafts with their descriptions. Asked for by themselves, as those of
+ * updates are long and nobody needs them. A refusal only leaves them out.
+ */
+async function withBodies(
+  client: ForgeClient,
+  [owner, name]: [string, string],
+  pulls: ForgeOpenPullRequest[],
+): Promise<ForgeOpenPullRequest[]> {
+  const drafts = pulls.filter((pull) => pull.draft).map((pull) => pull.number)
+  const bodies = new Map<number, string>()
+  for (let at = 0; at < drafts.length; at += BODIES_AT_ONCE) {
+    const fields = drafts
+      .slice(at, at + BODIES_AT_ONCE)
+      .map(
+        (number) =>
+          `p${number}: pullRequest(number: ${number}) { number body }`,
+      )
+    const response = await forgeRequest<{
+      data?: {
+        repository?: Record<
+          string,
+          { number: number; body: string | null } | null
+        > | null
+      } | null
+    }>(client, "POST", graphqlUrl(client.base), {
+      query: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(" ")} } }`,
+      variables: { owner, name },
+    })
+    if (!response.ok) break
+    for (const row of Object.values(response.data.data?.repository ?? {})) {
+      if (row) bodies.set(row.number, row.body ?? "")
+    }
+  }
+  return pulls.map((pull) => {
+    const body = pull.draft ? bodies.get(pull.number) : undefined
+    return body === undefined ? pull : { ...pull, body }
+  })
+}
+
 export async function listGithubPulls(
   client: ForgeClient,
   repo: RepoName,
@@ -247,5 +289,9 @@ export async function listGithubPulls(
     after = found.pageInfo.hasNextPage ? found.pageInfo.endCursor : null
     if (!after) break
   }
-  return ok({ pullRequests, truncated: after !== null, defaultBranch })
+  return ok({
+    pullRequests: await withBodies(client, [owner!, repository!], pullRequests),
+    truncated: after !== null,
+    defaultBranch,
+  })
 }

@@ -118,7 +118,7 @@ describe("a pull request that moves a database", () => {
     upgrade(repo.fullName)
     expect(await row(repo)).toMatchObject({
       hold: null,
-      waitsFor: "Waits for its author: it is a draft",
+      waitsFor: "It is a draft, and its description does not say why.",
     })
   })
 

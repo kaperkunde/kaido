@@ -175,6 +175,30 @@ describe("GitHub's open pull requests", () => {
     })
   })
 
+  it("asks for the descriptions of drafts alone", async () => {
+    let refuse = false
+    route = ({ body }) => {
+      if (!JSON.stringify(body).includes("p2:")) {
+        return { body: page([node(1), node(2, { isDraft: true })]) }
+      }
+      return refuse
+        ? { status: 500 }
+        : {
+            body: {
+              data: { repository: { p2: { number: 2, body: "Waits." } } },
+            },
+          }
+    }
+    const bodies = async () => {
+      const result = await list()
+      return result.ok && result.pullRequests.map((pull) => pull.body)
+    }
+    expect(await bodies()).toEqual([undefined, "Waits."])
+    // The list is worth more than the reason of one draft.
+    refuse = true
+    expect(await bodies()).toEqual([undefined, undefined])
+  })
+
   it("names the checks, and knows Renovate's waiting time from a running one", async () => {
     const run = (name: string, conclusion: string | null) => ({
       __typename: "CheckRun",

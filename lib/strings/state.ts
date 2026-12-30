@@ -72,6 +72,8 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   day_limit: () => "for room in the day’s runs",
   outside: () => "for something outside the code",
   author: () => "for its author",
+  dependency: (what) => `for ${what ?? "something else"}`,
+  draft: () => "still a draft",
   forge: () => "for the forge",
   next_run: () => "fixed, for its next run",
   may_pass: () => "it may pass by itself",

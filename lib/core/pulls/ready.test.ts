@@ -12,6 +12,7 @@ const pull: StoredPull = {
   author: "sam",
   isBot: false,
   draft: false,
+  description: null,
   base: "main",
   head: "topic",
   ownBranch: true,
