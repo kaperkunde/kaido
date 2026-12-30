@@ -50,6 +50,8 @@ export const REASONS = [
   "in_line",
   "working",
   "tests",
+  "test_turn",
+  "merge_turn",
   "merging",
   // waiting
   "reporter",
@@ -58,6 +60,8 @@ export const REASONS = [
   "release",
   "package",
   "machine",
+  "fix_limit",
+  "cannot_start",
   "usage",
   "fixer_paused",
   "fixing_off",

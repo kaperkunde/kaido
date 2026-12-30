@@ -23,6 +23,8 @@ const RUN: RunFacts = {
   ciState: null,
   started: true,
   limited: false,
+  limit: null,
+  stopped: false,
   permission: false,
   accessAsks: false,
   toolAsks: false,
@@ -249,9 +251,19 @@ const CASES: Case[] = [
   ],
   [
     "a pull request that is tested after another",
-    "fixing in_line fixer fixer",
+    "fixing merge_turn fixer fixer",
     FIX,
     { state: "pr_for_human", ciState: CI.turn },
+  ],
+  [
+    "a batch to come",
+    "fixing test_turn fixer nobody",
+    FIX,
+    {
+      state: "waiting_ci",
+      ciState: CI.batch,
+      batch: { id: null, queued: false, others: [] },
+    },
   ],
   [
     "a tool's answer that is there",
@@ -319,6 +331,18 @@ const CASES: Case[] = [
     "waiting machine fixer nobody",
     FIX,
     { state: "waiting_ci", ciState: CI.queued },
+  ],
+  [
+    "a free place",
+    "waiting fix_limit fixer nobody shop is at its limit of 5 at once",
+    FIX,
+    { state: "queued", limit: 5 },
+  ],
+  [
+    "what stops it from starting",
+    "waiting cannot_start fixer nobody",
+    FIX,
+    { state: "queued", stopped: true },
   ],
   [
     "Claude usage",

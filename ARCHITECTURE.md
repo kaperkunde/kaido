@@ -287,6 +287,10 @@ wizard does not take it for the user's own first app.
   `Issue.status` and `FixRun.state` stay what they were, but no screen shows them:
   the lists and pages of runs ask `runs.ts`, which says what the issue or pull
   request says as long as that one waits for the run, and else how it ended.
+- Each kind of wait has a reason of its own, and the card's summary says what
+  comes after it (`THEN`). A queued run whose repository has no free place is
+  Waiting (`fix_limit`, from `fullRepos` in `lib/core/fix/places.ts`), and so is
+  one that something stopped from starting (`cannot_start`).
 - "In line" is only for a run that is queued, or that the next minute starts.
   Conflicts left for later (`leftTo` in `lib/core/pulls/care.ts`, the day's
   limit) are Waiting.

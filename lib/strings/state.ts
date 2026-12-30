@@ -48,7 +48,10 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
 
   in_line: () => "in line",
   working: () => null,
-  tests: (what) => (what ? `tests running, with ${what}` : "tests running"),
+  tests: (what) =>
+    what ? `CI runs its checks, with ${what}` : "CI runs its checks",
+  test_turn: () => "in line for CI",
+  merge_turn: () => "in line to merge",
   merging: () => "merging",
 
   reporter: () => "for the reporter",
@@ -56,8 +59,10 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   pull_request: (what) => `for ${what ?? "another pull request"}`,
   release: (what) => `for ${what ? `the release of ${what}` : "a release"}`,
   package: (what) => `for a new version of ${what ?? "a package"}`,
-  machine: () => "for a free machine",
-  usage: () => "for new usage",
+  machine: () => "for CI: a free machine to run its checks",
+  fix_limit: (what) => `for a free fixer slot${what ? `: ${what}` : ""}`,
+  cannot_start: () => "it cannot start yet",
+  usage: () => "for new fixer usage",
   fixer_paused: (what) => `for the fixer, paused${what ? ` by ${what}` : ""}`,
   fixing_off: (what) =>
     `for fixing to be switched on${what ? ` for ${what}` : ""}`,
@@ -83,6 +88,10 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   not_reproduced: () => "the problem did not show",
   checks_passed: () => "checks passed",
 }
+
+/** Of a repository that works on as many fixes as it may. */
+export const fixLimit = (repo: string, places: number) =>
+  `${repo} is at its limit of ${places} at once`
 
 /** What it is tested and merged with. */
 export const testedWith = (numbers: number[]): string | null =>

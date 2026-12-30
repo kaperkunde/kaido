@@ -1,3 +1,5 @@
+import { batchViews } from "@/lib/core/batches/view"
+import { CI } from "@/lib/core/fix/states"
 import { ASKS_PERMISSION, askedPermission } from "@/lib/core/fix/permission"
 import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
 import { itemsOf } from "@/lib/core/issues/overview"
@@ -146,6 +148,18 @@ async function issueCardsOf(
           prUrl: last.prUrl,
           github: githubRepos.has(last.repoId),
           why: ENDED.includes(state.reason) ? whyOf(last) : null,
+        },
+        live: run && {
+          began: run.sessionId !== null,
+          into: run.strategy === "merge_dev" ? run.targetBranch : null,
+          blockedOn: run.blockedOn,
+          outside: run.outsideNote,
+          batch:
+            run.ciState === CI.batch
+              ? ((await batchViews(db, [run.repoId])).get(
+                  `${run.repoId}#${run.prNumber}`,
+                )?.says ?? null)
+              : null,
         },
         inLine: row.fixerSince === null && row.status === "fix_running",
         copy:

@@ -7,6 +7,8 @@ import {
   waitsForPermission,
 } from "@/lib/core/fix/free-machine"
 import { NEEDS_HUMAN_LABEL } from "@/lib/core/fix/machine"
+import { fullRepos } from "@/lib/core/fix/places"
+import { shortRepo } from "@/lib/core/issues/labels"
 import { CI, UNFINISHED_STATES } from "@/lib/core/fix/states"
 import {
   askedPermission,
@@ -389,6 +391,13 @@ export async function listOpenPulls(
       .map(({ id }) => id),
     fixer,
   )
+  const full = await fullRepos(db, [
+    ...new Set(
+      [...pullRuns.values()].flatMap(({ state, repoId }) =>
+        state === "queued" ? [repoId] : [],
+      ),
+    ),
+  ])
   const holdsBy = new Map(
     (
       await db.pullHold.findMany({
@@ -668,6 +677,14 @@ export async function listOpenPulls(
               state: pullRun.state,
               worked: pullRun.worked,
               limited: pullRun.limitedAt !== null,
+              limit:
+                pullRun.state === "queued" && full.has(pull.repoId)
+                  ? {
+                      repo: shortRepo(pull.repo),
+                      places: full.get(pull.repoId)!,
+                    }
+                  : null,
+              stopped: pullRun.blockedOn !== null,
               permission: permission !== null,
               stuck: isStuck(pullRun),
               blocked: block !== null,

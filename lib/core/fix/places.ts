@@ -29,6 +29,24 @@ export async function busyRuns(db: Db, repoId: string) {
   return { fixes: fixes.filter((fix) => !holdsNoPlace(fix)), pulls }
 }
 
+/** Of these repositories, the ones with no free place, and how many they have. */
+export async function fullRepos(
+  db: Db,
+  repoIds: string[],
+): Promise<Map<string, number>> {
+  if (repoIds.length === 0) return new Map()
+  const repos = await db.repo.findMany({
+    where: { id: { in: repoIds } },
+    select: { id: true, parallelFixes: true },
+  })
+  const free = await Promise.all(repos.map(({ id }) => freePlaces(db, id)))
+  return new Map(
+    repos.flatMap(({ id, parallelFixes }, index) =>
+      free[index]! > 0 ? [] : [[id, parallelFixes] as const],
+    ),
+  )
+}
+
 /**
  * How many more runs may start (`Repo.parallelFixes`). As many as there are
  * places may wait for a machine without holding one. Each one more holds one:

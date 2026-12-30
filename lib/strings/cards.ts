@@ -124,6 +124,27 @@ export const SUMMARY = {
   noPull: "Its pull request is ready, and Kaido cannot merge it from here.",
 }
 
+/** On the card of an issue that goes on by itself: what happens then. */
+export const THEN = {
+  /** `into`: where it merges by itself. Null: a person does. */
+  checks: (into: string | null) =>
+    `The fix is built. Once its checks pass, ${into ? `it merges into ${into}` : "it is yours to merge"}.`,
+  mergeTurn: "Its checks are in. It goes on by itself when its turn comes.",
+  place: (began: boolean) =>
+    `The fixer ${began ? "goes on with" : "starts on"} it once another one makes room.`,
+  usage: (began: boolean) =>
+    `The fixer ${began ? "goes on with" : "starts on"} it once there is usage again.`,
+  /** `why`: what stopped it, as it was stored. */
+  stopped: (why: string) => `${why} Kaido keeps trying.`,
+  outside: (note: string) =>
+    `It waits for: ${note} Kaido watches its checks and goes on by itself.`,
+  fixer: (began: boolean) =>
+    `Then the fixer ${began ? "goes on with" : "starts on"} it by itself.`,
+  triage: "Then triage looks at it again.",
+  answer: (to: Owner) =>
+    `The answer goes to ${to === "fixer" ? "the fixer" : "triage"}.`,
+}
+
 /** On the page of an issue: what stands behind its question. */
 export const BACKGROUND = "Why this is asked"
 
