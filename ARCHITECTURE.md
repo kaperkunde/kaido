@@ -1076,7 +1076,12 @@ wizard does not take it for the user's own first app.
   that was enough, ended, or waits itself, and after 3 days. Nobody waits for a
   run that waits and one job works a repository, so no circle forms. A run
   waits at most twice, and once for each issue. What the session is told is
-  worked out again when it goes on (`afterWait`).
+  worked out again when it goes on (`afterWait`), with the commit of the merge
+  where the forge says it.
+- A run whose pull request went to a person is over, but nothing is merged. Who
+  waits for its merge waits on for that pull request (`waitForHanded` in
+  `lib/core/fix/pull-wait.ts`), for 3 days from then, by the rules under
+  [Sessions that wait and go on](#sessions-that-wait-and-go-on).
 - Work built on an open pull request (`buildsOnSha`) holds that one's commits.
   They stay set, whatever it waits for later, until the first is settled, and
   it builds on one at a time. Its own opens after the first has merged. Before

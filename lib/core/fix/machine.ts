@@ -132,10 +132,17 @@ import { buildWords, otherWork } from "./inflight"
 import {
   releasedFor,
   solvedFor,
+  solvedIssue,
   waitForIssue,
   waitForNamed,
 } from "./issue-wait"
-import { pullWaitedFor, pullWords, waitForPull } from "./pull-wait"
+import {
+  mergeCommitOf,
+  pullWaitedFor,
+  pullWords,
+  waitForHanded,
+  waitForPull,
+} from "./pull-wait"
 import { leftOutOf, noteLeftOut } from "./keyless"
 import {
   endedOnLimit,
@@ -408,7 +415,7 @@ async function waitEnded(
       ...alone,
       words: release
         ? RELEASE.solved(release.package, release.version, base)
-        : FINDING.solved(base),
+        : FINDING.solved(base, solvedIssue(run), run.waitPackage),
     }
   }
   const pull = pullWaitedFor(run)
@@ -427,7 +434,8 @@ async function waitEnded(
     select: { number: true },
   })
   if (kind === "merged") {
-    return { ...alone, words: WAIT.afterMerge(number, run.baseBranch) }
+    const commit = await mergeCommitOf(db, target)
+    return { ...alone, words: WAIT.afterMerge(number, run.baseBranch, commit) }
   }
   const linked = await forgeFor(db, run.repoId)
   const found = linked.ok
@@ -1971,6 +1979,7 @@ async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
       ? null
       : wait
   const target = other && (await waitTarget(db, run, other))
+  if (target && (await waitForHanded(db, run, target, other, now))) return
   const refused = timelineOf(run).filter(
     (entry) => entry.event === WAIT.refused,
   ).length

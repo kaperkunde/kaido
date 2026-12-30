@@ -158,7 +158,8 @@ describe("a run that waits for a pull request", () => {
     expect(await asked()).toBe(0)
     expect(bench.calls("mergePullRequest")).toEqual([])
 
-    Object.assign(pull, { state: "closed", merged: true })
+    const mergeCommit = "c0ffee1"
+    Object.assign(pull, { state: "closed", merged: true, mergeCommit })
     await pass(5)
     await pass()
     expect(await read(run.id)).toMatchObject({
@@ -166,7 +167,10 @@ describe("a run that waits for a pull request", () => {
       waitingForPull: null,
       waitingSince: null,
     })
-    expect(await heard(run.id)).toContain(WAIT_PULL.merged(207, "main", "main"))
+    expect(await heard(run.id)).toContain(
+      WAIT_PULL.merged(207, "main", "main", mergeCommit),
+    )
+    expect(await heard(run.id)).toContain("as commit `c0ffee1`")
     await say(run.id, "KAIDO-ABANDON: already_fixed\nPull request 207 did it.")
     expect(
       await test.db.issue.findUniqueOrThrow({ where: { id: run.issueId } }),

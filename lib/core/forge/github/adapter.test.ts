@@ -414,6 +414,31 @@ describe("the GitHub adapter", () => {
     })
   })
 
+  it("names the commit of a merge, not the trial one of an open one", async () => {
+    let merged = true
+    route = () => ({
+      body: {
+        state: merged ? "closed" : "open",
+        merged,
+        merged_at: merged ? "2026-12-01T00:00:00Z" : null,
+        merge_commit_sha: "c0ffee1",
+        title: "Fix",
+        user: null,
+        head: { ref: "claude/x", sha: "abc", repo: null },
+        base: { ref: "main" },
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+    })
+    const read = async () => {
+      const found = await adapter().getPullRequest("acme/web", 7)
+      return found.ok && found.pullRequest.mergeCommit
+    }
+    expect(await read()).toBe("c0ffee1")
+    merged = false
+    expect(await read()).toBeUndefined()
+  })
+
   it("merges one branch into another, and says when they clash", async () => {
     const merge = () =>
       adapter().mergeBranch("acme/web", { into: "claude/x", from: "main" })

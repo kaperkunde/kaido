@@ -13,7 +13,7 @@ import { getFixRun, startWaiting, updateFixSetup } from "@/lib/core/actions/fix"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { CHECKS, WAIT } from "@/lib/strings/fix"
+import { CHECKS, WAIT, WAIT_PULL } from "@/lib/strings/fix"
 import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -334,6 +334,44 @@ describe("a fix that waits for another", () => {
     await pass()
     expect((await read(b.id)).state).toBe("session_running")
     expect((await session(b.id)).messages[0]).toContain(WAIT.alone)
+  })
+
+  it.each([
+    ["while it waits", "merged"],
+    ["before it waits", "merged"],
+    ["and is closed", "closed"],
+  ])("waits on for a pull request a person got %s", async (when, end) => {
+    const { at, a, b } = await two()
+    if (when !== "before it waits") await wait(b.id, a.number)
+    await push(at, a.id, "claude/a")
+    await pass()
+    const { prNumber } = await test.db.fixRun.update({
+      where: { id: a.id },
+      data: { state: "pr_for_human" },
+    })
+    if (when === "before it waits") await wait(b.id, a.number)
+    await pass()
+    await pass(10)
+    expect(await read(b.id)).toMatchObject({
+      state: "queued",
+      waitingForId: null,
+      waitingForPull: prNumber,
+      waitNote: "The same cause: src/date.ts.",
+    })
+    expect((await session(b.id)).messages).toEqual([])
+    // Kaido did not hear of it: it looks.
+    Object.assign(fakes.forge.pullRequests[0]!, {
+      state: "closed",
+      merged: end === "merged",
+    })
+    await pass(5)
+    await pass()
+    expect((await read(b.id)).state).toBe("session_running")
+    expect((await session(b.id)).messages[0]).toContain(
+      end === "merged"
+        ? WAIT_PULL.merged(prNumber!, "main", "main")
+        : WAIT_PULL.closed(prNumber!),
+    )
   })
 
   it("goes on without it after 3 days, and when a person says so", async () => {

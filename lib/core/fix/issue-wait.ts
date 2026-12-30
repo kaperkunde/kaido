@@ -178,6 +178,17 @@ export const releasedFor = (run: FixRun): Released | null =>
   timelineOf(run).findLast(({ event }) => event === FINDING.over)?.release ??
   null
 
+/** The issue that ended the run's last wait, as its session would name it. */
+export const solvedIssue = (run: FixRun): string | null =>
+  timelineOf(run).findLast(({ event }) => event === FINDING.over)?.solved ??
+  null
+
+/** As `ISSUE_WAIT_RULES` has a session write it. */
+const waitName = async (db: Db, issue: Issue): Promise<string> =>
+  issue.appId === (await kaidoProblemsApp(db))
+    ? `kaido ${issue.number}`
+    : `${issue.number}`
+
 /** Ends the waits in a repository that are over. */
 export async function endIssueWaits(
   db: Db,
@@ -240,7 +251,9 @@ export async function endIssueWaits(
               await nameOf(db, found.issue, run.orgId),
             )
           : RELEASE.isOut(out.package, out.version),
-        out === "none" ? undefined : { release: out },
+        out === "none"
+          ? { solved: await waitName(db, found.issue) }
+          : { release: out },
       )
       continue
     }

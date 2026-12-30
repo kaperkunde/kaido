@@ -52,6 +52,8 @@ export type ForgePullRequestState = {
   merged: boolean
   /** Left out where the forge does not say. */
   mergedAt?: Date
+  /** The commit it became on its base. Left out as above. */
+  mergeCommit?: string
   draft: boolean
   title: string
   /** Its description. Untrusted. */

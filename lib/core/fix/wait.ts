@@ -7,6 +7,7 @@ import type { FixRun, WaitUntil } from "@/lib/generated/prisma/client"
 import { WAIT } from "@/lib/strings/fix"
 
 import { keepEnd, NOTE_MAX, plain } from "./abandon"
+import { waitForHanded } from "./pull-wait"
 import { settle } from "./settle"
 import { ACTIVE_STATES, isFinal } from "./states"
 import { move } from "./store"
@@ -289,7 +290,12 @@ export async function endWaits(
       )
       continue
     }
-    const over = waitIsOver(waitingFor, run.waitUntil ?? "merged")
+    const until = run.waitUntil ?? "merged"
+    const note = run.waitNote ?? WAIT.noReason
+    if (await waitForHanded(db, run, waitingFor!, { until, note }, now)) {
+      continue
+    }
+    const over = waitIsOver(waitingFor, until)
     const long =
       now.getTime() - (run.waitingSince ?? now).getTime() >= MAX_WAIT_MS
     if (!over && !long) continue

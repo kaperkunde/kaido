@@ -9,7 +9,7 @@ import { lastWaitEvent } from "./issue-wait"
 import { LOOK_EVERY_MS } from "./outside"
 import { settle } from "./settle"
 import { move } from "./store"
-import { MAX_WAITS, type PullWait } from "./wait"
+import { MAX_WAITS, type FixWait, type PullWait } from "./wait"
 
 /**
  * A run that waits for a pull request of its repository, whoever opened it. It
@@ -33,6 +33,7 @@ export async function waitForPull(
     run,
     {
       state: "queued",
+      waitingForId: null,
       waitingForPull: pull,
       waitedForPulls: [...before, pull],
       // No wait for another fix: `afterWait` finds nothing to look at.
@@ -67,13 +68,46 @@ export async function pullWords(
   if (!found.ok) {
     return found.code === "NOT_FOUND" ? { ok: true, words: WAIT.alone } : found
   }
-  const { merged, state, base } = found.pullRequest
+  const { merged, state, base, mergeCommit } = found.pullRequest
   if (!merged) {
     return { ok: true, words: WAIT_PULL[state](number) }
   }
   // Another branch's name is somebody's words.
   const into = [run.baseBranch, run.targetBranch].includes(base) ? base : null
-  return { ok: true, words: WAIT_PULL.merged(number, into, run.baseBranch) }
+  return {
+    ok: true,
+    words: WAIT_PULL.merged(number, into, run.baseBranch, mergeCommit),
+  }
+}
+
+/** The commit that a merged run became, where the forge says it now. */
+export async function mergeCommitOf(
+  db: Db,
+  run: FixRun,
+): Promise<string | undefined> {
+  if (!run.prNumber) return undefined
+  const linked = await forgeFor(db, run.repoId)
+  if (!linked.ok) return undefined
+  const found = await linked.forge.getPullRequest(linked.repo, run.prNumber)
+  return found.ok ? found.pullRequest.mergeCommit : undefined
+}
+
+/**
+ * The fix that a run waits for has its pull request with a person, so its run
+ * is over but nothing is merged: the wait goes on for the pull request. False:
+ * this is no such wait, or the run waited for that one before.
+ */
+export async function waitForHanded(
+  db: Db,
+  run: FixRun,
+  target: FixRun,
+  { until, note }: Pick<FixWait, "until" | "note">,
+  now: Date,
+): Promise<boolean> {
+  if (until !== "merged" || target.state !== "pr_for_human") return false
+  const pull = target.prNumber
+  if (pull === null) return false
+  return waitForPull(db, run, { pull, until: "settled", note }, now)
 }
 
 /** Ends the waits in a repository that are over: those runs are next. */
