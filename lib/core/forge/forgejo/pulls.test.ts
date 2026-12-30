@@ -55,8 +55,13 @@ describe("Forgejo's open pull requests", () => {
       if (request.url.includes("page=1")) {
         return {
           body: [
-            pull(1, { mergeable: false }),
-            pull(2, { draft: undefined, title: "WIP: two", mergeable: false }),
+            pull(1, { mergeable: false, body: "Not kept" }),
+            pull(2, {
+              draft: undefined,
+              title: "WIP: two",
+              mergeable: false,
+              body: "Later.",
+            }),
           ],
         }
       }
@@ -78,6 +83,7 @@ describe("Forgejo's open pull requests", () => {
         checks: "running",
         pending: ["test"],
         draft: true,
+        body: "Later.",
         conflicts: null,
       },
       { number: 3, checks: "none", isBot: true, ownBranch: true },

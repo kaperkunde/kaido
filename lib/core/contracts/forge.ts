@@ -77,6 +77,8 @@ export type ForgeOpenPullRequest = {
   author: string
   isBot: boolean
   draft: boolean
+  /** A draft's description. Left out for others, and where it was not read. */
+  body?: string
   /** The branch it goes into. */
   base: string
   head: string
