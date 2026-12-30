@@ -414,6 +414,54 @@ describe("the list of open pull requests", () => {
     })
   })
 
+  it("says why a draft is one, also for one of another repository", async () => {
+    const { app, repo, orgId } = await setup()
+    const other = await makeRepo(test.db, {
+      appId: app.id,
+      fullName: "acme/lib",
+    })
+    const draft = (number: number, description: string | null) => ({
+      ...pull(number, { draft: true }),
+      description,
+    })
+    await stored(repo.id, [
+      draft(1, "Pending acme/lib#7. Then update it."),
+      draft(2, "TODO: write the tests."),
+      draft(3, null),
+      pull(4),
+    ])
+    await stored(other.id, [pull(7)])
+
+    // The other repository counts also where only this one is listed.
+    const { all } = await listOpenPulls(test.db, orgId, { repoId: repo.id })
+    const row = (number: number) => all.find((one) => one.number === number)!
+    expect(row(1)).toMatchObject({
+      needsYou: false,
+      state: { state: "waiting", reason: "dependency", says: "for lib #7" },
+      waitsFor:
+        "It is a draft that waits for lib #7, still open. Its description says: Pending acme/lib#7. Next: Update it.",
+      draftWhy: { needs: [{ pull: { repoId: other.id, number: 7 } }] },
+    })
+    expect(row(2).state).toMatchObject({ reason: "author" })
+    expect(row(3).state).toMatchObject({ reason: "draft" })
+    expect(row(4).draftWhy).toBeNull()
+
+    const caller = { db: test.db, admin: await makeAdmin(test.db) }
+    const { structuredContent } = await mcpCall(caller, "list_pull_requests", {
+      repoId: repo.id,
+    })
+    const told = (
+      structuredContent as {
+        pullRequests: { number: number; draftWhy: unknown }[]
+      }
+    ).pullRequests
+    expect(told.find(({ number }) => number === 1)!.draftWhy).toEqual({
+      by: "dependency",
+      needs: [{ name: "lib #7", open: true }],
+      next: "Update it.",
+    })
+  })
+
   it("shows what is known, and names what could not be read", async () => {
     const { app, repo, orgId } = await setup()
     const never = await makeRepo(test.db, {

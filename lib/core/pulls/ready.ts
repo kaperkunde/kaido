@@ -3,7 +3,7 @@ import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import type { FixState } from "@/lib/generated/prisma/enums"
 import { MACHINE, OUTSIDE } from "@/lib/strings/fix"
-import { CLOSE, WAITS } from "@/lib/strings/pulls"
+import { CLOSE, DRAFT, WAITS } from "@/lib/strings/pulls"
 
 import { droppedByRenovate } from "./dropped"
 import type { StoredPull } from "./snapshot"
@@ -61,6 +61,8 @@ export type Around = {
   /** What a person has to do for the merge outside Kaido (./block). */
   block: string | null
   requiredChecks: string[]
+  /** Why it is a draft, in a few sentences (./draft). */
+  draft?: string | null
   /** The rule takes up what needs work here (./care). */
   care: boolean
   /** So it does with its conflicts, unasked (./conflicts). */
@@ -211,7 +213,7 @@ export function standing(
       : others(pullWaitsForMachine(run) ? WAITS.machine(false) : WAITS.fixer)
   }
   if (droppedByRenovate(pull)) return you(CLOSE.dropped)
-  if (pull.draft) return others(WAITS.draft)
+  if (pull.draft) return others(around.draft ?? DRAFT.is)
   if (around.fixRun) return fixing(around.fixRun, false)
   if (around.turn) return others(MACHINE.turn)
   if (run?.waitingForIssueId && run.headSha === pull.headSha) {

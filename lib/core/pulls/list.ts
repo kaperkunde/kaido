@@ -46,6 +46,7 @@ import {
   triesOf,
 } from "./care"
 import { holds, mergesItself } from "./claims"
+import { draftWhy, type KnownRepo } from "./draft"
 import { droppedByRenovate } from "./dropped"
 import { holdReason, stepOf } from "./hold"
 import { judgedAs, leftFor } from "./judge"
@@ -272,6 +273,16 @@ export async function listOpenPulls(
         url: linkFor(repo.connection, githubWeb, repo.fullName, pull.number),
       })),
   )
+
+  // A draft can wait for one of another repository.
+  const known: KnownRepo[] = found.some((pull) => pull.draft)
+    ? repos.map(({ id, fullName, pullRequestSnapshot: row }) => ({
+        id,
+        fullName,
+        open: storedPulls(row?.items).filter((pull) => !pull.closed),
+        whole: Boolean(row?.readAt && !row.truncated && !row.error),
+      }))
+    : []
 
   const runs = await db.fixRun.findMany({
     where: {
@@ -551,6 +562,10 @@ export async function listOpenPulls(
         ),
       }) &&
       triesOf(ownRuns, pull, false).allowed
+    const draft =
+      pull.draft && !merged && !closed
+        ? draftWhy(pull, { repo: pull.repo, repos: known })
+        : null
     const batch =
       merged || closed
         ? null
@@ -587,6 +602,7 @@ export async function listOpenPulls(
                   ? BLOCK.switchedOff.waitsFor
                   : (block?.title ?? null),
             requiredChecks: pull.requiredChecks,
+            draft: draft?.says,
             care,
             solves,
             unsolved:
@@ -708,7 +724,7 @@ export async function listOpenPulls(
         needsYou,
         asksMerge: (ask?.recommended.action ?? "merge") === "merge",
         blocked: block !== null,
-        draft: pull.draft,
+        draft,
         testing: ["running", "unknown", "cancelled"].includes(pull.checks),
         solves: alone ? (left?.who ?? (spent ? "day_limit" : "now")) : null,
         looking: opinion?.state === "looking",
@@ -761,6 +777,7 @@ export async function listOpenPulls(
       author: pull.author,
       openedBy: opener,
       draft: pull.draft,
+      draftWhy: draft,
       base: pull.base,
       checks: pull.checks,
       conflicts: pull.conflicts,

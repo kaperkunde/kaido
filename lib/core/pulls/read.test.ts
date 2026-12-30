@@ -73,6 +73,29 @@ describe("reading open pull requests", () => {
     expect(row.items).toMatchObject([{ number: 1 }, { number: 2 }])
   })
 
+  it("keeps a draft's description where it could not be read again", async () => {
+    const repo = await makeRepo(test.db)
+    const reads: (string | undefined)[] = ["Blocked by #2.", undefined, ""]
+    const kept: unknown[] = []
+    for (const [index, body] of reads.entries()) {
+      fakes.forge.listOpenPullRequests = async () =>
+        ok({
+          pullRequests: [
+            openPull(1, {
+              draft: true,
+              ...(body === undefined ? {} : { body }),
+            }),
+          ],
+          truncated: false,
+          defaultBranch: null,
+        })
+      await tick(test.db, at(index * 6))
+      const { items } = await snapshot(repo.id)
+      kept.push((items as { description: unknown }[])[0]!.description)
+    }
+    expect(kept).toEqual(["Blocked by #2.", "Blocked by #2.", ""])
+  })
+
   it("waits before reading again, less while something is unfinished", async () => {
     await makeRepo(test.db)
     await tick(test.db, start)

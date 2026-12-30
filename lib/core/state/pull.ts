@@ -1,5 +1,6 @@
 import type { PullRunState } from "@/lib/generated/prisma/enums"
 
+import type { DraftWhy } from "@/lib/core/pulls/draft"
 import { fixLimit } from "@/lib/strings/state"
 
 import { batchState, type BatchFacts, type FixerFacts } from "./issue"
@@ -47,7 +48,8 @@ export type PullFacts = {
   /** The answer to what is asked would merge it. */
   asksMerge: boolean
   blocked: boolean
-  draft: boolean
+  /** Why it is one still. Null: it is no draft. */
+  draft: Pick<DraftWhy, "by" | "what"> | null
   /** Its checks run. */
   testing: boolean
   /** The fixer takes it up by itself: now, or what it leaves it for. */
@@ -93,7 +95,11 @@ export function pullState(pull: PullFacts, fixer: FixerFacts): State {
       "you",
     )
   }
-  if (pull.draft) return at("waiting", "author", "nobody")
+  if (pull.draft) {
+    const { by, what } = pull.draft
+    const reason = by === "unknown" ? "draft" : by
+    return at("waiting", reason, "nobody", undefined, what)
+  }
   if (pull.looking) {
     return { ...at("triage", "reading", "triage"), owner: "triage" }
   }

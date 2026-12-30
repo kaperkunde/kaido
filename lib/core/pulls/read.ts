@@ -150,6 +150,19 @@ async function withDiffs(
   return out
 }
 
+/** A description that could not be read this time stays as it was. */
+function withDescriptions(
+  pulls: StoredPull[],
+  before: StoredPull[],
+): StoredPull[] {
+  const known = new Map(before.map((pull) => [pull.number, pull.description]))
+  return pulls.map((pull) =>
+    pull.draft && pull.description === null
+      ? { ...pull, description: known.get(pull.number) ?? null }
+      : pull,
+  )
+}
+
 /**
  * Since when each has its head and its conflicts. While the forge looks for
  * those again, they count as still there.
@@ -197,9 +210,13 @@ async function readRepo(db: Db, repoId: string, now: Date): Promise<void> {
       include: { connection: true, pullRequestSnapshot: true },
     })
     const before = repo.pullRequestSnapshot
+    const known = storedPulls(before?.items)
     let items = withSince(
-      listed.pullRequests.map((pull) => toStored(ownListed(repo, pull))),
-      storedPulls(before?.items),
+      withDescriptions(
+        listed.pullRequests.map((pull) => toStored(ownListed(repo, pull))),
+        known,
+      ),
+      known,
       now,
     )
     let overtaken: string[] = []

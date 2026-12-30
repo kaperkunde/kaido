@@ -8,7 +8,7 @@ import type { PullRow } from "@/lib/core/pulls/list"
 import { isOver } from "@/lib/core/pulls/store"
 import { paths } from "@/lib/core/urls"
 import { RUNS } from "@/lib/strings/fix"
-import { MERGE, OPINION, PULLS } from "@/lib/strings/pulls"
+import { DRAFT, MERGE, OPINION, PULLS } from "@/lib/strings/pulls"
 
 import { BatchActions } from "./batch-actions"
 import { CancelMerge } from "./cancel-merge"
@@ -36,7 +36,7 @@ const LINK =
  * and from a session: plain text only.
  */
 export function PullDetails({ pull }: { pull: PullRow }) {
-  const { opinion, fixer, fixRun, judged, hold, block, batch } = pull
+  const { opinion, fixer, fixRun, judged, hold, block, batch, draftWhy } = pull
   const none = opinion && !opinion.verdict ? noOpinion(opinion) : null
   const waiting = fixer?.merge && !isOver(fixer.state) ? fixer : null
   return (
@@ -98,6 +98,61 @@ export function PullDetails({ pull }: { pull: PullRow }) {
           <CancelMerge runId={waiting.runId} label={MERGE.cancel} />
         )}
       </section>
+
+      {draftWhy && (
+        <section className={CARD}>
+          <h2>{DRAFT.title}</h2>
+          {draftWhy.needs.length > 0 && (
+            <>
+              <h3 className="text-sm">{DRAFT.needs}</h3>
+              <ul className="flex flex-col gap-1 text-sm">
+                {draftWhy.needs.map(({ name, open, pull: other }) => (
+                  <li
+                    key={name}
+                    className="flex flex-wrap items-center gap-x-2 gap-y-1"
+                  >
+                    {other ? (
+                      <Link
+                        href={paths.pull(other.repoId, other.number)}
+                        className={LINK}
+                      >
+                        {name}
+                      </Link>
+                    ) : (
+                      <bdi className="wrap-anywhere">{name}</bdi>
+                    )}
+                    <Pill>
+                      {open === null
+                        ? DRAFT.unknown
+                        : open
+                          ? DRAFT.open
+                          : DRAFT.closed}
+                    </Pill>
+                    {other?.draft && <Pill>{PULLS.draft}</Pill>}
+                    {other && (
+                      <Pill tone={CHECK_TONES[other.checks]}>
+                        {PULLS.checks[other.checks]}
+                      </Pill>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {draftWhy.next && (
+            <>
+              <h3 className="text-sm">{DRAFT.after}</h3>
+              <Words text={draftWhy.next} />
+            </>
+          )}
+          {draftWhy.description !== null && (
+            <>
+              <h3 className="text-sm">{DRAFT.description}</h3>
+              <Words text={draftWhy.description || DRAFT.empty} />
+            </>
+          )}
+        </section>
+      )}
 
       {(opinion || judged || hold) && (
         <section className={CARD}>

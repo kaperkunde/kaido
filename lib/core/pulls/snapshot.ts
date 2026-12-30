@@ -5,6 +5,7 @@ import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
 import { upTo } from "@/lib/core/fix/cut"
 
 import { DATABASES, type Database } from "./database"
+import { storedDescription } from "./draft"
 
 /** What a snapshot holds: the forge's words, cleaned and cut. */
 
@@ -20,6 +21,8 @@ const item = z.object({
   author: z.string(),
   isBot: z.boolean(),
   draft: z.boolean(),
+  /** A draft's, cleaned (draft.ts). Null: no draft, or not read yet. */
+  description: z.string().nullable().default(null),
   base: z.string(),
   head: z.string(),
   ownBranch: z.boolean(),
@@ -84,6 +87,10 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     author: clean(pull.author, 100),
     isBot: pull.isBot,
     draft: pull.draft,
+    description:
+      pull.draft && pull.body !== undefined
+        ? storedDescription(pull.body)
+        : null,
     base: clean(pull.base, 200),
     head: clean(pull.head, 200),
     ownBranch: pull.ownBranch,

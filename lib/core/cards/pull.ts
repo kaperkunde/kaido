@@ -14,11 +14,13 @@ import { PULL_ASK, PULL_RUN, PULLS } from "@/lib/strings/pulls"
 import { actButton, elsewhere, permissionQuestion, type Asked } from "./issue"
 import type { Act, Badge, CardButton, CardView, Confirm, Copy } from "./types"
 import {
+  countSentences,
   firstSentences,
   joined,
   questionProblem,
   summaryOr,
   threeOf,
+  WORDS_MAX,
 } from "./words"
 
 /** The card of a pull request, from its row in the list. */
@@ -210,12 +212,23 @@ function blocked(pull: PullRow, about: string): Asked | null {
   }
 }
 
+/** All of why it is a draft, and what it changes where that leaves room. */
+function drafted(about: string, why: string): string {
+  const said = firstSentences(why)
+  const left = WORDS_MAX.sentences - countSentences(said)
+  return joined([left > 0 ? firstSentences(about, left) : null, said])
+}
+
 /** Where nothing is asked: what it changes, and what comes next. */
 function told(
   { at, change, waitsFor, wrong, ...pull }: PullRow,
   about: string,
 ) {
   if (pull.closed) return threeOf(change ?? "", pull.fixer?.outcome ?? "")
+  // Why it waits says more here than what it changes.
+  if (at.state === "waiting" && pull.draftWhy && waitsFor) {
+    return drafted(about, waitsFor)
+  }
   if (at.state === "waiting") return threeOf(about, waitsFor ?? "")
   const itself =
     at.state === "fixing" &&

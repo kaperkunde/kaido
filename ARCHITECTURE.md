@@ -439,13 +439,17 @@ wizard does not take it for the user's own first app.
   list and waits ten minutes. One that a press of Merge got in stays ten
   minutes, shown as merged.
 - GitHub is read with GraphQL, one request for 50 pull requests with their
-  checks and conflicts. Apps made before the check events were asked for do not
+  checks and conflicts, and one more for the descriptions of drafts. Apps made before the check events were asked for do not
   get them until their owner ticks them; the minute is the net.
 - `lib/core/pulls/ready.ts` alone says whether one is ready to merge, or in a
   few words what it waits for and whether that is a person's move (`needsYou`),
   which is what the badge on the tab counts and the `needsYou` filter lists.
   One with failed checks or conflicts that no run works on is a person's move.
-  A draft is not. Checks of which only Renovate's own waiting time is open are
+  A draft is not: `draft.ts` says why it is one, by fixed rules on its stored
+  description (untrusted, quoted), a review, and the open pull requests in the
+  snapshots of the organization. `dependency` only where something is named that
+  is not known to be over, `author` only where work of the author is, else
+  `unknown`. Checks of which only Renovate's own waiting time is open are
   `held`, not running.
 - Kaido's own are known by the fix run's pull request number, or the App as
   author; never by a branch name or title alone. Links are built from the

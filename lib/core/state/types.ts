@@ -70,6 +70,8 @@ export const REASONS = [
   "day_limit",
   "outside",
   "author",
+  "dependency",
+  "draft",
   "forge",
   // on_hold
   "held",
