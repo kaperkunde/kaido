@@ -21,7 +21,11 @@ import { whatFails } from "@/lib/core/pulls/failures"
 import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { askForTools } from "@/lib/core/pcp/access"
-import { readsForSession, type ReadRepo } from "@/lib/core/repos/reads"
+import {
+  readsForSession,
+  sameRepo,
+  type ReadRepo,
+} from "@/lib/core/repos/reads"
 import { heardOn, type Requester } from "@/lib/core/trust/evaluate"
 import {
   handToPerson,
@@ -135,6 +139,7 @@ import {
   waitForIssue,
   waitForNamed,
 } from "./issue-wait"
+import { hiddenFromAny, pairedFor, type Paired } from "./paired"
 import { pullWaitedFor, pullWords, waitForPull } from "./pull-wait"
 import { leftOutOf, noteLeftOut } from "./keyless"
 import {
@@ -595,10 +600,11 @@ async function start(
       })
     : false
   const comments = await taskComments(db, issue.id, { tools: endTools })
+  const pairs = await pairedFor(db, run, repo, issue, extra)
   const toolCall = run.step === "fix" ? await newToolAccess(db, run) : null
   const toolsNamed =
     toolCall && verdict ? await namedTools(db, run, verdict.tools, now) : []
-  const input = fitComments({
+  const taskInput = {
     askCall,
     endTools,
     toolCall,
@@ -623,6 +629,11 @@ async function start(
         db,
         used.map(({ id }) => id),
         repo,
+      )) ||
+      (await hiddenFromAny(
+        db,
+        used.map(({ id }) => id),
+        pairs.mayBePublic,
       )) ||
       (repo.private !== true && (await fromPrivateRepo(db, issue.id, repo.id))),
     wanted: verdict?.source === "human",
@@ -672,7 +683,14 @@ async function start(
       repo.parallelFixes > 1 && run.step === "fix"
         ? await otherWork(db, run)
         : null,
-  })
+  }
+  // Without room for what goes for the other repository, it is asked for there.
+  const withPairs =
+    pairs.paired.length > 0
+      ? fitComments({ ...taskInput, paired: pairs.paired })
+      : null
+  const paired = withPairs ? pairs.paired : []
+  const input = withPairs ?? fitComments(taskInput)
   // Said out loud, not sent short.
   if (!input) return fail(db, run, now, INSTRUCTIONS.noRoom)
   const task = buildTask(input)
@@ -758,6 +776,10 @@ async function start(
   }
   const readsLeft = (started.ok && started.readsLeft) || []
   const cloned = names.filter((name) => !readsLeft.includes(name))
+  // One it has to clone itself it may only read.
+  const changes = paired.filter(({ repo }) =>
+    cloned.some((name) => sameRepo(name, repo)),
+  )
   const running = await move(
     db,
     starting,
@@ -776,6 +798,9 @@ async function start(
       FIXERS.ranOn(seat.name, modelOf(session.model)),
       seat.why.replace(/\.$/, ""),
       ...(cloned.length > 0 ? [READS.sessionReads(cloned)] : []),
+      ...(changes.length > 0
+        ? [READS.sessionChanges(changes.map(({ repo }) => repo))]
+        : []),
       ...(readsLeft.length > 0 ? [READS.overLimit(readsLeft)] : []),
     ].join(". "),
   )
@@ -785,7 +810,7 @@ async function start(
     await fixer.archive(session.externalId)
     return
   }
-  await noteReads(db, starting, extra.reads, now)
+  await noteReads(db, starting, extra.reads, changes, now)
   if (!run.reproduceOnly) {
     // From now on the issue is the fixer's, and triage leaves it alone.
     await db.issue.updateMany({
@@ -813,12 +838,23 @@ async function namedTools(
 }
 
 /** What the new session has to read, on the issue once for each run. */
-async function noteReads(db: Db, run: FixRun, reads: ReadRepo[], now: Date) {
+async function noteReads(
+  db: Db,
+  run: FixRun,
+  reads: ReadRepo[],
+  paired: Paired[],
+  now: Date,
+) {
   if (reads.length === 0) return
   if (timelineOf(run).some(({ event }) => event === STARTED)) return
   const { starts, read } = ACCESS.activity
   const lines = reads.map(({ repo, changes, why }) =>
-    read(repo, changes === true, oneLine(why ?? "", 300)),
+    read(
+      repo,
+      changes === true,
+      oneLine(why ?? "", 300),
+      paired.some((pair) => sameRepo(pair.repo, repo)),
+    ),
   )
   await noteAccess(db, run, starts(run.number, lines), now)
 }

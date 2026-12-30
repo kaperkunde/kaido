@@ -755,6 +755,9 @@ model Repo {
   /// "owner/name" of those a fix here may have changed without a person, by a
   /// session of their own (lib/core/fix/companion.ts).
   companions          String[]        @default([])
+  /// The fix's own session may change those: one more branch and pull request
+  /// there (lib/core/fix/paired.ts).
+  companionsInSession Boolean         @default(false)
   /// How many sessions, fixes and pull request runs together, work at once.
   parallelFixes       Int             @default(3)
   /// Merges are tested together on a branch of their own (lib/core/batches).

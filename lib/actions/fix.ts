@@ -71,6 +71,9 @@ export const updateFixSetupAction = formAction(fix.updateFixSetup, (form) => ({
   companions: form.has("companions")
     ? lines(form.get("companions"), /[,\n]/)
     : undefined,
+  companionsInSession: form.has("companions")
+    ? form.get("companionsInSession") === "on"
+    : undefined,
 }))
 
 export const getGeneralInstructionsAction = callAction(

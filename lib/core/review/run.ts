@@ -1,4 +1,5 @@
 import type { LlmConfig } from "@kaperkunde/ai"
+import { isPaired } from "@/lib/core/fix/paired"
 import { movesFor } from "@/lib/core/issues/move"
 import { saidBefore } from "@/lib/core/chat/messages"
 import { modelFor } from "@kaperkunde/ai"
@@ -409,7 +410,16 @@ async function reviewOne(
         !(repos.length === 1 && sameRepo(repos[0]!.fullName, option.fullName)),
     )
     .slice(0, READS_OFFERED)
-    .map((option) => (trusted ? option : { ...option, apps: [] }))
+    .map((option) =>
+      trusted
+        ? {
+            ...option,
+            changedFrom: repos
+              .filter((repo) => isPaired(repo, option.fullName))
+              .map((repo) => repo.fullName),
+          }
+        : { ...option, apps: [] },
+    )
   const readNames = reads.map((option) => option.fullName)
   const canSync =
     issue.app.pushIssuesToForge &&

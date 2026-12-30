@@ -47,6 +47,8 @@ export const READS = {
   leftOutWhy: (names: string[]) =>
     `${list(names)}: no longer visible, or it needs a person’s approval now.`,
   sessionReads: (names: string[]) => `Also reads ${list(names)}.`,
+  /** In the timeline: it may push a branch and open a pull request there. */
+  sessionChanges: (names: string[]) => `May also change ${list(names)}.`,
   /** In the timeline: over what the fixer's provider clones for one session. */
   overLimit: (names: string[]) =>
     `Not cloned, over the fixer's limit: ${list(names)}.`,

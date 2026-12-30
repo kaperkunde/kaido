@@ -121,6 +121,8 @@ export async function fixReposToReview(db: Db, appId: string) {
   return (await fixRepoRows(db, appId)).map((repo) => ({
     ...fixRepoView(repo),
     instructions: repo.fixerInstructions,
+    companions: repo.companions,
+    companionsInSession: repo.companionsInSession,
   }))
 }
 
