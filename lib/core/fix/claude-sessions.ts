@@ -16,6 +16,7 @@ import {
 } from "@modelcontextprotocol/client"
 import { z } from "zod"
 
+import { READS_MAX } from "@/lib/core/contracts/reads"
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type {
   Fixer,
@@ -395,7 +396,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       const model = listed?.ok ? pickModel(listed.data.models) : undefined
       const about = await profile()
       const all = run.readRepos ?? []
-      const limit = about.ok ? about.readRepos : undefined
+      const limit = (about.ok ? about.readRepos : undefined) ?? READS_MAX
       const reads = all.slice(0, limit)
       // What does not fit is named in the task: the session can still get it.
       const readsLeft = all.slice(reads.length)

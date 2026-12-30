@@ -1389,8 +1389,14 @@ A session has the repository it fixes, and those the issue needs to read
 (`lib/core/repos/reads.ts`), at most five. The AI issue reviewer picks them
 with its verdict, from two sources: the app's own list (`AppReadRepo`, with
 what each holds) and the organization's linked repositories. The app's own are
-those on its list and those linked to it.
+those on its list or the organization's, and those linked to it.
 
+- The organization's list (an `AppReadRepo` with `orgId` in place of `appId`, at
+  most five, none at first) is given to every session, also on a pull request
+  that is not the fixer's, after what was chosen for it. Nobody approves it for
+  one session, so a private one never goes beside a repository that may be
+  public. A run keeps them with `always`: the list is read again at each start.
+  What does not fit the provider's limit is named in the task.
 - Every name is held against the organization's GitHub connections, when a
   decision is made and again when the session starts. A name from a report
   never counts.
@@ -1415,7 +1421,8 @@ those on its list and those linked to it.
   of its own. If the forge shows it, the answer can give it. A run whose pull
   request is open cannot get one. An answer in words goes to its own session.
 - Failing main branches are issues, so the same choice holds. A session on a
-  pull request has what its fix had, checked again; on anybody else's, none.
+  pull request has what its fix had, checked again; on anybody else's, only the
+  organization's list.
 - "Read only" and "copy nothing from a private repository" are instructions.
   claude-sessions-mcp (`extra_repos`) cannot make a repository read-only.
 

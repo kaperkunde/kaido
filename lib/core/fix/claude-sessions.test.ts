@@ -245,6 +245,16 @@ describe("the claude-sessions fixer", () => {
     expect(server.calls[1]?.args).not.toHaveProperty("extra_repos")
   })
 
+  it("names no more than five where the provider gives no limit", async () => {
+    const server = fakeServer()
+    const names = ["a", "b", "c", "d", "e", "f"].map((name) => `acme/${name}`)
+    expect(
+      await server.fixer.start({ ...run, readRepos: names }),
+    ).toMatchObject({ ok: true, readsLeft: ["acme/f"] })
+    expect(server.calls[0]?.args.extra_repos).toEqual(names.slice(0, 5))
+    expect(server.calls[0]?.args.task).toContain("acme/f: read-only")
+  })
+
   it("puts away a session that started without one of them", async () => {
     const server = fakeServer()
     server.errors.start_session =

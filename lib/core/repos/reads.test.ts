@@ -22,6 +22,7 @@ import {
   setVerdict,
 } from "@/lib/core/actions/review"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
+import { READS_MAX } from "@/lib/core/contracts/reads"
 import { timelineOf } from "@/lib/core/fix/store"
 import { tick } from "@/lib/core/fix/tick"
 import { buildPullTask } from "@/lib/core/pulls/task"
@@ -45,7 +46,7 @@ import {
   useLlmEnv,
 } from "@/test/fakes"
 
-import { ASK_REPO_MARK, readsForPull } from "./reads"
+import { asReads, ASK_REPO_MARK, readsForPull, readsOf } from "./reads"
 
 let test: TestDb
 let llm: FakeLlm
@@ -687,5 +688,110 @@ describe("the app's list", () => {
       repository: "acme/ui",
     })
     expect(await list()).toMatchObject({ repositories: [] })
+  })
+})
+
+describe("the organization's list", () => {
+  const setForAll = (at: Setup, repository: string, holds = "Shared code") =>
+    executeAction(setReadRepository, at.ctx, { repository, holds })
+  const of = async (at: Setup, prNumber = 9) => {
+    const found = await readsForPull(
+      test.db,
+      { repoId: at.repo.id, prNumber },
+      at.repo,
+    )
+    if (!found.ok) throw new Error(found.message)
+    return found
+  }
+
+  it("is given to every fix, though nobody picked from it", async () => {
+    const at = await setUp()
+    fakes.forge.repositories.push({
+      fullName: "acme/common",
+      private: false,
+      archived: false,
+    })
+    expect(await setForAll(at, "Acme/Common")).toMatchObject({ ok: true })
+    await review(at, { reads: [read("acme/ui")] })
+    expect(JSON.stringify(requests[0])).toContain(
+      "acme/common (every fix has it): Shared code",
+    )
+    const session = await pass()
+    // What was chosen comes first: a provider may take only some.
+    expect(session?.run.readRepos).toEqual(["acme/ui", "acme/common"])
+    expect(session?.run.task).toContain("`acme/common` (public): Shared code")
+    expect((await runOf(at)).reads).toMatchObject([
+      { repo: "acme/ui" },
+      { repo: "acme/common", always: true },
+    ])
+    // A decision about the run does not name it as chosen.
+    expect(asReads(readsOf((await runOf(at)).reads))).toMatchObject([
+      { repo: "acme/ui" },
+    ])
+
+    // Off the list, it is not kept from the session before.
+    await test.db.fixRun.updateMany({ data: { prNumber: 5 } })
+    await executeAction(removeReadRepository, at.ctx, {
+      repository: "acme/common",
+    })
+    expect((await of(at, 5)).reads.map((row) => row.repo)).toEqual(["acme/ui"])
+  })
+
+  it("is given to a session on anybody's pull request", async () => {
+    const at = await setUp()
+    expect((await of(at)).reads).toEqual([])
+    await setForAll(at, "acme/worker")
+    expect(await of(at)).toMatchObject({
+      reads: [{ repo: "acme/worker", holds: "Shared code" }],
+      left: [],
+    })
+    // Not to read beside itself.
+    await setForAll(at, "acme/web")
+    expect((await of(at)).reads).toHaveLength(1)
+  })
+
+  it("never puts a private one beside a public one", async () => {
+    const open = await setUp()
+    await setForAll(open, "acme/unlinked")
+    expect((await of(open)).reads).toEqual([])
+    await review(open, {})
+    // Nor does it hold the fix up.
+    expect((await latest(open)).kind).toBe("fix")
+    expect((await pass())?.run.readRepos).toBeUndefined()
+
+    const closed = await setUp({ fixedPrivate: true })
+    await setForAll(closed, "acme/unlinked")
+    expect((await of(closed)).reads).toMatchObject([
+      { repo: "acme/unlinked", private: true },
+    ])
+  })
+
+  it("is apart from an app's, and has an end", async () => {
+    const at = await setUp()
+    const list = (app?: string) =>
+      executeAction(listReadRepositories, at.ctx, { ...(app ? { app } : {}) })
+    expect(await list()).toMatchObject({ repositories: [] })
+    const names = Array.from({ length: READS_MAX + 1 }, (_, i) => `acme/p${i}`)
+    fakes.forge.repositories.push(
+      ...names.map((fullName) => ({
+        fullName,
+        private: false,
+        archived: false,
+      })),
+    )
+    for (const name of names.slice(0, READS_MAX)) await setForAll(at, name)
+    expect(await setForAll(at, names[READS_MAX]!)).toMatchObject({
+      ok: false,
+      message: READS.full(READS_MAX),
+    })
+    // One that is there can still be described anew.
+    expect(await setForAll(at, "acme/p0", "Rules")).toMatchObject({ ok: true })
+    expect(await list(at.app.slug)).toMatchObject({
+      repositories: [{ fullName: "acme/ui" }],
+    })
+    const other = await setUp()
+    expect(
+      await executeAction(listReadRepositories, other.ctx, {}),
+    ).toMatchObject({ repositories: [] })
   })
 })

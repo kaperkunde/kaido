@@ -19,6 +19,12 @@ export const READS = {
   listTitle: "Repositories a fix may read",
   listHint:
     "Shared packages, or services that use this app. Triage picks what a fix needs from these and from the organization’s linked repositories. It goes by what you say each one holds.",
+  // The organization's list
+  everyTitle: "Repositories every session may read",
+  everyHint:
+    "Shared packages that every fix and pull request session, in every repository, starts with. Say what each holds: the fixer is told. A private one is left out where the repository being worked on may be public. The fixer’s account at GitHub needs access too, or no session can start.",
+  full: (max: number) =>
+    `Every session can start with ${max} repositories at most. Remove one first, or put this one on an app’s own list.`,
   repository: "Repository",
   repositoryHint: "owner/name, on GitHub. The GitHub App needs access to it.",
   holds: "What it holds",

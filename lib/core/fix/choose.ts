@@ -105,7 +105,11 @@ async function needOf(
   const failed = run.failedFixers
   // With no choice, or no rule to keep, nobody is asked.
   if (rows.every((row) => row.privateRepos)) {
-    const reads = job.fix ? readsOf(job.fix.reads).length : 0
+    const chosen = job.fix
+      ? readsOf(job.fix.reads).filter((read) => !read.always).length
+      : 0
+    const reads =
+      chosen + (await db.appReadRepo.count({ where: { orgId: run.orgId } }))
     return { private: false, reads, failed }
   }
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })

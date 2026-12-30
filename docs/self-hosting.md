@@ -445,6 +445,20 @@ say. To let triage start those too, turn off "Ask before fixing reports from
 people who aren't trusted" under **Rules**. "Always ask before fixing" is each
 app's own switch beside it.
 
+### Repositories every session may read
+
+Under **Settings, Fixer** you can name up to five repositories, such as shared
+packages, that every fix and every session on a pull request starts with, in
+all your repositories. None is set at first. Say what each holds: the session is
+told, and looks there when it needs to. It is told to change nothing in them.
+
+- Kaido's GitHub App and the fixer's own account at GitHub both need access.
+  A session cannot start without a repository that the fixer's account cannot
+  open.
+- A private one is left out where the repository being worked on may be public.
+- What only one app's fixes need belongs on that app's own list, in its fix
+  setup. Triage gives those to a fix that needs them.
+
 ### When something stood in the fixer's way
 
 The fixer can file an issue for a problem outside its task: a permission or tool

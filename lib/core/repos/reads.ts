@@ -28,6 +28,8 @@ const readRepo = z.object({
   changes: z.boolean().optional(),
   /** A person gave it to this run. */
   given: z.boolean().optional(),
+  /** Every session of the organization has it: nobody chose it for this one. */
+  always: z.boolean().optional(),
 })
 export type ReadRepo = z.infer<typeof readRepo>
 
@@ -37,10 +39,10 @@ export function readsOf(value: unknown): ReadRepo[] {
   return parsed.success ? parsed.data : []
 }
 
-/** As a verdict names them. */
+/** As a verdict names them: what every session has needs no naming. */
 export const asReads = (rows: ReadRepo[]): Reads =>
   rows
-    .filter((row) => !row.asked)
+    .filter((row) => !row.asked && !row.always)
     .map(({ repo, why, changes }) => ({
       repo,
       ...(why ? { why } : {}),
@@ -61,11 +63,16 @@ export type ReadOption = {
   private: boolean | null
   /** What it holds, in an admin's words. */
   holds: string
-  /** On the app's own list, or linked to the app. */
+  /** On the app's own list or the organization's, or linked to the app. */
   own: boolean
+  /** On the organization's list: every session has it, if it may. */
+  always?: boolean
   /** The apps that use it. */
   apps: string[]
 }
+
+/** The lists of an organization: its own, and those of its apps. */
+const listsOf = (orgId: string) => ({ OR: [{ orgId }, { app: { orgId } }] })
 
 /** What may be offered for a fix, by app: the app's own first. */
 export async function readOptions(
@@ -84,10 +91,12 @@ export async function readOptions(
       },
     }),
     db.appReadRepo.findMany({
-      where: { app: { orgId } },
+      where: listsOf(orgId),
       orderBy: { fullName: "asc" },
     }),
   ])
+  // What the app's own list says of a repository counts for more.
+  const every = listed.filter((row) => row.appId === null)
   return (appId) => {
     const options = new Map<string, ReadOption>()
     for (const row of linked) {
@@ -107,15 +116,18 @@ export async function readOptions(
         ],
       })
     }
-    for (const row of listed) {
-      if (row.appId !== appId) continue
+    for (const row of [
+      ...every,
+      ...listed.filter((one) => one.appId === appId),
+    ]) {
       const key = row.fullName.toLowerCase()
       const before = options.get(key)
       options.set(key, {
         fullName: row.fullName,
         private: before?.private ?? row.private,
-        holds: row.holds,
+        holds: row.holds || (before?.holds ?? ""),
         own: true,
+        ...(row.appId === null || before?.always ? { always: true } : {}),
         apps: before?.apps ?? [],
       })
     }
@@ -125,7 +137,7 @@ export async function readOptions(
 
 /**
  * Every repository an organization has in Kaido, each once: linked, also from
- * another forge, or on the list of any of its apps.
+ * another forge, or on its own list or that of any of its apps.
  */
 export async function knownRepos(
   db: Db,
@@ -134,7 +146,7 @@ export async function knownRepos(
   const select = { fullName: true, private: true }
   const [linked, listed] = await Promise.all([
     db.repo.findMany({ where: { orgId }, select }),
-    db.appReadRepo.findMany({ where: { app: { orgId } }, select }),
+    db.appReadRepo.findMany({ where: listsOf(orgId), select }),
   ])
   const known = new Map<string, (typeof linked)[number]>()
   for (const row of [...linked, ...listed]) {
@@ -217,7 +229,7 @@ async function noteVisibility(db: Db, orgId: string, seen: Seen[]) {
   })
   const repos = await db.repo.findMany({ where: { orgId }, select })
   const listed = await db.appReadRepo.findMany({
-    where: { app: { orgId } },
+    where: listsOf(orgId),
     select,
   })
   for (const hidden of [true, false]) {
@@ -296,7 +308,7 @@ export async function checkReads(
   db: Db,
   orgId: string,
   fixed: Fixed,
-  reads: (Reads[number] & Pick<ReadRepo, "asked" | "given">)[],
+  reads: (Reads[number] & Pick<ReadRepo, "asked" | "given" | "always">)[],
 ): Promise<Result<Checked>> {
   const once = reads.filter(
     (read, index) =>
@@ -349,28 +361,49 @@ export type SessionReads = {
   left: string[]
 }
 
+/** An admin gave these to every session of the organization. */
+async function forEverySession(db: Db, orgId: string) {
+  const rows = await db.appReadRepo.findMany({
+    where: { orgId },
+    orderBy: { fullName: "asc" },
+  })
+  return rows.map((row) => ({ repo: row.fullName, always: true }))
+}
+
 /**
- * What a session starts with, as things stand now. It goes without those no
- * longer to be seen, and, in a run no person decided and nobody trusted asked
- * for, without those a person would have to approve by now.
+ * What a session starts with, as things stand now: what was chosen for it, then
+ * what every session has. It goes without those no longer to be seen, and, in a
+ * run no person decided and nobody trusted asked for, without those a person
+ * would have to approve by now. Nobody looked at this one when the organization
+ * was given a repository, so a private one never goes beside a public one.
  */
 export async function readsForSession(
   db: Db,
-  run: Pick<
-    FixRun,
-    "orgId" | "issueId" | "reads" | "verdictId" | "trustedPerson"
-  >,
+  run: Pick<FixRun, "orgId" | "reads" | "verdictId" | "trustedPerson"> & {
+    /** Null: no issue is behind it. */
+    issueId: string | null
+  },
   fixed: Fixed,
 ): Promise<Result<SessionReads>> {
-  const checked = await checkReads(db, run.orgId, fixed, readsOf(run.reads))
+  const checked = await checkReads(db, run.orgId, fixed, [
+    // An earlier session's: the list may have changed since.
+    ...readsOf(run.reads).filter((read) => !read.always),
+    ...(await forEverySession(db, run.orgId)),
+  ])
   if (!checked.ok) return checked
-  const { reads, gone, fixedPrivate } = checked
+  const { gone, fixedPrivate } = checked
+  const reads = checked.reads.filter(
+    (read) => !read.always || read.private === false || fixedPrivate === true,
+  )
   if (reads.length === 0) return ok({ reads: [], fixedPrivate, left: gone })
-  const { appId } = await db.issue.findUniqueOrThrow({
-    where: { id: run.issueId },
-    select: { appId: true },
-  })
-  const options = (await readOptions(db, run.orgId))(appId)
+  const issue =
+    run.issueId === null
+      ? null
+      : await db.issue.findUniqueOrThrow({
+          where: { id: run.issueId },
+          select: { appId: true },
+        })
+  const options = (await readOptions(db, run.orgId))(issue?.appId ?? "")
   const decided =
     run.trustedPerson !== null ||
     (await db.verdict.count({
@@ -378,7 +411,9 @@ export async function readsForSession(
     })) > 0
   const held = decided
     ? []
-    : needsPerson(checked, options).filter((read) => !read.given)
+    : needsPerson({ reads, fixedPrivate }, options).filter(
+        (read) => !read.given,
+      )
   return ok({
     reads: reads
       .filter((read) => !held.includes(read))
@@ -394,21 +429,26 @@ export async function readsForSession(
 }
 
 /**
- * For a session on a pull request: what was chosen for the fix that opened it.
- * Nobody chose any for a pull request that is not the fixer's.
+ * For a session on a pull request: what was chosen for the fix that opened it,
+ * and what every session has. Nobody chose any for one that is not the fixer's.
  */
 export async function readsForPull(
   db: Db,
   pull: { repoId: string; prNumber: number },
-  fixed: Fixed,
+  fixed: Fixed & { orgId: string },
 ): Promise<Result<SessionReads>> {
   const run = await db.fixRun.findFirst({
     where: { repoId: pull.repoId, prNumber: pull.prNumber },
     orderBy: { number: "desc" },
   })
-  return run
-    ? readsForSession(db, run, fixed)
-    : ok({ reads: [], fixedPrivate: null, left: [] })
+  const nobodys = {
+    orgId: fixed.orgId,
+    issueId: null,
+    reads: null,
+    verdictId: null,
+    trustedPerson: null,
+  }
+  return readsForSession(db, run ?? nobodys, fixed)
 }
 
 /** What an answer gives a run that waits, and its session does not have. */

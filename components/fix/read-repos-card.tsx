@@ -6,15 +6,20 @@ import { READS } from "@/lib/strings/reads"
 
 import { ReadRepos } from "./read-repos"
 
-/** The repositories fixes for an app may read (app Fix setup). */
-export async function ReadReposCard({ app }: { app: string }) {
+/**
+ * The repositories fixes for an app may read (app Fix setup), or without one
+ * those every session gets (Settings, Fixer).
+ */
+export async function ReadReposCard({ app }: { app?: string }) {
   const found = await runQuery(listReadRepositories, { app })
   return (
     <Card>
       <CardContent className="flex flex-col gap-3">
         <div>
-          <h2>{READS.listTitle}</h2>
-          <p className="text-muted-foreground text-sm">{READS.listHint}</p>
+          <h2>{app ? READS.listTitle : READS.everyTitle}</h2>
+          <p className="text-muted-foreground text-sm">
+            {app ? READS.listHint : READS.everyHint}
+          </p>
         </div>
         {found.ok ? (
           <ReadRepos app={app} repositories={found.repositories} />

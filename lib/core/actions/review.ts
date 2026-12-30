@@ -256,7 +256,17 @@ const readRepos = z
       fullName: z.string(),
       private: z.boolean().nullable().describe("Null: not known."),
       holds: z.string(),
-      own: z.boolean().describe("On the app's own list, or linked to the app."),
+      own: z
+        .boolean()
+        .describe(
+          "On the app's own list or the organization's, or linked to the app.",
+        ),
+      always: z
+        .boolean()
+        .optional()
+        .describe(
+          "Every session starts with it, so it need not be named. Not a private one where the repository being fixed may be public.",
+        ),
       apps: z.array(z.string()).describe("The apps that use it."),
     }),
   )

@@ -19,7 +19,8 @@ export function ReadRepos({
   app,
   repositories,
 }: {
-  app: string
+  /** Left out: the organization's list, for every session. */
+  app?: string
   repositories: Row[]
 }) {
   const [repository, setRepository] = useState("")

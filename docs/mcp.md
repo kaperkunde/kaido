@@ -136,6 +136,8 @@ for (`asks`) and all on offer (`readRepos`). `approve_review` takes `reads` to
 replace the suggested ones, `set_verdict` takes them in the decision.
 `list_access_requests` shows what fixers ask for while they work.
 `set_read_repository` says what an app's fixes may read and what it holds.
+Without `app` it goes on the organization's list: every fix and pull request
+session starts with those, so no decision has to name them.
 
 ## Another session provider
 
