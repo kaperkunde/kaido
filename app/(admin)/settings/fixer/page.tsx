@@ -1,6 +1,7 @@
 import { GeneralInstructionsForm } from "@/components/fix/general-instructions-form"
 import { KaidoProblemsForm } from "@/components/fix/kaido-problems-form"
 import { Providers } from "@/components/fix/providers"
+import { ReadReposCard } from "@/components/fix/read-repos-card"
 import { PullRuleForm } from "@/components/pulls/rule-form"
 import { PageHeader } from "@/components/shared/page-header"
 import {
@@ -33,6 +34,7 @@ export default async function FixerPage() {
       {general.ok && (
         <GeneralInstructionsForm {...general} max={GENERAL_INSTRUCTIONS_MAX} />
       )}
+      <ReadReposCard />
       {pulls.ok && <PullRuleForm {...pulls} />}
       {problems.ok && <KaidoProblemsForm {...problems} />}
     </>
