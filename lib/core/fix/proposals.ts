@@ -5,13 +5,18 @@ import { FIXERS } from "@/lib/strings/fixers"
 
 import { answers, look, saveFixer } from "./connection"
 import { fixerOfRow } from "./fixer"
-import { isInstallUrl, problemOf, providerUrl } from "./providers"
+import {
+  isInstallUrl,
+  problemOf,
+  providerUrl,
+  type ConnectProblem,
+} from "./providers"
 
 /**
- * Session providers somebody proposed, mostly an agent. A proposal is an
- * address and no more: Kaido sends nothing there, and no run can get it, until
- * an admin connects it with its token in the browser (`connectFixer`, which
- * also ends the proposal).
+ * Session providers somebody asked to connect, mostly an agent. A proposal is
+ * an address and no more: Kaido sends nothing there, and no run can get it,
+ * until an admin connects it with its token in the browser (`connectFixer`,
+ * which also ends the proposal).
  */
 
 const WAITING_MAX = 10
@@ -21,6 +26,8 @@ export type Proposed = {
   provider: string | null
   /** Null: that one works, so there is nothing to do. */
   proposal: string | null
+  /** Why the last try to connect it failed. */
+  problem: ConnectProblem | null
 }
 
 export async function proposeFixer(
@@ -36,11 +43,16 @@ export async function proposeFixer(
   if (row) {
     const seen = await look(fixerOfRow(row), input.now)
     await saveFixer(db, row.id, seen)
-    if (answers(seen)) return ok({ provider: row.id, proposal: null })
+    if (answers(seen)) {
+      return ok({ provider: row.id, proposal: null, problem: null })
+    }
   }
   const provider = row?.id ?? null
   const before = await db.fixerProposal.findUnique({ where: { url } })
-  if (before) return ok({ provider, proposal: before.id })
+  if (before) {
+    const problem = problemOf(before.problem)
+    return ok({ provider, proposal: before.id, problem })
+  }
   if ((await db.fixerProposal.count()) >= WAITING_MAX) {
     return fail("CONFLICT", FIXERS.manyProposals)
   }
@@ -54,7 +66,7 @@ export async function proposeFixer(
     },
     update: {},
   })
-  return ok({ provider, proposal: id })
+  return ok({ provider, proposal: id, problem: null })
 }
 
 export async function fixerProposals(db: Db) {

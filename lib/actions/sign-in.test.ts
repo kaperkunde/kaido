@@ -23,6 +23,8 @@ import { confirmLink, sendReport, signInByLink } from "./portal"
 
 const web = vi.hoisted(() => ({
   jar: new Map<string, string>(),
+  /** Where the last redirect went. */
+  went: "",
   /** An admin's session: Better Auth reads the header itself. */
   headers: new Headers(),
   later: [] as (() => Promise<void>)[],
@@ -37,7 +39,9 @@ vi.mock("next/headers", () => ({
     delete: (name: string) => web.jar.delete(name),
   }),
 }))
-vi.mock("next/navigation", () => ({ redirect: () => undefined }))
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => void (web.went = to),
+}))
 vi.mock("next/server", () => ({
   after: (work: () => Promise<void>) => web.later.push(work),
 }))
@@ -272,4 +276,24 @@ it("takes an admin's own address on the portal as confirmed", async () => {
   // Signed in as a reporter too, that address is the one offered.
   await signInAs(ANN)
   expect(await signedInEmail()).toBe(ANN)
+})
+
+it("goes back to a provider request after signing in, and to no other address", async () => {
+  const [email, password] = ["back@example.org", "correct horse battery"]
+  const created = await createAdmin(createAuth(test.db), {
+    name: "Back",
+    email,
+    password,
+    verify: password,
+  })
+  expect(created).toMatchObject({ ok: true })
+  for (const [resume, to] of [
+    ["connect=abc123", "/settings/fixer/connect/abc123"],
+    ["connect=..%2F..%2Fapps", "/overview"],
+    ["connect=https%3A%2F%2Fevil.example", "/overview"],
+    ["", "/overview"],
+  ] as const) {
+    await signIn(IDLE, form({ email, password, resume, intent: "password" }))
+    expect(web.went).toBe(to)
+  }
 })

@@ -102,6 +102,10 @@ const choice = z.enum(
 const providerView = fixerView.extend({
   id: z.string(),
   name: z.string(),
+  url: z
+    .string()
+    .nullable()
+    .describe("Its address. Null: the one set up on the server."),
   install: z
     .boolean()
     .describe("Set up on the server: it can be turned off, not disconnected."),
@@ -1113,7 +1117,7 @@ export const getFixerStatus = defineAction({
         }),
       )
       .describe(
-        "Proposed (propose_fixer_provider), and used for nothing until an admin connects them in the browser.",
+        "Asked for (connect_fixer_provider), and used for nothing until an admin connects them in the browser.",
       ),
   }),
   async run(ctx) {
@@ -1147,8 +1151,9 @@ export const setFixerPause = defineAction({
 
 /**
  * Whatever gives a session provider more (connecting one, signing in the
- * account it works on, letting it have private work or run without a limit) is a person's in the browser
- * (lib/actions/fix): it is not an action here, so no agent can do it.
+ * account it works on, letting it have private work or run without a limit) is
+ * a person's in the browser (lib/actions/fix): it is not an action here, so no
+ * agent can do it. connect_fixer_provider only asks for the first.
  */
 const byPerson = "Only a person turns that on, under Settings, Fixer."
 
@@ -1158,7 +1163,7 @@ export const updateProvider = defineAction({
   name: "update_fixer_provider",
   title: "Change a session provider",
   description:
-    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit. Only a person connects one (propose_fixer_provider asks for that) or allows it more, in the browser, under Settings, Fixer. Sessions it has go on either way.",
+    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit. Only a person allows it more, in the browser, under Settings, Fixer. Sessions it has go on either way.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -1187,11 +1192,11 @@ export const updateProvider = defineAction({
   },
 })
 
-export const proposeProvider = defineAction({
-  name: "propose_fixer_provider",
-  title: "Propose a session provider",
+export const requestProvider = defineAction({
+  name: "connect_fixer_provider",
+  title: "Connect a session provider",
   description:
-    "Use this when an admin wants the fixer to use another Agent Sessions server that runs already, or one that is connected needs a new token. It takes the address alone: never ask for the token or pass it on. An admin opens settingsUrl and connects it there with its token; until then Kaido sends nothing to a new address and no run uses it. get_fixer_status then lists it under providers, or under proposals with why it could not be connected.",
+    "Use this when an admin wants the fixer to use another Agent Sessions server that runs already, or one that is connected needs a new token. Give them approvalUrl: that page asks for the token and connects the server at once. Never ask for the token yourself or pass it on. Until they say yes, Kaido sends nothing to a new address and no run uses it. Once they are done, look for the address in get_fixer_status: under providers it is connected, under proposals it waits or could not be connected (problem), and in neither they declined, so do not ask again. A new one starts turned off, unless they turn it on there, and gets nothing private and no use without a limit.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -1209,14 +1214,22 @@ export const proposeProvider = defineAction({
     state: z
       .enum(["waiting", "connected"])
       .describe(
-        "waiting: for an admin to connect it. connected: it is already, and answers; nothing was proposed.",
+        "waiting: for an admin's yes. connected: it is, and answers; nothing is left to do.",
       ),
-    proposal: z.string().nullable().describe("The proposal's id."),
+    proposal: z.string().nullable().describe("The request's id."),
     provider: z
       .string()
       .nullable()
       .describe("The id of the connected provider with this address."),
-    settingsUrl: z.string().describe("Where an admin connects it."),
+    problem: connectProblem
+      .nullable()
+      .describe(
+        "Why the last try to connect it failed (get_fixer_status). Null: not tried yet, or connected.",
+      ),
+    approvalUrl: z
+      .string()
+      .nullable()
+      .describe("Where an admin connects it or declines. Null: connected."),
   }),
   async run(ctx, input) {
     const result = await proposeFixer(ctx.db, {
@@ -1226,12 +1239,13 @@ export const proposeProvider = defineAction({
       now: ctx.now,
     })
     if (!result.ok) return result
-    const { proposal, provider } = result
+    const { proposal, provider, problem } = result
     return ok({
       state: proposal ? ("waiting" as const) : ("connected" as const),
       proposal,
       provider,
-      settingsUrl: absolute(paths.settings("fixer")),
+      problem,
+      approvalUrl: proposal && absolute(paths.connectProvider(proposal)),
     })
   },
 })
@@ -1400,7 +1414,7 @@ export const actions: AnyAction[] = [
   getFixerStatus,
   setFixerPause,
   updateProvider,
-  proposeProvider,
+  requestProvider,
   discardProviderProposal,
   setChoice,
   disconnectProvider,

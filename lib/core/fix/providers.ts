@@ -79,11 +79,12 @@ function whyNot(statuses: number[]): ConnectProblem {
  * Connects one that answers, as the last in the order. It gets nothing private
  * and, where it shows no limit, no work at all until an admin says so. The
  * same address again only takes the new token. A proposal of that address ends,
- * or keeps why it did not work.
+ * or keeps why it did not work. `enabled` false: a new one is connected, but no
+ * run starts there yet.
  */
 export async function connectFixer(
   db: Db,
-  input: { url: string; token: string },
+  input: { url: string; token: string; enabled?: boolean },
   now: Date,
   /** Tests: answer requests in process. */
   options: Pick<ClaudeSessionsOptions, "fetch"> = {},
@@ -126,6 +127,7 @@ export async function connectFixer(
           id,
           url,
           tokenBox,
+          enabled: input.enabled ?? true,
           privateRepos: false,
           uncapped: false,
           position: Math.max(0, ...rows.map((one) => one.position)) + 1,

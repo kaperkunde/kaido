@@ -1,12 +1,20 @@
 import { coreOf, fakeHarness } from "@kaperkunde/agent-sessions/conformance"
 import { createSessionsMcpServer } from "@kaperkunde/agent-sessions/mcp"
 import { createMcpHandler } from "@modelcontextprotocol/server"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 
 import {
   discardProviderProposal,
   getFixerStatus,
-  proposeProvider,
+  requestProvider,
   updateProvider,
 } from "@/lib/core/actions/fix"
 import { executeAction, type AnyAction } from "@/lib/core/contracts/action"
@@ -14,6 +22,7 @@ import { overrides } from "@/lib/core/overrides"
 import { secretBox } from "@/lib/core/security/secrets"
 import { FIXERS } from "@/lib/strings/fixers"
 import { createTestDb, type TestDb } from "@/test/db"
+import { mcpCall } from "@/test/mcp"
 import { makeAdmin, makeFixRun, makeIssue, makeRepo } from "@/test/factories"
 import { fakeFixer, resetOverrides, useFakes } from "@/test/fakes"
 
@@ -27,6 +36,13 @@ import {
   providerUrl,
   updateFixer,
 } from "./providers"
+
+/** What Kaido would send to a provider's address. */
+const reached = vi.hoisted(() => vi.fn())
+vi.mock("./reach", async (original) => ({
+  ...(await original<object>()),
+  reach: reached,
+}))
 
 const URL_ = "https://sessions.example.org/mcp"
 const now = new Date("2026-12-22T16:30:00Z")
@@ -139,7 +155,7 @@ describe("a proposed provider", () => {
     const ctx = { db: test.db, admin, orgId: null, now, door: "mcp" as const }
     return executeAction(action, ctx, input)
   }
-  const propose = (url = URL_) => act(proposeProvider, { url })
+  const propose = (url = URL_) => act(requestProvider, { url })
   const proposals = async () => {
     const status = await act(getFixerStatus)
     return status.ok ? (status.proposals as object[]) : []
@@ -151,7 +167,8 @@ describe("a proposed provider", () => {
       ok: true,
       state: "waiting",
       provider: null,
-      settingsUrl: expect.stringMatching(/\/settings\/fixer$/),
+      problem: null,
+      approvalUrl: expect.stringMatching(/\/settings\/fixer\/connect\/\w+$/),
     })
     expect(await propose()).toEqual(first)
     expect(await proposals()).toMatchObject([
@@ -174,6 +191,7 @@ describe("a proposed provider", () => {
       fetch: async () => new Response("no", { status: 401 }),
     })
     expect(await proposals()).toMatchObject([{ problem: "token_refused" }])
+    expect(await propose()).toEqual({ ...result, problem: "token_refused" })
     const proposal = result.ok && result.proposal
     expect(await act(discardProviderProposal, { proposal })).toMatchObject({
       ok: true,
@@ -189,6 +207,7 @@ describe("a proposed provider", () => {
       state: "connected",
       provider: id,
       proposal: null,
+      approvalUrl: null,
     })
     await updateFixer(test.db, id, { privateRepos: true })
     const fixer = overrides.fixers![id]!
@@ -201,6 +220,57 @@ describe("a proposed provider", () => {
     expect(
       await test.db.fixerConnection.findUnique({ where: { id } }),
     ).toMatchObject({ privateRepos: true })
+  })
+
+  it("is connected over MCP with a person's yes alone, and starts off", async () => {
+    const caller = { db: test.db, admin: await makeAdmin(test.db) }
+    const call = async (name: string, args = {}) => {
+      const { isError, structuredContent } = await mcpCall(caller, name, args)
+      return { isError: isError ?? false, data: structuredContent }
+    }
+    // A token has no place in it, and nothing is kept of one that is sent.
+    const refused = await call("connect_fixer_provider", {
+      url: URL_,
+      token: "token-1",
+    })
+    expect(refused.isError).toBe(true)
+    expect(await test.db.fixerProposal.count()).toBe(0)
+
+    const asked = await call("connect_fixer_provider", { url: URL_ })
+    expect(asked.data).toMatchObject({ state: "waiting", provider: null })
+    expect(reached).not.toHaveBeenCalled()
+    expect(await test.db.fixerConnection.count({ where: { url: URL_ } })).toBe(
+      0,
+    )
+
+    const result = await connectFixer(
+      test.db,
+      { url: URL_, token: "token-1", enabled: false },
+      now,
+      server(),
+    )
+    if (!result.ok) throw new Error(result.message)
+    overrides.fixers = { [result.id]: fakeFixer() }
+    const off = { enabled: false, privateRepos: false, uncapped: false }
+    const status = await call("get_fixer_status")
+    expect(status.data).toMatchObject({
+      providers: [
+        { id: "install", url: null },
+        { id: result.id, url: URL_, state: "ready", ...off },
+      ],
+      proposals: [],
+    })
+    expect(JSON.stringify(status.data)).not.toContain("token-1")
+    const again = await call("connect_fixer_provider", { url: URL_ })
+    expect(again.data).toMatchObject({
+      state: "connected",
+      provider: result.id,
+    })
+    // A new token turns nothing on or off.
+    await connect("token-2")
+    expect(
+      await test.db.fixerConnection.findUnique({ where: { id: result.id } }),
+    ).toMatchObject(off)
   })
 
   it("holds no secret, and only so many wait", async () => {

@@ -5,6 +5,9 @@ export const paths = {
   home: () => "/",
   about: () => "/about",
   signIn: () => "/sign-in",
+  /** Then back to `connectProvider`. */
+  signInToConnect: (request: string) =>
+    `/sign-in?connect=${encodeURIComponent(request)}`,
   /** For reporters. An admin's link is Better Auth's. */
   signInLink: (token: string) =>
     `/sign-in/link?token=${encodeURIComponent(token)}`,
@@ -66,6 +69,10 @@ export const paths = {
       | "outages"
       | "pcp",
   ) => `/settings/${page}`,
+
+  /** Where an admin answers an agent's request to connect a session provider. */
+  connectProvider: (request: string) =>
+    `/settings/fixer/connect/${encodeURIComponent(request)}`,
 
   apiReports: () => "/api/v1/reports",
   /** Without a key, for an app whose portal is on. */
