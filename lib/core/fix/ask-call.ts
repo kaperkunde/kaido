@@ -162,12 +162,21 @@ export const askCallRules = ({ url, file }: AskCall) =>
     `  Put right what it says is wrong and send it again. Once it answers "asked": true, end as above, but leave the form out of the message. If the call cannot be made or keeps failing, keep the form in the message.`,
   ].join("\n")
 
-/** For a task, by the kind of run. What to call is in the tools themselves. */
+const TOOLS_OF = "of an MCP server of Kaido"
+
+/**
+ * For a task, by the kind of run, where the session gets the tools
+ * (`session-tools.ts`). What to call is in the tools themselves.
+ */
 export const endToolRules = (names: readonly string[], { keyCall }: AskCall) =>
   [
-    `- If you have the tools ${names.join(", ")} of an MCP server of Kaido, end with one of them in place of a last message or a form that these rules ask for: what is wrong comes back at once. ${toolCodeRule(keyCall)} Then end your turn with one short sentence.`,
+    `- If you have the tools ${names.join(", ")} ${TOOLS_OF}, end with one of them in place of a last message or a form that these rules ask for: what is wrong comes back at once. ${toolCodeRule(keyCall)} Then end your turn with one short sentence.`,
     "  Without them, or if they keep failing, end as these rules say.",
   ].join("\n")
+
+/** Whether a run's session was told of them, for what it is sent later. */
+export const toldOfTools = (run: { taskText: string | null }) =>
+  run.taskText?.includes(TOOLS_OF) ?? false
 
 const FALLBACK = `Put the form after ${ASK_MARK} at the end of your last message instead.`
 

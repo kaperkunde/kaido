@@ -61,9 +61,19 @@ async function pass(minutes = 1) {
 const read = (id: string) => test.db.fixRun.findUniqueOrThrow({ where: { id } })
 const keyIn = (task: string) => keyFor(test.db, task)
 
-async function running() {
+/** What a repository commits so that its sessions get the tools. */
+const setUp = (fullName: string, address = "https://kaido.example") =>
+  fakes.forge.texts.set(`${fullName}:.mcp.json`, {
+    before: null,
+    after: JSON.stringify({
+      mcpServers: { any: { type: "http", url: `${address}/mcp/session` } },
+    }),
+  })
+
+async function running(prepare: (fullName: string) => void = setUp) {
   const app = await makeApp(test.db)
   const repo = await makeRepo(test.db, { appId: app.id })
+  prepare(repo.fullName)
   const issue = await makeIssue(test.db, {
     appId: app.id,
     status: "fix_running",
@@ -140,6 +150,27 @@ describe("the tools", () => {
     expect(first.failed).toBe(false)
     const second = await call("end_without_change", { key: code, ...given })
     expect(second.text).toContain("not valid")
+  })
+
+  it.each<[string, (fullName: string) => void]>([
+    ["has no .mcp.json", () => {}],
+    ["names another server", (name) => setUp(name, "https://other.example")],
+    [
+      "has one that cannot be read",
+      (name) =>
+        fakes.forge.texts.set(`${name}:.mcp.json`, {
+          before: null,
+          after: "{",
+        }),
+    ],
+    ["is not there to read", () => (fakes.forge.refuseTexts = true)],
+  ])("are not named where the repository %s", async (_, prepare) => {
+    const { key, task } = await running(prepare)
+    for (const name of FIX_END_TOOLS) expect(task).not.toContain(name)
+    expect(task).not.toContain("MCP server")
+    // It still asks by the call, and ends in words.
+    expect(key).toBeTruthy()
+    expect(task).toContain("KAIDO-ABANDON:")
   })
 
   it("want the key of a run at work, and count its calls", async () => {
@@ -434,9 +465,10 @@ describe("a pull request run", () => {
     () => fakes,
   )
 
-  async function atWork() {
+  async function atWork(tools = true) {
     bench.reset()
     const repo = await bench.repo()
+    if (tools) setUp(repo.fullName)
     bench.open(repo.fullName, 1)
     await requestMerge(test.db, {
       orgId: repo.orgId,
@@ -453,7 +485,9 @@ describe("a pull request run", () => {
     await bench.pass()
     const run = await bench.run(repo.id)
     const { task } = fakes.fixer.sessions.get(run.sessionId!)!.run
-    for (const name of PULL_END_TOOLS) expect(task).toContain(name)
+    for (const name of PULL_END_TOOLS) {
+      expect(task.includes(name)).toBe(tools)
+    }
     const end = async () => {
       fakes.fixer.set(run.sessionId!, {
         state: "turn_ended",
@@ -464,6 +498,10 @@ describe("a pull request run", () => {
     }
     return { key: (await keyIn(task))!, end }
   }
+
+  it("is told of no tools that it lacks", async () => {
+    expect((await atWork(false)).key).toBeTruthy()
+  })
 
   it("asks a person with its own choices", async () => {
     const { key, end } = await atWork()

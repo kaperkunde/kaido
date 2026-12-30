@@ -441,6 +441,13 @@ export const TEST_RULE =
 export const SAVED_OUTPUT_RULE =
   "- When long output was saved to a file for you, read and search that file with your Read and Grep tools, never with a shell command: a command there can stop you for a permission."
 
+/**
+ * To every session: whole files fill its context, and it then reads the same
+ * code again. A default, so the team's instructions can say otherwise.
+ */
+export const READING_RULE =
+  "- Unless the team's instructions say otherwise, read only what you need: search first, then read the lines that matter, one large file at a time, also in long output. For wide exploration of work with several parts, use a subagent that returns a short digest, if you have one."
+
 /** Checks that are queued: no machine is free to run them. */
 export const MACHINE = {
   chip: "Waits for a free machine",

@@ -34,6 +34,7 @@ import type { PullVerdict } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import {
   CHECKS,
+  READING_RULE,
   SAVED_OUTPUT_RULE,
   SCRATCH_RULE,
   TEST_RULE,
@@ -108,6 +109,8 @@ export type PullTaskInput = Instructions & {
   reruns: boolean
   /** How the session asks a person by a call. Null: in its last message. */
   askCall?: AskCall | null
+  /** With a key: the repository gives it the tools to end with. */
+  endTools?: boolean
 }
 
 const VERDICTS: Record<Exclude<PullVerdict, "step">, string> = {
@@ -254,6 +257,7 @@ export function buildPullTask(input: PullTaskInput): string {
     TEST_RULE,
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
+    READING_RULE,
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.reruns ? outsideRules(input.repo) : null,
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,
@@ -261,7 +265,9 @@ export function buildPullTask(input: PullTaskInput): string {
     "<in one or two plain sentences: what is in the way, and what the person must do and where>",
     ...PULL_ASK_RULES,
     input.askCall ? askCallRules(input.askCall) : null,
-    input.askCall ? endToolRules(PULL_END_TOOLS, input.askCall) : null,
+    input.askCall && input.endTools
+      ? endToolRules(PULL_END_TOOLS, input.askCall)
+      : null,
     `- If it is fine in itself, but must not be merged and deployed before a step outside the code is done, start your last message with a line \`${STEP_MARK} <which step, in one or two plain sentences>\`. An example is a database image of a new major version: checks start with an empty database, and the real data has to be moved first. Only what you find in the code decides that. Push what gets its checks green all the same, and put your note below that line. A person then decides.`,
     ...(input.judge ? JUDGE_RULES : LEAVE_RULES),
     `${

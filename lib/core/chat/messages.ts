@@ -5,7 +5,7 @@ import type { Db } from "@/lib/db"
 import { Prisma, type Message } from "@/lib/generated/prisma/client"
 import type { MessageFrom } from "@/lib/generated/prisma/enums"
 
-import { REPLY_RULE } from "./reply-rule"
+import { replyRule } from "./reply-rule"
 
 /**
  * What is said about an issue or a pull request: the chat, and the comments on
@@ -159,6 +159,7 @@ function lineOf({ from, body, authorName, comment }: Message): string {
 export async function pullTalk(
   db: Db,
   run: { orgId: string; repoId: string; prNumber: number },
+  tools: boolean,
 ): Promise<{ said: string | null; replyRule: string | null }> {
   const about = {
     orgId: run.orgId,
@@ -169,6 +170,6 @@ export async function pullTalk(
   })
   return {
     said: await saidBefore(db, about, { persons: true }),
-    replyRule: waiting > 0 ? REPLY_RULE : null,
+    replyRule: waiting > 0 ? replyRule(tools) : null,
   }
 }

@@ -1,5 +1,6 @@
 import { addMessage } from "@/lib/core/chat/messages"
-import { REPLY_RULE } from "@/lib/core/chat/reply-rule"
+import { replyRule } from "@/lib/core/chat/reply-rule"
+import { toldOfTools } from "@/lib/core/fix/ask-call"
 import { fixerOf } from "@/lib/core/fix/fixer"
 import { scrub } from "@/lib/core/fix/scrub"
 import type { Db } from "@/lib/db"
@@ -33,9 +34,13 @@ export const markHeard = (db: Db, messages: Message[], now: Date | null) =>
   })
 
 /** As a session gets it that is told more than this. */
-export const unheardWords = (messages: Message[]) =>
+export const unheardWords = (run: PullRun, messages: Message[]) =>
   messages.length > 0
-    ? [COMMENTS.message, ...messages.map(({ body }) => scrub(body)), REPLY_RULE]
+    ? [
+        COMMENTS.message,
+        ...messages.map(({ body }) => scrub(body)),
+        replyRule(toldOfTools(run)),
+      ]
     : []
 
 /**
@@ -65,7 +70,7 @@ export async function tellUnheard(
   await markHeard(db, messages, now)
   const sent = await fixer.send(
     run.sessionId,
-    unheardWords(messages).join("\n\n"),
+    unheardWords(run, messages).join("\n\n"),
   )
   if (sent.ok) return true
   await markHeard(db, messages, null)

@@ -1381,6 +1381,10 @@ wizard does not take it for the user's own first app.
   on that one's branch, with its version of them: its task says where to read
   the right one. That is an instruction, not a lock. A fix task with no room
   left goes without it: its session starts from the base branch anyway.
+- Every task also says to search first and read only the lines that matter
+  (`READING_RULE`), so that a session does not fill its context with whole files.
+  It is a default: it gives way to these instructions, and a fix task with no
+  room left goes without it.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
@@ -1588,7 +1592,12 @@ that fills a seam there must keep honouring its override.
   no MCP server of its own, so a team adds it to the repository's `.mcp.json`.
   That is the same for every session, so each call names its run by an
   argument. That is part of the conversation too, so it is a code for one call,
-  which `POST /api/v1/key` gives for the key. Listing the tools takes none. It is not the admins' server.
+  which `POST /api/v1/key` gives for the key. Listing the tools
+  takes none. It is not the admins' server.
+- A task, and what a session is sent later, names those tools only where the
+  session gets them: `hasSessionTools` (`lib/core/fix/session-tools.ts`) looks for
+  this address in that file, and a session with several repositories does not load
+  it. Where that is not known, the task says it in words only.
 - A tool writes the last message that the task describes, checks it with what
   reads such a message, and keeps it (`AskKey.said`). `withSaid` puts it in place
   of the last message once the turn has ended, so an end means one thing however
