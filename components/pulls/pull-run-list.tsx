@@ -1,3 +1,4 @@
+import { RanOn, type RunSession } from "@/components/fix/ran-on"
 import { StateLine } from "@/components/cards/state-line"
 import { CardList } from "@/components/shared/card-list"
 import type { StateView } from "@/lib/core/state/types"
@@ -8,6 +9,7 @@ import { PULLS } from "@/lib/strings/pulls"
 import { Words } from "./words"
 
 type Row = {
+  ranOn: RunSession
   id: string
   repo: string
   number: number
@@ -32,7 +34,15 @@ export function PullRunList({
         href={(run) => paths.pullRun(run.id)}
         columns={[
           { header: RUNS.pullRequest, cell: (run) => `#${run.number}` },
-          { header: RUNS.repo, cell: (run) => run.repo },
+          {
+            header: RUNS.repo,
+            cell: (run) => (
+              <>
+                {run.repo}
+                <RanOn ranOn={run.ranOn} compact />
+              </>
+            ),
+          },
           {
             header: RUNS.state,
             cell: (run) =>

@@ -56,6 +56,7 @@ type Row = Prisma.FixRunGetPayload<{ include: typeof runInclude }>
 
 export function runSummary(run: Row) {
   return {
+    ranOn: ranOnView(run),
     id: run.id,
     number: run.number,
     state: run.state,
@@ -130,7 +131,6 @@ export async function runDetail(db: Db, run: Row) {
       private: read.private,
     })),
     sessionUrl: run.sessionUrl,
-    ranOn: ranOnView(run),
     prNumber: run.prNumber,
     ciState: run.ciState,
     summary: run.summary,

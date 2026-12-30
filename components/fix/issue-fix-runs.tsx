@@ -1,3 +1,4 @@
+import { RanOn } from "@/components/fix/ran-on"
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import Link from "next/link"
 
@@ -41,6 +42,7 @@ export async function IssueFixRuns({ orgId, issueId }: IssueFixRunsProps) {
               >
                 <span className="min-w-0 break-all">
                   {RUNS.run} #{run.number} · {run.repo}
+                  <RanOn ranOn={run.ranOn} compact />
                 </span>
                 <StateLine state={views.get(run.id)!.state} />
                 {run.waitsOutside && (

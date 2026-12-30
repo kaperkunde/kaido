@@ -898,6 +898,7 @@ export const stopPullFixer = defineAction({
 })
 
 const runSummary = z.object({
+  ranOn,
   id: z.string(),
   repo: z.string(),
   number: z.number().int(),
@@ -924,6 +925,7 @@ function summary(
   run: Prisma.PullRunGetPayload<typeof runRow>,
 ): z.output<typeof runSummary> {
   return {
+    ranOn: ranOnView(run),
     id: run.id,
     repo: run.repo.fullName,
     number: run.prNumber,
@@ -993,7 +995,6 @@ export const getPullRun = defineAction({
       askedBy: z.string().nullable(),
       mergeBy: z.string().nullable(),
       sessionUrl: z.string().nullable(),
-      ranOn,
       note: z.string().nullable(),
       blockedOn: z.string().nullable(),
       block,
@@ -1029,7 +1030,6 @@ export const getPullRun = defineAction({
         askedBy: run.askedBy,
         mergeBy: run.mergeBy,
         sessionUrl: run.sessionUrl,
-        ranOn: ranOnView(run),
         note: run.note,
         blockedOn: run.blockedOn,
         block: await blockOfRun(ctx.db, run),

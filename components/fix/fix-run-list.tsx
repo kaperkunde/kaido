@@ -1,3 +1,4 @@
+import { RanOn, type RunSession } from "@/components/fix/ran-on"
 import { CardList } from "@/components/shared/card-list"
 import { StateLine } from "@/components/cards/state-line"
 import type { StateView } from "@/lib/core/state/types"
@@ -6,6 +7,7 @@ import type { FixStrategy } from "@/lib/generated/prisma/enums"
 import { REPRODUCE, RUNS, STRATEGY } from "@/lib/strings/fix"
 
 export type FixRunRow = {
+  ranOn: RunSession
   id: string
   number: number
   strategy: FixStrategy
@@ -27,7 +29,15 @@ export function FixRunList({ runs }: { runs: FixRunRow[] }) {
           header: RUNS.run,
           cell: (run) => `#${run.number} · ${RUNS.issue} #${run.issueNumber}`,
         },
-        { header: RUNS.repo, cell: (run) => run.repo },
+        {
+          header: RUNS.repo,
+          cell: (run) => (
+            <>
+              {run.repo}
+              <RanOn ranOn={run.ranOn} compact />
+            </>
+          ),
+        },
         {
           header: RUNS.strategy,
           cell: (run) =>

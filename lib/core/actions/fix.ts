@@ -289,6 +289,7 @@ export const findings = z
   )
 
 const summary = z.object({
+  ranOn,
   id: z.string(),
   number: z.number().int(),
   state,
@@ -395,7 +396,6 @@ const detail = summary.extend({
     .array(z.object({ repo: z.string(), private: z.boolean().nullable() }))
     .describe("The repositories its session also has, to read only."),
   sessionUrl: z.string().nullable(),
-  ranOn,
   prNumber: z.number().int().nullable(),
   ciState: z.string().nullable(),
   summary: z.string().nullable(),
