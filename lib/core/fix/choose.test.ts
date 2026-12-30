@@ -13,7 +13,7 @@ import { chooseHow, updateFixer } from "./providers"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
-import { pauseView, setPause } from "./usage"
+import { pauseView, setPause, STOP_STARTING_AT } from "./usage"
 
 /** Several session providers, and which one a new session starts on. */
 
@@ -171,6 +171,69 @@ describe("in order", () => {
     const back = await queue()
     await pass()
     expect((await read(back.id)).fixerId).toBe("install")
+  })
+
+  it("goes to the next from a provider's maximum on, 90% at first", async () => {
+    await inOrder()
+    const goesTo = async (used: number) => {
+      main.plan = plan(used)
+      const { id } = await queue()
+      await pass()
+      return (await read(id)).fixerId
+    }
+    expect(await goesTo(89)).toBe("install")
+    expect(await goesTo(90)).toBe("second")
+    // A higher maximum counts at once, not only after the reset.
+    await updateFixer(test.db, "install", { maxPercent: 98 }, now)
+    expect(await goesTo(97)).toBe("install")
+    await updateFixer(test.db, "install", { maxPercent: 40 }, now)
+    now = new Date(now.getTime() + 5 * MINUTE)
+    expect(await goesTo(40)).toBe("second")
+  })
+
+  it("waits once all are at their maximum, also with extra usage", async () => {
+    await inOrder()
+    await updateFixer(test.db, "second", { maxPercent: 50 }, now)
+    main.plan = plan(100, { extra: true })
+    second.plan = plan(50)
+    const { id } = await queue()
+    await pass()
+    expect((await read(id)).state).toBe("queued")
+    expect(await pauseView(test.db, now)).toMatchObject({ reason: "usage" })
+
+    // All of it: then the plan goes on for money.
+    await updateFixer(test.db, "install", { maxPercent: 100 }, now)
+    await pass()
+    expect((await read(id)).fixerId).toBe("install")
+  })
+
+  it("keeps the maximum where the reset is not known, but for a press", async () => {
+    await inOrder()
+    await updateFixer(test.db, "second", { enabled: false })
+    main.plan = {
+      extra: false,
+      windows: [{ usedPercent: 92, resetsAt: null, shared: true }],
+    }
+    const { id } = await queue()
+    await pass()
+    await pass(31)
+    await pass(31)
+    expect((await read(id)).state).toBe("queued")
+    await setPause(test.db, false, "Ann", now)
+    await pass()
+    expect((await read(id)).state).toBe("session_running")
+  })
+
+  it("has no maximum of its own while the choice is automatic", async () => {
+    await inOrder()
+    await updateFixer(test.db, "second", { enabled: false })
+    main.plan = plan(STOP_STARTING_AT - 1)
+    const { id } = await queue()
+    await pass()
+    expect((await read(id)).state).toBe("queued")
+    await chooseHow(test.db, { choice: "automatic" }, now)
+    await pass()
+    expect((await read(id)).state).toBe("session_running")
   })
 
   it("passes over one that does not start, at no cost of a try", async () => {

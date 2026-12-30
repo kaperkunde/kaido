@@ -31,7 +31,6 @@ import {
   chooseHow,
   connectProblem,
   disconnectFixer,
-  fixerChoice,
   updateFixer,
 } from "@/lib/core/fix/providers"
 import {
@@ -58,7 +57,12 @@ import {
   saveFixSetup,
 } from "@/lib/core/fix/setup"
 import { UNFINISHED_STATES } from "@/lib/core/fix/states"
-import { pauseView, setPause, type PauseView } from "@/lib/core/fix/usage"
+import {
+  fixerChoice,
+  pauseView,
+  setPause,
+  type PauseView,
+} from "@/lib/core/fix/usage"
 import {
   FindingHold,
   FixerChoice,
@@ -112,6 +116,11 @@ const providerView = fixerView.extend({
   enabled: z.boolean().describe("New sessions may start there."),
   privateRepos: z.boolean().describe("It may get what is private."),
   uncapped: z.boolean().describe("It is used although it shows no limit."),
+  maxPercent: z
+    .number()
+    .describe(
+      "How much of its usage limit may be used, in percent, while choice is order. From there on no session starts there.",
+    ),
   signsIn: z.boolean().describe("An account is signed in there."),
   usage: z
     .object({
@@ -125,7 +134,7 @@ const providerView = fixerView.extend({
   limited: z
     .object({ triesAt: z.string().nullable() })
     .nullable()
-    .describe("Out of usage, and when it is tried again."),
+    .describe("Out of usage or at its maximum, and when it is tried again."),
 })
 
 const view = (status: FixerStatusView) => ({
@@ -1170,7 +1179,7 @@ export const updateProvider = defineAction({
   name: "update_fixer_provider",
   title: "Change a session provider",
   description:
-    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit. Only a person allows it more, in the browser, under Settings, Fixer. Sessions it has go on either way.",
+    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit, or when an admin says how much of its usage limit fixes may use. Only a person allows it private work or use without a limit, in the browser, under Settings, Fixer. Sessions it has go on either way.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -1192,10 +1201,20 @@ export const updateProvider = defineAction({
       .describe(
         "False: it is not used while it shows no limit. Left out: unchanged.",
       ),
+    // No more than the automatic choice gives, which any agent can turn on.
+    maxPercent: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe(
+        "From this much of its usage limit on, in percent, no session starts there. It counts only while set_fixer_choice is order. With 100, a plan that goes on for extra money does. Left out: unchanged.",
+      ),
   }),
   output: z.object({ provider: z.string() }),
   async run(ctx, { provider: at, ...change }) {
-    return updateFixer(ctx.db, at, change)
+    return updateFixer(ctx.db, at, change, ctx.now)
   },
 })
 
@@ -1276,7 +1295,7 @@ export const setChoice = defineAction({
   name: "set_fixer_choice",
   title: "Choose how a session provider is picked",
   description:
-    "Use this when an admin says how Kaido picks the session provider of a new run. automatic: by how much usage each has left and what the run needs. order: the first in the order that has usage left; once its limit resets, new runs go back to it.",
+    "Use this when an admin says how Kaido picks the session provider of a new run. automatic: by how much usage each has left and what the run needs. order: the first in the order that is below its maximum (maxPercent of update_fixer_provider); once its limit resets, new runs go back to it.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -1291,7 +1310,7 @@ export const setChoice = defineAction({
   }),
   output: z.object({ choice }),
   async run(ctx, input) {
-    return chooseHow(ctx.db, input)
+    return chooseHow(ctx.db, input, ctx.now)
   },
 })
 

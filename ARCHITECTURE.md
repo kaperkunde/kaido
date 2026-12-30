@@ -853,7 +853,10 @@ wizard does not take it for the user's own first app.
   (`lib/core/fix/limit.ts`). A session could write those words itself: all it
   would get is a pause.
 - From `STOP_STARTING_AT` percent of a limit that all sessions share, none
-  starts; those at work go on.
+  starts; those at work go on. In an admin's own order it is each provider's
+  `maxPercent` instead (`stopAt`), which also holds where the plan would go on
+  for extra money, unless it is 100. A change of it looks again at those that
+  are stopped (`lookAgain`).
 - A run whose session stopped on the limit is `queued` with `limitedAt` and its
   session id: no time limit counts, no try is used up and nobody is asked. It
   goes on by the same way as one that waited for an answer, before the rest of

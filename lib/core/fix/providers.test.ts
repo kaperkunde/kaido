@@ -32,10 +32,10 @@ import {
   chooseHow,
   connectFixer,
   disconnectFixer,
-  fixerChoice,
   providerUrl,
   updateFixer,
 } from "./providers"
+import { fixerChoice } from "./usage"
 
 /** What Kaido would send to a provider's address. */
 const reached = vi.hoisted(() => vi.fn())
@@ -308,6 +308,23 @@ describe("the settings", () => {
       })
     }
     expect(await row()).toMatchObject(off)
+  })
+
+  it("take a maximum in percent, as an action", async () => {
+    const id = await connected()
+    const admin = await makeAdmin(test.db)
+    const ctx = { db: test.db, admin, orgId: null, now }
+    const max = async () =>
+      (await fixerProviders(test.db, now)).find((one) => one.id === id)
+        ?.maxPercent
+    expect(await max()).toBe(90)
+    const set = (maxPercent: number) =>
+      executeAction(updateProvider, ctx, { provider: id, maxPercent })
+    expect(await set(60)).toMatchObject({ ok: true })
+    for (const wrong of [0, 101, 50.5]) {
+      expect(await set(wrong)).toMatchObject({ code: "INVALID" })
+    }
+    expect(await max()).toBe(60)
   })
 
   it("keeps an order of all of them, and how one is chosen", async () => {

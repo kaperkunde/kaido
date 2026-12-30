@@ -3,8 +3,10 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type { Fixer, FixerUsage } from "@/lib/core/contracts/fixer"
 import type { Db } from "@/lib/db"
 import type { FixerConnection } from "@/lib/generated/prisma/client"
+import type { FixerChoice } from "@/lib/generated/prisma/enums"
 import { LIMIT } from "@/lib/strings/fix"
 
+import { SETTINGS_ID } from "./findings"
 import { fixerById, fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
 import type { Limit } from "./limit"
 import { wakeRepo } from "./queue"
@@ -22,7 +24,8 @@ import { NOT_WAITING } from "./states"
 const MINUTE = 60_000
 /**
  * From this much of a shared limit on, in percent, no session starts any more:
- * what is left is for the ones at work, so that they can finish.
+ * what is left is for the ones at work, so that they can finish. In an admin's
+ * own order each provider has a maximum of its own instead (`stopAt`).
  */
 export const STOP_STARTING_AT = 95
 const REACHED = 100
@@ -83,6 +86,20 @@ async function write(db: Db, id: string, data: Pause) {
 /** Whether a person paused all of them. */
 export const pausedByPerson = async (db: Db): Promise<boolean> =>
   (await read(db, INSTALL))?.pausedAt != null
+
+export async function fixerChoice(db: Db): Promise<FixerChoice> {
+  const settings = await db.installSettings.findUnique({
+    where: { id: SETTINGS_ID },
+    select: { fixerChoice: true },
+  })
+  return settings?.fixerChoice ?? "automatic"
+}
+
+/** From how much of a shared limit on nothing starts at a provider. */
+export const stopAt = (
+  row: Pick<FixerConnection, "maxPercent">,
+  choice: FixerChoice,
+): number => (choice === "order" ? row.maxPercent : STOP_STARTING_AT)
 
 const NO_LIMIT = {
   limitedAt: null,
@@ -283,11 +300,14 @@ export async function roomAt(
   if (row.nextStartAt && row.nextStartAt > now) return null
   const usage = await fixerOfRow(row).usage()
   // A person who says "try now" may use up what is left (`tryAgain`).
-  const pressed = row.limitedAt && !row.limitResetsAt
-  const limit =
-    usage.ok &&
-    !usage.extra &&
-    reached(usage, pressed ? REACHED : STOP_STARTING_AT, now)
+  const pressed =
+    row.limitedAt && !row.limitResetsAt && row.limitPercent === null
+  const choice = await fixerChoice(db)
+  const stop = pressed ? REACHED : stopAt(row, choice)
+  // A maximum below the limit holds also where the plan goes on for money.
+  const goesOn =
+    usage.ok && usage.extra && (choice === "automatic" || stop >= REACHED)
+  const limit = usage.ok && !goesOn && reached(usage, stop, now)
   if (!limit) return { usage }
   await waitFor(db, row.id, row, limit, now)
   return null
@@ -393,7 +413,23 @@ export async function endIdlePause(db: Db, now: Date): Promise<void> {
 export async function tryAgain(db: Db, id: string, now: Date): Promise<void> {
   await db.fixerConnection.updateMany({
     where: { id, limitedAt: { not: null } },
-    data: { limitTriedAt: null, limitResetsAt: null, nextStartAt: now },
+    data: {
+      limitTriedAt: null,
+      limitResetsAt: null,
+      limitPercent: null,
+      nextStartAt: now,
+    },
+  })
+}
+
+/**
+ * How much may be used has changed: those that are stopped are looked at anew,
+ * not only once their limit resets. One that still has no room waits on.
+ */
+export async function lookAgain(db: Db, now: Date, id?: string) {
+  await db.fixerConnection.updateMany({
+    where: { id, limitedAt: { not: null }, limitTriedAt: null },
+    data: { nextStartAt: now },
   })
 }
 

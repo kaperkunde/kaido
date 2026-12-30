@@ -36,6 +36,7 @@ export type ProviderRow = {
   enabled: boolean
   privateRepos: boolean
   uncapped: boolean
+  maxPercent: number
   signsIn: boolean
   state: keyof typeof FIXER.state
   detail: string | null
@@ -58,6 +59,8 @@ export type ProposalRow = {
   throughAgent: boolean
   problem: keyof typeof FIXERS.problems | null
 }
+
+const FIVES = Array.from({ length: 20 }, (_, index) => (index + 1) * 5)
 
 /** Where fixes run, and which one a new run gets. */
 export function Providers({
@@ -122,6 +125,7 @@ export function Providers({
               <Provider
                 provider={one}
                 settings={several || !one.install}
+                inOrder={choice === "order"}
                 place={several && choice === "order" ? index + 1 : null}
               >
                 {several && choice === "order" && (
@@ -179,11 +183,13 @@ export function Providers({
 function Provider({
   provider,
   settings,
+  inOrder,
   place,
   children,
 }: {
   provider: ProviderRow
   settings: boolean
+  inOrder: boolean
   place: number | null
   children?: React.ReactNode
 }) {
@@ -240,6 +246,32 @@ function Provider({
           signedIn={provider.state === "ready"}
           loginUrl={provider.loginUrl}
         />
+      )}
+      {inOrder && usage && (
+        <Field label={FIXERS.max} htmlFor={`max-${id}`} hint={FIXERS.maxHint}>
+          <Select
+            id={`max-${id}`}
+            className="min-h-11"
+            value={provider.maxPercent}
+            disabled={pending}
+            onChange={(event) => {
+              const maxPercent = Number(event.target.value)
+              run(
+                () => updateFixerProviderAction({ provider: id, maxPercent }),
+                () => router.refresh(),
+              )
+            }}
+          >
+            {/* An agent can set one between. */}
+            {[...new Set([...FIVES, provider.maxPercent])]
+              .toSorted((a, b) => a - b)
+              .map((percent) => (
+                <option key={percent} value={percent}>
+                  {percent}%
+                </option>
+              ))}
+          </Select>
+        </Field>
       )}
       {settings && (
         <>

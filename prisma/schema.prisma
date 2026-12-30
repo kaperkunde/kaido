@@ -366,6 +366,9 @@ model FixerConnection {
   privateRepos   Boolean   @default(true)
   /// Whether it is used although it shows no limit: it may cost money.
   uncapped       Boolean   @default(true)
+  /// In an admin's own order: from this much of its usage limit on, in percent,
+  /// no session starts there.
+  maxPercent     Int       @default(90)
   /// Whether an account is signed in there, or it has a key of its own.
   signsIn        Boolean   @default(true)
   /// What it last said of its usage: { percent, resetsAt, extra }. Null: it
