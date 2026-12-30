@@ -1,4 +1,4 @@
-import { REASON, stateTitle, testedWith } from "@/lib/strings/state"
+import { fixLimit, REASON, stateTitle, testedWith } from "@/lib/strings/state"
 import type {
   CloseReason,
   FixState,
@@ -29,6 +29,10 @@ export type RunFacts = {
   /** It went as far as a session. */
   started: boolean
   limited: boolean
+  /** It is in the queue of a repository with no free place: how many it has. */
+  limit: number | null
+  /** Its turn came, and something stopped it from starting. */
+  stopped: boolean
   permission: boolean
   /** A person has to answer about a tool it asked for. */
   /** It asks for a repository or a tool that it does not have. */
@@ -103,7 +107,7 @@ export const batchState = (
   since: Date | null,
 ): State =>
   id === null
-    ? at("fixing", "in_line", owner, "nobody", since)
+    ? at("fixing", "test_turn", owner, "nobody", since)
     : queued
       ? at("waiting", "machine", owner, "nobody", since)
       : at("fixing", "tests", owner, "nobody", since, testedWith(others))
@@ -135,6 +139,10 @@ export function runState(run: RunFacts, fixer: FixerFacts): State | null {
       }
       if (run.limited || fixer.pause) return waits("usage")
       if (fixer.signedOut) return you("signed_out")
+      if (run.limit !== null) {
+        return waits("fix_limit", fixLimit(run.repo, run.limit))
+      }
+      if (run.stopped) return waits("cannot_start")
       return works(run.state === "queued" ? "in_line" : "working")
     case "session_running":
     case "branch_pushed":
@@ -153,7 +161,7 @@ export function runState(run: RunFacts, fixer: FixerFacts): State | null {
       return run.answerHeld ? waits("fixing_off", run.repo) : you("question")
     case "pr_for_human":
       // It goes on by itself after another one.
-      if (run.ciState === CI.turn) return works("in_line")
+      if (run.ciState === CI.turn) return works("merge_turn")
       return you("merge")
     case "pr_open":
       return you("merge")

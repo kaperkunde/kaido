@@ -12,6 +12,8 @@ const RUN: PullRunFacts = {
   state: "running",
   worked: true,
   limited: false,
+  limit: null,
+  stopped: false,
   permission: false,
   stuck: false,
   blocked: false,
@@ -63,6 +65,18 @@ const CASES: Case[] = [
   ["closed", "done closed", { closed: true }],
   ["held", "on_hold held Sam", { held: { by: "Sam", at: at(2) } }, {}],
   ["in line", "fixing in_line", {}, { state: "queued" }],
+  [
+    "no free place",
+    "waiting fix_limit shop is at its limit of 2 at once",
+    {},
+    { state: "queued", limit: { repo: "shop", places: 2 } },
+  ],
+  [
+    "stopped from starting",
+    "waiting cannot_start",
+    {},
+    { state: "queued", stopped: true },
+  ],
   ["starting", "fixing working", {}, { state: "starting" }],
   ["at work", "fixing working", {}, {}],
   [
@@ -77,7 +91,7 @@ const CASES: Case[] = [
   ["checks before any run", "fixing tests", { testing: true }],
   ["a machine", "waiting machine", {}, { state: "checking", machine: true }],
   ["outside", "waiting outside", {}, { state: "checking", outside: true }],
-  ["its turn", "fixing in_line", {}, { state: "checking", turn: true }],
+  ["its turn", "fixing merge_turn", {}, { state: "checking", turn: true }],
   [
     "another issue",
     "waiting issue Shop #7",

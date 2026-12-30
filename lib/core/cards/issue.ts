@@ -16,6 +16,7 @@ import {
   QUESTION,
   REPO_DIALOG,
   SUMMARY,
+  THEN,
 } from "@/lib/strings/cards"
 import { ACCESS } from "@/lib/strings/access"
 import { PCP } from "@/lib/strings/pcp"
@@ -63,6 +64,19 @@ export type PermissionAsked = {
   sessionUrl: string | null
 }
 
+export type LiveRun = {
+  /** Its session was there before. */
+  began: boolean
+  /** The branch it merges into by itself, or null. */
+  into: string | null
+  /** What stopped it from starting. */
+  blockedOn: string | null
+  /** What it waits for outside the code, in its session's words. */
+  outside: string | null
+  /** Of its batch, where it is in one. */
+  batch: string | null
+}
+
 export type IssueCardFacts = {
   item: QueueItem
   state: IssueState
@@ -89,6 +103,8 @@ export type IssueCardFacts = {
     /** Why it did not get there. */
     why: string | null
   } | null
+  /** The fix run that is not over: what its wait is about. */
+  live?: LiveRun | null
   /** Its first fix has yet to start, and reads every comment then. */
   inLine: boolean
   copy: Copy | null
@@ -768,9 +784,48 @@ function appQuestion({ item }: IssueCardFacts): Asked {
   }
 }
 
+const sentence = (text: string) => joined([text])
+
+/** What it does once its wait is over, or null where nothing is to say. */
+function thenOf({ state, live }: IssueCardFacts): string | null {
+  // Its pull request says that, on its own card.
+  if (state.pull) return null
+  const began = live?.began ?? false
+  switch (state.reason) {
+    case "reporter":
+      return THEN.answer(state.owner)
+    case "machine":
+    case "tests":
+    case "test_turn":
+      return live ? (live.batch ?? THEN.checks(live.into)) : null
+    case "merge_turn":
+      return THEN.mergeTurn
+    case "fix_limit":
+      return THEN.place(began)
+    case "usage":
+      return THEN.usage(began)
+    case "cannot_start":
+      return live?.blockedOn ? THEN.stopped(sentence(live.blockedOn)) : null
+    case "outside":
+      return live?.outside ? THEN.outside(sentence(live.outside)) : null
+    case "issue":
+    case "release":
+    case "package":
+    case "pull_request":
+    case "fixer_paused":
+    case "fixing_off":
+      return live ? THEN.fixer(began) : THEN.triage
+    default:
+      return null
+  }
+}
+
 function askedOf(facts: IssueCardFacts): Asked {
   const { state, about, item } = facts
   const none = { question: null, answers: [], covers: [] }
+  if (state.state === "waiting" || state.state === "fixing") {
+    return { summary: threeOf(about, thenOf(facts) ?? ""), ...none }
+  }
   if (state.state !== "needs_you") return { summary: about, ...none }
   const other = () =>
     elsewhere({
@@ -854,7 +909,9 @@ export function issueCard(facts: IssueCardFacts): CardView {
               : ((act && COVERS[act.do]) ?? []),
           ),
         }
-      : askedOf(facts)
+      : from && ["waiting", "fixing"].includes(state.state)
+        ? { ...askedOf(facts), summary: from.summary || facts.about }
+        : askedOf(facts)
   const covers = new Set(asked.covers)
   const button = (
     kind: CardButton["kind"],
@@ -877,6 +934,8 @@ export function issueCard(facts: IssueCardFacts): CardView {
         ),
         ...button("fix", () => {
           if (state.state === "fixing" || facts.busy) return null
+          // Its pull request is in the fixer's queue already.
+          if (state.reason === "fix_limit") return null
           // The pull request's own Fix knows what is to be put right.
           const own = from?.actions.find(
             ({ kind, act }) => kind === "fix" && act?.do === "merge",

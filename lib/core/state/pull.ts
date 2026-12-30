@@ -1,5 +1,7 @@
 import type { PullRunState } from "@/lib/generated/prisma/enums"
 
+import { fixLimit } from "@/lib/strings/state"
+
 import { batchState, type BatchFacts, type FixerFacts } from "./issue"
 import type { Next, Owner, Reason, State, StateName } from "./types"
 
@@ -14,6 +16,9 @@ export type PullRunFacts = {
   /** Its session ran, now or before. */
   worked: boolean
   limited: boolean
+  /** As on a fix run (`RunFacts`), with the name of its repository. */
+  limit: { repo: string; places: number } | null
+  stopped: boolean
   permission: boolean
   /** Only a person can get its merge on. */
   stuck: boolean
@@ -125,6 +130,11 @@ function pullRunState(
       }
       if (run.limited || fixer.pause) return at("waiting", "usage", "nobody")
       if (fixer.signedOut) return at("needs_you", "signed_out", "you")
+      if (run.limit) {
+        const { repo, places } = run.limit
+        return at("waiting", "fix_limit", "nobody", fixLimit(repo, places))
+      }
+      if (run.stopped) return at("waiting", "cannot_start", "nobody")
       return at(
         "fixing",
         run.state === "queued" ? "in_line" : "working",
@@ -141,7 +151,7 @@ function pullRunState(
         return at("waiting", "issue", "nobody", run.waitsForIssue)
       }
       if (run.rests) return at("waiting", "update_age", "nobody")
-      if (run.turn) return at("fixing", "in_line", "fixer")
+      if (run.turn) return at("fixing", "merge_turn", "fixer")
       if (batch && !run.stuck) return batchState(batch, owner, run.since)
       if (run.stuck) {
         return at("needs_you", run.blocked ? "blocked_merge" : "failed", "you")
