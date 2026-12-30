@@ -344,7 +344,7 @@ export const CHECKS = {
   inBatch:
     "These ran in a batch: your change on the newest code of the branch it goes into, at first together with others. Each says in how many runs it failed with your change and without it, and the one that repeats comes first. One that fails again and again with your change and not without it did not fail by chance, also when it passed in some run: find its cause before you look at the others.",
   clashWords: (branch: string) =>
-    `Your pull request has conflicts with \`${branch}\`, so it cannot be merged. Fetch the newest \`${branch}\` and merge it into your own branch, which is the one merge you do. Keep what both sides meant, run the tests, and push to your own branch, never forced. Kaido merges once the checks pass. If only a person can say which side is right, push nothing and end with \`KAIDO-ABANDON: needs_person\` and that question.`,
+    `Your pull request has conflicts with \`${branch}\`, so it cannot be merged. Fetch the newest \`${branch}\` and merge it into your own branch, which is the one merge you do. Keep what both sides meant, test what the conflicts touched, and push to your own branch, never forced. Kaido merges once the checks pass. If only a person can say which side is right, push nothing and end with \`KAIDO-ABANDON: needs_person\` and that question.`,
   /** To the session, above what failed before. */
   earlier:
     "This came back to you before. Below, oldest first, is what failed each time and what you said you did about it. If it looks like the same again, your repair did not reach the cause: look for another one, also outside the code, and do not try the same twice.",
@@ -426,6 +426,13 @@ export const PERMISSION = {
 /** To every session. Removing a file can stop it for a permission. */
 export const SCRATCH_RULE =
   "- Keep scratch files in a temporary folder outside the repository, never in its root folder, and do not clean them up."
+
+/**
+ * To every session that changes code. Only a default, fit for any team: unlike
+ * with the other rules, what the team wrote wins.
+ */
+export const TEST_RULE =
+  "- Before you push, run lint, type checks and the tests your change is likely to break, end-to-end ones too. Leave the full suite to the checks before the merge; where none run the tests, run it once, at the end. Never run it on unchanged code. After a merge that only solved conflicts, test just what they touched. Where the team says how much to test, do that instead."
 
 /**
  * To every session. Claude saves long output in a folder of its own, where a

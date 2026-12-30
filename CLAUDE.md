@@ -24,10 +24,16 @@ Kaido: self-hosted support for small dev teams. Read ARCHITECTURE.md.
   `components/shell`, `components/shared`, `test/`) change on their own, not
   as a side effect of a feature.
 
-## Gate
+## Before pushing
 
 ```bash
-pnpm lint && pnpm format:check && pnpm build && pnpm typecheck && pnpm test
+pnpm lint && pnpm format:check && pnpm typecheck
+pnpm test <files or folders>   # the tests your change is likely to break
 ```
+
+Add `pnpm build` when you change routes, config or dependencies. CI runs all of
+it, with the full suite, on every pull request: do not run that here as well,
+least of all on an untouched `main`. After a merge that only solved conflicts,
+test what they touched.
 
 `pnpm test:int` needs a migrated Postgres with pgvector in `DATABASE_URL`.
