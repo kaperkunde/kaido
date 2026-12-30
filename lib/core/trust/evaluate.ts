@@ -2,6 +2,7 @@ import type { Db, DbTx } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { trustActivity } from "@/lib/strings/trust"
 
+import { originOf } from "./copies"
 import { textHash, TRUSTED_TEXT_MAX } from "./text"
 
 /**
@@ -62,6 +63,50 @@ export async function listedEntries(
   return rows.sort((a, b) => Number(!a.appId) - Number(!b.appId))
 }
 
+/**
+ * The copies whose first report its author added something to, where it still
+ * is: that never reaches the issue with the copy, and a person reads it first.
+ */
+async function repliedOrigins(
+  db: Db,
+  reports: { id: string; forgeRef: string | null }[],
+): Promise<Set<string>> {
+  const copies = reports.flatMap(({ id, forgeRef }) => {
+    const origin = originOf(forgeRef)
+    return origin ? [{ id, origin }] : []
+  })
+  if (copies.length === 0) return new Set()
+  const origins = await db.report.findMany({
+    where: { id: { in: copies.map(({ origin }) => origin) } },
+    include: {
+      issue: {
+        select: {
+          reports: {
+            where: { kind: "reply" },
+            select: { reporterId: true, createdAt: true },
+          },
+        },
+      },
+    },
+  })
+  const replied = new Set(
+    origins
+      .filter(
+        (first) =>
+          first.repliedAt !== null ||
+          first.issue?.reports.some(
+            (row) =>
+              row.reporterId === first.reporterId &&
+              row.createdAt >= first.createdAt,
+          ),
+      )
+      .map(({ id }) => id),
+  )
+  return new Set(
+    copies.filter(({ origin }) => replied.has(origin)).map(({ id }) => id),
+  )
+}
+
 /** The issue's trusted reports, oldest first. */
 export async function trustedReports(
   db: Db,
@@ -83,11 +128,12 @@ export async function trustedReports(
     },
   })
 
+  const repliedTo = await repliedOrigins(db, reports)
   const written = reports.filter(
     (report) =>
       report.channel === "forge" &&
       report.kind === "report" &&
-      report.forgeRef?.startsWith("issue:") &&
+      (report.forgeRef?.startsWith("issue:") || originOf(report.forgeRef)) &&
       report.repo?.orgId === issue.orgId &&
       report.repo.connection.provider === "github" &&
       report.authorId !== null &&
@@ -145,7 +191,7 @@ export async function trustedReports(
       reporterId: report.reporterId,
       repoId: report.repoId,
       text: report.text,
-      replied: report.repliedAt !== null,
+      replied: report.repliedAt !== null || repliedTo.has(report.id),
     }
     if (report.channel === "admin") {
       const name = report.adminId ? admins.get(report.adminId) : undefined
@@ -196,12 +242,14 @@ export async function trustedReports(
         {
           ...base,
           // As with a comment on the forge: a person reads what they added.
-          replied: reports.some(
-            (row) =>
-              row.kind === "reply" &&
-              row.reporterId === report.reporterId &&
-              row.createdAt >= report.createdAt,
-          ),
+          replied:
+            repliedTo.has(report.id) ||
+            reports.some(
+              (row) =>
+                row.kind === "reply" &&
+                row.reporterId === report.reporterId &&
+                row.createdAt >= report.createdAt,
+            ),
           person: `${EMAIL_ID}${email}`,
           entryId: entry.id,
           name: entry.label || trustActivity.byEmail,

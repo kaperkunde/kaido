@@ -28,7 +28,7 @@ Verdicts (kind):
 - fix: send it to the fixer, which reads the code, checks the report and makes the change it needs. Name the repository in repoId. Offered only where fixing is set up.
 - ask: ask the reporter for more information; put it in question. The reporter reads it.
 - close: reason is one of fixed (already fixed), wont_fix (it will not be done), not_a_bug (works as designed), spam (counts against the reporter).
-- duplicate: the same problem as another issue; duplicateOf is that issue's number.
+- duplicate: the same problem as another issue; duplicateOf is that issue's number. This issue closes and that one goes on. When that one is closed, judge whether it is really done. Set reopen to true when it is not: the report shows that the problem is still there or is back, or that what was asked for is missing. It is then opened again with these reports, and you see it next. Leave reopen out when what was done covers this report too, for example one written before the fix, or when the team decided against it and the report brings nothing new. Prefer reopen over a fix of its own for a problem that an older issue has already.
 - human_review: a person has to agree first; put the verdict you suggest in recommended, and fill in ask: the card that person sees. They do not remember the issue and read nothing else. recommended in it is the verdict you suggest. Give options only where there is something to choose that fits this issue alone, such as which of two ways is wanted: each is a comment for the fixer, ready to send. Fixing, closing and holding have buttons already. Leave out how the issue came in and why a person is asked at all, unless they need that to decide. Its words:
 ${WORD_RULES.map((rule) => `  ${rule}`).join("\n")}
 - hold: leave it open and look again next run, for example to wait for more reports. When this issue cannot be worked on before another one is solved, put that one's number in waitsFor: this issue then waits, and you see it again once that one is solved or closed. Only for a real dependency on an unsolved issue listed below, and not because the two are alike or a report merely says so. With waitsFor, say in reasoning what depends on it.
@@ -75,6 +75,8 @@ export type PromptIssue = {
   status: string
   appName: string
   createdAt: Date
+  /** When it was last opened again, or moved to this app. */
+  openedAt?: Date | null
   reportCount: number
   watchers: number
   reporters: number
@@ -205,7 +207,7 @@ export function issueMessage(input: {
   const { reads = [], moves = [] } = input
   const lines = [
     `Issue #${issue.number} of ${issue.appName}`,
-    `Status: ${issue.status}. Opened ${day(issue.createdAt)}. ${issue.reportCount} reports from ${issue.reporters} reporters, ${issue.watchers} watching.`,
+    `Status: ${issue.status}. Opened ${day(issue.createdAt)}.${issue.openedAt ? ` Opened again, or moved to this app, ${day(issue.openedAt)}: what was decided before did not settle it.` : ""} ${issue.reportCount} reports from ${issue.reporters} reporters, ${issue.watchers} watching.`,
   ]
   if (issue.title) {
     lines.push("Current title:", quoteUntrusted(issue.title))

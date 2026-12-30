@@ -30,6 +30,8 @@ export function decisionLabel(input: {
   kind: VerdictKind
   repo?: string | null
   duplicateOf?: number | null
+  /** duplicate: the other issue is opened again. */
+  reopens?: boolean
   waitsFor?: number | null
   closeReason?: CloseReason | null
   delivery?: FixStrategy | null
@@ -47,7 +49,7 @@ export function decisionLabel(input: {
         ? VERDICT.close[input.closeReason]
         : VERDICT.closeAlone
     case "duplicate":
-      return VERDICT.duplicate(input.duplicateOf)
+      return VERDICT.duplicate(input.duplicateOf, input.reopens)
     case "hold":
       return input.waitsFor ? HOLD.until(input.waitsFor) : VERDICT.hold
     default:
@@ -77,6 +79,7 @@ export function labelOfDecision(
         ? shortRepo(repos.get(decision.repoId) ?? "")
         : null,
     duplicateOf: decision.kind === "duplicate" ? decision.duplicateOf : null,
+    reopens: decision.kind === "duplicate" && decision.reopen,
     waitsFor: decision.kind === "hold" ? decision.waitsFor : null,
     closeReason: decision.kind === "close" ? decision.reason : null,
     delivery:

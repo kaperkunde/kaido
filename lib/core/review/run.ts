@@ -48,6 +48,7 @@ import {
 } from "./answer"
 import { applyDecision, duplicateTarget, fixReposToReview } from "./execute"
 import { holdTarget } from "./hold"
+import { cannotReopen } from "./reopen"
 import { llmConfig, reviewRunner, type ReviewModel } from "./llm"
 import {
   instructionsMessage,
@@ -71,6 +72,14 @@ const RECENT_MS = 30 * 24 * 60 * 60 * 1000
 const FAILURES_IN_A_ROW = 3
 
 const OFF = "No language model is configured (KAIDO_LLM_*)."
+
+/** With how and when it was closed, to judge whether it is done. */
+const statusOf = (
+  row: Pick<Issue, "status" | "closeReason" | "closedAt">,
+): string =>
+  row.status === "closed" && row.closeReason
+    ? `closed as ${row.closeReason}${row.closedAt ? ` on ${row.closedAt.toISOString().slice(0, 10)}` : ""}`
+    : row.status
 
 async function candidates(
   db: Db,
@@ -136,7 +145,7 @@ async function candidates(
     return [
       {
         number: row.number,
-        status: row.status,
+        status: statusOf(row),
         reportCount: row.reportCount,
         similarity: similarity.get(id) ?? null,
         maybe: id === issue.maybeDuplicateOfId,
@@ -188,13 +197,11 @@ async function namedIssues(
   })
   return rows.map((row) => {
     const first = row.reports[0]?.text
+    const own = row.appId === issue.appId && !row.appUndecided
     return {
       number: row.number,
-      status: row.status,
-      text:
-        row.appId === issue.appId && !row.appUndecided
-          ? `${issueTitle(row.title, first)}\n${first ?? ""}`
-          : null,
+      status: own ? statusOf(row) : row.status,
+      text: own ? `${issueTitle(row.title, first)}\n${first ?? ""}` : null,
     }
   })
 }
@@ -282,6 +289,13 @@ async function unusable(
     // Its reporters would follow that one from then on: a person's choice.
     if (target.target.confidential && !issue.confidential) {
       return "duplicateOf is not one of the issues offered"
+    }
+    if (effect.reopen && target.target.status === "closed") {
+      if (!shown.includes(effect.duplicateOf)) {
+        return "duplicateOf is not one of the issues offered"
+      }
+      const no = cannotReopen(issue, target.target)
+      if (no) return no
     }
   }
   if (effect.kind === "hold" && effect.waitsFor) {
@@ -439,6 +453,7 @@ async function reviewOne(
         status: issue.status,
         appName: issue.app.name,
         createdAt: issue.createdAt,
+        openedAt: issue.openedAt,
         reportCount: issue.reportCount,
         watchers: issue._count.watchers,
         reporters: new Set(issue.reports.map((row) => row.reporterId)).size,
