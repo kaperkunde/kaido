@@ -1,0 +1,1 @@
+- A fix session is told which files the other fixes and open pull requests of its repository change, and only of branches that were really pushed. A session for a trusted request may now look at the code of open pull requests before it starts, where its rules forbade and asked for that at once.

@@ -143,8 +143,10 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
   so approving it cannot merge. A fix a person picks for it is a pull request
   too, unless they name a merge.
 - The fixer's task holds only the trusted text, whole, and says to read nothing
-  else on GitHub. Trust is checked again when the run starts and before the
-  merge; `.github/**` is protected. How many a person asks for is not limited.
+  else that people wrote on GitHub. It may list open pull requests by number,
+  branch and files, and read the code of those not from a fork. Trust is
+  checked again when the run starts and before the merge; `.github/**` is
+  protected. How many a person asks for is not limited.
 - Confirming a proposed person looks their account up again by its id.
 - With `Organization.askUntrusted` (on by default) everybody else's reports wait
   for a person before a fix, by code and not by the rules' text
@@ -1056,10 +1058,12 @@ wizard does not take it for the user's own first app.
   at once on one issue or one pull request.
 - Overlap is repaired afterwards, not predicted. A task lists the other work
   (`lib/core/fix/inflight.ts`): at most 3,000 characters, the first to go when
-  the task is full. Public words in it are quoted, and a trusted run gets
-  numbers, states and branches only. It stands after the issue's own reports,
-  whose heading names the issue: right before them, they were read as reports
-  about the last issue in the list.
+  the task is full, its file names before the rest. A branch is named only when
+  the forge has it, with the files it changes (not for a confidential issue).
+  Public words in it are quoted, and a trusted run gets numbers, states,
+  branches and file names only, and nothing of a fork. It stands after the
+  issue's own reports, whose heading names the issue: right before them, they
+  were read as reports about the last issue in the list.
 - A session that depends on another fix ends with `KAIDO-WAIT: <issue> merged`
   or `pull_request` (`lib/core/fix/wait.ts`). Only the number and the word have
   an effect, and a pushed change counts over them. It is not offered to a test
