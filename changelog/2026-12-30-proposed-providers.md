@@ -1,0 +1,1 @@
+- An agent can propose a session provider for the fixer, or a new token for one that no longer answers (`propose_fixer_provider`). It gives only the address: you connect it with its token under Settings, Fixer, or discard it. When a provider cannot be connected, Kaido now says whether it could not reach it, the token was refused, or something else answers there.

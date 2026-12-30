@@ -177,7 +177,9 @@ A provider you connect gets no private repositories and no confidential issues
 until you allow it, and one that does not show how much usage is left gets no
 work until you say that it may be used without a limit: it can then cost any
 amount. Connecting one, signing in to it and allowing it these is done in the browser,
-not over MCP. Its environment for a repository is set in that app's fix setup.
+not over MCP. An agent can only propose an address (`propose_fixer_provider`): it
+waits on the same page for you to connect it with its token, or to discard it.
+A provider's environment for a repository is set in that app's fix setup.
 
 Kaido merges by itself only commits that it knows to be from a Claude Code
 session. What another provider pushes becomes a pull request that a person

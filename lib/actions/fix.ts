@@ -92,6 +92,10 @@ export const reproduceIssueAction = callAction(fix.reproduceBug)
 export const getFixerStatusAction = callAction(fix.getFixerStatus)
 export const setFixerPauseAction = callAction(fix.setFixerPause)
 export const updateFixerProviderAction = callAction(fix.updateProvider)
+export const proposeFixerProviderAction = callAction(fix.proposeProvider)
+export const discardFixerProposalAction = callAction(
+  fix.discardProviderProposal,
+)
 export const setFixerChoiceAction = callAction(fix.setChoice)
 export const disconnectFixerProviderAction = callAction(fix.disconnectProvider)
 export const fileFixerFindingAction = callAction(fix.fileFixerFinding)

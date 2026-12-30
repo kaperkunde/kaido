@@ -3,8 +3,13 @@ import { createSessionsMcpServer } from "@kaperkunde/agent-sessions/mcp"
 import { createMcpHandler } from "@modelcontextprotocol/server"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
-import { updateProvider } from "@/lib/core/actions/fix"
-import { executeAction } from "@/lib/core/contracts/action"
+import {
+  discardProviderProposal,
+  getFixerStatus,
+  proposeProvider,
+  updateProvider,
+} from "@/lib/core/actions/fix"
+import { executeAction, type AnyAction } from "@/lib/core/contracts/action"
 import { overrides } from "@/lib/core/overrides"
 import { secretBox } from "@/lib/core/security/secrets"
 import { FIXERS } from "@/lib/strings/fixers"
@@ -37,6 +42,7 @@ beforeEach(async () => {
   fakes = useFakes()
   await test.db.fixRun.deleteMany()
   await test.db.fixerConnection.deleteMany()
+  await test.db.fixerProposal.deleteMany()
   await test.db.installSettings.deleteMany()
 })
 
@@ -91,11 +97,19 @@ describe("connecting a provider", () => {
     expect(secretBox(`fixer:${id}`).open(row!.tokenBox!)).toBe("token-2")
   })
 
-  it("refuses one that does not answer", async () => {
+  it.each([
+    ["token_refused", async () => new Response("no", { status: 401 })],
+    ["not_a_provider", async () => new Response("<p>Hello</p>")],
+    ["unreachable", async () => new Response("no", { status: 502 })],
+    ["unreachable", () => Promise.reject(new TypeError("fetch failed"))],
+  ] as const)("refuses one with %s", async (problem, fetch) => {
     const result = await connectFixer(test.db, { url: URL_, token: "t" }, now, {
-      fetch: async () => new Response("no", { status: 401 }),
+      fetch,
     })
-    expect(result).toMatchObject({ ok: false, message: FIXERS.noAnswer })
+    expect(result).toMatchObject({
+      ok: false,
+      message: FIXERS.problems[problem],
+    })
     expect(await test.db.fixerConnection.count()).toBe(0)
   })
 
@@ -116,6 +130,89 @@ describe("connecting a provider", () => {
     ["http://[fd12::5]/mcp", "http://[fd12::5]/mcp"],
   ])("takes %s as %s", (given, url) => {
     expect(providerUrl(given)).toBe(url)
+  })
+})
+
+describe("a proposed provider", () => {
+  const act = async (action: AnyAction, input: object = {}) => {
+    const admin = await makeAdmin(test.db)
+    const ctx = { db: test.db, admin, orgId: null, now, door: "mcp" as const }
+    return executeAction(action, ctx, input)
+  }
+  const propose = (url = URL_) => act(proposeProvider, { url })
+  const proposals = async () => {
+    const status = await act(getFixerStatus)
+    return status.ok ? (status.proposals as object[]) : []
+  }
+
+  it("is no provider, and ends once a person connects it", async () => {
+    const first = await propose(`${URL_}/`)
+    expect(first).toMatchObject({
+      ok: true,
+      state: "waiting",
+      provider: null,
+      settingsUrl: expect.stringMatching(/\/settings\/fixer$/),
+    })
+    expect(await propose()).toEqual(first)
+    expect(await proposals()).toMatchObject([
+      { url: URL_, throughAgent: true, problem: null },
+    ])
+    const ids = (await fixerProviders(test.db, now)).map((one) => one.id)
+    expect(ids).toEqual(["install"])
+
+    const id = await connected()
+    expect(await proposals()).toEqual([])
+    const row = { privateRepos: false, uncapped: false }
+    expect(
+      await test.db.fixerConnection.findUnique({ where: { id } }),
+    ).toMatchObject(row)
+  })
+
+  it("says why it could not be connected, and can be discarded", async () => {
+    const result = await propose()
+    await connectFixer(test.db, { url: URL_, token: "t" }, now, {
+      fetch: async () => new Response("no", { status: 401 }),
+    })
+    expect(await proposals()).toMatchObject([{ problem: "token_refused" }])
+    const proposal = result.ok && result.proposal
+    expect(await act(discardProviderProposal, { proposal })).toMatchObject({
+      ok: true,
+    })
+    expect(await act(discardProviderProposal, { proposal })).toMatchObject({
+      code: "NOT_FOUND",
+    })
+  })
+
+  it("is only made for a connected one that no longer answers", async () => {
+    const id = await connected()
+    expect(await propose()).toMatchObject({
+      state: "connected",
+      provider: id,
+      proposal: null,
+    })
+    await updateFixer(test.db, id, { privateRepos: true })
+    const fixer = overrides.fixers![id]!
+    fixer.status = async () => ({ ok: false, code: "UNAVAILABLE", message: "" })
+    expect(await propose()).toMatchObject({ state: "waiting", provider: id })
+    expect(await proposals()).toMatchObject([{ provider: id }])
+
+    expect(await connect("token-2")).toMatchObject({ ok: true, id })
+    expect(await proposals()).toEqual([])
+    expect(
+      await test.db.fixerConnection.findUnique({ where: { id } }),
+    ).toMatchObject({ privateRepos: true })
+  })
+
+  it("holds no secret, and only so many wait", async () => {
+    for (const url of [
+      "https://me:secret@a.example/mcp",
+      "https://a.example/mcp?token=secret",
+    ]) {
+      expect(await propose(url)).toMatchObject({ code: "INVALID" })
+    }
+    expect(await test.db.fixerProposal.count()).toBe(0)
+    for (let n = 0; n < 10; n++) await propose(`https://s${n}.example/mcp`)
+    expect(await propose()).toMatchObject({ message: FIXERS.manyProposals })
   })
 })
 
