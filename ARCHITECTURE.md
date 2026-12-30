@@ -838,6 +838,16 @@ wizard does not take it for the user's own first app.
   about it goes through `fixerOf(db, run)`. Null is the one from the
   environment. `failedFixers` are those that did not start the session: they
   come last, and while another is left it is no try of the run.
+- A session that ends with no push, no question and no reason is an `ended` fact
+  in the run's timeline (`lib/core/fix/elsewhere.ts`). After two in a row at one
+  provider, that one gets no more of the run and the next one that may have it
+  and has usage left does. Only without one does a person get the run, with who
+  ended how many and the last words. A push, a question or another try starts
+  the count anew.
+- Try again (`again` in the timeline) puts those that failed last, and starts a
+  new session elsewhere where the old one only ended with nothing or ran too
+  long. A person or an agent can name the provider (`mayTake`). An open pull
+  request stays with its session.
 - Known from the fixer's `usage()` (`plan_usage`), from the words Claude Code
   leaves where it stopped, from the session's record, and from a refusal
   (`lib/core/fix/limit.ts`). A session could write those words itself: all it

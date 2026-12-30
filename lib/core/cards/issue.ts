@@ -21,6 +21,7 @@ import {
 import { ACCESS } from "@/lib/strings/access"
 import { PCP } from "@/lib/strings/pcp"
 import { RELEASE } from "@/lib/strings/findings"
+import { FIXERS } from "@/lib/strings/fixers"
 import { READS } from "@/lib/strings/reads"
 import { TRY_AGAIN } from "@/lib/strings/state"
 
@@ -103,6 +104,8 @@ export type IssueCardFacts = {
     /** Why it did not get there. */
     why: string | null
   } | null
+  /** The run that can be tried again, and where: more than one provider. */
+  retry?: { runId: string; providers: { id: string; name: string }[] } | null
   /** The fix run that is not over: what its wait is about. */
   live?: LiveRun | null
   /** Its first fix has yet to start, and reads every comment then. */
@@ -521,6 +524,24 @@ const closeButton = ({ item }: IssueCardFacts): CardButton => {
   }
 }
 
+/** Beside Try again: at which provider, where there is a choice. */
+const retryButtons = ({ retry }: IssueCardFacts): CardButton[] =>
+  retry
+    ? [
+        {
+          kind: "answer",
+          label: FIXERS.tryAt,
+          choose: {
+            title: FIXERS.tryAtTitle,
+            options: retry.providers.map(({ id, name }) => ({
+              label: name,
+              act: { do: "retry", runId: retry.runId, provider: id },
+            })),
+          },
+        },
+      ]
+    : []
+
 /** Kaido's question for what it suggests, with the button that answers it. */
 function suggested(facts: IssueCardFacts): {
   question: string
@@ -678,6 +699,9 @@ function questioned(facts: IssueCardFacts): Asked {
       question: own && (written ?? own.question),
       answers: [
         ...(own ? [own.button] : []),
+        ...(own && !move && ask.question === TRY_AGAIN.question
+          ? retryButtons(facts)
+          : []),
         ...ask.options.flatMap((option) =>
           option.action === "comment"
             ? (answerButton(facts, option) ?? [])
@@ -864,7 +888,7 @@ function askedOf(facts: IssueCardFacts): Asked {
         ? {
             summary: threeOf(about, facts.run?.why ?? ""),
             question: QUESTION.tryAgain,
-            answers: [button],
+            answers: [button, ...retryButtons(facts)],
             covers: ["fix"],
           }
         : {

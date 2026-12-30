@@ -29,6 +29,8 @@ export type Act =
   | { do: "move"; number: number; repoId: string; acceptPublic?: true }
   | { do: "without"; runId: string }
   | { do: "stop"; runId: string; pull: boolean }
+  /** Again, at the session provider a person chose. */
+  | { do: "retry"; runId: string; provider: string }
   | { do: "tool"; callId: string; always: boolean }
   | { do: "decline"; callId: string }
   | { do: "access"; ids: string[] }

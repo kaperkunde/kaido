@@ -1,6 +1,6 @@
 import type { Db } from "@/lib/db"
 import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
-import type { FixState } from "@/lib/generated/prisma/enums"
+import type { FixState, FixStep } from "@/lib/generated/prisma/enums"
 
 import { cancelAsks } from "./access-open"
 import type { FailedCheck } from "./failures"
@@ -11,6 +11,16 @@ export type TimelineEntry = {
   event: string
   detail?: string
 } & TimelineFacts
+
+/** A session that ended with no push, no question and no reason. */
+export type EndedEmpty = {
+  provider: string
+  /** As it was called then. */
+  name: string
+  step: FixStep
+  /** Its last words. Untrusted. */
+  said: string | null
+}
 
 /** What a later step reads back (`returns.ts`). The screens do not get it. */
 export type TimelineFacts = {
@@ -36,6 +46,10 @@ export type TimelineFacts = {
   fix?: true
   /** Where the run and its issue were before this (`pulls/in-main.ts`). */
   was?: { state: FixState; outcome: string | null; issueClosed: boolean }
+  /** Its session ended with nothing (`elsewhere.ts`). */
+  ended?: EndedEmpty
+  /** Tried again: the provider that was named, and those that failed before. */
+  again?: { provider: string | null; last: string[] }
 }
 
 export function timelineOf(run: Pick<FixRun, "timeline">): TimelineEntry[] {

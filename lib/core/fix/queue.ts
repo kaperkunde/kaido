@@ -22,6 +22,7 @@ import type {
   VerdictSource,
 } from "@/lib/generated/prisma/client"
 import { ABANDON, REPRODUCE, RESUME, WAIT } from "@/lib/strings/fix"
+import { FIXERS } from "@/lib/strings/fixers"
 import { READS } from "@/lib/strings/reads"
 import { STATE_ERRORS, TRY_AGAIN } from "@/lib/strings/state"
 import { trustActivity } from "@/lib/strings/trust"
@@ -29,6 +30,9 @@ import { trustActivity } from "@/lib/strings/trust"
 import { cancelAsks } from "./access-open"
 import { unanswered, waitingRun } from "./abandon"
 import { landing } from "./delivery"
+import { takenElsewhere } from "./choose"
+import { emptyOf, failedAt } from "./elsewhere"
+import { fixerIdOf } from "./fixer"
 import { handedOver } from "./handover"
 import { goesOnWithFix, liveRun, waits } from "./live"
 import { latestTest } from "./reproduce"
@@ -77,6 +81,7 @@ export async function resumeRun(
     | "headSha"
     | "ciState"
     | "failureKey"
+    | "failedFixers"
   > = {},
   detail?: string,
   facts?: TimelineFacts,
@@ -201,8 +206,24 @@ async function tryAgain(
   verdict: Verdict | null,
   by: string | undefined,
   now: Date,
+  named: string | null,
 ): Promise<Result<{ fixRun: FixRun | null }>> {
   const event = TRY_AGAIN.goesOn(by)
+  const at = fixerIdOf(run)
+  if (named && named !== at && run.prNumber) {
+    return fail("CONFLICT", FIXERS.pullStays, { field: "provider" })
+  }
+  const last = failedAt(run)
+  // Its session has what it knows, so it goes on there, unless a person wants
+  // it elsewhere or it only ended with nothing and another one can take it.
+  const moves =
+    !run.prNumber &&
+    (named
+      ? named !== at
+      : run.state === "failed" &&
+        run.sessionId !== null &&
+        emptyOf(run).some(({ provider }) => provider === at) &&
+        (await takenElsewhere(db, run, { id: at, spent: [] }, now)))
   const more = readsAdded(run.reads, verdict?.reads)
   if (more && run.prNumber) return fail("CONFLICT", READS.pullOpen)
   const verdictId = verdict ? { verdictId: verdict.id } : {}
@@ -224,22 +245,30 @@ async function tryAgain(
     if (opens) await wakeRepo(db, run.repoId, "opens its pull request")
     return ok({ fixRun: opens })
   }
-  const named = verdict?.delivery ?? run.strategy
-  const lands = named === "branch_only" ? named : landing(repo, named)
-  const resumed = await resumeRun(db, run, event, now, {
-    ...verdictId,
-    attempts: 0,
-    // Too old, gone or never there: it starts anew, from its branch.
-    ...(more
-      ? { reads: verdict!.reads!, sessionId: null, sessionUrl: null }
-      : {}),
-    ...(run.prNumber
-      ? {}
-      : {
-          strategy: lands,
-          deliveryByRules: lands === named && run.deliveryByRules,
-        }),
-  })
+  const picked = verdict?.delivery ?? run.strategy
+  const lands = picked === "branch_only" ? picked : landing(repo, picked)
+  const resumed = await resumeRun(
+    db,
+    run,
+    event,
+    now,
+    {
+      ...verdictId,
+      attempts: 0,
+      // Too old, gone or never there: it starts anew, from its branch.
+      ...(more ? { reads: verdict!.reads! } : {}),
+      ...(more || moves ? { sessionId: null, sessionUrl: null } : {}),
+      ...(named ? { failedFixers: [] } : {}),
+      ...(run.prNumber
+        ? {}
+        : {
+            strategy: lands,
+            deliveryByRules: lands === picked && run.deliveryByRules,
+          }),
+    },
+    undefined,
+    { again: { provider: named, last } },
+  )
   return ok({ fixRun: resumed })
 }
 
@@ -294,6 +323,8 @@ export async function queueFixRun(
       })
     : null
   const now = new Date()
+  let again = input.again
+  if (existing && again?.provider) return fail("CONFLICT", FIXERS.underWay)
   if (existing && existing.state !== "paused") {
     if (existing.repoId === repo.id) {
       const goesOn =
@@ -360,8 +391,20 @@ export async function queueFixRun(
   if (input.goOn && !reproduceOnly && !paused) {
     const last = await lastFix(db, issue.id)
     if (last?.repoId === repo.id && canGoOn(last)) {
-      const again = await tryAgain(db, last, repo, verdict, input.by, now)
-      if (!again.ok || again.fixRun) return again as Result<QueuedFix>
+      const tried = await tryAgain(
+        db,
+        last,
+        repo,
+        verdict,
+        input.by,
+        now,
+        again?.provider ?? null,
+      )
+      if (!tried.ok || tried.fixRun) return tried as Result<QueuedFix>
+    }
+    // A new run, which knows where the one before it failed.
+    if (last?.repoId === repo.id && last.state === "failed") {
+      again ??= { provider: null, last: failedAt(last) }
     }
   }
   const picked = verdict?.delivery === "branch_only" ? null : verdict?.delivery
@@ -431,7 +474,12 @@ export async function queueFixRun(
         reproduceOnly,
         createdAt: now,
         timeline: [
-          { at: now.toISOString(), event, ...(detail ? { detail } : {}) },
+          {
+            at: now.toISOString(),
+            event,
+            ...(detail ? { detail } : {}),
+            ...(again ? { again } : {}),
+          },
         ],
       },
     })

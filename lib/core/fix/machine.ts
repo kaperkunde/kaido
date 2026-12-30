@@ -117,8 +117,14 @@ import {
 } from "./failures"
 import { goingOnWithout, namesPrivate } from "./companion"
 import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
-import { chooseFixer, environmentAt, type Choice } from "./choose"
+import {
+  chooseFixer,
+  environmentAt,
+  takenElsewhere,
+  type Choice,
+} from "./choose"
 import { readyBase } from "./empty-repo"
+import { emptyOf, endedEmpty, spentIn, whyEmpty } from "./elsewhere"
 import { didNotStart, modelOf, noteModel } from "./ran-on"
 import { fixerById, fixerIdOf, fixerOf } from "./fixer"
 import { pullRequestMerged } from "./hooks"
@@ -182,7 +188,7 @@ import { readProtectedWhy } from "./protected"
 import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED } from "./states"
-import { eventAt, move, timelineOf } from "./store"
+import { eventAt, move, timelineOf, type EndedEmpty } from "./store"
 import { isHeld } from "./pause-held"
 import { repliesFor } from "./answered"
 import {
@@ -239,14 +245,27 @@ export const NEEDS_HUMAN_LABEL = "needs-human"
 
 type Forge = { forge: ForgeAdapter; repo: RepoName }
 
-async function fail(db: Db, run: FixRun, now: Date, error: string) {
+async function fail(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  error: string,
+  { ended, branch }: { ended?: EndedEmpty; branch?: string | null } = {},
+) {
   const failed = await move(
     db,
     run,
-    { state: "failed", error, outcome: "Failed", blockedOn: null },
+    {
+      state: "failed",
+      error,
+      outcome: "Failed",
+      blockedOn: null,
+      ...(branch ? { branch } : {}),
+    },
     now,
     "Failed",
     error,
+    ended && { ended },
   )
   if (failed) await settle(db, failed)
 }
@@ -514,6 +533,10 @@ async function start(
   const choice = given ?? (await chooseFixer(db, { fix: run }, now))
   if (!choice.seat) {
     if ("reason" in choice) {
+      const ended = emptyOf(run)
+      if (choice.spent && ended.length > 0) {
+        return fail(db, run, now, run.error ?? whyEmpty(ended, choice.reason))
+      }
       await move(db, run, { blockedOn: choice.reason }, now)
     }
     return
@@ -1270,28 +1293,65 @@ async function recheck(db: Db, run: FixRun, now: Date, reason: string) {
   )
 }
 
-async function giveUp(db: Db, run: FixRun, now: Date, reason: string) {
-  return run.prNumber
-    ? recheck(db, run, now, reason)
-    : fail(db, run, now, reason)
+/** Its session had its time. `polled`: the branch it names. */
+async function giveUp(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  reason: string,
+  polled?: string,
+) {
+  if (run.prNumber) return recheck(db, run, now, reason)
+  return fail(db, run, now, reason, {
+    ended: endedEmpty(run, undefined),
+    // The next try can be a new session: it goes on from what is there.
+    branch:
+      run.step === "fix" && !run.buildsOnSha
+        ? await leftBehind(db, run, polled)
+        : null,
+  })
 }
 
-async function retryOrFail(db: Db, run: FixRun, now: Date, reason: string) {
+/**
+ * Its session ended with nothing, `said` being its last words. A new one
+ * starts: at another provider once this one had its tries, and only where no
+ * other can take it does a person get the run.
+ */
+async function retryOrFail(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  reason: string,
+  said?: string,
+) {
   if (run.prNumber) return recheck(db, run, now, reason)
-  if (run.attempts >= MAX_ATTEMPTS) return fail(db, run, now, reason)
+  const ended = endedEmpty(run, said)
+  const all = [...emptyOf(run), ended]
+  const spent = spentIn(all)
+  const leaves = spent.includes(ended.provider)
+  const why = leaves ? whyEmpty(all, reason) : reason
+  if (
+    leaves &&
+    !(await takenElsewhere(db, run, { id: ended.provider, spent }, now))
+  ) {
+    return fail(db, run, now, why, { ended })
+  }
   const again = await move(
     db,
     run,
     {
       state: "starting",
+      // `spent` counts these. What is left is for one that does not start.
+      attempts: Math.min(run.attempts, MAX_ATTEMPTS - 1),
       sessionId: null,
       sessionUrl: null,
-      error: reason,
+      error: why,
       blockedOn: null,
     },
     now,
-    "Trying once more",
-    reason,
+    leaves ? FIXERS.goesElsewhere : "Trying once more",
+    why,
+    { ended },
   )
   if (again) await archiveSession(db, run)
 }
@@ -1630,7 +1690,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       await move(db, run, { summary, startedAt: now, error: null }, now)
     } else if (overdue) {
       await fixer.stop(run.sessionId)
-      await giveUp(db, run, now, "The session ran too long.")
+      await giveUp(db, run, now, "The session ran too long.", poll.branch)
     } else {
       await move(db, run, { summary, error: null }, now)
     }
@@ -1748,7 +1808,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         wait.until === "answered" ||
         (await severalAtOnce(db, run)))
       ? waitFor(db, run, now, wait)
-      : retryOrFail(db, run, now, reason)
+      : retryOrFail(db, run, now, reason, last)
   }
   const branch = run.prNumber ? run.branch : usableBranch(poll.branch, run)
   if (!branch || (await othersBranch(db, run, branch))) {
@@ -2073,7 +2133,13 @@ async function reproductionEnded(
   const abandoned = readAbandon(message)
   const said = readReproduction(message)
   if (!said && !abandoned) {
-    return retryOrFail(db, run, now, "The session did not say how it went.")
+    return retryOrFail(
+      db,
+      run,
+      now,
+      "The session did not say how it went.",
+      message,
+    )
   }
   if (said?.result === "not_reproduced") {
     return afterTest(db, run, now, {
@@ -2084,7 +2150,7 @@ async function reproductionEnded(
   const nothing = () =>
     abandoned
       ? abandon(db, run, now, abandoned, poll.lastMessage?.at)
-      : retryOrFail(db, run, now, "No test was pushed.")
+      : retryOrFail(db, run, now, "No test was pushed.", message)
   const branch = usableBranch(poll.branch, run)
   if (!branch || (await othersBranch(db, run, branch))) return nothing()
   const linked = await forgeFor(db, run.repoId)
@@ -2097,7 +2163,13 @@ async function reproductionEnded(
   if (diff.files.length === 0) return nothing()
   // As for a fix: what was pushed counts over an abandon, so nothing closes.
   if (!said) {
-    return retryOrFail(db, run, now, "The session did not say how it went.")
+    return retryOrFail(
+      db,
+      run,
+      now,
+      "The session did not say how it went.",
+      message,
+    )
   }
   const checked = await guard(db, run, linked, branch)
   if (!checked.ok) {

@@ -302,7 +302,9 @@ describe("instructions for the fixer", () => {
     expect(await read(id)).toMatchObject({
       state: "failed",
       branch: null,
-      error: "No branch was pushed.",
+      error: expect.stringMatching(
+        /ended 2 sessions without a result\. No branch was pushed\.$/,
+      ),
     })
     expect(prsOf(at.repo.fullName)).toEqual([])
   })

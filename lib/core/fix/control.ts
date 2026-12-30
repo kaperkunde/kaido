@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import type { QueueFixInput } from "@/lib/core/contracts/seams"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { fixRepos } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
@@ -8,7 +9,9 @@ import { OUTSIDE, REPRODUCE, WAIT } from "@/lib/strings/fix"
 
 import { cancelAsks } from "./access-open"
 import { openQuestion } from "./abandon"
+import { mayTake } from "./choose"
 import { questionSettled } from "./comments"
+import { failedAt } from "./elsewhere"
 import { fixerOf } from "./fixer"
 import { queueFixRun, wakeRepo } from "./queue"
 import { settle } from "./settle"
@@ -133,17 +136,22 @@ export async function retryFixRun(
   db: Db,
   runId: string,
   by?: string,
+  /** The session provider it goes to. Left out: one that failed goes last. */
+  provider?: string,
 ): Promise<Result<{ runId: string; number: number }>> {
   const found = await db.fixRun.findUnique({ where: { id: runId } })
   if (!found) return fail("NOT_FOUND", "That fix run does not exist.")
   // Two at once would each find that no run is live.
-  return withIssueLock(found.issueId, () => retryLocked(db, runId, by))
+  return withIssueLock(found.issueId, () =>
+    retryLocked(db, runId, by, provider),
+  )
 }
 
 async function retryLocked(
   db: Db,
   runId: string,
   by: string | undefined,
+  provider: string | undefined,
 ): Promise<Result<{ runId: string; number: number }>> {
   const run = await db.fixRun.findUniqueOrThrow({
     where: { id: runId },
@@ -152,9 +160,18 @@ async function retryLocked(
   if (run.state !== "failed" && run.state !== "cancelled") {
     return fail("CONFLICT", "Only a failed or stopped run can be tried again.")
   }
+  if (provider) {
+    const may = await mayTake(db, run, provider, new Date())
+    if (!may.ok) return may
+  }
+  const again = { provider: provider ?? null, last: failedAt(run) }
   // Reproducing again leaves the issue as it is.
   if (run.reproduceOnly) {
-    return queueReproduction(db, { issueId: run.issueId, repoId: run.repoId })
+    return queueReproduction(db, {
+      issueId: run.issueId,
+      repoId: run.repoId,
+      again,
+    })
   }
   if (run.issue.status === "closed") {
     return fail("CONFLICT", "The issue is closed.")
@@ -165,6 +182,7 @@ async function retryLocked(
     verdictId: run.verdictId,
     by,
     goOn: true,
+    again,
   })
   if (!queued.ok) return queued
   await questionSettled(db, run.issueId)
@@ -184,7 +202,7 @@ export async function reproduceIssue(
 
 async function queueReproduction(
   db: Db,
-  input: { issueId: string; repoId?: string },
+  input: Pick<QueueFixInput, "issueId" | "again"> & { repoId?: string },
 ): Promise<Result<{ runId: string; number: number }>> {
   const issue = await db.issue.findUnique({ where: { id: input.issueId } })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
@@ -214,6 +232,7 @@ async function queueReproduction(
     issueId: issue.id,
     repoId,
     reproduceOnly: true,
+    again: input.again,
   })
   if (!queued.ok) return queued
   return ok({ runId: queued.fixRun.id, number: queued.fixRun.number })

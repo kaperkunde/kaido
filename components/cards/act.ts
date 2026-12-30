@@ -14,6 +14,7 @@ import {
 } from "@/lib/actions/chat"
 import {
   goOnWithoutPermissionAction,
+  retryFixRunAction,
   setFixerPauseAction,
   stopFixRunAction,
 } from "@/lib/actions/fix"
@@ -51,6 +52,7 @@ const SENDS: Record<string, Send> = {
   set_issue_app: setIssueAppAction,
   move_issue: moveIssueAction,
   go_on_without_permission: goOnWithoutPermissionAction,
+  retry_fix_run: retryFixRunAction,
   stop_fix_run: stopFixRunAction,
   stop_pull_run: stopPullRunAction,
   decline_tool_call: declineToolCallAction,

@@ -1042,13 +1042,20 @@ export const retryRun = defineAction({
   name: "retry_fix_run",
   title: "Retry a fix run",
   description:
-    "Use this when a failed or stopped fix run should be tried again, as a new run.",
+    "Use this when a failed or stopped fix run should be tried again. It goes on with its branch and its pull request. If its sessions ended without a result, another session provider gets it where one can.",
   kind: "write",
   openWorld: true,
-  input: z.object({ runId: id.describe("The run that ended.") }),
+  input: z.object({
+    runId: id.describe("The run that ended."),
+    provider: id
+      .optional()
+      .describe(
+        "The id of the session provider it should go to, from get_fixer_status. Left out: Kaido chooses, and one that failed at it comes last.",
+      ),
+  }),
   output: z.object({ runId: z.string(), number: z.number().int() }),
   async run(ctx, input) {
-    return retryFixRun(ctx.db, input.runId, ctx.admin.name)
+    return retryFixRun(ctx.db, input.runId, ctx.admin.name, input.provider)
   },
 })
 
