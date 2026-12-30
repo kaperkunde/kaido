@@ -11,6 +11,7 @@ import { actions as forge } from "./forge"
 import { actions as intake } from "./intake"
 import { actions as main } from "./main"
 import { actions as model } from "./model"
+import { actions as notifications } from "./notifications"
 import { actions as orgs } from "./orgs"
 import { actions as outages } from "./outages"
 import { actions as pcp } from "./pcp"
@@ -37,6 +38,7 @@ export const registry: readonly AnyAction[] = [
   ...model,
   ...pcp,
   ...access,
+  ...notifications,
 ]
 
 /** What MCP serves: those about a PCP only while an organization has one. */

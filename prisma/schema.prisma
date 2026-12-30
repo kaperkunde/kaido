@@ -33,6 +33,9 @@ model User {
   oauthConsents      OauthConsent[]
   adminTokens        AdminToken[]
   adminInvites       AdminInvite[]
+  mailChoice         AdminMailChoice?
+  mailEvents         AdminMailEvent[]
+  mails              AdminMail[]
 }
 
 model Session {
@@ -484,6 +487,7 @@ model Organization {
   outageKeys        OutageKey[]
   outageMonitors    OutageMonitor[]
   pcp               PcpConnection?
+  adminMails        AdminMail[]
 }
 
 /// The PCP an admin connected (lib/core/pcp): fixers use its tools through
@@ -1475,6 +1479,7 @@ model Issue {
   pullsWaiting  PullRun[]         @relation("pullWaitingForIssue")
   messages      Message[]
   forgePosts    ForgePost[]
+  adminMails    AdminMail[]
 
   @@unique([orgId, number])
   @@unique([forgeRepoId, forgeNumber])
@@ -2322,6 +2327,69 @@ model Notification {
 
   @@index([status, nextAttemptAt])
   @@index([issueId])
+}
+
+/// An admin's daily summary, where they changed something about it. No row: it
+/// is on, at the usual time (lib/core/admin-mail/settings.ts).
+model AdminMailChoice {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  daily     Boolean  @default(true)
+  /// "HH:MM" in `timezone`.
+  dailyTime String   @default("08:00")
+  /// Null: that of the first organization's triage schedule.
+  timezone  String?
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+/// An event an admin wants a mail about as it happens. None at first.
+model AdminMailEvent {
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// lib/core/admin-mail/events.ts
+  event  String
+  /// Turned on then: what happened before is not told.
+  since  DateTime
+
+  @@id([userId, event])
+}
+
+/// The outbox of mail to admins: one row for each admin and event, or daily
+/// summary. Sent rows stay a while, so that nothing is told twice.
+model AdminMail {
+  id            String             @id @default(cuid())
+  userId        String
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// What it tells of, once for each admin.
+  key           String
+  event         String
+  orgId         String?
+  org           Organization?      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// Its title is read when the mail is sent: it may be confidential by then.
+  issueId       String?
+  issue         Issue?             @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  /// What else it is about, such as a pull request. Untrusted.
+  title         String?
+  detail        String?
+  path          String?
+  status        NotificationStatus @default(pending)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+  lastError     String?
+  createdAt     DateTime           @default(now())
+  sentAt        DateTime?
+
+  @@unique([userId, key])
+  @@index([status, nextAttemptAt])
+  @@index([issueId])
+}
+
+/// What an organization, or the install (id "install"), asked of people at the
+/// last look, to know what is new. Kept only while an admin wants to hear of it.
+model AdminMailWatch {
+  id        String   @id
+  asking    String[] @default([])
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 /// The last webhook delivery of each app.

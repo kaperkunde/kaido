@@ -67,7 +67,8 @@ export const paths = {
       | "admins"
       | "trusted"
       | "outages"
-      | "pcp",
+      | "pcp"
+      | "notifications",
   ) => `/settings/${page}`,
 
   /** Where an admin answers an agent's request to connect a session provider. */
@@ -90,6 +91,9 @@ export const paths = {
   githubAppInstalled: () => "/api/forge/github/installed",
   /** Where PCP sends the admin back. */
   pcpConnected: () => "/api/pcp/connected",
+  /** Such a page in that organization, for a link in a mail. */
+  openIn: (org: string, path: string) =>
+    `/api/open?org=${encodeURIComponent(org)}&to=${encodeURIComponent(path)}`,
   mcp: () => "/mcp",
   /** For the sessions Kaido starts, not for admins. */
   sessionMcp: () => "/mcp/session",

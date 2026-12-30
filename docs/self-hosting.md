@@ -63,6 +63,21 @@ Kaido's MIT license, not licensed for reuse, and they name Kaperkunde and its
 services, not yours. Leave `KAIDO_LEGAL` at `links`; `kaperkunde` is for
 Kaperkunde's own install.
 
+## Mail to admins
+
+Each admin gets a daily summary by mail: what needs them, how many issues are
+open, and what came in and was completed since the last one. It comes at 08:00 in
+the time zone of the triage schedule, and not on a day without anything to tell.
+Settings > Notifications changes the time or turns it off, and turns on a mail
+for each kind of event as it happens, such as a new issue, a question for you or
+a merged pull request. Those are all off at first. Everybody chooses for
+themselves, for all organizations.
+
+It goes through the same mail server as sign-in links (`KAIDO_MAIL_*`), so
+without one nothing arrives; Settings > Notifications says when a mail could not
+be sent. Titles of confidential issues are left out. That the AI model has
+stopped is always mailed.
+
 ## Models and embeddings
 
 When the model cannot be asked, Issues says why, and each admin gets one mail.

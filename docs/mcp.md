@@ -43,6 +43,7 @@ To wire up an app from its own repository, ask your agent to call
 - **what a fixer asks for:** `list_access_requests`, `decline_access`. Allowing it a repository or a tool while it works is done by a person in the browser: there is no tool for it.
 - **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
 - **AI model:** `get_model_usage`
+- **your notifications:** `get_notification_settings`, `update_notification_settings`. They are about the mail of the person who is signed in, and change nobody else's.
 - **connected PCP:** `get_pcp`, `disconnect_pcp`, `list_tool_calls`, `decline_tool_call`, `get_fixer_tools`, `restrict_fixer_tools`. Connecting one, and allowing a fixer a tool or a call, is done by a person in the browser: there is no tool for it. These are listed only while an organization has one connected, or has lost the connection.
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 
