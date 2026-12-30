@@ -481,6 +481,7 @@ model Organization {
   forgePosts       ForgePost[]
   forgeConnections ForgeConnection[]
   repos            Repo[]
+  readRepos        AppReadRepo[]
   reviewRuns       ReviewRun[]
   fixRuns          FixRun[]
   pullRuns         PullRun[]
@@ -1185,11 +1186,14 @@ model AppRepo {
   @@index([repoId])
 }
 
-/// A repository a fix for this app may read. It need not be linked.
+/// A repository a fix for this app may read, or that every session of this
+/// organization gets to read: it has one of the two. It need not be linked.
 model AppReadRepo {
-  id        String   @id @default(cuid())
-  appId     String
-  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  id        String        @id @default(cuid())
+  appId     String?
+  app       App?          @relation(fields: [appId], references: [id], onDelete: Cascade)
+  orgId     String?
+  org       Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
   /// "owner/name" on GitHub.
   fullName  String
   /// What it holds, in an admin's words: the AI issue reviewer chooses by it.
@@ -1198,8 +1202,10 @@ model AppReadRepo {
   private   Boolean?
   createdAt DateTime @default(now())
 
-  /// The migration also makes (appId, lower(fullName)) unique.
+  /// The migrations also make (appId, lower(fullName)) and (orgId,
+  /// lower(fullName)) unique, and check that it has one of the two.
   @@index([appId])
+  @@index([orgId])
 }
 
 /// Webhook deliveries already handled, by the forge's delivery id.
