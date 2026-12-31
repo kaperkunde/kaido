@@ -1864,6 +1864,8 @@ model TriageSession {
   bare         Json?
   /// Only words newer than this are an answer to that.
   heardAt      DateTime?
+  /// Of the token with which its session looks topics up, while it is at work.
+  docsHash     String?      @unique
   limitedAt    DateTime?
   /// As in FixRun.
   sessionId    String?

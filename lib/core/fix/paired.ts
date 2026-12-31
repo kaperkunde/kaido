@@ -150,7 +150,7 @@ export function pairedRules(paired: Paired[], short: boolean): string[] {
       "  Do that only where this fix is of no use, or incomplete, without a matching change there, and then finish both: this goes ahead of what these rules say about other repositories.",
       "  If that branch or an open pull request from it is there already, go on with it. Push to no other branch there and merge nothing. Follow that repository's own CLAUDE.md and AGENTS.md, and run its checks.",
       "  Either can be merged first: make each work without the other, and name the pull request in your note.",
-      `  If it is not cloned here, or you may not push there, ${short ? "say in your note what is missing there" : `ask for the change with \`${CHANGE_MARK}\`, as said below`}.`,
+      `  If it is not cloned here, or you may not push there, ${short ? "say in your note what is missing there" : `ask for the change with \`${CHANGE_MARK}\`, as the rules on other repositories say`}.`,
     ].join("\n"),
   ]
 }

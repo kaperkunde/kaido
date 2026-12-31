@@ -1582,11 +1582,22 @@ wizard does not take it for the user's own first app.
   before another's), takes one of its places, and starts on the provider
   that `chooseFixer` gives it. Among fixes the older goes first (`nextJob`). A
   paused queue holds it too, and a usage limit puts it back in line.
-- The session gets what the model gets (`session-task.ts`), cut in steps until it
-  fits the provider's limit; the rules are never cut. The lists of repositories to read and to move to go
-  last: a fixer can still ask for one. It has no key of Kaido. It
-  is told to judge from the text alone, but that is a request: a session can
-  write to its repository.
+- The session starts with a short brief (`SHORT_SESSION_BRIEF`), a line for each
+  field of the answer, the team's rules and the issue (`session-task.ts`). The
+  rest are topics (`lib/core/review/docs.ts`): the longer rules, the form of a
+  card, the other repositories with what they hold, and the instructions for the
+  fixer. The task names those that its issue has something for and when to look
+  each up. The issue's part is cut in steps until it fits the provider's limit;
+  the rules are never cut. `docs.test.ts` fails when the fixed part grows. A rule
+  that changes in the model's brief changes in the short one too.
+- It reads topics at `GET /api/v1/triage/<topic>` with a token in its task, as two
+  of them are private. The provider keeps a task, so the token can do little: it
+  changes nothing, opens only what the task itself could hold, and works only
+  while its session does and nobody untrusted has a word in the issue
+  (`TriageSession.docsHash`). An install without https gets no token: there the
+  task holds all that the model gets.
+- It is told to judge from that alone, but that is a request: a session can write
+  to its repository.
 - So a session reads only what trusted people and Kaido wrote
   (`review/who-reads.ts`, `onlyTeamWords` in `fix/origin.ts`), whatever
   `askUntrusted` says; what cannot be told counts as no. The model judges the
@@ -1683,14 +1694,18 @@ wizard does not take it for the user's own first app.
   `task.test.ts` holds the rules to that. A session that does not take that message is put away, as if
   it had not started. A run that does not fit without comments either fails and
   says whether the instructions take the room.
-- A task has the rules that every session follows. The long ones that only some
-  need (asking a person, waiting, access, a change elsewhere, a problem to
-  report) are topics (`lib/core/fix/topics.ts`), looked up with the tool
+- A task has the rules that every session follows, in few words. The long ones
+  that only some need (asking a person, waiting, access, a change elsewhere, a
+  problem to report, tests that fail for others, a part that is left, failed runs,
+  the tools of a PCP) are topics (`lib/core/fix/topics.ts`), looked up with the tool
   `read_docs`, or at `GET /api/v1/docs/<topic>` where the repository does not
   bring Kaido's tools. They are the same for every run, so they take no key. For
-  each the task says when to look it up, and in a few words how to end where
-  Kaido does not answer. What keeps something safe is never only in a topic. An
-  install without https, which sessions get no key for, has them in the task.
+  each the task says when to look it up. Where Kaido does not answer, the session goes
+  on without it or ends with a question, whose form the task has. What keeps
+  something safe is never only in a topic. The topic on tools is there only where
+  an organization has a PCP. An install without https, which sessions get no key
+  for, has the long rules in the task. `task.test.ts` fails when Kaido's own rules
+  grow past a set size: put what only some sessions need into a topic.
 - What the team may overrule stands together under one line (`defaultRules`), and
   what quoted text can never ask for is said once (`QUOTED_RULE`).
 - Other work gives way before a report does. It is measured beside the same rules

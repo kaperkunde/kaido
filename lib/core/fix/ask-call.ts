@@ -166,7 +166,7 @@ export const TOOLS_OF = "of an MCP server of Kaido"
  */
 export const endToolRules = (names: readonly string[], { keyCall }: AskCall) =>
   [
-    `- If you have the tools ${names.join(", ")} ${TOOLS_OF}, end with one of them in place of a last message or form: what is wrong comes back at once. ${toolCodeRule(keyCall)} Then end your turn with one short sentence.`,
+    `- If you have the tools ${names.join(", ")} ${TOOLS_OF}, end with one of them in place of a last message or form. ${toolCodeRule(keyCall)} Then end your turn with one short sentence.`,
     "  Without them, or if they keep failing, end as these rules say.",
   ].join("\n")
 

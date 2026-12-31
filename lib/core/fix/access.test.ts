@@ -17,7 +17,7 @@ import { disconnectPcp, finishPcp, startPcp } from "@/lib/core/pcp/connection"
 import { resetEnv } from "@/lib/env"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { ACCESS, ACCESS_WORDS } from "@/lib/strings/access"
-import { PUBLIC_RULE } from "@/lib/strings/reads"
+import { BRIEF_PUBLIC_RULE } from "@/lib/strings/reads"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeIssue, makeReport } from "@/test/factories"
 import { fakePcp } from "@/test/fake-pcp"
@@ -33,7 +33,7 @@ import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { handleTools } from "./tool-call"
 import { MAX_WAIT_MS } from "./waits"
-import { topicText, TOPICS } from "./topics"
+import { topicsHere, topicText } from "./topics"
 
 /** What a fixer asks for beside what it has, with and without a PCP. */
 
@@ -221,9 +221,9 @@ describe("without a PCP", () => {
     expect(rules).toContain("https://kaido.example/api/v1/access")
     expect(rules).toContain("KAIDO-WAIT: access")
     expect(task).toContain("\n  access: ")
-    expect(`${task}\n${TOPICS.map(topicText).join("\n")}`).not.toMatch(
-      /PCP|\/api\/v1\/tools|server\/tool|KAIDO-WAIT: tools/,
-    )
+    expect(
+      `${task}\n${(await topicsHere(test.db)).map(topicText).join("\n")}`,
+    ).not.toMatch(/PCP|\/api\/v1\/tools|server\/tool|KAIDO-WAIT: tools/)
     const { access } = await send(key, wantsTool("docs/find"))
     expect(access).toEqual([
       { name: "docs/find", state: "refused", next: ACCESS_WORDS.noTools },
@@ -396,7 +396,7 @@ describe("without a PCP", () => {
     }
     const ours = await fix(at)
     expect(topicText("access")).toContain('{"list": true}')
-    expect(ours.task).toContain(PUBLIC_RULE)
+    expect(ours.task).toContain(BRIEF_PUBLIC_RULE)
     expect(await names(ours.key)).toEqual([
       { name: "acme/ui", private: true, holds: "Buttons", apps: [] },
       { name: "acme/secret", private: true, holds: "The vault", apps: [] },

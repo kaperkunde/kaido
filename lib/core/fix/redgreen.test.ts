@@ -716,7 +716,7 @@ describe("trusted requests", () => {
     expect(run.trustedPerson).not.toBeNull()
     await red(at, run.id)
     expect(await test.db.fixRun.count()).toBe(1)
-    expect(started(1).task).toContain("Do not read issues")
+    expect(started(1).task).toContain("read no issues")
     expect(started(0).task).toContain("Do not read issues")
   })
 

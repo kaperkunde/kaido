@@ -98,6 +98,7 @@ export const paths = {
   apiTools: () => "/api/v1/tools",
   apiAccess: () => "/api/v1/access",
   apiDocs: (topic: string) => `/api/v1/docs/${topic}`,
+  apiTriageDocs: (topic: string) => `/api/v1/triage/${topic}`,
   openapi: () => "/api/v1/openapi.json",
   forgeWebhook: (provider: "github" | "forgejo") =>
     `/api/forge/${provider}/webhook`,

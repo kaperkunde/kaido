@@ -115,6 +115,18 @@ export const keyRules = (call: KeyCall) =>
     `  To send something to an address of Kaido, write the JSON to a file outside the repository: ${sendTo("<address>", call.file)}`,
   ].join("\n")
 
+/** The same where what needs the key is looked up (`topics.ts`). */
+export const briefKeyRules = (call: KeyCall) =>
+  [
+    "- First of all, get your key for calls to Kaido:",
+    `  ${getKey(call)}`,
+    `  This works once, in the first ${CODE_MS / 60_000} minutes. The key is a secret: never print or copy that file, or write the key anywhere. Without it, do without the calls.`,
+  ].join("\n")
+
+/** For the topics on calls: they are the same for every run. */
+export const sendRule = () =>
+  `  To send something to an address of Kaido, write the JSON to a file outside the repository: ${sendTo("<address>", "<the file with your key, as your task names it>")}`
+
 /** A call that a rule asks for, with the key that is in `file`. */
 const sendTo = (url: string, file: string) =>
   `curl -sS -m 150 ${url} -H @${file} -H 'Content-Type: application/json' --data-binary @<file>`

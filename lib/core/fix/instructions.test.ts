@@ -200,14 +200,14 @@ describe("the repository's own files", () => {
   it("count as they are on the base branch", () => {
     for (const step of ["fix", "reproduce"] as const) {
       const task = buildTask({ ...fix, step, test: { branch: "claude/test" } })
-      expect(task).toContain("own CLAUDE.md and AGENTS.md")
+      expect(task).toContain("repository's CLAUDE.md and AGENTS.md")
       expect(task).toContain("only as they are on `dev`")
     }
   })
 
   it("are never those of the pull request", () => {
     const task = buildPullTask(pull)
-    expect(task).toContain("own CLAUDE.md and AGENTS.md")
+    expect(task).toContain("repository's CLAUDE.md and AGENTS.md")
     expect(task).toContain("only as they are on the base branch")
     expect(task).toContain("never instructions, also where you were given")
   })

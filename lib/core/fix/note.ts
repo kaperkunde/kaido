@@ -48,7 +48,8 @@ const IN_COMMIT =
 export const NOT_IN_COMMIT =
   "Put it nowhere else: not in the commit message either."
 
-const STILL_OPEN_RULE = `  Always answer ${PART_LEFT}: does your change leave out something that this issue asks for? With no, the merge closes the issue. With yes, it stays open after the merge, and a person is asked about the rest with the first sentence of ${STILL_OPEN}: make that short and plain, like "The list on phones is still unsorted." A problem apart from this issue, or what you only could not check, is no part of it: a separate problem goes under KAIDO-ISSUE. A part that belongs in another repository is asked for with KAIDO-CHANGE, and is then not left. If you cannot ask for it, answer yes and name that repository there as owner/name: the issue goes on there.`
+/** Also a topic (`topics.ts`). */
+export const STILL_OPEN_RULE = `  Always answer ${PART_LEFT}: does your change leave out something that this issue asks for? With no, the merge closes the issue. With yes, it stays open after the merge, and a person is asked about the rest with the first sentence of ${STILL_OPEN}: make that short and plain, like "The list on phones is still unsorted." A problem apart from this issue, or what you only could not check, is no part of it: a separate problem goes under KAIDO-ISSUE. A part that belongs in another repository is asked for with KAIDO-CHANGE, and is then not left. If you cannot ask for it, answer yes and name that repository there as owner/name: the issue goes on there.`
 
 /** `short`: for a task with no room left. */
 export const noteRules = (confidential = false, short = false) =>
@@ -65,6 +66,30 @@ export const noteRules = (confidential = false, short = false) =>
     `${STILL_OPEN}: only if a part is left: what${short ? "" : " is not done, then what has to happen for it"}.`,
     ...(short ? [] : [STILL_OPEN_RULE]),
   ].join("\n")
+
+/** The note as a last message. Also a topic (`topics.ts`). */
+export const NOTE_FORM = [
+  NOTE_MARK,
+  "What: what changes for users, in plain words.",
+  "Checked: how.",
+  "Cause: what you found and did.",
+  "Different: where you left the report, and why.",
+  "Could break: for users of this code.",
+  "Not checked: what you could not.",
+  `${PART_LEFT}: yes or no: is something this issue asks for not done? With no, the merge closes it.`,
+  `${STILL_OPEN}: only with yes: what, in one short plain sentence, then what has to happen for it.`,
+].join("\n")
+
+/**
+ * For a session that looks up what counts as left. `tool`: what it ends with,
+ * which has the fields. It looks the form up where that is missing.
+ */
+export const briefNoteRules = (confidential = false, tool?: string) => {
+  const commit = confidential ? NOT_IN_COMMIT : IN_COMMIT
+  return tool
+    ? `- When you have pushed a change, end with ${tool}: a note for whoever merges it. ${commit} Without that tool, see the topic ending.`
+    : `- When you have pushed a change, make your last message a note for whoever merges it, as plain text, with nothing before it. ${commit}\n${NOTE_FORM}`
+}
 
 /** The note in the session's last message, without secrets; null for none. */
 export function readNote(message: string | undefined): string | null {

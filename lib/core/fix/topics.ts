@@ -1,18 +1,31 @@
 import { clientIpFromHeaders, type RateLimit } from "@kaperkunde/security"
 
 import { hashIp, limited, problemResponse } from "@/lib/core/intake/api"
-import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
+import { usesPcp } from "@/lib/core/pcp/connection"
 import { absolute, paths } from "@/lib/core/urls"
+import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
+import {
+  BROKEN_TEST_RULE,
+  defaultRules,
+  FRESH_BASE_RULE,
+  READING_RULE,
+  TEST_RULE,
+  WAITING_RULE,
+} from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 
-import { CLOSE_RULE } from "./abandon"
+import { CLOSE_RULE, NEEDS_PERSON } from "./abandon"
 import { accessRules } from "./access-call"
 import { ASK_RULES } from "./ask"
 import { askCallRules, TOOLS_OF } from "./ask-call"
-import { CHANGE_MARK, CHANGE_RULES } from "./companion"
-import { FINDING_MARK, findingRules } from "./findings"
+import { CHANGE_RULES } from "./companion"
+import { findingRules } from "./findings"
+import { NOTE_FORM, STILL_OPEN_RULE } from "./note"
+import { outsideRules } from "./outside"
+import { sendRule } from "./run-key"
+import { toolRules } from "./tool-call"
 import { waitRules } from "./wait"
-import { WAIT_MARK } from "./waits"
 
 /**
  * The long rules of a fix that only some sessions need. A task has a line for
@@ -31,36 +44,65 @@ export const TOPICS = [
   "access",
   "other_repositories",
   "problems",
+  "checks",
+  "part_left",
+  "ending",
+  "failed_runs",
+  "tools",
 ] as const
 export type Topic = (typeof TOPICS)[number]
 
+/** Those of this install: without a PCP nothing tells of its tools. */
+export const topicsHere = async (db: Db): Promise<Topic[]> =>
+  (await usesPcp(db)) ? [...TOPICS] : TOPICS.filter((one) => one !== "tools")
+
 /** Sessions may share an address. */
 const IP_LIMIT: RateLimit = { max: 120, windowMs: 60_000 }
-
-const SEND = "  Your task says how to send something to an address of Kaido."
 
 export function topicText(topic: Topic): string {
   switch (topic) {
     case "asking":
       return [
+        `- ${NEEDS_PERSON}`,
+        "- Where you ask whether something may be public: say what it is and where it would go. The team's instructions may say where that line is.",
         "- To ask a person, end with needs_person. With the tool ask_person, give the form as its argument instead of all that follows about sending it.",
         ...ASK_RULES,
         askCallRules({ url: absolute(paths.apiAsk()) }),
-        SEND,
+        sendRule(),
         CLOSE_RULE,
       ].join("\n")
     case "waiting":
       return waitRules(null, false)
     case "access":
-      return `${accessRules({ url: absolute(paths.apiAccess()) })}\n${SEND}`
+      return `${accessRules({ url: absolute(paths.apiAccess()) })}\n${sendRule()}\n${CLONE_PUBLIC_RULE}`
     case "other_repositories":
       return CHANGE_RULES
     case "problems":
       return findingRules(true)
+    case "checks":
+      return defaultRules(
+        FRESH_BASE_RULE("<the branch your task names>"),
+        TEST_RULE,
+        BROKEN_TEST_RULE,
+        READING_RULE,
+        WAITING_RULE,
+      )
+    case "part_left":
+      return STILL_OPEN_RULE.trim()
+    case "ending":
+      return `- When you have pushed a change and lack the tools to end with, make your last message this note, as plain text, with nothing before it:\n${NOTE_FORM}`
+    case "failed_runs":
+      return outsideRules("<owner/name of your repository>")
+    case "tools":
+      return `${toolRules({ url: absolute(paths.apiTools()) })}\n${sendRule()}`
   }
 }
 
-export function handleDocs(request: Request, name: string): Response {
+export async function handleDocs(
+  db: Db,
+  request: Request,
+  name: string,
+): Promise<Response> {
   const ip = hashIp(
     clientIpFromHeaders(request.headers, {
       hops: env().KAIDO_TRUSTED_PROXY_HOPS,
@@ -68,12 +110,13 @@ export function handleDocs(request: Request, name: string): Response {
   )
   const refused = limited(`docs:ip:${ip}`, IP_LIMIT)
   if (refused) return refused
-  const topic = TOPICS.find((one) => one === name)
+  const here = await topicsHere(db)
+  const topic = here.find((one) => one === name)
   if (!topic) {
     return problemResponse(
       404,
       "NOT_FOUND",
-      `There is no such topic. There are: ${TOPICS.join(", ")}.`,
+      `There is no such topic. There are: ${here.join(", ")}.`,
     )
   }
   return new Response(`${topicText(topic)}\n`, {
@@ -85,28 +128,45 @@ export function handleDocs(request: Request, name: string): Response {
 }
 
 /**
- * The lines in a task: when to look each up, and enough to end properly where
- * Kaido does not answer.
+ * The lines in a task: when to look each up. What keeps something safe stands
+ * here too, and so does what to do where Kaido does not answer.
  */
 export function topicRules(
   issues: number[],
-  { trusted, tools }: { trusted: boolean; tools: boolean },
+  given: {
+    trusted: boolean
+    /** It has the tools of `lib/core/session-mcp.ts`. */
+    tools: boolean
+    mainBranch: boolean
+  },
 ): string {
   const curl = `curl -fsS -m 30 ${absolute(paths.apiDocs("<topic>"))}`
   const underWay =
     issues.length > 0
-      ? ` For another fix that is under way here (${issues.join(", ")}), write merged${trusted ? "" : ", or pull_request to build on its pull request,"} in place of live.`
+      ? ` For another fix that is under way here (${issues.join(", ")}) you can wait until it is merged${given.trusted ? "" : ", or has a pull request to build on (pull_request)"}.`
       : ""
   return [
-    `- Look a topic up before you do what it is about, and only then: ${
-      tools
-        ? `with the tool ${DOCS_TOOL} ${TOOLS_OF}, or without it with  ${curl}`
+    `- Look a topic up before you act, when its line fits: ${
+      given.tools
+        ? `with the tool ${DOCS_TOOL} ${TOOLS_OF}, or with  ${curl}`
         : `with  ${curl}`
-    }  . What it says belongs to these rules. If Kaido does not answer, do what stands here:`,
-    "  asking: before you end with needs_person. Else as said above.",
-    `  waiting: when yours may depend on another change, or an open pull request may make it already. Check that in the code, before you change anything. Else push nothing and make your last message exactly \`${WAIT_MARK} <Kaido issue number> live\` or \`${WAIT_MARK} pull request <number>\`, and why on the next line.${underWay}`,
-    `  access: when you cannot do without another repository, or before you copy or write what others may share. Never add a repository to the session. Else end with needs_person, a line \`${ASK_REPO_MARK} owner/name\` and why.`,
-    `  other_repositories: when your fix needs a change in one, or a part of the issue belongs there. Do your part here; another session makes that one. Else put at the end of your last message \`${CHANGE_MARK} owner/name\`, then lines that start with Title:, Needed:, Change: and Interface:.`,
-    `  problems: when a fault or limit of Kaido, which gave you this task, something you lack here or a separate bug stands in your way or turns up. Else put at the end of your last message \`${FINDING_MARK} <kaido, owner/name, or app for anything else>\`, a line that starts with Title:, and what you found. No secrets, code, links or names of people there.`,
+    }  . It belongs to these rules. If Kaido does not answer, go on without, or end with needs_person and say what you need.`,
+    "  asking: you will end with needs_person.",
+    `  waiting: yours may depend on another change, or an open pull request may make it already. Check that in the code first.${underWay}`,
+    "  access: you need another repository, or will write what others may share. Never add one to the session. A public one you may clone outside yours, only to read.",
+    "  other_repositories: a part of the work belongs in one. Do your part here.",
+    "  problems: a fault of Kaido, something you lack here or a separate bug turns up.",
+    "  checks: another test fails, no checks run the tests, or you need a CI job.",
+    "  part_left: a part of the issue may be left.",
+    ...(given.tools
+      ? [
+          "  ending: you have pushed, and a tool to end with is missing or fails.",
+        ]
+      : []),
+    ...(given.mainBranch
+      ? [
+          "  failed_runs: the cause of a failed check is outside the code and may pass by itself, like a timeout or a service that was down. Then change no code. It says how to run the failed jobs again, and when not to.",
+        ]
+      : []),
   ].join("\n")
 }

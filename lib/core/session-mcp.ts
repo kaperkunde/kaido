@@ -64,7 +64,7 @@ import {
   readIgnore,
   STEP_MARK,
 } from "@/lib/core/pulls/task"
-import { DOCS_TOOL, topicText, TOPICS } from "@/lib/core/fix/topics"
+import { DOCS_TOOL, topicsHere, topicText } from "@/lib/core/fix/topics"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
@@ -741,15 +741,23 @@ const readDocs = defineTool({
   name: DOCS_TOOL,
   title: "Look up a topic",
   description:
-    "Use this when your task names a topic to look up, before you do what it is about: asking a person, waiting for another change, access to another repository, a change in another repository, or a problem outside your task. It only reads.",
+    "Use this when your task names a topic to look up, before you do what it is about, such as asking a person, waiting for another change or access to another repository. It only reads.",
   input: z.object({
-    topic: z.enum(TOPICS).describe("The topic, as your task names it."),
+    topic: z.string().max(100).describe("The topic, as your task names it."),
   }),
   output: z.object({
     text: z.string().describe("How to do it. It belongs to your task's rules."),
   }),
   annotations: annotationsFor({ write: false }),
-  run: async ({ topic }) => ok({ text: topicText(topic) }),
+  run: async ({ topic }, { app }) => {
+    const here = await topicsHere((app as App).db)
+    const found = here.find((one) => one === topic)
+    return found
+      ? ok({ text: topicText(found) })
+      : toolError(`There is no such topic. There are: ${here.join(", ")}.`, {
+          code: "not_found",
+        })
+  },
 })
 
 export const SESSION_TOOLS = [

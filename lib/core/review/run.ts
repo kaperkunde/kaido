@@ -58,6 +58,7 @@ import { llmConfig, reviewRunner, type ReviewModel } from "./llm"
 import {
   instructionsMessage,
   issueMessage,
+  otherRepositories,
   reviewerBrief,
   reviewMessages,
   rulesMessage,
@@ -613,6 +614,8 @@ export async function lookAt(
       repos.length > 0
         ? instructionsMessage(issue.org.fixInstructions, repos)
         : null,
+    /** What a session looks up in place of it. */
+    elsewhere: otherRepositories({ repos, moves, reads }),
     about,
   }
 }

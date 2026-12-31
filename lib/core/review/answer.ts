@@ -35,6 +35,10 @@ const ASKS: AskAction[] = [
   "duplicate",
 ]
 
+/** Without a repository to fix there is no fixer to send or tell anything. */
+export const asksFor = (canFix: boolean) =>
+  ASKS.filter((action) => canFix || (action !== "fix" && action !== "comment"))
+
 /** The verdict tool: its schema for this issue, and the reading of its answer. */
 
 export const VERDICT_TOOL = "submit_verdict"
@@ -176,13 +180,7 @@ export function verdictToolSchema(input: {
         required: ["kind"],
       },
       ask: {
-        ...askJsonSchema(
-          ASKS.filter(
-            (action) =>
-              input.repoIds.length > 0 ||
-              (action !== "fix" && action !== "comment"),
-          ),
-        ),
+        ...askJsonSchema(asksFor(input.repoIds.length > 0)),
         description:
           "For human_review: what the person sees. Its recommended is the verdict you suggest.",
       },
