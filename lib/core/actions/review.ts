@@ -265,7 +265,7 @@ const readRepos = z
         .boolean()
         .optional()
         .describe(
-          "Every session starts with it, so it need not be named. Not a private one where the repository being fixed may be public.",
+          "Every session may read it, so it need not be named. Not a private one where the repository being fixed may be public.",
         ),
       apps: z.array(z.string()).describe("The apps that use it."),
     }),

@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { FixerStatus, FixerUsage } from "@/lib/core/contracts/fixer"
 import { fromPrivateRepo } from "@/lib/core/issues/private-words"
 import {
+  isAttached,
   lookUp,
   readsForPull,
   readsForSession,
@@ -61,7 +62,12 @@ export type Choice =
     }
 
 /** What a session needs of its provider. */
-export type Need = { private: boolean; reads: number; failed: string[] }
+export type Need = {
+  private: boolean
+  /** How many repositories it has to start with, beside its own. */
+  reads: number
+  failed: string[]
+}
 
 export type Job =
   { fix: FixRun; pull?: undefined } | { pull: PullRun; fix?: undefined }
@@ -106,10 +112,19 @@ async function needOf(
   // With no choice, or no rule to keep, nobody is asked.
   if (rows.every((row) => row.privateRepos)) {
     const chosen = job.fix
-      ? readsOf(job.fix.reads).filter((read) => !read.always).length
+      ? readsOf(job.fix.reads).filter(
+          (read) => !read.always && isAttached(read),
+        ).length
       : 0
     const reads =
-      chosen + (await db.appReadRepo.count({ where: { orgId: run.orgId } }))
+      chosen +
+      (await db.appReadRepo.count({
+        // Not known counts as private.
+        where: {
+          orgId: run.orgId,
+          OR: [{ private: true }, { private: null }],
+        },
+      }))
     return { private: false, reads, failed }
   }
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
@@ -118,7 +133,7 @@ async function needOf(
     : await readsForPull(db, job.pull, repo)
   return {
     private: await isPrivate(db, job, repo, extra),
-    reads: extra.ok ? extra.reads.length : 0,
+    reads: extra.ok ? extra.reads.filter(isAttached).length : 0,
     failed,
   }
 }

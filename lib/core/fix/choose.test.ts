@@ -129,10 +129,21 @@ describe("automatic", () => {
     const { id } = await queue()
     await test.db.fixRun.update({
       where: { id },
-      data: { reads: [{ repo: "acme/ui", private: false }] },
+      data: { reads: [{ repo: "acme/ui", private: true }] },
     })
     await pass()
     expect((await read(id)).fixerId).toBe("install")
+  })
+
+  it("takes any where the session clones what it reads itself", async () => {
+    second.about = { readRepos: 0 }
+    const { id } = await queue()
+    await test.db.fixRun.update({
+      where: { id },
+      data: { reads: [{ repo: "acme/ui", private: false }] },
+    })
+    await pass()
+    expect((await read(id)).fixerId).toBe("second")
   })
 
   it("keeps the model that the session says it has", async () => {

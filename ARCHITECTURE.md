@@ -1447,6 +1447,13 @@ with its verdict, from two sources: the app's own list (`AppReadRepo`, with
 what each holds) and the organization's linked repositories. The app's own are
 those on its list or the organization's, and those linked to it.
 
+- Only some are attached to the session (`isAttached`): private ones, those with
+  `changes`, and those a session asked for (`attach`), as it may not have been
+  able to clone them. Each attached one brings its CLAUDE.md into every turn, a
+  fixer can push to it, and a session with several does not load its own
+  `.mcp.json`. The task names the public ones, and the session clones one when it
+  needs it. The rest of what a session starts with, such as skills and built-in
+  tools, is up to its provider: Kaido only asks for none of the owner's connectors.
 - The organization's list (an `AppReadRepo` with `orgId` in place of `appId`, at
   most five, none at first) is given to every session, also on a pull request
   that is not the fixer's, after what was chosen for it. Nobody approves it for

@@ -118,7 +118,7 @@ import {
   riskyScripts,
   type Judged,
 } from "@/lib/core/fix/workflow-judge"
-import { readsForPull } from "@/lib/core/repos/reads"
+import { isAttached, readsForPull } from "@/lib/core/repos/reads"
 import {
   entryOf,
   forgetVerdict,
@@ -1150,7 +1150,7 @@ async function start(
   }
   const extra = await readsForPull(db, run, repo)
   if (!extra.ok) return forgeTrouble(db, run, now, extra.message)
-  const names = extra.reads.map((read) => read.repo)
+  const attached = extra.reads.filter(isAttached).map((read) => read.repo)
   // Interrupted while that one was sent on.
   await putAway(db, run)
   const failures = untried(run)
@@ -1161,7 +1161,7 @@ async function start(
     askCall !== null &&
     (await hasSessionTools(linked, {
       branch: run.headRef,
-      reads: names.length,
+      reads: attached.length,
     }))
   const confidential = await confidentialPull(db, run)
   const task = buildPullTask({
@@ -1235,7 +1235,7 @@ async function start(
   const session = await fixer.start({
     repo: repo.fullName,
     baseBranch: run.headRef,
-    ...(names.length > 0 ? { readRepos: names } : {}),
+    ...(attached.length > 0 ? { readRepos: attached } : {}),
     task,
     title: `Pull request #${run.prNumber} of ${repo.fullName}`,
     environmentId: environmentAt(repo, seat.id),
