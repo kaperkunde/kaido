@@ -1,3 +1,4 @@
+import type { ProviderInfoSchema } from "@kaperkunde/agent-sessions"
 import {
   createMcpHandler,
   McpServer,
@@ -11,7 +12,10 @@ import { READS } from "@/lib/strings/reads"
 import { claudeSessionsFixer } from "./claude-sessions"
 
 /** A claude-sessions-mcp in process: the tools Kaido calls, answered by hand. */
-function fakeServer(lacks: string[] = [], about?: object) {
+function fakeServer(
+  lacks: string[] = [],
+  about?: Partial<z.input<typeof ProviderInfoSchema>>,
+) {
   const calls: { name: string; args: Record<string, unknown> }[] = []
   const answers: Record<string, unknown> = {
     ...(about ? { provider_info: about } : {}),
@@ -207,7 +211,10 @@ describe("the claude-sessions fixer", () => {
     // Only of Codex cloud is it known where the push would be.
     expect(await see(null, "It is not known.")).toMatchObject({ unsure: {} })
 
-    const codex = fakeServer([], { kind: "codex_cloud", capabilities: [] })
+    const codex = fakeServer([], {
+      provider: "codex_cloud",
+      capabilities: [],
+    })
     codex.answers.session_status = { state: "waiting" }
     codex.answers.get_session = {
       session: { branch: null, pending_note: "It is not known." },

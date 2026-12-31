@@ -91,7 +91,8 @@ const tokenUsage = TokenUsageSchema.pick({ budget: true })
 // A later version may name capabilities this one does not know.
 const providerInfo = ProviderInfoSchema.pick({ capabilities: true }).extend({
   capabilities: z.array(z.string()),
-  kind: z.string().optional().catch(undefined),
+  // Its kind: codex_cloud, for example.
+  provider: ProviderInfoSchema.shape.provider.optional().catch(undefined),
   name: ProviderInfoSchema.shape.name.optional().catch(undefined),
   // One limit it cannot read does not cost the other.
   limits: z
@@ -224,7 +225,8 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     if (!fresh && known && Date.now() - known.at < PROFILE_MS) return ok(known)
     const info = await call("provider_info", {}, providerInfo)
     if (!info.ok && info.code !== "NOT_FOUND") return info
-    const { capabilities, kind, name } = info.ok ? info.data : CLAUDE
+    const { capabilities, name } = info.ok ? info.data : CLAUDE
+    const kind = info.ok ? info.data.provider : CLAUDE.kind
     const limits = info.ok ? info.data.limits : undefined
     known = {
       at: Date.now(),
