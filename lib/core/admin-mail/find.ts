@@ -1,5 +1,5 @@
 import { OF_LIVE_APP } from "@/lib/core/apps/live"
-import { decisionLabel, shortRepo } from "@/lib/core/issues/labels"
+import { decisionLabel, pullHeldFor, shortRepo } from "@/lib/core/issues/labels"
 import { listOpenPulls } from "@/lib/core/pulls/list"
 import { storedPulls } from "@/lib/core/pulls/snapshot"
 import { fixerFacts, issuesIn } from "@/lib/core/state/read"
@@ -240,6 +240,8 @@ const SOURCES: Source[] = [
           repo: { select: { fullName: true } },
           duplicateOf: { select: { number: true } },
           waitsFor: { select: { number: true } },
+          waitsForPull: true,
+          waitsForRepo: { select: { fullName: true } },
           issue: { select: { id: true, orgId: true } },
         },
       })
@@ -254,6 +256,7 @@ const SOURCES: Source[] = [
           repo: repo && shortRepo(repo.fullName),
           duplicateOf: verdict.duplicateOf?.number,
           waitsFor: verdict.waitsFor?.number,
+          waitsForPull: pullHeldFor(verdict),
           closeReason: verdict.closeReason,
         }),
       }))

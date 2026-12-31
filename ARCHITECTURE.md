@@ -133,7 +133,12 @@ have refused. Code in `lib/core/trust` decides who is trusted, never a model.
 - The facts travel on the `Report` row from the delivery: a later read of the
   forge does not show who did what.
 - The reviewer may ask, point to a duplicate that will be worked on or that it
-  opens again, or hold it for an issue that will be worked on. Anything else becomes a fix.
+  opens again, or hold it for an issue that will be worked on or for an open
+  pull request. Anything else becomes a fix.
+- The repository of that fix is the reviewer's choice, else the one the request
+  was filed in, else the app's only one, else the only one of the app's that the
+  trusted text names as owner/name (`repoNamed`). One beside a pull request, as
+  in "acme/web#12", does not count. Else a person says.
 - A comment or portal reply by the requester after opening is not trusted and not ignored: a
   person decides, before the review, the session and the merge. The same holds
   when anybody but Kaido closes the issue. A comment handled before its issue
@@ -1502,6 +1507,15 @@ wizard does not take it for the user's own first app.
   The reviewer may name only an issue it was shown; of another app it sees the
   number and status alone. A trusted request waits only for one that will be
   worked on.
+- It can wait for a pull request instead (`Verdict.waitsForPull`, in any GitHub
+  repository of the organization), until that is merged or closed. The tick asks
+  the forge every few minutes (`lookAtHeldPulls`) and writes down how it ended,
+  so `stillHeld` asks nobody. The end is the merge, not a release from it. The
+  reviewer may name one that the notes or a report name (`pulls-named.ts`), of
+  another app's repository under the same rule as for issues, and of a trusted
+  request only what trusted people or the team wrote. A fix run that is not over
+  waits as it does for its session (`fix/pull-wait.ts`), so only for a pull
+  request of its own repository, and three days at most.
 - `Organization.reviewNextAt` is one scheduled run at a time a person chose.
   The schedule waits for it: only that time is due until the tick has taken it
   and cleared it. A period of the schedule that is due then counts as done.

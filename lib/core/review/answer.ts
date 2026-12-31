@@ -150,6 +150,16 @@ export function verdictToolSchema(input: {
       description:
         "For hold: the number of the listed issue that has to be solved first. Otherwise leave out.",
     },
+    waitsForPull: {
+      type: "object",
+      description:
+        "For hold, in place of waitsFor: the listed pull request that has to be merged first. Otherwise leave out.",
+      properties: {
+        repo: { type: "string", description: "owner/name, as listed." },
+        number: { type: "integer" },
+      },
+      required: ["repo", "number"],
+    },
   }
   return {
     type: "object",

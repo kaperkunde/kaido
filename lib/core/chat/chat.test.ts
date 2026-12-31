@@ -195,6 +195,10 @@ describe("the chat", () => {
       state: "waiting",
       reason: "issue",
     })
+    picks = [{ intent: "wait", pull: true, number: 12 }]
+    expect((await say(at, "For pull request 12")).messages[0]!.text).toMatch(
+      /Which pull request/,
+    )
     picks = [{ intent: "ask_reporter", question: "Which version is it?" }]
     expect((await say(at, "Ask for the version")).state).toMatchObject({
       state: "waiting",

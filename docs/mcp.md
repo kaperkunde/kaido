@@ -115,7 +115,8 @@ Tell the person, and call again with `acceptPublic` once they said yes. The fix
 there ends in a pull request that a person merges.
 
 `set_verdict` with `hold` puts an issue on hold until `resume_issue`. With
-`waitsFor` it waits for that issue instead and goes on by itself. Triage cannot
+`waitsFor` it waits for that issue instead, with `waitsForPull` for that pull
+request of any GitHub repository in Kaido, and goes on by itself. Triage cannot
 run on an issue that the fixer has: `review_issue` refuses it, and
 `set_verdict` with `fix` goes on with the run that is there.
 

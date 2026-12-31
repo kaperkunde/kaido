@@ -46,6 +46,8 @@ export const CHAT = {
   ended: "it was done before it could read this. Write again to go on.",
   timedOut: "No answer came. Your text is saved.",
   whichIssue: "Which issue should it wait for? Write its number.",
+  whichPull:
+    "Which pull request should it wait for? Write its repository and number.",
   whatToAsk: "What should the reporter be asked?",
   notFound: "That issue or pull request does not exist.",
 }

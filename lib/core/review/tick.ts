@@ -1,16 +1,18 @@
 import { jobRunStore } from "@/lib/core/job-runs"
+import { HELD_FOR_ANY } from "@/lib/core/issues/held"
 import { modelStop, outOfBudgetUntil } from "@/lib/core/model/state"
 import { startPullCare } from "@/lib/core/pulls/care"
 import type { Db } from "@/lib/db"
 import type { Organization } from "@/lib/generated/prisma/client"
 
+import { lookAtHeldPulls } from "./hold"
 import { arrivalRetry, arrivalRunGoesOn, claimName } from "./progress"
 import { issuesForRun, startReviewRun } from "./run"
 import { dueKey } from "./schedule"
 
 /**
- * Reviews what does not wait for the schedule: what was held for an issue that
- * is solved by now, and where the switch is on what came in since the last
+ * Reviews what does not wait for the schedule: what was held for an issue or a
+ * pull request that is done by now, and where the switch is on what came in since the last
  * look. False: nothing to do now.
  */
 async function reviewArrivals(
@@ -73,6 +75,7 @@ async function backToSchedule(db: Db, org: Organization, now: Date) {
  * are not held up.
  */
 export async function tick(db: Db, now: Date): Promise<string> {
+  await lookAtHeldPulls(db, now)
   const orgs = await db.organization.findMany({
     where: {
       OR: [
@@ -86,7 +89,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
               status: "open",
               OR: [
                 { answeredAt: { not: null } },
-                { verdicts: { some: { waitsForId: { not: null } } } },
+                { verdicts: { some: HELD_FOR_ANY } },
               ],
             },
           },

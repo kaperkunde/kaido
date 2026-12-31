@@ -827,11 +827,12 @@ model Repo {
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @default(now()) @updatedAt
 
-  apps     AppRepo[]
-  reports  Report[]
-  issues   Issue[]
-  verdicts Verdict[]
-  fixRuns  FixRun[]
+  apps      AppRepo[]
+  reports   Report[]
+  issues    Issue[]
+  verdicts  Verdict[] @relation("verdictRepo")
+  waitedFor Verdict[] @relation("verdictWaitsForRepo")
+  fixRuns   FixRun[]
 
   pullRequestSnapshot PullRequestSnapshot?
   mainBranchRead      MainBranchRead?
@@ -1259,12 +1260,12 @@ model AppReadRepo {
   fullName  String
   /// What it holds, in an admin's words: the AI issue reviewer chooses by it.
   /// Empty: what is said of it as a linked repository, or `about`.
-  holds     String   @default("")
+  holds     String        @default("")
   /// The forge's own description of it, as last read.
-  about     String   @default("")
+  about     String        @default("")
   /// As the forge last said.
   private   Boolean?
-  createdAt DateTime @default(now())
+  createdAt DateTime      @default(now())
 
   /// The migrations also make (appId, lower(fullName)) and (orgId,
   /// lower(fullName)) unique, and check that it has one of the two.
@@ -1727,13 +1728,20 @@ model Verdict {
   source             VerdictSource
   kind               VerdictKind
   repoId             String?
-  repo               Repo?         @relation(fields: [repoId], references: [id], onDelete: SetNull)
+  repo               Repo?         @relation("verdictRepo", fields: [repoId], references: [id], onDelete: SetNull)
   closeReason        CloseReason?
   duplicateOfId      String?
   duplicateOf        Issue?        @relation("verdictDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
   /// hold: the issue that has to be solved first (lib/core/review/hold.ts).
   waitsForId         String?
   waitsFor           Issue?        @relation("verdictWaitsFor", fields: [waitsForId], references: [id], onDelete: SetNull)
+  /// hold: or the pull request that has to be merged first, and where it is.
+  waitsForPull       Int?
+  waitsForRepoId     String?
+  waitsForRepo       Repo?         @relation("verdictWaitsForRepo", fields: [waitsForRepoId], references: [id], onDelete: SetNull)
+  /// How that one ended: merged, closed or gone. Null: it is still open.
+  pullEnded          String?
+  pullLookedAt       DateTime?
   question           String?
   reasoning          String        @default("")
   /// human_review: the Decision it recommends.
@@ -1777,6 +1785,7 @@ model Verdict {
   @@index([issueId, createdAt])
   @@index([state])
   @@index([waitsForId])
+  @@index([waitsForRepoId, waitsForPull])
 }
 
 enum ReviewTrigger {
@@ -2404,37 +2413,37 @@ enum FindingHold {
 /// A problem outside its task that a fix session told of. Its words are
 /// untrusted.
 model FixerFinding {
-  id        String        @id @default(cuid())
-  orgId     String
-  org       Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  id         String        @id @default(cuid())
+  orgId      String
+  org        Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
   /// One of the two.
-  fixRunId  String?
-  fixRun    FixRun?       @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
-  pullRunId String?
-  pullRun   PullRun?      @relation(fields: [pullRunId], references: [id], onDelete: Cascade)
-  target    FindingTarget
-  title     String
-  body      String
+  fixRunId   String?
+  fixRun     FixRun?       @relation(fields: [fixRunId], references: [id], onDelete: Cascade)
+  pullRunId  String?
+  pullRun    PullRun?      @relation(fields: [pullRunId], references: [id], onDelete: Cascade)
+  target     FindingTarget
+  title      String
+  body       String
   /// "owner/name", where it asks for a change in another repository.
   repository String?
   /// It only belongs in `repository`: the work it was found in does without it.
-  aside     Boolean       @default(false)
+  aside      Boolean       @default(false)
   /// Its session cannot go on without it.
-  wait      Boolean       @default(false)
+  wait       Boolean       @default(false)
   /// The npm package it needs a new version of, with `repository`.
-  package   String?
+  package    String?
   /// The title without case and punctuation: the same again is the same problem.
-  key       String
+  key        String
   /// The issue it was filed as, or added to.
-  issueId   String?
-  issue     Issue?        @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  issueId    String?
+  issue      Issue?        @relation(fields: [issueId], references: [id], onDelete: SetNull)
   /// Why it stays on the run. Null: filed, or about to be.
-  held      FindingHold?
+  held       FindingHold?
   /// When the run began to wait for the issue.
-  waitedAt  DateTime?
+  waitedAt   DateTime?
   /// When what it asks for last changed, after it was filed.
-  changedAt DateTime?
-  createdAt DateTime      @default(now())
+  changedAt  DateTime?
+  createdAt  DateTime      @default(now())
 
   @@unique([fixRunId, key])
   @@unique([pullRunId, key])

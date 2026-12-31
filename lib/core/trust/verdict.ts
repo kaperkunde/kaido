@@ -1,13 +1,14 @@
-import type { Result } from "@kaperkunde/next-kit"
-
-import type {
-  CloseReasonInput,
-  Decision,
-  VerdictInput,
+import {
+  isBareHold,
+  type CloseReasonInput,
+  type Decision,
+  type VerdictInput,
 } from "@/lib/core/contracts/verdict"
 import { foundBy } from "@/lib/core/review/card"
 import { duplicateTarget, fixRepos } from "@/lib/core/review/execute"
 import { holdTarget } from "@/lib/core/review/hold"
+import { withoutPulls } from "@/lib/core/review/pulls-named"
+import { namesRepo } from "@/lib/core/repos/reads"
 import { cannotReopen, takesReports } from "@/lib/core/review/reopen"
 import { ACTIVE_STATES, FINAL_STATES } from "@/lib/core/fix/states"
 import type { Db } from "@/lib/db"
@@ -18,9 +19,10 @@ import { trustedReports, type Requester } from "./evaluate"
 
 /**
  * What a trusted request does to the reviewer's verdict. It may still ask, or
- * point to a duplicate or wait for an issue that will be worked on. It may not
- * refuse, hold or hand it off: that becomes a fix. Where no fix may start, or the requester has
- * commented since, a person decides, and approving gives a pull request.
+ * point to a duplicate, or wait for an issue that will be worked on or for an
+ * open pull request. It may not refuse, hold or hand it off: that becomes a fix.
+ * Where no fix may start, or the requester has commented since, a person
+ * decides, and approving gives a pull request.
  */
 
 export type Trusted = {
@@ -36,12 +38,8 @@ function said(decision: VerdictInput): string {
 }
 
 /** The other issue will be worked on: it is trusted too, or being fixed. */
-async function willBeDone(
-  db: Db,
-  found: Result<{ target: Issue }>,
-): Promise<boolean> {
-  if (!found.ok || found.target.status === "closed") return false
-  const { target } = found
+async function willBeDone(db: Db, target: Issue): Promise<boolean> {
+  if (target.status === "closed") return false
   if (target.status === "fix_running") return true
   const running = await db.fixRun.count({
     where: {
@@ -83,6 +81,18 @@ async function triedAlready(
   return { found: foundBy(run) }
 }
 
+/** The one repository of the app that the trusted text itself names in full. */
+function repoNamed(
+  repos: { id: string; fullName: string }[],
+  requesters: Requester[],
+): string | null {
+  const texts = requesters.map(({ text }) => withoutPulls(text))
+  const named = repos.filter(({ fullName }) =>
+    texts.some((text) => namesRepo(text, fullName)),
+  )
+  return named.length === 1 ? named[0]!.id : null
+}
+
 /**
  * Null for a request nobody trusted filed: the verdict stands as usual.
  * `unanswered`: the reviewer gave none, so nothing starts by itself.
@@ -121,14 +131,18 @@ export async function trustedVerdict(
         into.target.status === "closed" &&
         takesReports(issue, into.target) &&
         cannotReopen(issue, into.target) === null
-      if (reopens || (await willBeDone(db, into))) return as(decision)
+      if (reopens || (into.ok && (await willBeDone(db, into.target)))) {
+        return as(decision)
+      }
     }
-    if (
-      decision.kind === "hold" &&
-      decision.waitsFor &&
-      (await willBeDone(db, await holdTarget(db, issue, decision.waitsFor)))
-    ) {
-      return as(decision)
+    if (decision.kind === "hold" && !isBareHold(decision)) {
+      const found = await holdTarget(db, issue, decision)
+      const target = found.ok ? found.target : null
+      // An open pull request is work that is there already.
+      if (target?.pull) return as(decision)
+      if (target?.issue && (await willBeDone(db, target.issue))) {
+        return as(decision)
+      }
     }
   }
 
@@ -149,7 +163,7 @@ export async function trustedVerdict(
     decision.kind === "fix"
       ? decision.repoId
       : (requesters.map((row) => offered(row.repoId)).find(Boolean) ??
-        (repos.length === 1 ? repos[0]!.id : null))
+        (repos.length === 1 ? repos[0]!.id : repoNamed(repos, requesters)))
   const tried = handedOver ? null : await triedAlready(db, issue.id, requesters)
   // No trusted run starts after a reply, so the run that found this did not
   // know of it: their words count for more, and the reviewer judges again.

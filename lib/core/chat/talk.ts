@@ -276,6 +276,15 @@ async function carryOut(
     }
     case "wait":
       if (number === null) return answered(talk, CHAT.notHere)
+      if (pick.pull) {
+        const { number: pull, repository: repo } = pick
+        return pull && repo
+          ? decide(talk, number, {
+              kind: "hold",
+              waitsForPull: { repo, number: pull },
+            })
+          : answered(talk, CHAT.whichPull)
+      }
       return pick.number
         ? decide(talk, number, { kind: "hold", waitsFor: pick.number })
         : answered(talk, CHAT.whichIssue)

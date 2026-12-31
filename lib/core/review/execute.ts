@@ -8,6 +8,7 @@ import type {
   Decider,
 } from "@/lib/core/contracts/seams"
 import {
+  isBareHold,
   verdictInputSchema,
   type Decision,
   type Delivery,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/core/contracts/verdict"
 import { recommendationId, verdictOf } from "@/lib/core/review/recommendation"
 import { actionOf, cardOf, giveCard } from "@/lib/core/review/card"
-import { holdTarget } from "@/lib/core/review/hold"
+import { holdTarget, type WaitTarget } from "@/lib/core/review/hold"
 import {
   cannotReopen,
   reopenNeedsPerson,
@@ -61,7 +62,7 @@ import type { Db } from "@/lib/db"
 import type { Issue, IssueStatus, Verdict } from "@/lib/generated/prisma/client"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
-import { KEYLESS_APPROVAL, NOTICES } from "@/lib/strings/review"
+import { HOLD, KEYLESS_APPROVAL, NOTICES } from "@/lib/strings/review"
 import { confidentialCopy, trustActivity } from "@/lib/strings/trust"
 
 export type ApplyOptions = {
@@ -213,10 +214,12 @@ async function isSame(
     if (decision.reopen && target.target.status === "closed") return false
   }
   if (decision.kind === "hold") {
-    const target =
-      decision.waitsFor && (await holdTarget(db, issue, decision.waitsFor))
-    if (target && !target.ok) return false
-    if ((target ? target.target.id : null) !== latest.waitsForId) return false
+    const found = await holdTarget(db, issue, decision)
+    if (!found.ok) return false
+    const { issue: other, pull } = found.target ?? { issue: null, pull: null }
+    if ((other?.id ?? null) !== latest.waitsForId) return false
+    if ((pull?.number ?? null) !== latest.waitsForPull) return false
+    if (pull && pull.repo.id !== latest.waitsForRepoId) return false
   }
   return true
 }
@@ -478,12 +481,12 @@ export async function apply(
       if (why) decision = heldBack(decision, why, trusted)
     }
     // One that ends with nothing but a person is that person's to begin.
-    if (decision.kind === "hold" && !decision.waitsFor) {
+    if (decision.kind === "hold" && isBareHold(decision)) {
       const { reasoning, ...recommended } = decision
       decision = { kind: "human_review", recommended, reasoning }
     }
   } else {
-    if (decision.kind === "hold" && !decision.waitsFor) {
+    if (decision.kind === "hold" && isBareHold(decision)) {
       const done = await hold(db, {
         issueId: issue.id,
         by: input.by ?? { userId: "", name: "" },
@@ -604,11 +607,14 @@ export async function apply(
     const no = reopens ? cannotReopen(issue, target) : null
     if (no) return fail("INVALID", no, { field: "reopen" })
   }
-  let waitsFor: Issue | null = null
-  if (effect.kind === "hold" && effect.waitsFor) {
-    const found = await holdTarget(db, issue, effect.waitsFor)
+  let waits: WaitTarget | null = null
+  if (effect.kind === "hold") {
+    const found = await holdTarget(db, issue, effect)
     if (!found.ok) return found
-    waitsFor = found.target
+    waits = found.target
+    if (waits?.pull && live && live.repoId !== waits.pull.repo.id) {
+      return fail("CONFLICT", HOLD.fixerElsewhere, { field: "waitsForPull" })
+    }
   }
 
   // A person decides something else: that is what ends their hold.
@@ -646,7 +652,13 @@ export async function apply(
       tools: decision.kind === "fix" ? decision.tools : undefined,
       closeReason: decision.kind === "close" ? decision.reason : null,
       duplicateOfId: decision.kind === "duplicate" ? target?.id : null,
-      waitsForId: decision.kind === "hold" ? waitsFor?.id : null,
+      ...(decision.kind === "hold"
+        ? {
+            waitsForId: waits?.issue?.id,
+            waitsForPull: waits?.pull?.number,
+            waitsForRepoId: waits?.pull?.repo.id,
+          }
+        : {}),
       question: decision.kind === "ask" ? decision.question : null,
       reasoning: decision.reasoning,
       recommended,
@@ -689,9 +701,9 @@ export async function apply(
   const closing = STATUS_AFTER[decision.kind] === "closed"
   let status = STATUS_AFTER[decision.kind]
   if (closing) await endRuns(db, issue.id, now)
-  else if (waitsFor && live) {
+  else if (waits && live) {
     // The fixer keeps its session, its branch and its pull request meanwhile.
-    if (await holdRunFor(db, live, waitsFor, now, input.by?.name)) {
+    if (await holdRunFor(db, live, waits, now, input.by?.name)) {
       status = "fix_running"
     }
   } else if (decision.kind !== "ask" || !issue.fixerSince) {
@@ -744,7 +756,11 @@ export async function apply(
           repo: repoName,
           duplicateOf: target?.number,
           reopens,
-          waitsFor: waitsFor?.number,
+          waitsFor: waits?.issue?.number,
+          waitsForPull: waits?.pull && {
+            repo: shortRepo(waits.pull.repo.fullName),
+            number: waits.pull.number,
+          },
           closeReason: verdict.closeReason,
           delivery,
           byRules: deliveryByRules,
@@ -871,15 +887,16 @@ export async function approveReview(
     if (!recommended) {
       return fail("CONFLICT", "There is no suggestion. Decide yourself.")
     }
-    if (recommended.kind === "hold" && recommended.waitsFor) {
+    if (recommended.kind === "hold" && !isBareHold(recommended)) {
       const issue = await db.issue.findUniqueOrThrow({
         where: { id: input.issueId },
       })
-      const waits = await holdTarget(db, issue, recommended.waitsFor)
-      // Solved since it was suggested: the next review looks at it.
+      const waits = await holdTarget(db, issue, recommended)
+      if (!waits.ok && waits.code !== "INVALID") return waits
+      // Done since it was suggested: the next review looks at it.
       if (!waits.ok) recommended = { kind: "hold" }
     }
-    if (recommended.kind === "hold" && !recommended.waitsFor) {
+    if (isBareHold(recommended)) {
       // What it asks stands behind the hold, for when that ends.
       const { issueId, by } = input
       const held = await hold(db, { issueId, by, now })

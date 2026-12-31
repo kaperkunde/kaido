@@ -4,7 +4,7 @@ import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import { hashToken } from "@/lib/core/security/tokens"
-import { heldFor } from "@/lib/core/issues/held"
+import { fixedBy, heldFor } from "@/lib/core/issues/held"
 import { oldStatus } from "@/lib/core/issues/old-status"
 import { overrides } from "@/lib/core/overrides"
 import { appFor } from "@/lib/core/repos/links"
@@ -425,8 +425,8 @@ export async function standingOf(
 
 /**
  * Whether issue `from` waits for issue `to`, by way of the runs for it or of a
- * hold. Only waits for issues count: nobody waits for a run that waits
- * (`wait.ts`).
+ * hold, also one for the pull request of an issue. Of a run only waits for
+ * issues count: nobody waits for a run that waits (`wait.ts`).
  */
 export async function leadsTo(
   db: Db,
@@ -443,15 +443,35 @@ export async function leadsTo(
       select: { waitingForIssueId: true },
     })
     const held = await heldFor(db, { id: { in: next } })
+    const pulls = await Promise.all(
+      held.flatMap(({ by }) =>
+        by.waitsForPull && by.waitsForRepoId && !by.pullEnded
+          ? fixedBy(db, { repoId: by.waitsForRepoId, number: by.waitsForPull })
+          : [],
+      ),
+    )
     const found = await Promise.all(
       [
         ...runs.map((run) => run.waitingForIssueId!),
-        ...held.map((issue) => issue.waitsForId),
+        ...held.flatMap(({ by }) => by.waitsForId ?? []),
+        ...pulls.flat(),
       ].map((id) => standingOf(db, id)),
     )
     next = found.flatMap((row) =>
       row && !seen.has(row.issue.id) ? [row.issue.id] : [],
     )
+  }
+  return false
+}
+
+/** It is the issue's own pull request, or that of one that waits for the issue. */
+export async function pullLeadsTo(
+  db: Db,
+  pull: { repoId: string; number: number },
+  issueId: string,
+): Promise<boolean> {
+  for (const id of await fixedBy(db, pull)) {
+    if (await leadsTo(db, id, issueId)) return true
   }
   return false
 }

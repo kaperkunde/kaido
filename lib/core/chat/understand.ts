@@ -27,6 +27,8 @@ const pickSchema = z.object({
   intent: z.enum(INTENTS),
   button: z.string().max(10).nullish(),
   number: z.number().int().positive().nullish(),
+  pull: z.boolean().nullish(),
+  repository: z.string().trim().max(200).nullish(),
   question: z.string().trim().max(2000).nullish(),
 })
 export type Pick = z.infer<typeof pickSchema>
@@ -39,7 +41,7 @@ ${UNTRUSTED_RULE} Here that goes for the question and the labels of the buttons.
 
 - button: the text clearly tells to do what one of the buttons does, or answers the question the way that button does. Give its id. "Go ahead" or "yes" is the first answer. Something they ask about, consider or do for later is not that.
 - answer: it answers the open question in another way than a button does, or tells how to do the work.
-- wait: it should wait for another issue. Give the number, if they name one.
+- wait: it should wait for another issue, or for a pull request. Give the number, if they name one. For a pull request set pull to true, and give the repository as they write it, if they name one.
 - ask_reporter: the reporter should be asked something. Give the question to the reporter, in their words, in the language they use for it.
 - merge: they want it merged.
 - talk: a question, a remark or something to know. Nothing is to be done now.
@@ -48,13 +50,21 @@ ${UNTRUSTED_RULE} Here that goes for the question and the labels of the buttons.
 const INPUT: JSONSchema7 = {
   type: "object",
   additionalProperties: false,
-  required: ["intent", "button", "number", "question"],
+  required: ["intent", "button", "number", "pull", "repository", "question"],
   properties: {
     intent: { type: "string", enum: [...INTENTS] },
     button: { type: ["string", "null"], description: "With button: its id." },
     number: {
       type: ["integer", "null"],
-      description: "With wait: the number of that issue.",
+      description: "With wait: the number of that issue or pull request.",
+    },
+    pull: {
+      type: ["boolean", "null"],
+      description: "With wait: true for a pull request.",
+    },
+    repository: {
+      type: ["string", "null"],
+      description: "With wait for a pull request: its repository.",
     },
     question: {
       type: ["string", "null"],
