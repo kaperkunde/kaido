@@ -271,7 +271,7 @@ export const finding = z.object({
     .enum(Object.values(FindingHold) as [FindingHold, ...FindingHold[]])
     .nullable()
     .describe(
-      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
+      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: kept by an earlier version, as the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
     ),
   issue: z
     .object({
@@ -575,7 +575,7 @@ export const getFixSetup = defineAction({
         companionsInSession: z
           .boolean()
           .describe(
-            "The fix's own session may make a matching change in those, with a pull request there.",
+            "The fix's own session may make a matching change in those, with a pull request there. In the other repositories of its app it may do so anyway.",
           ),
         /** Names of the apps using it: the settings are theirs together. */
         apps: z.array(z.string()),
@@ -1358,9 +1358,7 @@ export const fileFixerFinding = defineAction({
       .min(1)
       .max(100)
       .optional()
-      .describe(
-        "The slug of the app that gets it. Needed with held no_app and several_apps.",
-      ),
+      .describe("The slug of the app that gets it. Needed with held no_app."),
   }),
   output: z.object({
     number: z.number().int(),

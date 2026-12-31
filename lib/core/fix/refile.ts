@@ -67,7 +67,7 @@ export async function refileIssue(
 
     // As where a finding is filed: what is confidential joins nothing open.
     const { confidential } = issue
-    const found = await sameProblem(db, finding, app)
+    const found = await sameProblem(db, finding, [app.id])
     const same = confidential && !found?.confidential ? null : found
     const line = FINDING.refiled(issue.number, by.name)
     const filed = await ingestReport(db, {

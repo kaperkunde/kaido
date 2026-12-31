@@ -9,7 +9,7 @@ import { kaidoJobs } from "@/lib/core/jobs"
 import { notifyWatchers } from "@/lib/core/notify"
 import { rememberApp } from "@/lib/core/outages/monitors"
 import { countCollapsed } from "@/lib/core/reporters/flood"
-import { appsUsing } from "@/lib/core/repos/links"
+import { appFor } from "@/lib/core/repos/links"
 import { chooseApp, type AppChoice } from "@/lib/core/review/route-app"
 import { trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db, DbTx } from "@/lib/db"
@@ -23,8 +23,9 @@ import {
 import { withLock } from "./lock"
 
 /**
- * The job that gives a shared repository's new issue its app. The webhook only
- * stores the issue: asking the model takes too long for it.
+ * The job that gives an outage's new issue its app: asking the model takes too
+ * long for whoever reports it. What arises in a repository needs none
+ * (`appFor`), but for issues that an earlier version of Kaido left waiting.
  */
 
 export const ROUTE_SCOPE = "route:"
@@ -277,9 +278,7 @@ export async function routeIssue(
         where: { ...LIVE, orgId: issue.orgId },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       })
-    : repoId
-      ? await appsUsing(db, repoId)
-      : []
+    : [repoId ? await appFor(db, repoId) : null].filter((app) => app !== null)
   // Outside the locks: a person need not wait for the model to choose first.
   const choice: AppChoice = apps.length
     ? await choose(db, issue, apps)

@@ -218,34 +218,21 @@ describe("the first import", () => {
     expect((await at.repo()).importedAt).not.toBeNull()
   })
 
-  it("lets the reviewer choose among apps, quietly", async () => {
+  it("gives them all to one of several apps, quietly", async () => {
     const same = { title: "Same", body: "words", author: "sam" }
     const at = await setUp([old(1, same), old(2, same), old(3)])
     const phone = await makeApp(test.db, { orgId: at.org.id, name: "Phone" })
     await test.db.appRepo.create({ data: { appId: phone.id, repoId: at.id } })
-    let asked = 0
-    llm.setScript(() => {
-      asked++
-      return {
-        calls: [
-          {
-            name: "choose_app",
-            args: { appId: phone.id, sure: true, reason: "A phone." },
-          },
-        ],
-      }
-    })
     await tick(test.db, later(0))
     await runJobs(test.db, later(1))
 
-    expect(asked).toBe(3)
     const issues = await test.db.issue.findMany({
       where: { orgId: at.org.id },
     })
     // The two alike became one.
     expect(issues).toHaveLength(2)
     expect(
-      issues.every((issue) => issue.appId === phone.id && !issue.appRouting),
+      issues.every((issue) => issue.appId === at.app.id && !issue.appRouting),
     ).toBe(true)
     await expectQuiet()
   })

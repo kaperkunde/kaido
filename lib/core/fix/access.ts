@@ -262,7 +262,9 @@ async function askForRepo(
     const waiting = await tx.accessRequest.count({
       where: { ...of, state: "waiting" },
     })
-    if (had.length + waiting >= READS_MAX) return no(ACCESS_WORDS.noRoom)
+    // What every fix has comes after what this one asked for.
+    const chosen = had.filter((row) => !row.always).length
+    if (chosen + waiting >= READS_MAX) return no(ACCESS_WORDS.noRoom)
   }
   const kept = await keepAccess(
     tx,
