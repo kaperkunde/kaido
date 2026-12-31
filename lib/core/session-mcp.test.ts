@@ -364,6 +364,14 @@ describe("the tools", () => {
       "aside: only about repository",
     ],
     [
+      "hand_over_change",
+      {
+        ...DONE,
+        problems: [{ about: "app", title: "x", details: "y", unsure: true }],
+      },
+      "unsure: only about repository",
+    ],
+    [
       "ask_person",
       {
         found: "x",
@@ -605,6 +613,27 @@ describe("a fix", () => {
     expect(
       await test.db.fixerFinding.findFirstOrThrow({ where: { fixRunId: id } }),
     ).toMatchObject({ repository: kit.fullName, aside: true })
+  })
+
+  it("says that a person has to read a change first", async () => {
+    const { id, key } = await running()
+    await call("hand_over_change", {
+      key,
+      ...DONE,
+      problems: [
+        {
+          about: "repository",
+          repository: "acme/kit",
+          title: "Take a limit",
+          details: "The parser needs one.",
+          unsure: true,
+        },
+      ],
+    })
+    const row = await test.db.askKey.findFirstOrThrow({
+      where: { fixRunId: id },
+    })
+    expect(JSON.stringify(row.said)).toContain("Unsure: yes")
   })
 
   it("names the package that it needs a new version of", async () => {
