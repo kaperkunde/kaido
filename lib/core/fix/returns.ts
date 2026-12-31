@@ -110,6 +110,22 @@ export function untold(
 }
 
 /**
+ * Whether it may be what came back before. Conflicts are only with the same
+ * commits of the branch it goes into; checks can fail for one cause in many
+ * ways, so any that failed before count.
+ */
+export const isRepeat = ({
+  now,
+  before,
+}: {
+  now: Return
+  before: Return[]
+}): boolean =>
+  before.some(
+    ({ clash, key }) => clash === now.clash && (!clash || key === now.key),
+  )
+
+/**
  * The branch the session was told to merge into its own, to solve a conflict,
  * or that Kaido brought in to test a late run on the newest code. The work then holds what is on it, and only goes there.
  */

@@ -96,7 +96,7 @@ describe("what the forge says of a failure", () => {
           asked.push(args)
           return ok({
             step: "ci: pnpm\u202e lint",
-            output: `${"x".repeat(5000)}\npassword=hunter22\nThe end`,
+            output: `The start\n${"x".repeat(5000)}\npassword=hunter22${"\nmore".repeat(20)}`,
           })
         },
       },
@@ -117,7 +117,7 @@ describe("what the forge says of a failure", () => {
       step: "ci: pnpm lint",
       url: "https://ci.example/1",
     })
-    expect(found[0]!.error).toMatch(/The end$/)
+    expect(found[0]!.error).toMatch(/^The start\n/)
     expect(found[0]!.error).not.toContain("hunter22")
     expect(found[0]!.error!.length).toBeLessThan(300)
     expect(found[1]).toEqual(check(null, null, "legacy"))
@@ -148,10 +148,11 @@ describe("what the fixer is told", () => {
   it("quotes every earlier failure, and what was tried", () => {
     const text = earlierFailures([
       { checks: [check("one")], tried: "Renamed\nit" },
-      { checks: [check("two")] },
+      { checks: [check("two")], tried: "Merged", solved: true },
     ])!
     expect(text).toMatch(/^<untrusted-\w+ source="earlier failures">/)
     expect(text).toMatch(/Failure 1\n[^]*one\nTried: Renamed it\n\nFailure 2\n/)
+    expect(text).toMatch(/Tried: Merged\nThat solved it\.\n/)
     expect(earlierFailures([])).toBeNull()
   })
 
