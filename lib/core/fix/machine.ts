@@ -120,6 +120,7 @@ import {
   readFailures,
   type FailedCheck,
 } from "./failures"
+import { tellChange } from "./changed"
 import { goingOnWithout, namesPrivate } from "./companion"
 import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
 import {
@@ -205,7 +206,7 @@ import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
 import { keyAgain, nextKeyCall } from "./run-key"
 import { hasSessionTools } from "./session-tools"
 import { archiveSession, settle } from "./settle"
-import { CI, CLOSED_UNMERGED, repairsChecks } from "./states"
+import { CI, CLOSED_UNMERGED, repairsChecks, STARTED } from "./states"
 import { eventAt, move, timelineOf, type EndedEmpty } from "./store"
 import { isHeld, pullIsHeld } from "./pause-held"
 import { repliesFor } from "./answered"
@@ -335,8 +336,6 @@ async function lostTrust(db: Db, run: FixRun): Promise<Lost | null> {
   const checked = await stillTrusted(db, run)
   return "lost" in checked ? checked.lost : null
 }
-
-const STARTED = "Session started"
 
 /** The timeline event that says since when the test's branch cannot be read. */
 const NO_ANSWER = "Waiting for the forge"
@@ -738,6 +737,7 @@ async function start(
       taskText: withoutCode(task, askCall),
       trustedReportIds: trusted ? used.map((report) => report.id) : [],
       toldConfidentialAt: issue.confidential ? now : null,
+      toldChangeAt: now,
       reads: extra.reads,
       sessionId: null,
       sessionUrl: null,
@@ -1718,6 +1718,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!overdue) {
       await deliverWaiting(db, run)
       await tellConfidential(db, run)
+      await tellChange(db, run)
     }
   }
 

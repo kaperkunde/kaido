@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
+import { hashToken } from "@/lib/core/security/tokens"
 import { heldFor } from "@/lib/core/issues/held"
 import { oldStatus } from "@/lib/core/issues/old-status"
 import { overrides } from "@/lib/core/overrides"
@@ -54,7 +55,9 @@ export const MAX_ISSUE_WAITS = 2
 /** Then a person gets what the run stopped with. */
 export const MAX_ISSUE_WAIT_MS = 14 * 24 * 60 * 60_000
 const TITLE_MAX = 150
-const BODY_MAX = 2500
+/** Room for the details and the interface of a change (`session-mcp.ts`). */
+const BODY_MAX = 3700
+const INTERFACE_LINE = /^Interface:/im
 
 /** Kaido's own name as a reporter. */
 export const FIXER_REPORTER = "kaido:fixer"
@@ -416,6 +419,9 @@ async function runName(db: Db, { fix, pull }: Run): Promise<string> {
   return FINDING.pullRun(repo.fullName, pull.prNumber)
 }
 
+const reportText = ({ title, body }: Pick<FixerFinding, "title" | "body">) =>
+  `${title}\n\n${body}`
+
 /** Files it, or adds it to the issue it is under. */
 async function file(
   db: Db,
@@ -437,7 +443,7 @@ async function file(
   const filed = await ingestReport(db, {
     appId: app.id,
     channel: "fixer",
-    text: `${finding.title}\n\n${finding.body}`,
+    text: reportText(finding),
     reporter: { externalId: FIXER_REPORTER },
     issueNumber: same?.number,
     confidential,
@@ -488,6 +494,54 @@ export async function nameOf(
     select: { slug: true },
   })
   return { number: issue.number, organization: slug }
+}
+
+/**
+ * A change that was asked for has another interface now. Its report gets the new
+ * words, so that a fix that starts later has them, and a session at work is told
+ * (`changed.ts`). What may not be filed now is not passed on either, nor to an
+ * issue that is solved, or to a text that a person wrote anew.
+ */
+async function passOn(
+  db: Db,
+  run: Run,
+  finding: FixerFinding,
+  now: Date,
+): Promise<FixerFinding> {
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: finding.issueId! },
+  })
+  const app = await liveApp(db, { id: issue.appId })
+  if (
+    !app ||
+    issue.status === "closed" ||
+    (isOpen(app) && !(await readsPublic(db, run))) ||
+    (!issue.confidential && (await onConfidential(db, run)))
+  ) {
+    return finding
+  }
+  const { count } = await db.report.updateMany({
+    where: {
+      issueId: issue.id,
+      channel: "fixer",
+      sendKeyHash: hashToken(sendKeys.filed(finding.id)),
+    },
+    data: { text: reportText(finding) },
+  })
+  if (count === 0) return finding
+  await db.activityEntry.create({
+    data: {
+      issueId: issue.id,
+      type: "status",
+      body: FINDING.changed(await runName(db, run)),
+      createdAt: now,
+    },
+  })
+  return db.fixerFinding.update({
+    where: { id: finding.id },
+    // The clock of what is sent to a session, not of the pass.
+    data: { changedAt: new Date() },
+  })
 }
 
 /** Files one, or leaves it on the run and says why. */
@@ -558,6 +612,13 @@ export async function keepFindings(
         where: { ...where, key },
       })
       const fresh = finding === null
+      // Only with an interface: "as said before" would take the first one away.
+      const changed =
+        finding !== null &&
+        repository !== null &&
+        !asked.aside &&
+        INTERFACE_LINE.test(body) &&
+        body !== finding.body
       if (!finding) {
         if ((await db.fixerFinding.count({ where })) >= FINDINGS_MAX) continue
         finding = await db.fixerFinding.create({
@@ -578,7 +639,8 @@ export async function keepFindings(
         })
       } else if (
         (asked.package && asked.package !== finding.package) ||
-        (finding.aside && !asked.aside)
+        (finding.aside && !asked.aside) ||
+        changed
       ) {
         // Named or needed only now, or put right.
         finding = await db.fixerFinding.update({
@@ -586,8 +648,12 @@ export async function keepFindings(
           data: {
             package: asked.package ?? finding.package,
             aside: finding.aside && asked.aside === true,
+            ...(changed ? { body } : {}),
           },
         })
+        if (changed && finding.issueId) {
+          finding = await passOn(db, run, finding, now)
+        }
       }
       if (!finding.issueId && !finding.held) {
         finding = await settleOne(db, run, finding, now)

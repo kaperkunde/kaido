@@ -29,7 +29,7 @@ import {
   SHORT_ABANDON_RULES,
 } from "./abandon"
 import { CONFIDENTIAL_RULE, PRIVATE_WORDS_RULE } from "./confidential"
-import { CHANGE_RULES, originRule } from "./companion"
+import { CHANGE_RULES, originRule, type Needing } from "./companion"
 import type { Evidence } from "./evidence"
 import { findingRules } from "./findings"
 import type { OtherWork } from "./inflight"
@@ -127,7 +127,7 @@ export type TaskInput = Instructions & {
   /** A person chose this fix. A trusted request is wanted anyway. */
   wanted?: boolean
   /** Issues whose fixes, in other repositories, need this change. */
-  neededBy?: number[]
+  neededBy?: Needing[]
   /** How the session asks a person by a call. Null: in its last message. */
   askCall?: AskCall | null
   /** With a key: the repository gives it the tools to end with. */

@@ -2019,6 +2019,9 @@ model FixRun {
   /// When its session was told that the issue is confidential, in its task or
   /// by a message. Null: it was not.
   toldConfidentialAt DateTime?
+  /// Up to when its session has what other fixes ask of it, from its task or by
+  /// a message (FixerFinding.changedAt).
+  toldChangeAt       DateTime?
   /// Its session stopped on the account's usage limit: queued again, and the
   /// same session goes on.
   limitedAt          DateTime?
@@ -2299,6 +2302,8 @@ model FixerFinding {
   held      FindingHold?
   /// When the run began to wait for the issue.
   waitedAt  DateTime?
+  /// When what it asks for last changed, after it was filed.
+  changedAt DateTime?
   createdAt DateTime      @default(now())
 
   @@unique([fixRunId, key])
