@@ -1,4 +1,3 @@
-import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK, isAttached } from "@/lib/core/repos/reads"
 import {
   QUOTED_RULE,
@@ -85,6 +84,8 @@ export type TaskInput = Instructions & {
   evidence?: Evidence | null
   baseBranch: string
   protectedPaths: string[]
+  /** The longest task the session provider takes. Left out: any length. */
+  maxLength?: number
   /** A trusted request: its reports go in whole, and nothing is looked up. */
   trusted?: boolean
   /** What admins wrote for the fixer, oldest first. */
@@ -594,6 +595,7 @@ export const teamComment = (body: string, number: number) =>
  * What keeps something safe always stays.
  */
 function assemble(input: TaskInput, short: boolean) {
+  const maxLength = input.maxLength ?? Infinity
   const reproducing = input.step === "reproduce"
   // The extra branch belongs to the fix: a reproducer has only its test.
   const mayPushExtra = hasInstructions(input) && !reproducing
@@ -755,7 +757,7 @@ function assemble(input: TaskInput, short: boolean) {
   const [first, ...later] = input.reports
   const wanted = first === undefined ? [] : [first, ...later.reverse()]
   // Less the line about what was left out, and the line ends.
-  const room = FIXER_TASK_MAX - head.length - heading.length - tail.length - 45
+  const room = maxLength - head.length - heading.length - tail.length - 45
   const blocks: string[] = []
   let used = 0
   let trimmed = 0
@@ -763,11 +765,7 @@ function assemble(input: TaskInput, short: boolean) {
   let shortened = 0
   for (const [index, report] of wanted.entries()) {
     const label = `report ${index + 1}`
-    let block = quote(
-      report,
-      label,
-      input.trusted ? FIXER_TASK_MAX : REPORT_MAX,
-    )
+    let block = quote(report, label, input.trusted ? maxLength : REPORT_MAX)
     // The first is what it is all about, and the newest how it stands now:
     // rather short than left out.
     const over = used + block.length + 1 - room
@@ -796,8 +794,8 @@ function assemble(input: TaskInput, short: boolean) {
     .filter((part) => part !== null)
     .join("\n")
   return {
-    task: whole.slice(0, FIXER_TASK_MAX),
-    cut: whole.length > FIXER_TASK_MAX,
+    task: whole.slice(0, maxLength),
+    cut: whole.length > maxLength,
     leftOut: trimmed,
     shortened,
     unshown,

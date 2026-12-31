@@ -1,5 +1,6 @@
 import {
   capabilitiesOf,
+  DEFAULT_LIMITS,
   type SessionBackend,
   type TokenUsage,
 } from "@kaperkunde/agent-sessions"
@@ -162,5 +163,29 @@ describe("a provider that clones fewer repositories than a fix reads", () => {
       },
     ])
     expect(given[0]!.task).toMatch(/^Fix it\n\n/)
+  })
+})
+
+describe("how long a task may be", () => {
+  const run = { repo: "acme/app", baseBranch: "main", title: "Kaido fix" }
+
+  it("is what the provider says, and it takes one that long", async () => {
+    const harness = fakeHarness()
+    const fixer = fixerFor({
+      ...coreOf(harness.backend),
+      limits: { task_chars: 90_000 },
+    })
+    expect(await fixer.status()).toMatchObject({ ok: true, taskChars: 90_000 })
+    const start = (length: number) =>
+      fixer.start({ ...run, task: "t".repeat(length) })
+    expect(await start(90_000)).toMatchObject({ ok: true })
+    expect(await start(90_001)).toMatchObject({ ok: false })
+  })
+
+  it("is the protocol's where the provider sets none of its own", async () => {
+    const fixer = fixerFor(coreOf(fakeHarness().backend))
+    expect(await fixer.status()).toMatchObject({
+      taskChars: DEFAULT_LIMITS.task_chars,
+    })
   })
 })

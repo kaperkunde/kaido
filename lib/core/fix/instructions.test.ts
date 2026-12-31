@@ -17,6 +17,7 @@ import {
 import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeOrg, makeRepo } from "@/test/factories"
 
+import { TASK_CHARS_UNSAID } from "./claude-sessions"
 import { buildTask, doesNotFit, type TaskInput } from "./task"
 
 const GENERAL = "Look for a shared package first."
@@ -88,6 +89,7 @@ describe("general instructions", () => {
       ...fix,
       trusted: true,
       reports: [`${"r".repeat(7990)} the end`],
+      maxLength: TASK_CHARS_UNSAID,
       protectedPaths: [".github/**", "infra/**", "**/*.env*"],
       generalInstructions: "g".repeat(2000),
       instructions: "b".repeat(4000),

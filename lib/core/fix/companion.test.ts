@@ -31,6 +31,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { TASK_CHARS_UNSAID } from "./claude-sessions"
 import { goingOnWithout, originRule, readAfter } from "./companion"
 import { readFindings } from "./findings"
 import { pullRequestMerged } from "./hooks"
@@ -826,6 +827,7 @@ describe("a change in another repository", () => {
     })
 
     it("asks for the change where the task has no room for both", async () => {
+      fakes.fixer.about = { taskChars: TASK_CHARS_UNSAID }
       const at = await setUp({ fixerInstructions: "d".repeat(18_000) })
       const { given } = await start(at)
       expect(given.readRepos).toEqual([at.docs.fullName])
@@ -1157,6 +1159,7 @@ describe("a change in another repository", () => {
     })
 
     it("leaves that out where it takes room from the rest", async () => {
+      fakes.fixer.about = { taskChars: TASK_CHARS_UNSAID }
       const { at, given } = await start({}, {}, undefined, (one) =>
         test.db.repo.update({
           where: { id: one.docs.id },

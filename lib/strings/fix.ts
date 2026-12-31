@@ -144,7 +144,7 @@ export const INSTRUCTIONS = {
   hint: "For this repository alone: every fix and pull request session here gets them. They add to the general instructions (Settings, Fixer), and win where the two conflict. How to work with the code belongs in the repository’s CLAUDE.md or AGENTS.md. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
   /** `size`: of the instructions, where the task would fit without them. */
   noRoom: (max: number, size: number | null) =>
-    `The task is too long, even without the comments: a session takes ${max.toLocaleString("en")} characters. ${
+    `The task is too long, even without the comments: the session provider takes at most ${max.toLocaleString("en")} characters. ${
       size === null
         ? "The instructions for the fixer are not the cause. The request, the list of protected files, what is known about the issue and Kaido’s own rules take the room. Send the request again in fewer words, or in parts."
         : `The request does not fit beside the instructions for the fixer (general and of the repository), which take ${size.toLocaleString("en")}. Shorten those, then retry.`

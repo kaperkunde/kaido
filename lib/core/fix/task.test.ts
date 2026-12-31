@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { TRUSTED_TEXT_MAX } from "@/lib/core/trust/text"
 import { COMMENTS, TEST_RULE } from "@/lib/strings/fix"
 import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 
+import { TASK_CHARS_UNSAID } from "./claude-sessions"
 import { COMMENTS_MAX } from "./comments"
 import { GENERAL_INSTRUCTIONS_MAX, REPO_INSTRUCTIONS_MAX } from "./instructions"
 import {
@@ -28,6 +28,7 @@ const input: TaskInput = {
   reports: ["First report", "Second report"],
   baseBranch: "main",
   protectedPaths: [".github/**"],
+  maxLength: TASK_CHARS_UNSAID,
 }
 
 /** The task without what is inside the quoted blocks. */
@@ -37,7 +38,7 @@ const outside = (task: string) =>
 /** A long report that leaves this much of the task, however long its rules. */
 const leaving = (room: number, given: TaskInput) => {
   const used = buildTask({ ...given, reports: ["r"] }).length
-  return "r".repeat(FIXER_TASK_MAX - used - room)
+  return "r".repeat(TASK_CHARS_UNSAID - used - room)
 }
 
 describe("the fixer's task", () => {
@@ -275,7 +276,7 @@ describe("the fixer's task", () => {
       })
       expect(task).toContain("the end")
       expect(task).toContain("Not checked:")
-      expect(task.length).toBeLessThan(FIXER_TASK_MAX)
+      expect(task.length).toBeLessThan(TASK_CHARS_UNSAID)
     },
   )
 
@@ -331,7 +332,7 @@ describe("the fixer's task", () => {
     expect(task).toContain("(1 more report left out for length.)")
     expect(task).toContain("Not checked:")
     expect(outside(task)).not.toContain("It starts here")
-    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(task.length).toBeLessThanOrEqual(TASK_CHARS_UNSAID)
     expect(doesNotFit(full)).toBe(false)
   })
 
@@ -415,7 +416,7 @@ describe("the fixer's task", () => {
   ])("always starts the longest request, also after %s", (_, before) => {
     const given = fitComments({ ...longest, ...before })!
     const task = buildTask(given)
-    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(task.length).toBeLessThanOrEqual(TASK_CHARS_UNSAID)
     expect(task).toContain("r the end\n")
     expect(task).toContain("Not checked:")
     expect(task).toContain("Never change files matching: `**/*.env*`")
@@ -499,7 +500,7 @@ describe("the fixer's task", () => {
       comments,
       moreComments: 0,
     })
-    const protectedPaths = ["p".repeat(FIXER_TASK_MAX)]
+    const protectedPaths = ["p".repeat(TASK_CHARS_UNSAID)]
     expect(fitComments({ ...input, comments, protectedPaths })).toBeNull()
   })
 
@@ -553,7 +554,7 @@ describe("the fixer's task", () => {
       expect(given).toContain("number 0 ")
       expect(given).toMatch(/\n\(\d more reports left out for length\.\)\n$/)
       expect(task).toContain("Not checked:")
-      expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+      expect(task.length).toBeLessThanOrEqual(TASK_CHARS_UNSAID)
     })
 
     it("drops the other work before a report loses anything", () => {
@@ -563,7 +564,8 @@ describe("the fixer's task", () => {
         reports: [`${leaving(2000, { ...input, trusted: true })} the end`],
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
-      const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
+      const room =
+        TASK_CHARS_UNSAID - buildTask({ ...full, others: null }).length
       const comments = ["c".repeat(room - 1500)]
       expect(doesNotFit({ ...full, comments })).toBe(false)
       const task = buildTask({ ...full, comments })
@@ -639,7 +641,7 @@ describe("the fixer's task", () => {
       (_, i) => `report-number-${i} ${"x".repeat(i === 0 ? 5000 : 3000)}`,
     )
     const task = buildTask({ ...input, reports })
-    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(task.length).toBeLessThanOrEqual(TASK_CHARS_UNSAID)
     expect(task).toContain("[trimmed]")
     expect(task).toMatch(/\d+ more reports left out/)
     expect(task).toContain("report-number-0 ")
@@ -648,15 +650,30 @@ describe("the fixer's task", () => {
     expect(task).toContain("Rules:")
   })
 
+  it("has every report where the provider gives no limit", () => {
+    const reports = Array.from(
+      { length: 40 },
+      (_, i) => `report-number-${i} ${"x".repeat(3000)}`,
+    )
+    const comments = Array.from({ length: 9 }, () => "c".repeat(COMMENTS_MAX))
+    const full = { ...input, maxLength: undefined, reports, comments }
+    expect(fitComments(full)).toMatchObject({ comments, moreComments: 0 })
+    const task = buildTask(full)
+    for (const report of reports) expect(task).toContain(report)
+    expect(task).not.toContain("left out for length")
+    expect(task).not.toContain("[trimmed]")
+    expect(task).toContain("KAIDO-CHANGE")
+  })
+
   it("shortens the newest report rather than leave it out", () => {
     const first = `first ${"x".repeat(3000)}`
     const rest =
-      FIXER_TASK_MAX - buildTask({ ...input, reports: [first] }).length
+      TASK_CHARS_UNSAID - buildTask({ ...input, reports: [first] }).length
     const newest = `newest ${"y".repeat(3900)}`
     // Rules that leave room for only a part of it.
     const comments = ["c".repeat(Math.max(0, rest - 2500))]
     const task = buildTask({ ...input, comments, reports: [first, newest] })
-    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(task.length).toBeLessThanOrEqual(TASK_CHARS_UNSAID)
     expect(task).toContain(first)
     expect(task).toContain("newest yyy")
     expect(task).toContain("[trimmed]")
@@ -722,7 +739,7 @@ describe("repositories to read", () => {
     const report = leaving(1000, given)
     const room = { ...given, reports: [report] }
     // Leaves less than what may give way takes.
-    const left = FIXER_TASK_MAX - buildTask(room).length
+    const left = TASK_CHARS_UNSAID - buildTask(room).length
     const full = { ...room, comments: ["c".repeat(left - 250)] }
     expect(doesNotFit(full)).toBe(false)
     const task = buildTask(full)

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
-import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { EVIDENCE } from "@/lib/strings/evidence"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -14,6 +13,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { TASK_CHARS_UNSAID } from "./claude-sessions"
 import { citedRuns, evidenceFor } from "./evidence"
 import { queueFixRun } from "./queue"
 import { buildTask, type TaskInput } from "./task"
@@ -240,6 +240,7 @@ describe("the room for it", () => {
     reports: ["It fails"],
     baseBranch: "main",
     protectedPaths: [],
+    maxLength: TASK_CHARS_UNSAID,
     evidence: {
       shown: [
         { label: "timeline of fix run #1", text: `${"x\n".repeat(3000)}end` },
@@ -262,7 +263,7 @@ describe("the room for it", () => {
       const full = { ...input, trusted: true, reports: ["r".repeat(length)] }
       const task = buildTask(full)
       const without = buildTask({ ...full, evidence: null })
-      expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+      expect(task.length).toBeLessThanOrEqual(TASK_CHARS_UNSAID)
       expect(task.includes("r".repeat(length))).toBe(
         without.includes("r".repeat(length)),
       )
