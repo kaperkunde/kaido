@@ -200,6 +200,7 @@ import { markPullsStale } from "./read"
 import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { changedOtherwise, onBothSides, readRebase, sameTitle } from "./rebase"
 import { goneChecks } from "./renamed-checks"
+import { onlyReleases } from "./release"
 import { FROM_THE_START } from "./restart"
 import { appRules, ruleFor } from "./rule"
 import { sparedSession } from "./spare"
@@ -506,6 +507,8 @@ async function failingOn(db: Db, linked: Linked, run: PullRun) {
   return {
     ok: true as const,
     runs,
+    /** Not one has started on its commit. */
+    none: checks.runs.length === 0,
     skipped,
     failing: [
       ...runs.filter(
@@ -1096,6 +1099,27 @@ async function start(
         now,
       )
       return
+    }
+    if (!unfixed && checks.none) {
+      const held = await holdsChecks(linked, run)
+      if (!held.ok) return forgeTrouble(db, run, now, held.message)
+      if (held.held) {
+        // `check` starts them, and then it is judged.
+        await movePull(
+          db,
+          run,
+          { state: "checking", checkingAt: now, blockedOn: null, error: null },
+          now,
+        )
+        return
+      }
+      if (judging) {
+        await end(db, run, now, "stopped", JUDGE.noChecks, {
+          verdict: "person",
+          reason: JUDGE.noChecks,
+        })
+        return
+      }
     }
     if (!unfixed && !judging) {
       await end(db, run, now, "cancelled", PULL_RUN.fine)
@@ -2679,8 +2703,31 @@ async function restartsAreFull(db: Db, run: PullRun): Promise<boolean> {
 }
 
 /**
- * Its checks were cancelled, which is nobody's failure: a commit without
- * changes starts them again. The App may not run a job again by itself.
+ * Whether this is a release whose checks the forge holds, as its own token
+ * opened it (./release). Where none run on others either, there are none to
+ * start.
+ */
+async function holdsChecks(
+  { forge, repo }: Linked,
+  run: PullRun,
+): Promise<Result<{ held: boolean }>> {
+  if (run.headSha !== run.startSha) return ok({ held: false })
+  const read = await forge.readPullFiles(repo, run.prNumber)
+  if (!read.ok) return read
+  if (!onlyReleases(read.files)) return ok({ held: false })
+  const history = await forge.readCheckHistory(repo, {
+    number: run.prNumber,
+    base: run.baseRef,
+    except: run.headSha,
+  })
+  if (!history.ok) return history
+  return ok({ held: (usualChecks(history) ?? []).length > 0 })
+}
+
+/**
+ * Its checks were cancelled, which is nobody's failure, or never started
+ * (`held`): a commit without changes runs them. The App may not run a job by
+ * itself.
  */
 async function rerunChecks(
   db: Db,
@@ -2689,11 +2736,17 @@ async function rerunChecks(
     pr,
     linked,
     repo,
-  }: { pr: ForgePullRequestState; linked: Linked; repo: Repo },
+    held = false,
+  }: {
+    pr: ForgePullRequestState
+    linked: Linked
+    repo: Repo
+    held?: boolean
+  },
   now: Date,
 ): Promise<void> {
   const givesUp = async (from: PullRun) => {
-    const why = PULL_RUN.keepsCancelled(run.merge)
+    const why = held ? PULL_RUN.notStarted : PULL_RUN.keepsCancelled(run.merge)
     const stuck = { code: "late" as const }
     if (run.merge) await needsPerson(db, from, now, why, { stuck })
     else await end(db, from, now, "stopped", why)
@@ -2722,7 +2775,7 @@ async function rerunChecks(
     linked.repo,
     run.headRef,
     run.headSha,
-    PULL_RUN.restartMessage,
+    held ? PULL_RUN.startMessage : PULL_RUN.restartMessage,
   )
   if (!pushed.ok) {
     return pushed.code === "UNAVAILABLE" || pushed.code === "RATE_LIMITED"
@@ -2741,7 +2794,7 @@ async function rerunChecks(
       error: null,
     },
     now,
-    PULL_RUN.restarted,
+    held ? PULL_RUN.startedHeld : PULL_RUN.restarted,
     pushed.sha.slice(0, 7),
     { restarted: { from: run.headSha, to: pushed.sha } },
   )
@@ -2948,6 +3001,19 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     return rerunChecks(db, run, { pr, linked, repo }, now)
   }
 
+  if (
+    checks.none &&
+    !run.merge &&
+    pr.mergeable === true &&
+    waited >= CI_SETTLE_MS
+  ) {
+    const found = await holdsChecks(linked, run)
+    if (!found.ok) return forgeTrouble(db, run, now, found.message)
+    if (found.held) {
+      return rerunChecks(db, run, { pr, linked, repo, held: true }, now)
+    }
+  }
+
   if (waitsOutside(run)) {
     // Not what a bot says of an update's age: no job that runs again.
     const jobs = checks.runs.filter(({ name }) => !saidByBot(name))
@@ -3109,6 +3175,17 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     // Nobody will say on this commit that the wait is over.
     const why = PULL_RUN.botWaits(oneLine(held.join(", ")))
     await end(db, run, now, "stopped", why, { missingChecks: held })
+    return
+  }
+  if (
+    !run.merge &&
+    run.judging &&
+    verdict === "passed" &&
+    eventAt(run, PULL_RUN.startedHeld)
+  ) {
+    // Green now, so a session judges it.
+    const queued = await movePull(db, run, { ...FROM_THE_START }, now)
+    if (queued) await wakeRepo(db, run.repoId, "pull request to judge")
     return
   }
   if (!run.merge) {

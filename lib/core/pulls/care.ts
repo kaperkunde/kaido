@@ -18,7 +18,8 @@ import { fixClaim } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { isJudged, leftFor, ownFixRun } from "./judge"
 import { listOpenPulls } from "./list"
-import type { StoredPull } from "./snapshot"
+import { bareRelease } from "./release"
+import { storedPulls, type StoredPull } from "./snapshot"
 import { activeKey, isOver } from "./store"
 import { isUpdate, sameUpdate } from "./update"
 
@@ -126,7 +127,8 @@ export type CareOutcome = {
   unreadable: string[]
 }
 
-type Found = ForgeOpenPullRequest
+/** `releases`: what the last read of the diff said of this very commit. */
+type Found = ForgeOpenPullRequest & Partial<Pick<StoredPull, "releases">>
 
 type Branches = Pick<Repo, "baseBranch" | "targetBranch">
 
@@ -288,6 +290,14 @@ export const passedUpdate = (
   pull.conflicts === false &&
   !leftFor(pull)
 
+/**
+ * A release whose checks did not start: Kaido starts them unasked (./updates),
+ * and judges it once they passed, where it may merge.
+ */
+export const releaseToStart = (
+  pull: Parameters<typeof needsWork>[0] & Parameters<typeof bareRelease>[0],
+) => !pull.draft && Boolean(pull.headSha) && bareRelease(pull)
+
 type Tried = Pick<PullRun, keyof typeof TRIED>
 
 type Tries = { fresh: boolean; allowed: boolean }
@@ -398,10 +408,22 @@ async function careForRepo(
     outcome.unreadable.push(repo.fullName)
     return
   }
+  const row = await db.pullRequestSnapshot.findUnique({
+    where: { repoId: repo.id },
+  })
+  const read = storedPulls(row?.items)
   let queued = 0
   // Broken ones first: judging the others must not use up the day's runs.
   const found = listed.pullRequests
-    .map((pull) => ownListed(repo, pull))
+    .map((pull): Found => ({
+      ...ownListed(repo, pull),
+      releases: read.find(
+        ({ number, headSha, base }) =>
+          number === pull.number &&
+          headSha === pull.headSha &&
+          base === pull.base,
+      )?.releases,
+    }))
     .sort((a, b) => Number(needsWork(b)) - Number(needsWork(a)))
   /** Those that wait for another one. The ones in `only` do not. */
   const { behind } =
@@ -441,11 +463,12 @@ async function careForRepo(
     ) {
       continue
     }
-    if (!red && !(input.judge && canBeJudged(pull))) continue
+    const starts = releaseToStart(pull)
+    if (!red && !starts && !(input.judge && canBeJudged(pull))) continue
     if (sharedHead(pull.head, repo, listed)) continue
     let judging =
       input.judge && !leftFor(pull) && !(await ownFixRun(db, repo.id, pull))
-    if (!red && !judging) continue
+    if (!red && !starts && !judging) continue
     const key = activeKey(repo.id, pull.number)
     if (await db.pullRun.findUnique({ where: { activeKey: key } })) continue
     if (await fixClaim(db, repo.id, pull)) continue
@@ -457,6 +480,14 @@ async function careForRepo(
         orderBy: { number: "desc" },
       })
       if (own?.headSha === pull.headSha && repairsChecks(own)) continue
+    }
+    if (byRule && starts) {
+      // They did not start then either.
+      const runs = await db.pullRun.findMany({
+        where: { repoId: repo.id, prNumber: pull.number },
+        select: { startSha: true, headSha: true, outcome: true },
+      })
+      if (wasAt(runs, pull.headSha)) continue
     }
     if (byRule && judging && (await isJudged(db, repo.id, pull, red))) {
       // Who merges it is settled. Its conflicts are solved for them.
