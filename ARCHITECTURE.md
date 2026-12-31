@@ -607,6 +607,18 @@ wizard does not take it for the user's own first app.
   after a session at work has finished, and stops a fix that waits in the queue
   or for a person; a failure within a week reopens it. One
   a person closed otherwise stays closed until the workflow passed.
+- Kaido fixes it by itself (`handOver` in `main/issue.ts`), as an AI verdict:
+  once each time it breaks, and never after a person decided on it since. Where
+  the app has every fix approved, or somebody not trusted commented, a person is
+  asked, and so it is for a second try.
+- Who broke a branch often repairs it, and Kaido does not see a person's session
+  before it pushes. So it starts 30 minutes after the first failure, and not
+  while a newer run is under way, a fix for another failing main branch of the
+  repository is at work or was just merged, or, for 2 hours, a pull request
+  opened since is open there (no bot's, none from a fork). Until then there is
+  no issue, or the closed one stays closed. What such a pull request is about is
+  not guessed: later the session looks, waits for it (`KAIDO-WAIT`) or ends with
+  `already_fixed`, which closes the issue. That it is no bug, a person confirms.
 - An issue closed as fixed after the last failure proves nothing, nor does
   another workflow that passes. Until the workflow finishes a run, its check is
   `next_run`: off the overview and the count of failures, and shown as waiting on

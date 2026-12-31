@@ -64,6 +64,8 @@ describe("main branches", () => {
     await test.db.issue.deleteMany()
     clock = 0
     repo = await makeRepo(test.db)
+    // Its fixes wait for a person. "fixed by itself" has them start alone.
+    await test.db.app.updateMany({ data: { alwaysReviewFixes: true } })
   })
 
   const shows = (...runs: ForgeBranchRun[]) =>
@@ -536,7 +538,11 @@ describe("main branches", () => {
     })
 
     it("goes to the app linked first where several use the repository", async () => {
-      const other = await makeApp(test.db, { orgId: repo.orgId, name: "Aaa" })
+      const other = await makeApp(test.db, {
+        orgId: repo.orgId,
+        name: "Aaa",
+        alwaysReviewFixes: true,
+      })
       await test.db.appRepo.create({
         data: { appId: other.id, repoId: repo.id, createdAt: at(-9000) },
       })
@@ -558,7 +564,10 @@ describe("main branches", () => {
       // Nobody else uses the repository: it stays where it is.
       await pass(15)
       expect(await issues()).toHaveLength(1)
-      const other = await makeApp(test.db, { orgId: repo.orgId })
+      const other = await makeApp(test.db, {
+        orgId: repo.orgId,
+        alwaysReviewFixes: true,
+      })
       await test.db.appRepo.create({
         data: { appId: other.id, repoId: repo.id },
       })
@@ -733,6 +742,199 @@ describe("main branches", () => {
       // Long after, it is in the list no more: closed without merging.
       await pass(40)
       expect((await only()).status).toBe("waiting_review")
+    })
+  })
+
+  describe("fixed by itself", () => {
+    beforeEach(() =>
+      test.db.app.updateMany({ data: { alwaysReviewFixes: false } }),
+    )
+    const runs = () =>
+      test.db.fixRun.findMany({ orderBy: { createdAt: "asc" } })
+    const release = run(0, "failed")
+    const deploy = (minute: number, state: ForgeBranchRun["state"]) =>
+      run(minute, state, { key: "workflow:2", name: "deploy" })
+    const pulls = (extra: Prisma.InputJsonObject = {}) => {
+      const items = [
+        {
+          number: 41,
+          title: "Repair the release",
+          author: "sam",
+          isBot: false,
+          draft: false,
+          base: "main",
+          head: "repair",
+          ownBranch: true,
+          labels: [],
+          checks: "running",
+          conflicts: false,
+          createdAt: at(5).toISOString(),
+          ...extra,
+        },
+      ]
+      return test.db.pullRequestSnapshot.upsert({
+        where: { repoId: repo.id },
+        create: { repoId: repo.id, items },
+        update: { items },
+      })
+    }
+
+    it("starts after half an hour, and asks nobody", async () => {
+      shows(release)
+      for (const minute of [10, 28]) await pass(minute)
+      expect(await issues()).toEqual([])
+      expect(await shown()).toMatchObject([{ fix: "soon" }])
+      await pass(30)
+      const issue = await only()
+      expect(issue.status).toBe("fix_running")
+      expect(await runs()).toMatchObject([
+        { issueId: issue.id, repoId: repo.id, state: "queued" },
+      ])
+      expect(await waitingForYou(test.db, repo.orgId)).toEqual([])
+      await pass(32)
+      expect(await runs()).toHaveLength(1)
+      await fixTick(test.db, at(33))
+      expect((await runs())[0]!.taskText).toContain(
+        "First see whether somebody repairs it already",
+      )
+    })
+
+    it("does nothing where it passes before that", async () => {
+      shows(release)
+      await pass(20)
+      shows(release, run(25, "passed"))
+      for (const minute of [27, 40]) await pass(minute)
+      expect(await issues()).toEqual([])
+    })
+
+    it("waits for a newer run, at most an hour", async () => {
+      shows(release, run(28, "running"))
+      for (const minute of [31, 59]) await pass(minute)
+      expect(await issues()).toEqual([])
+      await pass(61)
+      expect(await runs()).toHaveLength(1)
+    })
+
+    it("leaves it to a pull request opened since, for two hours", async () => {
+      await pulls()
+      shows(release)
+      for (const minute of [31, 119]) await pass(minute)
+      expect(await issues()).toEqual([])
+      await pass(121)
+      expect(await runs()).toHaveLength(1)
+    })
+
+    it.each<[string, Prisma.InputJsonObject]>([
+      ["was there before", { createdAt: at(-5).toISOString() }],
+      ["is a bot's", { isBot: true }],
+      ["is from a fork", { ownBranch: false }],
+      ["goes elsewhere", { base: "topic" }],
+      ["was closed", { closed: true }],
+    ])("does not wait for a pull request that %s", async (_name, extra) => {
+      await pulls(extra)
+      shows(release)
+      await pass(31)
+      expect(await runs()).toHaveLength(1)
+    })
+
+    it("has one fix at a time for a repository's main branches", async () => {
+      shows(release, deploy(0, "failed"))
+      await pass(31)
+      const [first] = await runs()
+      expect(await runs()).toHaveLength(1)
+      await pass(200)
+      expect(await runs()).toHaveLength(1)
+      // Merged: the next run of the other one says whether it helped.
+      await setRun(first!.id, "merged", { finishedAt: at(201) })
+      await pass(203)
+      expect(await runs()).toHaveLength(1)
+      await pass(262)
+      expect(await runs()).toHaveLength(2)
+    })
+
+    it("asks once its own fix did not help", async () => {
+      shows(release)
+      await pass(31)
+      const [fix] = await runs()
+      await setRun(fix!.id, "failed")
+      await test.db.issue.updateMany({ data: { status: "open" } })
+      for (const minute of [33, 300]) await pass(minute)
+      expect((await only()).status).toBe("waiting_review")
+      expect(await runs()).toHaveLength(1)
+    })
+
+    it("starts again in the same issue when it breaks anew", async () => {
+      shows(release)
+      await pass(31)
+      const [fix] = await runs()
+      await setRun(fix!.id, "merged", { createdAt: at(31), finishedAt: at(40) })
+      await test.db.issue.updateMany({
+        data: { status: "closed", closeReason: "fixed", closedAt: at(40) },
+      })
+      shows(release, run(41, "passed"))
+      await pass(42)
+      shows(run(41, "passed"), run(100, "failed"))
+      await pass(115)
+      expect((await only()).status).toBe("closed")
+      await pass(131)
+      expect((await only()).status).toBe("fix_running")
+      expect(await runs()).toHaveLength(2)
+    })
+
+    it("takes up what a person was asked before, unless they decided", async () => {
+      const always = (alwaysReviewFixes: boolean) =>
+        test.db.app.updateMany({ data: { alwaysReviewFixes } })
+      await always(true)
+      const issue = await broken()
+      await always(false)
+      await applyDecision(test.db, {
+        issueId: issue.id,
+        decision: { kind: "hold", reasoning: "" },
+        source: "human",
+        by,
+        now: at(11),
+      })
+      await pass(40)
+      await resumeIssue(test.db, { issueId: issue.id, by, now: at(41) })
+      await pass(42)
+      expect((await only()).status).toBe("waiting_review")
+      expect(await runs()).toEqual([])
+      await test.db.verdict.deleteMany({ where: { source: "human" } })
+      await pass(44)
+      expect((await only()).status).toBe("fix_running")
+      expect(
+        await test.db.verdict.count({ where: { state: "awaiting_review" } }),
+      ).toBe(0)
+    })
+
+    it("asks at once where fixing is off", async () => {
+      await test.db.repo.update({
+        where: { id: repo.id },
+        data: { fixingEnabled: false },
+      })
+      expect((await broken()).status).toBe("waiting_review")
+    })
+
+    it("closes when the fixer finds it fixed, but not as no bug", async () => {
+      shows(release)
+      await pass(31)
+      const [fix] = await runs()
+      const ends = (abandonReason: "already_fixed" | "not_a_bug") =>
+        setRun(fix!.id, "abandoned", {
+          abandonReason,
+          abandonNote: "Another change repaired it.",
+          finishedAt: at(40),
+        }).then(() => fixRunSettled(test.db, fix!.id))
+      await ends("not_a_bug")
+      expect((await only()).status).toBe("waiting_review")
+      await test.db.issue.updateMany({ data: { status: "fix_running" } })
+      await ends("already_fixed")
+      expect(await only()).toMatchObject({
+        status: "closed",
+        closeReason: "fixed",
+      })
+      await pass(50)
+      expect(await runs()).toHaveLength(1)
     })
   })
 })

@@ -57,7 +57,10 @@ fixer filed under the wrong app never moves: `refile_fixer_issue` files words a
 person checked as a new issue of the right app.
 
 `list_main_branches` says which workflow fails on a main branch, since when and
-on which issue. To fix one, call `set_verdict` with `fix` on that issue.
+on which issue. Kaido fixes one by itself half an hour after it broke, unless
+somebody seems to be on it or the app has every fix approved
+(`set_always_review_fixes`). Where it asks, call `set_verdict` with `fix` on
+that issue.
 `fix: next_run` means that its issue was closed as fixed after this failure and
 the workflow has not finished a run since: nothing is to do, and nothing is
 proven yet. `failing` leaves those out, and those a person closed for another

@@ -308,6 +308,8 @@ export const ABANDON = {
       "The fixer would close this issue. Close it, or answer and it carries on.",
     approved:
       "The fixer found that this is not a bug. You chose to fix it, so Kaido does not close it.",
+    mainBranch:
+      "The fixer found that this is not a bug. The main branch still fails, so Kaido does not close it.",
     trusted:
       "The fixer found that this works as it should. This is a trusted request, so Kaido does not close it.",
     comment:

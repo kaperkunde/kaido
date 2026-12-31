@@ -1,14 +1,18 @@
 import { nextIssueNumber } from "@/lib/core/counters"
 import { endPassed, stopFixRun } from "@/lib/core/fix/control"
+import { liveRun } from "@/lib/core/fix/live"
+import { untrustedNeedsPerson } from "@/lib/core/fix/origin"
 import { BUSY_STATES, NOT_WAITING } from "@/lib/core/fix/states"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { storedPulls } from "@/lib/core/pulls/snapshot"
 import { appFor } from "@/lib/core/repos/links"
 import { giveCard } from "@/lib/core/review/card"
+import { apply } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
 import {
   Prisma,
+  type App,
   type Issue,
   type MainBranchCheck,
   type Repo,
@@ -19,9 +23,10 @@ import { NOTICES } from "@/lib/strings/review"
 import { endedBefore, MAIN_REPORTER, storedRun, type StoredRun } from "./checks"
 
 /**
- * The one issue of a workflow that fails on a main branch. It waits for a
- * person, with the fix suggested, so it is decided and counted like any other.
- * It closes by itself once the workflow passes.
+ * The one issue of a workflow that fails on a main branch. Kaido fixes it by
+ * itself, once for each time it breaks and only where nobody seems to be on it.
+ * Else it waits for a person, with the fix suggested. It closes by itself once
+ * the workflow passes.
  */
 
 const MINUTE = 60_000
@@ -29,6 +34,10 @@ const MINUTE = 60_000
 export const BLIP_MS = 10 * MINUTE
 /** A newer run under way is waited for, but not longer than this. */
 const PATIENCE_MS = 60 * MINUTE
+/** Who broke it often repairs it: they get this long before Kaido starts. */
+const ALONE_MS = 30 * MINUTE
+/** So long after it broke, a pull request opened since may be its repair. */
+const REPAIR_MS = 120 * MINUTE
 /** A new failure this soon after it closed goes on in the same issue. */
 const SAME_ISSUE_MS = 7 * 24 * 60 * MINUTE
 /** A pull request this new may not be in the list yet. */
@@ -78,15 +87,13 @@ const recorded = (
     data: { issueId, recordedAt: at(check.latestRun) },
   })
 
-/** Null while no app uses the repository: an issue belongs to an app. */
 async function create(
   db: Db,
   repo: Repo,
   check: Failing,
+  app: App,
   now: Date,
-): Promise<Issue | null> {
-  const app = await appFor(db, repo.id)
-  if (!app) return null
+): Promise<Issue> {
   return db.$transaction(async (tx) => {
     const reporter = await tx.reporter.upsert({
       where: { appId_externalId: { appId: app.id, externalId: MAIN_REPORTER } },
@@ -191,11 +198,100 @@ async function dealtWith(
   return storedPulls(list?.items).some((pull) => pull.number === run.prNumber)
 }
 
-/** Puts it before a person, with the fix suggested where fixing is on. */
+/**
+ * Whether Kaido may fix it without a person: not where the app has every fix
+ * approved, and not a second time, or after a person decided, since it broke.
+ */
+async function mayStart(
+  db: Db,
+  repo: Repo,
+  check: Failing,
+  app: App,
+  issue: Issue | null,
+): Promise<boolean> {
+  if (!repo.fixingEnabled || app.alwaysReviewFixes) return false
+  if (!issue) return true
+  const since = { gte: at(check.firstRun) }
+  const [runs, decided] = await Promise.all([
+    db.fixRun.count({
+      where: { issueId: issue.id, reproduceOnly: false, createdAt: since },
+    }),
+    db.verdict.count({
+      where: { issueId: issue.id, source: "human", createdAt: since },
+    }),
+  ])
+  return (
+    runs + decided === 0 &&
+    (await liveRun(db, issue.id)) === null &&
+    (await untrustedNeedsPerson(db, issue.id)) === null
+  )
+}
+
+/**
+ * Whether somebody may be repairing it, by what Kaido knows without a session:
+ * a newer run, a pull request opened since, or a fix for another failure on a
+ * main branch of the repository, which often has the same cause. A pull request
+ * may be about something else, so it only counts for a while: then the session
+ * looks into it, and waits for it where it is the repair.
+ */
+async function somebodyOnIt(
+  db: Db,
+  repo: Repo,
+  check: Failing,
+  now: Date,
+): Promise<boolean> {
+  const brokeAt = at(check.firstRun)
+  const age = now.getTime() - brokeAt.getTime()
+  if (age < ALONE_MS) return true
+  if (check.running && age < PATIENCE_MS) return true
+  // Merged since the last run: the next one says whether that was all.
+  const merged = Math.max(
+    Date.parse(check.latestRun.startedAt),
+    now.getTime() - PATIENCE_MS,
+  )
+  const others = await db.fixRun.count({
+    where: {
+      repoId: repo.id,
+      reproduceOnly: false,
+      issue: { mainBranch: true },
+      ...(check.issueId && { issueId: { not: check.issueId } }),
+      OR: [
+        {
+          state: {
+            in: [
+              "queued",
+              ...BUSY_STATES.filter((state) => state !== "blocked"),
+            ],
+          },
+          ...NOT_WAITING,
+        },
+        { state: "merged", finishedAt: { gt: new Date(merged) } },
+      ],
+    },
+  })
+  if (others > 0) return true
+  if (age >= REPAIR_MS) return false
+  const list = await db.pullRequestSnapshot.findUnique({
+    where: { repoId: repo.id },
+  })
+  const into = [check.branch, repo.baseBranch, repo.targetBranch]
+  return storedPulls(list?.items).some(
+    (pull) =>
+      !pull.closed &&
+      !pull.isBot &&
+      // Anybody can open one from a fork.
+      pull.ownBranch &&
+      into.includes(pull.base) &&
+      new Date(pull.createdAt) >= brokeAt,
+  )
+}
+
+/** Fixes it, or puts it before a person, with the fix suggested where it is on. */
 async function handOver(
   db: Db,
   repo: Repo,
   check: Failing,
+  app: App,
   issue: Issue,
   now: Date,
 ): Promise<void> {
@@ -224,17 +320,42 @@ async function handOver(
     .filter(Boolean)
     .join(" ")
 
-  if (issue.status === "waiting_review") {
-    // Kaido's own words are kept up to date, a session's or a review's not.
-    const waiting = await db.verdict.findFirst({
-      where: {
+  const asked = issue.status === "waiting_review"
+  // Kaido's own words are kept up to date, a session's or a review's not.
+  const waiting = asked
+    ? await db.verdict.findFirst({
+        where: {
+          issueId: issue.id,
+          state: "awaiting_review",
+          fixerNote: null,
+          reviewRunId: null,
+        },
+      })
+    : null
+  if (asked && !waiting) return
+  if (!asked && (await dealtWith(db, repo, issue, at(check.latestRun), now))) {
+    return
+  }
+  if (
+    recommended &&
+    (await mayStart(db, repo, check, app, issue)) &&
+    !(await somebodyOnIt(db, repo, check, now))
+  ) {
+    const started = await apply(
+      db,
+      {
         issueId: issue.id,
-        state: "awaiting_review",
-        fixerNote: null,
-        reviewRunId: null,
+        decision: { ...recommended, reasoning },
+        source: "ai",
+        now,
       },
-    })
-    if (waiting && waiting.reasoning !== reasoning) {
+      // Once opened again, the issue is still the fixer's.
+      { replaceAwaiting: true, byFixer: true },
+    )
+    if (started.ok) return
+  }
+  if (waiting) {
+    if (waiting.reasoning !== reasoning) {
       await db.verdict.update({
         where: { id: waiting.id },
         data: {
@@ -248,7 +369,6 @@ async function handOver(
     }
     return
   }
-  if (await dealtWith(db, repo, issue, at(check.latestRun), now)) return
   const verdict = await db.verdict.create({
     data: {
       issueId: issue.id,
@@ -288,9 +408,18 @@ async function failing(
 ): Promise<void> {
   const age = now.getTime() - at(check.firstRun).getTime()
   const settled = age >= BLIP_MS && (!check.running || age >= PATIENCE_MS)
+  /** Kaido would fix it by itself, and leaves it to who is on it for now. */
+  const leaves = async (app: App, issue: Issue | null) =>
+    (await mayStart(db, repo, check, app, issue)) &&
+    (await somebodyOnIt(db, repo, check, now))
   const start = async () => {
-    const issue = settled ? await create(db, repo, check, now) : null
-    if (issue) await handOver(db, repo, check, issue, now)
+    const app = settled ? await appFor(db, repo.id) : null
+    // An issue belongs to an app.
+    if (!app || (await leaves(app, null))) return
+    const issue = await create(db, repo, check, app, now)
+    await withIssueLock(issue.id, () =>
+      handOver(db, repo, check, app, issue, now),
+    )
   }
   const { issueId } = check
   if (!issueId) return start()
@@ -311,6 +440,7 @@ async function failing(
       if (what !== "reopen") return what
       if (!settled || check.running) return "leave"
       if (elsewhere) return "new"
+      if (await leaves(app, issue)) return "leave"
       issue = await db.issue.update({
         where: { id: issueId },
         data: {
@@ -329,7 +459,7 @@ async function failing(
       const line = MAIN_ISSUE.again(check.latestRun)
       await record(db, repo, check, issue, line, now)
     }
-    await handOver(db, repo, check, issue, now)
+    await handOver(db, repo, check, app, issue, now)
     return "leave"
   })
   if (next === "new") await start()
