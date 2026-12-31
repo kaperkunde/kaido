@@ -579,7 +579,7 @@ describe("a session that needs another repository", () => {
     await stops(at, "acme/secret")
     expect((await shown(at)).awaiting).toMatchObject({
       question: true,
-      reads: [{ repo: "acme/ui" }],
+      reads: [{ repo: "acme/ui" }, { repo: "acme/worker" }],
       asks: [{ repo: "acme/secret", private: true }],
     })
 
@@ -670,7 +670,11 @@ describe("other runs", () => {
     const of = (prNumber: number) =>
       readsForPull(test.db, { repoId: at.repo.id, prNumber }, at.repo)
     expect(await of(5)).toMatchObject({
-      reads: [{ repo: "acme/ui", holds: "Shared buttons and forms" }],
+      reads: [
+        { repo: "acme/ui", holds: "Shared buttons and forms" },
+        // Its app's own.
+        { repo: "acme/worker" },
+      ],
     })
     expect(await of(6)).toMatchObject({ ok: true, reads: [] })
     const input = {
@@ -741,7 +745,7 @@ it("tells triage which repository a fix may change in its own session", async ()
     const at = await setUp()
     await test.db.repo.update({
       where: { id: at.repo.id },
-      data: { companions: ["acme/worker"], companionsInSession },
+      data: { companions: ["acme/secret"], companionsInSession },
     })
     await test.db.report.updateMany({
       where: { issueId: at.issue.id },
@@ -751,9 +755,12 @@ it("tells triage which repository a fix may change in its own session", async ()
     await review(at, {})
     return JSON.stringify(requests[0])
   }
-  const words = "acme/worker (a fix may change it too, from acme/web)"
+  const words = "acme/secret (a fix may change it too, from acme/web)"
   expect(await told(true)).toContain(words)
-  expect(await told(false)).not.toContain(words)
+  const without = await told(false)
+  expect(without).not.toContain(words)
+  // Every fix has its app's own, but this one is not set up to be fixed.
+  expect(without).toContain("acme/worker (every fix has it) (used by")
 })
 
 describe("what a linked repository holds", () => {
@@ -775,11 +782,11 @@ describe("what a linked repository holds", () => {
       await review(at, { kind: "hold", repoId: undefined })
       return JSON.stringify(requests[0])
     }
-    expect(await told()).toContain("acme/worker: Runs jobs")
+    expect(await told()).toContain("(every fix has it): Runs jobs")
     expect(await describe("The queue")).toMatchObject({ ok: true })
-    expect(await told()).toContain("acme/worker: The queue")
+    expect(await told()).toContain("(every fix has it): The queue")
     await describe("")
-    expect(await told()).toContain("acme/worker: Runs jobs")
+    expect(await told()).toContain("(every fix has it): Runs jobs")
 
     const other = await setUp()
     expect(
@@ -837,6 +844,7 @@ describe("the organization's list", () => {
     expect(session?.run.task).toContain("`acme/common` (public): Shared code")
     expect((await runOf(at)).reads).toMatchObject([
       { repo: "acme/ui" },
+      { repo: "acme/worker", always: true },
       { repo: "acme/common", always: true },
     ])
     // A decision about the run does not name it as chosen.
@@ -849,7 +857,10 @@ describe("the organization's list", () => {
     await executeAction(removeReadRepository, at.ctx, {
       repository: "acme/common",
     })
-    expect((await of(at, 5)).reads.map((row) => row.repo)).toEqual(["acme/ui"])
+    expect((await of(at, 5)).reads.map((row) => row.repo)).toEqual([
+      "acme/ui",
+      "acme/worker",
+    ])
   })
 
   it("is given to a session on anybody's pull request", async () => {

@@ -589,8 +589,8 @@ wizard does not take it for the user's own first app.
 - Each failure is shown as a card (`lib/core/cards/main.ts`): that of its issue
   while that is open, else one that says what it waits for. The overview leaves
   out those whose card is above.
-- The AI issue reviewer judges it only when a person asks, and picks its app
-  where several use the repository. It is not pushed to the forge, matched with reports or
+- The AI issue reviewer judges it only when a person asks. Where several
+  apps use the repository it is of the one linked first. It is not pushed to the forge, matched with reports or
   shown on the portal: its title names a repository.
 - The fixer is told that the cause may be a permission, a secret or a setting
   elsewhere, and to say then what a person must do and where. It starts no
@@ -615,7 +615,7 @@ wizard does not take it for the user's own first app.
 - It closes as `recovered`, a reason only Kaido uses, when all it names are up
   and no fix is under way or waits for an answer. That is decided at the moment
   of recovery only, so one a person reopens stays open.
-- An issue whose app is not known takes the route of a shared repository's
+- The app of an issue is chosen by a job where it is not known
   (`forge/route`), among all apps of the organization. The answer is kept on the
   monitor when the issue is about one. Only live apps are chosen from, and the
   monitors of an archived app make no issues.
@@ -1235,7 +1235,7 @@ wizard does not take it for the user's own first app.
   that it is a new issue, never a reply to a closed one.
 - What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin
   chooses. `held` says why one stays on its run instead, for a person to file:
-  no app chosen, several apps on the repository, a run that itself works on
+  no app chosen, a run that itself works on
   something a fixer filed, or a private source. The last is when the session
   could read a repository not known to be public, and the app has a portal or a
   repository not known to be private.
@@ -1281,14 +1281,18 @@ wizard does not take it for the user's own first app.
 
 ## A change in another repository
 
-- But for the pairs below, no session may write to a second repository, and a
+- But for the repositories below, no session may write to a second repository, and a
   running one is never given more. One whose fix needs a change elsewhere asks for it with
   `KAIDO-CHANGE: owner/name` at the end of its last message
   (`lib/core/fix/companion.ts`). To only read one, see
   [Repositories a fix may read](#repositories-a-fix-may-read).
 - That is a finding as above (`FixerFinding.repository`), with the same limits,
   holds and wait. It becomes an issue of the run's own app if that uses the
-  repository, else of the one app that does. The reviewer is offered that
+  repository, else of the one linked to it first (`appFor`,
+  `lib/core/repos/links.ts`). A run on a fix's pull request has the app of its
+  issue. While another app of that repository has an open issue with the same
+  title from a fixer, it joins that one, unless something private would be seen
+  there or the run's own issue is confidential. The reviewer is offered that
   repository alone. The fix is a run like any other: one branch and pull request
   there, with that repository's protected paths, checks and strategy.
 - The name counts only for a repository that the organization linked and has
@@ -1302,18 +1306,21 @@ wizard does not take it for the user's own first app.
   person. Where the repository asked for can no longer be fixed, the reviewer is
   offered none, and a person hears why. It lifts no hold: what a repository that may be private asks of an app others can see waits
   for a person who reads it.
-- With `Repo.companionsInSession` (off at first) a fix's own session makes the
-  matching change in those companions itself (`lib/core/fix/paired.ts`): one more
-  branch there, `claude/extra-kaido-<issue>`, and one pull request that it opens.
-  Only for one that triage or a person marked with `changes`, so that it is there
-  from the start, and only where a change by a session of its own would start
+- A fix's own session may make the matching change itself in the other
+  repositories of its app, which it starts with (`lib/core/fix/paired.ts`): one
+  more branch there, `claude/extra-kaido-<issue>`, and one pull request that it
+  opens. With `Repo.companionsInSession` (off at first) also in those companions
+  that triage or a person marked with `changes`. Only where a change by a session of its own would start
   without a person too: it began with somebody trusted, no other app of that
-  repository always asks, and nothing private could get into the open. Not for a
+  repository always asks, and nothing private could get into the open. So a fix in a
+  private repository asks for a change in a public one. Not for a
   confidential issue, whose pull request Kaido could not keep quiet, nor where
   that repository only takes branches. The task has that repository's own
   instructions and protected paths, always with `.github/**`. Kaido does not tie
   the two together: the other pull request is one like any that somebody opened
-  there, and nothing merges it but that repository's rules or a person. In every
+  there, and nothing merges it but that repository's rules or a person. What
+  the task says of repositories nobody marked gives way where it would take room
+  from its rules, reports or comments (`fitPairs`, `machine.ts`). In every
   other case the session asks, as above. It is an instruction, not a lock.
 - Order: with `Wait: yes` the first run waits until the other change is in, and
   goes on by itself. Without it, the first is delivered, and the task of the
@@ -1536,9 +1543,12 @@ organization's, and those linked to it.
   A fix session looks it up when it needs it (`{"list": true}` of
   `/api/v1/access`): in the task it would take room from the reports. Both see
   only what `mayBeShown` lets through.
-
+- Every fix starts with all repositories linked to its issue's app, after what
+  was chosen for it, and a session on the fix's pull request with them as well.
+  They follow the rules of the organization's list below: read again at each
+  start (`always`), and a private one never beside one that may be public.
 - Only some are attached to the session (`isAttached`): private ones, those with
-  `changes`, and those a session asked for (`attach`), as it may not have been
+  `changes`, those it may change itself (`changeable`), and those a session asked for (`attach`), as it may not have been
   able to clone them. Each attached one brings its CLAUDE.md into every turn, a
   fixer can push to it, and a session with several does not load its own
   `.mcp.json`. The task names the public ones, and the session clones one when it
@@ -1645,10 +1655,13 @@ signatures are final; the types are in `lib/core/contracts`.
 | `giveCard` (`review/card`)                        | review   | fixer, trust, main    |
 
 A repository belongs to an organization (`Repo.orgId`); apps use it through
-`AppRepo`. With several apps, the webhook only stores a new issue
-(`Issue.appUndecided`, with `appId` only holding it, and `appRouting`) and a
-job (`forge/route`) asks `chooseApp` (`review/route-app`), then matches it in
-that app. An unsure answer waits for a person. `runner.ts` works the queue for
+`AppRepo`. What arises in a repository that several use, such as a new forge
+issue or a failing main branch, goes to the one linked first (`appFor`): which
+one matters little, but it is always the same, so that one problem is one issue.
+A person can move it (`set_issue_app`). Only an outage may have no app at first
+(`Issue.appUndecided`, with `appId` only holding it, and `appRouting`): a job
+(`forge/route`) asks `chooseApp` (`review/route-app`), and an unsure answer waits
+for a person. `runner.ts` works the queue for
 these jobs and the fixer's.
 
 A repository an app starts to use, or whose "Pull in issues" is turned on, has

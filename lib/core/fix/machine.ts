@@ -21,12 +21,7 @@ import { whatFails } from "@/lib/core/pulls/failures"
 import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { askForTools } from "@/lib/core/pcp/access"
-import {
-  isAttached,
-  readsForSession,
-  sameRepo,
-  type ReadRepo,
-} from "@/lib/core/repos/reads"
+import { isAttached, sameRepo, type ReadRepo } from "@/lib/core/repos/reads"
 import { heardOn, type Requester } from "@/lib/core/trust/evaluate"
 import {
   handToPerson,
@@ -155,7 +150,7 @@ import {
   waitForIssue,
   waitForNamed,
 } from "./issue-wait"
-import { hiddenFromAny, pairedFor, type Paired } from "./paired"
+import { changeableIn, hiddenFromAny, readsForFix, type Paired } from "./paired"
 import {
   mergeCommitOf,
   pullWaitedFor,
@@ -227,9 +222,11 @@ import { repliesFor } from "./answered"
 import {
   buildTask,
   EXTRA_BRANCH_PREFIX,
+  crowds,
   fitComments,
   scrub,
   teamComment,
+  type TaskInput,
 } from "./task"
 import { newToolAccess } from "./tool-call"
 import { toolWords, waitedForTools, waitForTools } from "./tool-wait"
@@ -620,7 +617,7 @@ async function start(
     if (!moved) return
     run = moved
   }
-  const extra = await readsForSession(db, run, repo)
+  const extra = await readsForFix(db, run, repo)
   if (!extra.ok) return forgeSilent(db, run, now, extra.message)
   // Before it is told what became of what it asked for.
   await noteStart(
@@ -654,7 +651,7 @@ async function start(
       })
     : false
   const comments = await taskComments(db, issue.id, { tools: endTools })
-  const pairs = await pairedFor(db, run, repo, issue, extra)
+  const { pairs } = extra
   const toolCall =
     run.step === "fix" ? await newToolAccess(db, run, askCall) : null
   const toolsNamed =
@@ -753,12 +750,7 @@ async function start(
         : null,
   }
   // Without room for what goes for the other repository, it is asked for there.
-  const withPairs =
-    pairs.paired.length > 0
-      ? fitComments({ ...taskInput, paired: pairs.paired })
-      : null
-  const paired = withPairs ? pairs.paired : []
-  const input = withPairs ?? fitComments(taskInput)
+  const { input, paired, reads } = fitPairs(taskInput, pairs.paired)
   // Said out loud, not sent short.
   if (!input) return fail(db, run, now, INSTRUCTIONS.noRoom)
   const task = buildTask(input)
@@ -780,7 +772,7 @@ async function start(
       trustedReportIds: trusted ? used.map((report) => report.id) : [],
       toldConfidentialAt: issue.confidential ? now : null,
       toldChangeAt: now,
-      reads: extra.reads,
+      reads,
       sessionId: null,
       sessionUrl: null,
       fixerId: seat.id,
@@ -804,8 +796,8 @@ async function start(
   if (!trusted) {
     await noteLeftOut(db, run, await db.report.count({ where: without }), now)
   }
-  const names = extra.reads.map((read) => read.repo)
-  const attached = extra.reads.filter(isAttached).map((read) => read.repo)
+  const names = reads.map((read) => read.repo)
+  const attached = reads.filter(isAttached).map((read) => read.repo)
   await claimForTask(db, run.id, commentIds)
   await forgetDelivery(db, run.id, restIds)
 
@@ -891,7 +883,7 @@ async function start(
     await fixer.archive(session.externalId)
     return
   }
-  await noteReads(db, starting, extra.reads, changes, now)
+  await noteReads(db, starting, reads, changes, now)
   if (!run.reproduceOnly) {
     // From now on the issue is the fixer's, and triage leaves it alone.
     await db.issue.updateMany({
@@ -900,6 +892,28 @@ async function start(
     })
   }
   await markSent(db, run.id, commentIds, now)
+}
+
+/**
+ * The task with the repositories the session may change too. What is said of
+ * those that no one expects a change in gives way to the rest of the task.
+ */
+function fitPairs<T extends TaskInput & { reads: ReadRepo[] }>(
+  task: T,
+  all: Paired[],
+) {
+  const fit = (paired: Paired[]) => {
+    const reads = changeableIn(task.reads, paired)
+    return { paired, reads, input: fitComments({ ...task, reads, paired }) }
+  }
+  const expected = all.filter(({ repo }) =>
+    task.reads.some((read) => read.changes && sameRepo(read.repo, repo)),
+  )
+  const some = fit(expected)
+  const least = some.input ? some : fit([])
+  if (expected.length === all.length) return least
+  const whole = fit(all)
+  return crowds(whole.input, least.input) || !whole.input ? least : whole
 }
 
 /** The tools that triage says the fix needs, asked for before it starts. */

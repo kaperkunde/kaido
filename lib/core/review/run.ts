@@ -422,7 +422,13 @@ async function reviewOne(
         ? {
             ...option,
             changedFrom: repos
-              .filter((repo) => isPaired(repo, option.fullName))
+              .filter(
+                (repo) =>
+                  isPaired(repo, option.fullName) ||
+                  // A fix may change the others of its app.
+                  (!sameRepo(repo.fullName, option.fullName) &&
+                    all.some((own) => sameRepo(own.fullName, option.fullName))),
+              )
               .map((repo) => repo.fullName),
           }
         : { ...option, apps: [] },

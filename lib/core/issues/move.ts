@@ -6,6 +6,7 @@ import { endRuns } from "@/lib/core/fix/end"
 import { FIXER_REPORTER } from "@/lib/core/fix/findings"
 import { liveRun } from "@/lib/core/fix/live"
 import { ingestReport } from "@/lib/core/intake/ingest"
+import { LINKED_FIRST } from "@/lib/core/repos/links"
 import { applyDecision } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
 import { MOVE } from "@/lib/strings/review"
@@ -22,7 +23,7 @@ import { leavesPrivate, moveKey } from "./private-words"
 
 type Moving = { id: string; orgId: string; appId: string }
 
-/** The app it would go to, or null where that repository is no other app's. */
+/** The app it would go to, or null where its own app uses that one, or none. */
 export async function movesTo(
   db: Db,
   issue: Moving,
@@ -38,7 +39,7 @@ export async function movesTo(
     select: {
       apps: {
         where: { app: LIVE },
-        orderBy: { app: { name: "asc" } },
+        orderBy: LINKED_FIRST,
         select: { app: { select: { id: true, name: true } } },
       },
     },

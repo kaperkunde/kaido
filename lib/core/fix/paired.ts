@@ -1,6 +1,10 @@
+import { ok, type Result } from "@kaperkunde/next-kit"
+
 import { LIVE } from "@/lib/core/apps/live"
 import { hiddenFrom } from "@/lib/core/issues/private-words"
 import {
+  readOnly,
+  readsForSession,
   sameRepo,
   type ReadRepo,
   type SessionReads,
@@ -13,11 +17,11 @@ import { CHANGE_MARK, changeableRepo } from "./companion"
 import { fromTrusted } from "./origin"
 
 /**
- * A fix that makes the matching change in another repository itself, where an
- * admin allows that for the ones in `Repo.companions`
- * (`Repo.companionsInSession`, off at first). It pushes one more branch there
- * and opens one pull request, which Kaido treats as any that somebody opened in
- * that repository. Everywhere else the change is asked for (`companion.ts`).
+ * A fix that makes the matching change in another repository itself: in those
+ * its app uses too, and where an admin allows it in the ones in
+ * `Repo.companions` (`Repo.companionsInSession`, off at first). It pushes one
+ * more branch there and opens one pull request, which Kaido treats as any that
+ * somebody opened in that repository. Everywhere else the change is asked for (`companion.ts`).
  */
 
 export type Paired = {
@@ -40,9 +44,9 @@ export const isPaired = (asker: Asker, name: string): boolean =>
   asker.companions.some((companion) => sameRepo(companion, name))
 
 /**
- * Those that a session may change beside its own: what triage or a person
- * marked for a change, and only where a change by a session of its own would
- * start without a person too (`approvedAhead`, `findingNeedsPerson`).
+ * Those that a session may change beside its own: the other repositories of its
+ * app, and of the companions what triage or a person marked for a change. Only
+ * where a change by a session of its own would start without a person too (`approvedAhead`, `findingNeedsPerson`).
  */
 export async function pairedFor(
   db: Db,
@@ -52,11 +56,8 @@ export async function pairedFor(
   { reads, fixedPrivate }: Pick<SessionReads, "reads" | "fixedPrivate">,
 ): Promise<{ paired: Paired[]; mayBePublic: Repo[] }> {
   const none = { paired: [], mayBePublic: [] }
-  const marked = reads.filter(
-    (read) => read.changes && isPaired(repo, read.repo),
-  )
   // A pull request that Kaido does not know of could tell of a confidential one.
-  if (marked.length === 0 || run.step !== "fix" || issue.confidential) {
+  if (reads.length === 0 || run.step !== "fix" || issue.confidential) {
     return none
   }
   if (run.trustedPerson === null && !(await fromTrusted(db, run.issueId))) {
@@ -64,12 +65,14 @@ export async function pairedFor(
   }
   const paired: Paired[] = []
   const mayBePublic: Repo[] = []
-  for (const read of marked) {
+  for (const read of reads) {
     // What is private here could be carried into the open there.
     if (read.private !== true && !allPublic(reads, fixedPrivate)) continue
     const target = await changeableRepo(db, run.orgId, read.repo)
     // There nobody wants a pull request.
     if (!target || target.strategy === "branch_only") continue
+    const own = target.apps.some(({ appId }) => appId === issue.appId)
+    if (!own && !(read.changes && isPaired(repo, read.repo))) continue
     const asks = await db.app.count({
       where: {
         ...LIVE,
@@ -99,6 +102,38 @@ export async function pairedFor(
 const allPublic = (reads: ReadRepo[], fixedPrivate: boolean | null) =>
   fixedPrivate === false && reads.every((read) => read.private === false)
 
+/**
+ * What a fix session starts with, and which of it that session may change.
+ * Those are attached to it: it cannot push to one it cloned itself.
+ */
+export async function readsForFix(
+  db: Db,
+  run: FixRun,
+  repo: Repo,
+): Promise<
+  Result<SessionReads & { pairs: Awaited<ReturnType<typeof pairedFor>> }>
+> {
+  const extra = await readsForSession(db, run, repo)
+  if (!extra.ok) return extra
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { number: true, appId: true, confidential: true },
+  })
+  const pairs = await pairedFor(db, run, repo, issue, extra)
+  return ok({ ...extra, reads: changeableIn(extra.reads, pairs.paired), pairs })
+}
+
+/** Of these reads only the paired ones are the session's to change. */
+export const changeableIn = <T extends ReadRepo>(
+  reads: T[],
+  paired: Paired[],
+): T[] =>
+  reads.map((read) =>
+    paired.some(({ repo }) => sameRepo(repo, read.repo))
+      ? { ...read, changeable: true }
+      : readOnly(read),
+  )
+
 /** Whether one of them may show others what these reports said in private. */
 export async function hiddenFromAny(
   db: Db,
@@ -112,13 +147,18 @@ export async function hiddenFromAny(
 }
 
 /** What the task says of them. `short`: how to ask for a change is left out. */
-export const pairedRules = (paired: Paired[], short: boolean): string[] =>
-  paired.map(({ repo, branch, baseBranch, into, protectedPaths }) =>
+export function pairedRules(paired: Paired[], short: boolean): string[] {
+  if (paired.length === 0) return []
+  return [
+    ...paired.map(
+      ({ repo, branch, baseBranch, into, protectedPaths }) =>
+        `- The team lets you change \`${repo}\` too, in this session. Start there from the branch \`${baseBranch}\`, push one branch, \`${branch}\`, and open one pull request from it into \`${into}\`. Never change files there matching: ${protectedPaths.map((glob) => `\`${glob}\``).join(", ")}.`,
+    ),
     [
-      `- The team lets you change \`${repo}\` too, in this session. Do that only where this fix is of no use, or incomplete, without a matching change there, and then finish both: this goes ahead of what these rules say about other repositories.`,
-      `  Start there from the branch \`${baseBranch}\`, push one branch, \`${branch}\`, and open one pull request from it into \`${into}\`. If an earlier session left that branch or an open pull request from it, go on with those. Push to no other branch there and merge nothing.`,
-      `  Follow that repository's own CLAUDE.md and AGENTS.md, as they are on \`${baseBranch}\`, and run its checks as you do here. Never change files there matching: ${protectedPaths.map((glob) => `\`${glob}\``).join(", ")}.`,
-      `  Kaido does not merge the two together, and either can be first: make each work without the other. Name that pull request in your note.`,
-      `  If that cannot be, if the repository is not cloned here, or if you may not push there, change nothing there and ${short ? "say in your note what is missing there" : `ask for the change with \`${CHANGE_MARK}\`, as said below`}.`,
+      "  Do that only where this fix is of no use, or incomplete, without a matching change there, and then finish both: this goes ahead of what these rules say about other repositories.",
+      "  If that branch or an open pull request from it is there already, go on with it. Push to no other branch there and merge nothing. Follow that repository's own CLAUDE.md and AGENTS.md, and run its checks.",
+      "  Either can be merged first: make each work without the other, and name the pull request in your note.",
+      `  If it is not cloned here, or you may not push there, ${short ? "say in your note what is missing there" : `ask for the change with \`${CHANGE_MARK}\`, as said below`}.`,
     ].join("\n"),
-  )
+  ]
+}

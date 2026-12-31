@@ -7,6 +7,7 @@ import type { Reads } from "@/lib/core/contracts/verdict"
 import { adapterFor } from "@/lib/core/forge/adapters"
 import { oneLine } from "@/lib/core/fix/cut"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
+import { usedBy } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
 import type { FixRun, Repo } from "@/lib/generated/prisma/client"
 
@@ -36,10 +37,15 @@ const readRepo = z.object({
   open: z.boolean().optional(),
   /** The same for a private one that is linked, beside a private repository. */
   inside: z.boolean().optional(),
-  /** Every session of the organization has it: nobody chose it for this one. */
+  /**
+   * Every session of the organization has it, or every fix of the app: nobody
+   * chose it for this one.
+   */
   always: z.boolean().optional(),
   /** A session asked for it: the next one starts with it (`isAttached`). */
   attach: z.boolean().optional(),
+  /** The session may change it itself, which takes write access. */
+  changeable: z.boolean().optional(),
 })
 export type ReadRepo = z.infer<typeof readRepo>
 
@@ -53,13 +59,24 @@ export function readsOf(value: unknown): ReadRepo[] {
  * Whether a session starts with it. One that is attached brings its CLAUDE.md
  * into every turn, and a session with several repositories does not load its
  * own `.mcp.json`. So a session clones a public one itself, when it needs it.
- * Attached are those it may not be able to clone, those that may need a change,
- * and those a session asked for, as one may do that cannot clone them.
+ * Attached are those it may not be able to clone, those that may need a change
+ * or that it may change, and those a session asked for, as one may do that
+ * cannot clone them.
  */
 export const isAttached = (
-  read: Pick<ReadRepo, "private" | "changes" | "attach">,
+  read: Pick<ReadRepo, "private" | "changes" | "attach" | "changeable">,
 ): boolean =>
-  read.private !== false || read.changes === true || read.attach === true
+  read.private !== false ||
+  read.changes === true ||
+  read.attach === true ||
+  read.changeable === true
+
+/** The same, where the session may change nothing in it. */
+export function readOnly<T extends Pick<ReadRepo, "changeable">>(read: T): T {
+  const only = { ...read }
+  delete only.changeable
+  return only
+}
 
 /** As a verdict names them: what every session has needs no naming. */
 export const asReads = (rows: ReadRepo[]): Reads =>
@@ -87,7 +104,10 @@ export type ReadOption = {
   holds: string
   /** On the app's own list or the organization's, or linked to the app. */
   own: boolean
-  /** On the organization's list: every session has it, if it may. */
+  /**
+   * On the organization's list, or linked to the app: every fix has it, if it
+   * may.
+   */
   always?: boolean
   /** The apps that use it. */
   apps: string[]
@@ -127,12 +147,14 @@ export async function readOptions(
       const key = row.fullName.toLowerCase()
       const before = options.get(key)
       about.set(key, row.about || (about.get(key) ?? ""))
+      const own =
+        before?.own === true || row.apps.some((link) => link.appId === appId)
       options.set(key, {
         fullName: row.fullName,
         private: before?.private ?? row.private,
         holds: row.holds || (before?.holds ?? ""),
-        own:
-          before?.own === true || row.apps.some((link) => link.appId === appId),
+        own,
+        ...(own ? { always: true } : {}),
         apps: [
           ...new Set([
             ...(before?.apps ?? []),
@@ -449,12 +471,22 @@ async function forEverySession(db: Db, orgId: string) {
   return rows.map((row) => ({ repo: row.fullName, always: true }))
 }
 
+/** The repositories of the issue's app: each fix for it has them all. */
+async function ofApp(db: Db, appId: string) {
+  const rows = await db.repo.findMany({
+    where: { ...usedBy(appId), connection: { provider: "github" } },
+    orderBy: { fullName: "asc" },
+  })
+  return rows.map((row) => ({ repo: row.fullName, always: true }))
+}
+
 /**
  * What a session starts with, as things stand now: what was chosen for it, then
- * what every session has. It goes without those no longer to be seen, and, in a
- * run no person decided and nobody trusted asked for, without those a person
- * would have to approve by now. Nobody looked at this one when the organization
- * was given a repository, so a private one never goes beside a public one.
+ * the app's own repositories and what every session has. It goes without those
+ * no longer to be seen, and, in a run no person decided and nobody trusted asked
+ * for, without those a person would have to approve by now. Nobody looked at this one when the app or the
+ * organization was given a repository, so a private one never goes beside a
+ * public one.
  */
 export async function readsForSession(
   db: Db,
@@ -464,9 +496,19 @@ export async function readsForSession(
   },
   fixed: Fixed,
 ): Promise<Result<SessionReads>> {
+  const issue =
+    run.issueId === null
+      ? null
+      : await db.issue.findUniqueOrThrow({
+          where: { id: run.issueId },
+          select: { appId: true },
+        })
   const checked = await checkReads(db, run.orgId, fixed, [
-    // An earlier session's: the list may have changed since.
-    ...readsOf(run.reads).filter((read) => !read.always),
+    // An earlier session's: the lists, and what it may change, may be others now.
+    ...readsOf(run.reads)
+      .filter((read) => !read.always)
+      .map(readOnly),
+    ...(issue ? await ofApp(db, issue.appId) : []),
     ...(await forEverySession(db, run.orgId)),
   ])
   if (!checked.ok) return checked
@@ -475,13 +517,6 @@ export async function readsForSession(
     (read) => !read.always || read.private === false || fixedPrivate === true,
   )
   if (reads.length === 0) return ok({ reads: [], fixedPrivate, left: gone })
-  const issue =
-    run.issueId === null
-      ? null
-      : await db.issue.findUniqueOrThrow({
-          where: { id: run.issueId },
-          select: { appId: true },
-        })
   const options = (await readOptions(db, run.orgId))(issue?.appId ?? "")
   const decided =
     run.trustedPerson !== null ||

@@ -51,8 +51,8 @@ Repositories belong to the organization: `add_repository` adds one, with fixing
 on where it can work (`fixing` in the answer), and
 `link_repository` or `unlink_repository` say which apps use it. `set_forge_sync`
 and `update_fix_setup` act on the repository, for all of its apps. When several
-apps use it, triage picks the app of each new issue;
-`set_issue_app` chooses it where triage was unsure or wrong. What the
+apps use it, its new issues and failing main branches go to the one linked
+first; `set_issue_app` moves one to another of them. What the
 fixer filed under the wrong app never moves: `refile_fixer_issue` files words a
 person checked as a new issue of the right app.
 

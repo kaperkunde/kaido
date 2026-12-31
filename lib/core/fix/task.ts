@@ -107,6 +107,8 @@ export type TaskInput = Instructions & {
     changes?: boolean
     /** An earlier session asked for it, so this one starts with it. */
     attach?: boolean
+    /** One of `paired`, so attached. */
+    changeable?: boolean
   }[]
   /** Those of `reads` that this session may change too. */
   paired?: Paired[]
@@ -466,6 +468,24 @@ export function fitComments<T extends TaskInput>(
   return best
 }
 
+/**
+ * Whether what only may be of use took room from what `before` still has: a
+ * rule, a report or a comment.
+ */
+export function crowds(
+  given: TaskInput | null,
+  before: TaskInput | null,
+): boolean {
+  if (!given || !before) return !given && before !== null
+  const [now, then] = [fitted(given), fitted(before)]
+  return (
+    (now.short && !then.short) ||
+    now.leftOut > then.leftOut ||
+    now.shortened > then.shortened ||
+    (given.moreComments ?? 0) > (before.moreComments ?? 0)
+  )
+}
+
 /** What Kaido has beside the reports, in the room that they leave. */
 function beside(evidence: Evidence | null | undefined, room: number) {
   const { shown = [], withheld = [] } = evidence ?? {}
@@ -734,5 +754,6 @@ function assemble(input: TaskInput, short: boolean) {
     leftOut: trimmed,
     shortened,
     unshown,
+    short,
   }
 }

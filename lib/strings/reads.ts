@@ -29,7 +29,7 @@ export const READS = {
   // The app's list
   listTitle: "Repositories a fix may read",
   listHint:
-    "Shared packages, or services that use this app. Triage picks what a fix needs from these and from the organization’s linked repositories. It goes by what each one holds.",
+    "Shared packages, or services that use this app. A fix has the app’s own repositories anyway. Triage picks what a fix needs from these and from the organization’s linked repositories. It goes by what each one holds.",
   // The organization's list
   everyTitle: "Repositories every session may read",
   everyHint:
