@@ -1,4 +1,4 @@
-import { WHY_MAX } from "@/lib/core/pcp/limits"
+import { DOES_MAX, WHY_MAX } from "@/lib/core/pcp/limits"
 import { WAIT_MARK } from "@/lib/core/fix/waits"
 import {
   bearerToken,
@@ -67,7 +67,7 @@ export const toolRules = ({ url }: ToolAccess, named: AccessAnswer[] = []) =>
   [
     `- You can use tools of the team through Kaido, for example to look something up that the repositories do not have. Use one only when the fix cannot do without it, or in place of a step for a person. Send to ${url}:`,
     '  {"search": "<a few words>"} lists tools, {"describe": "<server/tool>"} says what one takes, {"call": "<id>"} reads what became of a call.',
-    '  {"tool": "<server/tool>", "arguments": {…}, "why": "<one sentence for the person who decides>"} asks for a call. If it is allowed already, you get its answer at once. Else a person sees exactly this call and says yes or no: do not ask for that yes in any other way.',
+    `  {"tool": "<server/tool>", "arguments": {…}, "does": "<what this call does>", "why": "<one sentence for the person who decides>"} asks for a call. The person is asked "May the fixer use <server/tool> to “<does>”?" and knows only what the card says. So does is plain words of at most ${DOES_MAX} characters that begin with a verb and name what it is done to and where, not its number: "restart the mail service of the shop on its test server". If it is allowed already, you get its answer at once. Else a person sees exactly this call and says yes or no: do not ask for that yes in any other way.`,
     `  To use one for all of this task, ask before you call it: send {"tools": [{"name": "<server/tool>", "why": "<one sentence>"}]} to ${absolute(paths.apiAccess())}. {} there says what became of it.`,
     `  When an answer says "waiting", do first what does not need it. Then end with exactly \`${WAIT_MARK} tools\` and, on the next line, what you wait for. This session goes on by itself with the answers.`,
     "  Before you leave a step to a person, in your last message or a question, such as a setting or a secret on a service, search for a tool that does it and ask for that call. Leave to them only what no tool here can do, such as making a token on another site, what they said no to, and what has to wait for the merge. What you send is shown and kept: put no secret in it.",
@@ -90,13 +90,14 @@ const bodySchema = z.union([
   z.strictObject({
     tool,
     arguments: z.record(z.string(), z.unknown()),
+    does: z.string().trim().min(1).max(DOES_MAX),
     why: z.string().trim().min(1).max(WHY_MAX),
   }),
   z.strictObject({ call: z.string().min(1).max(100) }),
 ])
 
 const FORMS =
-  'Send one of {"search": "…"}, {"describe": "server/tool"}, {"tool": "server/tool", "arguments": {…}, "why": "…"} or {"call": "<id>"}.'
+  'Send one of {"search": "…"}, {"describe": "server/tool"}, {"tool": "server/tool", "arguments": {…}, "does": "…", "why": "…"} or {"call": "<id>"}. does: what this call does, in plain words that begin with a verb.'
 
 const STATUS: Record<string, number> = {
   NOT_FOUND: 404,
@@ -202,7 +203,12 @@ export async function handleTools(db: Db, request: Request): Promise<Response> {
   const asked = await askForCall(
     db,
     run,
-    { tool: body.tool, args: body.arguments, why: body.why },
+    {
+      tool: body.tool,
+      args: body.arguments,
+      does: body.does,
+      why: body.why,
+    },
     new Date(),
   )
   return asked.ok ? answer(asked.call) : failed(asked)

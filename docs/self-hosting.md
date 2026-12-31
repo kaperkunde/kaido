@@ -263,13 +263,16 @@ then waits in the same queue as the fixes, takes one of the repository's places 
 goes to whichever provider comes up for a new run. The verdict follows the same rules
 and approvals.
 
-- **Risk:** every report, also from somebody you do not know, then reaches a session
-  that can write to a repository before a person has seen it. The session is told to
-  only read the text and judge. With the API, the model has no such access.
+- **Who gets a session:** only issues in which nobody but admins, trusted requesters
+  and accounts your apps vouch for has a word, as a session can write to a repository.
+  The AI model judges all others over its API, where it can change nothing. If no model
+  is set up, those wait for you: decide yourself, or set one up (`KAIDO_LLM_*`). That
+  holds whatever you chose for **Ask before fixing reports from people who aren't
+  trusted**. A session is told of other people's issues by number and status only.
 - It is slower: an issue waits for a free place, and a session takes minutes.
 - It needs a session provider and a repository on GitHub. While any repository of the
   organization is private, only providers that may have private work take part.
-- The model is still used for the rest, such as opinions on pull requests, if you
+- The model is also still used for other things, such as opinions on pull requests, if you
   have set one up.
 
 ### When a fixer needs more

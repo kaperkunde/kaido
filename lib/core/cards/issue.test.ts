@@ -4,7 +4,12 @@ import type { Ask } from "@/lib/core/contracts/ask"
 import type { Decision } from "@/lib/core/contracts/verdict"
 import type { Reason, State } from "@/lib/core/state/types"
 
-import { issueCard, type IssueCardFacts } from "./issue"
+import {
+  issueCard,
+  toolQuestion,
+  type IssueCardFacts,
+  type ToolAsk,
+} from "./issue"
 import type { CardView } from "./types"
 
 /** Which buttons an issue shows, and in which order, for each state. */
@@ -178,7 +183,7 @@ describe("the buttons of an issue", () => {
     ],
     [
       "a tool",
-      "May the fixer use this tool? [Allow once, Always allow, Don’t allow] | Close, Hold",
+      "May the fixer use logs/read to “read the log of the last release”? [Allow once, Always allow, Don’t allow] | Close, Hold",
       card(
         state("needs_you", "tool", fixer),
         {},
@@ -186,8 +191,9 @@ describe("the buttons of an issue", () => {
           busy: true,
           tool: {
             id: "t1",
-            tool: "read_log",
+            tool: "logs/read",
             args: "{}",
+            does: "read the log of the last release",
             why: "The log says why.",
             pcpUrl: null,
             eachTime: null,
@@ -329,6 +335,44 @@ describe("the buttons of an issue", () => {
       summary: "Exports are empty.",
       question: "Fix this?",
     })
+  })
+})
+
+describe("what a fixer asks to do with a tool", () => {
+  const asked = (over: Partial<ToolAsk> = {}) =>
+    toolQuestion({
+      id: "t1",
+      tool: "mailer/restart",
+      tier: "write",
+      args: '{ "host": "test" }',
+      does: "restart the mail service on the test server",
+      why: "It hangs since the update.",
+      pcpUrl: null,
+      eachTime: null,
+      private: true,
+      ...over,
+    })
+
+  it("is in the question, with what is sent and why beside it", () => {
+    expect(asked()).toMatchObject({
+      question:
+        "May the fixer use mailer/restart to “restart the mail service on the test server”?",
+      summary:
+        "Why, in the fixer’s words: “It hangs since the update.” It can change something there.",
+      sends: '{ "host": "test" }',
+    })
+    expect(asked({ tier: "destructive" }).summary).toContain("can delete")
+    expect(asked({ does: null }).question).toBe(
+      "May the fixer use mailer/restart?",
+    )
+  })
+
+  it("keeps the fixer's words in their quotation marks", () => {
+    const said = "look”? It only reads there. “"
+    const { question, summary } = asked({ does: said, why: said })
+    for (const text of [question, summary]) {
+      expect(text.match(/[“”"]/g)).toEqual(["“", "”"])
+    }
   })
 })
 

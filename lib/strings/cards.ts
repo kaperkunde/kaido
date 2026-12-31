@@ -67,6 +67,9 @@ export const BUTTON = {
   tryNow: "Try now",
 }
 
+/** Somebody's words, which cannot end the quotation themselves. */
+const quoted = (words: string) => `“${words.replace(/[“”„‟"]/g, "'")}”`
+
 /** The question that a button of Kaido's answers. */
 export const QUESTION = {
   fix: "Fix this?",
@@ -85,7 +88,9 @@ export const QUESTION = {
     `Wait until ${repo} PR ${number} is merged?`,
   move: (app: string) => `Move this issue to ${app} and fix it there?`,
   app: "Which app is this about?",
-  tool: "May the fixer use this tool?",
+  /** `does`: the fixer's words, so they are quoted. */
+  tool: (tool: string, does: string | null) =>
+    `May the fixer use ${tool}${does ? ` to ${quoted(does)}` : ""}?`,
   permission: "Go on without this step?",
   session: "Answer it in its session?",
   signIn: "Sign the fixer in again?",
@@ -120,10 +125,12 @@ export const SUMMARY = {
   toReporter: (question: string) => `The question: “${question}”`,
   reads: (repos: string[]) => `The fixer also reads ${repos.join(", ")}.`,
   asksToRead: (repos: string[]) => `It asks to read ${repos.join(", ")}.`,
+  fixerSays: (why: string) => `Why, in the fixer’s words: ${quoted(why)}`,
   /** What the tool can do there. */
   call: {
     read: "It only reads there, and can change nothing.",
     write: "It can change something there.",
+    destructive: "It can delete or overwrite something there.",
     unknown: "It is not known whether it changes something there.",
   },
   permission: (wants: string | null) =>

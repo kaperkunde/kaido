@@ -2325,6 +2325,9 @@ model ToolCall {
   inputSchema String?
   /// The JSON exactly as it is shown and sent. Untrusted.
   args        String
+  /// What it does, as the session says: "restart the mail service". Untrusted.
+  /// Null: asked for before sessions had to say it.
+  does        String?
   /// The session's reason. Untrusted.
   why         String
   state       ToolCallState @default(waiting)

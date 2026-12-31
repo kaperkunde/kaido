@@ -6,6 +6,7 @@ import type { IssueStatus, Organization } from "@/lib/generated/prisma/client"
 import { aliveRuns } from "./alive"
 import { dueKey, nextDue } from "./schedule"
 import { NO_SESSIONS, triageOff } from "./session-queue"
+import { modelAway, readable } from "./who-reads"
 
 /** Where the AI issue reviewer is with a new issue. */
 
@@ -133,15 +134,27 @@ function notBefore(planned: ReviewProgress, look: Date | null): ReviewProgress {
     : planned
 }
 
+/** Of these, the open ones that no session may read. */
+async function unreadable(db: Db, ids: string[]): Promise<Set<string>> {
+  const rows = await db.issue.findMany({
+    where: { id: { in: ids }, status: { in: ["new", "open"] } },
+    select: { id: true },
+  })
+  const open = rows.map(({ id }) => id)
+  const may = await readable(db, open)
+  return new Set(open.filter((id) => !may.has(id)))
+}
+
 /**
  * Reads once what holds for an organization, and answers for each of its
  * issues. Null: not new, its app is not chosen yet or archived, or it is a
- * failing main branch, which goes to a person.
+ * failing main branch, which goes to a person. `ids`: those it is asked about.
  */
 export async function reviewProgress(
   db: Db,
   orgId: string,
   now: Date,
+  ids: string[],
 ): Promise<
   (issue: {
     id: string
@@ -179,6 +192,13 @@ export async function reviewProgress(
     org.triageBy === "api"
       ? notBefore(planned, await outOfBudgetUntil(db))
       : planned
+  // What no session may read waits for the model.
+  const away = org.triageBy === "sessions" ? await modelAway(db) : null
+  const unread = away ? await unreadable(db, ids) : new Set<string>()
+  const waits: ReviewProgress =
+    away && !away.until
+      ? { state: "off", at: null }
+      : notBefore(planned, away?.until ?? null)
   return (issue) => {
     if (
       issue.status !== "new" ||
@@ -189,6 +209,7 @@ export async function reviewProgress(
       return null
     }
     if (inLine.has(issue.id)) return { state: "soon", at: null }
-    return inHand.has(issue.id) ? { state: "running", at: null } : other
+    if (inHand.has(issue.id)) return { state: "running", at: null }
+    return unread.has(issue.id) ? waits : other
   }
 }

@@ -32,6 +32,7 @@ import { appTools, restrictTools, turnToolsOn } from "./apps"
 import {
   allowTool,
   approveCall,
+  callQuestions,
   callsAsked,
   declineCall,
   shownArgs,
@@ -184,6 +185,7 @@ async function send(key: string | undefined, body: unknown) {
 const FIND = {
   tool: "docs/find",
   arguments: { query: "limit" },
+  does: "look up the limit in the team's docs",
   why: "The issue names a limit that the code does not have.",
 }
 
@@ -723,6 +725,7 @@ describe("a fixer", () => {
         tool: "docs/find",
         tier: "read",
         args: '{\n  "query": "limit"\n}',
+        does: FIND.does,
         why: FIND.why,
         pcpUrl: null,
         runId: id,
@@ -731,6 +734,32 @@ describe("a fixer", () => {
     expect((await timeline(issue.id)).at(-1)).toContain(
       "asks to use docs/find: The issue names a limit",
     )
+  })
+
+  it("says what it does, in words that fit into the question", async () => {
+    const { key, issue } = await fix(await setUp())
+    const { does: _, ...without } = FIND
+    expect((await send(key, without)).status).toBe(400)
+    await send(key, {
+      ...FIND,
+      does: "To look up\n\u202e“the limit” with sk_live_1234567890abcdef.",
+    })
+    const asks = () => callQuestions(test.db, [issue.id])
+    expect((await asks()).get(issue.id)).toBe(
+      "May the fixer use docs/find to “look up 'the limit' with [redacted]”?",
+    )
+    // Of several, the one on the card.
+    await test.db.toolCall.updateMany({ data: { createdAt: new Date(0) } })
+    await send(key, { ...FIND, tool: "shop/refund" })
+    expect((await asks()).get(issue.id)).toContain("docs/find")
+    // One from before sessions had to say it.
+    await test.db.toolCall.updateMany({ data: { does: null } })
+    expect((await asks()).get(issue.id)).toBe("May the fixer use docs/find?")
+    await test.db.issue.update({
+      where: { id: issue.id },
+      data: { confidential: true },
+    })
+    expect(await asks()).toEqual(new Map())
   })
 
   it("runs a tool that is allowed for its app, and no other", async () => {

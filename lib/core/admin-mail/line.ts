@@ -1,5 +1,7 @@
 import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
+import { callQuestions } from "@/lib/core/pcp/calls"
 import { storedPulls } from "@/lib/core/pulls/snapshot"
+import type { Reason } from "@/lib/core/state/types"
 import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -24,6 +26,16 @@ export const linkIn = (org: string | null, path: string) =>
   absolute(org === null ? path : paths.openIn(org, path))
 
 type Named = Prisma.IssueGetPayload<{ select: typeof NAMED }>
+
+/** What the card asks where a fixer wants to use a tool, by issue. */
+export const toolQuestions = (
+  db: Db,
+  states: ReadonlyMap<string, { reason: Reason }>,
+) =>
+  callQuestions(
+    db,
+    [...states].flatMap(([id, { reason }]) => (reason === "tool" ? [id] : [])),
+  )
 
 /** A confidential one's title stays in Kaido: mail passes other servers. */
 export function issueLine(issue: Named, detail?: string | null): string {

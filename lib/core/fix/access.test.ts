@@ -646,7 +646,12 @@ describe("with a PCP", () => {
   const callTool = async (key: string | undefined, tool: string) => {
     const answer = await handleTools(
       test.db,
-      post("/api/v1/tools", key, { tool, arguments: { query: "x" }, why: "y" }),
+      post("/api/v1/tools", key, {
+        tool,
+        arguments: { query: "x" },
+        does: "z",
+        why: "y",
+      }),
     )
     return (await answer.json()) as { state: string }
   }

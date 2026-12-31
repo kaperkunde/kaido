@@ -110,7 +110,7 @@ describe("what happens with a new issue", () => {
     const issue = await test.db.issue.findUniqueOrThrow({
       where: { id: issueId },
     })
-    return (await reviewProgress(test.db, issue.orgId, now))(issue)
+    return (await reviewProgress(test.db, issue.orgId, now, [issueId]))(issue)
   }
 
   it("says when the scheduled run starts, and when that is any moment", async () => {
