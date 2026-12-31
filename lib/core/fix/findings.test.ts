@@ -970,7 +970,7 @@ describe("a run", () => {
       const session = fakes.fixer.sessions.get(sessionId!)!
       const again = fakes.fixer.sessions.get((await read(run.id)).sessionId!)!
       expect([...session.messages, again.run.task].join("\n")).toContain(
-        "What stopped you is solved",
+        "The issue you waited for is closed as fixed",
       )
       // Told of again, it waits for a person: one wait for one issue.
       await say(run.id, `${ASKS}\n${told("No tool", { wait: true })}`)
@@ -1116,7 +1116,9 @@ describe("a run", () => {
       expect(await events(run.id)).toEqual(
         expect.arrayContaining([FINDING.waitsNamed, FINDING.over]),
       )
-      expect(await heard(run.id)).toContain("What stopped you is solved")
+      expect(await heard(run.id)).toContain(
+        "The issue you waited for is closed as fixed",
+      )
       // Once for each: named again, it is told to go on without.
       await names(run.id, issue.number)
       await pass()
@@ -1136,7 +1138,9 @@ describe("a run", () => {
       await pass()
       await pass()
       expect((await read(run.id)).state).toBe("session_running")
-      expect(await heard(run.id)).toContain("What stopped you is solved")
+      expect(await heard(run.id)).toContain(
+        "The issue you waited for is closed as fixed",
+      )
     })
 
     it.each([

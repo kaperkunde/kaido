@@ -1,5 +1,7 @@
 /** What a fixer files about something that stood in its way. */
 
+import { WAIT_MARK } from "@/lib/core/fix/waits"
+
 /** "#12", with its organization where that is another one. */
 const named = (issue: { number: number; organization?: string | null }) =>
   issue.organization
@@ -93,10 +95,20 @@ export const FINDING = {
     "The fixer filed this, and Kaido cannot trace it back to trusted reports alone, so a person approves a fix for it.",
 
   /** To the session. */
-  solved: (base: string) =>
-    `What stopped you is solved, and the change is live. First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then try again what did not work.`,
+  /**
+   * `issue`: as the session names it to wait for it. `name`: a package it
+   * asked for that Kaido could not watch.
+   */
+  solved: (base: string, issue: string | null, name: string | null) =>
+    [
+      "The issue you waited for is closed as fixed.",
+      `First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then look whether your own issue still needs a change, and try again what did not work.`,
+      name
+        ? `Kaido does not know whether \`${name}\` has a new version with that change, as it found the package in no public repository it can read. Check that the registry has one before you use it.`
+        : `That does not say that a package with the change is published. If you need one, check that npm has it.${issue ? ` If it has not, wait for it: \`${WAIT_MARK} ${issue} live in <npm name>\`.` : ""}`,
+    ].join(" "),
   solvedPull:
-    "What stopped an earlier session is solved, and the change is live. Try again what did not work for it.",
+    "The issue an earlier session waited for is closed as fixed. Try again what did not work for it. If you need the change in a package, first check that the registry has a version with it.",
   pushedTo: (branch: string) =>
     `The earlier session may have pushed work to the branch \`${branch}\`. Look there first, and take over into your own branch what is right.`,
 }

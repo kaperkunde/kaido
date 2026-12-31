@@ -292,6 +292,11 @@ describe("the wait for its version", () => {
     await pass()
     expect((await read(at.id)).waitingForIssueId).toBeNull()
     expect(asked).toEqual([])
+    // Not that it is released: Kaido does not know.
+    await pass()
+    const told = await lastTold(at.id)
+    expect(told).toContain(`does not know whether \`${KIT}\` has a new version`)
+    expect(told).not.toContain("live in")
   })
 
   it("looks again where the forge or the registry is silent", async () => {
@@ -352,6 +357,10 @@ describe("the wait for its version", () => {
     const { number } = await test.db.issue.findUniqueOrThrow({
       where: { id: issueId },
     })
+    // Closed as fixed is not published, and its session is told what to do.
+    expect(await lastTold(at.id)).toContain(
+      `\`KAIDO-WAIT: ${number} live in <npm name>\``,
+    )
     await say(at.id, `KAIDO-WAIT: ${number} live in ${KIT}\nNot on npm yet.`)
     await pass()
     expect(await read(at.id)).toMatchObject({

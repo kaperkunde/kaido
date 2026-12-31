@@ -42,6 +42,8 @@ export type TimelineFacts = {
   added?: true
   /** The wait ended with this version of a package (`release.ts`). */
   release?: { package: string; version: string }
+  /** The wait ended with this issue, as a session names it to wait for it. */
+  solved?: string
   /** Checks that a person merges this commit without. */
   without?: { head: string; names: string[] }
   /** With a press of Merge: they said that the fixer works on it first. */

@@ -44,6 +44,8 @@ type GithubPullState = {
   state: string
   merged?: boolean
   merged_at?: string | null
+  /** Of an open one it is only a trial. */
+  merge_commit_sha?: string | null
   draft?: boolean
   title: string
   body?: string | null
@@ -616,6 +618,9 @@ export function githubAdapter({
           state: pr.state === "closed" ? "closed" : "open",
           merged: Boolean(pr.merged),
           ...(pr.merged_at ? { mergedAt: new Date(pr.merged_at) } : {}),
+          ...(pr.merged && pr.merge_commit_sha
+            ? { mergeCommit: pr.merge_commit_sha }
+            : {}),
           draft: Boolean(pr.draft),
           title: pr.title,
           body: pr.body ?? "",
