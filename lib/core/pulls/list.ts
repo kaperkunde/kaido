@@ -48,6 +48,7 @@ import {
   leftTo,
   onlyConflicts,
   passedUpdate,
+  releaseToStart,
   ruleCapReached,
   sharedHead,
   triesOf,
@@ -265,7 +266,10 @@ export async function listOpenPulls(
 
   const judges = Boolean(org?.pullCare && org.pullJudge)
   const takenUp = (pull: StoredPull) =>
-    onlyConflicts(pull) || failingUpdate(pull) || (judges && passedUpdate(pull))
+    onlyConflicts(pull) ||
+    failingUpdate(pull) ||
+    releaseToStart(pull) ||
+    (judges && passedUpdate(pull))
   // Whether the fixer takes it up now depends on the others there.
   const byItself = !chosen.some((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items).some(
@@ -475,9 +479,11 @@ export async function listOpenPulls(
       (await conflictCapReached(db, orgId, now, org.pullRunsPerDay)))
   const judgedOut =
     dayOver ||
-    (judges &&
-      found.some(passedUpdate) &&
-      (await judgeCapReached(db, orgId, now, org!.pullRunsPerDay)))
+    (org?.pullCare === true &&
+      found.some(
+        (pull) => releaseToStart(pull) || (judges && passedUpdate(pull)),
+      ) &&
+      (await judgeCapReached(db, orgId, now, org.pullRunsPerDay)))
   /** Whose conflicts the fixer would solve now, and what their state is from. */
   const conflicting = new Map<Found, PullFacts>()
   /** Failing updates that it takes up now, and those another one makes. */
@@ -485,6 +491,8 @@ export async function listOpenPulls(
   const carried: Found[] = []
   /** Green updates that it judges now. */
   const passedUpdates: Found[] = []
+  /** Releases whose checks it starts now. */
+  const toStart: Found[] = []
   const listed = found.map((pull) => {
     const byApp =
       pull.provider === "github" &&
@@ -649,6 +657,12 @@ export async function listOpenPulls(
       !judgedAt(ownRuns, pull.headSha, false) &&
       !shared() &&
       triesOf(ownRuns, pull, false, true).allowed
+    const startsChecks =
+      care &&
+      releaseToStart(pull) &&
+      !wasAt(ownRuns, pull.headSha) &&
+      !shared() &&
+      triesOf(ownRuns, pull, false, true).allowed
     const draft =
       pull.draft && !merged && !closed
         ? draftWhy(pull, { repo: pull.repo, repos: known })
@@ -663,6 +677,7 @@ export async function listOpenPulls(
       solves: alone,
       updates,
       judges: judging,
+      starts,
     }: Standing = merged || closed
       ? { waitsFor: null, needsYou: false }
       : batch
@@ -697,6 +712,7 @@ export async function listOpenPulls(
             solves: takesUp,
             updates: takesUp,
             judges: toBeJudged,
+            starts: startsChecks,
             carried: carrier,
             unsolved:
               pullRun && unsolved
@@ -826,7 +842,7 @@ export async function listOpenPulls(
               : dayOver
                 ? "day_limit"
                 : "now"
-            : judging
+            : judging || starts
               ? judgedOut
                 ? "day_limit"
                 : "now"
@@ -875,6 +891,7 @@ export async function listOpenPulls(
       else if (checksAreIn(pull) && pull.bumps) failingUpdates.push(pull)
     }
     if (judging && !held) passedUpdates.push(pull)
+    if (starts && !held) toStart.push(pull)
     const goesOnAt =
       state.reason === "update_age"
         ? rests
@@ -1062,6 +1079,8 @@ export async function listOpenPulls(
     toUpdate: headsOf(failingUpdates),
     /** Bots' green updates, to be judged now by the rule, unasked. */
     toJudge: headsOf(passedUpdates),
+    /** Bots' releases, whose checks are to be started now, unasked. */
+    toStart: headsOf(toStart),
     /**
      * Those that wait until another one is merged: their conflicts would come
      * back (./turns), or it makes the same update.

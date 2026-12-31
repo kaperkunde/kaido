@@ -34,6 +34,7 @@ const pull: StoredPull = {
   ciFiles: null,
   files: null,
   bumps: null,
+  releases: null,
   missingFrom: null,
   inMain: false,
   closed: false,

@@ -6,6 +6,7 @@ import type { Db } from "@/lib/db"
 const WORK = `Work on open pull requests with failing checks or conflicts. Find the cause and get them green. Leave drafts alone.`
 
 const MERGING = `- Renovate and other dependency bots: merge patch and minor updates, lock file maintenance and updates of development tools. Read the release notes and the diff first.
+- Release pull requests of a bot that only raise this repository's own versions, write release notes and remove used change files: merge them.
 - Leave a major update for a person, and any update whose release notes name a breaking change or a migration that touches this code.
 - Leave an update for a person when it adds a dependency, or changes how the app is built, deployed or signed in to.`
 

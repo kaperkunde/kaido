@@ -369,10 +369,16 @@ triage schedule: merge it once its checks pass, put it right first, close it as
 out of date, or leave it for you. An update by Renovate or Dependabot does not
 wait for the schedule: it is judged within minutes of its checks passing, and
 you are asked only if the fixer leaves it to you. Its card says which and why.
+GitHub holds the checks of a pull request that a workflow opened with its own
+token, as Changesets does. Where such a pull request in the repository itself
+only raises versions, writes release notes and removes used change files, Kaido
+starts its checks with a commit without changes. Once they pass, it is judged
+like the others.
 An app can add to the rule for its repositories.
 
 Read the rule before you turn it on. The default merges small updates by
-Renovate and other dependency bots, and leaves people's pull requests to you.
+Renovate and other dependency bots and such releases, which can publish a new
+version, and leaves people's pull requests to you.
 Whatever the rule says, these stay with you: pull requests from forks, protected
 files, a review that is missing or asks for changes, failing checks or none, and
 what a fix run opened.

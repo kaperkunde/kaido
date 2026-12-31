@@ -222,6 +222,8 @@ export const WAITS = {
     `Waits for checks that did not run: ${named(names)}`,
   unknown: "Its checks could not be read",
   none: "No checks ran, so you decide",
+  /** A bot's release, whose checks GitHub holds. Nobody is asked about it. */
+  starts: "Kaido starts its checks",
   review: {
     changes: "Waits for the changes a review asks for",
     required: "Waits for a review",
@@ -351,6 +353,11 @@ export const PULL_RUN = {
   /** `merges`: it was asked for, and stays so. */
   keepsCancelled: (merges: boolean) =>
     `Its checks were cancelled before they were done, and Kaido could not get them to run to the end. Run them again on GitHub, and look at what cancels them.${merges ? " It still merges once they pass." : ""}`,
+  /** Those of a bot's release. In the timeline, and the commit's message. */
+  startedHeld: "Its checks had not started: started by Kaido",
+  startMessage: "Run the checks",
+  notStarted:
+    "No checks ran, and Kaido could not start them. Start them on GitHub, or press Merge to decide.",
   /** They have by now, but are from before what is on the base branch. */
   olderCode: (base: string) =>
     `Its checks passed on older code than ${base} has now, and Kaido may not bring that in. Look at it, then press Merge.`,
