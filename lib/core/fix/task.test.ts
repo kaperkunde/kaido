@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { COMMENTS } from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 
 import { COMMENTS_MAX } from "./comments"
 import {
@@ -547,7 +548,8 @@ describe("repositories to read", () => {
   it("says how to ask for one, also when there are none", () => {
     const task = buildTask(input)
     expect(task).toContain("KAIDO-REPOSITORY: owner/name")
-    expect(task).not.toContain("to read only")
+    expect(task).toContain(CLONE_PUBLIC_RULE)
+    expect(task).not.toContain("are here for you to read only")
   })
 })
 

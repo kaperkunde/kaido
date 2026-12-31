@@ -41,6 +41,7 @@ import {
   SCRATCH_RULE,
   TEST_RULE,
 } from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 /**
@@ -264,6 +265,7 @@ export function buildPullTask(input: PullTaskInput): string {
       : null,
     PULL_REPO_FILES_RULE,
     ...readRules(input),
+    CLONE_PUBLIC_RULE,
     "- Do not put secrets in the code or in commits.",
     TEST_RULE,
     BROKEN_TEST_RULE,
