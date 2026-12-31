@@ -401,7 +401,7 @@ describe("the fixer's task", () => {
       const full = {
         ...input,
         trusted: true,
-        reports: [`${"r".repeat(6000)} the end`],
+        reports: [`${"r".repeat(5000)} the end`],
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
       const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
@@ -473,6 +473,21 @@ describe("the fixer's task", () => {
     },
   )
 
+  it("shortens the newest report rather than leave it out", () => {
+    const newest = `It is worse now ${"n".repeat(3900)}`
+    const task = buildTask({
+      ...input,
+      reports: ["f".repeat(4000), newest],
+      comments: ["c".repeat(1500)],
+    })
+    expect(task).toContain("f".repeat(4000))
+    expect(task).toContain("It is worse now nnn")
+    expect(task).not.toContain(newest)
+    expect(task).toContain("n\n[trimmed]\n")
+    expect(task).not.toContain("left out for length")
+    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+  })
+
   it("stays under the cap, keeps the first and newest, and says what it left", () => {
     const reports = Array.from(
       { length: 40 },
@@ -529,14 +544,14 @@ describe("repositories to read", () => {
       reads: [{ ...reads[0]!, holds: "h".repeat(300) }],
       fixedPrivate: false,
       trusted: true,
-      reports: ["r".repeat(6500)],
+      reports: ["r".repeat(6000)],
     }
     // Leaves less than what may give way takes.
     const left = FIXER_TASK_MAX - buildTask(room).length
     const full = { ...room, comments: ["c".repeat(left - 250)] }
     expect(doesNotFit(full)).toBe(false)
     const task = buildTask(full)
-    expect(task).toContain("r".repeat(6500))
+    expect(task).toContain("r".repeat(6000))
     expect(task).toContain("`acme/core` (private)")
     expect(task).not.toContain("hhh")
     expect(task).not.toContain("KAIDO-REPOSITORY")

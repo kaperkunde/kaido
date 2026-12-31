@@ -1422,8 +1422,8 @@ wizard does not take it for the user's own first app.
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
 - What would cut the task's rules, leave a trusted request out or leave no
-  report does not go in. The first public report is shortened, then the newest
-  comments go to the session in one message right after its task
+  report does not go in. The first and the newest public report are shortened,
+  then the newest comments go to the session in one message right after its task
   (`fitComments`). A session that does not take that message is put away, as if
   it had not started. A run that does not fit without comments either fails and
   says so.
