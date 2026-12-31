@@ -33,7 +33,7 @@ export const FINDING = {
     private:
       "Not filed: the fixer could read a repository that may be private, and others may see this app's issues. Check that nothing private is in it before you file it.",
     chain:
-      "Not filed: the run works on something a fixer filed. You decide whether this is worth an issue of its own.",
+      "Not filed: the run works on something a fixer filed. From there Kaido files only what the fix needs, and only where the work began with somebody trusted. You decide whether this is worth an issue of its own.",
     refused: "Not filed: the app did not take it.",
     no_repo:
       "Not filed: Kaido does not fix that repository. Link it to an app and turn fixing on for it, then file this.",

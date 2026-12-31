@@ -6,6 +6,7 @@ import { shortRepo } from "@/lib/core/issues/labels"
 import { reopenIssue } from "@/lib/core/issues/manage"
 import { applyDecision } from "@/lib/core/review/execute"
 import { fixRunSettled } from "@/lib/core/review/hooks"
+import { hashToken } from "@/lib/core/security/tokens"
 import { BUTTON, QUESTION } from "@/lib/strings/cards"
 import { TRY_AGAIN } from "@/lib/strings/state"
 import { paths } from "@/lib/core/urls"
@@ -21,6 +22,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { sendKeys } from "./findings"
 import { pullRequestMerged } from "./hooks"
 import { queueFixRun } from "./queue"
 import { tick } from "./tick"
@@ -271,6 +273,67 @@ describe("a merged fix", () => {
       expect.objectContaining({
         act: { do: "open", url: paths.fixSetup(at.shared.id) },
       }),
+    )
+  })
+
+  it.each([
+    ["files it and closes one a fixer filed for somebody trusted", false],
+    ["asks about it on one a fixer filed for a stranger", true],
+  ])("%s", async (_, stranger) => {
+    const at = await setUp()
+    await test.db.repo.update({
+      where: { id: at.shared.id },
+      data: { fixingEnabled: true },
+    })
+    // The issue is what the fixer filed in work on another one.
+    const root = await makeIssue(test.db, {
+      appId: at.issue.appId,
+      status: "closed",
+    })
+    await makeReport(test.db, {
+      issueId: root.id,
+      ...(stranger ? { trust: "anonymous" } : {}),
+    })
+    const { id: findingId } = await test.db.fixerFinding.create({
+      data: {
+        orgId: at.orgId,
+        fixRunId: (
+          await makeFixRun(test.db, {
+            issueId: root.id,
+            repoId: at.repo.id,
+            state: "merged",
+          })
+        ).id,
+        issueId: at.issue.id,
+        target: "app",
+        title: "The first part",
+        body: "So.",
+        key: "the first part",
+      },
+    })
+    await test.db.report.updateMany({
+      where: { issueId: at.issue.id },
+      data: {
+        channel: "fixer",
+        trust: "anonymous",
+        sendKeyHash: hashToken(sendKeys.filed(findingId)),
+      },
+    })
+    await mergedWith(
+      at,
+      `${NOTE}\n${elsewhere("KAIDO-CHANGE", at.shared.fullName, "Send the limit along")}`,
+    )
+    expect(
+      await test.db.fixerFinding.findFirstOrThrow({
+        where: { fixRunId: at.id },
+      }),
+    ).toMatchObject(
+      stranger
+        ? { held: "chain", issueId: null }
+        : { held: null, issueId: expect.any(String) },
+    )
+    expect((await issueOf(at)).status).toBe(
+      stranger ? "waiting_review" : "closed",
     )
   })
 

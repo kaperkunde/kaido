@@ -1287,7 +1287,11 @@ wizard does not take it for the user's own first app.
 - What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin
   chooses. `held` says why one stays on its run instead, for a person to file:
   no app chosen, a run that itself works on
-  something a fixer filed, or a private source. The last is when the session
+  something a fixer filed (`chain`), or a private source. `chain` does not hold
+  what the fix needs, a change elsewhere or anything with `Wait: yes`, where the
+  work goes back only to somebody trusted, as above (`endsChain`). So the parts
+  of one request go on without a person, and what is only met on the way, which
+  could go on without end, does not. The last is when the session
   could read a repository not known to be public, and the app has a portal or a
   repository not known to be private.
 - `KAIDO-ISSUE: owner/name` is one that belongs in another repository and that
