@@ -23,7 +23,7 @@ const ROW =
 
 export function MobileHeader({ org, adminName }: ShellProps) {
   return (
-    <header className="bg-sidebar flex items-center gap-2 px-4 py-2 text-white md:hidden">
+    <header className="bg-sidebar flex items-center gap-2 px-4 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] pb-2 text-white md:hidden">
       <span className="bg-warning-soft rounded-full p-0.5">
         <Image src="/kaido/logo-96.png" alt="" width={26} height={26} />
       </span>

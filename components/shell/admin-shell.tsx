@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { Announcer } from "@/components/shared/announcer"
 
 import { MobileHeader, MobileTabs } from "./mobile-nav"
+import { RefreshOnReturn } from "./refresh-on-return"
 import { Sidebar, type ShellProps } from "./sidebar"
 
 export function AdminShell({
@@ -19,6 +20,7 @@ export function AdminShell({
         </main>
         <MobileTabs {...props} />
         <Announcer />
+        <RefreshOnReturn />
       </div>
     </div>
   )
