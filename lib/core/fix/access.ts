@@ -33,8 +33,9 @@ import { isFinal } from "./states"
 /**
  * What a run asks for beside what it started with: repositories to read, and
  * tools where a PCP is connected (`lib/core/pcp/access.ts`; nothing here needs
- * one). What an admin's list for the app covers is given at once. The rest is
- * one question to a person, and only their browser says yes to it.
+ * one). What an admin's list for the app covers is given at once, and so is
+ * what is public. The rest is one question to a person, and only their browser
+ * says yes to it.
  */
 
 export type Need = { name: string; why: string }
@@ -202,12 +203,15 @@ export async function askForRepos(
       )
       continue
     }
+    const covered = !held.includes(read)
+    // Not on the app's list, but anybody can read it.
+    const open = !covered && read.private === false
     const asked = await db.$transaction((tx) =>
       askForRepo(
         tx,
         run.id,
-        read,
-        { granted: trusted && !held.includes(read), publicOnly },
+        trusted && open ? { ...read, open } : read,
+        { granted: trusted && (covered || open), publicOnly },
         now,
       ),
     )
@@ -264,7 +268,8 @@ async function askForRepo(
         data: { reads: withRead(run, read) },
       })
     }
-    const words = ACCESS.activity[granted ? "covered" : "asks"]
+    const words =
+      ACCESS.activity[!granted ? "asks" : read.open ? "open" : "covered"]
     await noteAccess(tx, run, words(run.number, name, why), now)
   }
   return ok({ answer: answerOf(kept.row, publicOnly.here) })

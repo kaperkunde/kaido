@@ -257,6 +257,46 @@ describe("without a PCP", () => {
     expect((await read(id)).reads).toEqual([])
   })
 
+  it("gives a public one that is on no list, and starts with it", async () => {
+    const at = await setUp()
+    fakes.forge.repositories!.push({
+      fullName: "acme/server",
+      private: false,
+      archived: false,
+    })
+    // Nobody decided on this fix, so its reads are looked at again.
+    const { id, issue, key } = await fix(at, { verdict: {} })
+    const { access } = await send(key, wants("acme/server"))
+    expect(access[0]).toMatchObject({
+      state: "granted",
+      next: ACCESS_WORDS.clone,
+    })
+    expect(await cards(at)).toEqual([])
+    expect((await timeline(issue.id)).join()).toContain("which is public")
+
+    // It could not clone it.
+    const before = (await read(id)).sessionId
+    fakes.forge.branches.add(`${at.repo.fullName}:claude/task-1`)
+    await say(id, "KAIDO-WAIT: access\nThe server.", "claude/task-1")
+    await bench.pass()
+    await bench.pass()
+    expect((await read(id)).sessionId).not.toBe(before)
+    expect((await sessionOf(id)).run.readRepos).toEqual(["acme/server"])
+  })
+
+  it("asks about a public one where a stranger has a word", async () => {
+    const at = await setUp()
+    fakes.forge.repositories!.push({
+      fullName: "acme/server",
+      private: false,
+      archived: false,
+    })
+    const { id, key } = await fix(at, { report: { trust: "anonymous" } })
+    const { access } = await send(key, wants("acme/server"))
+    expect(access[0]!.state).toBe("waiting")
+    expect((await read(id)).reads).toEqual([])
+  })
+
   it("asks before a private one goes beside a public one", async () => {
     const at = await setUp({ fixedPrivate: false })
     const { key } = await fix(at)

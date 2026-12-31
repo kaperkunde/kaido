@@ -38,6 +38,8 @@ export const ACCESS = {
       `Fix run #${run} asks for ${name}: ${why}`,
     covered: (run: number, name: string, why: string) =>
       `Fix run #${run} gets ${name}, which is on the app's list: ${why}`,
+    open: (run: number, name: string, why: string) =>
+      `Fix run #${run} gets ${name}, which is public: ${why}`,
     allowed: (names: string[]) => `Allowed ${list(names)} for this fix`,
     declined: (names: string[]) => `Said no to ${list(names)}`,
   },
@@ -66,7 +68,7 @@ export const ACCESS_WORDS = {
   eachTime:
     "A person answers each call of this tool. Ask for the call itself, with its arguments.",
   notSeen:
-    "Kaido cannot see such a repository. If you cannot do without it, end with needs_person and say so.",
+    "Kaido cannot see such a repository. If it is public, clone it yourself, as your task says. If it is not and you cannot do without it, end with needs_person and say so.",
   pullOpen:
     "The pull request of this run is open, so it cannot get another repository.",
   publicOnly:

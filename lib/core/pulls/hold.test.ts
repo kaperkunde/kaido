@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeFixRun, makeIssue } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
@@ -327,6 +328,7 @@ describe("a step that the fixer names", () => {
       reruns: true,
     }
     expect(buildPullTask(input)).toContain("`KAIDO-FIRST: <which step")
+    expect(buildPullTask(input)).toContain(CLONE_PUBLIC_RULE)
     expect(buildPullTask({ ...input, knownStep: SAID })).toMatch(
       /<untrusted-\w+ source="known step">\nDon't merge this yet/,
     )
