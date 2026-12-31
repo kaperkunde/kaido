@@ -451,7 +451,7 @@ async function careForRepo(
     if (await fixClaim(db, repo.id, pull)) continue
     const byRule = input.trigger === "schedule"
     if (byRule && pull.checks === "failed") {
-      // The session that wrote it gets them (`protectedChecks`).
+      // The session that wrote it gets them (`checksOfWaiting`).
       const own = await db.fixRun.findFirst({
         where: { repoId: repo.id, prNumber: pull.number },
         orderBy: { number: "desc" },

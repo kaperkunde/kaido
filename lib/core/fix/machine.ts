@@ -3778,13 +3778,13 @@ export async function lateChecks(
 }
 
 /**
- * A person has it for its protected files, which says nothing about its checks:
- * when those fail they go back to its session, as often as for any other run,
- * and then the person has it again. They stay the one who merges it. Where it
- * may not go back, `ciState` says so, and what is wrong is theirs too. False:
- * nothing was written.
+ * A person is to merge it, which says nothing about its checks: when those fail
+ * they go back to its session, as often as for any other run, and then the
+ * person has it again. They stay the one who merges it. Where it may not go
+ * back, `ciState` says so, and what is wrong is theirs too. False: nothing was
+ * written.
  */
-export async function protectedChecks(
+export async function checksOfWaiting(
   db: Db,
   run: FixRun,
   now: Date,
@@ -3829,8 +3829,15 @@ export async function protectedChecks(
       : (await isReplaced(db, run))
         ? CHECKS.outcome.nothing
         : refused && CHECKS.outcome[refused]
+  if (stop && run.state === "pr_open") {
+    // Until now nothing but the merge was theirs.
+    return (await forHuman(db, run, now, linked, stop, failing, CI.failed)).ok
+  }
   if (stop) {
-    const outcome = [run.outcome?.replace(/\.$/, ""), stop]
+    const outcome = [
+      run.outcome === stop ? null : run.outcome?.replace(/\.$/, ""),
+      stop,
+    ]
       .filter(Boolean)
       .join(". ")
     const left = await move(

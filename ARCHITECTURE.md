@@ -332,9 +332,10 @@ webhook. Never put it on the forge or in the public API's answer.
   (`lib/core/forge/github/app.ts`), made for that one call, and
   so does bringing the newest target branch into a late one's branch; the
   token for all else (`installationToken`) is minted without `workflows`.
-- That a person has a fix run's pull request for its protected files says
-  nothing about its checks. When those fail on the run's own last commit, the
-  tick sends them back to its session (`protectedChecks` in `machine.ts`), as
+- That a fix run's pull request waits for a person, for its protected files or
+  only for the merge (`pr_open`, `pr_for_human`), says nothing about its checks.
+  When those fail on the run's own last commit, the
+  tick sends them back to its session (`checksOfWaiting` in `machine.ts`), as
   often as for any other run (`returns.ts`), and until then the card asks
   nothing (`repairsChecks`). It never merges after that, also when the protected
   change is gone (`strategy` "pr", `forPerson` in the timeline): the person is
