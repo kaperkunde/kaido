@@ -29,6 +29,12 @@ const input: TaskInput = {
 const outside = (task: string) =>
   task.replace(/<(untrusted-[0-9a-f]+)[^>]*>\n[\s\S]*?\n<\/\1>/g, "")
 
+/** A long report that leaves this much of the task, however long its rules. */
+const leaving = (room: number, given: TaskInput) => {
+  const used = buildTask({ ...given, reports: ["r"] }).length
+  return "r".repeat(FIXER_TASK_MAX - used - room)
+}
+
 describe("the fixer's task", () => {
   it("lets a failing main branch run its failed jobs again, and wait", () => {
     const words = "repos/acme/app/actions/runs/<run id>/rerun-failed-jobs"
@@ -401,7 +407,7 @@ describe("the fixer's task", () => {
       const full = {
         ...input,
         trusted: true,
-        reports: [`${"r".repeat(5000)} the end`],
+        reports: [`${leaving(2000, { ...input, trusted: true })} the end`],
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
       const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
@@ -554,19 +560,20 @@ describe("repositories to read", () => {
   })
 
   it("keeps what may not leave them when there is little room", () => {
-    const room: TaskInput = {
+    const given: TaskInput = {
       ...input,
       reads: [{ ...reads[0]!, holds: "h".repeat(300) }],
       fixedPrivate: false,
       trusted: true,
-      reports: ["r".repeat(6000)],
     }
+    const report = leaving(1000, given)
+    const room = { ...given, reports: [report] }
     // Leaves less than what may give way takes.
     const left = FIXER_TASK_MAX - buildTask(room).length
     const full = { ...room, comments: ["c".repeat(left - 250)] }
     expect(doesNotFit(full)).toBe(false)
     const task = buildTask(full)
-    expect(task).toContain("r".repeat(6000))
+    expect(task).toContain(report)
     expect(task).toContain("`acme/core` (private)")
     expect(task).not.toContain("hhh")
     expect(task).not.toContain("KAIDO-REPOSITORY")

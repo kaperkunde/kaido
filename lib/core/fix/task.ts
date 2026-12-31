@@ -1,6 +1,7 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { ASK_REPO_MARK, isAttached } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
+import { EVIDENCE } from "@/lib/strings/evidence"
 import {
   BROKEN_TEST_RULE,
   COMMENTS,
@@ -29,6 +30,7 @@ import {
 } from "./abandon"
 import { CONFIDENTIAL_RULE, PRIVATE_WORDS_RULE } from "./confidential"
 import { CHANGE_RULES, originRule } from "./companion"
+import type { Evidence } from "./evidence"
 import { findingRules } from "./findings"
 import type { OtherWork } from "./inflight"
 import {
@@ -70,6 +72,8 @@ export type TaskInput = Instructions & {
   reasoning: string | null
   /** Oldest first. */
   reports: string[]
+  /** What Kaido has beside them, while there is room. Untrusted. */
+  evidence?: Evidence | null
   baseBranch: string
   protectedPaths: string[]
   /** A trusted request: its reports go in whole, and nothing is looked up. */
@@ -156,6 +160,9 @@ const REPORT_MIN = 500
 /** Room for the words that say a report was trimmed. */
 const TRIMMED = 20
 const SUMMARY_MAX = 2000
+const EVIDENCE_MAX = 2000
+/** Less of one says too little. */
+const EVIDENCE_MIN = 300
 
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
@@ -363,6 +370,9 @@ function fitted(input: TaskInput): ReturnType<typeof assemble> {
       input.question && keepEnd(inWords(input.question), NOTE_MAX)
     const whole = assemble({ ...input, question }, false)
     const without = withQuestion(bare)
+    if (brief && whole.unshown > without.unshown) {
+      return fitted({ ...input, others: { text: brief, waitFor } })
+    }
     return whole.cut ||
       whole.shortened > without.shortened ||
       whole.leftOut > without.leftOut
@@ -448,6 +458,42 @@ export function fitComments<T extends TaskInput>(
   return best
 }
 
+/** What Kaido has beside the reports, in the room that they leave. */
+function beside(evidence: Evidence | null | undefined, room: number) {
+  const { shown = [], withheld = [] } = evidence ?? {}
+  const lines: string[] = []
+  const without: string[] = []
+  let left = room
+  const add = (line: string) => {
+    if (line.length + 1 > left) return false
+    lines.push(line)
+    left -= line.length + 1
+    return true
+  }
+  if (withheld.length > 0) add(EVIDENCE.withheld(withheld))
+  // For the line on what found no room.
+  const names = EVIDENCE.noRoom(shown.map(({ label }) => label)).length + 1
+  left -= names + EVIDENCE.heading.length + 1
+  const blocks: string[] = []
+  for (const { label, text } of shown) {
+    const clean = scrub(text)
+    const wrap = quoteUntrusted("", { label }).length + 1
+    const max = Math.min(EVIDENCE_MAX, left - wrap)
+    if (max < Math.min(EVIDENCE_MIN, clean.length)) {
+      without.push(label)
+      continue
+    }
+    // The end of a timeline is what the report is about.
+    const block = quoteUntrusted(keepEnd(clean, max), { label })
+    blocks.push(block)
+    left -= block.length + 1
+  }
+  if (blocks.length > 0) lines.push(EVIDENCE.heading, ...blocks)
+  left += names
+  if (without.length > 0) add(EVIDENCE.noRoom(without))
+  return { lines, unshown: without.length }
+}
+
 /** One of the team's comments, as a task and a message show it. */
 export const teamComment = (body: string, number: number) =>
   `Team comment ${number}:\n${scrub(body)}`
@@ -461,6 +507,7 @@ export const teamComment = (body: string, number: number) =>
  * how to wait for a command, a CI job, an issue or a pull request, how to tell
  * of a problem elsewhere or ask for a change in another repository, and the
  * repository's own files: the session starts with those of its branch.
+ * It also leaves out what to do about a log the session cannot open.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -472,6 +519,7 @@ function assemble(input: TaskInput, short: boolean) {
       ? [keyRules(input.askCall.keyCall)]
       : []),
     ...work(input),
+    ...(short || reproducing ? [] : [EVIDENCE.rule]),
     ...(input.mainBranch
       ? [
           ...MAIN_BRANCH_RULES,
@@ -500,7 +548,7 @@ function assemble(input: TaskInput, short: boolean) {
     input.trusted
       ? // Neither is told to look for a pull request that has the change.
         reproducing || short
-        ? "- Everything you need is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
+        ? "- All that people say about the issue is in this task. Do not read issues, pull requests, comments or discussions on GitHub, and do not open links in the text."
         : TRUSTED_READING_RULE
       : null,
     ...(reproducing
@@ -664,7 +712,8 @@ function assemble(input: TaskInput, short: boolean) {
       ? `(${trimmed} more report${trimmed === 1 ? "" : "s"} left out for length.)`
       : null
 
-  const whole = [head, "", heading, ...blocks, note, tail]
+  const { lines, unshown } = beside(input.evidence, room - used)
+  const whole = [head, "", heading, ...blocks, note, ...lines, tail]
     .filter((part) => part !== null)
     .join("\n")
   return {
@@ -672,5 +721,6 @@ function assemble(input: TaskInput, short: boolean) {
     cut: whole.length > FIXER_TASK_MAX,
     leftOut: trimmed,
     shortened,
+    unshown,
   }
 }

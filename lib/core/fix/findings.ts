@@ -300,7 +300,10 @@ async function onFinding(db: Db, { fix, pull }: Run): Promise<boolean> {
 }
 
 /** Whether the run works on what the team keeps to itself. */
-async function onConfidential(db: Db, { fix, pull }: Run): Promise<boolean> {
+export async function onConfidential(
+  db: Db,
+  { fix, pull }: Run,
+): Promise<boolean> {
   if (pull) return confidentialPull(db, pull)
   const where = { id: fix.issueId, confidential: true }
   return (await db.issue.count({ where })) > 0
