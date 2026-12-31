@@ -627,7 +627,7 @@ wizard does not take it for the user's own first app.
 - `lib/core/pulls/care.ts` picks by facts: failing checks or conflicts, no
   draft, a branch of the same repository that is not the base, target or
   default branch and that nothing else merges into, no run or working fix run
-  on it. Merge refuses to fix such a branch too, and so does a run's start. The organization's rule (`pullRule`, empty for
+  on it, and by the schedule none on hold. Merge refuses to fix such a branch too, and so does a run's start. The organization's rule (`pullRule`, empty for
   the default) goes into the task and can only narrow that. It runs when the
   scheduled review starts, or by hand. By itself it starts at most the organization's
   configured scheduled-run limit (default 10, range 1–1000) in a rolling 24 hours
@@ -646,6 +646,21 @@ wizard does not take it for the user's own first app.
   came back without having solved them, or they stopped it (`leftConflicts`), and
   then the question says why: the two sides contradict, or a protected file
   would change.
+- A failing update of Renovate or Dependabot does not wait for the scheduled
+  review either (`lib/core/pulls/updates.ts`): it starts once all checks of the
+  commit are in, once a commit, within the same day's limit. It waits, as
+  Waiting (`pull_request`), while an open pull request of somebody else writes
+  the same versions (`bumps` in the snapshot, `carriedBy` in `update.ts`; lock
+  files do not count, and drafts are not read). Another title is another version,
+  which gives new tries; a rebase does not.
+- The session on such an update first decides whether the version should be taken
+  at all. `KAIDO-HOLD:` puts it on hold by itself, as that can be undone and ends
+  by itself: `PullHold.why` and `title`, until the title is another one or its
+  checks pass. It never does that against a person who asked for the merge.
+  `KAIDO-IGNORE:` is asked of a person (`closeWhy`, kept through rebases while it
+  fails), and their yes closes it: that is what tells both bots not to offer that
+  version again. Where a close is not enough, as with a group without a version,
+  the session files the rule for the bot's settings as an issue.
 - Pull requests into one branch that change the same files are got ready one at
   a time (`lib/core/pulls/turns.ts`): each merge would bring the others into
   conflict again. Conflicts wait, as Waiting (`pull_request`), while another one

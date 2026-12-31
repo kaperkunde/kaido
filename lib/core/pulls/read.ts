@@ -15,6 +15,7 @@ import {
   takeBackOpened,
 } from "./in-main"
 import { clean, storedPulls, toStored, type StoredPull } from "./snapshot"
+import { bumpsOf } from "./update"
 
 /**
  * Reads each connected repository's open pull requests into its snapshot. The
@@ -112,7 +113,7 @@ const FILES_MAX = 20
 const COMPARED_MAX = 300
 
 /**
- * Which files they change, and which of them move a database or change what
+ * Which files they change, which versions they write, and which of them move a database or change what
  * runs the checks, from their diffs. A diff is read once for each
  * head commit. A merge looks again, so one that is not read yet is only shown
  * without the warning.
@@ -132,10 +133,10 @@ async function withDiffs(
   for (const pull of pulls) {
     const before = stored.get(pull.number)
     const same = before?.headSha === pull.headSha && before.base === pull.base
-    let { databases, ciFiles: ci } = same ? before : pull
+    let { databases, ciFiles: ci, bumps } = same ? before : pull
     // Until they are read again, those of its last commit tell enough.
     let files = before?.files ?? null
-    const known = same && databases && ci && files
+    const known = same && databases && ci && files && bumps
     if (!known && !pull.draft && left > 0) {
       left--
       const read = await forge.readPullFiles(repo, pull.number)
@@ -155,11 +156,12 @@ async function withDiffs(
         ]
           .slice(0, COMPARED_MAX)
           .map((file) => clean(file, 300))
+        bumps = bumpsOf(read.files).map((line) => clean(line, 300))
       }
       // A forge that refuses is not asked for the others too.
       else left = 0
     }
-    out.push({ ...pull, databases, ciFiles: ci, files })
+    out.push({ ...pull, databases, ciFiles: ci, files, bumps })
   }
   return out
 }

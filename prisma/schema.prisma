@@ -1836,6 +1836,11 @@ model PullHold {
   prNumber Int
   byId     String?
   byName   String?
+  /// Of a hold that the fixer put on a bot's update: until what, in its words,
+  /// and the title then. It ends by itself (`lib/core/pulls/updates.ts`).
+  /// Untrusted. Null: a person's hold.
+  why      String?
+  title    String?
   at       DateTime @default(now())
 
   @@id([repoId, prNumber])

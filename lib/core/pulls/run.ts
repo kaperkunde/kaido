@@ -161,8 +161,10 @@ import {
   HOLD,
   JUDGE,
   OPINION,
+  PULL_ASK,
   PULL_RUN,
   PULLS,
+  UPDATE,
 } from "@/lib/strings/pulls"
 
 import { oldEnoughAt } from "./age"
@@ -217,7 +219,16 @@ import {
   unheardOf,
   unheardWords,
 } from "./unheard"
-import { buildPullTask, readClose, readLeft, readStep } from "./task"
+import {
+  buildPullTask,
+  readClose,
+  readHoldUntil,
+  readIgnore,
+  readLeft,
+  readStep,
+} from "./task"
+import { isUpdate } from "./update"
+import { holdUpdate, runsOnUpdate } from "./updates"
 
 /**
  * One step of one run on an open pull request. The session commits on a branch
@@ -266,6 +277,13 @@ const isUnfixed = (run: PullRun) => run.toFix !== null && isAsItBegan(run)
 /** A person asked for a change in the chat (./ask-fix). No merge goes with it. */
 const askedInChat = (run: PullRun) =>
   run.toFix !== null && run.trigger === "button" && !run.merge
+
+/** What a person is asked where the fixer says to ignore a version. */
+const IGNORES: AskDraft = {
+  question: PULL_ASK.question.ignore,
+  recommended: { action: "close_pull_request" },
+  options: [{ action: "fix" }],
+}
 
 const DAY = 24 * 60 * MINUTE
 
@@ -1193,6 +1211,9 @@ async function start(
     knownStep: run.merge ? run.acceptedHold : null,
     // The chat below has the words themselves.
     toFix: unfixed && !inChat ? run.toFix : null,
+    update: listed.pullRequests.some(
+      (pull) => pull.number === run.prNumber && isUpdate(pull),
+    ),
     draft: pr.draft,
     running: checks.runs.some(isUnderWay),
     conflicts,
@@ -1468,6 +1489,8 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     Boolean(
       readAbandon(text) ||
       readClose(text) ||
+      readIgnore(text) ||
+      readHoldUntil(text) ||
       readLeft(text) ||
       readVerdict(text) ||
       readStep(text) ||
@@ -1497,16 +1520,20 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const acts = run.judging && !run.merge
   const verdict = readVerdict(message)
   // Then it only says that it can be closed.
+  const ignore = readIgnore(message)
   const close =
     readClose(message) ??
+    (ignore ? { why: ignore, sure: false } : null) ??
     (verdict?.verdict === "close" && !acts
       ? { why: verdict.reason, sure: false }
       : null)
   const abandoned = readAbandon(message)
   // Its form apart: what it has not filled in, Kaido adds (./ask).
   const form = abandoned && readAsk(abandoned.note, PULL_ASKS)
+  const until = readHoldUntil(message)
   const left =
     close?.why ??
+    until ??
     readLeft(message) ??
     (form && (form.note ?? form.draft.question ?? abandoned.note))
   const step = left ? null : readStep(message)
@@ -1653,12 +1680,29 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
 
   // The turn ended. Words that say "leave it" count over anything pushed.
   if (close) {
+    // Closed by a person, the bot does not offer that version again.
+    const ignores = ignore !== null && (await runsOnUpdate(db, run))
     // A merge that was asked for is dropped: they decide again.
     const over = await end(db, run, now, "stopped", close.why, {
       closeWhy: close.why,
-      detail: CLOSE.recommended,
+      detail: ignores ? UPDATE.ignore : CLOSE.recommended,
+      ...(ignores ? { ask: IGNORES } : {}),
     })
     if (over && close.sure) await closeByItself(db, over, now)
+    return
+  }
+  // Not against a person who asked for something: they get its words.
+  if (
+    until &&
+    !run.merge &&
+    !askedInChat(run) &&
+    (await runsOnUpdate(db, run))
+  ) {
+    const over = await end(db, run, now, "stopped", UPDATE.held, {
+      note: until,
+      detail: until,
+    })
+    if (over) await holdUpdate(db, over, until, now)
     return
   }
   if (left && run.merge && abandoned?.reason === "needs_person") {
@@ -1672,7 +1716,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   if (left) {
-    await end(db, run, now, "stopped", PULL_RUN.leftAlone, {
+    await end(db, run, now, "stopped", until ?? PULL_RUN.leftAlone, {
       note: left,
       detail: left,
       ask: form?.draft,

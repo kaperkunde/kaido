@@ -710,6 +710,8 @@ describe("a pull request run", () => {
     ["leave", { why: "Not worth it." }],
     ["close_sure", { why: "All of it is in the base." }],
     ["step_first", { why: "Move the data first.", note: NOTE }],
+    ["hold_update", { why: "The plugin has to support it first." }],
+    ["ignore_update", { why: "It drops a format in use." }],
   ])("can end with %s", async (outcome, args) => {
     const { key } = await atWork()
     const answer = await call("end_pull_request_work", {

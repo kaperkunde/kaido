@@ -224,6 +224,9 @@ function told(
   { at, change, waitsFor, wrong, ...pull }: PullRow,
   about: string,
 ) {
+  if (at.state === "on_hold" && pull.heldFor) {
+    return threeOf(about, pull.heldFor)
+  }
   if (pull.closed) return threeOf(change ?? "", pull.fixer?.outcome ?? "")
   // Why it waits says more here than what it changes.
   if (at.state === "waiting" && pull.draftWhy && waitsFor) {
@@ -303,6 +306,8 @@ function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
   const fix = fixOf(pull)
   const written = questionProblem(ask.question) ? null : ask.question
   const { action } = ask.recommended
+  // Closing its update is how the bot is told.
+  const ignores = ask.question === PULL_ASK.question.ignore
   const mergeAs = (label: string, answered: boolean): CardButton[] =>
     merge
       ? [actButton("answer", label, merge, mergeConfirm(pull, merge, answered))]
@@ -337,9 +342,9 @@ function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
       },
     close_pull_request: () => ({
       summary,
-      question: QUESTION.close_pull_request,
+      question: ignores ? ask.question : QUESTION.close_pull_request,
       answers: [
-        actButton("answer", BUTTON.close, {
+        actButton("answer", ignores ? BUTTON.ignore : BUTTON.close, {
           do: "close_pull",
           pull: { repoId: pull.repoId, number: pull.number, head: pull.head },
           anyway: false,

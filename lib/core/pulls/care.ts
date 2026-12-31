@@ -20,6 +20,7 @@ import { isJudged, leftFor, ownFixRun } from "./judge"
 import { listOpenPulls } from "./list"
 import type { StoredPull } from "./snapshot"
 import { activeKey, isOver } from "./store"
+import { isUpdate, sameUpdate } from "./update"
 
 /**
  * Which open pull requests the fixer takes up. Code decides from facts it can
@@ -148,12 +149,19 @@ export function needsWork(
 export const onlyConflicts = (pull: Parameters<typeof needsWork>[0]) =>
   needsWork(pull) && pull.conflicts === true && pull.checks !== "failed"
 
+/** A bot's update that fails: the fixer takes it up unasked (./updates). */
+export const failingUpdate = (pull: Parameters<typeof needsWork>[0]) =>
+  needsWork(pull) &&
+  isUpdate(pull) &&
+  pull.checks === "failed" &&
+  // The bot rebases it, and then they run again.
+  pull.conflicts !== true
+
 /**
  * Renovate and Dependabot rebase their own, and stop doing so once somebody
  * else pushed. Theirs are left to them for a day.
  */
 const BOT_MS = DAY_MS
-const UPDATE_BOT = /^(renovate(-bot)?|dependabot)(\[bot\])?$/i
 
 /** Its newest commit is one that the fixer added. */
 const lastByFixer = (
@@ -185,25 +193,38 @@ export function leftTo(
   if (lastByFixer(pull, runs)) return null
   const after = (since: string | null, ms: number) =>
     new Date(+new Date(since ?? now) + ms)
-  const left =
-    pull.isBot && UPDATE_BOT.test(pull.author)
-      ? {
-          who: "update_bot" as const,
-          until: after(pull.conflictsSince, BOT_MS),
-        }
-      : byPerson
-        ? { who: "author" as const, until: after(pull.headSince, QUIET_MS) }
-        : null
+  const left = isUpdate(pull)
+    ? {
+        who: "update_bot" as const,
+        until: after(pull.conflictsSince, BOT_MS),
+      }
+    : byPerson
+      ? { who: "author" as const, until: after(pull.headSince, QUIET_MS) }
+      : null
   return left && left.until > now ? left : null
 }
 
 /** A run that ended so says nothing about the conflicts. */
-const NOT_TRIED: (string | null)[] = [
-  PULL_RUN.fine,
+const SWITCHED_OFF: (string | null)[] = [
   PULL_RUN.fixingOff,
   PULL_RUN.careOff,
   PULL_RUN.notMerged(PULL_RUN.careOff),
 ]
+const NOT_TRIED = [PULL_RUN.fine, ...SWITCHED_OFF]
+
+/**
+ * A run was at this very commit. Also one that found nothing to fix, as the
+ * list may count a check that the run does not: it would start for ever.
+ */
+export const wasAt = (
+  runs: Pick<PullRun, "startSha" | "headSha" | "outcome">[],
+  head: string,
+): boolean =>
+  runs.some(
+    (run) =>
+      [run.startSha, run.headSha].includes(head) &&
+      !SWITCHED_OFF.includes(run.outcome),
+  )
 
 /**
  * The run on this very commit came back without having solved its conflicts, or
@@ -241,8 +262,9 @@ type Tries = { fresh: boolean; allowed: boolean }
 
 /**
  * Whether the count of tries starts again, and whether another try is allowed.
- * A bot's push starts nothing again: bots rebase for ever. `anyPush`: it does,
- * for one that only has to be judged, as a new head is another change.
+ * A bot's push starts nothing again, but for another version: bots rebase for
+ * ever. `anyPush`: it does, for one that only has to be judged, as a new head is
+ * another change.
  */
 export async function tries(
   db: Db,
@@ -262,7 +284,16 @@ export async function tries(
 /** The same, from all runs on it, newest first. */
 export function triesOf(
   runs: Tried[],
-  pull: Pick<Found, "headSha" | "headByPerson" | "conflicts">,
+  pull: Pick<
+    Found,
+    | "headSha"
+    | "headByPerson"
+    | "conflicts"
+    | "isBot"
+    | "author"
+    | "title"
+    | "checks"
+  >,
   asked: boolean,
   anyPush = false,
 ): Tries {
@@ -272,8 +303,9 @@ export function triesOf(
     // It said that this one can be closed, or needs a step outside the code:
     // that is for a person to answer. Or it waits for an issue it filed.
     if (
-      (last?.closeWhy || last?.holdWhy || last?.waitingForIssueId) &&
-      last.headSha === pull.headSha
+      ((last?.closeWhy || last?.holdWhy || last?.waitingForIssueId) &&
+        last.headSha === pull.headSha) ||
+      (last?.closeWhy && sameUpdate(last, pull))
     ) {
       return { fresh: false, allowed: false }
     }
@@ -288,7 +320,10 @@ export function triesOf(
   }
   const pushed =
     last !== undefined &&
-    (pull.headByPerson || anyPush) &&
+    (pull.headByPerson ||
+      anyPush ||
+      // Another version.
+      (isUpdate(pull) && pull.title !== last.title)) &&
     pull.headSha !== last.startSha &&
     pull.headSha !== last.headSha
   // It got green then, and the base branch moved on: no try has failed.
@@ -302,6 +337,12 @@ export function triesOf(
   return { fresh: false, allowed: count < MAX_TRIES }
 }
 
+/** By number and head, and what still has to be so when they are read anew. */
+type Chosen = {
+  heads: Map<number, string>
+  fits: (pull: Found) => boolean
+}
+
 async function careForRepo(
   db: Db,
   repo: Repo,
@@ -311,8 +352,8 @@ async function careForRepo(
     now: Date
     /** Kaido may merge and close by the rule. */
     judge: boolean
-    /** Only these, by number and head, with nothing but conflicts. */
-    conflicts?: Map<number, string>
+    /** Only these. */
+    only?: Chosen
     scheduledRunsPerDay: number
   },
   outcome: CareOutcome,
@@ -330,11 +371,11 @@ async function careForRepo(
   const found = listed.pullRequests
     .map((pull) => ownListed(repo, pull))
     .sort((a, b) => Number(needsWork(b)) - Number(needsWork(a)))
-  /** Whose conflicts wait for another one. Those in `conflicts` do not. */
+  /** Those that wait for another one. The ones in `only` do not. */
   const { behind } =
     input.trigger === "schedule" &&
-    !input.conflicts &&
-    found.some(onlyConflicts)
+    !input.only &&
+    found.some((pull) => onlyConflicts(pull) || failingUpdate(pull))
       ? await listOpenPulls(
           db,
           repo.orgId,
@@ -342,18 +383,26 @@ async function careForRepo(
           input.now,
         )
       : { behind: [] }
+  // No schedule ends a hold.
+  const held =
+    input.trigger === "schedule"
+      ? await db.pullHold.findMany({ where: { repoId: repo.id } })
+      : []
   for (const pull of found) {
+    if (held.some(({ prNumber }) => prNumber === pull.number)) continue
     const red = needsWork(pull)
     const clash = onlyConflicts(pull)
     if (
-      input.conflicts &&
+      input.only &&
       // Another head was pushed since the list was read.
-      !(clash && input.conflicts.get(pull.number) === pull.headSha)
+      !(
+        input.only.fits(pull) &&
+        input.only.heads.get(pull.number) === pull.headSha
+      )
     ) {
       continue
     }
     if (
-      clash &&
       behind.some(
         ({ number, head }) => number === pull.number && head === pull.headSha,
       )
@@ -461,13 +510,13 @@ const nothingYet = (): CareOutcome => ({
 })
 
 /**
- * Between two looks: the ones the list says the fixer solves the conflicts of
- * (./conflicts). They count towards the day's runs as any other.
+ * Between two looks: the ones the list says the fixer takes up unasked
+ * (./conflicts, ./updates). They count towards the day's runs as any other.
  */
-export async function careForConflicts(
+export async function careForSome(
   db: Db,
   repoId: string,
-  conflicts: Map<number, string>,
+  only: Chosen,
   now: Date,
 ): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
@@ -482,7 +531,7 @@ export async function careForConflicts(
       now,
       judge: repo.org.pullJudge,
       scheduledRunsPerDay: repo.org.pullRunsPerDay,
-      conflicts,
+      only,
     },
     nothingYet(),
   )

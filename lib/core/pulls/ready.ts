@@ -15,6 +15,7 @@ import {
   waitsForTurn,
   waitsOutside,
 } from "./store"
+import { sameUpdate } from "./update"
 
 /**
  * Whether a pull request can be merged now, and if not, what it waits for and
@@ -30,6 +31,7 @@ type Run = Pick<
   | "startSha"
   | "headSha"
   | "blockedOn"
+  | "title"
   | "closeWhy"
   | "awaits"
   | "outsideAt"
@@ -69,7 +71,11 @@ export type Around = {
   care: boolean
   /** So it does with its conflicts, unasked (./conflicts). */
   solves?: boolean
-  /** What came of the fixer's try at them. Untrusted. */
+  /** And with a bot's failing update (./updates). */
+  updates?: boolean
+  /** Another pull request that makes the same update. */
+  carried?: number | null
+  /** What came of the fixer's try at the conflicts. Untrusted. */
   unsolved?: string | null
   /** The fixer's latest run on it, or the merge that was pressed. */
   run: Run | undefined
@@ -92,6 +98,8 @@ export type Standing = {
   needsYou: boolean
   /** Only its conflicts are in the way, and the fixer solves them unasked. */
   solves?: true
+  /** The same for the failing checks of a bot's update. */
+  updates?: true
 }
 
 const you = (waitsFor: string | null): Standing => ({
@@ -183,12 +191,15 @@ function fixing(
  * looked at another commit than the newest, so it is only an offer.
  */
 export function closeWhy(
-  pull: Pick<StoredPull, "title" | "author" | "isBot" | "headSha">,
-  run: Pick<PullRun, "headSha" | "closeWhy"> | undefined,
+  pull: Pick<StoredPull, "title" | "author" | "isBot" | "headSha" | "checks">,
+  run: Pick<PullRun, "headSha" | "closeWhy" | "title"> | undefined,
 ): { why: string; older: boolean } | null {
   if (droppedByRenovate(pull)) return { why: CLOSE.dropped, older: false }
   return run?.closeWhy
-    ? { why: run.closeWhy, older: run.headSha !== pull.headSha }
+    ? {
+        why: run.closeWhy,
+        older: run.headSha !== pull.headSha && !sameUpdate(run, pull),
+      }
     : null
 }
 
@@ -229,7 +240,13 @@ export function standing(
       ? { ...others(WAITS.solves(pull.base)), solves: true }
       : you(WAITS.conflicts(pull.base, around.unsolved))
   }
-  if (pull.checks === "failed") return you(WAITS.failed(pull.failed))
+  if (pull.checks === "failed") {
+    if (!around.updates) return you(WAITS.failed(pull.failed))
+    const waits = around.carried
+      ? WAITS.sameUpdate(around.carried)
+      : WAITS.updates
+    return { ...others(waits), updates: true }
+  }
   if (pull.checks === "held") return others(WAITS.held)
   if (pull.checks === "cancelled") {
     // A run that is over at this commit did not get them to run.
