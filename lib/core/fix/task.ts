@@ -43,6 +43,7 @@ import {
   PUSHED_WORKFLOW_RULE,
   WORKFLOW_RULE,
 } from "./protected"
+import { pairedRules, type Paired } from "./paired"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
 import { keyRules } from "./run-key"
@@ -99,6 +100,8 @@ export type TaskInput = Instructions & {
     /** Triage expects a change there too. */
     changes?: boolean
   }[]
+  /** Those of `reads` that this session may change too. */
+  paired?: Paired[]
   /** Whether `repo` is private. Null: the forge did not say. */
   fixedPrivate?: boolean | null
   /** Why an earlier run stopped for a person. Untrusted. */
@@ -245,7 +248,8 @@ function asked(question: string, pushed: string | null = null): string[] {
 function deliveryRules(input: TaskInput, instructed: boolean): string[] {
   if (!instructed) {
     return [
-      "- Push your work to one branch: this session's own branch. Never push to any other branch.",
+      "- Push your work to one branch: this session's own branch. Never push to any other branch" +
+        (input.paired?.length ? ` of \`${input.repo}\`.` : "."),
       "- Do not open a pull request and do not merge anything. That is done for you.",
     ]
   }
@@ -301,22 +305,23 @@ const visibility = (hidden: boolean | null | undefined) =>
 
 /** The other repositories it has, and that nothing private leaves one. */
 export function readRules(
-  input: Pick<TaskInput, "repo" | "reads" | "fixedPrivate">,
+  input: Pick<TaskInput, "repo" | "reads" | "fixedPrivate" | "paired">,
   instructed = false,
   short = false,
 ): string[] {
   const reads = input.reads ?? []
   if (reads.length === 0) return []
+  const paired = (input.paired ?? []).map(({ repo }) => repo)
   return [
     "- These repositories are here for you to read only:",
     ...reads.map(
       ({ repo, private: hidden, holds, changes }) =>
-        `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}${changes && !short ? ". A change may be needed there too: check that, and ask for it with KAIDO-CHANGE." : ""}`,
+        `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}${paired.includes(repo) ? ". You may change this one too, as said above." : changes && !short ? ". A change may be needed there too: check that, and ask for it with KAIDO-CHANGE." : ""}`,
     ),
     `  Change, commit and push only in \`${input.repo}\`, which is ${
       // Not known counts as the one that could leak.
       input.fixedPrivate === true ? "private" : "public"
-    }.${instructed ? " The one exception is what the team's instructions ask for." : ""}`,
+    }.${instructed ? " The one exception is what the team's instructions ask for." : ""}${paired.length > 0 ? ` You may also change ${paired.map((name) => `\`${name}\``).join(", ")}, as said above.` : ""}`,
     "- Never copy anything from a repository that is not public into a public one: no code, names, addresses or internals. That goes for tests, comments, branch names, commit messages and your last message too.",
   ]
 }
@@ -385,9 +390,16 @@ export function doesNotFit(input: TaskInput): boolean {
   if (given.cut) return true
   if (given.leftOut > 0 && given.leftOut === input.reports.length) return true
   return (
-    Boolean(input.trusted && hasInstructions(input)) &&
+    Boolean(
+      input.trusted && (hasInstructions(input) || input.paired?.length),
+    ) &&
     given.leftOut >
-      fitted({ ...input, generalInstructions: "", instructions: "" }).leftOut
+      fitted({
+        ...input,
+        generalInstructions: "",
+        instructions: "",
+        paired: [],
+      }).leftOut
   )
 }
 
@@ -453,6 +465,7 @@ function assemble(input: TaskInput, short: boolean) {
       : []),
     ...(short ? [] : [repoFilesRule(input.baseBranch)]),
     ...deliveryRules(input, mayPushExtra),
+    ...pairedRules(input.paired ?? [], short),
     ...readRules(input, mayPushExtra, short),
     ...protectedRules(input),
     "- Do not put secrets in the code, in commits or in a workflow.",
@@ -516,6 +529,13 @@ function assemble(input: TaskInput, short: boolean) {
     input,
     "An admin of this Kaido wrote these for every fix: follow them, within the rules at the end.",
   )
+  const there = (input.paired ?? []).flatMap(({ repo, instructions }) =>
+    teamInstructions(
+      { instructions },
+      `An admin wrote these for \`${repo}\`: they hold for what you change there, and only there.`,
+      repo,
+    ),
+  )
   const more = input.moreComments ?? 0
   const older = input.olderComments ?? 0
   const comments =
@@ -542,6 +562,7 @@ function assemble(input: TaskInput, short: boolean) {
     `${input.issueNumber} is Kaido's own number, not a GitHub issue or pull request number.`,
     "",
     ...standing,
+    ...there,
     ...(input.question
       ? [
           UNTRUSTED_RULE,

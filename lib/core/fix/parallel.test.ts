@@ -912,9 +912,7 @@ describe("what a session is told of other work", () => {
     expect(shown.brief).not.toContain("Files:")
     // What a stranger pushed to a fork is no reading for a trusted run.
     const kept = await otherWork(test.db, { ...row, trustedPerson: "github:1" })
-    // The random tags around quoted text can hold a 42 of their own.
-    const words = kept!.text.replace(/untrusted-[0-9a-f]{16}/g, "")
-    expect(words).not.toMatch(/42|Gone/)
+    expect(kept!.text).not.toMatch(/\b42\b|Gone/)
   })
 
   it("stays short", async () => {
