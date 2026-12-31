@@ -190,6 +190,7 @@ import { readQuiet } from "./quiet"
 import { keptTest, readReproduction } from "./reproduce"
 import {
   failed,
+  isRepeat,
   mayNotReturn,
   PUSHED,
   returnsOf,
@@ -1082,7 +1083,9 @@ function resumeMessage(
             currentFailure(back.now),
           ]
       : []),
-    ...(before ? [CHECKS.earlier, before] : []),
+    ...(before
+      ? [isRepeat(back) ? CHECKS.earlier : CHECKS.earlierOther, before]
+      : []),
     ...(waited ? [waited.words] : []),
     ...outside.words,
     ...(comments.length > 0

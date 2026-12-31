@@ -545,7 +545,9 @@ wizard does not take it for the user's own first app.
   a workflow once it is quiet for 14 days.
 - The App has `checks: read` and `statuses: read`, not `actions: read`, which
   every install's owner would have to accept. So logs are not read, only the
-  failed step and the errors noted on the check. Where the App is not told of
+  failed step and the errors noted on the check: of each its first lines, which
+  name the test and what it expected (`describeGithubFailure`), and the exit code
+  only where nothing else is noted. A session gets the same. Where the App is not told of
   checks, a pass is seen by the next read, within about three minutes. Where
   GitHub does not show the workflow of a run, each job stands for itself.
 - A failure that lasts 10 minutes, with no newer run under way (at most an hour
