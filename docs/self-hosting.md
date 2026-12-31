@@ -78,6 +78,14 @@ without one nothing arrives; Settings > Notifications says when a mail could not
 be sent. Titles of confidential issues are left out. That the AI model has
 stopped is always mailed.
 
+## Kaido on your home screen
+
+On an iPhone or iPad, sign in, open the overview in Safari and choose Share >
+Add to Home Screen. Kaido then opens like an app, without Safari's bars. It has a
+sign-in of its own, so sign in there once more, with your password: the link in a
+sign-in mail opens in Safari instead. Other phones and desktop browsers can
+install it the same way. It needs a connection.
+
 ## Models and embeddings
 
 When the model cannot be asked, Issues says why, and each admin gets one mail.

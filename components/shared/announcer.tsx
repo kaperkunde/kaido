@@ -32,7 +32,7 @@ export function Announcer() {
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-4 bottom-20 z-60 flex justify-center md:bottom-4"
+      className="pointer-events-none fixed inset-x-4 bottom-[calc(5rem+var(--edge-bottom))] z-60 flex justify-center md:bottom-4"
     >
       {message && (
         <p className="border-border bg-card rounded-card border px-4 py-3 text-sm font-medium shadow-lg">

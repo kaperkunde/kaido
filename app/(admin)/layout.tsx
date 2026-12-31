@@ -1,4 +1,4 @@
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 
 import { AdminShell } from "@/components/shell/admin-shell"
 import { waitingForYou } from "@/lib/core/issues/waiting"
@@ -8,7 +8,14 @@ import { getDb } from "@/lib/db"
 import { currentOrg, listOrgs, requireAdmin } from "@/lib/server/session"
 import packageJson from "@/package.json"
 
-export const metadata: Metadata = { title: "Kaido" }
+// The manifest is for admins only: it opens their overview and says Kaido, where
+// the public pages carry the install's own name.
+export const metadata: Metadata = {
+  title: "Kaido",
+  manifest: "/kaido/app.webmanifest",
+}
+/** `--sidebar`, so that a phone's status bar goes on into the header. */
+export const viewport: Viewport = { themeColor: "#101b3d" }
 export const dynamic = "force-dynamic"
 
 export default async function AdminLayout({
