@@ -91,22 +91,25 @@ export async function isJudged(
   pull: { number: number; headSha: string },
   red: boolean,
 ): Promise<boolean> {
-  const found = await db.pullRun.findFirst({
-    where: {
-      repoId,
-      prNumber: pull.number,
-      headSha: pull.headSha,
-      OR: [
-        red
-          ? { verdict: { in: ["person", "close"] } }
-          : { verdict: { not: null } },
-        { trigger: "merge", state: "cancelled" },
-      ],
-    },
-    select: { id: true },
+  const runs = await db.pullRun.findMany({
+    where: { repoId, prNumber: pull.number, headSha: pull.headSha },
+    select: { headSha: true, verdict: true, trigger: true, state: true },
   })
-  return found !== null
+  return judgedAt(runs, pull.headSha, red)
 }
+
+/** The same, from all runs on it. */
+export const judgedAt = (
+  runs: Pick<PullRun, "headSha" | "verdict" | "trigger" | "state">[],
+  head: string,
+  red: boolean,
+): boolean =>
+  runs.some(
+    ({ headSha, verdict, trigger, state }) =>
+      headSha === head &&
+      ((red ? verdict === "person" || verdict === "close" : verdict !== null) ||
+        (trigger === "merge" && state === "cancelled")),
+  )
 
 /** What a card says of it. One that was not carried out is a person's now. */
 export function judgedAs(

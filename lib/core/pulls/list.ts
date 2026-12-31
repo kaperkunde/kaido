@@ -43,9 +43,11 @@ import { blockOf, githubPullUrl, stuckOf } from "./block"
 import {
   conflictCapReached,
   failingUpdate,
+  judgeCapReached,
   leftConflicts,
   leftTo,
   onlyConflicts,
+  passedUpdate,
   ruleCapReached,
   sharedHead,
   triesOf,
@@ -55,7 +57,7 @@ import { holds, mergesItself } from "./claims"
 import { draftWhy, type KnownRepo } from "./draft"
 import { droppedByRenovate } from "./dropped"
 import { holdReason, stepOf } from "./hold"
-import { judgedAs, leftFor } from "./judge"
+import { judgedAs, judgedAt, leftFor } from "./judge"
 import { changeOf, toKnow, whyFailed, wrongWith } from "./know"
 import {
   lastSaid,
@@ -261,11 +263,13 @@ export async function listOpenPulls(
   const chosen = repoId ? repos.filter((repo) => repo.id === repoId) : repos
   const githubWeb = githubHost(app?.htmlUrl).web
 
+  const judges = Boolean(org?.pullCare && org.pullJudge)
+  const takenUp = (pull: StoredPull) =>
+    onlyConflicts(pull) || failingUpdate(pull) || (judges && passedUpdate(pull))
   // Whether the fixer takes it up now depends on the others there.
   const byItself = !chosen.some((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items).some(
-      (pull) =>
-        pull.number === number && (onlyConflicts(pull) || failingUpdate(pull)),
+      (pull) => pull.number === number && takenUp(pull),
     ),
   )
   const found: (Found & {
@@ -436,7 +440,6 @@ export async function listOpenPulls(
   )
   const appLogin = app?.slug.toLowerCase()
 
-  const judges = Boolean(org?.pullCare && org.pullJudge)
   const fixer = await fixerFacts(db, now)
   const fixStates = await runStates(
     db,
@@ -460,21 +463,28 @@ export async function listOpenPulls(
     ).map((row) => [`${row.repoId}#${row.prNumber}`, row] as const),
   )
 
-  // Then the fixer takes up nothing more by itself, or no more conflicts.
+  // Then the fixer takes up nothing more by itself, or no more of a kind.
   const dayOver =
     org?.pullCare === true &&
-    found.some((pull) => onlyConflicts(pull) || failingUpdate(pull)) &&
+    found.some(takenUp) &&
     (await ruleCapReached(db, orgId, now, org.pullRunsPerDay))
   const spent =
     dayOver ||
     (org?.pullCare === true &&
       found.some(onlyConflicts) &&
       (await conflictCapReached(db, orgId, now, org.pullRunsPerDay)))
+  const judgedOut =
+    dayOver ||
+    (judges &&
+      found.some(passedUpdate) &&
+      (await judgeCapReached(db, orgId, now, org!.pullRunsPerDay)))
   /** Whose conflicts the fixer would solve now, and what their state is from. */
   const conflicting = new Map<Found, PullFacts>()
   /** Failing updates that it takes up now, and those another one makes. */
   const failingUpdates: Found[] = []
   const carried: Found[] = []
+  /** Green updates that it judges now. */
+  const passedUpdates: Found[] = []
   const listed = found.map((pull) => {
     const byApp =
       pull.provider === "github" &&
@@ -628,6 +638,17 @@ export async function listOpenPulls(
       !shared() &&
       triesOf(ownRuns, pull, false).allowed
     const carrier = takesUp ? carriedBy(pull, besides) : null
+    // All that ./care asks before it starts, else this would wait for nothing.
+    const toBeJudged =
+      judges &&
+      care &&
+      passedUpdate(pull) &&
+      !run &&
+      !byBranch.has(`${pull.repoId}:${pull.head}`) &&
+      !wasAt(ownRuns, pull.headSha) &&
+      !judgedAt(ownRuns, pull.headSha, false) &&
+      !shared() &&
+      triesOf(ownRuns, pull, false, true).allowed
     const draft =
       pull.draft && !merged && !closed
         ? draftWhy(pull, { repo: pull.repo, repos: known })
@@ -641,6 +662,7 @@ export async function listOpenPulls(
       needsYou,
       solves: alone,
       updates,
+      judges: judging,
     }: Standing = merged || closed
       ? { waitsFor: null, needsYou: false }
       : batch
@@ -674,6 +696,7 @@ export async function listOpenPulls(
             care,
             solves: takesUp,
             updates: takesUp,
+            judges: toBeJudged,
             carried: carrier,
             unsolved:
               pullRun && unsolved
@@ -803,7 +826,11 @@ export async function listOpenPulls(
               : dayOver
                 ? "day_limit"
                 : "now"
-            : null,
+            : judging
+              ? judgedOut
+                ? "day_limit"
+                : "now"
+              : null,
       ...(carrier ? { after: afterPull(carrier) } : {}),
       looking: opinion?.state === "looking",
       createdAt: new Date(pull.createdAt),
@@ -847,6 +874,7 @@ export async function listOpenPulls(
       // Without its diff nobody knows yet whether another one makes it.
       else if (checksAreIn(pull) && pull.bumps) failingUpdates.push(pull)
     }
+    if (judging && !held) passedUpdates.push(pull)
     const goesOnAt =
       state.reason === "update_age"
         ? rests
@@ -1032,6 +1060,8 @@ export async function listOpenPulls(
     toSolve,
     /** Bots' updates that fail, to be taken up now, unasked (./updates). */
     toUpdate: headsOf(failingUpdates),
+    /** Bots' green updates, to be judged now by the rule, unasked. */
+    toJudge: headsOf(passedUpdates),
     /**
      * Those that wait until another one is merged: their conflicts would come
      * back (./turns), or it makes the same update.

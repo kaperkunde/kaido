@@ -103,6 +103,26 @@ describe("whether a pull request is ready to merge", () => {
     })
   })
 
+  it("is judged by the rule before a person is asked, after the opinion", () => {
+    const behind = { rules: "behind" as const }
+    for (const change of [{}, behind]) {
+      expect(stands(change, { judges: true })).toEqual({
+        waitsFor: "The fixer judges it by the rule, without you",
+        needsYou: false,
+        judges: true,
+      })
+      expect(stands(change, { judges: true, advice: "looking" })).toEqual({
+        waitsFor: "Being looked at",
+        needsYou: false,
+      })
+    }
+    const hold = "Add the key."
+    expect(stands({}, { judges: true, hold })).toEqual({
+      waitsFor: hold,
+      needsYou: true,
+    })
+  })
+
   it("waits for Kaido's opinion, which can want something put right", () => {
     expect(stands({}, { advice: "looking" })).toEqual({
       waitsFor: "Being looked at",
