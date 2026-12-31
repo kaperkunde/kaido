@@ -151,7 +151,9 @@ async function abandoned(
           ? ABANDON.review.comment
           : approved
             ? ABANDON.review.approved
-            : null
+            : reason === "not_a_bug" && issue.mainBranch
+              ? ABANDON.review.mainBranch
+              : null
 
   if (why === null && reason !== "needs_person") {
     // The session did not judge what it never had: the reviewer looks again.

@@ -41,9 +41,10 @@ export const MAIN = {
     fails: (name: string, branch: string) => `${name} fails on ${branch}`,
     failed: (name: string, branch: string) => `${name} failed on ${branch}`,
     noApp: "No app uses this repository, so it cannot be fixed from here.",
-    soon: "It becomes an issue if it still fails in 10 minutes.",
+    soon: "It becomes an issue if it keeps failing and nobody seems to be on it.",
     /** A run that is under way is waited for. */
-    soonRunning: "It becomes an issue if that one fails too.",
+    soonRunning:
+      "It becomes an issue if that one fails too and nobody seems to be on it.",
     /** Its issue was closed as fixed, and it failed after that. */
     again:
       "It failed again after its fix. Kaido opens an issue for it by itself.",

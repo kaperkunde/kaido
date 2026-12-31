@@ -61,6 +61,7 @@ const ENDS: [note: string, line: WhyYou][] = [
   [ABANDON.review.needs_person, why(WHY_ISSUE.fixer)],
   [ABANDON.review.advises, why(WHY_ISSUE.fixerCloses)],
   [ABANDON.review.approved, why(WHY_ISSUE.approved)],
+  [ABANDON.review.mainBranch, why(WHY_ISSUE.mainNoBug)],
   [ABANDON.review.trusted, why(WHY_ISSUE.trusted)],
   [ABANDON.review.comment, why(WHY_ISSUE.comment)],
   [REPRODUCE.unused, why(WHY_ISSUE.notReproduced)],
@@ -125,11 +126,12 @@ export async function whyVerdict(
     noted(NOTES, reasoning) ?? (reviewRunId ? null : noted(ENDS, reasoning))
   if (known) return known
   if (question) return why(WHY_ISSUE.fixer)
-  if (issue.mainBranch && !reviewRunId) return why(WHY_ISSUE.main)
+  if (issue.mainBranch && !reviewRunId && !fix) return why(WHY_ISSUE.mainOff)
   // Trust goes before it.
   if (fix && !trustedName && app.alwaysReviewFixes) {
     return why(WHY_ISSUE.always, UI.always, paths.app(app.slug, "rules"))
   }
+  if (issue.mainBranch && !reviewRunId) return why(WHY_ISSUE.main)
   if (!reviewRunId) return why(WHY_ISSUE.unknown)
   return why(
     recommended && isBareHold(recommended) ? WHY_ISSUE.hold : WHY_ISSUE.triage,

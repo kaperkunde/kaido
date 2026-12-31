@@ -55,7 +55,9 @@ export const WHY_ISSUE = {
   /** `how`: "closed by a person". */
   older: (how: string) => `The older issue was ${how}.`,
   hold: "Only a person puts an issue on hold.",
-  main: "Kaido does not start a fix for a failing main branch by itself.",
+  main: "Kaido fixes a failing main branch by itself only once, and not after a person decided on it.",
+  mainNoBug: "The fixer found no bug, but this still fails on the main branch.",
+  mainOff: "Fixing is off for this repository.",
 
   noAnswer: "Triage came to no usable answer.",
   triage: "Triage did not want to decide this without you.",

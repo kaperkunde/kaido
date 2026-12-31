@@ -53,6 +53,8 @@ describe("the card of a failure on a main branch", () => {
     await test.db.repo.deleteMany()
     await test.db.issue.deleteMany()
     repo = await makeRepo(test.db)
+    // A person approves each fix, so there is an issue after 10 minutes.
+    await test.db.app.updateMany({ data: { alwaysReviewFixes: true } })
   })
 
   const pass = async (minute: number, ...runs: ForgeBranchRun[]) => {
