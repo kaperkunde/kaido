@@ -10,6 +10,7 @@ import type { Badge, CardView } from "@/lib/core/cards/types"
 import type { Severity } from "@/lib/generated/prisma/enums"
 import { BADGE, BUTTON } from "@/lib/strings/cards"
 import { TRIAGE } from "@/lib/strings/review"
+import { WHY_SETTING } from "@/lib/strings/why-you"
 
 import { CardButtons, JOIN, JOINED } from "./card-buttons"
 import { useChatOf } from "./chats"
@@ -142,6 +143,22 @@ export function WorkCard({
         {card.question && (
           <p className="text-[17px] leading-snug font-bold wrap-anywhere">
             {card.question}
+          </p>
+        )}
+        {card.question && card.whyYou && (
+          <p className="text-secondary-foreground -mt-2 text-[15px] wrap-anywhere">
+            {card.whyYou.text}{" "}
+            {card.whyYou.setting && (
+              <Link
+                href={card.whyYou.setting.href}
+                className={cn(
+                  name,
+                  "flex min-h-11 items-center hover:underline sm:inline-flex sm:min-h-0",
+                )}
+              >
+                {WHY_SETTING(card.whyYou.setting.name)}
+              </Link>
+            )}
           </p>
         )}
         <CardButtons answers={card.answers} actions={card.actions}>

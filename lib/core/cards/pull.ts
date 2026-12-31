@@ -428,6 +428,12 @@ export function pullCard(facts: PullCardFacts): CardView {
         }
       : null,
     question: asked.question,
+    whyYou: asked.question
+      ? // Its fixer's question is its issue's.
+        pull.fixRun?.working && !pull.fixer?.permission && issue?.question
+        ? issue.whyYou
+        : pull.whyYou
+      : null,
     answers: asked.answers,
     actions: over
       ? []

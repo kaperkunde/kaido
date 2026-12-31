@@ -427,6 +427,12 @@ wizard does not take it for the user's own first app.
   nobody wrote one, Kaido's own words do, last a link to where it is settled.
 - The summary (`threeOf`) has at most three sentences: what changes, then what is
   needed to decide (`lib/core/pulls/know.ts`), such as why a fix failed.
+- Below the question stands why a person is asked and Kaido does not go on by
+  itself (`CardView.whyYou`), never what the change does or how its checks went.
+  It is worked out when the card is made, in `lib/core/pulls/why-you.ts` and
+  `lib/core/review/why-you.ts`, from the settings and what was stored. A new
+  reason to ask needs its line there and in `lib/strings/why-you.ts`; where a
+  setting is the reason, the line links to it. MCP has it as `whyYou`.
 - A step before a merge is asked about itself. Who names the step writes the
   question too (`Step` in `lib/core/pulls/hold.ts`).
 - A button is an `Act`. `callOf` (`call.ts`) says which registry action it is, so

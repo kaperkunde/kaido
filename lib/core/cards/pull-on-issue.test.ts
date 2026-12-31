@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
 import type { ForgeOpenPullRequest } from "@/lib/core/contracts/forge"
 import { listOpenPulls } from "@/lib/core/pulls/list"
 import { waitingForYou } from "@/lib/core/issues/waiting"
+import { SETUP } from "@/lib/strings/fix"
+import { WHY_PULL } from "@/lib/strings/why-you"
 import { fixRunViews } from "@/lib/core/state/runs"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -100,6 +102,19 @@ it("asks for the merge on the issue's card, once", async () => {
   expect((await fixRunViews(test.db, orgId, [run.id])).get(run.id)).toEqual({
     state: card!.state,
     onCard: true,
+  })
+})
+
+it("says beside the question why Kaido does not merge it", async () => {
+  const { issue, repo, orgId } = await setup([{ number: 40 }])
+  await test.db.repo.update({
+    where: { id: repo.id },
+    data: { strategy: "pr" },
+  })
+  const card = await cardOfIssue(test.db, orgId, issue.number)
+  expect(card!.whyYou).toMatchObject({
+    text: WHY_PULL.repo,
+    setting: { name: SETUP.strategy },
   })
 })
 

@@ -1,6 +1,7 @@
 import type { AskOption } from "@/lib/core/contracts/ask"
 import type { AccessCard } from "@/lib/core/fix/access"
 import type { Decision } from "@/lib/core/contracts/verdict"
+import { why, type WhyYou } from "@/lib/core/contracts/why-you"
 import { landing, type DeliveryRepo } from "@/lib/core/fix/delivery"
 import type { QueueItem } from "@/lib/core/issues/overview"
 import { shortRepo } from "@/lib/core/issues/labels"
@@ -24,6 +25,7 @@ import { RELEASE } from "@/lib/strings/findings"
 import { FIXERS } from "@/lib/strings/fixers"
 import { READS } from "@/lib/strings/reads"
 import { TRY_AGAIN } from "@/lib/strings/state"
+import { WHY_ISSUE, WHY_PULL } from "@/lib/strings/why-you"
 
 import type { Act, CardButton, CardView, Choice, Confirm, Copy } from "./types"
 import {
@@ -948,6 +950,34 @@ function askedOf(facts: IssueCardFacts): Asked {
   }
 }
 
+/** Why a person is asked that, where its pull request does not say so. */
+function whyIssue({ state, item, tool, run }: IssueCardFacts): WhyYou {
+  switch (state.reason) {
+    case "app":
+      return why(WHY_ISSUE.app)
+    case "permission":
+      return why(WHY_ISSUE.permission)
+    case "access":
+      return why(WHY_ISSUE.access)
+    case "tool":
+      return why(tool?.eachTime ? PCP.eachTime[tool.eachTime] : WHY_ISSUE.tool)
+    case "question":
+      return item.whyYou ?? why(WHY_ISSUE.unknown)
+    case "failed":
+    case "stopped":
+    case "no_pull_request":
+      return why(WHY_ISSUE.ended)
+    case "reopened":
+      return why(WHY_ISSUE.reopened)
+    case "session":
+      return why(WHY_ISSUE.session)
+    case "signed_out":
+      return why(WHY_ISSUE.signedOut)
+    default:
+      return why(run?.github === false ? WHY_PULL.forge : WHY_ISSUE.stuck)
+  }
+}
+
 /** What of the row the answers of its pull request do already. */
 const COVERS: Partial<Record<Act["do"], CardButton["kind"]>> = {
   merge: "merge",
@@ -1039,6 +1069,11 @@ export function issueCard(facts: IssueCardFacts): CardView {
         }
       : {}),
     question: asked.question,
+    whyYou: !asked.question
+      ? null
+      : from?.question
+        ? from.whyYou
+        : whyIssue(facts),
     answers: asked.answers,
     actions,
     talk: {

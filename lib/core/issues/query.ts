@@ -43,7 +43,14 @@ export type IssueFilter = {
 }
 
 export const rowInclude = {
-  app: { select: { slug: true, name: true, archivedAt: true } },
+  app: {
+    select: {
+      slug: true,
+      name: true,
+      archivedAt: true,
+      alwaysReviewFixes: true,
+    },
+  },
   reports: {
     orderBy: { createdAt: "asc" },
     select: {

@@ -1,4 +1,5 @@
 import { TRIED } from "@/lib/core/pulls/tried"
+import { timelineOf } from "@/lib/core/fix/store"
 import { githubHost } from "@/lib/core/forge/github/app"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import {
@@ -27,6 +28,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import type { ForgeProvider } from "@/lib/generated/prisma/enums"
 import {
   BLOCK,
+  CLOSE,
   IN_MAIN,
   JUDGE,
   OPINION,
@@ -37,7 +39,7 @@ import {
 import { afterPull } from "@/lib/strings/state"
 
 import { pullAsk } from "./ask"
-import { blockOf, githubPullUrl } from "./block"
+import { blockOf, githubPullUrl, stuckOf } from "./block"
 import {
   conflictCapReached,
   failingUpdate,
@@ -76,6 +78,7 @@ import {
 } from "./store"
 import { comesFirst, waitingTurns } from "./turns"
 import { carriedBy, checksAreIn } from "./update"
+import { whyPull } from "./why-you"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -236,6 +239,9 @@ export async function listOpenPulls(
         fixingEnabled: true,
         requiredChecks: true,
         mergeWorkflows: true,
+        judgeWorkflows: true,
+        strategy: true,
+        rulesChooseDelivery: true,
         batching: true,
         slowChecks: true,
         connection: {
@@ -318,6 +324,7 @@ export async function listOpenPulls(
       prNumber: true,
       branch: true,
       strategy: true,
+      deliveryByRules: true,
       targetBranch: true,
       protectedFiles: true,
       protectedWhy: true,
@@ -378,6 +385,26 @@ export async function listOpenPulls(
         },
       })
     ).map((run) => [run.id, askedPermission(run)] as const),
+  )
+  // So are those the fixer would close: why Kaido did not is only in there.
+  const leftOpen = new Map(
+    (
+      await db.pullRun.findMany({
+        where: {
+          id: { in: [...pullRuns.values()].map(({ id }) => id) },
+          closeWhy: { not: null },
+          state: { not: "closed" },
+        },
+        select: { id: true, timeline: true },
+      })
+    ).map(
+      (run) =>
+        [
+          run.id,
+          timelineOf(run).findLast(({ event }) => event === CLOSE.left)
+            ?.detail ?? null,
+        ] as const,
+    ),
   )
   const opinions = Map.groupBy(
     await db.pullOpinion.findMany({
@@ -588,15 +615,17 @@ export async function listOpenPulls(
     const besides = found.filter(
       (other) => other.repoId === pull.repoId && !other.closed,
     )
+    const shared = () =>
+      sharedHead(pull.head, pull.from, {
+        defaultBranch: pull.from.pullRequestSnapshot?.mainBranch ?? null,
+        pullRequests: besides,
+      })
     const takesUp =
       care &&
       (onlyConflicts(pull)
         ? !unsolved
         : failingUpdate(pull) && !wasAt(ownRuns, pull.headSha)) &&
-      !sharedHead(pull.head, pull.from, {
-        defaultBranch: pull.from.pullRequestSnapshot?.mainBranch ?? null,
-        pullRequests: besides,
-      }) &&
+      !shared() &&
       triesOf(ownRuns, pull, false).allowed
     const carrier = takesUp ? carriedBy(pull, besides) : null
     const draft =
@@ -780,6 +809,38 @@ export async function listOpenPulls(
       createdAt: new Date(pull.createdAt),
     }
     const state = pullState(facts, fixer)
+    const whyYou =
+      state.state === "needs_you"
+        ? whyPull({
+            repo: pull.from,
+            care: Boolean(org?.pullCare),
+            judges,
+            github,
+            at: state,
+            action: ask?.recommended.action ?? null,
+            block,
+            stuck: pullRun ? stuckOf(pullRun) : null,
+            blockedOn: pullRun?.blockedOn ?? null,
+            fix: run ?? null,
+            touched: touched ?? null,
+            asked: ended && Boolean(pullRun?.ask),
+            step: step !== null,
+            red,
+            ownBranch: pull.ownBranch,
+            shared: red && shared(),
+            dropped: droppedByRenovate(pull),
+            close:
+              close && !close.older
+                ? { left: leftOpen.get(pullRun?.id ?? "") ?? null }
+                : null,
+            left: judged?.verdict === "person" ? judged.reason : null,
+            tried:
+              red &&
+              (wasAt(ownRuns, pull.headSha) ||
+                !triesOf(ownRuns, pull, false).allowed),
+            dayOver,
+          })
+        : null
     if (alone && !left && !held) conflicting.set(pull, facts)
     if (updates && !held) {
       if (carrier) carried.push(pull)
@@ -820,6 +881,7 @@ export async function listOpenPulls(
         withFixer: issue.fixerSince !== null,
       },
       ask,
+      whyYou,
       block,
       batch,
       onGithub,
@@ -911,6 +973,7 @@ export async function listOpenPulls(
       ...row,
       at,
       state: stateView(at),
+      whyYou: null,
       waitsFor: WAITS.solvesAfter(pull.base, turn.number),
       goesOnAt: turn.until.toISOString(),
     }

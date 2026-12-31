@@ -5,6 +5,7 @@ import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
 import { scheduleView } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
+import { whyVerdict } from "@/lib/core/review/why-you"
 import { readOptions, readsShown } from "@/lib/core/repos/reads"
 import { issuesIn, type IssueState } from "@/lib/core/state/read"
 import type { Reason } from "@/lib/core/state/types"
@@ -73,6 +74,16 @@ export async function itemsOf(
         askedBy: open?.run ?? null,
         fixerNote: said.note,
         ask: readStored(waiting?.ask),
+        /** Why the verdict that waits was not carried out. */
+        whyYou: waiting
+          ? await whyVerdict(db, {
+              issue: row,
+              app: row.app,
+              verdict: waiting,
+              recommended,
+              question: open !== null,
+            })
+          : null,
         closeAdvice: open && said.advice,
         fixerNoteStep: waiting?.fixerNoteStep ?? null,
         ...readsShown(waiting ?? undefined, recommended, readRepos),

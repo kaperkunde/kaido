@@ -71,6 +71,20 @@ const html = (over: Partial<CardView> = {}, page = false) =>
   renderToStaticMarkup(<WorkCard card={{ ...CARD, ...over }} page={page} />)
 
 describe("the card", () => {
+  it("says beside the question why a person is asked, with the setting", () => {
+    const whyYou = {
+      text: "Every merge is left to you.",
+      setting: { name: "What happens to fixes", href: "/fixes/setup" },
+    }
+    const shown = html({ whyYou })
+    expect(shown.indexOf(whyYou.text)).toBeGreaterThan(
+      shown.indexOf("Raise the limit?"),
+    )
+    expect(shown.indexOf(whyYou.text)).toBeLessThan(shown.indexOf(">Raise it<"))
+    expect(shown).toMatch(/href="\/fixes\/setup"[^>]*>Setting: What happens/)
+    expect(html({ whyYou, question: null })).not.toContain(whyYou.text)
+  })
+
   it("goes from the heading to one row of buttons, with nothing below", () => {
     const shown = html()
     const order = [

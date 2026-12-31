@@ -1,5 +1,6 @@
 import type { Decision } from "@/lib/core/contracts/verdict"
 import type { Owner, StateView } from "@/lib/core/state/types"
+import type { WhyYou } from "@/lib/core/contracts/why-you"
 import type { Severity } from "@/lib/generated/prisma/enums"
 
 /**
@@ -112,6 +113,8 @@ export type CardView = {
   /** Where a person can get on what it waits for: that one asks. */
   link?: { words: string; label: string; href: string } | null
   question: string | null
+  /** Why Kaido asks that and does not go on by itself. */
+  whyYou?: WhyYou | null
   /** To the question, the recommended one first. */
   answers: CardButton[]
   /** The others, in their fixed order. */

@@ -518,6 +518,28 @@ describe("the list of open pull requests", () => {
     })
   })
 
+  it("tells an assistant why a person is asked, with the setting", async () => {
+    const { repo } = await setup()
+    const caller = { db: test.db, admin: await makeAdmin(test.db) }
+    await stored(repo.id, [pull(1), pull(2, { checks: "running" as never })])
+    const { structuredContent } = await mcpCall(caller, "list_pull_requests")
+    const rows = (
+      structuredContent as {
+        pullRequests: { number: number; needsYou: boolean; whyYou: unknown }[]
+      }
+    ).pullRequests
+    for (const row of rows) {
+      expect(row.whyYou !== null, `#${row.number}`).toBe(row.needsYou)
+    }
+    expect(rows.find(({ number }) => number === 1)!.whyYou).toEqual({
+      text: expect.any(String),
+      setting: {
+        name: expect.any(String),
+        url: expect.stringMatching(/^http/),
+      },
+    })
+  })
+
   describe("for an agent", () => {
     const listed = async (orgId: string) => {
       const { slug } = await test.db.organization.findUniqueOrThrow({

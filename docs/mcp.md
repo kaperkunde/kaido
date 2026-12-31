@@ -63,6 +63,10 @@ the workflow has not finished a run since: nothing is to do, and nothing is
 proven yet. `failing` leaves those out, and those a person closed for another
 reason; `settled` counts them.
 
+`whyYou` in `get_issue`, `list_review_queue` and `list_pull_requests` says why a
+person is asked and Kaido does not go on by itself, with the setting that has
+them asked and its address where one does. Tell the person with the question.
+
 `leftOut` in `list_pull_requests`, `list_issues` and `list_fix_runs` names what
 belongs in the list but could not be given, and why. It is empty unless
 something is wrong in Kaido.
