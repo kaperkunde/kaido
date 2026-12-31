@@ -1426,7 +1426,9 @@ wizard does not take it for the user's own first app.
   command in one call, end once the work is pushed, and give up on a CI job that
   no machine picks up within 5 minutes. Kaido watches the checks of what was
   pushed, and reads the end of a turn as the end of the work, also where a
-  command still runs in the background.
+  command still runs in the background. The stop hook of a Claude cloud session
+  asks for a commit and a push at such an end. It belongs to the provider and
+  Kaido cannot change it, so the rule says to keep waiting instead.
 - A task that changes code also says what to do about a test that was broken
   before (`BROKEN_TEST_RULE`): leave it to a branch that fixes it, fix it only
   where the session's checks need that, or report it once. Sessions run at the

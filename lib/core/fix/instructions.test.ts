@@ -166,6 +166,8 @@ describe("waiting", () => {
       expect(task.split(WAITING_RULE)).toHaveLength(2)
     }
     expect(WAITING_RULE).toContain("Unless the team says otherwise")
+    // Claude's own stop hook asks for a push in the middle of a test run.
+    expect(WAITING_RULE).toMatch(/hook .* keep waiting: push only what you/)
   })
 })
 
