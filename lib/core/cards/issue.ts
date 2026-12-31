@@ -714,11 +714,13 @@ function questioned(facts: IssueCardFacts): Asked {
   if (!ask) return { summary, question: null, answers: [], covers: [] }
 
   if (!item.question) {
-    // Its words count while the button still answers them.
+    const asksRest = own && !move && TRY_AGAIN.asksRest(ask.question)
+    // Its words count while the button still answers them. What is left of an
+    // issue is named in a sentence ahead of the question (`askAboutRest`).
     const written =
       own &&
       !move &&
-      !questionProblem(ask.question) &&
+      (asksRest || !questionProblem(ask.question)) &&
       !OLD_QUESTIONS.includes(ask.question)
         ? ask.question
         : null
@@ -727,6 +729,15 @@ function questioned(facts: IssueCardFacts): Asked {
       question: own && (written ?? own.question),
       answers: [
         ...(own ? [own.button] : []),
+        ...(asksRest
+          ? [
+              actButton("answer", BUTTON.closeRest, {
+                do: "decide",
+                number: item.number,
+                decision: { kind: "close", reason: "fixed" },
+              }),
+            ]
+          : []),
         ...aheadButton(facts, own?.button),
         ...(facts.setUp
           ? [

@@ -391,12 +391,14 @@ wizard does not take it for the user's own first app.
   (`lib/core/review/try-again.ts`). A question and the status that says so are
   one write (`lib/core/review/put-question.ts`).
 - A merge closes the issue as fixed, unless something is left
-  (`lib/core/fix/rest.ts`): the session's note has the line `Still open:`, or a
+  (`lib/core/fix/rest.ts`): the session's note answers `Part left:` with yes, or a
   change that the fix needs in another repository stayed on the run unfiled.
   Then the issue stays open with a question (`askAboutRest`). The first yes does
   not count for the rest, so nothing starts by itself; a new run's task quotes
-  what was left. Only that one line counts, no other words of the note, and all
-  it can do is keep the issue open. What a fix does without (`aside`) or has as
+  what was left. Only that yes or no counts, and all it can do is keep the issue
+  open. `Still open:` says what is left: its first sentence stands ahead of the
+  question, beside which the card has "No, close it". In a note without the
+  answer, from before it was asked for, `Still open:` counts by its words. What a fix does without (`aside`) or has as
   an issue of its own holds nothing up.
 - A person's hold (`Issue.heldAt`, `PullHold`, `lib/core/issues/hold.ts`) lies
   over what is there and changes none of it, so its end puts everything back. A

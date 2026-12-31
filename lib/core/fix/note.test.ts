@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
-import { noteSection, readNote, readStillOpen } from "./note"
+import { TRY_AGAIN } from "@/lib/strings/state"
+
+import { nameOfRest, noteSection, readNote, readStillOpen } from "./note"
 
 const say = (text: string) => `KAIDO-NOTE\n${text}`
 
@@ -82,6 +84,9 @@ describe("what a note leaves open", () => {
     "Still open: none.",
     "Still open: Nothing else is left.\nChecked: it.",
     "Still open: n/a",
+    "Still open: Nothing of this issue. Apart from it, a test tool does not build.",
+    "Part left: no",
+    "Part left: No.\nStill open: A test tool does not build, which is another matter.",
   ])("is nothing for %j", (note) => {
     expect(readStillOpen(note)).toBeNull()
   })
@@ -90,6 +95,36 @@ describe("what a note leaves open", () => {
     const open = "Nothing bounds the queue yet"
     expect(readStillOpen(`Still open: ${open}`)).toBe(open)
     expect(readStillOpen("Still open: no limit yet")).toBe("no limit yet")
+    const some = "Nothing of this issue is solved on phones."
+    expect(readStillOpen(`Still open: ${some}`)).toBe(some)
+  })
+
+  it("is there after a yes, however it is worded", () => {
+    expect(readStillOpen("Part left: yes\nStill open: The cause.")).toBe(
+      "The cause.",
+    )
+    expect(readStillOpen("Part left: yes, the cause.")).toBe("the cause.")
+    expect(readStillOpen("Part left: yes\nStill open: none")).toBe(
+      TRY_AGAIN.unnamed,
+    )
+  })
+
+  it("keeps its answer when a long note is cut", () => {
+    const long = `Cause: ${"word ".repeat(600)}\n`
+    const no = readNote(say(`${long}Part left: no\nStill open: a tool.`))
+    expect(no).toMatch(/^Part left: no\n/)
+    expect(readStillOpen(no)).toBeNull()
+    const yes = readNote(say(`${long}Part left: yes\nStill open: a door.`))
+    expect(readStillOpen(yes)).toBe("a door.")
+  })
+
+  it("is named by its first sentence, where a card can show that", () => {
+    expect(nameOfRest("- the phone part is missing. It needs a list.")).toBe(
+      "The phone part is missing.",
+    )
+    expect(nameOfRest("The cause")).toBe("The cause.")
+    expect(nameOfRest("The loop in src/a.ts is there.")).toBeNull()
+    expect(nameOfRest("word ".repeat(60))).toBeNull()
   })
 
   it("outlives the cut of a long note", () => {

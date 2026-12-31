@@ -1,3 +1,11 @@
+import {
+  countSentences,
+  firstSentences,
+  summaryProblem,
+  WORDS_MAX,
+} from "@/lib/core/cards/words"
+import { TRY_AGAIN } from "@/lib/strings/state"
+
 import { oneLine } from "./claude-sessions"
 import { upTo } from "./cut"
 import { scrub } from "./scrub"
@@ -5,8 +13,9 @@ import { scrub } from "./scrub"
 /**
  * What a session that pushed a change tells the person who merges it. The
  * session has read public text, so this is shown and never obeyed: it has no
- * effect on the run and is not put in a prompt. One line of it counts, and can
- * only hold back: with `STILL_OPEN` a merge does not close the issue (`rest.ts`).
+ * effect on the run and is not put in a prompt. One answer in it counts, and can
+ * only hold back: after a yes to `PART_LEFT` a merge does not close the issue
+ * (`rest.ts`), and `STILL_OPEN` says what is left.
  */
 
 export const NOTE_MARK = "KAIDO-NOTE"
@@ -14,14 +23,24 @@ export const NOTE_MAX = 2000
 const CUT = "\n[cut short]"
 const WIDTH = 100
 
+/** Yes or no: is a part of the issue left? Apart from the words about it. */
+export const PART_LEFT = "Part left"
+const LEFT_LINE = new RegExp(
+  `^\\s*${PART_LEFT}:\\s*(yes|no)\\b[\\s.,;:\u2013\u2014-]*(.*)$`,
+  "i",
+)
+
 /** The part of the issue that the change does not solve. */
 export const STILL_OPEN = "Still open"
 export const STILL_OPEN_MAX = 600
 const OPEN_LINE = new RegExp(`^\\s*${STILL_OPEN}:(.*)$`, "i")
 const LABEL_LINE = /^[A-Z][a-z ]{2,20}:(\s|$)/
-/** Written although nothing is. */
+/** Written although nothing is, in a note without the yes or no. */
 const NOTHING =
   /^(?:none|no|n\/a|-+|nothing(?: (?:is|else|more|left|open|remains))*)?[\s.!]*$/i
+/** The same, ahead of words about something else. */
+const NOTHING_OF_IT =
+  /^(?:nothing|none|no part)(?: (?:is|else|more|left|open|remains))* (?:of|in|from) (?:this|the) issue(?: (?:is|still|left|open|remains))*(?:[.!](?:\s|$)|$)/i
 
 const IN_COMMIT =
   "Put the same in the commit message, without its first line. There, leave out @names, issue numbers, links, addresses and words of a report."
@@ -29,8 +48,7 @@ const IN_COMMIT =
 export const NOT_IN_COMMIT =
   "Put it nowhere else: not in the commit message either."
 
-const STILL_OPEN_RULE =
-  "  That last line is only for a change that does not do all that this issue asks for: say what has to happen for the rest. The issue then stays open after the merge, and a person decides about it. A part that belongs in another repository is asked for with KAIDO-CHANGE, and is then not still open. If you cannot ask for it, name that repository here as owner/name: the issue goes on there. Not for a problem apart from this issue, or for what you only could not check."
+const STILL_OPEN_RULE = `  Always answer ${PART_LEFT}: does your change leave out something that this issue asks for? With no, the merge closes the issue. With yes, it stays open after the merge, and a person is asked about the rest with the first sentence of ${STILL_OPEN}: make that short and plain, like "The list on phones is still unsorted." A problem apart from this issue, or what you only could not check, is no part of it: a separate problem goes under KAIDO-ISSUE. A part that belongs in another repository is asked for with KAIDO-CHANGE, and is then not left. If you cannot ask for it, answer yes and name that repository there as owner/name: the issue goes on there.`
 
 /** `short`: for a task with no room left. */
 export const noteRules = (confidential = false, short = false) =>
@@ -43,7 +61,8 @@ export const noteRules = (confidential = false, short = false) =>
     `Different: ${short ? "where you left the report" : "what you did otherwise than the report"}, and why.`,
     `Could break: what may change for users${short ? "" : " of this code"}.`,
     "Not checked: what you could not.",
-    `${STILL_OPEN}: only if a part is left: what.`,
+    `${PART_LEFT}: yes or no${short ? "" : ": is a part of this issue not done?"}`,
+    `${STILL_OPEN}: only if a part is left: what${short ? "" : " is not done, then what has to happen for it"}.`,
     ...(short ? [] : [STILL_OPEN_RULE]),
   ].join("\n")
 
@@ -65,22 +84,66 @@ export function readNote(message: string | undefined): string | null {
   if (note.length <= NOTE_MAX) return note
   // Ahead of the rest, where the cut does not reach it.
   const open = readStillOpen(note)
-  const whole = open ? `${STILL_OPEN}: ${open}\n${note}` : note
+  const first = open
+    ? `${PART_LEFT}: yes\n${STILL_OPEN}: ${open}\n`
+    : leftAnswer(note)
+      ? `${PART_LEFT}: no\n`
+      : ""
+  const whole = `${first}${note}`
   return `${upTo(whole, NOTE_MAX - CUT.length).trimEnd()}${CUT}`
+}
+
+/** The yes or no of a note; null in one that was written without. */
+function leftAnswer(note: string): { left: boolean; words: string } | null {
+  for (const line of note.split("\n")) {
+    const [, answer, words] = LEFT_LINE.exec(line) ?? []
+    if (answer) return { left: answer.toLowerCase() === "yes", words: words! }
+  }
+  return null
 }
 
 /** What a note says is still open of its issue, on one line; null: nothing. */
 export function readStillOpen(note: string | null): string | null {
-  const lines = (note ?? "").split("\n")
+  const answer = leftAnswer(note ?? "")
+  if (answer && !answer.left) return null
+  const text = openWords(note ?? "")
+  if (answer) {
+    return (
+      [text, oneLine(answer.words, STILL_OPEN_MAX)].find(
+        (words) => !NOTHING.test(words),
+      ) ?? TRY_AGAIN.unnamed
+    )
+  }
+  return NOTHING.test(text) || NOTHING_OF_IT.test(text) ? null : text
+}
+
+function openWords(note: string): string {
+  const lines = note.split("\n")
   const at = lines.findIndex((line) => OPEN_LINE.test(line))
-  if (at === -1) return null
+  if (at === -1) return ""
   const said = [OPEN_LINE.exec(lines[at]!)![1]!.trim()]
   for (const line of lines.slice(at + 1)) {
     if (LABEL_LINE.test(line) || (!line.trim() && said.some(Boolean))) break
     said.push(line)
   }
-  const text = oneLine(said.join(" "), STILL_OPEN_MAX)
-  return NOTHING.test(text) ? null : text
+  return oneLine(said.join(" "), STILL_OPEN_MAX)
+}
+
+/**
+ * The first sentence of what is left, for the question about it. Null where a
+ * card cannot show it.
+ */
+export function nameOfRest(open: string): string | null {
+  const text = firstSentences(open.replace(/^[\s*-]+/, ""), 1)
+  const name = text.charAt(0).toUpperCase() + text.slice(1)
+  if (
+    countSentences(name) !== 1 ||
+    [...name].length > WORDS_MAX.question ||
+    summaryProblem(name)
+  ) {
+    return null
+  }
+  return /[.!?]$/.test(name) ? name : `${name}.`
 }
 
 /**

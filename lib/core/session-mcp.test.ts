@@ -131,6 +131,7 @@ const NOTE = {
   checked: "A new test.",
   cause: "They were left out.",
 }
+const DONE = { ...NOTE, part_left: false }
 
 describe("the tools", () => {
   it("pass the catalogue checks, and are the ones the tasks name", async () => {
@@ -255,7 +256,7 @@ describe("the tools", () => {
     [
       "hand_over_change",
       {
-        ...NOTE,
+        ...DONE,
         problems: [
           { about: "app", package: "@acme/kit", title: "x", details: "y" },
         ],
@@ -263,12 +264,28 @@ describe("the tools", () => {
       "package: an npm name, and only with",
     ],
     ["hand_over_change", { checked: "x", cause: "y" }, "what"],
+    ["hand_over_change", NOTE, "part_left"],
+    [
+      "hand_over_change",
+      { ...DONE, still_open: "A test tool does not build." },
+      "still_open: only with part_left",
+    ],
+    [
+      "hand_over_change",
+      { ...NOTE, part_left: true },
+      "still_open: is missing",
+    ],
+    [
+      "hand_over_change",
+      { ...NOTE, part_left: true, still_open: "The loop in src/a.ts." },
+      "without a file name",
+    ],
     [
       "hand_over_change",
       Object.fromEntries(
-        ["what", "checked", "cause", "different"].map((name) => [
+        ["what", "checked", "cause", "different", "part_left"].map((name) => [
           name,
-          "x".repeat(590),
+          name === "part_left" ? false : "x".repeat(590),
         ]),
       ),
       "too long",
@@ -286,7 +303,7 @@ describe("the tools", () => {
     [
       "hand_over_change",
       {
-        ...NOTE,
+        ...DONE,
         problems: [{ about: "repository", title: "x", details: "y" }],
       },
       "repository",
@@ -294,7 +311,7 @@ describe("the tools", () => {
     [
       "hand_over_change",
       {
-        ...NOTE,
+        ...DONE,
         problems: [
           {
             about: "repository",
@@ -315,7 +332,7 @@ describe("the tools", () => {
     [
       "hand_over_change",
       {
-        ...NOTE,
+        ...DONE,
         problems: [{ about: "app", title: "x", details: "y", interface: "z" }],
       },
       "interface: only about repository",
@@ -324,7 +341,7 @@ describe("the tools", () => {
       (wrong): [string, Record<string, unknown>, string] => [
         "hand_over_change",
         {
-          ...NOTE,
+          ...DONE,
           problems: [
             {
               about: "repository",
@@ -341,7 +358,7 @@ describe("the tools", () => {
     [
       "hand_over_change",
       {
-        ...NOTE,
+        ...DONE,
         problems: [{ about: "app", title: "x", details: "y", aside: true }],
       },
       "aside: only about repository",
@@ -406,8 +423,9 @@ describe("a fix", () => {
     const { id, key, repo } = await running()
     const { failed, text } = await call("hand_over_change", {
       key,
-      ...NOTE,
+      ...DONE,
       protected: "None.",
+      part_left: true,
       still_open: "Old exports.",
       problems: [
         { about: "app", title: "The import is slow", details: "Tried: it." },
@@ -419,7 +437,7 @@ describe("a fix", () => {
     expect(await read(id)).toMatchObject({
       branch: BRANCH,
       mergeNote:
-        "Protected: None.\nWhat: Exports have attachments.\nChecked: A new test.\nCause: They were left out.\nStill open: Old exports.",
+        "Protected: None.\nWhat: Exports have attachments.\nChecked: A new test.\nCause: They were left out.\nPart left: yes\nStill open: Old exports.",
     })
     const found = await test.db.fixerFinding.findMany({
       where: { fixRunId: id },
@@ -431,7 +449,7 @@ describe("a fix", () => {
     const { id, key, repo } = await running()
     const { failed, text } = await call("hand_over_change", {
       key,
-      ...NOTE,
+      ...DONE,
       problems: [
         {
           about: "repository",
@@ -544,7 +562,7 @@ describe("a fix", () => {
     })
     await call("hand_over_change", {
       key,
-      ...NOTE,
+      ...DONE,
       problems: [
         {
           about: "repository",
@@ -712,7 +730,7 @@ describe("a pull request run", () => {
     const verdict = { key, outcome: "verdict_close", why: "Out of date." }
     const wrong = await call("end_pull_request_work", verdict)
     expect(wrong.text).toContain("asks for no verdict")
-    const issueTool = await call("hand_over_change", { key, ...NOTE })
+    const issueTool = await call("hand_over_change", { key, ...DONE })
     expect(issueTool.text).toContain("pull request")
     const { failed } = await call("end_pull_request_work", {
       key,

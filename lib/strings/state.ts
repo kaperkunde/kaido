@@ -141,6 +141,16 @@ export const TRY_AGAIN = {
   /** A merged fix that does not solve all of its issue. */
   rest: "Fix the rest too?",
   restIn: (repo: string) => `Fix the rest in ${repo}?`,
+  /** The same after a sentence that names what is left. */
+  restNamed: (left: string, repo: string | null) =>
+    `${left} Fix that${repo ? ` in ${repo}` : ""} too?`,
+  /** Whether a stored question is one of these. */
+  asksRest: (question: string) =>
+    /\bFix (?:that|the rest)(?: in \S+)?(?: too)?\?$/.test(question),
+  /** Beside such a question that names it. */
+  notAll: "A fix is merged that does not do all of this.",
+  /** A session said that a part is left, and not which. */
+  unnamed: "A part is left, and the fixer did not say which.",
   /** Why the rest is fixed in another repository, where nobody is asked. */
   goesOnIn: (repo: string, what: string) =>
     `A fix is merged, and the rest belongs in ${repo}. The fixer wrote: ${what}`,

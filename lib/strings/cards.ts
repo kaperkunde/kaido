@@ -44,6 +44,8 @@ export const BUTTON = {
     not_a_bug: "Close, no bug",
     spam: "Close as spam",
   },
+  /** The no to a question whether to fix the rest too. */
+  closeRest: "No, close it",
   allowOnce: "Allow once",
   allowAlways: "Always allow",
   dontAllow: "Don’t allow",
