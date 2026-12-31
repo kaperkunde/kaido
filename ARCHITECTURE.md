@@ -753,6 +753,12 @@ wizard does not take it for the user's own first app.
   `KAIDO-CLOSE:` does.
 - A head is judged once, until it changes or a person presses "Run the fixer". A
   person who stops the run or takes the merge back settles that head too.
+- No session starts to judge a green one where its end is known
+  (`lib/core/pulls/spare.ts`). A step outside the code comes first, which no
+  verdict gets past. Or the last session left it to a person, and since then it
+  was only rebased: same title and base, the same patches in every file, the
+  same rule, and no word of a person about it. The run then ends with what that
+  session said. What cannot be compared is judged.
 - The default branch is the truth, however work got there
   (`lib/core/pulls/in-main.ts`). The forge settles only pull requests into the
   branch that was pushed to. So each read of the open ones, which a push to the
