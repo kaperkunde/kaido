@@ -11,6 +11,10 @@ export const CLONE_PUBLIC_RULE =
 export const PUBLIC_RULE =
   "- What is not public stays out of public repositories. If others than the team can read the repository you push to, check before the change, and again before you push, that no code, setting, name or internals that are not meant to be public get into it, wherever you have them from. The team's instructions may say where that line is. If you are not sure, do not push that part: end with needs_person, say what it is and where it would go, and ask whether it may be public."
 
+/** The same where the rest is looked up (`fix/topics.ts`). */
+export const BRIEF_PUBLIC_RULE =
+  "- Nothing that is not meant to be public gets into a repository that others can read: no code, setting, name or internals, wherever you have them from. Check before you push. If you are not sure, leave it out and ask with needs_person."
+
 /** The same for a task without room. */
 export const SHORT_PUBLIC_RULE =
   "- Put nothing that is not meant to be public into a repository that others can read. If you are not sure, leave it out and ask with needs_person."

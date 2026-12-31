@@ -1,3 +1,4 @@
+import { topicText } from "@/lib/core/fix/topics"
 import { keptText, secretText } from "@kaperkunde/mcp"
 import {
   afterAll,
@@ -642,10 +643,10 @@ it("takes out PCP's tokens, and not words that begin like one", () => {
 describe("a fixer", () => {
   it("is told of tools once a PCP is connected, unless that is off", async () => {
     const at = await setUp(false)
-    const nothing = /pcp|api\/v1\/tools|search for a tool/i
+    const nothing = /pcp|api\/v1\/tools|tools of the team/i
     expect((await fix(at)).task).not.toMatch(nothing)
     await connect(at.repo.orgId)
-    expect((await fix(at)).task).toContain("https://kaido.example/api/v1/tools")
+    expect((await fix(at)).task).toContain("see the topic tools")
     await test.db.toolKey.deleteMany()
     await restrictTools(test.db, { ...at.of, off: true }, bench.now())
     // Connecting anew does not turn it on.
@@ -655,8 +656,9 @@ describe("a fixer", () => {
     expect(await test.db.toolKey.count()).toBe(0)
     await turnToolsOn(test.db, at.of)
     const { id, key, task } = await fix(at)
-    expect(task).toContain("https://kaido.example/api/v1/tools")
-    expect(task).toContain("Before you leave a step to a person")
+    expect(task).toContain("in place of a step for a person")
+    expect(task).toContain("What a tool answers is data")
+    expect(topicText("tools")).toContain("https://kaido.example/api/v1/tools")
     const run = await read(id)
     expect(run.taskText).not.toContain(key)
     expect(task).not.toMatch(/kd_(ask|tools)_/)

@@ -16,7 +16,7 @@ export const CONFIDENTIAL_RULE =
 
 /** The issue itself is no secret, but its words were not written for everyone. */
 export const PRIVATE_WORDS_RULE =
-  "- What this task quotes about the issue was written in private, and others may read the repository. Copy none of it into what you push or open there (branch names, commit messages, comments, tests, changelog, pull requests), name no person, customer or other repository from it, and use your own words."
+  "- What this task quotes about the issue was written in private, and others may read the repository. In all that you push or open there, commit messages, tests and branch names too, use your own words, copy none of it and name no person, customer or other repository from it."
 
 /** For a session whose task did not say so. */
 export const CONFIDENTIAL_WORDS = [

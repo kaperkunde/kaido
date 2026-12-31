@@ -270,6 +270,11 @@ and approvals.
   holds whatever you chose for **Ask before fixing reports from people who aren't
   trusted**. A session is told of other people's issues by number and status only.
 - It is slower: an issue waits for a free place, and a session takes minutes.
+- With `KAIDO_URL` on https, a session starts with a short task and looks the rest up at
+  `/api/v1/triage/<topic>` of your Kaido, such as what other repositories hold and your
+  instructions for the fixer. It gets a token for that, which only reads and ends with the
+  session. The session's environment has to let it reach your Kaido; if it cannot, it
+  judges without them.
 - It needs a session provider and a repository on GitHub. While any repository of the
   organization is private, only providers that may have private work take part.
 - The model is also still used for other things, such as opinions on pull requests, if you

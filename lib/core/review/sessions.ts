@@ -42,6 +42,7 @@ import { FIXERS } from "@/lib/strings/fixers"
 import { BY_SESSION } from "@/lib/strings/review"
 
 import type { Answer } from "./answer"
+import { newDocsCall } from "./docs"
 import { lookAt, passToModel, readVerdict, settleVerdict } from "./run"
 import { REVIEWABLE } from "./select"
 import { endTriage } from "./session-queue"
@@ -108,6 +109,7 @@ const NO_SESSION = {
   askedAgain: false,
   bare: Prisma.DbNull,
   heardAt: null,
+  docsHash: null,
   startedAt: null,
 } satisfies Change
 
@@ -242,7 +244,8 @@ async function start(
     return
   }
   const repo = await db.repo.findUniqueOrThrow({ where: { id: row.repoId } })
-  const task = triageTask(looked, status.taskChars ?? Infinity)
+  const docs = newDocsCall()
+  const task = triageTask(looked, status.taskChars ?? Infinity, docs)
   // Stored before the call: a crash during it still counts as a try.
   const starting = await write(db, row, {
     ...NO_SESSION,
@@ -250,6 +253,7 @@ async function start(
     attempts: row.attempts + 1,
     seenAt: looked.issue.updatedAt,
     shown: looked.shown,
+    docsHash: docs?.hash ?? null,
     fixerId: seat.id,
     fixerName: seat.name,
     fixerModel: null,

@@ -11,7 +11,7 @@ import {
 
 import { requestMerge } from "@/lib/core/pulls/merge"
 import { FIX_END_TOOLS } from "@/lib/core/fix/task"
-import { DOCS_TOOL, TOPICS, topicText } from "@/lib/core/fix/topics"
+import { DOCS_TOOL, topicsHere, topicText } from "@/lib/core/fix/topics"
 import { PULL_END_TOOLS } from "@/lib/core/pulls/task"
 import { resetEnv } from "@/lib/env"
 import type { Repo } from "@/lib/generated/prisma/client"
@@ -155,7 +155,7 @@ describe("the tools", () => {
   })
 
   it("give a topic to look up without a key", async () => {
-    for (const topic of TOPICS) {
+    for (const topic of await topicsHere(test.db)) {
       const { failed, text } = await call(DOCS_TOOL, { topic })
       expect(failed).toBe(false)
       expect(JSON.parse(text)).toEqual({ text: topicText(topic) })

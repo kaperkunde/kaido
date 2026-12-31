@@ -46,12 +46,12 @@ const HOW = [
  */
 export const CLOSE_MARK = "KAIDO-CLOSE:"
 
+/** Also in the topic on asking (`topics.ts`). */
+export const NEEDS_PERSON =
+  "needs_person: only when (a) you could not make the problem happen and found no cause: say what you tried; (b) the cause is outside this repository, or these rules forbid the change: say where or which; (c) only a person can do a step, like a setting, permission, secret or sign-in: say exactly what and where; or (d) the team asked to be asked, or a choice about scope that the code, its docs and the team's comments do not settle changes what users get, breaks what others rely on, or goes well beyond the issue: ask one question. A hard problem, or a choice between ways to solve it, is no reason: decide it yourself."
+
 const rules = (ask: string[]) =>
-  [
-    ...HOW,
-    "  needs_person: only when (a) you could not make the problem happen and found no cause: say what you tried; (b) the cause is outside this repository, or these rules forbid the change: say where or which; (c) only a person can do a step, like a setting, permission, secret or sign-in: say exactly what and where; or (d) the team asked to be asked, or a choice about scope that the code, its docs and the team's comments do not settle changes what users get, breaks what others rely on, or goes well beyond the issue: ask one question. A hard problem, or a choice between ways to solve it, is no reason: decide it yourself.",
-    ...ask,
-  ].join("\n")
+  [...HOW, `  ${NEEDS_PERSON}`, ...ask].join("\n")
 
 export const ABANDON_RULES = rules(ASK_RULES)
 
@@ -59,6 +59,12 @@ export const ABANDON_RULES = rules(ASK_RULES)
 export const SHORT_ABANDON_RULES = rules([
   "  First finish and push all that does not need it. Put what to do or answer, why, and the options on its own last line.",
 ])
+
+/** For a session that looks the rest up. */
+export const BRIEF_ABANDON_RULES = [
+  ...HOW,
+  "  needs_person: you found no cause, it is outside this repository, these rules forbid the change, only a person can do a step, the team wants to be asked, or nothing settles a choice about scope that changes much for users. A hard problem is no reason. First push what does not need it.",
+].join("\n")
 
 /**
  * Beside the rules above, where a task has room. The other two reasons close

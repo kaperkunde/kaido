@@ -1,10 +1,30 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest"
 
 import { resetEnv } from "@/lib/env"
+import {
+  BROKEN_TEST_RULE,
+  FRESH_BASE_RULE,
+  READING_RULE,
+  TEST_RULE,
+  WAITING_RULE,
+} from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
+import { createTestDb, type TestDb } from "@/test/db"
+import { makeOrg } from "@/test/factories"
 
 import { ASK_MARK } from "./ask"
+import { NEEDS_PERSON } from "./abandon"
 import { CHANGE_MARK } from "./companion"
 import { FINDING_MARK } from "./findings"
+import { STILL_OPEN_RULE } from "./note"
 import { handleDocs, topicText, TOPICS } from "./topics"
 import { readWait } from "./wait"
 
@@ -18,13 +38,23 @@ afterEach(() => {
   resetEnv()
 })
 
+let test: TestDb
+beforeAll(async () => {
+  test = await createTestDb()
+})
+afterAll(() => test.close())
+
 const get = (topic: string) =>
-  handleDocs(new Request(`https://kaido.example/api/v1/docs/${topic}`), topic)
+  handleDocs(
+    test.db,
+    new Request(`https://kaido.example/api/v1/docs/${topic}`),
+    topic,
+  )
 
 describe("a topic to look up", () => {
   it("is plain text that takes no key", async () => {
-    for (const topic of TOPICS) {
-      const response = get(topic)
+    for (const topic of TOPICS.filter((one) => one !== "tools")) {
+      const response = await get(topic)
       expect(response.status).toBe(200)
       expect(response.headers.get("content-type")).toContain("text/plain")
       expect(await response.text()).toBe(`${topicText(topic)}\n`)
@@ -32,9 +62,29 @@ describe("a topic to look up", () => {
   })
 
   it("says which there are where there is none by that name", async () => {
-    const response = get("constructor")
+    const response = await get("constructor")
     expect(response.status).toBe(404)
     expect(await response.text()).toContain("other_repositories")
+  })
+
+  it("tells of the tools of a PCP only where one is connected", async () => {
+    const without = await get("tools")
+    expect(without.status).toBe(404)
+    expect(await without.text()).not.toContain("tools")
+    const { id: orgId } = await makeOrg(test.db)
+    await test.db.pcpConnection.create({
+      data: {
+        orgId,
+        address: "https://pcp.example",
+        metadata: {},
+        clientId: "kaido",
+        tokensBox: "sealed",
+      },
+    })
+    const found = await get("tools")
+    expect(found.status).toBe(200)
+    expect(await found.text()).toContain("https://kaido.example/api/v1/tools")
+    await test.db.pcpConnection.deleteMany()
   })
 
   it("has the forms and addresses that Kaido reads", () => {
@@ -45,6 +95,23 @@ describe("a topic to look up", () => {
     expect(topicText("problems")).toContain(FINDING_MARK)
     // Whether there are tools of a PCP, only the task of a run says.
     expect(topicText("access")).not.toContain('"tools"')
+  })
+
+  it("holds each longer rule that a task only names", () => {
+    const all = TOPICS.map(topicText).join("\n")
+    for (const rule of [
+      NEEDS_PERSON,
+      STILL_OPEN_RULE.trim(),
+      TEST_RULE,
+      BROKEN_TEST_RULE,
+      READING_RULE,
+      WAITING_RULE,
+      CLONE_PUBLIC_RULE,
+      "rerun-failed-jobs",
+      FRESH_BASE_RULE("<the branch your task names>"),
+    ]) {
+      expect(all).toContain(rule)
+    }
   })
 
   it("has the ways to wait that Kaido reads", () => {

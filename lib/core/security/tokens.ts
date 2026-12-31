@@ -7,6 +7,8 @@ export const OUTAGE_KEY_PREFIX = "kd_outage_"
 export const ASK_KEY_PREFIX = "kd_ask_"
 /** Works once (`lib/core/fix/run-key.ts`). */
 export const CODE_PREFIX = "kd_code_"
+/** Reads what a triage session may look up (`lib/core/review/docs.ts`). */
+export const TRIAGE_READ_PREFIX = "kd_triage_"
 export const TOOL_KEY_PREFIX = "kd_tools_"
 export const ADMIN_TOKEN_PREFIX = "kd_admin_"
 

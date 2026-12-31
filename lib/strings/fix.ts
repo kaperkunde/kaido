@@ -461,7 +461,7 @@ export const BROKEN_TEST_RULE =
  * command can stop it for a permission and its file tools do not.
  */
 export const SAVED_OUTPUT_RULE =
-  "- When long output was saved to a file for you, read and search it with your Read and Grep tools, never with a shell command: that can stop you for a permission."
+  "- Read and search output that was saved to a file for you with your Read and Grep tools: a shell command can stop you for a permission."
 
 /**
  * To every session: whole files fill its context, and it then reads the same
@@ -489,6 +489,16 @@ export const DIFF_RULE =
  */
 export const WAITING_RULE =
   "- Wait for a long command in one call, not with repeated sleeps or looks. Never end your turn while it runs: that counts as the end of your work. If a hook then asks you to commit or push, keep waiting: push only what you have checked. Once you have pushed, end at once and leave the checks to Kaido. If you need a CI job before that and no machine picks it up within 5 minutes, stop waiting and say so in your note."
+
+/**
+ * For a task whose session looks the rules above up (`fix/topics.ts`): what
+ * every session does, in one place.
+ */
+export const SHORT_DEFAULT_RULES = (branch: string) => [
+  "- Search first, then read only the lines that matter.",
+  `- When your change is done, merge the newest \`${branch}\` into your branch once. Then run lint, type checks and the tests your change is likely to break, not the full suite. Push, even if it has moved again.`,
+  "- Wait for a long command in one call. The end of your turn is the end of your work: never end it while one runs, also if a hook asks for a push. Once you have pushed, end and leave the checks to Kaido.",
+]
 
 /** Checks that are queued: no machine is free to run them. */
 export const MACHINE = {

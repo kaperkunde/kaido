@@ -19,10 +19,10 @@ const MARK = "Protected:"
 const WHY_MAX = 300
 
 /** For a session on work that a person wanted. */
-export const WORKFLOW_RULE = `- A person wanted this. If it needs a change to files matching \`${PROTECTED_WORKFLOWS}\`, make it yourself: do not ask. It is looked at before it merges. Never skip or weaken a check, widen permissions, or use a secret in a new place. Then start your note with a line \`${MARK} <which files and why, in one sentence>\`.`
+export const WORKFLOW_RULE = `- A person wanted this. If it needs a change to files matching \`${PROTECTED_WORKFLOWS}\`, make it yourself: do not ask. It is looked at before it merges. Never skip or weaken a check, widen permissions, or use a secret in a new place. Start your note with a line \`${MARK} <which files and why, in one sentence>\`.`
 
 export const PUSHED_WORKFLOW_RULE =
-  "- A pushed workflow can run with the repository's secrets before anybody looks: least permissions, no trigger that gives a fork's code secrets."
+  "- A pushed workflow can run with secrets before anybody looks: least permissions, no trigger that gives a fork's code secrets."
 
 /** Why the session changed them, from its note. Untrusted. */
 export function readProtectedWhy(note: string | null): string | null {
