@@ -11,6 +11,7 @@ import { fixerStatus } from "./connection"
 import { forgeFor } from "@/lib/core/forge"
 import { runJobs } from "@/lib/core/runner"
 import { pullRequestMerged } from "./hooks"
+import { endLeftSessions } from "./left-session"
 import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
 import { repairIssues } from "./repair"
@@ -138,6 +139,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
   await resumeHeld(db, now)
   await runJobs(db, now)
   await endIdlePause(db, now)
+  await endLeftSessions(db, now)
   await watchPullRequests(db, now)
   await watchPullChecks(db, now)
   await takeUpStopped(db, now)

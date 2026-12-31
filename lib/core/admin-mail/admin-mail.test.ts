@@ -314,6 +314,41 @@ describe("mail to admins", () => {
         expect(JSON.stringify(mail)).not.toContain(TITLE)
       })
 
+      it.each([
+        ["its title", { title: `${TITLE}, Kaido issue 7` }],
+        ["its branch", { head: "ana/kaido-7-mend" }],
+        ["the issue at the forge", { title: `${TITLE} (#31)` }],
+      ])("knows one that a person made by %s", async (_, names) => {
+        const { admin, issue } = await open(true)
+        const { repoId } = await db.fixRun.findFirstOrThrow({
+          where: { issueId: issue.id },
+        })
+        await db.issue.update({
+          where: { id: issue.id },
+          data: { number: 7, forgeRepoId: repoId, forgeNumber: 31 },
+        })
+        const { items } = await db.pullRequestSnapshot.findUniqueOrThrow({
+          where: { repoId },
+        })
+        const [pull] = items as object[]
+        const by = { ...pull, number: 10, head: "mine", ...names }
+        const other = {
+          ...pull,
+          number: 11,
+          head: "kaido-71",
+          title: "Update kaido to 7.1 (#310)",
+        }
+        await db.pullRequestSnapshot.update({
+          where: { repoId },
+          data: { items: [by, other] },
+        })
+        await listen(admin.id, "pull_opened")
+        await tick(db, after(1))
+        expect(JSON.stringify(mail)).not.toContain(TITLE)
+        expect(words(mail[0])).toContain("web PR 10 Confidential issue")
+        expect(words(mail[0])).toContain("Update kaido to 7.1 (#310)")
+      })
+
       it("has the title of any other", async () => {
         const { admin } = await open(false)
         await listen(admin.id, "pull_opened")

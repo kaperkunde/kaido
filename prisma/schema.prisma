@@ -410,6 +410,19 @@ model FixerProposal {
   problem        String?
 }
 
+/// A session that no fix run is on any more and that could not be stopped, as
+/// its provider did not answer. Kaido tries again (`lib/core/fix/left-session.ts`).
+model LeftSession {
+  id        String   @id @default(cuid())
+  /// The FixerConnection it is at.
+  fixerId   String
+  sessionId String
+  createdAt DateTime @default(now())
+  triedAt   DateTime @default(now())
+
+  @@unique([fixerId, sessionId])
+}
+
 /// A hashed bearer token for the admin MCP, for agents without OAuth.
 model AdminToken {
   id         String    @id @default(cuid())

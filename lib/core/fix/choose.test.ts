@@ -272,6 +272,58 @@ describe("in order", () => {
     expect((await read(id)).state).toBe("failed")
   })
 
+  it("waits for one that is out of usage when the other does not start", async () => {
+    await inOrder()
+    main.broken = "There is no environment for that repository."
+    second.plan = plan(100)
+    const { id, repo } = await queue({ parallelFixes: 1 })
+    for (let turn = 0; turn < 4; turn++) await pass()
+    expect(await read(id)).toMatchObject({
+      state: "queued",
+      blockedOn: FIXERS.onlyWaiting,
+      failedFixers: ["install"],
+    })
+    // It holds no place meanwhile.
+    main.broken = null
+    const next = await queue({ repo })
+    await pass()
+    expect((await read(next.id)).state).toBe("session_running")
+    await test.db.fixRun.delete({ where: { id: next.id } })
+
+    second.plan = plan(3)
+    now = new Date(RESET.getTime() + 5 * MINUTE)
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      fixerId: "second",
+    })
+  })
+
+  it("asks a person when that one does not start it either", async () => {
+    await inOrder()
+    main.broken = second.broken = "No."
+    second.plan = plan(100)
+    const { id } = await queue()
+    for (let turn = 0; turn < 4; turn++) await pass()
+    expect((await read(id)).state).toBe("queued")
+    second.plan = plan(3)
+    now = new Date(RESET.getTime() + 5 * MINUTE)
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({ state: "failed", error: "No." })
+  })
+
+  it("asks a person when that one is turned off meanwhile", async () => {
+    await inOrder()
+    main.broken = "No."
+    second.plan = plan(100)
+    const { id } = await queue()
+    for (let turn = 0; turn < 4; turn++) await pass()
+    await updateFixer(test.db, "second", { enabled: false })
+    await pass()
+    expect(await read(id)).toMatchObject({ state: "failed", error: "No." })
+  })
+
   it("passes over one that does not answer or is signed out", async () => {
     await inOrder()
     main.down = true

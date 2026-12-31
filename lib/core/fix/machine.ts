@@ -130,8 +130,21 @@ import {
   type Choice,
 } from "./choose"
 import { readyBase } from "./empty-repo"
-import { emptyOf, endedEmpty, spentIn, whyEmpty } from "./elsewhere"
-import { didNotStart, modelOf, noteModel } from "./ran-on"
+import {
+  emptyOf,
+  endedEmpty,
+  spentIn,
+  whyEmpty,
+  whyNoneLeft,
+} from "./elsewhere"
+import { endSession } from "./left-session"
+import {
+  didNotStart,
+  MAX_ATTEMPTS,
+  modelOf,
+  noteModel,
+  outOfTries,
+} from "./ran-on"
 import { fixerById, fixerIdOf, fixerOf } from "./fixer"
 import { pullRequestMerged } from "./hooks"
 import { buildWords, otherWork } from "./inflight"
@@ -244,8 +257,6 @@ import {
  */
 
 const MINUTE = 60_000
-/** A session is tried twice. */
-export const MAX_ATTEMPTS = 2
 /** How long a session may work. A blocked one waits as long as it takes. */
 export const SESSION_TIMEOUT_MS = 6 * 60 * MINUTE
 /** A session that waited longer than this is not gone back to. */
@@ -256,6 +267,8 @@ export const UNHEARD_MS = 10 * MINUTE
 export const NO_CHECKS_MS = 10 * MINUTE
 /** Checks appear one by one: with no list of them, wait before believing. */
 export const CI_SETTLE_MS = 2 * MINUTE
+/** How long no session provider may be able to take a run that has begun. */
+const NO_PROVIDER_MS = 60 * MINUTE
 /** How long the forge may keep refusing a step. */
 const FORGE_TIMEOUT_MS = 60 * MINUTE
 /** GitHub's compare lists no more files than this. */
@@ -464,6 +477,22 @@ async function waitEnded(
 const triedAgain = (run: FixRun) =>
   timelineOf(run).some(({ event }) => event.startsWith(TRY_AGAIN.goesOn()))
 
+/**
+ * No provider that may have the run can take its next session, while others can
+ * take other runs, so nothing else tells a person. After a while one is asked.
+ */
+async function noneTakes(db: Db, run: FixRun, now: Date, reason: string) {
+  if (timelineOf(run).at(-1)?.event !== FIXERS.noneNow) {
+    await move(db, run, { blockedOn: reason }, now, FIXERS.noneNow, reason)
+  } else if (stuck(run, FIXERS.noneNow, now, NO_PROVIDER_MS)) {
+    const ended = emptyOf(run)
+    const why = ended.length > 0 ? whyNoneLeft(ended, reason) : run.error
+    await fail(db, run, now, why ?? reason)
+  } else {
+    await move(db, run, { blockedOn: reason }, now)
+  }
+}
+
 /** Whether triage's verdict alone starts it: its first run, before any work. */
 const startsAlone = async (db: Db, run: FixRun): Promise<boolean> =>
   run.attempts === 0 &&
@@ -559,8 +588,14 @@ async function start(
   if (!choice.seat) {
     if ("reason" in choice) {
       const ended = emptyOf(run)
-      if (choice.spent && ended.length > 0) {
-        return fail(db, run, now, run.error ?? whyEmpty(ended, choice.reason))
+      if (choice.spent) {
+        const why = ended.length > 0 ? whyEmpty(ended, choice.reason) : null
+        return fail(db, run, now, run.error ?? why ?? choice.reason)
+      }
+      // One that has not begun holds no place, and says so in the queue.
+      const begun = run.state === "starting" || run.attempts > 0
+      if (begun && !choice.every) {
+        return noneTakes(db, run, now, choice.reason)
       }
       await move(db, run, { blockedOn: choice.reason }, now)
     }
@@ -573,7 +608,7 @@ async function start(
     await move(db, run, { blockedOn: reason }, now)
     return
   }
-  if (run.attempts >= MAX_ATTEMPTS) {
+  if (outOfTries(run)) {
     return fail(db, run, now, run.error ?? "The session could not be started.")
   }
   const base = await readyBase(db, run)
@@ -788,16 +823,27 @@ async function start(
     if (session.code === "CONFLICT") {
       return fail(db, starting, now, session.message)
     }
-    const { passed, data } = didNotStart(starting, run, seat)
-    if (!passed && starting.attempts >= MAX_ATTEMPTS) {
+    const { passed, waits, data } = didNotStart(starting, run, seat)
+    if (!passed && !waits && starting.attempts >= MAX_ATTEMPTS) {
       return fail(db, starting, now, session.message)
     }
     await move(
       db,
       starting,
-      { ...data, error: session.message },
+      {
+        ...data,
+        // The next one goes on from what is there.
+        branch: run.branch,
+        error: session.message,
+        // In the queue it holds no place meanwhile.
+        ...(waits ? { state: "queued" } : {}),
+      },
       now,
-      passed ? FIXERS.passedOver(seat.name) : "Session did not start",
+      waits
+        ? FIXERS.waitsForUsage(seat.name)
+        : passed
+          ? FIXERS.passedOver(seat.name)
+          : "Session did not start",
       session.message,
     )
     return
@@ -1284,7 +1330,10 @@ async function putAway(db: Db, run: FixRun, now: Date): Promise<boolean> {
     await move(db, run, { blockedOn: message }, now, NO_SESSION, message)
     return false
   }
-  return stuck(run, NO_SESSION, now, UNHEARD_MS)
+  if (!stuck(run, NO_SESSION, now, UNHEARD_MS)) return false
+  // The run goes on without it, and it is tried again apart from that.
+  if (!run.prNumber) await endSession(db, run, now)
+  return true
 }
 
 /**
@@ -1334,7 +1383,7 @@ async function notResumed(db: Db, run: FixRun, now: Date, why: string) {
     RESUME.failed,
     `${why} ${run.waitingSince ? WAIT.startsNew : RESUME.startsNew}`,
   )
-  if (again && run.state === "queued") await archiveSession(db, run)
+  if (again && run.state === "queued") await endSession(db, run, now)
 }
 
 const timeOf = (at: string | undefined): Date | null => {
@@ -1622,9 +1671,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
 
   const answer = await fixer.poll(run.sessionId)
   if (!answer.ok) {
-    return overdue
-      ? giveUp(db, run, now, answer.message)
-      : waitWith(db, run, now, answer.message)
+    if (!overdue) return waitWith(db, run, now, answer.message)
+    await giveUp(db, run, now, answer.message)
+    // It may work on, unseen. One with a pull request stays the run's own.
+    return run.prNumber ? undefined : endSession(db, run, now)
   }
   const polled = await heardReply(db, { fix: run }, answer, now)
   const fresh = heard(run, apart(polled).poll)

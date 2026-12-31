@@ -43,12 +43,18 @@ import {
   type FailedCheck,
 } from "@/lib/core/fix/failures"
 import { chooseFixer, environmentAt, type Choice } from "@/lib/core/fix/choose"
-import { didNotStart, modelOf, noteModel } from "@/lib/core/fix/ran-on"
+import {
+  didNotStart,
+  givenUpOn,
+  MAX_ATTEMPTS,
+  modelOf,
+  noteModel,
+  outOfTries,
+} from "@/lib/core/fix/ran-on"
 import { fixerById, fixerIdOf, fixerOf } from "@/lib/core/fix/fixer"
 import {
   CI_SETTLE_MS,
   judgeChecks,
-  MAX_ATTEMPTS,
   NO_SESSION,
   SESSION_TIMEOUT_MS,
   UNHEARD_MS,
@@ -1112,6 +1118,11 @@ async function start(
   if (choice && !choice.seat) {
     if ("reason" in choice) {
       const { reason } = choice
+      // Those that did not start it had their tries, and no other can take it.
+      if (givenUpOn(run).length > 0 && (choice.spent || !choice.every)) {
+        await sessionFailed(db, run, now, run.error ?? reason)
+        return
+      }
       await movePull(db, run, { blockedOn: reason, error: null }, now)
       return
     }
@@ -1144,7 +1155,7 @@ async function start(
     )),
   ]
   if (!seat) return goOn(db, run, run.sessionId!, stopped!, wrong, now)
-  if (run.attempts >= MAX_ATTEMPTS) {
+  if (outOfTries(run)) {
     await sessionFailed(db, run, now, run.error ?? PULL_RUN.noSession)
     return
   }
@@ -1246,10 +1257,10 @@ async function start(
       await noteRefusal(db, seat.id, limit, now)
       return notTaken(db, starting, run, now)
     }
-    const { passed, data } = didNotStart(starting, run, seat)
+    const { passed, waits, data } = didNotStart(starting, run, seat)
     if (
       session.code === "CONFLICT" ||
-      (!passed && starting.attempts >= MAX_ATTEMPTS)
+      (!passed && !waits && starting.attempts >= MAX_ATTEMPTS)
     ) {
       await sessionFailed(db, starting, now, session.message)
       return
@@ -1257,9 +1268,17 @@ async function start(
     await movePull(
       db,
       starting,
-      { ...data, error: session.message },
+      {
+        ...data,
+        error: session.message,
+        ...(waits ? { state: "queued" } : {}),
+      },
       now,
-      passed ? FIXERS.passedOver(seat.name) : "Session did not start",
+      waits
+        ? FIXERS.waitsForUsage(seat.name)
+        : passed
+          ? FIXERS.passedOver(seat.name)
+          : "Session did not start",
       session.message,
     )
     return

@@ -1076,7 +1076,7 @@ export const retryRun = defineAction({
     provider: id
       .optional()
       .describe(
-        "The id of the session provider it should go to, from get_fixer_status. Left out: Kaido chooses, and one that failed at it comes last.",
+        "The id of the session provider it should go to, from get_fixer_status. If it is out of usage, the run waits for it. Left out: Kaido chooses, and one that failed at it comes last.",
       ),
   }),
   output: z.object({ runId: z.string(), number: z.number().int() }),
