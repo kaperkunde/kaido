@@ -12,6 +12,7 @@ import {
   approvePcpAction,
   discardPcpProposalAction,
 } from "@/lib/actions/pcp"
+import { shown } from "@/lib/core/pcp/shown"
 import { paths } from "@/lib/core/urls"
 import { FIXERS } from "@/lib/strings/fixers"
 import { PCP } from "@/lib/strings/pcp"
@@ -168,14 +169,19 @@ export function ToolsRequest({ asked }: { asked: ToolsAsked | null }) {
       <ul className="flex flex-col gap-4 text-sm">
         {apps.map((app) => (
           <li key={app.slug} className="flex flex-col gap-1">
-            <h2 className="wrap-anywhere">{app.name}</h2>
+            <h2 className="wrap-anywhere">{shown(app.name)}</h2>
+            <p className="text-muted-foreground font-mono wrap-anywhere">
+              {app.slug}
+            </p>
             {line(app.enabled ? copy.isOn : copy.turnsOn)}
             {line(app.tools.length > 0 ? copy.without : copy.none)}
             {app.tools.length > 0 && (
               <ul className="flex flex-col gap-1">
                 {app.tools.map(({ tool, tier }) => (
                   <li key={tool}>
-                    <span className="font-mono wrap-anywhere">{tool}</span>{" "}
+                    <span className="font-mono wrap-anywhere">
+                      {shown(tool)}
+                    </span>{" "}
                     <span className="text-muted-foreground">
                       {PCP.tier[tier] ?? tier}
                     </span>

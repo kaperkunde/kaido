@@ -25,6 +25,7 @@ import {
 } from "./client"
 import { isConnected } from "./connection"
 import { cancelCalls, OPEN_CALLS } from "./open"
+import { shown } from "./shown"
 
 /**
  * One call of a PCP tool that a session asked for. Two gates, one after the
@@ -123,14 +124,7 @@ export async function mayUseTools(
  * The JSON as a person reads it before saying yes, and as it is sent. What
  * would not show is written out.
  */
-export const shownArgs = (args: unknown) =>
-  JSON.stringify(args, null, 2).replace(
-    /[\x7f-\x9f\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu,
-    (hidden) =>
-      [...Array(hidden.length).keys()]
-        .map((i) => `\\u${hidden.charCodeAt(i).toString(16).padStart(4, "0")}`)
-        .join(""),
-  )
+export const shownArgs = (args: unknown) => shown(JSON.stringify(args, null, 2))
 
 /** On the issue's timeline, and only the team reads that. */
 async function note(

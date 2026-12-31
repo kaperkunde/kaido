@@ -57,7 +57,7 @@ export const PCP = {
     none: "Each call still asks.",
     yes: "Yes, give all of this",
     given: "Done. You can go back to your assistant.",
-    over: "This request is not there any more: it was answered, or the PCP was disconnected.",
+    over: "This request is not there any more: it was answered, one of its apps was removed, or the PCP was disconnected.",
     discarded: "Discarded. Nothing was given.",
     apps: "Open the apps",
     waits: "Tools were asked for, and wait for your answer.",

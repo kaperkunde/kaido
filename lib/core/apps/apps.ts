@@ -5,6 +5,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { isUniqueViolation } from "@/lib/core/orgs/organizations"
 import { chooseSlug, RESERVED_APP_SLUGS } from "@/lib/core/orgs/slug"
+import { endToolProposals } from "@/lib/core/pcp/open"
 import { secretBox } from "@/lib/core/security/secrets"
 import { newSigningSecret } from "@/lib/core/security/hmac"
 import type { Db, DbTx } from "@/lib/db"
@@ -209,6 +210,7 @@ export async function removeApp(
     await tx.$queryRaw`SELECT "id" FROM "App" WHERE "id" = ${app.id} FOR UPDATE`
     if (!(await hasHistory(tx, app.id))) {
       await tx.app.deleteMany({ where: { id: app.id } })
+      await endToolProposals(tx, app)
       return ok({ outcome: "deleted" as const })
     }
     const running = await tx.fixRun.count({
@@ -219,6 +221,7 @@ export async function removeApp(
       where: { id: app.id, archivedAt: null },
       data: { archivedAt: now },
     })
+    await endToolProposals(tx, app)
     return ok({ outcome: "archived" as const })
   })
 }
