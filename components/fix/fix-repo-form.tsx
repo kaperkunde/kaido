@@ -58,6 +58,7 @@ export type FixRepo = {
   } | null
   batchWorkflow: string
   companions: string[]
+  companionsInSession: boolean
 }
 
 /** As many as `PARALLEL_MAX` (lib/core/fix/setup.ts). */
@@ -100,6 +101,7 @@ export function FixRepoForm({
     batchMax: repo.batchMax,
     slowChecks: repo.slowChecks.join(", "),
     companions: repo.companions.join("\n"),
+    companionsInSession: repo.companionsInSession,
   }
   const [changed, setChanged] = useState<Partial<typeof stored>>({})
   const form = { ...stored, ...changed }
@@ -153,7 +155,8 @@ export function FixRepoForm({
       | "onlyReproduced"
       | "mergeWorkflows"
       | "judgeWorkflows"
-      | "batching",
+      | "batching"
+      | "companionsInSession",
     label: string,
     hint: string,
     indent = "",
@@ -451,6 +454,11 @@ export function FixRepoForm({
             onChange={(event) => set("companions", event.target.value)}
           />
         </Field>
+        {box(
+          "companionsInSession",
+          SETUP.companionsInSession,
+          SETUP.companionsInSessionHint,
+        )}
       </Disclosure>
 
       <Disclosure

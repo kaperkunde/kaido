@@ -567,6 +567,11 @@ export const getFixSetup = defineAction({
           .describe(
             "Repositories in which a fix here may have a change made without a person's approval, by a session of its own.",
           ),
+        companionsInSession: z
+          .boolean()
+          .describe(
+            "The fix's own session may make a matching change in those, with a pull request there.",
+          ),
         /** Names of the apps using it: the settings are theirs together. */
         apps: z.array(z.string()),
       }),
@@ -650,6 +655,7 @@ export const getFixSetup = defineAction({
           batchTrial: trialView(repo.mergeBatches[0]),
           batchWorkflow: workflowLines(repo.slowChecks),
           companions: repo.companions,
+          companionsInSession: repo.companionsInSession,
           apps: repo.apps.map((link) => link.app.name).sort(),
         }
       }),
@@ -782,6 +788,12 @@ export const updateFixSetup = defineAction({
       .optional()
       .describe(
         "Linked repositories, as \"owner/name\", in which a fix here may have a change made without a person's approval. Only where the work goes back to trusted reports alone, or keyed ones too with askUntrusted off (get_rules). A separate session makes it, under that repository's own fix setup, and it does not hold the other way round. What a repository that may be private asks of one others can see still waits for a person. Only when a person asked for that. Empty clears it. Left out: unchanged.",
+      ),
+    companionsInSession: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the fix's own session may make a matching change in the companions that triage or a person marked with changes: it pushes one more branch there and opens a pull request, which lands by that repository's rules. For pairs such as an app and its server. The same limits hold as for companions; where they do not allow it, a separate session makes the change as before. The session provider's GitHub account needs write access there. Off without companions. Only when a person asked for that. Left out: unchanged.",
       ),
   }),
   output: z.object({ repoId: z.string() }),
