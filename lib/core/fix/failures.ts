@@ -33,7 +33,7 @@ export type FailedCheck = {
   url: string | null
   /** The job and step that failed, where the forge says. */
   step: string | null
-  /** The end of what it said. */
+  /** The first lines of what it said. */
   error: string | null
   /** Where it failed in a batch. */
   seen?: SeenInBatch
@@ -43,6 +43,8 @@ export type Failure = {
   checks: FailedCheck[]
   /** What the fixer said it did about it. */
   tried?: string | null
+  /** It was gone after that: what fails now is something new. */
+  solved?: boolean
 }
 
 /** Failures in all after which a person gets it, however they differ. */
@@ -50,7 +52,7 @@ export const FAILURES_MAX = 6
 /** As many failed checks are kept, and that much of what each said. */
 const CHECKS_MAX = 10
 const LINKS_MAX = 5
-const ERROR_LINES = 8
+const ERROR_LINES = 12
 const LINE_MAX = 200
 /** Room in a session's message for everything that failed before. */
 const EARLIER_MAX = 6000
@@ -84,7 +86,7 @@ export async function readFailures(
         why?.ok && why.output
           ? // By whole lines: a cut that moves would make two of one error.
             lines(scrub(why.output))
-              .slice(-ERROR_LINES)
+              .slice(0, ERROR_LINES)
               .map((row) => upTo(row, LINE_MAX))
               .join("\n")
           : null
@@ -185,6 +187,7 @@ export function earlierFailures(failures: Failure[]): string | null {
       `Failure ${index + 1}`,
       ...failure.checks.map(described),
       ...(failure.tried ? [`Tried: ${line(failure.tried, 1000)}`] : []),
+      ...(failure.solved ? ["That solved it."] : []),
     ].join("\n")
     if (kept.length > 0 && text.length > room) break
     kept.unshift(text)

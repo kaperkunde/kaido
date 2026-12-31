@@ -69,7 +69,9 @@ export const FAILURE_QUERY = `query($id: ID!) {
 fragment Failed on CheckRun {
   name conclusion title summary
   steps(first: 100) { nodes { name conclusion } }
-  annotations(first: 50) { nodes { annotationLevel title message } }
+  annotations(first: 50) { nodes {
+    annotationLevel title message path location { start { line } }
+  } }
 }`
 
 type Nodes<T> = { nodes: (T | null)[] | null } | null
@@ -129,8 +131,14 @@ type Failed = {
     annotationLevel: string | null
     title: string | null
     message: string
+    path?: string | null
+    location?: { start?: { line: number } | null } | null
   }>
 }
+
+type Note = NonNullable<
+  NonNullable<NonNullable<Failed["annotations"]>["nodes"]>[number]
+>
 
 type Answer<T> = {
   data?: T | null
@@ -307,6 +315,55 @@ export async function readGithubBranches(
   })
 }
 
+/** As many lines of all errors together are told, each up to this long. */
+const EXCERPT_LINES = 12
+const EXCERPT_WIDTH = 200
+const MORE = "There are more errors than these."
+/** What GitHub notes on every step that fails, whatever went wrong in it. */
+const ONLY_EXIT = /^Process completed with exit code \d+\.?$/
+
+const linesOf = (text: string | null | undefined) =>
+  (text ?? "").split(/\r?\n/).filter((line) => line.trim())
+
+/** Where it is and what it is called, then what it says, the first lines first. */
+function noteLines({ title, message, path, location }: Note): string[] {
+  const name = title?.trim() ?? ""
+  // GitHub's own notes are on a folder that is no place in the code.
+  const file = path && path !== ".github" ? path : ""
+  const line = location?.start?.line
+  const place = file && line ? `${file}:${line}` : file
+  const head =
+    file && name.startsWith(file)
+      ? `${place}${name.slice(file.length)}`
+      : file && name.includes(file)
+        ? name
+        : [place, name].filter(Boolean).join(" ")
+  const said = linesOf(message)
+  // Playwright begins with the name once more, as "1) name ─────".
+  const again = said[0]?.replace(/^\s*\d+\)\s+|[\s─]+$/g, "") === name
+  const [first = "", ...rest] = again ? said.slice(1) : said
+  if (!head) return [first, ...rest]
+  // On a line of its own where a long name would push the error out of it.
+  const joined = [head, first.trim()].filter(Boolean).join(": ")
+  return joined.length <= EXCERPT_WIDTH
+    ? [joined, ...rest]
+    : [head, first, ...rest].filter(Boolean)
+}
+
+/**
+ * Every error with its first lines, which name the test and what it expected.
+ * What follows is a diff or a stack that can fill all the room there is.
+ */
+function excerpt(notes: Note[]): string[] {
+  const telling = notes.filter((note) => !ONLY_EXIT.test(note.message.trim()))
+  const errors = (telling.length > 0 ? telling : notes).map(noteLines)
+  const each = Math.max(2, Math.floor(EXCERPT_LINES / errors.length))
+  const lines = errors.flatMap((error) => error.slice(0, each))
+  return lines.length > EXCERPT_LINES
+    ? [...lines.slice(0, EXCERPT_LINES - 1), MORE]
+    : lines
+}
+
 export async function describeGithubFailure(
   client: ForgeClient,
   suiteId: string,
@@ -335,13 +392,17 @@ export async function describeGithubFailure(
   const step = listOf(first.steps).find((row) =>
     FAILED.has(row.conclusion ?? ""),
   )
-  const lines = failed.flatMap((run) => [
-    run.title,
-    run.summary,
-    ...listOf(run.annotations)
-      .filter((note) => note.annotationLevel === "FAILURE")
-      .map((note) => [note.title, note.message].filter(Boolean).join(": ")),
-  ])
+  // The errors come first: whoever has less room cuts at the end.
+  const lines = [
+    ...excerpt(
+      failed.flatMap((run) =>
+        listOf(run.annotations).filter(
+          (note) => note.annotationLevel === "FAILURE",
+        ),
+      ),
+    ),
+    ...failed.flatMap((run) => [run.title, run.summary]),
+  ]
   return ok({
     step: step ? `${first.name}: ${step.name}` : first.name,
     output: lines.filter(Boolean).join("\n") || null,
