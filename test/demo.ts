@@ -37,6 +37,7 @@ export const DEMO_PATHS = [
   paths.issue(1),
   paths.issue(2),
   paths.issue(4),
+  paths.issue(6),
   paths.newIssue(),
   paths.pullRequests(),
   paths.pull(REPO_ID, 41),
@@ -288,6 +289,44 @@ export async function seedDemo(db: Db): Promise<void> {
       closedAt: ago(70),
     },
   )
+
+  // 6: its fixer asks to use a tool.
+  const broken = await addIssue(
+    {
+      text: "The shop does not start: it cannot load its kit.",
+      hours: 6,
+    },
+    {
+      title: "Kit 2.4 is missing",
+      status: "fix_running",
+      kind: "bug",
+      severity: "S2",
+      fixerSince: ago(1),
+      lastReviewedAt: ago(5),
+    },
+  )
+  const toolRun = await makeFixRun(db, {
+    issueId: broken.id,
+    repoId: repo.id,
+    state: "queued",
+    waitingForTools: true,
+    sessionId: "demo-session-2",
+    createdAt: ago(5),
+  })
+  await db.toolCall.create({
+    data: {
+      orgId: org.id,
+      fixRunId: toolRun.id,
+      tool: "registry/restore_version",
+      tier: "write",
+      inputSchema: "{}",
+      args: JSON.stringify({ package: "kit", version: "2.4.0" }, null, 2),
+      does: "bring version 2.4 of kit back into the registry",
+      why: "The shop needs it, and it was taken out by mistake.",
+      asked: true,
+      createdAt: ago(0.5),
+    },
+  })
 
   const pull = {
     isBot: false,

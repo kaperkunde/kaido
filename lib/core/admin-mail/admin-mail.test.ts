@@ -497,6 +497,50 @@ describe("mail to admins", () => {
       expect(mail).toHaveLength(2)
     })
 
+    it("which tool a fixer wants to use, and what for", async () => {
+      const admin = await makeAdmin(db)
+      const app = await makeApp(db)
+      const repo = await makeRepo(db, { orgId: app.orgId })
+      await listen(admin.id, "issue_needs_you")
+      await tick(db, after(1))
+      for (const confidential of [false, true]) {
+        const { id } = await makeIssue(db, {
+          appId: app.id,
+          status: "fix_running",
+          confidential,
+        })
+        const run = await makeFixRun(db, {
+          issueId: id,
+          repoId: repo.id,
+          state: "queued",
+          waitingForTools: true,
+        })
+        await db.toolCall.create({
+          data: {
+            orgId: app.orgId,
+            fixRunId: run.id,
+            tool: "docs/find",
+            tier: "read",
+            args: "{}",
+            does: "look up the limit",
+            why: "It is not in the code.",
+          },
+        })
+      }
+      await tick(db, after(2))
+      const asks = "May the fixer use docs/find to “look up the limit”?"
+      const lines = rowsOf(mail[0]).map(({ text }) => text)
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toContain(`(${asks})`)
+      expect(lines[1]).toMatch(/Confidential issue \(tool\)$/)
+
+      await changeMailSettings(db, admin.id, { daily: true }, START)
+      await tick(db, at("10T08:00:00"))
+      const details = rowsOf(mail[1], "Need you").map(({ detail }) => detail)
+      expect(details.filter((one) => one?.includes(asks))).toHaveLength(1)
+      expect(details.filter((one) => one?.startsWith("tool"))).toHaveLength(1)
+    })
+
     it("is found for each kind", async () => {
       const admin = await makeAdmin(db, { createdAt: after(-60) })
       const kinds = ADMIN_EVENTS.filter((event) => !event.endsWith("needs_you"))
