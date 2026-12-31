@@ -1,7 +1,8 @@
 import { forgeFor } from "@/lib/core/forge"
 import { fixRunSettled } from "@/lib/core/review/hooks"
+import { HELD_BY, waitsForAny } from "@/lib/core/issues/held"
 import { withIssueLock } from "@/lib/core/issues/lock"
-import { stillWaits } from "@/lib/core/review/hold"
+import { stillHeld } from "@/lib/core/review/hold"
 import { askToTryAgain, lastFix } from "@/lib/core/review/try-again"
 import { issueStates } from "@/lib/core/state/read"
 import type { Db } from "@/lib/db"
@@ -174,8 +175,8 @@ async function ownerless(db: Db, now: Date) {
 }
 
 /**
- * The fixer goes on by itself: the reporter answered, or the issue it was to
- * wait for is over. Triage does the same for what is still its own.
+ * The fixer goes on by itself: the reporter answered, or the issue or pull
+ * request it was to wait for is over. Triage does the same for what is still its own.
  */
 async function goesOn(db: Db, now: Date) {
   const rows = await db.issue.findMany({
@@ -187,19 +188,19 @@ async function goesOn(db: Db, now: Date) {
         where: { state: { not: "replaced" } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 1,
-        select: { kind: true, waitsForId: true, createdAt: true },
+        select: { kind: true, createdAt: true, ...HELD_BY },
       },
     },
   })
   await each("going on", rows, async ({ id, answeredAt, verdicts }) => {
     const [latest] = verdicts
-    const waitsForId = latest?.kind === "hold" ? latest.waitsForId : null
-    const over = waitsForId && !(await stillWaits(db, id, waitsForId))
+    const by = latest?.kind === "hold" && waitsForAny(latest) ? latest : null
+    const over = by && !(await stillHeld(db, id, by))
     const live = await liveRun(db, id)
     const last = live ?? (await lastFix(db, id))
     const said =
       answeredAt && (!last?.finishedAt || answeredAt > last.finishedAt)
-    if (!last || !(over || (said && !waitsForId))) return
+    if (!last || !(over || (said && !by))) return
     await withIssueLock(id, async () => {
       const issue = await db.issue.findUnique({ where: { id } })
       if (issue?.status !== "open" || issue.heldAt) return

@@ -90,6 +90,17 @@ export const HOLD = {
   unknown: (number: number) => `There is no issue #${number}.`,
   nothingToWaitFor: (number: number) =>
     `Nothing to wait for: #${number} is solved or closed, its app is archived, or it waits for this issue itself.`,
+  untilPull: (repo: string, number: number) =>
+    `hold until ${repo} PR ${number} is merged`,
+  oneOnly: "Name an issue or a pull request to wait for, not both.",
+  unknownRepo: (repo: string) =>
+    `There is no GitHub repository ${repo} in this organization, or several have that name. Write it as owner/name.`,
+  unknownPull: (repo: string, number: number) =>
+    `There is no pull request ${number} in ${repo}.`,
+  pullIsOver: (repo: string, number: number) =>
+    `Nothing to wait for: pull request ${number} in ${repo} is merged or closed, or it is the fix of this issue or of one that waits for it.`,
+  fixerElsewhere:
+    "The fixer has a session for this issue, and that can wait only for a pull request in its own repository. Stop the fix first, or wait for an issue.",
   mainBranch:
     "This issue cannot wait for another: Kaido closes it by itself once the branch passes.",
 }

@@ -642,6 +642,14 @@ function suggested(facts: IssueCardFacts): {
         covers: [],
       }
     case "hold":
+      if (recommended.waitsForPull) {
+        const { repo, number: pull } = recommended.waitsForPull
+        return {
+          question: QUESTION.waitForPull(shortRepo(repo), pull),
+          button: approve(BUTTON.waitForPull(shortRepo(repo), pull)),
+          covers: [],
+        }
+      }
       return recommended.waitsFor
         ? {
             question: QUESTION.waitFor(recommended.waitsFor),

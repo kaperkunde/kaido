@@ -38,6 +38,8 @@ export const BUTTON = {
   sameAs: (number: number) => `Same as #${number}`,
   reopenOther: (number: number) => `Reopen #${number}`,
   waitFor: (number: number) => `Wait for #${number}`,
+  waitForPull: (repo: string, number: number) =>
+    `Wait for ${repo} PR ${number}`,
   closeAs: {
     fixed: "Close as fixed",
     wont_fix: "Close as won’t change",
@@ -79,6 +81,8 @@ export const QUESTION = {
   reopen: (number: number) =>
     `Is this the same as #${number}, and should that one open again?`,
   waitFor: (number: number) => `Wait until #${number} is done?`,
+  waitForPull: (repo: string, number: number) =>
+    `Wait until ${repo} PR ${number} is merged?`,
   move: (app: string) => `Move this issue to ${app} and fix it there?`,
   app: "Which app is this about?",
   tool: "May the fixer use this tool?",

@@ -1,11 +1,11 @@
 import { LIVE } from "@/lib/core/apps/live"
 import { hasNews } from "@/lib/core/intake/exact"
-import { heldFor } from "@/lib/core/issues/held"
+import { HELD_BY, heldFor, waitsForAny } from "@/lib/core/issues/held"
 import { heardOn } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
 import type { IssueStatus, Prisma } from "@/lib/generated/prisma/client"
 
-import { stillWaits } from "./hold"
+import { stillHeld } from "./hold"
 
 /** Which issues a run looks at. */
 
@@ -24,14 +24,14 @@ const judged = (orgId: string) =>
     heldAt: null,
   }) satisfies Prisma.IssueWhereInput
 
-/** Those held for another issue that no longer have to wait for it. */
+/** Those held for another issue or a pull request that no longer have to wait. */
 export async function issuesFreed(
   db: Db,
   orgId: string,
 ): Promise<{ id: string; number: number }[]> {
   const freed: { id: string; number: number }[] = []
-  for (const { id, number, waitsForId } of await heldFor(db, judged(orgId))) {
-    if (!(await stillWaits(db, id, waitsForId))) freed.push({ id, number })
+  for (const { id, number, by } of await heldFor(db, judged(orgId))) {
+    if (!(await stillHeld(db, id, by))) freed.push({ id, number })
   }
   return freed
 }
@@ -86,7 +86,7 @@ export async function issuesToReview(
       verdicts: {
         where: { state: { not: "replaced" } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { kind: true, waitsForId: true },
+        select: { kind: true, ...HELD_BY },
         take: 1,
       },
     },
@@ -100,10 +100,7 @@ export async function issuesToReview(
       !reviewed ||
       (issue.status === "open" &&
         latest?.kind === "hold" &&
-        !(
-          latest.waitsForId &&
-          (await stillWaits(db, issue.id, latest.waitsForId))
-        )) ||
+        !(waitsForAny(latest) && (await stillHeld(db, issue.id, latest)))) ||
       (await newToReview(db, issue, reviewed))
     ) {
       due.push({ id: issue.id, number: issue.number })

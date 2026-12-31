@@ -1,5 +1,5 @@
 import { why, type WhyYou } from "@/lib/core/contracts/why-you"
-import type { Decision } from "@/lib/core/contracts/verdict"
+import { isBareHold, type Decision } from "@/lib/core/contracts/verdict"
 import { aheadFrom } from "@/lib/core/fix/origin"
 import { movesTo } from "@/lib/core/issues/move"
 import { paths } from "@/lib/core/urls"
@@ -125,8 +125,6 @@ export async function whyVerdict(
   }
   if (!reviewRunId) return why(WHY_ISSUE.unknown)
   return why(
-    recommended?.kind === "hold" && !recommended.waitsFor
-      ? WHY_ISSUE.hold
-      : WHY_ISSUE.triage,
+    recommended && isBareHold(recommended) ? WHY_ISSUE.hold : WHY_ISSUE.triage,
   )
 }

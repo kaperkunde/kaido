@@ -83,8 +83,12 @@ export type IssueFacts = {
   planned: "running" | "soon" | "scheduled" | "unscheduled" | "off"
   /** What is asked now: the newest, as an older one is replaced. */
   question: { by: Owner; ready: boolean; at: Date } | null
-  /** The issue that a hold waits for. */
-  waitsFor: { name: string; release: boolean; at: Date } | null
+  /** The issue or the pull request that a hold waits for. */
+  waitsFor: {
+    name: string
+    reason: "issue" | "release" | "pull_request"
+    at: Date
+  } | null
   /** The fixer's run that counts: the live one, else the newest. */
   run: RunFacts | null
   /** What its open pull request is at, where nothing else is left. */
@@ -236,15 +240,8 @@ export function issueState(issue: IssueFacts, fixer: FixerFacts): State {
   }
   if (live) return live
   if (issue.waitsFor) {
-    const { name, release, at: since } = issue.waitsFor
-    return at(
-      "waiting",
-      release ? "release" : "issue",
-      owner,
-      "nobody",
-      since,
-      name,
-    )
+    const { name, reason, at: since } = issue.waitsFor
+    return at("waiting", reason, owner, "nobody", since, name)
   }
   const { answeredAt } = issue
   const since = run?.since ?? issue.fixerSince

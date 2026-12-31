@@ -23,6 +23,7 @@ import { readLeft } from "./confidential"
 import {
   decisionLabel,
   labelOfDecision,
+  pullHeldFor,
   readRecommended,
   shortRepo,
 } from "./labels"
@@ -109,6 +110,12 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
         ? numbers.get(verdict.duplicateOfId)
         : null,
       waitsFor: verdict.waitsForId ? numbers.get(verdict.waitsForId) : null,
+      waitsForPull: pullHeldFor({
+        waitsForPull: verdict.waitsForPull,
+        waitsForRepo: verdict.waitsForRepoId
+          ? { fullName: names.get(verdict.waitsForRepoId) ?? "" }
+          : null,
+      }),
       closeReason: verdict.closeReason,
       delivery: verdict.delivery,
       byRules: verdict.deliveryByRules,

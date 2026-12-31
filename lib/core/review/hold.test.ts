@@ -1,17 +1,29 @@
 import type { FakeLlm } from "@kaperkunde/ai/testing"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 
 import { closeIssue, getIssue, setVerdict } from "@/lib/core/actions/review"
 import { executeAction } from "@/lib/core/contracts/action"
 import { leadsTo } from "@/lib/core/fix/findings"
+import { shortRepo } from "@/lib/core/issues/labels"
 import { resetEnv } from "@/lib/env"
 import type { CloseReason, Issue } from "@/lib/generated/prisma/client"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
   makeApp,
+  makeConnection,
+  makeFixRun,
   makeIssue,
   makeOrg,
+  makeRepo,
   makeReport,
 } from "@/test/factories"
 import {
@@ -20,6 +32,8 @@ import {
   useFakes,
   useLlmEnv,
 } from "@/test/fakes"
+
+import { MINUTE, pullBench } from "@/test/pulls"
 
 import { approveReview } from "./execute"
 import { reviewIssue, reviewsIdle } from "./run"
@@ -34,6 +48,7 @@ describe("an issue that depends on another", () => {
   let test: TestDb
   let llm: FakeLlm
   let restore: () => void
+  let fakes: ReturnType<typeof useFakes>
   let requests: LlmRequest[]
   let answer: Record<string, unknown>
   let ctx: Parameters<typeof executeAction>[1]
@@ -41,7 +56,7 @@ describe("an issue that depends on another", () => {
   let appId: string
 
   beforeAll(async () => {
-    useFakes()
+    fakes = useFakes()
     test = await createTestDb()
     llm = await createFakeLlm()
     restore = useLlmEnv(llm.baseURL)
@@ -285,4 +300,221 @@ describe("an issue that depends on another", () => {
       })
     },
   )
+
+  describe("on a pull request", () => {
+    const LATER = 10 * MINUTE
+
+    /** The app's own repository and another app's, with an open one in each. */
+    async function repos() {
+      const connectionId = (await makeConnection(test.db, { orgId })).id
+      const other = await makeApp(test.db, { orgId })
+      const own = await makeRepo(test.db, { appId, connectionId })
+      const far = await makeRepo(test.db, { appId: other.id, connectionId })
+      const bench = pullBench(
+        () => test,
+        () => fakes,
+      )
+      bench.open(own.fullName, 7)
+      const pull = bench.open(far.fullName, 7)
+      return { own, far, pull }
+    }
+    const holdFor = (issue: Issue, repo: string, number = 7) =>
+      executeAction(setVerdict, ctx, {
+        number: issue.number,
+        decision: { kind: "hold", waitsForPull: { repo, number } },
+      })
+    const note = (issueId: string, body: string) =>
+      test.db.activityEntry.create({ data: { issueId, type: "note", body } })
+    const passLater = async (by: number) => {
+      const said = await tick(test.db, new Date(Date.now() + by))
+      await reviewsIdle()
+      return said
+    }
+
+    it.each([
+      ["merged", { merged: true, state: "closed" as const }, "merged"],
+      ["closed", { state: "closed" as const }, "closed without being merged"],
+    ])(
+      "is left alone until that one is %s, then reviewed at once",
+      async (_how, ends, now) => {
+        const { far, pull } = await repos()
+        const issue = await file()
+        await note(issue.id, `Wait for ${far.fullName} pull request 7.`)
+        answer = {
+          kind: "hold",
+          waitsForPull: { repo: far.fullName, number: 7 },
+        }
+        await reviewIssue(test.db, { issueId: issue.id })
+        expect(requests[0]!.prompt).toContain(
+          `- pull request 7 of ${far.fullName}: open`,
+        )
+        const name = `${shortRepo(far.fullName)} PR 7`
+        expect(
+          await executeAction(getIssue, ctx, { number: issue.number }),
+        ).toMatchObject({
+          issue: {
+            verdict: { label: `hold until ${name} is merged` },
+            state: { state: "waiting", reason: "pull_request" },
+          },
+        })
+        expect(await due()).toEqual([])
+        expect(await passLater(LATER)).toBe("idle")
+
+        Object.assign(pull, ends)
+        // It is not asked about each minute.
+        expect(await passLater(LATER + MINUTE)).toBe("idle")
+        answer = { kind: "close", reason: "wont_fix" }
+        expect(await passLater(2 * LATER)).toBe("1 started")
+        expect(requests).toHaveLength(2)
+        expect(requests[1]!.prompt).toContain(
+          `to wait for pull request 7 of ${far.fullName}, which is now ${now}`,
+        )
+      },
+    )
+
+    it("waits on while the forge does not answer, and not for one that is gone", async () => {
+      const { far } = await repos()
+      const issue = await file()
+      await holdFor(issue, far.fullName)
+      const spy = vi
+        .spyOn(fakes.forge, "getPullRequest")
+        .mockResolvedValue({ ok: false, code: "UNAVAILABLE", message: "Down." })
+      await passLater(LATER)
+      expect(spy).toHaveBeenCalledOnce()
+      expect(await due()).toEqual([])
+      spy.mockRestore()
+      fakes.forge.openPulls.delete(`${far.fullName}#7`)
+      await passLater(2 * LATER)
+      expect(requests).toHaveLength(1)
+    })
+
+    it("is free when the repository is", async () => {
+      const { far } = await repos()
+      const issue = await file()
+      await holdFor(issue, far.fullName)
+      await test.db.repo.delete({ where: { id: far.id } })
+      expect(await due()).toEqual([issue.number])
+    })
+
+    it("takes a short name, and refuses what cannot be waited for", async () => {
+      const { own, far, pull } = await repos()
+      const [issue, other] = [await file(), await file()]
+      const no = { ok: false, code: "INVALID" }
+      expect(await holdFor(issue, "acme/nothing")).toMatchObject(no)
+      expect(await holdFor(issue, far.fullName, 99)).toMatchObject(no)
+      expect(
+        await executeAction(setVerdict, ctx, {
+          number: issue.number,
+          decision: {
+            kind: "hold",
+            waitsFor: other.number,
+            waitsForPull: { repo: far.fullName, number: 7 },
+          },
+        }),
+      ).toMatchObject(no)
+      await holdFor(issue, shortRepo(far.fullName))
+      await holdFor(issue, far.fullName)
+      expect(await test.db.verdict.count()).toBe(1)
+      expect(await latest(issue.id)).toMatchObject({
+        waitsForPull: 7,
+        waitsForRepoId: far.id,
+      })
+      // The same number elsewhere is another one.
+      await holdFor(issue, own.fullName)
+      expect(await latest(issue.id)).toMatchObject({ waitsForRepoId: own.id })
+      pull.merged = true
+      expect(await holdFor(other, far.fullName)).toMatchObject(no)
+    })
+
+    it("waits for no circle", async () => {
+      const { far } = await repos()
+      const [first, second] = [await file(), await file()]
+      await makeFixRun(test.db, {
+        issueId: second.id,
+        repoId: far.id,
+        state: "merged",
+        prNumber: 7,
+      })
+      const no = { ok: false, code: "INVALID" }
+      expect(await holdFor(second, far.fullName)).toMatchObject(no)
+      expect((await holdFor(first, far.fullName)).ok).toBe(true)
+      expect(await leadsTo(test.db, first.id, second.id)).toBe(true)
+      expect(await hold(second, first.number)).toMatchObject(no)
+    })
+
+    it("is only held by the reviewer for one it was shown", async () => {
+      const { own, far } = await repos()
+      const named = await file(`After ${far.fullName}#7 and pull request 7`)
+      answer = { kind: "hold", waitsForPull: { repo: far.fullName, number: 7 } }
+      // A stranger's report does not open another app.
+      await reviewIssue(test.db, { issueId: named.id })
+      expect(await latest(named.id)).toMatchObject({ kind: "human_review" })
+      expect(requests[0]!.prompt).not.toContain(`of ${far.fullName}: open`)
+
+      const mine = await file("Only after pull request 7")
+      answer = { kind: "hold", waitsForPull: { repo: own.fullName, number: 7 } }
+      await reviewIssue(test.db, { issueId: mine.id })
+      expect(await latest(mine.id)).toMatchObject({
+        kind: "hold",
+        waitsForRepoId: own.id,
+      })
+    })
+
+    it("takes a person's yes to a suggested one", async () => {
+      const { own } = await repos()
+      const issue = await file("Only after pull request 7")
+      answer = {
+        kind: "human_review",
+        recommended: {
+          kind: "hold",
+          waitsForPull: { repo: own.fullName, number: 7 },
+        },
+        ask: {
+          summary: "Sync fails.",
+          question: "Wait for the pull request?",
+          recommended: { action: "hold" },
+        },
+      }
+      await reviewIssue(test.db, { issueId: issue.id })
+      const { id, name } = ctx.admin
+      const by = { userId: id, name }
+      expect(
+        await approveReview(test.db, { issueId: issue.id, by }),
+      ).toMatchObject({ ok: true })
+      expect(await latest(issue.id)).toMatchObject({
+        kind: "hold",
+        waitsForPull: 7,
+      })
+    })
+
+    it("has a fix that stopped wait, in its own repository only", async () => {
+      const { own, far } = await repos()
+      const issue = await file()
+      const run = await makeFixRun(test.db, {
+        issueId: issue.id,
+        repoId: own.id,
+        state: "paused",
+        sessionId: "session",
+        abandonReason: "needs_person",
+        waitedForPulls: [7, 5],
+      })
+      await test.db.issue.update({
+        where: { id: issue.id },
+        data: { fixerSince: new Date(), status: "waiting_review" },
+      })
+      expect(await holdFor(issue, far.fullName)).toMatchObject({
+        ok: false,
+        code: "CONFLICT",
+      })
+      expect(await holdFor(issue, own.fullName)).toMatchObject({ ok: true })
+      expect(
+        await test.db.fixRun.findUniqueOrThrow({ where: { id: run.id } }),
+      ).toMatchObject({
+        state: "queued",
+        waitingForPull: 7,
+        waitedForPulls: [5, 7],
+        abandonReason: null,
+      })
+    })
+  })
 })

@@ -114,6 +114,15 @@ const hold = z.object({
     .describe(
       "The number of an unsolved issue, of any app in the organization, that has to be solved first. The issue then waits for that one instead of the next run, and is reviewed again by itself once it is solved or closed.",
     ),
+  waitsForPull: z
+    .object({
+      repo: z.string().trim().min(1).max(200).describe("owner/name."),
+      number: z.number().int().min(1).max(2_147_483_647),
+    })
+    .optional()
+    .describe(
+      "In place of waitsFor: an open pull request, in any GitHub repository of the organization in Kaido, that has to be merged first. The issue is reviewed again by itself once it is merged or closed.",
+    ),
 })
 
 export const decisionSchema = z.discriminatedUnion("kind", [
@@ -124,6 +133,10 @@ export const decisionSchema = z.discriminatedUnion("kind", [
   hold,
 ])
 export type Decision = z.infer<typeof decisionSchema>
+
+/** A hold that names nothing it waits for, so only a person ends it. */
+export const isBareHold = (decision: Decision | VerdictInput): boolean =>
+  decision.kind === "hold" && !decision.waitsFor && !decision.waitsForPull
 
 const reasoning = z
   .string()

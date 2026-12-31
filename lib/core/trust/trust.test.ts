@@ -26,6 +26,7 @@ import { marked } from "@/lib/core/forge/marker"
 import { handleForgeWebhook } from "@/lib/core/forge/webhook"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
+import { lookAtHeldPulls } from "@/lib/core/review/hold"
 import { reviewIssue } from "@/lib/core/review/run"
 import { issuesToReview } from "@/lib/core/review/select"
 import { issueDetail } from "@/lib/core/issues/detail"
@@ -65,6 +66,17 @@ import { createRequest } from "./request"
 import { textHash } from "./text"
 
 const SAM = { login: "sam", id: 77, type: "User" }
+const PULL = {
+  state: "open" as const,
+  merged: false,
+  draft: false,
+  author: "sam",
+  base: "main",
+  ownBranch: true,
+  mergeable: true,
+  blocked: false,
+  headByPerson: true,
+}
 const KIM = { login: "kim", id: 88, type: "User" }
 
 let test: TestDb
@@ -509,16 +521,18 @@ describe("a trusted request", () => {
     expect(await latestVerdict(row.id)).toMatchObject({ kind })
   })
 
-  it("goes to a person where Kaido cannot tell which repository", async () => {
+  /** An admin's request, for an app with two repositories. */
+  async function requested(text: (at: Setup, second: string) => string) {
     const at = await setUp()
-    await makeRepo(test.db, {
+    const second = await makeRepo(test.db, {
       appId: at.app.id,
       connectionId: at.connection.id,
+      fixingEnabled: true,
     })
     const request = await createRequest(test.db, {
       orgId: at.org.id,
       app: at.app.slug,
-      text: "Add a dark mode",
+      text: text(at, second.fullName),
       by: at.by,
       throughMcp: false,
       now,
@@ -527,6 +541,55 @@ describe("a trusted request", () => {
     const issue = await test.db.issue.findUniqueOrThrow({
       where: { orgId_number: { orgId: at.org.id, number: request.number } },
     })
+    return { at, second, issue }
+  }
+
+  it("waits for a pull request without a person, then is fixed", async () => {
+    const { second, issue } = await requested(
+      (at, name) =>
+        `Change ${at.repo.fullName}. It waits for ${name} pull request 12.`,
+    )
+    const pull = {
+      ...PULL,
+      title: "The release",
+      head: "release",
+    }
+    fakes.forge.openPulls.set(`${second.fullName}#12`, pull)
+    answer = {
+      kind: "hold",
+      waitsForPull: { repo: second.fullName, number: 12 },
+    }
+    await review(issue.id)
+    expect(await latestVerdict(issue.id)).toMatchObject({
+      kind: "hold",
+      state: "executed",
+      waitsForPull: 12,
+    })
+    pull.merged = true
+    await lookAtHeldPulls(test.db, new Date())
+    // Also where triage names no repository again.
+    answer = { kind: "hold" }
+    await review(issue.id)
+    expect((await latestVerdict(issue.id)).kind).toBe("fix")
+  })
+
+  it("is fixed in the repository that its text names", async () => {
+    const { second, issue } = await requested(
+      (at, name) => `Change ${name}, as ${at.repo.fullName}#3 did`,
+    )
+    answer = { kind: "hold" }
+    await review(issue.id)
+    expect(await latestVerdict(issue.id)).toMatchObject({
+      kind: "fix",
+      repoId: second.id,
+    })
+  })
+
+  it.each([
+    ["none", () => "Add a dark mode"],
+    ["two", (at: Setup, b: string) => `Change ${at.repo.fullName} and ${b}`],
+  ])("goes to a person where its text names %s", async (_which, text) => {
+    const { issue } = await requested(text)
     await review(issue.id)
     expect(await latestVerdict(issue.id)).toMatchObject({
       kind: "human_review",

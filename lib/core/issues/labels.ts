@@ -33,6 +33,8 @@ export function decisionLabel(input: {
   /** duplicate: the other issue is opened again. */
   reopens?: boolean
   waitsFor?: number | null
+  /** hold: `repo` is the short name. */
+  waitsForPull?: { repo: string; number: number } | null
   closeReason?: CloseReason | null
   delivery?: FixStrategy | null
   byRules?: boolean
@@ -51,11 +53,27 @@ export function decisionLabel(input: {
     case "duplicate":
       return VERDICT.duplicate(input.duplicateOf, input.reopens)
     case "hold":
+      if (input.waitsForPull) {
+        const { repo, number } = input.waitsForPull
+        return HOLD.untilPull(repo, number)
+      }
       return input.waitsFor ? HOLD.until(input.waitsFor) : VERDICT.hold
     default:
       return VERDICT[input.kind]
   }
 }
+
+/** The pull request that a stored hold waits for, as its label takes it. */
+export const pullHeldFor = (verdict: {
+  waitsForPull: number | null
+  waitsForRepo: { fullName: string } | null
+}) =>
+  verdict.waitsForPull && verdict.waitsForRepo
+    ? {
+        repo: shortRepo(verdict.waitsForRepo.fullName),
+        number: verdict.waitsForPull,
+      }
+    : null
 
 /** A stored recommendation, or null when there is none or it is unreadable. */
 export function readRecommended(value: unknown): Decision | null {
@@ -81,6 +99,13 @@ export function labelOfDecision(
     duplicateOf: decision.kind === "duplicate" ? decision.duplicateOf : null,
     reopens: decision.kind === "duplicate" && decision.reopen,
     waitsFor: decision.kind === "hold" ? decision.waitsFor : null,
+    waitsForPull:
+      decision.kind === "hold" && decision.waitsForPull
+        ? {
+            repo: shortRepo(decision.waitsForPull.repo),
+            number: decision.waitsForPull.number,
+          }
+        : null,
     closeReason: decision.kind === "close" ? decision.reason : null,
     delivery:
       withDelivery && decision.kind === "fix" ? decision.delivery : null,

@@ -5,9 +5,10 @@ import { packageWaitedFor } from "@/lib/core/fix/release"
 import { askedPermission } from "@/lib/core/fix/permission"
 import { waits } from "@/lib/core/fix/live"
 import { fullRepos } from "@/lib/core/fix/places"
+import { HELD_BY, waitsForAny } from "@/lib/core/issues/held"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { listOpenPulls, type PullRow } from "@/lib/core/pulls/list"
-import { stillWaits } from "@/lib/core/review/hold"
+import { stillHeld } from "@/lib/core/review/hold"
 import { reviewProgress } from "@/lib/core/review/progress"
 import { CI } from "@/lib/core/fix/states"
 import { timelineOf } from "@/lib/core/fix/store"
@@ -30,6 +31,9 @@ import type { State, StateName } from "./types"
 /** Reads what `issueState` needs, for one issue or for a whole list. */
 
 const AT_REST: string[] = ["pr_open", "pr_for_human"]
+
+const pullName = (fullName: string, number: number) =>
+  `${shortRepo(fullName)} PR ${number}`
 
 export const issueName = (app: string, number: number) => `${app} #${number}`
 
@@ -157,7 +161,7 @@ export function runFacts(
     waitsForRelease: run.waitingForIssue?.status === "closed",
     waitsForPackage: packageWaitedFor(run),
     waitsForPull: run.waitingForPull
-      ? `${shortRepo(run.repo.fullName)} PR ${run.waitingForPull}`
+      ? pullName(run.repo.fullName, run.waitingForPull)
       : null,
     answerHeld: facts ? answerHeld(facts as never) : false,
     fixingOn: run.repo.fixingEnabled,
@@ -198,7 +202,7 @@ const ISSUE = {
       fixerNote: true,
       fixerNoteStep: true,
       createdAt: true,
-      waitsForId: true,
+      ...HELD_BY,
     },
   },
 } satisfies Prisma.IssueSelect
@@ -334,20 +338,27 @@ export async function issueStates(
     if (
       row.status === "open" &&
       verdict?.kind === "hold" &&
-      verdict.waitsForId
+      waitsForAny(verdict)
     ) {
-      const target = await stillWaits(db, row.id, verdict.waitsForId)
+      const target = await stillHeld(db, row.id, verdict)
       const app =
-        target &&
+        target?.issue &&
         (await db.app.findUnique({
-          where: { id: target.appId },
+          where: { id: target.issue.appId },
           select: { name: true },
         }))
-      waitsFor = target && {
-        name: issueName(app?.name ?? "", target.number),
-        release: target.status === "closed",
-        at: verdict.createdAt,
-      }
+      const since = { at: verdict.createdAt }
+      waitsFor = target?.issue
+        ? {
+            name: issueName(app?.name ?? "", target.issue.number),
+            reason: target.issue.status === "closed" ? "release" : "issue",
+            ...since,
+          }
+        : target && {
+            name: pullName(target.pull.repo.fullName, target.pull.number),
+            reason: "pull_request",
+            ...since,
+          }
     }
     const run = runs.get(row.id) ?? null
     const pull =

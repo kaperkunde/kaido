@@ -300,13 +300,24 @@ const CASES: Case[] = [
     "waiting issue triage nobody Shop #7",
     {
       status: "open",
-      waitsFor: { name: "Shop #7", release: false, at: at(2) },
+      waitsFor: { name: "Shop #7", reason: "issue", at: at(2) },
     },
   ],
   [
     "the release of another issue",
     "waiting release triage nobody Shop #7",
-    { status: "open", waitsFor: { name: "Shop #7", release: true, at: at(2) } },
+    {
+      status: "open",
+      waitsFor: { name: "Shop #7", reason: "release", at: at(2) },
+    },
+  ],
+  [
+    "a pull request, for triage",
+    "waiting pull_request triage nobody shop PR 40",
+    {
+      status: "open",
+      waitsFor: { name: "shop PR 40", reason: "pull_request", at: at(2) },
+    },
   ],
   [
     "another issue, for the fixer",

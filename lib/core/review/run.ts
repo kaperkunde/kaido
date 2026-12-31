@@ -34,6 +34,7 @@ import type {
   Organization,
   ReviewRun,
   ReviewTrigger,
+  Verdict,
 } from "@/lib/generated/prisma/client"
 import { removalStrings } from "@/lib/strings/admin"
 import { FINDING } from "@/lib/strings/findings"
@@ -64,6 +65,7 @@ import {
   type PromptLimits,
   type PromptNamed,
 } from "./prompt"
+import { namedPulls, type NamedPull } from "./pulls-named"
 import { isBeingReviewed, issuesInHand } from "./progress"
 import {
   placeIssues,
@@ -215,12 +217,35 @@ async function namedIssues(
   })
 }
 
-/** What an earlier hold waited for. Null: it waited for no issue. */
+/** What an earlier hold waited for. Null: it waited for nothing. */
 async function waitedFor(
   db: Db,
-  issue: Pick<Issue, "confidential">,
-  waitsForId: string | null,
+  issue: Pick<Issue, "confidential" | "appId">,
+  { waitsForId, waitsForPull, waitsForRepoId, pullEnded }: Verdict,
+  trusted: boolean,
+  listed: NamedPull[],
 ) {
+  if (waitsForPull) {
+    const repo =
+      waitsForRepoId &&
+      (await db.repo.findUnique({
+        where: { id: waitsForRepoId },
+        include: { apps: { where: { appId: issue.appId } } },
+      }))
+    const mayBeSaid =
+      repo &&
+      (trusted ||
+        repo.private === false ||
+        repo.apps.length > 0 ||
+        listed.some((pull) => sameRepo(pull.repo, repo.fullName)))
+    return {
+      number: null,
+      pull: mayBeSaid
+        ? `pull request ${waitsForPull} of ${repo.fullName}`
+        : "a pull request",
+      now: PULL_ENDED[pullEnded ?? ""] ?? "still open",
+    }
+  }
   const found = waitsForId ? await standingOf(db, waitsForId) : null
   if (!found) return null
   return {
@@ -230,6 +255,12 @@ async function waitedFor(
         : found.issue.number,
     now: WAITED[found.standing],
   }
+}
+
+const PULL_ENDED: Record<string, string> = {
+  merged: "merged",
+  closed: "closed without being merged",
+  gone: "not there any more",
 }
 
 const WAITED = {
@@ -286,6 +317,7 @@ async function unusable(
   repoIds: string[],
   /** The numbers of the issues it was shown. */
   shown: number[],
+  pulls: NamedPull[],
 ): Promise<string | null> {
   const effect =
     decision.kind === "human_review" ? decision.recommended : decision
@@ -311,11 +343,20 @@ async function unusable(
     if (!shown.includes(effect.waitsFor)) {
       return "waitsFor is not one of the issues offered"
     }
-    const target = await holdTarget(db, issue, effect.waitsFor)
-    if (!target.ok) return target.message
+    const found = await holdTarget(db, issue, effect)
+    if (!found.ok) return found.message
     // What it was closed into.
-    if (target.target.confidential && !issue.confidential) {
+    if (found.target?.issue?.confidential && !issue.confidential) {
       return "waitsFor is not one of the issues offered"
+    }
+  } else if (effect.kind === "hold" && effect.waitsForPull) {
+    const { repo, number } = effect.waitsForPull
+    const pull = pulls.find(
+      (one) => one.number === number && sameRepo(one.repo, repo),
+    )
+    if (!pull) return "waitsForPull is not one of the pull requests listed"
+    if (pull.state !== "open") {
+      return `waitsForPull: that one is ${pull.state}, so there is nothing to wait for`
     }
   }
   return null
@@ -446,10 +487,24 @@ export async function lookAt(db: Db, issueId: string, now: Date) {
     !issue.outage &&
     !issue.confidential
   const requesters = await trustedReports(db, issue)
+  // Of a trusted request nobody else says what it waits for.
+  const pulls = await namedPulls(
+    db,
+    issue,
+    {
+      byTeam: issue.activity
+        .filter((entry) => entry.type === "note")
+        .map((entry) => entry.body),
+      inReports: (requesters.length > 0 ? requesters : issue.reports).map(
+        (report) => report.text,
+      ),
+    },
+    trusted,
+  )
   const earlier = await Promise.all(
     issue.verdicts.reverse().map(async (verdict) => ({
       ...verdict,
-      waited: await waitedFor(db, issue, verdict.waitsForId),
+      waited: await waitedFor(db, issue, verdict, trusted, pulls),
     })),
   )
   const alike = await candidates(db, issue, now)
@@ -476,6 +531,7 @@ export async function lookAt(db: Db, issueId: string, now: Date) {
       reads,
       candidates: alike,
       named,
+      pulls,
       issue: {
         number: issue.number,
         status: issue.status,
@@ -513,6 +569,8 @@ export async function lookAt(db: Db, issueId: string, now: Date) {
     canSync,
     notThere,
     shown,
+    /** Those that a hold may name, while they are open. */
+    pulls,
     rules: rulesMessage(issue.org.rules, issue.app.rules),
     // Without a repository to fix there is no fixer to tell.
     instructions:
@@ -528,7 +586,7 @@ type Read = { answer: Answer } | { problem: string; bare?: Answer }
 /** What an answer comes to, or why it cannot be used. */
 export async function readVerdict(
   db: Db,
-  { issue, repoIds, moves }: Looked,
+  { issue, repoIds, moves, pulls }: Looked,
   given: unknown,
   /** The numbers of the issues it was shown. */
   shown: number[],
@@ -545,7 +603,14 @@ export async function readVerdict(
     const { reasoning, ...recommended } = decision
     answer.decision = { kind: "human_review", recommended, reasoning }
   }
-  const wrong = await unusable(db, issue, answer.decision, repoIds, shown)
+  const wrong = await unusable(
+    db,
+    issue,
+    answer.decision,
+    repoIds,
+    shown,
+    pulls,
+  )
   if (wrong) return { problem: wrong }
   return answer.askProblem
     ? { problem: answer.askProblem, bare: answer }

@@ -20,6 +20,7 @@ import {
   issueTitle,
   labelOfDecision,
   decisionLabel,
+  pullHeldFor,
   readRecommended,
   shortRepo,
 } from "./labels"
@@ -68,6 +69,7 @@ export const rowInclude = {
       repo: { select: { id: true, fullName: true } },
       duplicateOf: { select: { number: true } },
       waitsFor: { select: { number: true } },
+      waitsForRepo: { select: { fullName: true } },
     },
   },
   _count: { select: { watchers: true } },
@@ -145,6 +147,7 @@ export function verdictSummary(
       repo: verdict.repo ? shortRepo(verdict.repo.fullName) : null,
       duplicateOf: verdict.duplicateOf?.number,
       waitsFor: verdict.waitsFor?.number,
+      waitsForPull: pullHeldFor(verdict),
       closeReason: verdict.closeReason,
     }),
     delivery:
