@@ -213,6 +213,9 @@ and gives you a link: that page asks for the token and connects it at once, or
 discards the request. One connected that way is off until you turn it on, there or
 later. The request waits under Settings > Fixer too.
 A provider's environment for a repository is set in that app's fix setup.
+How long a fix's task may be is up to the provider too: Kaido asks it
+(`limits.task_chars` in `provider_info`) and assumes 20,000 characters where it
+does not say.
 
 Kaido merges by itself only commits that it knows to be from a Claude Code
 session. What another provider pushes becomes a pull request that a person

@@ -5,11 +5,7 @@ import { heardReply } from "@/lib/core/chat/session"
 import type { Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
-import {
-  FIXER_TASK_MAX,
-  type Fixer,
-  type FixerPoll,
-} from "@/lib/core/contracts/fixer"
+import { type FixerPoll, type FixerStatus } from "@/lib/core/contracts/fixer"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
@@ -323,8 +319,7 @@ async function waitWith(db: Db, run: FixRun, now: Date, message: string) {
 }
 
 /** Why the fixer cannot take a session now, or null. */
-async function notReady(fixer: Fixer): Promise<string | null> {
-  const status = await fixer.status()
+function notReady(status: Result<FixerStatus>): string | null {
   if (!status.ok) return status.message
   return status.signedIn ? null : FIXERS.signedOut
 }
@@ -606,7 +601,8 @@ async function start(
   }
   const { seat } = choice
   const fixer = await fixerById(db, seat.id)
-  const reason = await notReady(fixer)
+  const about = await fixer.status()
+  const reason = notReady(about)
   if (reason) {
     await move(db, run, { blockedOn: reason }, now)
     return
@@ -679,7 +675,9 @@ async function start(
     run,
     trusted?.map((row) => row.reportId) ?? null,
   )
+  const maxLength = (about.ok && about.taskChars) || Infinity
   const taskInput = {
+    maxLength,
     askCall,
     endTools,
     toolCall,
@@ -755,9 +753,9 @@ async function start(
   }
   // Without room for what goes for the other repository, it is asked for there.
   const { input, paired, reads } = fitPairs(taskInput, pairs.paired)
-  // Said out loud, not sent short.
+  // Said out loud, not sent short. Only a provider with a limit gets here.
   if (!input) {
-    const words = INSTRUCTIONS.noRoom(FIXER_TASK_MAX, crowdedBy(taskInput))
+    const words = INSTRUCTIONS.noRoom(maxLength, crowdedBy(taskInput))
     return fail(db, run, now, words)
   }
   const task = buildTask(input)
@@ -1211,7 +1209,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     return cancel(db, run, now, "The issue was closed")
   }
   const fixer = await fixerOf(db, run)
-  const reason = await notReady(fixer)
+  const reason = notReady(await fixer.status())
   if (reason) {
     await move(db, run, { blockedOn: reason }, now)
     return
@@ -1352,7 +1350,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
  */
 async function putAway(db: Db, run: FixRun, now: Date): Promise<boolean> {
   const fixer = await fixerOf(db, run)
-  const reason = await notReady(fixer)
+  const reason = notReady(await fixer.status())
   if (reason) {
     await move(db, run, { blockedOn: reason }, now)
     return false

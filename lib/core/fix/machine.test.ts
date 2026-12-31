@@ -9,7 +9,6 @@ import {
   vi,
 } from "vitest"
 
-import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
@@ -25,6 +24,7 @@ import {
 import { resetOverrides, useFakes } from "@/test/fakes"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
+import { TASK_CHARS_UNSAID } from "./claude-sessions"
 import { retryFixRun, stopFixRun } from "./control"
 import { endRuns } from "./end"
 import { pullRequestMerged } from "./hooks"
@@ -311,6 +311,7 @@ describe("instructions for the fixer", () => {
   })
 
   it("does not start a session that would lose a trusted request", async () => {
+    fakes.fixer.about = { taskChars: TASK_CHARS_UNSAID }
     const at = await setUp({ fixerInstructions: "b".repeat(4000) })
     const paths = Array.from({ length: 50 }, (_, i) => `${i}${"p".repeat(190)}`)
     await test.db.repo.update({
@@ -323,9 +324,24 @@ describe("instructions for the fixer", () => {
     expect(await read(id)).toMatchObject({
       state: "failed",
       // The protected files take the room, not the instructions.
-      error: INSTRUCTIONS.noRoom(FIXER_TASK_MAX, null),
+      error: INSTRUCTIONS.noRoom(TASK_CHARS_UNSAID, null),
     })
     expect(fakes.fixer.sessions.size).toBe(sessions)
+  })
+
+  it("gives a session as long a task as its provider takes", async () => {
+    const paths = Array.from(
+      { length: 300 },
+      (_, i) => `${i}${"p".repeat(190)}`,
+    )
+    const at = await setUp({ protectedPaths: paths })
+    fakes.fixer.about = { taskChars: 100_000 }
+    const id = await queue(at)
+    await pass()
+    const run = await read(id)
+    expect(run.state).toBe("session_running")
+    expect(run.taskText!.length).toBeGreaterThan(300 * 190)
+    expect(run.taskText).toContain(paths.at(-1))
   })
 })
 
