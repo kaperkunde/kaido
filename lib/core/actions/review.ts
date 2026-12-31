@@ -531,6 +531,19 @@ export const getIssue = defineAction({
           .nullable(),
       }),
     ),
+    moveRepos: z
+      .array(
+        z.object({
+          id: z.string(),
+          fullName: z.string(),
+          app: z.string(),
+          appId: z.string(),
+          fixingEnabled: z.boolean(),
+        }),
+      )
+      .describe(
+        "Where move_issue can take it, and the app it would then be in. One with fixingEnabled false needs fixing turned on first.",
+      ),
     fixRepos: z.array(fixRepo),
     readRepos,
     filedByFixer: findings.describe(

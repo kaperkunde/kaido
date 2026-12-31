@@ -90,6 +90,27 @@ export async function seedDemo(db: Db): Promise<void> {
     syncState: "webhook",
     syncedAt: ago(1),
   })
+  // Where an issue could move to: one of the same app, one with fixing off.
+  await makeRepo(db, {
+    appId: app.id,
+    connectionId: connection.id,
+    fullName: "acme/checkout",
+    syncState: "webhook",
+    syncedAt: ago(1),
+  })
+  const kit = await makeApp(db, {
+    orgId: org.id,
+    slug: "design-system",
+    name: "Design system",
+  })
+  await makeRepo(db, {
+    appId: kit.id,
+    connectionId: connection.id,
+    fullName: "acme/design-system-components",
+    fixingEnabled: false,
+    syncState: "webhook",
+    syncedAt: ago(1),
+  })
   const reporter = await makeReporter(db, {
     appId: app.id,
     externalId: "sam@example.org",

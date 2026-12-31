@@ -12,13 +12,14 @@ import { move } from "./store"
 const AT_REST: FixRun["state"][] = ["pr_open", "pr_for_human"]
 
 /**
- * The issue is closed: whatever works on it stops, and nothing is opened
- * afterwards. A pull request that is there stays for a person.
+ * The issue is closed, or moves to another repository (`why`): whatever works
+ * on it stops, and nothing is opened afterwards. A pull request that is there stays for a person.
  */
 export async function endRuns(
   db: Db,
   issueId: string,
   now: Date,
+  why: string = RESUME.closed,
 ): Promise<void> {
   // Twice: a pass may move a run between the read and the write.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -35,16 +36,16 @@ export async function endRuns(
       const ended = await move(
         db,
         run,
-        { state: "cancelled", outcome: RESUME.closed, blockedOn: null },
+        { state: "cancelled", outcome: why, blockedOn: null },
         now,
-        RESUME.closed,
+        why,
       )
       if (!ended) continue
       if (ended.sessionId) {
         await (await fixerOf(db, ended)).stop(ended.sessionId)
         await archiveSession(db, ended)
       }
-      await wakeRepo(db, ended.repoId, "issue closed")
+      await wakeRepo(db, ended.repoId, why)
     }
   }
 }

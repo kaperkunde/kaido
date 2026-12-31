@@ -9,6 +9,7 @@ import { ingestReport } from "@/lib/core/intake/ingest"
 import { LINKED_FIRST } from "@/lib/core/repos/links"
 import { applyDecision } from "@/lib/core/review/execute"
 import type { Db } from "@/lib/db"
+import { RESUME } from "@/lib/strings/fix"
 import { MOVE } from "@/lib/strings/review"
 
 import { moveToApp, staysWithApp } from "./app-choice"
@@ -17,26 +18,26 @@ import { leavesPrivate, moveKey } from "./private-words"
 
 /**
  * The work an issue asks for belongs in another repository of the
- * organization: the issue goes to the app that uses that one, and the fix
- * starts there. Only a person does it.
+ * organization: the fix starts there, and the issue goes to the app that uses
+ * that one, unless its own app does. Only a person does it.
  */
 
 type Moving = { id: string; orgId: string; appId: string }
 
-/** The app it would go to, or null where its own app uses that one, or none. */
-export async function movesTo(
-  db: Db,
-  issue: Moving,
-  repoId: string,
-): Promise<{ repoId: string; appId: string; app: string } | null> {
-  const repo = await db.repo.findFirst({
+/** Prefer keeping the issue with its app when a repository is shared. */
+async function destinations(db: Db, issue: Moving, repoId?: string) {
+  const repos = await db.repo.findMany({
     where: {
-      id: repoId,
+      ...(repoId !== undefined ? { id: repoId } : {}),
       orgId: issue.orgId,
-      fixingEnabled: true,
       connection: { provider: "github" },
+      apps: { some: { app: LIVE } },
     },
+    orderBy: { fullName: "asc" },
     select: {
+      id: true,
+      fullName: true,
+      fixingEnabled: true,
       apps: {
         where: { app: LIVE },
         orderBy: LINKED_FIRST,
@@ -44,10 +45,31 @@ export async function movesTo(
       },
     },
   })
-  const apps = repo?.apps.map(({ app }) => app) ?? []
-  const [first] = apps
-  if (!first || apps.some(({ id }) => id === issue.appId)) return null
-  return { repoId, appId: first.id, app: first.name }
+  return repos.map(({ apps, ...repo }) => {
+    const { app } = apps.find(({ app }) => app.id === issue.appId) ?? apps[0]!
+    return { ...repo, appId: app.id, app: app.name }
+  })
+}
+
+/** Only cross-app suggestions are moves. Ordinary fixes stay ordinary fixes. */
+export async function movesTo(db: Db, issue: Moving, repoId: string) {
+  const [to] = await destinations(db, issue, repoId)
+  return to?.fixingEnabled && to.appId !== issue.appId
+    ? { repoId, appId: to.appId, app: to.app }
+    : null
+}
+
+/**
+ * What a person picks from, with those that have fixing off. Not the one its
+ * fix is in, and nothing where its app's only repository is all there is.
+ */
+export async function moveChoices(db: Db, issue: Moving) {
+  const [repos, live] = await Promise.all([
+    destinations(db, issue),
+    liveRun(db, issue.id),
+  ])
+  if (repos.length === 1 && repos[0]!.appId === issue.appId) return []
+  return repos.filter((repo) => repo.id !== live?.repoId)
 }
 
 /** What a person is told before it goes there, or null. */
@@ -70,22 +92,9 @@ export async function movesFor(
   db: Db,
   issue: Moving,
 ): Promise<{ id: string; fullName: string; app: string }[]> {
-  const repos = await db.repo.findMany({
-    where: {
-      orgId: issue.orgId,
-      fixingEnabled: true,
-      connection: { provider: "github" },
-      apps: { some: { app: LIVE }, none: { appId: issue.appId } },
-    },
-    orderBy: { fullName: "asc" },
-    select: { id: true, fullName: true },
-  })
-  const found = []
-  for (const repo of repos) {
-    const to = await movesTo(db, issue, repo.id)
-    if (to) found.push({ ...repo, app: to.app })
-  }
-  return found
+  return (await destinations(db, issue))
+    .filter((to) => to.fixingEnabled && to.appId !== issue.appId)
+    .map(({ id, fullName, app }) => ({ id, fullName, app }))
 }
 
 export async function moveIssue(
@@ -108,22 +117,25 @@ export async function moveIssue(
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
   if (issue.status === "closed") return fail("CONFLICT", MOVE.closed)
-  const to = await movesTo(db, issue, repoId)
-  if (!to) {
-    // Pressed twice: it is there already, with its fix.
-    const run = await liveRun(db, issueId)
-    if (run?.repoId === repoId) {
-      return ok({
-        number: issue.number,
-        app: issue.app.name,
-        already: true,
-        copied: false,
-      })
-    }
-    return fail("INVALID", MOVE.nowhere, { field: "repoId" })
-  }
+  const [to] = await destinations(db, issue, repoId)
   const live = await liveRun(db, issueId)
-  if (live && ["pr_open", "pr_for_human"].includes(live.state)) {
+  // Pressed twice, say: its fix is there already, and so is the issue.
+  if (live?.repoId === repoId && (!to || to.appId === issue.appId)) {
+    return ok({
+      number: issue.number,
+      app: issue.app.name,
+      already: true,
+      copied: false,
+    })
+  }
+  if (!to) return fail("INVALID", MOVE.nowhere, { field: "repoId" })
+  if (!to.fixingEnabled) {
+    return fail("INVALID", MOVE.off(to.fullName), { field: "repoId" })
+  }
+  if (
+    live &&
+    (live.prNumber !== null || ["pr_open", "pr_for_human"].includes(live.state))
+  ) {
     return fail("CONFLICT", MOVE.pullOpen)
   }
   const warning = input.acceptPublic
@@ -134,21 +146,27 @@ export async function moveIssue(
   const fix = (id: string, reasoning: string) =>
     applyDecision(db, {
       issueId: id,
-      decision: { kind: "fix", repoId, delivery: "pr", reasoning },
+      // What the fix elsewhere was to read is not for this one.
+      decision: { kind: "fix", repoId, delivery: "pr", reads: [], reasoning },
       source: "human",
       by,
       now,
     })
 
-  if (!(await staysWithApp(db, issueId))) {
-    await endRuns(db, issueId, now)
+  if (to.appId === issue.appId || !(await staysWithApp(db, issueId))) {
+    await endRuns(db, issueId, now, RESUME.moved)
     await db.issue.updateMany({
       where: { id: issueId, status: "fix_running" },
       data: { status: "open" },
     })
     const moved = await moveToApp(db, { issueId, appId: to.appId, by, now })
     if (!moved.ok) return moved
-    const fixed = await fix(issueId, MOVE.reason(issue.app.name))
+    const fixed = await fix(
+      issueId,
+      to.appId === issue.appId
+        ? MOVE.here(to.fullName)
+        : MOVE.reason(issue.app.name),
+    )
     if (!fixed.ok) return fixed
     return ok({
       number: issue.number,
@@ -183,7 +201,7 @@ export async function moveIssue(
     const fixed = await fix(row.id, MOVE.reason(issue.app.name))
     if (!fixed.ok) return fixed
   }
-  await endRuns(db, issueId, now)
+  await endRuns(db, issueId, now, RESUME.moved)
   const waits = await applyDecision(db, {
     issueId,
     decision: {

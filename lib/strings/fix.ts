@@ -585,6 +585,7 @@ export const RESUME = {
   startsNew: "A new one starts, with the question and the answer.",
   ended: "Ended without an answer",
   closed: "The issue was closed",
+  moved: "The fix moved to another repository",
   gone: "It is archived or gone.",
   tooOld: "It waited too long.",
   silent: "It did not react.",

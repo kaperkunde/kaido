@@ -1,3 +1,4 @@
+import { moveChoices } from "@/lib/core/issues/move"
 import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
 import { readStored } from "@/lib/core/fix/ask"
 import { findingViews, FIXER_REPORTER } from "@/lib/core/fix/findings"
@@ -249,6 +250,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
           }
         : null,
     })),
+    moveRepos: row.status === "closed" ? [] : await moveChoices(db, row),
     fixRepos: repos,
     readRepos,
     /** The runs whose fixer told of what this issue is about. */
