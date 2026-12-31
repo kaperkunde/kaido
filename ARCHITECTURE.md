@@ -3,6 +3,9 @@
 One Next.js app, one Postgres (with pgvector). Scheduled work runs in the same
 process.
 
+This is a reference: read the sections you need, not the whole. CLAUDE.md lists
+them by area, each with the code it is about.
+
 ## Layout
 
 | Where                | What                                                       |

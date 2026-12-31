@@ -1,6 +1,85 @@
 # Working in this repo
 
-Kaido: self-hosted support for small dev teams. Read ARCHITECTURE.md.
+Kaido: self-hosted support for small dev teams.
+
+## Find your way
+
+ARCHITECTURE.md holds the why of each area and is far too long to read whole.
+Pick the area below, then read only the sections named there
+(`grep -n '^## ' ARCHITECTURE.md` gives their lines). Its "Layout" and "Actions:
+one definition, two doors" are short and hold for every change.
+
+Most files in `lib/core` open with a comment that says what they do. Search in
+`fix/machine.ts`, `pulls/run.ts` and `prisma/schema.prisma` and read a range:
+each has thousands of lines.
+
+Each area: its folder, where to start in it, and its sections.
+
+- **Reports coming in**: `lib/core/intake`, `ingest.ts`, `match.ts`. "Duplicates"
+- **Who is trusted**: `lib/core/trust`, `evaluate.ts`, `verdict.ts`. "Trusted
+  requesters", "Problems with Kaido itself"
+- **Triage** (the AI issue reviewer): `lib/core/review`, `run.ts`, `prompt.ts`,
+  `execute.ts`. "Who judges a report", "Comments, severity and abandoning",
+  "When the model cannot be asked"
+- **Issues**: `lib/core/issues`, `query.ts`, `detail.ts`, `manage.ts`.
+  "Confidential issues"
+- **State of an issue or pull request**: `lib/core/state`, `types.ts`,
+  `issue.ts`, `pull.ts`. "One state, one owner"
+- **Cards and their buttons**: `lib/core/cards`, `types.ts`, `issue.ts`,
+  `pull.ts`. "The card", "What a person is asked", "Few taps"
+- **Chat and comments**: `lib/core/chat`, `talk.ts`, `comment.ts`. "Chat and
+  comments"
+- **Fix runs**: `lib/core/fix`
+  - The steps of a run: `machine.ts`, `store.ts`. "Several fixes at once",
+    "Sessions that wait and go on", "Protected files", "Red/green"
+  - What a session is told: `task.ts`, `instructions.ts`. "Instructions for the
+    fixer", "What a task has beside the reports"
+  - What a session asks or reports: `ask.ts`, `access.ts`, `findings.ts`,
+    `companion.ts`, `lib/core/session-mcp.ts`. "How a session asks", "What a
+    session asks for while it works", "When a session stops on a permission",
+    "What stood in a fixer's way", "A change in another repository"
+  - Session providers: `claude-sessions.ts`, `choose.ts`, `usage.ts`. "Out of
+    usage"
+  - Checks: `failures.ts`, `free-machine.ts`, `restart.ts`, `outside.ts`.
+    "Checks that wait for a machine", "Checks that were cancelled", "Checks that
+    fail for a reason outside the code"
+- **Pull requests**: `lib/core/pulls`, `list.ts`, `care.ts`, `run.ts`,
+  `merge.ts`, `opinion.ts`. "Open pull requests", "The fixer on pull requests",
+  "Kaido's opinion on a pull request"
+- **Merges tested together**: `lib/core/batches`, `run.ts`. "Merges that are
+  tested together"
+- **Main branches**: `lib/core/main`, `checks.ts`, `issue.ts`. "Main branches"
+- **Outages**: `lib/core/outages`, `raise.ts`, `kuma.ts`. "Outages"
+- **Repositories a session reads**: `lib/core/repos`, `reads.ts`. "Repositories a
+  fix may read"
+- **GitHub and Forgejo**: `lib/core/forge`, `adapters.ts`, `inlet.ts`,
+  `outlet.ts`. "Seams between areas"
+- **PCP**: `lib/core/pcp`, `connection.ts`, `calls.ts`. "Tools of a connected PCP"
+- **Portal and reporters**: `lib/core/portal`, `submit.ts`, `status.ts`. "Status
+  pages", "Reporters who are signed in"
+- **Mail**: `lib/core/admin-mail`, `events.ts`, `find.ts` to admins,
+  `lib/core/notify/send.ts` to watchers. "Mail to admins"
+- **Apps**: `lib/core/apps`, `apps.ts`, `live.ts`. "Removing an app"
+- **Scheduled work and jobs**: `lib/core`, `scheduler.ts`, `runner.ts`
+
+What an area shows has the same name, or nearly, in `lib/core/actions`,
+`lib/actions`, `components` and `lib/strings`.
+
+### Adding something
+
+- **An admin action**: `defineAction` in `lib/core/actions/<area>.ts` and in that
+  file's `actions`; bind it in `lib/actions/<area>.ts`. A new area also goes into
+  `lib/core/actions/registry.ts`. List the tool in `docs/mcp.md`. Run
+  `lib/core/actions/registry.test.ts`.
+- **A screen**: `app/(admin)/<path>/page.tsx` reads with `runQuery`; its parts go
+  in `components/<area>`, its words in `lib/strings/<area>.ts` ("Copy"), its
+  address in `lib/core/urls.ts` ("Reserved") and, for the menu, in
+  `components/shell/nav.ts`.
+- **A column or table**: `prisma/schema.prisma`, a new folder in
+  `prisma/migrations`, then `pnpm db:generate`. Read "Database" first: the
+  release before still runs on the new schema.
+- **A setting from the environment**: `lib/env.ts`, `.env.example`, both compose
+  files and `docs/self-hosting.md`. Run `test/env-example.test.ts`.
 
 ## Rules
 
