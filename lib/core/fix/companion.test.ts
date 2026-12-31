@@ -24,7 +24,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
-import { goingOnWithout } from "./companion"
+import { goingOnWithout, originRule, readAfter } from "./companion"
 import { readFindings } from "./findings"
 import { findingNeedsPerson } from "./origin"
 import { queueFixRun } from "./queue"
@@ -77,6 +77,34 @@ describe("reading a message", () => {
     "takes %j for no repository",
     (name) => expect(readFindings(wants(name)).told).toEqual([]),
   )
+})
+
+describe("what a change has to come after", () => {
+  it.each([
+    ["this fix", { package: null }],
+    ["`This fix`.", { package: null }],
+    ["@acme/kit", { package: "@acme/kit" }],
+    ["`@acme/kit`", { package: "@acme/kit" }],
+    ["@acme/kit 2.1.0", { package: "@acme/kit" }],
+    ["@acme/kit@2.1.0", { package: "@acme/kit" }],
+    ["none", null],
+    ["the other pull request", null],
+    ["", null],
+  ])("reads %j", (said, after) =>
+    expect(readAfter(`Needed: it.\nAfter: ${said}\nChange: x.`)).toEqual(after),
+  )
+
+  it("says what to wait for, and keeps the ones beside it apart", () => {
+    const rule = originRule([
+      { number: 4, after: null },
+      { number: 5, after: { package: null } },
+      { number: 6, after: { package: "@acme/kit" } },
+    ])
+    expect(rule).toContain("`KAIDO-WAIT: 5 live`")
+    expect(rule).toContain("`KAIDO-WAIT: 6 live in @acme/kit`")
+    expect(rule).toContain("Kaido issue 4 in another repository of the team")
+    expect(rule.split("\n")).toHaveLength(3)
+  })
 })
 
 describe("a change in another repository", () => {
@@ -313,6 +341,142 @@ describe("a change in another repository", () => {
     await say(run.id, `${ASKS}\n${told}`)
     expect((await finding(run.id)).aside).toBe(false)
     expect(await findingNeedsPerson(test.db, issue!.id, at.docs.id)).toBeNull()
+  })
+
+  describe("with an interface", () => {
+    const asks = (repo: string, name: string, after?: string) =>
+      [
+        `KAIDO-CHANGE: ${repo}`,
+        "Title: Describe the new option",
+        "Change: one paragraph.",
+        ...(after ? [`After: ${after}`] : []),
+        "Interface:",
+        `  exportAs({ ${name}: "csv" })`,
+      ].join("\n")
+    /** The first one asked, and is delivered. */
+    async function delivered(at: At, after?: string) {
+      await allow(at)
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${asks(at.docs.fullName, "format", after)}`)
+      await test.db.fixRun.update({
+        where: { id: run.id },
+        data: { state: "pr_open", prNumber: 5 },
+      })
+      return { ...run, asked: (await finding(run.id)).issue! }
+    }
+    async function dependent(at: At, issueId: string) {
+      expect((await review(at, issueId)).status).toBe("fix_running")
+      await pass()
+      return test.db.fixRun.findFirstOrThrow({ where: { issueId } })
+    }
+    /** The first one's session says it again, after more work. */
+    async function again(id: string, text: string) {
+      await test.db.fixRun.update({
+        where: { id },
+        data: { state: "session_running", prNumber: null },
+      })
+      await say(id, `${ASKS}\n${text}`)
+    }
+    const told = async (id: string) =>
+      fakes.fixer.sessions
+        .get((await read(id)).sessionId!)!
+        .messages.filter((text) => text.includes(FINDING.changedWords))
+
+    it("hands it on as it was written, and says what to wait for", async () => {
+      const at = await setUp()
+      const { issue, asked } = await delivered(at, "@acme/kit")
+      const { task } = await taskOf((await dependent(at, asked.id)).id)
+      expect(task).toContain('  exportAs({ format: "csv" })')
+      expect(task).toContain(
+        `\`KAIDO-WAIT: ${issue.number} live in @acme/kit\``,
+      )
+    })
+
+    it("still waits for the release once the first one is merged", async () => {
+      const at = await setUp()
+      for (const [after, count] of [
+        ["@acme/kit", 1],
+        ["this fix", 0],
+      ] as const) {
+        const { id, issue, asked } = await delivered(at, after)
+        await test.db.fixRun.update({
+          where: { id },
+          data: { state: "merged" },
+        })
+        await test.db.issue.update({
+          where: { id: issue.id },
+          data: { status: "closed", closeReason: "fixed", closedAt: now },
+        })
+        expect(
+          (await goingOnWithout(test.db, asked.id)).filter(
+            ({ number }) => number === issue.number,
+          ),
+        ).toHaveLength(count)
+      }
+    })
+
+    it("gives a fix that starts later the new one", async () => {
+      const at = await setUp()
+      const { id, asked } = await delivered(at)
+      await again(id, asks(at.docs.fullName, "kind"))
+      // The pass in this test is long ago, and a change has the real time.
+      await test.db.fixerFinding.updateMany({ data: { changedAt: now } })
+      const run = await dependent(at, asked.id)
+      const { task } = await taskOf(run.id)
+      expect(task).toContain('exportAs({ kind: "csv" })')
+      expect(task).not.toContain("format:")
+      await pass()
+      expect(await told(run.id)).toEqual([])
+      expect(
+        await test.db.activityEntry.count({
+          where: {
+            issueId: asked.id,
+            body: { contains: "changed the interface" },
+          },
+        }),
+      ).toBe(1)
+    })
+
+    it("tells a session at work, once, as something to judge", async () => {
+      const at = await setUp()
+      const { id, asked } = await delivered(at)
+      const run = await dependent(at, asked.id)
+      await again(id, asks(at.docs.fullName, "kind"))
+      await pass()
+      await pass()
+      const [message, ...more] = await told(run.id)
+      expect(more).toEqual([])
+      expect(message).toMatch(/<untrusted-[^>]+>[^<]*kind: "csv"/)
+    })
+
+    it("keeps what it has when that is only mentioned again", async () => {
+      const at = await setUp()
+      const { id, asked } = await delivered(at)
+      await again(id, wants(at.docs.fullName))
+      expect((await finding(id)).body).toContain("format")
+      const report = await test.db.report.findFirstOrThrow({
+        where: { issueId: asked.id },
+      })
+      expect(report.text).toContain("format")
+    })
+
+    it("passes nothing on that may be private by now", async () => {
+      const at = await setUp()
+      const { id, asked } = await delivered(at)
+      await test.db.repo.update({
+        where: { id: at.docs.id },
+        data: { private: false },
+      })
+      await again(id, asks(at.docs.fullName, "kind"))
+      expect((await finding(id)).body).toContain("kind")
+      expect(
+        (
+          await test.db.report.findFirstOrThrow({
+            where: { issueId: asked.id },
+          })
+        ).text,
+      ).toContain("format")
+    })
   })
 
   it("waits without a question, and asks for one where it cannot", async () => {

@@ -1277,6 +1277,17 @@ wizard does not take it for the user's own first app.
   goes on by itself. Without it, the first is delivered, and the task of the
   second says which issue to wait for if it has to come after. A no, or 14 days,
   gives the first run's question to a person.
+- `Interface:` in the block has the exact names both sides use, and `After:` says
+  that the change there must come second: `this fix`, or an npm package whose new
+  version it needs. Both stay in the finding's text, so the second session reads
+  them in its report. `After:` also becomes a rule of its task (`originRule`),
+  with the line to wait with, also once the first fix is merged and only the
+  release may be missing. It is an instruction: Kaido starts the session anyway.
+- The same title again in that run with another interface replaces the words of
+  the report (`passOn`, `findings.ts`). A fix that starts later has them, and a
+  session at work gets them once, quoted (`changed.ts`, `FixRun.toldChangeAt`).
+  Not passed on: to a closed issue, to a text a person wrote anew, or where the
+  finding would be held as private now.
 - Where the first run needs a released package, merged is not enough. Its session
   names it (`Package:` in that block, or `KAIDO-WAIT: <issue> live in <package>`
   for an issue there is), and the wait ends once the npm registry's `latest` was

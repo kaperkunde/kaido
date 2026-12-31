@@ -24,7 +24,7 @@ import {
 } from "@/lib/core/fix/abandon"
 import { ASK_MARK, checkForm, ISSUE_ASKS, PULL_ASKS } from "@/lib/core/fix/ask"
 import { admitCall, keepCall } from "@/lib/core/fix/ask-call"
-import { CHANGE_MARK } from "@/lib/core/fix/companion"
+import { CHANGE_MARK, readAfter } from "@/lib/core/fix/companion"
 import {
   FINDING_MARK,
   FINDINGS_MAX,
@@ -115,6 +115,17 @@ const problems = z
         2000,
         "What you tried, what stopped you, what you did instead and what would help. For repository: why your fix needs it, and what has to change there.",
       ),
+      interface: words(1500, "The exact names both sides use.")
+        .optional()
+        .describe(
+          "For repository, without aside: the exact names both sides use, such as functions, arguments, fields, literal strings and paths without a host. Leave it out only where there are none. If it changes later, give the whole problem again under the same title.",
+        ),
+      after: z
+        .union([z.literal("this fix"), line(214, "An npm name.")])
+        .optional()
+        .describe(
+          "For repository, without aside, wait and whole: only if the change there must come after yours. `this fix`: once yours is live. Or the npm name of a package from here that it needs a new version of.",
+        ),
       aside: z
         .boolean()
         .default(false)
@@ -193,6 +204,8 @@ const problemText = ({
   package: name,
   title,
   details,
+  interface: names,
+  after,
   wait,
   whole,
 }: Problems[0]) =>
@@ -201,7 +214,10 @@ const problemText = ({
       ? `${aside ? FINDING_MARK : CHANGE_MARK} ${repository}`
       : `${FINDING_MARK} ${about}`,
     `Title: ${title}`,
+    // Ahead of free text, where a line could look like it.
+    ...(after ? [`After: ${after}`] : []),
     details,
+    ...(names ? [`Interface:\n${names}`] : []),
     ...(name ? [`Package: ${name}`] : []),
     ...(whole ? ["Whole: yes"] : wait ? ["Wait: yes"] : []),
   ].join("\n")
@@ -258,6 +274,29 @@ async function end(
   if (both !== -1) {
     return invalid(
       `problems.${both}.aside: only about repository, and without wait, whole and package.`,
+    )
+  }
+  const unasked = given.problems.findIndex(
+    ({ about, aside, interface: names }) =>
+      names && (about !== "repository" || aside),
+  )
+  if (unasked !== -1) {
+    return invalid(
+      `problems.${unasked}.interface: only about repository, and without aside.`,
+    )
+  }
+  const early = given.problems.findIndex(
+    ({ about, aside, wait, whole, after }) =>
+      after &&
+      (about !== "repository" ||
+        aside ||
+        wait ||
+        whole ||
+        !readAfter(`After: ${after}`)),
+  )
+  if (early !== -1) {
+    return invalid(
+      `problems.${early}.after: \`this fix\` or an npm name, only about repository, and without aside, wait and whole.`,
     )
   }
   const written = write(row.pullRun)

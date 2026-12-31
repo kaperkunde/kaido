@@ -274,6 +274,32 @@ describe("the tools", () => {
       "hand_over_change",
       {
         ...NOTE,
+        problems: [{ about: "app", title: "x", details: "y", interface: "z" }],
+      },
+      "interface: only about repository",
+    ],
+    ...[{ after: "the other one" }, { after: "this fix", wait: true }].map(
+      (wrong): [string, Record<string, unknown>, string] => [
+        "hand_over_change",
+        {
+          ...NOTE,
+          problems: [
+            {
+              about: "repository",
+              repository: "acme/kit",
+              title: "x",
+              details: "y",
+              ...wrong,
+            },
+          ],
+        },
+        "after: `this fix` or an npm name",
+      ],
+    ),
+    [
+      "hand_over_change",
+      {
+        ...NOTE,
         problems: [{ about: "app", title: "x", details: "y", aside: true }],
       },
       "aside: only about repository",
@@ -356,6 +382,34 @@ describe("a fix", () => {
       where: { fixRunId: id },
     })
     expect(found.map((row) => row.title)).toEqual(["The import is slow"])
+  })
+
+  it("hands over the interface and the order of a change elsewhere", async () => {
+    const { id, key, repo } = await running()
+    const { failed, text } = await call("hand_over_change", {
+      key,
+      ...NOTE,
+      problems: [
+        {
+          about: "repository",
+          repository: "acme/docs",
+          title: "Describe the option",
+          details: "d".repeat(1990),
+          interface: `exportAs({\n  format: "csv",\n})${" // x".repeat(280)}`,
+          after: "@acme/kit",
+        },
+      ],
+    })
+    expect({ failed, text }).toMatchObject({ failed: false })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    await say(id, "Pushed.", BRANCH)
+    const { body } = await test.db.fixerFinding.findFirstOrThrow({
+      where: { fixRunId: id },
+    })
+    expect(body).toMatch(/^After: @acme\/kit\n/)
+    expect(body).toContain('Interface:\nexportAs({\n  format: "csv",\n})')
+    // Nothing is cut where both are as long as they may be.
+    expect(body.endsWith("// x")).toBe(true)
   })
 
   it("gives its whole issue to another repository", async () => {

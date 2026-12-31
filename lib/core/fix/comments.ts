@@ -15,7 +15,7 @@ import { limitInError } from "./limit"
 import { answerHeld } from "./question"
 import { resumeRun } from "./queue"
 import { scrub } from "./scrub"
-import { CI, LISTENING } from "./states"
+import { CI, LISTENING, STARTED } from "./states"
 import { eventAt, move } from "./store"
 
 /**
@@ -152,7 +152,7 @@ async function send(
   return sent.ok
 }
 
-/** When the run's session last got a comment, or word of a confidential issue. */
+/** When the run's session last got a message from Kaido while it was at work. */
 export async function lastSent(db: Db, runId: string): Promise<Date | null> {
   const [{ _max }, run] = await Promise.all([
     db.fixerDelivery.aggregate({
@@ -161,10 +161,17 @@ export async function lastSent(db: Db, runId: string): Promise<Date | null> {
     }),
     db.fixRun.findUnique({
       where: { id: runId },
-      select: { toldConfidentialAt: true },
+      select: { toldConfidentialAt: true, toldChangeAt: true, timeline: true },
     }),
   ])
-  const times = [_max.sentAt, run?.toldConfidentialAt ?? null]
+  const times = [
+    _max.sentAt,
+    run?.toldConfidentialAt ?? null,
+    // At its start that is only from when on it counts: nothing was sent.
+    run?.toldChangeAt && run.toldChangeAt > (eventAt(run, STARTED) ?? 0)
+      ? run.toldChangeAt
+      : null,
+  ]
   return times.reduce((a, b) => (a && b ? (a > b ? a : b) : (a ?? b)))
 }
 
