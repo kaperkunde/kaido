@@ -120,6 +120,8 @@ export type CardView = {
   question: string | null
   /** Why Kaido asks that and does not go on by itself. */
   whyYou?: WhyYou | null
+  /** What is sent after a yes, all of it. It may be a session's: untrusted. */
+  sends?: string | null
   /** To the question, the recommended one first. */
   answers: CardButton[]
   /** The others, in their fixed order. */

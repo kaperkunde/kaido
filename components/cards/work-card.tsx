@@ -9,10 +9,11 @@ import { ClockTime } from "@/components/fix/pause-button"
 import type { Badge, CardView } from "@/lib/core/cards/types"
 import type { Severity } from "@/lib/generated/prisma/enums"
 import { BADGE, BUTTON } from "@/lib/strings/cards"
+import { PCP } from "@/lib/strings/pcp"
 import { TRIAGE } from "@/lib/strings/review"
 import { WHY_SETTING } from "@/lib/strings/why-you"
 
-import { CardButtons, JOIN, JOINED } from "./card-buttons"
+import { CardButtons, JOIN, JOINED, Sent } from "./card-buttons"
 import { useChatOf } from "./chats"
 import { CommentBox } from "./comment-box"
 import { StateLine } from "./state-line"
@@ -160,6 +161,12 @@ export function WorkCard({
               </Link>
             )}
           </p>
+        )}
+        {card.question && card.sends && (
+          <div className="flex max-w-[860px] flex-col gap-1">
+            <p className="text-secondary-foreground text-[15px]">{PCP.args}</p>
+            <Sent text={card.sends} className="max-h-40" />
+          </div>
         )}
         <CardButtons answers={card.answers} actions={card.actions}>
           {card.talk && (

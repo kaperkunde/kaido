@@ -18,7 +18,14 @@ import { REASON, STATE, stateTitle } from "@/lib/strings/state"
 
 import { DAILY } from "./events"
 import { mergedPulls } from "./find"
-import { confidentialPulls, issueLine, linkIn, NAMED, pullLine } from "./line"
+import {
+  confidentialPulls,
+  issueLine,
+  linkIn,
+  NAMED,
+  pullLine,
+  toolQuestions,
+} from "./line"
 import { dailyChoices } from "./settings"
 
 /** The daily summary: one mail for each admin, about every organization. */
@@ -156,21 +163,23 @@ async function aboutOrg(
       (a, b) => (a.at.since ?? now).getTime() - (b.at.since ?? now).getTime(),
     )
     .slice(0, SHOWN)
-  const [named, newest, completed, otherwise, failedRuns] = await Promise.all([
-    db.issue.findMany({
-      where: { id: { in: waiting.flatMap(({ id }) => id ?? []) } },
-      select: { id: true, ...NAMED },
-    }),
-    issues(added, "createdAt"),
-    issues(done, "closedAt"),
-    issues(other, "closedAt"),
-    db.fixRun.findMany({
-      where: failed,
-      orderBy: { finishedAt: "desc" },
-      take: SHOWN,
-      select: { id: true, finishedAt: true, issue: { select: NAMED } },
-    }),
-  ])
+  const [named, calls, newest, completed, otherwise, failedRuns] =
+    await Promise.all([
+      db.issue.findMany({
+        where: { id: { in: waiting.flatMap(({ id }) => id ?? []) } },
+        select: { id: true, ...NAMED },
+      }),
+      toolQuestions(db, new Map(needing)),
+      issues(added, "createdAt"),
+      issues(done, "closedAt"),
+      issues(other, "closedAt"),
+      db.fixRun.findMany({
+        where: failed,
+        orderBy: { finishedAt: "desc" },
+        take: SHOWN,
+        select: { id: true, finishedAt: true, issue: { select: NAMED } },
+      }),
+    ])
   const ago = (at: Date | null) => at && timeAgo(at, now)
   const issueRow = (
     issue: (typeof named)[number],
@@ -212,7 +221,10 @@ async function aboutOrg(
       ...list(
         DAILY_MAIL.needYou,
         waiting.flatMap(({ id, pull, at }): MailRow[] => {
-          const why = REASON[at.reason](null) ?? stateTitle(at.state, at.owner)
+          const why =
+            (id && calls.get(id)) ??
+            REASON[at.reason](null) ??
+            stateTitle(at.state, at.owner)
           const detail = [why, ago(at.since)]
           if (pull) {
             const path = paths.pull(pull.repoId, pull.number)

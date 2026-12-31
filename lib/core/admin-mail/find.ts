@@ -1,3 +1,4 @@
+import { toolQuestions } from "@/lib/core/admin-mail/line"
 import { OF_LIVE_APP } from "@/lib/core/apps/live"
 import { decisionLabel, pullHeldFor, shortRepo } from "@/lib/core/issues/labels"
 import { listOpenPulls } from "@/lib/core/pulls/list"
@@ -441,6 +442,7 @@ async function askingIn(
       now,
     ),
   ])
+  const calls = await toolQuestions(db, issues)
   return new Map<string, Asking>([
     ...[...issues].map(
       ([id, { reason }]) =>
@@ -450,7 +452,7 @@ async function askingIn(
             event: "issue_needs_you",
             orgId,
             issueId: id,
-            detail: REASON[reason](null),
+            detail: calls.get(id) ?? REASON[reason](null),
           },
         ] as const,
     ),

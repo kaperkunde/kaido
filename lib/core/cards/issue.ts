@@ -10,6 +10,7 @@ import { shortRepo } from "@/lib/core/issues/labels"
 import { stateView } from "@/lib/core/state/issue"
 import type { IssueState } from "@/lib/core/state/read"
 import type { Reason } from "@/lib/core/state/types"
+import { callQuestion, shown } from "@/lib/core/pcp/shown"
 import { paths } from "@/lib/core/urls"
 import {
   BUTTON,
@@ -31,6 +32,7 @@ import { WHY_ISSUE, WHY_PULL } from "@/lib/strings/why-you"
 
 import type { Act, CardButton, CardView, Choice, Confirm, Copy } from "./types"
 import {
+  firstSentences,
   joined,
   questionProblem,
   shortLabel,
@@ -46,6 +48,8 @@ export type ToolAsk = {
   /** Whether it only reads, as PCP says. */
   tier: string
   args: string
+  /** What it does, in the fixer's words. */
+  does: string | null
   why: string
   pcpUrl: string | null
   eachTime: keyof typeof PCP.eachTime | null
@@ -158,7 +162,9 @@ export function toolQuestion(call: ToolAsk) {
         ? PCP.publicRepo
         : PCP.maybePublicRepo
   const whole = {
-    text: [open, CONFIRM.wholeCall(call.tool)].filter(Boolean).join("\n\n"),
+    text: [open, CONFIRM.wholeCall(shown(call.tool))]
+      .filter(Boolean)
+      .join("\n\n"),
     whole: call.args,
   }
   const allow = (always: boolean) => ({
@@ -168,14 +174,13 @@ export function toolQuestion(call: ToolAsk) {
   })
   return {
     summary: threeOf(
-      call.why,
-      call.tier === "read"
-        ? SUMMARY.call.read
-        : ["write", "destructive"].includes(call.tier)
-          ? SUMMARY.call.write
-          : SUMMARY.call.unknown,
+      SUMMARY.fixerSays(firstSentences(call.why, 2)),
+      call.tier in SUMMARY.call
+        ? SUMMARY.call[call.tier as keyof typeof SUMMARY.call]
+        : SUMMARY.call.unknown,
     ),
-    question: QUESTION.tool,
+    question: callQuestion(call),
+    sends: call.args,
     answers: page
       ? [actButton("answer", BUTTON.openPcp, { do: "open", url: page })]
       : [
@@ -305,6 +310,7 @@ export function permissionQuestion(asked: PermissionAsked, pull: boolean) {
 export type Asked = {
   summary: string
   question: string | null
+  sends?: string
   answers: CardButton[]
   /** Of the row, what these answers do already. */
   covers: CardButton["kind"][]
@@ -1157,6 +1163,7 @@ export function issueCard(facts: IssueCardFacts): CardView {
       : from?.question
         ? from.whyYou
         : whyIssue(facts),
+    ...(asked.sends ? { sends: asked.sends } : {}),
     answers: asked.answers,
     actions,
     talk: {

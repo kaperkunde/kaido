@@ -105,6 +105,15 @@ describe("the card", () => {
     expect(shown.split("Comment</button>")[1]!.replace(/<[^>]*>/g, "")).toBe("")
   })
 
+  it("shows what is sent after a yes, before the buttons and as text", () => {
+    const sends = '{ "query": "<b>limit</b>" }'
+    const shown = html({ sends })
+    const at = shown.indexOf("&lt;b&gt;limit")
+    expect(at).toBeGreaterThan(shown.indexOf("Raise the limit?"))
+    expect(at).toBeLessThan(shown.indexOf(">Raise it<"))
+    expect(html({ sends, question: null })).not.toContain("limit&lt;")
+  })
+
   it("has one blue button, the recommended answer", () => {
     const blue = (shown: string) =>
       [...shown.matchAll(/data-variant="default"[^>]*>([^<]*)/g)].map(

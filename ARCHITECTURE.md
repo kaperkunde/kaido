@@ -2051,6 +2051,11 @@ that fills a seam there must keep honouring its override.
   tools. So does removing an app, for each that names it: a request is shown and
   answered whole, or it is over. The page names each app with its slug, which
   never changes, and writes out what would not show in a name (`shown.ts`).
+- The question names the tool and what the call does (`callQuestion`), the same
+  on the card, in the chat and in mail to admins. The tool's name, its arguments
+  and whether it changes something come from the call and PCP. What it does
+  (`ToolCall.does`) and why are the session's words, so both stand in quotation
+  marks that they cannot end. Mail about a confidential issue has neither.
 - The card shows the whole call, with what would not show written out
   (`shownArgs`), and those bytes are what is sent. So arguments that PCP would
   fill in itself (`{"$result": …}`, its words in brackets) are refused, by the

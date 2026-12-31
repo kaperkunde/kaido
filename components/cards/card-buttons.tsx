@@ -89,6 +89,24 @@ function Group({
   )
 }
 
+/** What is sent, all of it: plain text. */
+export const Sent = ({
+  text,
+  className,
+}: {
+  text: string
+  className: string
+}) => (
+  <pre
+    className={cn(
+      "bg-muted overflow-auto rounded-md p-3 text-xs wrap-anywhere whitespace-pre-wrap",
+      className,
+    )}
+  >
+    {text}
+  </pre>
+)
+
 /** One of a dialog's choices. A duplicate takes the other issue's number. */
 function ChoiceRow({
   choice,
@@ -212,10 +230,7 @@ export function CardButtons({
                   {asking.confirm.text}
                 </DialogDescription>
                 {asking.confirm.whole && (
-                  // What is sent, all of it: plain text.
-                  <pre className="bg-muted max-h-80 overflow-auto rounded-md p-3 text-xs wrap-anywhere whitespace-pre-wrap">
-                    {asking.confirm.whole}
-                  </pre>
+                  <Sent text={asking.confirm.whole} className="max-h-80" />
                 )}
               </>
             )

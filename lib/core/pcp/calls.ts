@@ -1,4 +1,4 @@
-import { WHY_MAX } from "@/lib/core/pcp/limits"
+import { DOES_MAX, WHY_MAX } from "@/lib/core/pcp/limits"
 import { holdsPcpPlaceholder, sameJson } from "@kaperkunde/mcp"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
@@ -25,7 +25,7 @@ import {
 } from "./client"
 import { isConnected } from "./connection"
 import { cancelCalls, OPEN_CALLS } from "./open"
-import { shown } from "./shown"
+import { callQuestion, shown } from "./shown"
 
 /**
  * One call of a PCP tool that a session asked for. Two gates, one after the
@@ -146,11 +146,22 @@ async function note(
   })
 }
 
+/** To go on after "to", in the middle of a question. */
+const doesOf = (said: string) =>
+  oneLine(scrub(said), DOES_MAX)
+    .replace(/^to\s+/i, "")
+    .replace(/[\s.?!]+$/, "") || null
+
 /** Its session asks for a call. It runs at once only if the tool is allowed. */
 export async function askForCall(
   db: Db,
   run: FixRun,
-  asked: { tool: string; args: Record<string, unknown>; why: string },
+  asked: {
+    tool: string
+    args: Record<string, unknown>
+    does: string
+    why: string
+  },
   now: Date,
 ): Promise<Result<{ call: ToolCall }>> {
   const { tool } = asked
@@ -170,6 +181,7 @@ export async function askForCall(
   if (!found.ok) return found
   const each = await whyEachTime(db, found, run.issueId)
   const why = oneLine(scrub(asked.why), WHY_MAX)
+  const does = doesOf(asked.does)
   // Read last, with the run held: it may have been stopped meanwhile, or the
   // tool taken off the list.
   const made = await db.$transaction(
@@ -211,6 +223,7 @@ export async function askForCall(
           tier: found.tier,
           inputSchema: found.inputSchema,
           args,
+          does,
           why,
           createdAt: now,
           ...(allowed
@@ -581,6 +594,8 @@ export async function callsAsked(
     tool: call.tool,
     tier: call.tier,
     args: call.args,
+    /** The fixer's words, as those of `why`. */
+    does: call.does,
     why: call.why,
     /** Why it cannot be allowed for good, and stays with "once". */
     eachTime: each.get(call.id) ?? null,
@@ -595,4 +610,25 @@ export async function callsAsked(
     issueTitle: fixRun.issue.title,
     app: fixRun.issue.app.name,
   }))
+}
+
+/**
+ * What the cards of these issues ask about a call, by issue, for mail. Without
+ * the confidential ones: a fixer's words may tell what such an issue holds.
+ */
+export async function callQuestions(
+  db: Db,
+  issueIds: string[],
+): Promise<Map<string, string>> {
+  if (issueIds.length === 0) return new Map()
+  const rows = await db.toolCall.findMany({
+    where: {
+      ...NEEDS_PERSON,
+      fixRun: { issueId: { in: issueIds }, issue: { confidential: false } },
+    },
+    // The oldest is on the card, so it is the one that stays.
+    orderBy: { createdAt: "desc" },
+    select: { tool: true, does: true, fixRun: { select: { issueId: true } } },
+  })
+  return new Map(rows.map((row) => [row.fixRun.issueId, callQuestion(row)]))
 }
