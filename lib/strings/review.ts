@@ -192,7 +192,7 @@ export const UI = {
   onArrivalNow: "New issues are triaged as they come in.",
   onArrivalHint: `Each new issue is triaged within about a minute. If triage decides on a fix, the fixer starts, unless your rules or a setting to ask first say otherwise. Off: new issues wait for the schedule.`,
   fixFindings: "Fix what the fixer files itself",
-  fixFindingsHint: `If triage decides to fix such an issue, the fix starts by itself, but only if the fixer was working on a trusted report or, with the switch above off, one an app sent with its key. Your rules and “${ALWAYS}” still hold. A change in another repository starts only if the fix setup lists that repository. Off: each fix waits for your approval.`,
+  fixFindingsHint: `If triage decides to fix such an issue, the fix starts by itself, but only if the fixer was working on a trusted report or, with the switch above off, one an app sent with its key. Your rules and “${ALWAYS}” still hold. That includes what it finds in another repository. A change that its own fix needs there starts only for a repository of the same app, or one that the fix setup lists. Off: each fix waits for your approval.`,
   askUntrusted: "Ask before fixing reports from people who aren’t trusted",
   askUntrustedHint:
     "Triage still recommends, and you press Fix. Requests by admins and trusted requesters start by themselves.",

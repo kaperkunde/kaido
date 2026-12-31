@@ -319,14 +319,91 @@ describe("a change in another repository", () => {
     )
   })
 
-  it("files what is only found there, for a person to approve", async () => {
-    const at = await setUp()
-    // Neither of these speaks for it.
-    await allow(at)
-    await test.db.organization.update({
-      where: { id: at.orgId },
-      data: { fixFindings: true },
+  describe("what is only found there", () => {
+    async function found(at: At, report?: Parameters<typeof fix>[1]) {
+      const run = await fix(at, report)
+      const told = wants(at.docs.fullName, false)
+      await say(
+        run.id,
+        `${ASKS}\n${told.replace("KAIDO-CHANGE", "KAIDO-ISSUE")}`,
+      )
+      return (await finding(run.id)).issue!
+    }
+    const turnOn = (at: At, fixFindings = true) =>
+      test.db.organization.update({
+        where: { id: at.orgId },
+        data: { fixFindings },
+      })
+
+    it("is fixed without a person where the setting is on", async () => {
+      const at = await setUp()
+      await turnOn(at)
+      await test.db.organization.update({
+        where: { id: at.orgId },
+        data: { askUntrusted: true },
+      })
+      const issue = await found(at, { channel: "admin", adminId: admin.id })
+      expect(await review(at, issue.id)).toMatchObject({
+        status: "fix_running",
+        fixRuns: [{ repoId: at.docs.id }],
+      })
+      await pass()
+      expect(
+        await test.db.fixRun.findFirst({ where: { issueId: issue.id } }),
+      ).toMatchObject({ state: "session_running" })
     })
+
+    it("waits where the work began with a stranger", async () => {
+      const at = await setUp()
+      await turnOn(at)
+      const issue = await found(at, { channel: "portal", trust: "anonymous" })
+      const held = await review(at, issue.id)
+      expect(held).toMatchObject({ status: "waiting_review", fixRuns: [] })
+      expect(held.verdicts[0]!.reasoning).toContain(FINDING.origin)
+    })
+
+    it("waits for another repository, and where another app of it always asks", async () => {
+      const at = await setUp()
+      await turnOn(at)
+      const issue = await found(at)
+      const why = (repoId: string | null) =>
+        findingNeedsPerson(test.db, issue.id, repoId)
+      expect(await why(at.docs.id)).toBeNull()
+      expect(await why(at.repo.id)).toBe(FINDING.elsewhereApproval)
+      expect(await why(null)).toBe(FINDING.elsewhereApproval)
+      const strict = await makeApp(test.db, {
+        orgId: at.orgId,
+        alwaysReviewFixes: true,
+      })
+      await test.db.appRepo.create({
+        data: { appId: strict.id, repoId: at.docs.id },
+      })
+      expect(await why(at.docs.id)).toBe(FINDING.elsewhereApproval)
+    })
+
+    it("does not start once the setting is off again", async () => {
+      const at = await setUp()
+      await turnOn(at)
+      const issue = await found(at)
+      expect((await review(at, issue.id)).status).toBe("fix_running")
+      await turnOn(at, false)
+      await pass()
+      expect(
+        await test.db.issue.findUnique({
+          where: { id: issue.id },
+          include: { fixRuns: true },
+        }),
+      ).toMatchObject({
+        status: "waiting_review",
+        fixRuns: [{ state: "cancelled", sessionId: null }],
+      })
+    })
+  })
+
+  it("files what is only found there, for a person to approve where the setting is off", async () => {
+    const at = await setUp()
+    // This does not speak for it.
+    await allow(at)
     const run = await fix(at)
     const told = wants(at.docs.fullName, false)
     await say(run.id, `${ASKS}\n${told.replace("KAIDO-CHANGE", "KAIDO-ISSUE")}`)
@@ -341,7 +418,7 @@ describe("a change in another repository", () => {
     expect(await goingOnWithout(test.db, issue!.id)).toEqual([])
     const held = await review(at, issue!.id)
     expect(held).toMatchObject({ status: "waiting_review", fixRuns: [] })
-    expect(held.verdicts[0]!.reasoning).toContain(FINDING.elsewhereApproval)
+    expect(held.verdicts[0]!.reasoning).toContain(FINDING.elsewhereOff)
 
     // Told of again as a change it needs, it is one.
     await test.db.fixRun.update({

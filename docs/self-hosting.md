@@ -530,10 +530,12 @@ told, and looks there when it needs to. It is told to change nothing in them.
 The fixer can file an issue for a problem outside its task: a permission or tool
 it lacks, a separate bug, or something wrong with Kaido. It is marked as filed by
 the fixer, and a fix for it needs your approval, unless you turn on "Fix what the
-fixer files itself" under **Rules**. A change in another repository needs that
-one on the list above. What the fixer only noticed for another repository, such
-as code worth sharing, is filed for the app that uses that repository, and a fix
-for it always needs your approval. Triage still comes first.
+fixer files itself" under **Rules**. Then it starts by itself where the fixer was
+working on something that began with somebody trusted. That includes what it only
+noticed for another repository, such as the same bug there: this is filed for the
+app that uses that repository, and still needs your approval if another app that
+uses it has you asked before every fix. A change that a fix needs in another
+repository follows the list above instead. Triage still comes first.
 Choose under **Settings, Fixer** which app gets the problems with Kaido itself;
 without one they stay on the run.
 

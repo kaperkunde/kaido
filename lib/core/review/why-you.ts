@@ -38,6 +38,7 @@ const NOTES: [note: string, line: WhyYou][] = [
   [FINDING.approval, why(WHY_ISSUE.finding, UI.fixFindings, paths.rules())],
   [FINDING.origin, why(WHY_ISSUE.origin)],
   [FINDING.elsewhereApproval, why(WHY_ISSUE.aside)],
+  [FINDING.elsewhereOff, why(WHY_ISSUE.aside, UI.fixFindings, paths.rules())],
   [FINDING.notThere, why(WHY_ISSUE.notThere)],
   [HANDOVER.approval, why(WHY_ISSUE.handover)],
   [READS.approval, why(WHY_ISSUE.reads)],

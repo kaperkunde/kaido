@@ -113,6 +113,7 @@ type Facts = {
 const FIX_NOTES = [
   FINDING.changeApproval,
   FINDING.elsewhereApproval,
+  FINDING.elsewhereOff,
   HANDOVER.approval,
   READS.approval,
   trustNotes.noRepo,
