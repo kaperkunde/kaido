@@ -157,12 +157,31 @@ export type QueueFixInput = {
 
 export type QueuedFix = { fixRun: FixRun }
 
+/** One line of a list in a mail. All of it is one link. */
+export type MailRow = {
+  text: string
+  /** Smaller, under it. */
+  detail?: string
+  url: string
+}
+
+/** Text, never markup, like the rest of a mail. */
+export type MailSection =
+  | { heading: string }
+  /** Numbers beside each other, each a link. */
+  | { title?: string; figures: { label: string; value: number; url: string }[] }
+  | { title?: string; rows: MailRow[] }
+
 export type MailMessage = {
   to: string
   subject: string
   heading: string
   /** Plain text, or text with bold runs in it. */
   paragraphs: EmailParagraph[]
+  /** Lists and numbers with links, after the paragraphs. */
+  sections?: MailSection[]
+  /** What an inbox shows after the subject. The first paragraph when unset. */
+  preheader?: string
   /** Someone else's words, drawn as a quote. */
   quote?: string[]
   cta?: { text: string; url: string }

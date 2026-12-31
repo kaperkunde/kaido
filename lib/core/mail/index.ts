@@ -4,6 +4,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { getBranding } from "@/lib/core/branding/read"
 import type { MailMessage } from "@/lib/core/contracts/seams"
 import { mailTheme } from "@/lib/core/mail/theme"
+import { renderMail } from "@/lib/core/mail/sections"
 import { overrides } from "@/lib/core/overrides"
 import { siteUrl } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
@@ -26,6 +27,8 @@ export async function sendMail(db: Db, message: MailMessage): Promise<Result> {
       prefix: "KAIDO_MAIL",
       defaultFrom: "Support <support@localhost>",
       theme: mailTheme(branding, siteUrl(), settings?.logoType ?? null),
+      render: (content, theme) =>
+        renderMail({ ...content, sections: message.sections }, theme),
     })
     await mailer.send(message)
     return ok()
