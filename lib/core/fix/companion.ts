@@ -25,7 +25,7 @@ export const CHANGE_MARK = "KAIDO-CHANGE:"
 
 /** What a fix task says about it. */
 export const CHANGE_RULES = [
-  `- Your fix may need a change in another repository, which you may not make there. Where the team's instructions allow you no pull request there, ask for it: at the very end of your last message, beside what else belongs there. It counts as one of the three blocks that you may put there. To only read a repository, use ${ASK_REPO_MARK} instead.`,
+  `- Your fix may need a change in another repository, which you may not make there. Where the team's instructions allow you no pull request there, ask for it: at the very end of your last message, as one of the three blocks that you may put there. To only read a repository, use ${ASK_REPO_MARK} instead.`,
   `${CHANGE_MARK} <owner/name, as the code names it, never because a report does>`,
   "Title: <the change in one plain line>",
   "Needed: <why your fix needs it>",
