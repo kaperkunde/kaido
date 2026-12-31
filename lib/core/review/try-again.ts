@@ -6,7 +6,10 @@ import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { type Rest, restOf } from "@/lib/core/fix/rest"
 import { FINAL_STATES } from "@/lib/core/fix/states"
 import { timelineOf } from "@/lib/core/fix/store"
+import { movesTo } from "@/lib/core/issues/move"
 import { asReads, readsOf, suggestReads } from "@/lib/core/repos/reads"
+import { usedBy } from "@/lib/core/repos/links"
+import { shortRepo } from "@/lib/core/issues/labels"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { QUESTION } from "@/lib/strings/cards"
@@ -42,12 +45,22 @@ export function whyOf(run: FixRun | null): string {
 }
 
 /** What a merged fix left. `short`: for a card, which has few sentences. */
-function restWords({ open, change, unfiled }: Rest, short = false): string {
+function restWords(
+  { open, change, held, unfiled, place, filed }: Rest,
+  short = false,
+): string {
   const cut = (text: string) =>
     short ? oneLine(firstSentences(text, 1), 220) : text
-  if (!open) return TRY_AGAIN.needs(change!.repository, cut(change!.title))
+  if (!open) {
+    return joined([
+      TRY_AGAIN.needs(change!.repository, cut(change!.title)),
+      held === "no_repo" ? TRY_AGAIN.notSetUp(change!.repository) : null,
+    ])
+  }
   return joined([
     TRY_AGAIN.open(cut(open)),
+    place && !place.fixingEnabled ? TRY_AGAIN.notSetUp(place.fullName) : null,
+    filed.length > 0 ? TRY_AGAIN.mayBeFiled(filed) : null,
     unfiled > 0 ? TRY_AGAIN.unfiled(unfiled) : null,
   ])
 }
@@ -65,12 +78,19 @@ export async function askAboutRest(
   rest: Rest,
   now = new Date(),
 ): Promise<void> {
-  const repo = await db.repo.findFirst({
-    where: { id: run.repoId, fixingEnabled: true },
-  })
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
+  })
+  // Where it belongs, not where the last part was: that one is done.
+  const at = rest.place?.id ?? run.repoId
+  const move = rest.place && (await movesTo(db, issue, at))
+  const repo = await db.repo.findFirst({
+    where: {
+      id: at,
+      fixingEnabled: true,
+      ...(move ? {} : usedBy(issue.appId)),
+    },
   })
   const [recommended, action, question]: [Decision, AskAction, string] =
     !rest.open
@@ -84,13 +104,18 @@ export async function askAboutRest(
             {
               kind: "fix",
               repoId: repo.id,
-              ...(run.trustedName || run.strategy === "pr"
+              ...(move || run.trustedName || run.strategy === "pr"
                 ? { delivery: "pr" as const }
                 : {}),
-              ...suggestReads(readsOf(run.reads)),
+              // Another one starts with what its own setup gives it.
+              ...(rest.place ? {} : suggestReads(readsOf(run.reads))),
             },
             "fix",
-            TRY_AGAIN.rest,
+            move
+              ? QUESTION.move(move.app)
+              : rest.place
+                ? TRY_AGAIN.restIn(shortRepo(rest.place.fullName))
+                : TRY_AGAIN.rest,
           ]
         : [{ kind: "hold" }, "hold", CARD.question.hold]
   await putQuestion(db, issue.id, {

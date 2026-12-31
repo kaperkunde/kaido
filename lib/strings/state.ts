@@ -140,6 +140,15 @@ export const TRY_AGAIN = {
   reopened: "The issue was closed and is open again.",
   /** A merged fix that does not solve all of its issue. */
   rest: "Fix the rest too?",
+  restIn: (repo: string) => `Fix the rest in ${repo}?`,
+  /** Why the rest is fixed in another repository, where nobody is asked. */
+  goesOnIn: (repo: string, what: string) =>
+    `A fix is merged, and the rest belongs in ${repo}. The fixer wrote: ${what}`,
+  /** The setting that stands in the way. */
+  notSetUp: (repo: string) =>
+    `Fixing is off for ${repo}, or no app uses it: turn that on under Repositories.`,
+  mayBeFiled: (numbers: number[]) =>
+    `The fixer also filed ${numbers.map((number) => `#${number}`).join(", ")}, which may be the same.`,
   /** How such a run ended, in the issue's activity. */
   inPart: "Merged, the issue is not solved yet",
   open: (what: string) => `A fix is merged, and this is still open: ${what}`,

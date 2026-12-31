@@ -50,6 +50,7 @@ export const BUTTON = {
   openPcp: "Answer in PCP",
   openSession: "Open its session",
   openSettings: "Open its settings",
+  openFixSetup: "Open fix setup",
   without: "Go on without it",
   stop: "Stop the fix",
   giveRead: "Let it read",
@@ -170,6 +171,8 @@ export const FIXER_CARD = {
 
 /** A press that is asked about once more, as it protects something. */
 export const CONFIRM = {
+  ahead: (from: string[], to: string) =>
+    `From now on, a change that a fix in ${from.join(" or ")} needs in ${to} starts without asking you, where the work began with somebody trusted. This lists ${to} under “Changes in other repositories” in the fix setup of ${from.join(" and ")}, where you can take it back.`,
   title: "Are you sure?",
   mergeInto: (branch: string) =>
     `The fix merges into ${branch} once its checks pass. Nobody looks at it before that.`,

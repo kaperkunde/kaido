@@ -5,11 +5,18 @@ import {
   getFixSetup,
   updateFixSetup,
 } from "@/lib/core/actions/fix"
-import { closeIssue, getIssue } from "@/lib/core/actions/review"
+import {
+  approveSuggestion,
+  closeIssue,
+  getIssue,
+} from "@/lib/core/actions/review"
+import { callOf } from "@/lib/core/cards/call"
+import { cardOfIssue } from "@/lib/core/cards/read"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import { applyDecision } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { BUTTON } from "@/lib/strings/cards"
 import { FINDING } from "@/lib/strings/findings"
 import { ABANDON } from "@/lib/strings/fix"
 import { withAsk } from "@/test/ask"
@@ -26,6 +33,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { goingOnWithout, originRule, readAfter } from "./companion"
 import { readFindings } from "./findings"
+import { pullRequestMerged } from "./hooks"
 import { findingNeedsPerson } from "./origin"
 import { movesTo } from "@/lib/core/issues/move"
 import { queueFixRun } from "./queue"
@@ -367,6 +375,8 @@ describe("a change in another repository", () => {
     }
     async function dependent(at: At, issueId: string) {
       expect((await review(at, issueId)).status).toBe("fix_running")
+      // A person has it start beside the first.
+      await queueFixRun(test.db, { issueId, repoId: at.docs.id, goOn: true })
       await pass()
       return test.db.fixRun.findFirstOrThrow({ where: { issueId } })
     }
@@ -565,6 +575,43 @@ describe("a change in another repository", () => {
       })
       expect(await findingNeedsPerson(test.db, issue.id, at.docs.id)).toBe(
         FINDING.changeApproval,
+      )
+    })
+
+    it("names the setting that asks, and turns it on with the yes", async () => {
+      const at = await setUp()
+      const issue = await asked(at)
+      await review(at, issue.id)
+      const card = await cardOfIssue(test.db, at.orgId, issue.number, now)
+      const always = card!.answers.find(
+        ({ label }) => label === BUTTON.allowAlways,
+      )!
+      expect(always.act).toMatchObject({ do: "approve", allowAhead: true })
+      const { action, input } = callOf(always.act!)!
+      expect(action).toBe(approveSuggestion.name)
+      const yes = await executeAction(approveSuggestion, ctx(at), input)
+      expect(yes.ok).toBe(true)
+      expect(
+        await test.db.repo.findUniqueOrThrow({ where: { id: at.repo.id } }),
+      ).toMatchObject({ companions: [at.docs.fullName] })
+      expect(await findingNeedsPerson(test.db, issue.id, at.docs.id)).toBeNull()
+    })
+
+    it("offers no setting where a stranger's report has a person asked", async () => {
+      const at = await setUp()
+      const issue = await asked(at, { channel: "portal", trust: "anonymous" })
+      await review(at, issue.id)
+      const card = await cardOfIssue(test.db, at.orgId, issue.number, now)
+      expect(card!.answers.map(({ label }) => label)).not.toContain(
+        BUTTON.allowAlways,
+      )
+      const no = await executeAction(approveSuggestion, ctx(at), {
+        number: issue.number,
+        allowAhead: true,
+      })
+      expect(no).toMatchObject({ ok: false, code: "CONFLICT" })
+      expect(await test.db.fixRun.count({ where: { issueId: issue.id } })).toBe(
+        0,
       )
     })
 
@@ -892,6 +939,49 @@ describe("a change in another repository", () => {
       repoId: at.docs.id,
     })
     if (!queued.ok) throw new Error(queued.message)
+    const second = queued.fixRun.id
+    // One after the other: it does not start before the first is merged.
+    for (let n = 0; n < 3; n++) await pass()
+    expect(await read(second)).toMatchObject({
+      state: "queued",
+      sessionId: null,
+      waitingForIssueId: run.issue.id,
+    })
+    await pullRequestMerged(test.db, {
+      repoId: at.repo.id,
+      prNumber: (await read(run.id)).prNumber!,
+    })
+    await pass()
+    expect(await read(second)).toMatchObject({
+      state: "session_running",
+      waitingForIssueId: null,
+      waitingSince: null,
+    })
+  })
+
+  it("starts beside the first one when a person says so", async () => {
+    const at = await setUp()
+    const run = await fix(at)
+    await say(
+      run.id,
+      `KAIDO-NOTE\nChecked: a test.\n${wants(at.docs.fullName, false)}`,
+    )
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { state: "pr_open", prNumber: 5 },
+    })
+    const { issueId } = await finding(run.id)
+    const start = () =>
+      queueFixRun(test.db, {
+        issueId: issueId!,
+        repoId: at.docs.id,
+        by: "Ada",
+        goOn: true,
+      })
+    const queued = await start()
+    if (!queued.ok) throw new Error(queued.message)
+    expect(queued.fixRun.waitingForIssueId).toBe(run.issue.id)
+    await start()
     await pass()
     expect((await taskOf(queued.fixRun.id)).task).toContain(
       `KAIDO-WAIT: ${run.issue.number} live`,
@@ -958,12 +1048,13 @@ describe("a change in another repository", () => {
 
   describe("in a repository of the same app", () => {
     const LETS = "The team lets you change"
-    /** The app uses the docs too. Nobody chose them or set up a pair. */
+    /** The app uses the docs too. Nobody marked them for a change. */
     async function start(
       docs: RepoData = {},
       repo: RepoData = {},
       report?: Parameters<typeof fix>[1],
       more?: (at: At) => Promise<unknown>,
+      inSession = true,
     ) {
       const at = await setUp(docs, repo)
       await test.db.appRepo.create({
@@ -974,6 +1065,13 @@ describe("a change in another repository", () => {
         private: one.private === true,
         archived: false,
       }))
+      await test.db.repo.update({
+        where: { id: at.repo.id },
+        data: {
+          companions: [at.docs.fullName],
+          companionsInSession: inSession,
+        },
+      })
       await more?.(at)
       const { id } = await fix(at, report)
       return { at, id, given: await taskOf(id) }
@@ -993,6 +1091,43 @@ describe("a change in another repository", () => {
       expect(JSON.stringify(timelineOf(await read(id)))).toContain(
         `May also change ${at.docs.fullName}`,
       )
+    })
+
+    it("asks for the change there, unless an admin has one session do both", async () => {
+      const { at, given } = await start({}, {}, undefined, undefined, false)
+      expect(given.readRepos).toEqual([at.docs.fullName])
+      expect(given.task).not.toContain(LETS)
+      expect(given.task).toContain("KAIDO-CHANGE: <owner/name")
+    })
+
+    it.each([
+      ["starts without a person or a setting", "fix_running", undefined, false],
+      [
+        "waits for one where a stranger asked",
+        "waiting_review",
+        { channel: "portal", trust: "anonymous" } as const,
+        false,
+      ],
+      [
+        "waits for one where another app asks",
+        "waiting_review",
+        undefined,
+        true,
+      ],
+    ])("asked for, it %s", async (_, status, report, others) => {
+      const { at, id } = await start({}, {}, report, async (one) => {
+        await test.db.repo.update({
+          where: { id: one.repo.id },
+          data: { companions: [], companionsInSession: false },
+        })
+        await test.db.app.update({
+          where: { id: one.other.id },
+          data: { alwaysReviewFixes: others },
+        })
+      })
+      await say(id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      const { issue } = await finding(id)
+      expect((await review(at, issue!.id)).status).toBe(status)
     })
 
     it("only reads it where a stranger asked", async () => {

@@ -1,6 +1,8 @@
 import { batchViews } from "@/lib/core/batches/view"
 import { CI } from "@/lib/core/fix/states"
 import { ASKS_PERMISSION, askedPermission } from "@/lib/core/fix/permission"
+import { aheadFrom } from "@/lib/core/fix/origin"
+import { restOf } from "@/lib/core/fix/rest"
 import { fixerName, fixerRows } from "@/lib/core/fix/fixer"
 import { goesOnWithFix, liveRun } from "@/lib/core/fix/live"
 import { itemsOf } from "@/lib/core/issues/overview"
@@ -10,6 +12,7 @@ import { shortRepo } from "@/lib/core/issues/labels"
 import { movesTo, moveWarning } from "@/lib/core/issues/move"
 import { accessAsked } from "@/lib/core/fix/access"
 import { callsAsked } from "@/lib/core/pcp/calls"
+import { sameRepo } from "@/lib/core/repos/reads"
 import {
   listOpenPulls,
   type OpenPullsFilter,
@@ -62,6 +65,29 @@ function retryAt(
         providers: able.map((row) => ({ id: row.id, name: fixerName(row) })),
       }
     : null
+}
+
+/**
+ * Where fixing is turned on for a repository that a merged fix left something
+ * for, or null.
+ */
+async function setUpFor(db: Db, issueId: string): Promise<string | null> {
+  const run = await lastFix(db, issueId)
+  const rest = run && (await restOf(db, run))
+  if (!rest) return null
+  if (rest.place && !rest.place.fixingEnabled) {
+    return paths.fixSetup(rest.place.id)
+  }
+  if (rest.open || rest.held !== "no_repo") return null
+  const linked = await db.repo.findMany({
+    where: { orgId: run.orgId, connection: { provider: "github" } },
+    select: { id: true, fullName: true, fixingEnabled: true },
+  })
+  const repo = linked.find(({ fullName }) =>
+    sameRepo(fullName, rest.change!.repository),
+  )
+  if (!repo) return paths.repositories()
+  return repo.fixingEnabled ? null : paths.fixSetup(repo.id)
 }
 
 async function issueCardsOf(
@@ -155,6 +181,13 @@ async function issueCardsOf(
       item.recommended?.kind === "fix"
         ? await movesTo(db, row, item.recommended.repoId)
         : null
+    const { recommended } = item
+    const asksFix =
+      state.reason === "question" && !item.question && recommended !== null
+    const ahead =
+      asksFix && recommended.kind === "fix" && !move
+        ? await aheadFrom(db, row.id, recommended.repoId)
+        : null
     cards.set(
       row.id,
       issueCard({
@@ -181,6 +214,14 @@ async function issueCardsOf(
           ...move,
           warning: await moveWarning(db, row, move.repoId),
         },
+        ahead: ahead && {
+          from: ahead.askers.map(({ fullName }) => fullName),
+          to: ahead.target,
+        },
+        setUp:
+          asksFix && ["close", "hold"].includes(recommended.kind)
+            ? await setUpFor(db, row.id)
+            : null,
         mayTriage:
           reviewer &&
           row.fixerSince === null &&

@@ -10,6 +10,8 @@ import {
 } from "@/lib/core/contracts/action"
 import { askSchema } from "@/lib/core/contracts/ask"
 import { addFixerComment } from "@/lib/core/fix/comments"
+import { aheadFrom, allowAhead } from "@/lib/core/fix/origin"
+import { FINDING } from "@/lib/strings/findings"
 import { READS_MAX } from "@/lib/core/contracts/reads"
 import {
   closeAdviceSchema,
@@ -710,6 +712,12 @@ export const approveSuggestion = defineAction({
       .describe(
         "For a suggestion that moves the issue to another app: as in move_issue.",
       ),
+    allowAhead: z
+      .boolean()
+      .default(false)
+      .describe(
+        "For a fix that another repository's fix asked for: such changes there start without a person from now on. It adds this repository to companions in the fix setup of the one that asked. Only when a person asked for that, and refused where that setting is not what a person is asked for.",
+      ),
   }),
   output: decided.extend({
     changed: z
@@ -762,6 +770,13 @@ export const approveSuggestion = defineAction({
         already: moved.already,
       })
     }
+    const ahead =
+      input.allowAhead && suggested?.kind === "fix"
+        ? await aheadFrom(ctx.db, issue.id, suggested.repoId)
+        : null
+    if (input.allowAhead && waiting && !ahead) {
+      return fail("CONFLICT", FINDING.notAhead, { field: "allowAhead" })
+    }
     const approved = await withNotes(ctx, issue.id, input.notes, () =>
       approveReview(ctx.db, {
         issueId: issue.id,
@@ -773,6 +788,7 @@ export const approveSuggestion = defineAction({
       }),
     )
     if (!approved.ok) return approved
+    if (ahead && !approved.changed) await allowAhead(ctx.db, ahead)
     return ok({
       ...(await outcomeOf(ctx, issue.id)),
       already: approved.already,
@@ -1357,7 +1373,7 @@ export const setFixFindings = defineAction({
   name: "set_fix_findings",
   title: "Fix what the fixer files itself",
   description:
-    "Use this when an admin says that fixes for issues the fixer filed itself should, or should no longer, start without a person's approval, for the whole organization. A person still approves where a report behind the work it came from is not trusted, or Kaido cannot tell. With askUntrusted off (get_rules) an app's keyed report with an address counts too. A change that a fix asks for in another repository starts only where companions (get_fix_setup) lists that one, whatever this says. Triage still decides first, and the rules and each app's approval setting still hold. What waits already stays.",
+    "Use this when an admin says that fixes for issues the fixer filed itself should, or should no longer, start without a person's approval, for the whole organization. A person still approves where a report behind the work it came from is not trusted, or Kaido cannot tell. With askUntrusted off (get_rules) an app's keyed report with an address counts too. A change that a fix asks for in another repository starts only where the same app uses that one or companions (get_fix_setup) lists it, whatever this says. Triage still decides first, and the rules and each app's approval setting still hold. What waits already stays.",
   kind: "write",
   idempotent: true,
   input: z.object({

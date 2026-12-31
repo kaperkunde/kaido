@@ -17,6 +17,8 @@ export type Act =
       number: number
       recommendation: string | null
       delivery?: "pr" | "merge_dev"
+      /** Such changes start without a person from now on. */
+      allowAhead?: true
     }
   | { do: "decide"; number: number; decision: Decision; notes?: string }
   /** An answer that waits until fixing is on again. */

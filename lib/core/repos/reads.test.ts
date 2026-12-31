@@ -47,7 +47,13 @@ import {
   useLlmEnv,
 } from "@/test/fakes"
 
-import { asReads, ASK_REPO_MARK, readsForPull, readsOf } from "./reads"
+import {
+  asReads,
+  ASK_REPO_MARK,
+  namesRepo,
+  readsForPull,
+  readsOf,
+} from "./reads"
 
 let test: TestDb
 let llm: FakeLlm
@@ -739,6 +745,17 @@ describe("the app's list", () => {
     expect(await list()).toMatchObject({ repositories: [] })
   })
 })
+
+it.each([
+  ["the button in acme/web.", true],
+  ["`Acme/Web`: the button", true],
+  ["acme/web-ios needs it", false],
+  ["acme/web.js needs it", false],
+  ["my-acme/web needs it", false],
+  ["see x/acme/web", false],
+])("reads whether %j names acme/web", (text, named) =>
+  expect(namesRepo(text, "acme/web")).toBe(named),
+)
 
 it("tells triage which repository a fix may change in its own session", async () => {
   const told = async (companionsInSession: boolean) => {
