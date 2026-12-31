@@ -1,6 +1,6 @@
 import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
 import { storedPulls } from "@/lib/core/pulls/snapshot"
-import { paths } from "@/lib/core/urls"
+import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { ADMIN_MAIL } from "@/lib/strings/admin-mail"
@@ -18,6 +18,10 @@ export const NAMED = {
     select: { text: true },
   },
 } satisfies Prisma.IssueSelect
+
+/** Numbers are per organization, and the reader may look at another one. */
+export const linkIn = (org: string | null, path: string) =>
+  absolute(org === null ? path : paths.openIn(org, path))
 
 type Named = Prisma.IssueGetPayload<{ select: typeof NAMED }>
 

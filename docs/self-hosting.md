@@ -65,9 +65,10 @@ Kaperkunde's own install.
 
 ## Mail to admins
 
-Each admin gets a daily summary by mail: what needs them, how many issues are
-open, and what came in and was completed since the last one. It comes at 08:00 in
-the time zone of the triage schedule, and not on a day without anything to tell.
+Each admin gets a daily summary by mail: what needs them and since when, how many
+issues are open, and what came in, failed, was merged and was completed since the
+last one, each with its link. It comes at 08:00 in the time zone of the triage
+schedule, and not on a day without anything to tell.
 Settings > Notifications changes the time or turns it off, and turns on a mail
 for each kind of event as it happens, such as a new issue, a question for you or
 a merged pull request. Those are all off at first. Everybody chooses for

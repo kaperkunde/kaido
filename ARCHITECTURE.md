@@ -242,6 +242,9 @@ webhook. Never put it on the forge or in the public API's answer.
   opened it (`confidentialPulls` in `line.ts`): one that a person made is known
   by its title or branch, where that names the issue ("Kaido issue 12",
   "kaido-12") or its issue at the forge.
+- Lists and numbers with links are `sections` of a `MailMessage`. The template
+  of `@kaperkunde/mail` has none, so `lib/core/mail/sections.ts` puts them into
+  what it renders. Text there is escaped like the rest: titles are untrusted.
 - With several organizations a link goes through `/api/open`, which switches to
   the right one, as numbers are per organization.
 

@@ -84,7 +84,7 @@ export async function mergedPulls(db: Db, from: Date, orgId?: string) {
       },
     }),
   ])
-  const merged = new Map<string, Found>()
+  const merged = new Map<string, Found & { title: string; path: string }>()
   const add = (
     row: { orgId: string; repoId: string; repo: { fullName: string } },
     number: number,

@@ -1,3 +1,4 @@
+import type { StateName } from "@/lib/core/state/types"
 import { env } from "@/lib/env"
 
 /** Every address Kaido hands out, in one place. `paths` are relative. */
@@ -34,6 +35,7 @@ export const paths = {
 
   overview: () => "/overview",
   issues: () => "/issues",
+  issuesAt: (state: StateName) => `/issues?state=${state}`,
   newIssue: () => "/issues/new",
   receivedReport: () => "/issues/new/received",
   reportKaido: () => "/issues/new/kaido",

@@ -6,9 +6,9 @@ import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { ADMIN_MAIL, DAILY_MAIL, EVENTS } from "@/lib/strings/admin-mail"
 
-import { dailyText } from "./daily"
+import { dailySummary } from "./daily"
 import { DAILY, isAdminEvent } from "./events"
-import { confidentialPulls, issueLine, NAMED } from "./line"
+import { confidentialPulls, issueLine, linkIn, NAMED } from "./line"
 
 /**
  * Sends what is due in the admins' outbox. What happened in the same minute
@@ -44,10 +44,7 @@ const linkOf = (row: Row, severalOrgs: boolean): string => {
   const path = row.issue
     ? paths.issue(row.issue.number)
     : (row.path ?? paths.overview())
-  // Numbers are per organization, and the reader may look at another one.
-  return absolute(
-    severalOrgs && row.org ? paths.openIn(row.org.slug, path) : path,
-  )
+  return linkIn(severalOrgs && row.org ? row.org.slug : null, path)
 }
 
 const footer = () => ({
@@ -85,14 +82,28 @@ function eventMail(
     to,
     subject: ADMIN_MAIL.several(told.length),
     heading: ADMIN_MAIL.several(told.length),
-    paragraphs: [
-      ...told
-        .slice(0, SHOWN)
-        .map(({ row, event }) => [
-          { strong: event.subject },
-          `: ${org(row)}${about(row)}`,
-        ]),
-      ...(told.length > SHOWN ? [DAILY_MAIL.more(told.length - SHOWN)] : []),
+    paragraphs: [],
+    preheader: `${first.event.subject}: ${about(first.row)}`,
+    sections: [
+      {
+        rows: told.slice(0, SHOWN).map(({ row, event }) => ({
+          text: about(row),
+          detail: `${org(row)}${event.subject}`,
+          url: linkOf(row, severalOrgs),
+        })),
+      },
+      ...(told.length > SHOWN
+        ? [
+            {
+              rows: [
+                {
+                  text: DAILY_MAIL.more(told.length - SHOWN),
+                  url: absolute(paths.overview()),
+                },
+              ],
+            },
+          ]
+        : []),
     ],
     cta: { text: ADMIN_MAIL.openKaido, url: absolute(paths.overview()) },
     reason: ADMIN_MAIL.reason,
@@ -105,13 +116,12 @@ async function dailyMail(
   { userId, user }: Row,
   now: Date,
 ): Promise<MailMessage | null> {
-  const paragraphs = await dailyText(db, userId, now)
+  const summary = await dailySummary(db, userId, now)
   return (
-    paragraphs && {
+    summary && {
       to: user.email,
-      subject: DAILY_MAIL.subject,
-      heading: DAILY_MAIL.subject,
-      paragraphs,
+      heading: DAILY_MAIL.heading,
+      ...summary,
       cta: { text: ADMIN_MAIL.openKaido, url: absolute(paths.overview()) },
       reason: DAILY_MAIL.reason,
       ...footer(),
