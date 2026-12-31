@@ -1411,6 +1411,13 @@ wizard does not take it for the user's own first app.
   before (`BROKEN_TEST_RULE`): leave it to a branch that fixes it, fix it only
   where the session's checks need that, or report it once. Sessions run at the
   same time, and would else each fix it. It gives way in the same two cases.
+- A fix task says to merge the newest base branch once, just before the final
+  checks, and then to push even if it has moved again (`FRESH_BASE_RULE`): what
+  comes later is the merge's to solve. A session on a pull request does so only
+  over a conflict (`PULL_BASE_RULE`), as all that a merge brings in counts
+  against how large a change Kaido can compare, and may need the Workflows
+  permission. Both are defaults too, and a fix task with no room left goes
+  without.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.

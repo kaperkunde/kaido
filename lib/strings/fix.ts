@@ -438,6 +438,22 @@ export const TEST_RULE =
   "- Before you push, run lint, type checks and the tests your change is likely to break, end-to-end ones too. Leave the full suite to the checks before the merge; where none run the tests, run it once, at the end. Never run it on unchanged code. After a merge that only solved conflicts, test just what they touched. Where the team says how much to test, do that instead."
 
 /**
+ * To every fix session: main moves while it works. Without a merge its pull
+ * request conflicts at once, and one for each move never ends. A default: what
+ * the team wrote wins.
+ */
+export const FRESH_BASE_RULE = (branch: string) =>
+  `- Unless the team says otherwise: when your change is done, just before the final checks, fetch the newest \`${branch}\` once and merge it into your own branch. Beside a merge that Kaido asks for, this is the only one you do. Then run the checks, push and end, even if \`${branch}\` has moved again: Kaido sees to that.`
+
+/**
+ * To every session on a pull request. Only a conflict is worth a merge there:
+ * all that one brings in counts against how large a change Kaido can compare,
+ * and may need a permission.
+ */
+export const PULL_BASE_RULE =
+  "- To solve conflicts, merge the base branch into your branch. Unless the team says otherwise: if you have a change to push, fetch the newest base branch once, just before the final checks, and merge it only if yours conflicts with it. Then run the checks, push and end, even if it has moved again: Kaido sees to that."
+
+/**
  * To every session that changes code: many run at once, and each meets the same
  * broken test. Fixed or told of, never both, or another session fixes it again.
  * A default too: what the team wrote wins.
@@ -660,7 +676,7 @@ export const WAIT = {
   afterMerge: (issue: number, base: string, commit?: string) =>
     `The wait is over: the fix for Kaido issue ${issue} has merged${asCommit(commit)}. First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then look again, as the problem may be gone or look different.`,
   build: (issue: number, sha: string) =>
-    `The wait is over: the fix for Kaido issue ${issue} has a pull request. First fetch commit \`${sha}\` and merge it into your own branch, which is the one merge you do. Then build on it, and change only what your own issue needs. Kaido opens your pull request once the other one has merged. The commit is on this branch:`,
+    `The wait is over: the fix for Kaido issue ${issue} has a pull request. First fetch commit \`${sha}\` and merge it into your own branch, which is the one merge you do: leave the base branch to Kaido, also before the final checks. Then build on it, and change only what your own issue needs. Kaido opens your pull request once the other one has merged. The commit is on this branch:`,
   alone:
     "There is nothing to wait for any more, or it cannot be waited for. Go on without it, from the code as it is, and do not wait for it again. If the two changes clash, that is solved afterwards.",
   earlier:
