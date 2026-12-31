@@ -13,7 +13,9 @@ the image uses it as its healthcheck.
   Actions from each commit on `main` that passes its checks. `sha-<commit>`
   stays at one build. Expose port 3000 and give it a `pgvector/pgvector:pg17`
   database in `DATABASE_URL`. A platform that only deploys Dockerfiles can use
-  `deploy/published.Dockerfile`; deploy after the image is published.
+  `deploy/published.Dockerfile`; deploy after the image is published, with the
+  build cache off, or an older `main` on the server can go live again. A fork can
+  have this [done by itself](#deploy-each-new-image-by-itself).
 - **Coolify, or any platform that builds a Dockerfile:** build
   `deploy/Dockerfile` with the repository root as context, expose port 3000 and
   give it a `pgvector/pgvector:pg17` database in `DATABASE_URL`.
@@ -606,3 +608,39 @@ Before you go back to a version from before confidential issues, turn off
 pushing issues to the repository for every app. That version does not know which
 issues are confidential, and would publish them there. Turn off the portal too:
 it would show their pages to those with the link.
+
+### Deploy each new image by itself
+
+For a repository with this workflow (a fork, say) and Coolify 4. After the
+image of a commit on `main` is published, the last job of
+`.github/workflows/ci.yml` asks Coolify to deploy. Without its two secrets it
+does nothing.
+
+In Coolify:
+
+1. Settings > Advanced: turn on API access.
+2. The application builds `deploy/published.Dockerfile` (build pack Dockerfile)
+   from `main`. In a fork, name your own image in that file.
+3. The application's Advanced page: turn off Auto deploy, which would deploy at
+   the push, before the image exists. Set Build cache to "Rebuild from scratch
+   every time" (older versions: "Disable Build Cache"), so that a deployment by
+   hand pulls the image too. The job asks for that itself.
+4. Keys & Tokens > API Tokens: create a token with the permission `deploy` and no
+   other. Where your version offers it, limit its access to this application.
+   Note when it expires.
+5. The application's Webhooks page: copy the deploy webhook that needs
+   authorization. It has to start with `https://`.
+
+In GitHub, Settings > Environments: create `production`, allow only the branch
+`main` to deploy to it, and add two environment secrets. As repository secrets
+they work too, but then a workflow on any branch can read them.
+
+| Secret                   | What it is                  |
+| ------------------------ | --------------------------- |
+| `COOLIFY_DEPLOY_WEBHOOK` | The address of the webhook  |
+| `COOLIFY_DEPLOY_TOKEN`   | The token, without `Bearer` |
+
+The job fails when Coolify cannot be reached, refuses, or queues nothing. A
+deployment that fails later shows only in Coolify: turn on its notifications. To
+try again, run the failed job again. An old run that is started again does not
+move `main` back, so it deploys the newest image.
