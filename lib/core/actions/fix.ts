@@ -271,7 +271,7 @@ export const finding = z.object({
     .enum(Object.values(FindingHold) as [FindingHold, ...FindingHold[]])
     .nullable()
     .describe(
-      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: kept by an earlier version, as the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
+      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: kept by an earlier version, as the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed, and its fix does not need this or the work did not begin with somebody trusted. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
     ),
   issue: z
     .object({

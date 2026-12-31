@@ -1,7 +1,7 @@
 import { hashToken } from "@/lib/core/security/tokens"
 import { OTHERS_COMMENTS, trustedReports } from "@/lib/core/trust/evaluate"
 import type { Db } from "@/lib/db"
-import type { Prisma } from "@/lib/generated/prisma/client"
+import type { FixRun, Prisma, PullRun } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { UNTRUSTED_APPROVAL } from "@/lib/strings/review"
 
@@ -123,6 +123,26 @@ export const fromTrusted = (db: Db, issueId: string): Promise<boolean> =>
   allTheWay(db, issueId, workedOn)
 
 /**
+ * The same for the work of a run: that on its issue, or on all the issues that
+ * its pull request is for.
+ */
+export async function runFromTrusted(
+  db: Db,
+  { fix, pull }: { fix?: FixRun; pull?: PullRun },
+): Promise<boolean> {
+  if (fix) return fromTrusted(db, fix.issueId)
+  const { private: isPrivate } = await db.repo.findUniqueOrThrow({
+    where: { id: pull!.repoId },
+    select: { private: true },
+  })
+  const issueIds = await behindPull(db, pull!, isPrivate)
+  for (const id of issueIds ?? []) {
+    if (!(await fromTrusted(db, id))) return false
+  }
+  return issueIds !== null
+}
+
+/**
  * Whether somebody unknown has a word in what led to an issue: a report without
  * an address, or one sent without a key and never confirmed. It is followed
  * back the same way, and what cannot be told counts as yes.
@@ -239,16 +259,27 @@ async function foundIn(
       before.push(fixRun.issueId)
       continue
     }
-    // Its session reads the comments, which anybody may write on a public one.
-    if (pullRun?.repo.private !== true) return null
-    const fixes = await db.fixRun.findMany({
-      where: { repoId: pullRun.repoId, prNumber: pullRun.prNumber },
-      select: { issueId: true },
-    })
-    if (fixes.length === 0) return null
-    before.push(...fixes.map((fix) => fix.issueId))
+    const issueIds =
+      pullRun && (await behindPull(db, pullRun, pullRun.repo.private))
+    if (!issueIds) return null
+    before.push(...issueIds)
   }
   return before
+}
+
+/** The issues a pull request is for, or null where others may have a word. */
+async function behindPull(
+  db: Db,
+  { repoId, prNumber }: Pick<PullRun, "repoId" | "prNumber">,
+  isPrivate: boolean | null,
+): Promise<string[] | null> {
+  // Its session reads the comments, which anybody may write on a public one.
+  if (isPrivate !== true) return null
+  const fixes = await db.fixRun.findMany({
+    where: { repoId, prNumber },
+    select: { issueId: true },
+  })
+  return fixes.length === 0 ? null : fixes.map((fix) => fix.issueId)
 }
 
 /**
