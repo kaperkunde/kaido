@@ -11,6 +11,7 @@ import {
   FRESH_BASE_RULE,
   PULL_BASE_RULE,
   TEST_RULE,
+  WAITING_RULE,
 } from "@/lib/strings/fix"
 import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeOrg, makeRepo } from "@/test/factories"
@@ -150,6 +151,21 @@ describe("a test that was broken before", () => {
     expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(
       BROKEN_TEST_RULE,
     )
+  })
+})
+
+describe("waiting", () => {
+  it("has one rule for every session, and the team can change it", () => {
+    for (const task of [
+      buildTask(fix),
+      buildTask({ ...fix, trusted: true }),
+      buildTask({ ...fix, step: "reproduce" }),
+      buildPullTask(pull),
+      buildPullTask({ ...pull, running: true, judge: true }),
+    ]) {
+      expect(task.split(WAITING_RULE)).toHaveLength(2)
+    }
+    expect(WAITING_RULE).toContain("Unless the team says otherwise")
   })
 })
 
