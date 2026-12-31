@@ -74,6 +74,8 @@ const sessionStatus = z.object({
 const getSession = z.object({
   session: z.object({
     branch: text,
+    // With no branch: why it cannot say whether one was pushed.
+    pending_note: text.catch(undefined),
     summary: text,
     model: text.catch(undefined),
     pending_permission: z.unknown().optional(),
@@ -89,6 +91,8 @@ const tokenUsage = TokenUsageSchema.pick({ budget: true })
 // A later version may name capabilities this one does not know.
 const providerInfo = ProviderInfoSchema.pick({ capabilities: true }).extend({
   capabilities: z.array(z.string()),
+  // Its kind: codex_cloud, for example.
+  provider: ProviderInfoSchema.shape.provider.optional().catch(undefined),
   name: ProviderInfoSchema.shape.name.optional().catch(undefined),
   // One limit it cannot read does not cost the other.
   limits: z
@@ -209,6 +213,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
 
   type Profile = {
     capabilities: readonly string[]
+    kind?: string
     name?: string
     readRepos?: number
     taskChars: number
@@ -221,10 +226,12 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     const info = await call("provider_info", {}, providerInfo)
     if (!info.ok && info.code !== "NOT_FOUND") return info
     const { capabilities, name } = info.ok ? info.data : CLAUDE
+    const kind = info.ok ? info.data.provider : CLAUDE.kind
     const limits = info.ok ? info.data.limits : undefined
     known = {
       at: Date.now(),
       capabilities,
+      ...(kind ? { kind } : {}),
       ...(name ? { name: oneLine(name, 60) } : {}),
       ...(limits?.extra_repos === undefined
         ? {}
@@ -238,6 +245,17 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
   async function can(capability: Capability): Promise<boolean> {
     const result = await profile()
     return !result.ok || result.capabilities.includes(capability)
+  }
+
+  /**
+   * For a session whose provider cannot tell whether it pushed. Codex cloud
+   * gives each one a branch of its own, named after the session.
+   */
+  async function unsureOf(externalId: string): Promise<FixerPoll["unsure"]> {
+    const about = await profile()
+    return about.ok && about.kind === "codex_cloud"
+      ? { branch: `codex/${externalId}` }
+      : {}
   }
 
   /** One stateless tool call. Never throws: failures come back. */
@@ -499,8 +517,14 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             : reported in BLOCKED
               ? "blocked"
               : "working"
-      const { branch, summary, model, pending_permission, limited } =
-        session.data.session
+      const {
+        branch,
+        pending_note,
+        summary,
+        model,
+        pending_permission,
+        limited,
+      } = session.data.session
       // The provider's own word, where it gives one. Else, of a turn that
       // ended (when a limit can have stopped it), what the usage says.
       const limitedUntil = limited
@@ -521,7 +545,11 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         state,
         ...(limitedUntil ? { limitedUntil } : {}),
         ...(limited && !limitedUntil ? { limited: true } : {}),
-        ...(branch ? { branch } : {}),
+        ...(branch
+          ? { branch }
+          : pending_note?.trim()
+            ? { unsure: await unsureOf(externalId) }
+            : {}),
         ...(model ? { model: oneLine(model, 80) } : {}),
         ...(summary ? { summary: oneLine(summary, 500) } : {}),
         ...(state === "blocked" ? { blockedOn: BLOCKED[reported] } : {}),

@@ -5,7 +5,11 @@ import { heardReply } from "@/lib/core/chat/session"
 import type { Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
-import { type FixerPoll, type FixerStatus } from "@/lib/core/contracts/fixer"
+import {
+  branchToLookFor,
+  type FixerPoll,
+  type FixerStatus,
+} from "@/lib/core/contracts/fixer"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
@@ -1576,6 +1580,18 @@ async function leftBehind(db: Db, run: FixRun, polled: string | undefined) {
     : branch
 }
 
+/**
+ * What a session that waits finished first, for a new one if it is lost. A
+ * branch that its provider is not sure of counts only with commits on it.
+ */
+async function finishedOn(db: Db, run: FixRun, poll: FixerPoll) {
+  return (
+    run.branch ??
+    usableBranch(poll.branch, run) ??
+    (poll.unsure?.branch ? leftBehind(db, run, poll.unsure.branch) : null)
+  )
+}
+
 /** For the next failure, if there is one: what the session did about this one. */
 function saidOf(run: FixRun, text: string | undefined) {
   if (!text || returnsOf(run).length === 0) return undefined
@@ -1679,7 +1695,9 @@ async function pushedMore(
   askedAt: Date | null | "any",
   overdue: boolean,
 ): Promise<Result<{ pushed: boolean }>> {
-  const branch = run.prNumber ? run.branch : usableBranch(poll.branch, run)
+  const branch = run.prNumber
+    ? run.branch
+    : usableBranch(branchToLookFor(poll), run)
   if (!branch || (await othersBranch(db, run, branch))) return NOT_PUSHED
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return NOT_PUSHED
@@ -1861,7 +1879,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       await move(db, run, { summary, startedAt: now, error: null }, now)
     } else if (overdue) {
       await fixer.stop(run.sessionId)
-      await giveUp(db, run, now, "The session ran too long.", poll.branch)
+      await giveUp(
+        db,
+        run,
+        now,
+        "The session ran too long.",
+        branchToLookFor(poll),
+      )
     } else {
       await move(db, run, { summary, error: null }, now)
     }
@@ -1907,7 +1931,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   if (asks?.until === "answered") {
     const kept = await keepPushed(db, run, now)
     if (!kept) return
-    const branch = kept.branch ?? usableBranch(poll.branch, kept)
+    const branch = await finishedOn(db, kept, poll)
     if (await waitForTools(db, kept, asks, branch, now)) return
     run = kept
   }
@@ -1925,7 +1949,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     const { at } = poll.lastMessage ?? {}
     return abandon(db, run, now, abandoned, at, {
       to: handover.to,
-      left: await leftBehind(db, run, poll.branch),
+      left: await leftBehind(db, run, branchToLookFor(poll)),
     })
   }
   if (abandoned?.reason === "needs_person" && !run.reproduceOnly) {
@@ -1950,7 +1974,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         note: abandoned.note,
         saidAt: timeOf(poll.lastMessage?.at),
         // What it finished first, for a new session if this one is lost.
-        branch: kept.branch ?? usableBranch(poll.branch, kept),
+        branch: await finishedOn(db, kept, poll),
       },
       now,
     )
@@ -1964,7 +1988,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const waitsFor = readOutside(last)
   const outside =
     waitsFor !== null && (await rerunsIn(db, run)) ? waitsFor : null
-  const nothing = async (reason: string) => {
+  const nothing = async (reason: string, unknown = false) => {
     if (abandoned && !run.prNumber) {
       return abandon(db, run, now, abandoned, poll.lastMessage?.at)
     }
@@ -1979,11 +2003,16 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         wait.until === "answered" ||
         (await severalAtOnce(db, run)))
       ? waitFor(db, run, now, wait)
-      : retryOrFail(db, run, now, reason, last)
+      : unknown
+        ? forgeTrouble(db, run, now, FIXERS.pushUnknown, overdue)
+        : retryOrFail(db, run, now, reason, last)
   }
-  const branch = run.prNumber ? run.branch : usableBranch(poll.branch, run)
+  const branch = run.prNumber
+    ? run.branch
+    : usableBranch(branchToLookFor(poll), run)
   if (!branch || (await othersBranch(db, run, branch))) {
-    return nothing("No branch was pushed.")
+    // It may have finished: another session would do the same work again.
+    return nothing("No branch was pushed.", !branch && Boolean(poll.unsure))
   }
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
@@ -2322,7 +2351,10 @@ async function reproductionEnded(
     abandoned
       ? abandon(db, run, now, abandoned, poll.lastMessage?.at)
       : retryOrFail(db, run, now, "No test was pushed.", message)
-  const branch = usableBranch(poll.branch, run)
+  const branch = usableBranch(branchToLookFor(poll), run)
+  if (!branch && poll.unsure && !abandoned) {
+    return forgeTrouble(db, run, now, FIXERS.pushUnknown, overdue)
+  }
   if (!branch || (await othersBranch(db, run, branch))) return nothing()
   const linked = await forgeFor(db, run.repoId)
   if (!linked.ok) return forgeTrouble(db, run, now, linked.message, overdue)
@@ -2448,7 +2480,7 @@ async function pause(
       abandonNote: note,
       abandonSaidAt: timeOf(poll.lastMessage?.at),
       // What it finished first, for a new session if this one is lost.
-      branch: run.branch ?? usableBranch(poll.branch, run),
+      branch: await finishedOn(db, run, poll),
       outcome: ABANDON.waiting,
       blockedOn: null,
       error: null,

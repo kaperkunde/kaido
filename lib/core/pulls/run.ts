@@ -12,7 +12,7 @@ import type {
   ForgePullRequestState,
   RepoName,
 } from "@/lib/core/contracts/forge"
-import type { FixerPoll } from "@/lib/core/contracts/fixer"
+import { branchToLookFor, type FixerPoll } from "@/lib/core/contracts/fixer"
 import { pullTalk } from "@/lib/core/chat/messages"
 import { heardReply } from "@/lib/core/chat/session"
 import type { AskDraft } from "@/lib/core/contracts/ask"
@@ -1447,7 +1447,7 @@ async function pushedMore(
   overdue: boolean,
 ): Promise<Result<{ pushed: boolean }>> {
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
-  const branch = usableBranch(poll.branch, run, repo)
+  const branch = usableBranch(branchToLookFor(poll), run, repo)
   const linked = await forgeFor(db, run.repoId)
   if (!branch || !linked.ok) return NOT_PUSHED
   const work = { branch, from: run.headSha }
@@ -1737,7 +1737,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const judged =
     verdict && acts ? { verdict: verdict.verdict, reason: verdict.reason } : {}
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
-  const branch = usableBranch(poll.branch, run, repo)
+  const branch = usableBranch(branchToLookFor(poll), run, repo)
   const seen = await look(db, run)
   if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
   const { pr, linked, sha } = seen
@@ -1764,6 +1764,10 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   if (nothing && step) {
     await end(db, run, now, "stopped", HOLD.said, { note, detail: step.why })
     return
+  }
+  // It may have pushed the work it was asked for. A verdict needs no push.
+  if (!branch && poll.unsure && (!verdict || verdict.verdict === "fix")) {
+    return forgeTrouble(db, run, now, FIXERS.pushUnknown)
   }
   const byRule = acts && verdict?.verdict === "merge"
   if (nothing && (run.merge || byRule)) {

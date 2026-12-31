@@ -30,6 +30,12 @@ export type FixerPermission = {
 export type FixerPoll = {
   state: FixerSessionState
   branch?: string
+  /**
+   * It names no branch because it cannot tell whether one was pushed: that is
+   * not "nothing pushed". `branch`: where the session's push would be, where
+   * that is known. Only the forge can say whether it is there.
+   */
+  unsure?: { branch?: string }
   summary?: string
   blockedOn?: string
   /** Set while it is blocked on a permission. */
@@ -46,6 +52,10 @@ export type FixerPoll = {
   /** What the session runs on, where the fixer says. */
   model?: string
 }
+
+/** The branch it named, or the one to look for. The forge has to have it. */
+export const branchToLookFor = (poll: FixerPoll): string | undefined =>
+  poll.branch ?? poll.unsure?.branch
 
 /** What the account's plan still allows. */
 export type FixerUsage = {
