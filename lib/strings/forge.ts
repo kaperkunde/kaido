@@ -26,7 +26,7 @@ export const forgeStateLines = {
   reopened: ["Reopened on the forge", ...everyName.map(forgeActivity.reopened)],
 }
 
-/** Which app an issue of a shared repository went to, and who said so. */
+/** Which app an issue went to, and who said so. */
 export const routingActivity = {
   mainBranch: "Failing main branch",
   outage: "Outage",
@@ -273,7 +273,7 @@ export const forgeIssueCopy = {
   link: (url: string) => `Tracked in Kaido: ${url}`,
 }
 
-/** Choosing the app of an issue from a shared repository. */
+/** Choosing the app of an issue. */
 export const appChoiceCopy = {
   title: "Which app is this for?",
   undecided: "App not chosen",

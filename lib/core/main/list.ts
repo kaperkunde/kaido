@@ -2,6 +2,7 @@ import { LIVE } from "@/lib/core/apps/live"
 import { landing } from "@/lib/core/fix/delivery"
 import { pauseView } from "@/lib/core/fix/usage"
 import { listOpenPulls } from "@/lib/core/pulls/list"
+import { LINKED_FIRST } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
 import type { FixState, Prisma } from "@/lib/generated/prisma/client"
 
@@ -106,7 +107,7 @@ export async function listMainBranches(
     include: {
       apps: {
         where: { app: LIVE },
-        orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
+        orderBy: LINKED_FIRST,
         select: { app: { select: { slug: true } } },
       },
       mainBranchRead: true,
