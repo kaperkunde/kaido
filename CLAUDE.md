@@ -19,7 +19,7 @@ Each area: its folder, where to start in it, and its sections.
 - **Who is trusted**: `lib/core/trust`, `evaluate.ts`, `verdict.ts`. "Trusted
   requesters", "Problems with Kaido itself"
 - **Triage** (the AI issue reviewer): `lib/core/review`, `run.ts`, `prompt.ts`,
-  `execute.ts`. "Who judges a report", "Comments, severity and abandoning",
+  `execute.ts`, by a session `sessions.ts`. "Who judges a report", "Comments, severity and abandoning",
   "When the model cannot be asked"
 - **Issues**: `lib/core/issues`, `query.ts`, `detail.ts`, `manage.ts`.
   "Confidential issues"

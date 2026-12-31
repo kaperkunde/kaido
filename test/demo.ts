@@ -70,6 +70,7 @@ export async function seedDemo(db: Db): Promise<void> {
     slug: "acme",
     name: "Acme",
     rules: "Fix bugs in the checkout first. Ask before removing a feature.",
+    triageBy: "sessions",
   })
   const app = await makeApp(db, {
     orgId: org.id,
@@ -123,14 +124,32 @@ export async function seedDemo(db: Db): Promise<void> {
     return issue
   }
 
-  // 1: new, not looked at yet.
-  await addIssue(
+  // 1: new, in line for a session to triage it.
+  const fresh = await addIssue(
     {
       text: "The search finds nothing when I type a trailing space.\n\nSteps: search for “mug ”, press Enter.",
       hours: 1,
     },
     { title: "Search ignores results after a trailing space" },
   )
+
+  await db.reviewRun.create({
+    data: {
+      orgId: org.id,
+      trigger: "manual",
+      pending: [fresh.id],
+      startedAt: ago(0.1),
+      sessions: {
+        create: {
+          orgId: org.id,
+          repoId: repo.id,
+          issueId: fresh.id,
+          activeKey: fresh.id,
+          createdAt: ago(0.1),
+        },
+      },
+    },
+  })
 
   // 2: needs an answer.
   const asked = await addIssue(

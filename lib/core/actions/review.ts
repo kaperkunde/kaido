@@ -52,15 +52,22 @@ import {
 import { llmConfig } from "@/lib/core/review/llm"
 import { PROGRESS_STATES } from "@/lib/core/review/progress"
 import { reviewIssue, startReviewRun } from "@/lib/core/review/run"
+import { TRIAGE_ACTIVE, triageOff } from "@/lib/core/review/session-queue"
+import { ranOnView } from "@/lib/core/fix/ran-on"
 import { isTimeZone, scheduleView } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
 
 import { stateSchema } from "@/lib/core/state/schema"
 import { STATES } from "@/lib/core/state/types"
 import { env } from "@/lib/env"
-import { Channel, FixState } from "@/lib/generated/prisma/enums"
+import {
+  Channel,
+  FixState,
+  TriageBy,
+  TriageState,
+} from "@/lib/generated/prisma/enums"
 import { COMMENTS } from "@/lib/strings/fix"
-import { NEXT } from "@/lib/strings/review"
+import { NEXT, UI } from "@/lib/strings/review"
 import { findings } from "./fix"
 import { stoppedShape, stoppedView } from "./model"
 
@@ -79,6 +86,7 @@ const number = z
   .max(2_147_483_647)
   .describe("The issue's number in the organization.")
 const app = z.string().min(1).max(100).describe("The app's slug.")
+const by = z.enum(TriageBy)
 
 const channel = z
   .enum(Object.values(Channel) as [Channel, ...Channel[]])
@@ -192,7 +200,7 @@ const issueRow = z.object({
     .object({ state: z.enum(PROGRESS_STATES), at: z.string().nullable() })
     .nullable()
     .describe(
-      "New issues only. running: being triaged now. soon: about to start by itself. scheduled: at that time. unscheduled: only when asked (review_issue). off: no language model is set up.",
+      "New issues only. running: being triaged now. soon: about to start by itself. scheduled: at that time. unscheduled: only when asked (review_issue). off: get_review_schedule says why in off.",
     ),
   createdAt: z.string(),
   lastReportAt: z.string(),
@@ -1234,7 +1242,15 @@ export const reviewOneIssue = defineAction({
   kind: "write",
   openWorld: true,
   input: z.object({ number }),
-  output: z.object({ status, verdict: z.string().nullable() }),
+  output: z.object({
+    status,
+    verdict: z.string().nullable(),
+    queued: z
+      .boolean()
+      .describe(
+        "Triage is done by a session, which is in line now: the verdict comes later (list_triage_sessions).",
+      ),
+  }),
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
@@ -1246,6 +1262,7 @@ export const reviewOneIssue = defineAction({
     return ok({
       status: await statusOf(ctx, issue.id),
       verdict: "kind" in reviewed ? reviewed.kind : null,
+      queued: "queued" in reviewed,
     })
   },
 })
@@ -1438,13 +1455,21 @@ export const setAskUntrusted = defineAction({
 export const getReviewSchedule = defineAction({
   name: "get_review_schedule",
   title: "Get the triage schedule",
-  description: "Use this when you need when and with which model triage runs.",
+  description:
+    "Use this when you need when triage runs, and whether a model or a session does it.",
   kind: "read",
   input: z.object({}),
   output: schedule.extend({
-    model: z.string().nullable(),
+    by: by.describe(
+      "api: the install's AI model. sessions: sessions of the fixer's providers, in the queue of the fixes.",
+    ),
+    model: z.string().nullable().describe("With api. Null: the default."),
     models: z.array(z.string()),
     configured: z.boolean(),
+    off: z
+      .string()
+      .nullable()
+      .describe("Why triage cannot run, and what to do. Null: it can."),
     queued: z.number().int(),
     stopped: stoppedShape,
   }),
@@ -1454,14 +1479,16 @@ export const getReviewSchedule = defineAction({
     const row = await ctx.db.organization.findUniqueOrThrow({
       where: { id: org.orgId },
     })
-    const config = llmConfig()
+    const off = await triageOff(ctx.db, row)
     return ok({
       ...scheduleView(row, ctx.now),
+      by: row.triageBy,
       model: row.model,
-      models: config.models,
-      configured: config.enabled,
+      models: llmConfig().models,
+      configured: off === null,
+      off: off && (row.triageBy === "api" ? UI.noModel : off),
       queued: (await issuesToReview(ctx.db, org.orgId)).length,
-      stopped: await stoppedView(ctx.db),
+      stopped: row.triageBy === "api" ? await stoppedView(ctx.db) : null,
     })
   },
 })
@@ -1470,7 +1497,7 @@ export const updateReviewSchedule = defineAction({
   name: "update_review_schedule",
   title: "Update the triage schedule",
   description:
-    "Use this when triage should run at another time or with another model.",
+    "Use this when triage should run at another time, with another model, or by sessions instead of a model.",
   kind: "write",
   idempotent: true,
   input: z.object({
@@ -1498,6 +1525,11 @@ export const updateReviewSchedule = defineAction({
       .max(200)
       .optional()
       .describe("One of the models set up. Empty for the default."),
+    by: by
+      .optional()
+      .describe(
+        "sessions: a session of whichever provider the fixer would use judges each issue, in the same queue as the fixes, and takes one of a repository's places. A report by anybody then reaches a session that can write to a repository before a person has seen it: say so to the person first. api: the install's AI model. Left out: as it is.",
+      ),
   }),
   output: z.object({ done: z.boolean() }),
   async run(ctx, input) {
@@ -1506,9 +1538,14 @@ export const updateReviewSchedule = defineAction({
     if (input.model && !llmConfig().models.includes(input.model)) {
       return fail("INVALID", "That model is not set up.", { field: "model" })
     }
+    if (input.by === "sessions") {
+      const off = await triageOff(ctx.db, { id: org.orgId, triageBy: input.by })
+      if (off) return fail("CONFLICT", off, { field: "by" })
+    }
     await ctx.db.organization.update({
       where: { id: org.orgId },
       data: {
+        ...(input.by === undefined ? {} : { triageBy: input.by }),
         reviewFrequency: input.frequency,
         reviewTime: input.time,
         reviewTimezone: input.timezone,
@@ -1635,6 +1672,80 @@ export const listReviewRuns = defineAction({
   },
 })
 
+export const listTriageSessions = defineAction({
+  name: "list_triage_sessions",
+  title: "List triage sessions",
+  description:
+    "Use this when triage is done by sessions (by in get_review_schedule) and you need which issues are in line or at work, and where. What was decided is on the issue.",
+  kind: "read",
+  input: z.object({
+    active: z
+      .boolean()
+      .default(false)
+      .describe("Only those that are not over yet."),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(20)
+      .describe("Newest first."),
+  }),
+  output: z.object({
+    sessions: z.array(
+      z.object({
+        id: z.string(),
+        issueNumber: z.number().int(),
+        repo: z.string().describe("Whose queue it is in."),
+        state: z.enum(TriageState),
+        why: z
+          .string()
+          .nullable()
+          .describe("What it waits for, or what went wrong."),
+        sessionUrl: z.string().nullable(),
+        ranOn: z
+          .object({
+            provider: z.string(),
+            model: z.string().nullable(),
+            why: z.string().nullable(),
+          })
+          .nullable(),
+        createdAt: z.string(),
+        finishedAt: z.string().nullable(),
+      }),
+    ),
+  }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const rows = await ctx.db.triageSession.findMany({
+      where: {
+        orgId: org.orgId,
+        ...(input.active ? { state: { in: TRIAGE_ACTIVE } } : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: input.limit,
+      include: {
+        issue: { select: { number: true } },
+        repo: { select: { fullName: true } },
+      },
+    })
+    return ok({
+      sessions: rows.map((row) => ({
+        id: row.id,
+        issueNumber: row.issue.number,
+        repo: row.repo.fullName,
+        state: row.state,
+        why: row.blockedOn ?? row.error,
+        sessionUrl: row.sessionUrl,
+        ranOn: ranOnView(row),
+        createdAt: row.createdAt.toISOString(),
+        finishedAt: row.finishedAt?.toISOString() ?? null,
+      })),
+    })
+  },
+})
+
 export const getOverview = defineAction({
   name: "get_overview",
   title: "Get the overview",
@@ -1691,5 +1802,6 @@ export const actions: AnyAction[] = [
   setReviewOnArrival,
   setNextReview,
   listReviewRuns,
+  listTriageSessions,
   getOverview,
 ]

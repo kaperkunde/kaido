@@ -31,7 +31,10 @@ export function RunButton({
         ({ queued }) => setMessage(UI.reviewing(queued)),
       )
     } else {
-      run(() => reviewIssueAction({ number }))
+      run(
+        () => reviewIssueAction({ number }),
+        ({ queued }) => setMessage(queued ? UI.oneInLine : null),
+      )
     }
   }
 

@@ -397,7 +397,8 @@ export async function endIdlePause(db: Db, now: Date): Promise<void> {
       // One that waits for another fix or an issue has nothing to start yet.
       where: { ...waiting, ...NOT_WAITING },
     })) > 0 ||
-    (await db.pullRun.count({ where: waiting })) > 0
+    (await db.pullRun.count({ where: waiting })) > 0 ||
+    (await db.triageSession.count({ where: waiting })) > 0
   ) {
     return
   }
@@ -488,6 +489,7 @@ export async function wakeAll(db: Db): Promise<void> {
   const rows = [
     ...(await db.fixRun.findMany(query)),
     ...(await db.pullRun.findMany(query)),
+    ...(await db.triageSession.findMany(query)),
   ]
   for (const repoId of new Set(rows.map((row) => row.repoId))) {
     await wakeRepo(db, repoId, "goes on")

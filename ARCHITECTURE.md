@@ -1156,9 +1156,10 @@ wizard does not take it for the user's own first app.
 ## Several fixes at once
 
 - `Repo.parallelFixes` (1 to 5, 3 for a new repository) is how many places a
-  repository has. Fix and pull request sessions share them. `fixPass` works all
+  repository has. Fix, pull request and triage sessions share them. `fixPass` works all
   that hold a place side by side, then fills the free ones one by one: half done
-  for the usage limit, then waited, then new fix runs, then pull request runs.
+  for the usage limit, then waited, then new fix runs and issues that a session
+  triages, the oldest first, then pull request runs.
   With 1 the task says nothing of other work and a wait is not read. Never two
   at once on one issue or one pull request.
 - Overlap is repaired afterwards, not predicted. A task lists the other work
@@ -1519,6 +1520,33 @@ wizard does not take it for the user's own first app.
   any of the organization's in Kaido, by its full or short name), it says only
   where the note is. It has no effect and is never put in a prompt. Without the mark there is no section. The session also puts
   the note in its commit message, which Kaido does not clean.
+
+### By a session of the fixer
+
+- `Organization.triageBy` says who judges: `api` (the install's model, the
+  default) or `sessions`. With sessions no model is asked, and none need be set
+  up for it. What else asks a model (opinions on pull requests, the fixer's
+  questions, the choice of an app, chat) still does.
+- There is one queue, the fixer's. Each issue of a run becomes a `TriageSession`
+  in the queue of one repository (`triageRepo`: the app's own with fixing on,
+  before another's), takes one of its places, and starts on the provider
+  that `chooseFixer` gives it. Among fixes the older goes first (`nextJob`). A
+  paused queue holds it too, and a usage limit puts it back in line.
+- The session gets what the model gets (`session-task.ts`), cut in steps until it
+  fits the provider's limit; the rules are never cut. It has no key of Kaido. It
+  is told to judge from the text alone, but that is a request: a report from
+  anybody reaches a session that can write to a repository before a person has
+  seen it. That is why it is not the default, and the setting says so.
+- Its last message, `KAIDO-VERDICT:` and an object, goes through the same checks
+  as the model's answer (`readVerdict`, `settleVerdict`), so rules and approvals
+  hold. One that cannot be used is asked for once more, then a person decides. An
+  issue that changed since the session was told of it gets a new session.
+- The task names other issues and repositories, so with one repository of the
+  organization private, or not known to be public, it counts as private work
+  (`triageIsPrivate`).
+- The `ReviewRun` ends with its last session (`endTriage`). Until then its issues
+  are in hand, but it holds up no other run, and `aliveAt` says nothing about it
+  (`NO_SESSIONS`): a restart loses no session.
 
 ## Red/green
 

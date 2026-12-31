@@ -72,9 +72,9 @@ export default async function RulesPage({
         description={UI.rulesHint}
         actions={<RunButton label={UI.runReviewer} />}
       />
-      {!schedule.configured && (
+      {schedule.off && (
         <p className="bg-warning-soft text-warning rounded-card p-3">
-          {UI.noModel}
+          {schedule.off}
         </p>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -128,7 +128,9 @@ export default async function RulesPage({
               schedule.frequency !== "manual" &&
                 schedule.frequency !== "hourly" &&
                 `${schedule.time} ${schedule.timezone}`,
-              schedule.model ?? UI.defaultModel,
+              schedule.by === "sessions"
+                ? UI.bys.sessions
+                : (schedule.model ?? UI.defaultModel),
             ]
               .filter(Boolean)
               .join(" · ")}

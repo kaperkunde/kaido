@@ -1,4 +1,5 @@
 import { PULL_BUSY } from "@/lib/core/pulls/store"
+import { TRIAGE_BUSY } from "@/lib/core/review/session-queue"
 import type { Db } from "@/lib/db"
 
 import {
@@ -9,9 +10,12 @@ import {
 import { HELD } from "./pause-held"
 import { BUSY_STATES, NOT_WAITING } from "./states"
 
-/** The runs of a repository that hold one of its places, oldest first. */
+/**
+ * What holds one of a repository's places, oldest first: fix runs, pull request
+ * runs, and triage by sessions.
+ */
 export async function busyRuns(db: Db, repoId: string) {
-  const [fixes, pulls] = await Promise.all([
+  const [fixes, pulls, triages] = await Promise.all([
     db.fixRun.findMany({
       where: {
         repoId,
@@ -25,8 +29,16 @@ export async function busyRuns(db: Db, repoId: string) {
       where: { repoId, state: { in: PULL_BUSY } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
+    db.triageSession.findMany({
+      where: { repoId, state: { in: TRIAGE_BUSY } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
   ])
-  return { fixes: fixes.filter((fix) => !holdsNoPlace(fix)), pulls }
+  return {
+    fixes: fixes.filter((fix) => !holdsNoPlace(fix)),
+    pulls,
+    triages,
+  }
 }
 
 /** Of these repositories, the ones with no free place, and how many they have. */
@@ -58,7 +70,7 @@ export async function freePlaces(db: Db, repoId: string): Promise<number> {
     select: { parallelFixes: true },
   })
   const all = repo?.parallelFixes ?? 1
-  const { fixes, pulls } = await busyRuns(db, repoId)
+  const { fixes, pulls, triages } = await busyRuns(db, repoId)
   const [checked, looked] = await Promise.all([
     db.fixRun.findMany({
       where: { repoId, state: "waiting_ci", ...NOT_WAITING },
@@ -71,5 +83,6 @@ export async function freePlaces(db: Db, repoId: string): Promise<number> {
     looked.filter(
       (pull) => pull.headSha !== pull.startSha && pullWaitsForMachine(pull),
     ).length
-  return all - fixes.length - pulls.length - Math.max(0, queued - all)
+  const busy = fixes.length + pulls.length + triages.length
+  return all - busy - Math.max(0, queued - all)
 }

@@ -3,7 +3,7 @@ import type { Db } from "@/lib/db"
 /**
  * The page of the session that worked on an issue last, where its provider has
  * one: of a fix run, or of a run on the pull request that such a run opened.
- * Triage asks a model and has no session.
+ * Not of its triage, which works on nothing.
  */
 export async function sessionOfIssue(
   db: Db,

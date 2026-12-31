@@ -31,6 +31,7 @@ export function ReviewControls({
     nextByHand: boolean
     onArrival: boolean
     configured: boolean
+    off: string | null
     queued: number
     stopped: { message: string; since: string } | null
   }
@@ -82,8 +83,8 @@ export function ReviewControls({
           />
         </label>
       </div>
-      {!schedule.configured && (
-        <p className="text-warning w-full text-sm">{UI.noModel}</p>
+      {schedule.off && (
+        <p className="text-warning w-full text-sm">{schedule.off}</p>
       )}
       <ModelStopped stopped={schedule.stopped} />
       <FormStatus error={error} message={message} className="w-full" />
