@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { FIXERS } from "@/lib/strings/fixers"
 import { createTestDb, type TestDb } from "@/test/db"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { ciCheck, pullBench } from "@/test/pulls"
@@ -125,6 +126,28 @@ describe("conflicts of one that nobody approved yet", () => {
       merge: false,
     })
     expect(merges()).toEqual([])
+    expect(await runs()).toBe(1)
+  })
+
+  it("are not left where it is unknown whether the session pushed", async () => {
+    const { repo, open } = await setUp()
+    await seen()
+    const { sessionId } = await bench.run(repo.id)
+    fakes.fixer.set(sessionId!, { state: "turn_ended", unsure: {} })
+    await bench.pass()
+    await bench.pass()
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "running",
+      error: FIXERS.pushUnknown,
+    })
+    // It is found by the name the provider would have given it.
+    await bench.push(repo.id)
+    const { branch, ...poll } = fakes.fixer.sessions.get(sessionId!)!.poll
+    fakes.fixer.set(sessionId!, { ...poll, unsure: { branch } })
+    await bench.pass()
+    open.mergeable = true
+    await bench.pass(3)
+    expect((await bench.run(repo.id)).state).toBe("passed")
     expect(await runs()).toBe(1)
   })
 

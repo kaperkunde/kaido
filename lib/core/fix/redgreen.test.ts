@@ -6,6 +6,7 @@ import { issueDetail } from "@/lib/core/issues/detail"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
 import { createRequest } from "@/lib/core/trust/request"
 import { withAsk } from "@/test/ask"
+import { FIXERS } from "@/lib/strings/fixers"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeOrg,
@@ -135,6 +136,40 @@ async function red(at: At, id: string, name = "claude/test") {
   await end(id, YES, name)
   await pass()
 }
+
+describe("a provider that cannot tell whether the test was pushed", () => {
+  it("does not have it written again", async () => {
+    const at = await setUp()
+    const id = await reproduce(at)
+    await pass()
+    const { sessionId } = await read(id)
+    const says = (unsure: { branch?: string }) =>
+      fakes.fixer.set(sessionId!, {
+        state: "turn_ended",
+        unsure,
+        lastMessage: {
+          text: YES,
+          at: new Date(now.getTime() + 1000).toISOString(),
+        },
+      })
+    says({})
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      sessionId,
+      error: FIXERS.pushUnknown,
+    })
+    branch(at, "codex/s-1", ["test/export.test.ts"])
+    says({ branch: "codex/s-1" })
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "reproduced",
+      testBranch: "codex/s-1",
+    })
+    expect(fakes.fixer.sessions.size).toBe(1)
+  })
+})
 
 describe("who gets a reproduce step", () => {
   it.each([

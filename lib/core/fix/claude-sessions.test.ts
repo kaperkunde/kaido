@@ -11,9 +11,10 @@ import { READS } from "@/lib/strings/reads"
 import { claudeSessionsFixer } from "./claude-sessions"
 
 /** A claude-sessions-mcp in process: the tools Kaido calls, answered by hand. */
-function fakeServer(lacks: string[] = []) {
+function fakeServer(lacks: string[] = [], about?: object) {
   const calls: { name: string; args: Record<string, unknown> }[] = []
   const answers: Record<string, unknown> = {
+    ...(about ? { provider_info: about } : {}),
     login_status: { signed_in: true, email: "me@example.org", plan: "max" },
     login_start: {
       url: "https://claude.example/sign-in",
@@ -189,6 +190,31 @@ describe("the claude-sessions fixer", () => {
     const poll = await fixer.poll("cse_1")
     expect(poll).toMatchObject({ ok: true, state: "turn_ended" })
     expect(poll).not.toHaveProperty("limitedUntil")
+  })
+
+  it("tells nothing pushed from a push that is not known", async () => {
+    const { fixer, answers } = fakeServer()
+    answers.session_status = { state: "waiting" }
+    const see = (branch: string | null, pending_note?: string | null) => {
+      answers.get_session = { session: { branch, summary: null, pending_note } }
+      return fixer.poll("s-1")
+    }
+    expect(await see(null)).not.toHaveProperty("unsure")
+    expect(await see(null, null)).not.toHaveProperty("unsure")
+    const named = await see("codex/s-1", "What is on it is not verified.")
+    expect(named).toMatchObject({ branch: "codex/s-1" })
+    expect(named).not.toHaveProperty("unsure")
+    // Only of Codex cloud is it known where the push would be.
+    expect(await see(null, "It is not known.")).toMatchObject({ unsure: {} })
+
+    const codex = fakeServer([], { kind: "codex_cloud", capabilities: [] })
+    codex.answers.session_status = { state: "waiting" }
+    codex.answers.get_session = {
+      session: { branch: null, pending_note: "It is not known." },
+    }
+    const poll = await codex.fixer.poll("s-1")
+    expect(poll).toMatchObject({ unsure: { branch: "codex/s-1" } })
+    expect(poll).not.toHaveProperty("branch")
   })
 
   it("takes a tool a provider lacks as something it cannot do", async () => {

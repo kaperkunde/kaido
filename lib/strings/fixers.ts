@@ -77,6 +77,8 @@ export const FIXERS = {
   signedOut: "The fixer is not signed in to its provider.",
   noLimit:
     "The providers in use do not show how much usage is left, and may not be used without that.",
+  pushUnknown:
+    "The session ended, but its provider cannot tell whether it pushed anything. Look for its branch before you start another one.",
   mayStillRun:
     "A session may have started and could not be stopped. Archive it at the provider, then retry.",
 

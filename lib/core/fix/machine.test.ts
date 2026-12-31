@@ -13,6 +13,7 @@ import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
 import { EMPTY_REPO, INSTRUCTIONS, KEYLESS, RUNS } from "@/lib/strings/fix"
+import { FIXERS } from "@/lib/strings/fixers"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeOrg,
@@ -269,6 +270,117 @@ describe("the pr strategy", () => {
     })
     expect(fixRunSettled).toHaveBeenCalledTimes(1)
   })
+})
+
+describe("a provider that cannot tell whether its session pushed", () => {
+  const branch = "codex/s-1"
+
+  async function ended(
+    said?: string,
+    unsure: { branch?: string } = { branch },
+  ) {
+    const at = await setUp()
+    const id = await queue(at)
+    await pass()
+    const { sessionId } = await read(id)
+    fakes.fixer.set(sessionId!, {
+      state: "turn_ended",
+      unsure,
+      ...(said ? { lastMessage: { text: said } } : {}),
+    })
+    const pushed = () => {
+      fakes.forge.branches.add(`${at.repo.fullName}:${branch}`)
+      fakes.forge.diffs.set(`${at.repo.fullName}:${branch}`, {
+        files: ["src/sync.ts"],
+        additions: 4,
+        deletions: 1,
+      })
+    }
+    return { id, sessionId, pushed, started: fakes.fixer.sessions.size }
+  }
+
+  it("goes on with the branch where the forge has it", async () => {
+    const { id, sessionId, pushed, started } = await ended()
+    pushed()
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "pr_open",
+      branch,
+      sessionId,
+    })
+    expect(fakes.fixer.sessions.size).toBe(started)
+  })
+
+  it("starts again where the forge does not have it", async () => {
+    const { id, sessionId, started } = await ended()
+    await pass()
+    await pass()
+    expect((await read(id)).sessionId).not.toBe(sessionId)
+    expect(fakes.fixer.sessions.size).toBe(started + 1)
+  })
+
+  it("looks again later where the forge does not answer", async () => {
+    const { id, sessionId, pushed, started } = await ended()
+    const getBranch = vi
+      .spyOn(fakes.forge, "getBranch")
+      .mockResolvedValue(fail("UNAVAILABLE", "The forge did not answer."))
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      sessionId,
+      error: "The forge did not answer.",
+    })
+    getBranch.mockRestore()
+    pushed()
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({ state: "pr_open", branch })
+    expect(fakes.fixer.sessions.size).toBe(started)
+  })
+
+  it("asks a person in the end where nobody knows the branch", async () => {
+    const { id, sessionId, started } = await ended(undefined, {})
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      sessionId,
+      error: FIXERS.pushUnknown,
+    })
+    await pass(24 * 60)
+    expect(await read(id)).toMatchObject({
+      state: "failed",
+      error: FIXERS.pushUnknown,
+    })
+    expect(fakes.fixer.sessions.size).toBe(started)
+  })
+
+  it.each([true, false])(
+    "keeps the branch with a question only where it is there: %s",
+    async (there) => {
+      const { id, pushed } = await ended("KAIDO-ABANDON: needs_person\nWhich?")
+      if (there) pushed()
+      for (let i = 0; i < 3; i++) {
+        const run = await read(id)
+        if (run.state === "paused") break
+        fakes.fixer.set(run.sessionId!, {
+          state: "turn_ended",
+          unsure: { branch },
+          lastMessage: {
+            text: "KAIDO-ABANDON: needs_person\nWhich?",
+            at: new Date(now.getTime() + 1000).toISOString(),
+          },
+        })
+        await pass()
+      }
+      expect(await read(id)).toMatchObject({
+        state: "paused",
+        branch: there ? branch : null,
+      })
+    },
+  )
 })
 
 describe("instructions for the fixer", () => {

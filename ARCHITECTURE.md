@@ -946,6 +946,12 @@ wizard does not take it for the user's own first app.
   and has usage left does. Only without one does a person get the run, with who
   ended how many and the last words. A push, a question or another try starts
   the count anew.
+- A provider that cannot tell whether its session pushed says so (`pending_note`
+  without a `branch`; `unsure` in the poll). That is not "no push": a new
+  session would do finished work again. For Codex cloud the forge is asked for
+  `codex/<session id>`, and what it has or does not have counts. Where it does
+  not answer, or no branch is known to look for, the run looks again later, and
+  after its session's time a person gets it.
 - Try again (`again` in the timeline) puts those that failed last, and starts a
   new session elsewhere where the old one only ended with nothing or ran too
   long. A person or an agent can name the provider (`mayTake`); the run waits
