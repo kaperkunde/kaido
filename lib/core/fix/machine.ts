@@ -214,7 +214,7 @@ import {
   untold,
 } from "./returns"
 import { readProtectedWhy } from "./protected"
-import { judgeWorkflowChange, riskyScripts } from "./workflow-judge"
+import { judgeScripts, judgeWorkflowChange } from "./workflow-judge"
 import { keyAgain, nextKeyCall } from "./run-key"
 import { hasSessionTools } from "./session-tools"
 import { archiveSession, settle } from "./settle"
@@ -2620,11 +2620,12 @@ async function guard(
 
 /**
  * The same for a run that is about to be delivered: where the repository allows
- * it, a routine change to workflows is no reason for a person. Only in work a
- * person wanted, as only there the task lets a session make one. `asks`: why it
- * is not routine. `workflows`: Kaido may merge workflow files with it. There a
- * change to what a workflow runs can be a reason for one too. One that a person
- * had already stays theirs, routine or not, and is told the same again.
+ * it, a change to workflows is a reason for a person only where the model finds
+ * harm in it. It is asked in work a person wanted, as only there the task lets a
+ * session make one. `asks`: what is wrong with it. `workflows`: Kaido may merge
+ * workflow files with it. There a change to what a workflow runs is judged too.
+ * One that a person had already stays theirs, fine or not, and is told the same
+ * again.
  */
 async function guardMerge(
   db: Db,
@@ -2663,7 +2664,7 @@ async function guardMerge(
   const change = { ...linked, base: from, head: branch }
   if (files.length === 0) {
     // Whoever wanted the work: what a workflow runs can have its secrets.
-    const scripts = await riskyScripts(change, changes)
+    const scripts = await judgeScripts(db, run.repoId, change, changes)
     if (!scripts.ok) return scripts
     if (!scripts.found) return { ...asIs, workflows: false }
     const asks = WORKFLOW_JUDGE.asks(scripts.found.why)
@@ -2685,7 +2686,7 @@ async function guardMerge(
   const answer = await judgeWorkflowChange(db, run.repoId, change, changes)
   if (!answer.ok) return answer
   const { judged } = answer
-  if (judged.routine) {
+  if (judged.fine) {
     return stays
       ? { ...asIs, workflows: false }
       : { ...asIs, violation: null, workflows: true }

@@ -105,7 +105,7 @@ describe("the fixer's task", () => {
     ]) {
       expect(rules(extra)).toContain(may)
       expect(rules(extra)).not.toContain(only)
-      expect(rules(extra)).toContain("A person merges it")
+      expect(rules(extra)).toContain("It is looked at before it merges")
       expect(rules(extra)).toContain("Never skip or weaken a check, widen")
       expect(rules(extra)).toContain("least permissions")
     }

@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import { WORKFLOW_JUDGE } from "@/lib/strings/fix"
 import { fakeForge } from "@/test/fake-forge"
 
-import { riskyScripts } from "./workflow-judge"
 import { scriptsIn } from "./workflow-scripts"
 
 const step = (step: string, job = "") =>
@@ -467,26 +465,5 @@ describe("scripts that scripts run", () => {
     expect(
       await chain("run: ./a.sh", files, { "x.sh": PLAIN }, { job: SECRETS }),
     ).toEqual({ run: [], risky: [] })
-  })
-
-  it("says why: what is known to run first", async () => {
-    const forge = fakeForge()
-    const both = (text: string) => ({ before: text, after: text })
-    const why = async (...changed: string[]) => {
-      const result = await riskyScripts(
-        { forge, repo: "acme/web", base: "main", head: "topic" },
-        changed.map((path) => ({ path, patch: "@@ -1 +1 @@" })),
-      )
-      return result.ok ? result.found?.why : result.message
-    }
-    forge.texts.set(
-      "acme/web:.github/workflows/ci.yml",
-      both(step("run: bash a.sh", SECRETS)),
-    )
-    forge.texts.set("acme/web:a.sh", both('bash b.sh\nbash "$NEXT"'))
-    forge.texts.set("acme/web:b.sh", both("true"))
-    forge.texts.set("acme/web:c.sh", both("true"))
-    expect(await why("c.sh")).toBe(WORKFLOW_JUDGE.mayRun("c.sh"))
-    expect(await why("c.sh", "b.sh")).toBe(WORKFLOW_JUDGE.scripts("b.sh"))
   })
 })

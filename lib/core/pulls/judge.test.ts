@@ -1,9 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { timelineOf } from "@/lib/core/fix/store"
+import { WORKFLOW_TOOL } from "@/lib/core/fix/workflow-judge"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeFixRun, makeIssue } from "@/test/factories"
-import { resetOverrides, useFakes } from "@/test/fakes"
+import {
+  createFakeLlm,
+  resetOverrides,
+  useFakes,
+  useLlmEnv,
+} from "@/test/fakes"
 import { mcpCall } from "@/test/mcp"
 import { ciCheck, pullBench } from "@/test/pulls"
 
@@ -183,6 +189,55 @@ describe("which ones are judged", () => {
     expect(run).toMatchObject({ state: "stopped", verdict: "person" })
     expect(run.reason).toContain(".github/workflows/ci.yml")
     expect(await care(repo)).toMatchObject({ started: 0 })
+  })
+
+  it("reads a workflow change first, and leaves only a bad one", async () => {
+    const llm = await createFakeLlm()
+    const restore = useLlmEnv(llm.baseURL)
+    try {
+      for (const verdict of ["fine", "person"]) {
+        llm.setScript(() => ({
+          calls: [
+            {
+              name: WORKFLOW_TOOL,
+              args: { verdict, why: `It is ${verdict}.` },
+            },
+          ],
+        }))
+        const { repo } = await setUp(GREEN, { judgeWorkflows: true })
+        const path = ".github/workflows/ci.yml"
+        const changes = [{ path, patch: "@@ -1 +1 @@\n-on: push\n+on: [push]" }]
+        fakes.forge.texts.set(`${repo.fullName}:${path}`, {
+          before: "on: push\njobs: {}",
+          after: "on: [push]\njobs: {}",
+        })
+        fakes.forge.patches.set(`${repo.fullName}#1`, changes)
+        fakes.forge.diffs.set(`${repo.fullName}:main...topic-1`, {
+          files: [path],
+          additions: 1,
+          deletions: 1,
+          changes,
+        })
+        await care(repo)
+        await bench.pass()
+        const run = await bench.run(repo.id)
+        if (verdict === "person") {
+          expect(run).toMatchObject({ state: "stopped", verdict: "person" })
+          expect(run.reason).toContain("It is person.")
+          continue
+        }
+        await says(repo, MERGE)
+        await bench.pass(3)
+        await bench.pass(3)
+        expect((await bench.run(repo.id)).state).toBe("merged")
+        expect(merges()).toMatchObject([
+          { args: [1, expect.anything(), { workflows: true }] },
+        ])
+      }
+    } finally {
+      restore()
+      await llm.close()
+    }
   })
 
   it("still gets a red one green that a person must merge", async () => {

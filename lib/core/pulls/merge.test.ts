@@ -87,8 +87,8 @@ async function pressed(repo: Repo, extra: Partial<MergeInput> = {}) {
 }
 
 /** Presses on a red one and lets the session start. */
-async function fixing() {
-  const at = await setUp()
+async function fixing(data: Parameters<typeof bench.repo>[0] = {}) {
+  const at = await setUp({}, data)
   await press(at.repo, { fix: true })
   await bench.pass()
   return at
@@ -383,7 +383,7 @@ describe("fixing first", () => {
     }
 
     it("adds it to the pull request, and merges at one more press", async () => {
-      const { repo } = await fixing()
+      const { repo } = await fixing({ judgeWorkflows: false })
       expect(bench.sessions()[0]!.run.task).toContain("make it yourself")
       const { sha } = await finishes(repo, { files: [ci, "a.ts"], said })
       expect(bench.calls("advanceBranch")).toMatchObject([
@@ -404,7 +404,7 @@ describe("fixing first", () => {
     })
 
     it("takes that press while its checks still run", async () => {
-      const { repo } = await fixing()
+      const { repo } = await fixing({ judgeWorkflows: false })
       const { sha } = await bench.push(repo.id, {
         files: [ci],
         said,
@@ -425,7 +425,7 @@ describe("fixing first", () => {
     })
 
     it("still waits after a later session changed only code", async () => {
-      const { repo } = await fixing()
+      const { repo } = await fixing({ judgeWorkflows: false })
       await finishes(repo, {
         files: [ci],
         said,

@@ -135,10 +135,10 @@ it("says what is protected, or what in a workflow", () => {
     said({
       touched: {
         ...workflow,
-        protectedWhy: WORKFLOW_JUDGE.asks(WORKFLOW_JUDGE.secrets),
+        protectedWhy: WORKFLOW_JUDGE.asks("it prints a token."),
       },
     }).text,
-  ).toBe("It changes something about secrets, tokens or passwords.")
+  ).toBe("It prints a token.")
 })
 
 it("says why it does not close one", () => {

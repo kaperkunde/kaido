@@ -9,7 +9,7 @@ import type {
   RepoName,
 } from "@/lib/core/contracts/forge"
 
-import { fieldsOf, listOf, parseWorkflow } from "./workflow-rules"
+import { fieldsOf, listOf, parseWorkflow } from "./workflow-read"
 
 /**
  * What the scripts that a workflow runs run in turn. Read are shell scripts,

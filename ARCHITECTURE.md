@@ -280,8 +280,8 @@ webhook. Never put it on the forge or in the public API's answer.
 
 ## Protected files
 
-- Kaido never merges a change to one by itself, but for the routine workflow
-  changes below. The tasks say what a session may change
+- Kaido never merges a change to one by itself, but for the workflow changes that
+  the model finds fine (below). The tasks say what a session may change
   (`lib/core/fix/protected.ts`), Kaido's own checks see to the rest.
 - Where a person wanted the work (a trusted request, a fix a person chose, or
   Merge pressed on a pull request), the session changes `.github/**` itself
@@ -292,31 +292,24 @@ webhook. Never put it on the forge or in the public API's answer.
   for that change, and never in a pull request run. Those under `.env` never.
 - A fix run that Kaido would merge (`merge_dev`) does not merge with a change to
   `.github/**`, also where `Repo.protectedPaths` leaves that out.
-- With `Repo.judgeWorkflows` (off by default, and only with `mergeWorkflows`) a
-  routine workflow change of the fixer is no reason for a person
-  (`lib/core/fix/workflow-judge.ts`): in a `merge_dev` run that a person wanted,
-  and after a press of Merge, which then covers it. Fixed rules
-  (`workflow-rules.ts`) compare the whole files, parsed, before and after, and
-  name the few kinds that may be routine: names, comments, concurrency, time
-  limits, jobs that wait for fewer others, GitHub's own machines, and the
-  version or cache of a tool that is set up. Where a workflow has only read
-  permissions, written down, no secrets, and delivers nothing, also a start by
-  hand without inputs (`workflow_dispatch`) and another version of the same
-  container image. A start by hand is a person's where a job or step may be
-  skipped for it (a skipped check counts as passed), where another workflow
-  follows this kind (`workflow_run`), and where the scripts it runs deliver or,
-  unless pull requests run them already, cannot be followed (`scriptsReach`);
-  the model then reads the whole workflow. All else is a person's,
-  unasked, also `cancel-in-progress` in a workflow that can publish or deploy, has
-  secrets or uses a tool that changes another system (`kubectl`, `ssh`, `psql`,
-  `docker compose up`, a `curl` that sends something), less time for a job that
-  does, and a file with characters that YAML parsers read differently. Then the
-  reviewer's model can still say no, once for each change
-  (`WorkflowJudgement`). No answer is not routine. Why it asks is in `outcome`
-  and `protectedWhy`, and a press of Merge is the approval. What others open,
-  and a merge by the team's rule, stay a person's.
+- With `Repo.judgeWorkflows` (on for new repositories, and only with
+  `mergeWorkflows`) a workflow in a change is no reason for a person by itself:
+  the reviewer's model reads what the change does
+  (`lib/core/fix/workflow-judge.ts`) and says fine or person, with the reason. No
+  list of kinds decides beforehand: bad code can stand in many places, and most
+  workflow changes are plain work. It is asked in a `merge_dev` run that a person
+  wanted, after a press of Merge, which then covers it, and for what Kaido may
+  merge by the team's rule (`protectedIn` in `pulls/run.ts`).
+- It sees the patches, all of each file under `.github` after the change, the
+  changed scripts, and whether the scripts of a workflow deliver
+  (`scriptsReach`). A person decides unasked only where it could not be shown the
+  change: it is not readable or too large, or a workflow does not parse or has
+  characters that YAML parsers read differently (`workflow-read.ts`). No answer
+  is not fine. Each change is asked about once (`WorkflowJudgement`). Why a
+  person is asked is in `outcome` and `protectedWhy`, and a press of Merge is the
+  approval.
 - With that switch on, what the fixer changes in a file that a workflow runs
-  (`workflow-scripts.ts`) is a person's too where the file or its step
+  (`workflow-scripts.ts`) is judged the same way where the file or its step
   publishes, deploys or has secrets, whoever wanted the work. Found are files a
   step names, also through the root `package.json`, and what those run in turn
   (`workflow-follow.ts`, four files deep). What cannot be followed is `open`:
@@ -326,9 +319,9 @@ webhook. Never put it on the forge or in the public API's answer.
   A step of the pull request's own checks that has no secrets or rights to write
   counts only for the files it names itself: they ran before the merge with all
   that they have after it, and what tests load is the app, not a script.
-- Any other pull request that changes `.github/**` merges only by a person's
-  press, and none does where `Repo.mergeWorkflows` is off: then on GitHub. The
-  press, or a routine change, uses `workflowToken`
+- Without that switch any other pull request that changes `.github/**` merges only
+  by a person's press, and none does where `Repo.mergeWorkflows` is off: then on
+  GitHub. The press, or a change found fine, uses `workflowToken`
   (`lib/core/forge/github/app.ts`), made for that one call, and
   so does bringing the newest target branch into a late one's branch; the
   token for all else (`installationToken`) is minted without `workflows`.
@@ -620,8 +613,8 @@ wizard does not take it for the user's own first app.
   elsewhere, and to say then what a person must do and where. It starts no
   workflow, release or deploy; it may run failed jobs again ("Checks that fail
   for a reason outside the code"). `.github/**` is always protected for it,
-  so a person merges a change to a workflow, unless it is routine ("Protected
-  files").
+  so a person merges a change to a workflow, unless the model finds it fine
+  ("Protected files").
 
 ## Outages
 
@@ -747,7 +740,7 @@ wizard does not take it for the user's own first app.
   merge, as a bot writes it after the push. Where the fixer's commits are gone,
   what they were tried for no longer counts.
 - Once the fixer changed a workflow (`PullRun.protectedFiles`), that press no
-  longer merges, unless the change is judged routine ("Protected files"): the
+  longer merges, unless the model finds the change fine ("Protected files"): the
   run goes on until it is green and then ends, for one more press. A press at
   that head while it goes on counts as that one.
 - The button says what the press does. Where that changed before the press
