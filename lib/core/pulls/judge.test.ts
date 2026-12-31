@@ -211,6 +211,123 @@ describe("which ones are judged", () => {
   })
 })
 
+describe("a green one whose end is known", () => {
+  const PATCH = "@@ -1 +1 @@\n-ws 8.0\n+ws 9.0"
+  const LEFT = "KAIDO-VERDICT: person\nA major update."
+
+  const shows = (repo: Repo, head: string, patch: string | null = PATCH) =>
+    fakes.forge.diffs.set(`${repo.fullName}:main...${head}`, {
+      files: ["package.json"],
+      changes: [{ path: "package.json", patch }],
+      additions: 1,
+      deletions: 1,
+    })
+
+  /** A session left it to a person, and then its bot rebased it. */
+  async function rebased(patch: string | null = PATCH) {
+    const { repo, open } = await judging({ ...GREEN, headByPerson: false })
+    shows(repo, "topic-1")
+    await says(repo, LEFT)
+    move(repo, "next", patch)
+    return { repo, open }
+  }
+
+  function move(repo: Repo, head: string, patch: string | null = PATCH) {
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, `sha:${head}`)
+    fakes.forge.checks.set(`sha:${head}`, [ciCheck("passed")])
+    shows(repo, head, patch)
+  }
+
+  async function sessionsAfter(
+    repo: Repo,
+    trigger: "schedule" | "button" = "schedule",
+  ) {
+    expect(await care(repo, trigger)).toMatchObject({ started: 1 })
+    await bench.pass()
+    return bench.sessions().length
+  }
+
+  it("is left to a person again after a rebase, without a session", async () => {
+    const { repo } = await rebased(PATCH.replace("-1 +1", "-7 +7"))
+    expect(await sessionsAfter(repo)).toBe(1)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "stopped",
+      verdict: "person",
+      reason: "A major update.",
+      headSha: "sha:next",
+      worked: false,
+    })
+    expect(await care(repo)).toMatchObject({ started: 0 })
+    // And after the next one: what the session saw is what counts.
+    move(repo, "third")
+    expect(await sessionsAfter(repo)).toBe(1)
+  })
+
+  it.each([
+    ["changes something else", PATCH.replace("9.0", "9.1")],
+    ["cannot be compared", null],
+  ])("is judged when it %s", async (_, patch) => {
+    const { repo } = await rebased(patch)
+    expect(await sessionsAfter(repo)).toBe(2)
+  })
+
+  it("is judged when a person presses, or wrote about it", async () => {
+    const { repo } = await rebased()
+    expect(await sessionsAfter(repo, "button")).toBe(2)
+    await says(repo, LEFT)
+    move(repo, "third")
+    await test.db.message.create({
+      data: {
+        orgId: repo.orgId,
+        repoId: repo.id,
+        prNumber: 1,
+        from: "person",
+        body: "Major updates of ws are fine.",
+        createdAt: bench.now(),
+      },
+    })
+    expect(await sessionsAfter(repo)).toBe(3)
+  })
+
+  it("is judged under another rule, and with another title", async () => {
+    const { repo, open } = await rebased()
+    await setOrg(repo, { pullRule: "Merge every update." })
+    expect(await sessionsAfter(repo)).toBe(2)
+    await says(repo, LEFT)
+    move(repo, "third")
+    open.title = "Update ws to v9.0.1"
+    expect(await sessionsAfter(repo)).toBe(3)
+  })
+
+  it("waits for a step outside the code, without a session", async () => {
+    const { repo } = await setUp()
+    const opinion = {
+      repoId: repo.id,
+      prNumber: 1,
+      baseRef: "main",
+      verdict: "step" as const,
+      summary: "It needs a new key.",
+      step: "Add the key.",
+      pending: false,
+      madeAt: bench.now(),
+    }
+    // On an older commit it may be out of date.
+    await test.db.pullOpinion.create({
+      data: { ...opinion, headSha: "sha:old" },
+    })
+    expect(await sessionsAfter(repo)).toBe(1)
+    await says(repo, LEFT)
+    bench.open(repo.fullName, 2, GREEN)
+    await test.db.pullOpinion.create({
+      data: { ...opinion, prNumber: 2, headSha: "sha:topic-2" },
+    })
+    expect(await sessionsAfter(repo)).toBe(1)
+    const run = await bench.run(repo.id, 2)
+    expect(run).toMatchObject({ state: "stopped", verdict: "person" })
+    expect(run.reason).toContain("Add the key.")
+  })
+})
+
 describe("what comes of it", () => {
   it("merges a green one, at the head that was judged", async () => {
     const { repo } = await judging()

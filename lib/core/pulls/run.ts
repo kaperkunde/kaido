@@ -193,6 +193,7 @@ import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { changedOtherwise, onBothSides, readRebase, sameTitle } from "./rebase"
 import { FROM_THE_START } from "./restart"
 import { appRules, ruleFor } from "./rule"
+import { sparedSession } from "./spare"
 import { archive } from "./stop"
 import {
   activeKey,
@@ -1086,6 +1087,22 @@ async function start(
       judging = false
     }
   }
+  const rule = {
+    rule: ruleFor(repo.org.pullRule, judging),
+    appRules: await appRules(db, repo.id),
+  }
+  // Not one whose session began already, or that a person wrote about.
+  if (judging && fine && !unfixed && run.attempts === 0) {
+    const spared = await sparedSession(db, run, linked, rule)
+    if (spared) {
+      const { outcome, ...said } = spared
+      await end(db, run, now, "stopped", outcome, {
+        ...said,
+        verdict: "person",
+      })
+      return
+    }
+  }
 
   if (!allowed) return forgeAnswered(db, run, now)
   const stopped = stoppedAt(run)
@@ -1156,8 +1173,7 @@ async function start(
     author: pr.author,
     headRef: run.headRef,
     baseRef: run.baseRef,
-    rule: ruleFor(repo.org.pullRule, judging),
-    appRules: await appRules(db, repo.id),
+    ...rule,
     judge: judging,
     // One that merges by the rule has no press behind it.
     askedFor: run.merge && run.mergeBy !== null,

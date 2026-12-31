@@ -418,6 +418,8 @@ export const JUDGE = {
   tooLarge: "It is too large to check for protected files.",
   unseen: "It is not among the open pull requests Kaido could read.",
   off: "Merging and closing by itself was turned off.",
+  sameChange:
+    "It changes the same as when a session last looked at it, so no new one started.",
   closed: "Closed as out of date.",
   reopened: "Kaido closed it as out of date, and it was reopened.",
   notClosed: (why: string) => `Not closed. ${why}`,
