@@ -121,7 +121,7 @@ describe("the key", () => {
     const { id, key, task } = await running()
     const code = codeIn(task)!
     expect(task).not.toContain("kd_ask_")
-    expect(task).toContain("https://kaido.example/api/v1/ask")
+    expect(task).toContain("https://kaido.example/api/v1/docs/<topic>")
     const run = await read(id)
     expect(run.taskText).toBe(task.replaceAll(code, "[a code for this run]"))
     const row = await test.db.askKey.findUniqueOrThrow({

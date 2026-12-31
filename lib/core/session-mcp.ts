@@ -60,6 +60,7 @@ import {
   readIgnore,
   STEP_MARK,
 } from "@/lib/core/pulls/task"
+import { DOCS_TOOL, topicText, TOPICS } from "@/lib/core/fix/topics"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
@@ -697,7 +698,24 @@ const endPullRequestWork = defineTool({
     }),
 })
 
+/** The same for every run, so it takes no key. */
+const readDocs = defineTool({
+  name: DOCS_TOOL,
+  title: "Look up a topic",
+  description:
+    "Use this when your task names a topic to look up, before you do what it is about: asking a person, waiting for another change, access to another repository, a change in another repository, or a problem outside your task. It only reads.",
+  input: z.object({
+    topic: z.enum(TOPICS).describe("The topic, as your task names it."),
+  }),
+  output: z.object({
+    text: z.string().describe("How to do it. It belongs to your task's rules."),
+  }),
+  annotations: annotationsFor({ write: false }),
+  run: async ({ topic }) => ok({ text: topicText(topic) }),
+})
+
 export const SESSION_TOOLS = [
+  readDocs,
   askPerson,
   endWithoutChange,
   waitFor,
@@ -712,7 +730,7 @@ const serve = statelessMcp<App>({
       { name: "kaido-session", version: "0.1.0" },
       {
         instructions:
-          "For a session that Kaido started and gave a key: call one of these tools once, at the end of your work, to say how it ended. Without such a task they are of no use.",
+          "For a session that Kaido started and gave a key: look a topic of your task up with read_docs, and call one of the others once, at the end of your work, to say how it ended. Without such a task they are of no use.",
       },
     )
     registerTools(server, SESSION_TOOLS, { app })

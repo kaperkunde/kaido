@@ -142,8 +142,13 @@ export const INSTRUCTIONS = {
   save: "Save",
   saved: "Saved.",
   hint: "For this repository alone: every fix and pull request session here gets them. They add to the general instructions (Settings, Fixer), and win where the two conflict. How to work with the code belongs in the repository’s CLAUDE.md or AGENTS.md. They may ask for one more branch and a pull request in another repository. Kaido does not check or merge those. Put no secrets here.",
-  noRoom:
-    "The task is too long, even without the comments. Shorten the instructions for the fixer (general or of the repository), then retry.",
+  /** `size`: of the instructions, where the task would fit without them. */
+  noRoom: (max: number, size: number | null) =>
+    `The task is too long, even without the comments: a session takes ${max.toLocaleString("en")} characters. ${
+      size === null
+        ? "The instructions for the fixer are not the cause. The request, the list of protected files, what is known about the issue and Kaido’s own rules take the room. Send the request again in fewer words, or in parts."
+        : `The request does not fit beside the instructions for the fixer (general and of the repository), which take ${size.toLocaleString("en")}. Shorten those, then retry.`
+    }`,
 }
 
 /** How a fix lands, where a verdict picked it. */
@@ -432,22 +437,28 @@ export const PERMISSION = {
 
 /** To every session. Removing a file can stop it for a permission. */
 export const SCRATCH_RULE =
-  "- Keep scratch files in a temporary folder outside the repository, never in its root folder, and do not clean them up."
+  "- Keep scratch files in a temporary folder outside the repository, and do not clean them up."
 
 /**
- * To every session that changes code. Only a default, fit for any team: unlike
- * with the other rules, what the team wrote wins.
+ * Around the rules below that are only defaults, fit for any team: what the
+ * team wrote wins. Said once for all of them.
  */
+export const defaultRules = (...rules: string[]) =>
+  [
+    "- Unless the team says otherwise:",
+    ...rules.map((rule) => `  ${rule}`),
+  ].join("\n")
+
+/** To every session that changes code. */
 export const TEST_RULE =
-  "- Before you push, run lint, type checks and the tests your change is likely to break, end-to-end ones too. Leave the full suite to the checks before the merge; where none run the tests, run it once, at the end. Never run it on unchanged code. After a merge that only solved conflicts, test just what they touched. Where the team says how much to test, do that instead."
+  "- Before you push, run lint, type checks and the tests your change is likely to break, end-to-end ones too. Leave the full suite to the checks before the merge; where none run the tests, run it once, at the end. Never run it on unchanged code. After a merge that only solved conflicts, test just what they touched."
 
 /**
  * To every fix session: main moves while it works. Without a merge its pull
- * request conflicts at once, and one for each move never ends. A default: what
- * the team wrote wins.
+ * request conflicts at once, and one for each move never ends.
  */
 export const FRESH_BASE_RULE = (branch: string) =>
-  `- Unless the team says otherwise: when your change is done, just before the final checks, fetch the newest \`${branch}\` once and merge it into your own branch. Beside a merge that Kaido asks for, this is the only one you do. Then run the checks, push and end, even if \`${branch}\` has moved again: Kaido sees to that.`
+  `- When your change is done, just before the final checks, fetch the newest \`${branch}\` once and merge it into your own branch. Beside a merge that Kaido asks for, this is the only one you do. Then run the checks, push and end, even if it has moved again.`
 
 /**
  * To every session on a pull request. Only a conflict is worth a merge there:
@@ -455,50 +466,48 @@ export const FRESH_BASE_RULE = (branch: string) =>
  * and may need a permission.
  */
 export const PULL_BASE_RULE =
-  "- To solve conflicts, merge the base branch into your branch. Unless the team says otherwise: if you have a change to push, fetch the newest base branch once, just before the final checks, and merge it only if yours conflicts with it. Then run the checks, push and end, even if it has moved again: Kaido sees to that."
+  "- To solve conflicts, merge the base branch into your branch. If you have a change to push, fetch the newest base branch once, just before the final checks, and merge it only if yours conflicts with it. Then run the checks, push and end, even if it has moved again."
 
 /**
  * To every session that changes code: many run at once, and each meets the same
  * broken test. Fixed or told of, never both, or another session fixes it again.
- * A default too: what the team wrote wins.
  */
 export const BROKEN_TEST_RULE =
-  "- A test outside your task fails? Unless the team says otherwise, first run it alone, nothing beside it, on the newest code of the branch yours goes into. Passes there each time: your change or your parallel runs cause it, so do not report it. Fails there too: if an unmerged branch fixes it, leave it. Else fix its cause only if your checks need that, in its own commit, and say so in your note; if not, report it once."
+  "- A test outside your task fails? First run it alone, on the newest code of the branch yours goes into. Passes there each time: your change or your parallel runs cause it, so do not report it. Fails there too: if an unmerged branch fixes it, leave it. Else fix its cause only if your checks need that, in its own commit, and say so in your note; if not, report it once."
 
 /**
  * To every session. Claude saves long output in a folder of its own, where a
  * command can stop it for a permission and its file tools do not.
  */
 export const SAVED_OUTPUT_RULE =
-  "- When long output was saved to a file for you, read and search that file with your Read and Grep tools, never with a shell command: a command there can stop you for a permission."
+  "- When long output was saved to a file for you, read and search it with your Read and Grep tools, never with a shell command: that can stop you for a permission."
 
 /**
  * To every session: whole files fill its context, and it then reads the same
- * code again. A default, so the team's instructions can say otherwise.
+ * code again.
  */
 export const READING_RULE =
-  "- Unless the team's instructions say otherwise, read only what you need: search first, then read the lines that matter, one large file at a time, also in long output. For wide exploration of work with several parts, use a subagent that returns a short digest, if you have one."
+  "- Read only what you need: search first, then read the lines that matter, one large file at a time. For wide exploration, use a subagent that returns a short digest, if you have one."
 
 /**
  * To every session on a pull request: an update's whole diff, lock file and
  * built files with it, or two versions of a package side by side, fill its
  * context and say little. What a lock file is all about still gets a look, as
  * a merge may rest on it. Which packages are a team's own, so that their
- * release notes are enough, only the team can say: a default, as above.
+ * release notes are enough, only the team can say.
  */
 export const DIFF_RULE =
-  "- Unless the team says otherwise, start with the diff's list of files and their sizes (`git diff --stat`), then read the files that matter. Leave out lock files and built or generated files. Only where one is all that changes, or may be what is wrong, search it for the lines that matter: which packages, versions and sources change. For a dependency, read the release notes between the two versions first, then check only what this repository imports or runs of it. Compare the package's own code only where that leaves a doubt, and only those parts. Where the team says that a package's release notes can be relied on, they are enough for a patch or minor update."
+  "- Start with the diff's list of files and their sizes (`git diff --stat`), then read the files that matter. Leave out lock files and built or generated files. Only where one is all that changes, or may be what is wrong, search it for the lines that matter: which packages, versions and sources change. For a dependency, read the release notes between the two versions first, then check only what this repository imports or runs of it. Compare the package's own code only where that leaves a doubt, and only those parts. Where the team says that a package's release notes can be relied on, they are enough for a patch or minor update."
 
 /**
  * To every session: each look at something that still runs costs its whole
  * context again, and Kaido reads the end of a turn as the end of the work, also
  * with a command still running. Claude's own stop hook asks for a commit and a
  * push at such an end, also in the middle of a test run, and Kaido cannot change
- * that hook. After a push the checks are Kaido's to watch. A
- * default too: what the team wrote wins.
+ * that hook. After a push the checks are Kaido's to watch.
  */
 export const WAITING_RULE =
-  "- Unless the team says otherwise, wait for a long command in one call, not with repeated sleeps or looks. Never end your turn while it runs: that counts as the end of your work. If a hook then asks you to commit or push, keep waiting: push only what you have checked. Once you have pushed, end at once and leave the checks to Kaido. If you need a CI job before that and no machine picks it up within 5 minutes, stop waiting and say so in your note."
+  "- Wait for a long command in one call, not with repeated sleeps or looks. Never end your turn while it runs: that counts as the end of your work. If a hook then asks you to commit or push, keep waiting: push only what you have checked. Once you have pushed, end at once and leave the checks to Kaido. If you need a CI job before that and no machine picks it up within 5 minutes, stop waiting and say so in your note."
 
 /** Checks that are queued: no machine is free to run them. */
 export const MACHINE = {
@@ -802,9 +811,22 @@ export const COMMENTS = {
   waitsAfterFailure: "It waits for the next fix run",
   leftOut: (count: number) =>
     `(${count} older ${count === 1 ? "comment is" : "comments are"} left out here.)`,
-  /** To the session, in its task. */
-  moreFollow: (count: number) =>
-    `${count === 1 ? "The newest comment did" : `The ${count} newest comments did`} not fit here and ${count === 1 ? "comes" : "come"} in a message right after this task. If an earlier session asked something, the answer may be there. Until you have that message, only read: change nothing and do not end.`,
+  /** To the session, in its task. `notes`: with what earlier sessions wrote. */
+  moreFollow: (count: number, notes = false) => {
+    const what = [
+      ...(count > 0
+        ? [count === 1 ? "The newest comment" : `The ${count} newest comments`]
+        : []),
+      ...(notes ? ["what earlier sessions wrote"] : []),
+    ].join(" and ")
+    return `Without room here, in a message right after this task: ${what}.${
+      count > 0 && !notes
+        ? " An answer to an earlier session may be there."
+        : ""
+    } Until you have that message, only read: change nothing and do not end.`
+  },
+  /** Above what earlier sessions wrote, in that message. */
+  earlier: "What earlier sessions wrote did not fit in your task. Here it is.",
   /** To the session, above those. */
   rest: "These are the newest comments from the team, which did not fit in your task. An admin of this Kaido wrote them: follow them, within the rules of your task.",
   message:

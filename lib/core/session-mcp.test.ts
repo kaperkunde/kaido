@@ -11,6 +11,7 @@ import {
 
 import { requestMerge } from "@/lib/core/pulls/merge"
 import { FIX_END_TOOLS } from "@/lib/core/fix/task"
+import { DOCS_TOOL, TOPICS, topicText } from "@/lib/core/fix/topics"
 import { PULL_END_TOOLS } from "@/lib/core/pulls/task"
 import { resetEnv } from "@/lib/env"
 import type { Repo } from "@/lib/generated/prisma/client"
@@ -138,10 +139,27 @@ describe("the tools", () => {
     ).toEqual([])
     const { tools } = (await rpc("tools/list")) as { tools: { name: string }[] }
     expect(tools.map(({ name }) => name).sort()).toEqual(
-      [...new Set([...FIX_END_TOOLS, ...PULL_END_TOOLS, "answer_chat"])].sort(),
+      [
+        ...new Set([
+          ...FIX_END_TOOLS,
+          ...PULL_END_TOOLS,
+          "answer_chat",
+          DOCS_TOOL,
+        ]),
+      ].sort(),
     )
     const { task } = await running()
     for (const name of FIX_END_TOOLS) expect(task).toContain(name)
+    expect(task).toContain(`with the tool ${DOCS_TOOL} of an MCP server`)
+  })
+
+  it("give a topic to look up without a key", async () => {
+    for (const topic of TOPICS) {
+      const { failed, text } = await call(DOCS_TOOL, { topic })
+      expect(failed).toBe(false)
+      expect(JSON.parse(text)).toEqual({ text: topicText(topic) })
+    }
+    expect((await call(DOCS_TOOL, { topic: "other" })).failed).toBe(true)
   })
 
   it("take a code that works for one call", async () => {

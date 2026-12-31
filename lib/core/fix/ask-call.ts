@@ -155,14 +155,10 @@ export async function pushedWork(
 }
 
 /** For a task, right after the form and how to end with it. */
-export const askCallRules = ({ url, file }: AskCall) =>
-  [
-    `- Send that form to Kaido before you end with needs_person: it checks it at once. Write the JSON, without ${ASK_MARK}, to a file outside the repository, and run:`,
-    `  curl -sS -m 30 ${url} -H @${file} -H 'Content-Type: application/json' --data-binary @<file>`,
-    `  Put right what it says is wrong and send it again. Once it answers "asked": true, end as above, but leave the form out of the message. If the call cannot be made or keeps failing, keep the form in the message.`,
-  ].join("\n")
+export const askCallRules = ({ url }: Pick<AskCall, "url">) =>
+  `- Before you end with needs_person, send that form, without ${ASK_MARK}, to ${url}: it is checked at once. Put right what is wrong and send it again. Once it answers "asked": true, leave the form out of your last message. If the call keeps failing, keep it in.`
 
-const TOOLS_OF = "of an MCP server of Kaido"
+export const TOOLS_OF = "of an MCP server of Kaido"
 
 /**
  * For a task, by the kind of run, where the session gets the tools
@@ -170,7 +166,7 @@ const TOOLS_OF = "of an MCP server of Kaido"
  */
 export const endToolRules = (names: readonly string[], { keyCall }: AskCall) =>
   [
-    `- If you have the tools ${names.join(", ")} ${TOOLS_OF}, end with one of them in place of a last message or a form that these rules ask for: what is wrong comes back at once. ${toolCodeRule(keyCall)} Then end your turn with one short sentence.`,
+    `- If you have the tools ${names.join(", ")} ${TOOLS_OF}, end with one of them in place of a last message or form: what is wrong comes back at once. ${toolCodeRule(keyCall)} Then end your turn with one short sentence.`,
     "  Without them, or if they keep failing, end as these rules say.",
   ].join("\n")
 

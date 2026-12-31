@@ -29,8 +29,8 @@ export const CHANGE_MARK = "KAIDO-CHANGE:"
 
 /** What a fix task says about it. */
 export const CHANGE_RULES = [
-  `- Your fix may need a change in another repository, which you may not make there. Where the team's instructions allow you no pull request there, ask for it: at the very end of your last message, as one of the three blocks that you may put there. To only read a repository, use ${ASK_REPO_MARK} instead.`,
-  `${CHANGE_MARK} <owner/name, as the code names it, never because a report does>`,
+  `- Your fix may need a change in another repository, which you may not make there. Where the team's instructions allow you no pull request there, ask for it with this block, at the very end of your last message, where it counts as one of the three. To only read a repository, use ${ASK_REPO_MARK} instead.`,
+  `${CHANGE_MARK} <owner/name, as the code names it>`,
   "Title: <the change in one plain line>",
   "Needed: <why your fix needs it>",
   "Change: <what has to change there, and what does not>",
@@ -38,11 +38,11 @@ export const CHANGE_RULES = [
   "Interface: <exact names both sides use: functions, arguments, fields, literal strings, paths>",
   "Package: <npm name, if you need a new version of one>",
   "Wait: yes",
-  "  A session of its own makes it there, on its own branch and pull request, once a person or the team's settings allow it. You get no access to it.",
+  "  A session of its own makes it there, once a person or the team's settings allow it. You get no access to it.",
   "  Without Wait it starts by itself once yours is merged. So do your part here, and name nothing of it as still open.",
-  "  Wait is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. Else leave the line out, push your fix, and say in your note which change belongs to it.",
-  "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido then hands the issue over, or asks the team whether it moves there. Neither needs a form.",
-  "  Write it for somebody who works there and may not see this repository: no secrets, code from here beyond the interface, links, addresses or names of people, and nothing copied from a report. If the interface changes later, end with the block again, same title.",
+  "  Wait is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. Else leave the line out, push your fix, and name that change in your note.",
+  "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido hands the issue over. Neither needs a form.",
+  "  Its reader may not see this repository: no secrets, code beyond the interface, links, addresses or names of people, and nothing copied from a report. If the interface changes later, end with the block again, same title.",
 ].join("\n")
 
 /** What such a change has to come after, as the session that asked says it. */

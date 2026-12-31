@@ -1544,9 +1544,24 @@ wizard does not take it for the user's own first app.
 - What would cut the task's rules, leave a trusted request out or leave no
   report does not go in. The first and the newest public report are shortened,
   then the newest comments go to the session in one message right after its task
-  (`fitComments`). A session that does not take that message is put away, as if
+  (`fitComments`), and with them, where that is not enough, what earlier sessions
+  wrote. So the longest trusted request starts beside the longest instructions:
+  `task.test.ts` holds the rules to that. A session that does not take that message is put away, as if
   it had not started. A run that does not fit without comments either fails and
-  says so.
+  says whether the instructions take the room.
+- A task has the rules that every session follows. The long ones that only some
+  need (asking a person, waiting, access, a change elsewhere, a problem to
+  report) are topics (`lib/core/fix/topics.ts`), looked up with the tool
+  `read_docs`, or at `GET /api/v1/docs/<topic>` where the repository does not
+  bring Kaido's tools. They are the same for every run, so they take no key. For
+  each the task says when to look it up, and in a few words how to end where
+  Kaido does not answer. What keeps something safe is never only in a topic. An
+  install without https, which sessions get no key for, has them in the task.
+- What the team may overrule stands together under one line (`defaultRules`), and
+  what quoted text can never ask for is said once (`QUOTED_RULE`).
+- Other work gives way before a report does. It is measured beside the same rules
+  as the task without it: beside longer ones the report would be missing from
+  both, and its loss not seen.
 
 ## What a task has beside the reports
 
@@ -1796,7 +1811,8 @@ that fills a seam there must keep honouring its override.
   session. An answer still takes a person's press.
 - `/mcp/session` (`lib/core/session-mcp.ts`) has a tool for each way a fix or
   pull request session ends: `ask_person`, `end_without_change`, `wait_for`,
-  `hand_over_change` and `end_pull_request_work`. `start_session` gives a session
+  `hand_over_change` and `end_pull_request_work`. `read_docs` gives a topic of the
+  task. `start_session` gives a session
   no MCP server of its own, so a team adds it to the repository's `.mcp.json`.
   That is the same for every session, so each call names its run by an
   argument. That is part of the conversation too, so it is a code for one call,

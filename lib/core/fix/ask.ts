@@ -39,7 +39,7 @@ export const ISSUE_ASKS: AskAction[] = [
 /** And one on a pull request. */
 export const PULL_ASKS: AskAction[] = ["merge", "fix", "close_pull_request"]
 
-const FORM = `${ASK_MARK} {"summary": "<what is wrong or wanted, and what is needed to decide>", "question": "<one short question?>", "recommended": {"action": "...", "answer": "<the button>"}, "options": [<0 to ${OPTIONS_MAX} more, like recommended>]}`
+const FORM = `${ASK_MARK} {"summary": "...", "question": "...?", "recommended": {"action": "...", "answer": "..."}, "options": [<0 to ${OPTIONS_MAX} more, like recommended>]}`
 
 const HOW_TO_SAY = WORD_RULES.map((rule) => `  ${rule}`)
 
@@ -47,7 +47,7 @@ export const ASK_RULES = [
   "  Here, first finish and push all that does not need it. End the message with this form as JSON. The person sees only that, on a phone, and does not remember the issue.",
   `  ${FORM}`,
   ...HOW_TO_SAY,
-  '  Each choice is a button. action: comment (sends answer, like "Yes, build it" or "It is done", to this session), close_fixed, close_wont_fix, close_not_a_bug or hold. Only options may be left out, and answer where it is no comment.',
+  '  Each choice is a button. action: comment (sends answer, like "Yes, build it", to this session), close_fixed, close_wont_fix, close_not_a_bug or hold. Leave out only options, and answer where it is no comment.',
 ]
 
 export const PULL_ASK_RULES = [

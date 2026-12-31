@@ -109,10 +109,15 @@ const getKey = ({ url, file, code }: KeyCall) =>
 /** For a task, before the first rule that uses the key. */
 export const keyRules = (call: KeyCall) =>
   [
-    "- Some rules below send something to Kaido with a key of this session. Get it before you do anything else:",
+    "- Before you do anything else, get the key that calls to Kaido need:",
     `  ${getKey(call)}`,
-    `  This works once, and only in the first ${CODE_MS / 60_000} minutes. The key is a secret: never print that file, copy it or write the key anywhere. Only name the file, as the commands below do. Without the key, do what they say for a call that fails.`,
+    `  This works once, and only in the first ${CODE_MS / 60_000} minutes. The key is a secret: never print that file, copy it or write the key anywhere, only name the file. Without it, do what a rule says for a call that fails.`,
+    `  To send something to an address of Kaido, write the JSON to a file outside the repository: ${sendTo("<address>", call.file)}`,
   ].join("\n")
+
+/** A call that a rule asks for, with the key that is in `file`. */
+const sendTo = (url: string, file: string) =>
+  `curl -sS -m 150 ${url} -H @${file} -H 'Content-Type: application/json' --data-binary @<file>`
 
 /** For a message to a session that is sent on. */
 export const keyAgain = (call: KeyCall) =>

@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest"
 
+import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { overrides } from "@/lib/core/overrides"
 import { fixRunSettled } from "@/lib/core/review/hooks"
@@ -321,7 +322,8 @@ describe("instructions for the fixer", () => {
     await pass()
     expect(await read(id)).toMatchObject({
       state: "failed",
-      error: INSTRUCTIONS.noRoom,
+      // The protected files take the room, not the instructions.
+      error: INSTRUCTIONS.noRoom(FIXER_TASK_MAX, null),
     })
     expect(fakes.fixer.sessions.size).toBe(sessions)
   })
