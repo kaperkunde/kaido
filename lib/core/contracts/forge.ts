@@ -257,6 +257,8 @@ export type ForgeRepository = {
   fullName: RepoName
   private: boolean
   archived: boolean
+  /** What the forge says it is. Left out: nothing. */
+  description?: string
 }
 
 /** TOO_LARGE: the forge cuts the list of files off, and always will. */

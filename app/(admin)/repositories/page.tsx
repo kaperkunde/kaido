@@ -5,6 +5,7 @@ import { Suspense } from "react"
 
 import { SetupHint } from "@/components/admin/setup-hint"
 import { FixSetupForm } from "@/components/fix/fix-setup-form"
+import { RepoHolds } from "@/components/fix/repo-holds"
 import { AppCheckCard } from "@/components/forge/app-check-card"
 import { ConnectRepoForm } from "@/components/forge/connect-repo-form"
 import { RepositoryHeading } from "@/components/forge/repository-heading"
@@ -26,6 +27,7 @@ import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { orgStrings } from "@/lib/strings/admin"
 import { forgeCopy, forgeNames } from "@/lib/strings/forge"
+import { READS } from "@/lib/strings/reads"
 
 export const metadata: Metadata = { title: "Repositories · Kaido" }
 
@@ -128,6 +130,20 @@ export default async function RepositoriesPage({
                     />
                   </section>
                 </Disclosure>
+
+                {/* A fix reads only what is on GitHub. */}
+                {repo.provider === "github" && (
+                  <Disclosure
+                    title={READS.holds}
+                    description={repo.holds || repo.about || READS.noHolds}
+                  >
+                    <RepoHolds
+                      repositoryId={repo.id}
+                      holds={repo.holds}
+                      about={repo.about}
+                    />
+                  </Disclosure>
+                )}
 
                 {repo.fixingAvailable && (
                   <Disclosure

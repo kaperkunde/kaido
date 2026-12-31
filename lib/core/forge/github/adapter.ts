@@ -216,7 +216,12 @@ export function githubAdapter({
 
   return {
     async listRepositories() {
-      type Row = { full_name: string; private: boolean; archived?: boolean }
+      type Row = {
+        full_name: string
+        private: boolean
+        archived?: boolean
+        description?: string | null
+      }
       const result = await forgeList<Row>(
         client,
         "/installation/repositories?per_page=100",
@@ -228,6 +233,7 @@ export function githubAdapter({
           fullName: row.full_name,
           private: row.private,
           archived: Boolean(row.archived),
+          ...(row.description ? { description: row.description } : {}),
         })),
         truncated: result.truncated,
       })

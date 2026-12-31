@@ -753,6 +753,10 @@ model Repo {
   fullName            String
   /// As the forge last said; null until it was asked.
   private             Boolean?
+  /// What it holds, in a person's words. Empty: `about` says it.
+  holds               String          @default("")
+  /// The forge's own description of it, as last read.
+  about               String          @default("")
   syncState           SyncState       @default(none)
   syncError           String?
   /// The poll fallback reads forge issues changed since this.
@@ -1243,7 +1247,10 @@ model AppReadRepo {
   /// "owner/name" on GitHub.
   fullName  String
   /// What it holds, in an admin's words: the AI issue reviewer chooses by it.
+  /// Empty: what is said of it as a linked repository, or `about`.
   holds     String   @default("")
+  /// The forge's own description of it, as last read.
+  about     String   @default("")
   /// As the forge last said.
   private   Boolean?
   createdAt DateTime @default(now())

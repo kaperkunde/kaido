@@ -13,7 +13,13 @@ import {
 } from "@/lib/actions/reads"
 import { READS } from "@/lib/strings/reads"
 
-type Row = { fullName: string; holds: string; private: boolean | null }
+type Row = {
+  fullName: string
+  holds: string
+  /** What is told of it: the same, or what stands in for it. */
+  about: string
+  private: boolean | null
+}
 
 export function ReadRepos({
   app,
@@ -52,7 +58,7 @@ export function ReadRepos({
                   </span>
                 )}
                 <span className="text-muted-foreground block break-words">
-                  {row.holds || READS.noHolds}
+                  {row.about || READS.noHolds}
                 </span>
               </button>
               <Button
@@ -105,11 +111,10 @@ export function ReadRepos({
             onChange={(event) => setRepository(event.target.value)}
           />
         </Field>
-        <Field label={READS.holds} htmlFor="read-holds">
+        <Field label={READS.holds} htmlFor="read-holds" hint={READS.holdsHint}>
           <Input
             id="read-holds"
             className="min-h-11"
-            required
             maxLength={300}
             placeholder={READS.holdsPlaceholder}
             value={holds}

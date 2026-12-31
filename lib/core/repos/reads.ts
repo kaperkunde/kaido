@@ -5,6 +5,7 @@ import { LIVE } from "@/lib/core/apps/live"
 import { READS_MAX } from "@/lib/core/contracts/reads"
 import type { Reads } from "@/lib/core/contracts/verdict"
 import { adapterFor } from "@/lib/core/forge/adapters"
+import { oneLine } from "@/lib/core/fix/cut"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import { usedBy } from "@/lib/core/repos/links"
 import type { Db } from "@/lib/db"
@@ -17,6 +18,9 @@ import type { FixRun, Repo } from "@/lib/generated/prisma/client"
  * person approves what could leak (`needsPerson`), and every name is one the
  * organization's GitHub connections see.
  */
+
+/** Of what is said about one, in characters. */
+export const HOLDS_MAX = 300
 
 const readRepo = z.object({
   repo: z.string(),
@@ -31,6 +35,8 @@ const readRepo = z.object({
   given: z.boolean().optional(),
   /** Asked for by a session, and public: given at once (`fix/access.ts`). */
   open: z.boolean().optional(),
+  /** The same for a private one that is linked, beside a private repository. */
+  inside: z.boolean().optional(),
   /**
    * Every session of the organization has it, or every fix of the app: nobody
    * chose it for this one.
@@ -94,7 +100,7 @@ export const sameRepo = (a: string, b: string) =>
 export type ReadOption = {
   fullName: string
   private: boolean | null
-  /** What it holds, in an admin's words. */
+  /** What it holds: in an admin's words, or else as the forge describes it. */
   holds: string
   /** On the app's own list or the organization's, or linked to the app. */
   own: boolean
@@ -135,15 +141,18 @@ export async function readOptions(
   const every = listed.filter((row) => row.appId === null)
   return (appId) => {
     const options = new Map<string, ReadOption>()
+    // An admin's words anywhere count for more than the forge's.
+    const about = new Map<string, string>()
     for (const row of linked) {
       const key = row.fullName.toLowerCase()
       const before = options.get(key)
+      about.set(key, row.about || (about.get(key) ?? ""))
       const own =
         before?.own === true || row.apps.some((link) => link.appId === appId)
       options.set(key, {
         fullName: row.fullName,
         private: before?.private ?? row.private,
-        holds: "",
+        holds: row.holds || (before?.holds ?? ""),
         own,
         ...(own ? { always: true } : {}),
         apps: [
@@ -160,6 +169,7 @@ export async function readOptions(
     ]) {
       const key = row.fullName.toLowerCase()
       const before = options.get(key)
+      about.set(key, row.about || (about.get(key) ?? ""))
       options.set(key, {
         fullName: row.fullName,
         private: before?.private ?? row.private,
@@ -169,9 +179,22 @@ export async function readOptions(
         apps: before?.apps ?? [],
       })
     }
-    return [...options.values()].sort((a, b) => Number(b.own) - Number(a.own))
+    return [...options]
+      .map(([key, option]) => ({
+        ...option,
+        holds: option.holds || (about.get(key) ?? ""),
+      }))
+      .sort((a, b) => Number(b.own) - Number(a.own))
   }
 }
+
+/**
+ * Those that may be told of. What a session or the AI issue reviewer is shown
+ * can be got out of it by whoever wrote a report. So unless trusted people
+ * alone did, that is only what is public, and the app's own.
+ */
+export const mayBeShown = (option: ReadOption, trusted: boolean): boolean =>
+  trusted || option.own || option.private === false
 
 /**
  * Every repository an organization has in Kaido, each once: linked, also from
@@ -206,6 +229,21 @@ export async function isPublicNow(
   return now.seen.get(repo.fullName.toLowerCase())?.private === false
 }
 
+/**
+ * Reads anew what the forge says of the repositories an organization has here:
+ * whether each is private, and its description. What was known stays where it
+ * does not answer.
+ */
+export async function refreshRepos(db: Db, orgId: string): Promise<void> {
+  const known = await knownRepos(db, orgId)
+  if (known.length === 0) return
+  await lookUp(
+    db,
+    orgId,
+    known.map((repo) => repo.fullName),
+  )
+}
+
 type Seen = { fullName: string; private: boolean }
 
 /**
@@ -233,7 +271,7 @@ export async function lookUp(
       silent = listed.message
       continue
     }
-    await noteVisibility(db, orgId, listed.repositories)
+    await noteSeen(db, orgId, listed.repositories)
     for (const { fullName, private: hidden } of listed.repositories) {
       const key = fullName.toLowerCase()
       if (wanted.has(key)) seen.set(key, { fullName, private: hidden })
@@ -245,11 +283,15 @@ export async function lookUp(
 }
 
 /** The screens never ask the forge, so what it says is kept. */
-async function noteVisibility(db: Db, orgId: string, seen: Seen[]) {
+async function noteSeen(
+  db: Db,
+  orgId: string,
+  seen: (Seen & { description?: string })[],
+) {
   const said = new Map(
     seen.map((row) => [row.fullName.toLowerCase(), row.private]),
   )
-  const select = { id: true, fullName: true, private: true }
+  const select = { id: true, fullName: true, private: true, about: true }
   // Compared here: `_` in a name is a wildcard to a match without case.
   const changed = (
     rows: { id: string; fullName: string; private: boolean | null }[],
@@ -275,6 +317,21 @@ async function noteVisibility(db: Db, orgId: string, seen: Seen[]) {
     await db.repo.updateMany({ where: changed(repos, hidden), data })
     await db.appReadRepo.updateMany({ where: changed(listed, hidden), data })
   }
+  const described = new Map(
+    seen.map((row) => [
+      row.fullName.toLowerCase(),
+      oneLine(row.description ?? "", HOLDS_MAX),
+    ]),
+  )
+  const news = (rows: { id: string; fullName: string; about: string }[]) =>
+    rows.flatMap((row) => {
+      const about = described.get(row.fullName.toLowerCase())
+      return about === undefined || about === row.about
+        ? []
+        : [{ where: { id: row.id }, data: { about } }]
+    })
+  for (const change of news(repos)) await db.repo.updateMany(change)
+  for (const change of news(listed)) await db.appReadRepo.updateMany(change)
 }
 
 /** Whether a text has a name in it, as whole words, however it is joined. */
@@ -347,7 +404,10 @@ export async function checkReads(
   orgId: string,
   fixed: Fixed,
   reads: (Reads[number] &
-    Pick<ReadRepo, "asked" | "given" | "open" | "always">)[],
+    Pick<
+      ReadRepo,
+      "asked" | "given" | "open" | "inside" | "always" | "attach"
+    >)[],
 ): Promise<Result<Checked>> {
   const once = reads.filter(
     (read, index) =>
@@ -377,7 +437,9 @@ export async function checkReads(
 /**
  * The ones a person has to approve when a report that is not trusted could
  * have steered the choice: those outside the app's own list, and private ones
- * for a fix that may be public. What is not known counts as the worse.
+ * for a fix that may be public. What is not known counts as the worse. A public
+ * one that is not attached (`isAttached`) needs nobody: a session may clone it
+ * without asking.
  */
 export function needsPerson(
   checked: Pick<Checked, "reads" | "fixedPrivate">,
@@ -387,13 +449,13 @@ export function needsPerson(
     options.some((option) => option.own && sameRepo(option.fullName, name))
   return checked.reads.filter(
     (read) =>
-      !own(read.repo) ||
+      (!own(read.repo) && isAttached(read)) ||
       (read.private !== false && checked.fixedPrivate !== true),
   )
 }
 
 export type SessionReads = {
-  /** With what an admin wrote that each holds. */
+  /** With what each holds. */
   reads: (ReadRepo & { holds: string })[]
   fixedPrivate: boolean | null
   /** Those it goes without. */
@@ -464,7 +526,10 @@ export async function readsForSession(
   const held = decided
     ? []
     : needsPerson({ reads, fixedPrivate }, options).filter(
-        (read) => !read.given && !(read.open && read.private === false),
+        (read) =>
+          !read.given &&
+          !(read.open && read.private === false) &&
+          !(read.inside && fixedPrivate === true),
       )
   return ok({
     reads: reads

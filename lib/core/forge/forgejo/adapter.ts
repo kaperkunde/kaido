@@ -41,7 +41,12 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
 
   return {
     async listRepositories() {
-      type Row = { full_name: string; private: boolean; archived?: boolean }
+      type Row = {
+        full_name: string
+        private: boolean
+        archived?: boolean
+        description?: string | null
+      }
       const rows: Row[] = []
       let truncated = true
       for (let page = 1; truncated && page <= MAX_PAGES; page++) {
@@ -60,6 +65,7 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
           fullName: row.full_name,
           private: row.private,
           archived: Boolean(row.archived),
+          ...(row.description ? { description: row.description } : {}),
         })),
         truncated,
       })

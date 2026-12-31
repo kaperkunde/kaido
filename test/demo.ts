@@ -84,6 +84,7 @@ export async function seedDemo(db: Db): Promise<void> {
     appId: app.id,
     connectionId: connection.id,
     fullName: "acme/shop",
+    about: "The web shop: catalogue, basket and checkout",
     private: false,
     syncState: "webhook",
     syncedAt: ago(1),
