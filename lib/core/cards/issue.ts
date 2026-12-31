@@ -94,6 +94,10 @@ export type IssueCardFacts = {
   busy: boolean
   /** The app that a suggested repository belongs to, where it is another. */
   move: { repoId: string; app: string; warning: string | null } | null
+  /** The setting that alone has a person asked: where it is, and for what. */
+  ahead?: { from: string[]; to: string } | null
+  /** Where a person turns fixing on for what a merged fix still needs. */
+  setUp?: string | null
   /** A model is set up, and nobody has the issue in hand. */
   mayTriage: boolean
   /** The fix run that counts. */
@@ -542,6 +546,30 @@ const retryButtons = ({ retry }: IssueCardFacts): CardButton[] =>
       ]
     : []
 
+/** The same yes, for every such change from now on. */
+function aheadButton(
+  { ahead }: IssueCardFacts,
+  button: CardButton | undefined,
+): CardButton[] {
+  if (!ahead || !button?.act || button.act.do !== "approve") return []
+  return [
+    actButton(
+      "answer",
+      BUTTON.allowAlways,
+      { ...button.act, allowAhead: true },
+      {
+        text: [
+          CONFIRM.ahead(ahead.from.map(shortRepo), shortRepo(ahead.to)),
+          button.confirm?.text,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        yes: BUTTON.allowAlways,
+      },
+    ),
+  ]
+}
+
 /** Kaido's question for what it suggests, with the button that answers it. */
 function suggested(facts: IssueCardFacts): {
   question: string
@@ -699,6 +727,15 @@ function questioned(facts: IssueCardFacts): Asked {
       question: own && (written ?? own.question),
       answers: [
         ...(own ? [own.button] : []),
+        ...aheadButton(facts, own?.button),
+        ...(facts.setUp
+          ? [
+              actButton("answer", BUTTON.openFixSetup, {
+                do: "open",
+                url: facts.setUp,
+              }),
+            ]
+          : []),
         ...(own && !move && ask.question === TRY_AGAIN.question
           ? retryButtons(facts)
           : []),

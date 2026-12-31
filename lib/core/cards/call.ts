@@ -7,13 +7,14 @@ export type ActCall = { action: string; input: Record<string, unknown> }
 export function callOf(act: Act): ActCall | null {
   switch (act.do) {
     case "approve": {
-      const { number, recommendation, delivery } = act
+      const { number, recommendation, delivery, allowAhead } = act
       return {
         action: "approve_review",
         input: {
           number,
           ...(recommendation ? { recommendation } : {}),
           ...(delivery ? { delivery } : {}),
+          ...(allowAhead ? { allowAhead } : {}),
         },
       }
     }

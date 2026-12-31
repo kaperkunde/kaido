@@ -22,6 +22,7 @@ import type {
   VerdictSource,
 } from "@/lib/generated/prisma/client"
 import { ABANDON, REPRODUCE, RESUME, WAIT } from "@/lib/strings/fix"
+import { FINDING } from "@/lib/strings/findings"
 import { FIXERS } from "@/lib/strings/fixers"
 import { READS } from "@/lib/strings/reads"
 import { STATE_ERRORS, TRY_AGAIN } from "@/lib/strings/state"
@@ -33,7 +34,9 @@ import { landing } from "./delivery"
 import { takenElsewhere } from "./choose"
 import { emptyOf, failedAt } from "./elsewhere"
 import { fixerIdOf } from "./fixer"
+import { nameOf } from "./findings"
 import { handedOver } from "./handover"
+import { comesAfter } from "./issue-wait"
 import { endSession } from "./left-session"
 import { goesOnWithFix, liveRun, waits } from "./live"
 import { latestTest } from "./reproduce"
@@ -439,6 +442,13 @@ export async function queueFixRun(
     ? { step: "reproduce" as const, testResult: null, testNote: null }
     : await firstStep(db, issue, repo, input.triage, verdict?.source)
 
+  const first = reproduceOnly ? null : await comesAfter(db, issue.id)
+  const waits = first && {
+    at: now.toISOString(),
+    event: FINDING.waitsNamed,
+    detail: FINDING.waitsFor(await nameOf(db, first, issue.orgId)),
+  }
+
   const create = db.$transaction(async (tx) => {
     const number = await nextFixRunNumber(tx, issue.orgId)
     if (input.mustBeTrusted && trusted && !requester) {
@@ -475,6 +485,13 @@ export async function queueFixRun(
         trustedName: requester?.name ?? null,
         ...plan,
         reproduceOnly,
+        ...(first
+          ? {
+              waitingForIssueId: first.id,
+              waitedForIssues: [first.id],
+              waitingSince: now,
+            }
+          : {}),
         createdAt: now,
         timeline: [
           {
@@ -483,6 +500,7 @@ export async function queueFixRun(
             ...(detail ? { detail } : {}),
             ...(again ? { again } : {}),
           },
+          ...(waits ? [waits] : []),
         ],
       },
     })

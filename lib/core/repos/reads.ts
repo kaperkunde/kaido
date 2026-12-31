@@ -345,6 +345,13 @@ function says(text: string, name: string): boolean {
   ).test(text.normalize("NFKC").replace(/\p{Cf}/gu, ""))
 }
 
+/** Whether a text has exactly this owner/name in it, and not a longer one. */
+export const namesRepo = (text: string, fullName: string): boolean =>
+  new RegExp(
+    `(?<![\\w./-])${fullName.replace(/[.]/g, "\\.")}(?![\\w/-]|\\.\\w)`,
+    "i",
+  ).test(text)
+
 /**
  * Which of these texts name a repository that is not public and that `shown`,
  * what the AI issue reviewer read, names in full. Null: whoever wrote them can

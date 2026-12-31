@@ -1,6 +1,5 @@
 import { ok, type Result } from "@kaperkunde/next-kit"
 
-import { LIVE } from "@/lib/core/apps/live"
 import { hiddenFrom } from "@/lib/core/issues/private-words"
 import {
   readOnly,
@@ -13,15 +12,16 @@ import type { Db } from "@/lib/db"
 import type { FixRun, Repo } from "@/lib/generated/prisma/client"
 import { PROTECTED_WORKFLOWS } from "@/lib/strings/trust"
 
-import { CHANGE_MARK, changeableRepo } from "./companion"
+import { CHANGE_MARK, changeableRepo, othersAsk } from "./companion"
 import { fromTrusted } from "./origin"
 
 /**
- * A fix that makes the matching change in another repository itself: in those
- * its app uses too, and where an admin allows it in the ones in
- * `Repo.companions` (`Repo.companionsInSession`, off at first). It pushes one
- * more branch there and opens one pull request, which Kaido treats as any that
- * somebody opened in that repository. Everywhere else the change is asked for (`companion.ts`).
+ * A fix that makes the matching change in another repository itself, where an
+ * admin allows it for the ones in `Repo.companions` (`Repo.companionsInSession`,
+ * off at first). It pushes one more branch there and opens one pull request,
+ * which Kaido treats as any that somebody opened in that repository. Else, also
+ * for the others of its app, the change is asked for (`companion.ts`): a session
+ * of its own makes it afterwards, in that repository's environment.
  */
 
 export type Paired = {
@@ -44,8 +44,8 @@ export const isPaired = (asker: Asker, name: string): boolean =>
   asker.companions.some((companion) => sameRepo(companion, name))
 
 /**
- * Those that a session may change beside its own: the other repositories of its
- * app, and of the companions what triage or a person marked for a change. Only
+ * Those that a session may change beside its own: of the companions the other
+ * repositories of its app, and what triage or a person marked for a change. Only
  * where a change by a session of its own would start without a person too (`approvedAhead`, `findingNeedsPerson`).
  */
 export async function pairedFor(
@@ -72,16 +72,8 @@ export async function pairedFor(
     // There nobody wants a pull request.
     if (!target || target.strategy === "branch_only") continue
     const own = target.apps.some(({ appId }) => appId === issue.appId)
-    if (!own && !(read.changes && isPaired(repo, read.repo))) continue
-    const asks = await db.app.count({
-      where: {
-        ...LIVE,
-        id: { not: issue.appId },
-        alwaysReviewFixes: true,
-        repos: { some: { repoId: target.id } },
-      },
-    })
-    if (asks > 0) continue
+    if (!isPaired(repo, read.repo) || !(own || read.changes)) continue
+    if (await othersAsk(db, target.id, issue.appId)) continue
     paired.push({
       repo: target.fullName,
       branch: `claude/extra-kaido-${issue.number}`,

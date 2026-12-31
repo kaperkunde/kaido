@@ -304,7 +304,10 @@ describe("the fixer's task", () => {
   })
 
   it("quotes what an earlier fix left open", () => {
-    const task = buildTask({ ...input, left: "The queue has no limit." })
+    const task = buildTask({
+      ...input,
+      left: { words: "The queue has no limit.", elsewhere: false },
+    })
     expect(task).toContain("The queue has no limit.")
     expect(outside(task)).not.toContain("The queue has no limit.")
     expect(outside(task)).toContain("do not make the merged change again")
@@ -405,7 +408,7 @@ describe("the fixer's task", () => {
       "all that sessions wrote",
       {
         question: "q".repeat(4000),
-        left: "l".repeat(2000),
+        left: { words: "l".repeat(2000), elsewhere: true },
         waited: { note: "w".repeat(2000), words: "It is live." },
       },
     ],

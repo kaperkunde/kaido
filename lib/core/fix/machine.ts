@@ -735,7 +735,7 @@ async function start(
       !run.buildsOnSha
         ? run.branch
         : null,
-    left: left && (await namesPrivate(db, run, left)) ? null : left,
+    left: left && (await namesPrivate(db, run, left.words)) ? null : left,
     waited: ended && {
       note: run.waitNote!,
       words: [

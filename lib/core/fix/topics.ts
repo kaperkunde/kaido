@@ -106,7 +106,7 @@ export function topicRules(
     "  asking: before you end with needs_person. Else as said above.",
     `  waiting: when yours may depend on another change, or an open pull request may make it already. Check that in the code, before you change anything. Else push nothing and make your last message exactly \`${WAIT_MARK} <Kaido issue number> live\` or \`${WAIT_MARK} pull request <number>\`, and why on the next line.${underWay}`,
     `  access: when you cannot do without another repository, or before you copy or write what others may share. Never add a repository to the session. Else end with needs_person, a line \`${ASK_REPO_MARK} owner/name\` and why.`,
-    `  other_repositories: when your fix needs a change in one. Else put at the end of your last message \`${CHANGE_MARK} owner/name\`, then lines that start with Title:, Needed:, Change: and Interface:.`,
+    `  other_repositories: when your fix needs a change in one, or a part of the issue belongs there. Do your part here; another session makes that one. Else put at the end of your last message \`${CHANGE_MARK} owner/name\`, then lines that start with Title:, Needed:, Change: and Interface:.`,
     `  problems: when a fault or limit of Kaido, which gave you this task, something you lack here or a separate bug stands in your way or turns up. Else put at the end of your last message \`${FINDING_MARK} <kaido, owner/name, or app for anything else>\`, a line that starts with Title:, and what you found. No secrets, code, links or names of people there.`,
   ].join("\n")
 }

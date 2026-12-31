@@ -132,7 +132,7 @@ export type TaskInput = Instructions & {
   /** What else is under way here. The first to go when there is no room. */
   others?: OtherWork | null
   /** What the issue's last merged fix left open. Untrusted. */
-  left?: string | null
+  left?: { words: string; elsewhere: boolean } | null
   /** An earlier session of the run waited: its untrusted note, and what now. */
   waited?: { note: string; words: string } | null
   /** It is about a workflow or check that fails on a main branch. */
@@ -245,8 +245,8 @@ function earlier(input: TaskInput): string[] {
   }
   if (input.left) {
     said.push(
-      "An earlier fix for this issue is merged and in the code. Its session wrote this about what it left open. Check it against the code, do only what is still missing, and do not make the merged change again.",
-      quote(input.left, "earlier session", SUMMARY_MAX),
+      `An earlier fix for this issue is merged${input.left.elsewhere ? ", in another repository of the team," : " and in the code"}. Its session wrote this about what it left open. Check it against the code, do only what is still missing${input.left.elsewhere ? " here" : ""}, and do not make the merged change again.`,
+      quote(input.left.words, "earlier session", SUMMARY_MAX),
     )
   }
   if (input.waited) {
@@ -356,7 +356,7 @@ export function readRules(
   const named = (rows: typeof reads) =>
     rows.map(
       ({ repo, private: hidden, holds, changes }) =>
-        `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}${paired.includes(repo) ? ". You may change this one too, as said above." : changes && !short ? ". A change may be needed there too: check that, and ask for it with KAIDO-CHANGE." : ""}`,
+        `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}${paired.includes(repo) ? ". You may change this one too, as said above." : changes && !short ? ". Triage expects that a part of this issue belongs there. Do your part here, check that one, and ask for it with KAIDO-CHANGE: another session makes it." : ""}`,
     )
   return [
     ...(here.length > 0

@@ -131,6 +131,17 @@ describe("an issue that belongs in another repository", () => {
     await pass()
   }
 
+  /** Another app that uses the kit wants to approve every fix. */
+  async function othersAsk(at: At) {
+    await test.db.appRepo.create({
+      data: { appId: at.other.id, repoId: at.kit.id },
+    })
+    await test.db.app.update({
+      where: { id: at.other.id },
+      data: { alwaysReviewFixes: true },
+    })
+  }
+
   it("is read only with a repository", () => {
     expect(readFindings(gives("acme/kit")).told).toMatchObject([
       { repository: "acme/kit", whole: true, wait: true },
@@ -141,6 +152,7 @@ describe("an issue that belongs in another repository", () => {
 
   it("waits for a yes, and then the same issue is fixed there", async () => {
     const at = await setUp(false)
+    await othersAsk(at)
     const run = await fix(at)
     expect(
       fakes.fixer.sessions.get((await read(run.id)).sessionId!)!.run.task,
@@ -183,8 +195,12 @@ describe("an issue that belongs in another repository", () => {
     expect(given.task).toContain("Change: its colour, nothing else.")
   })
 
-  it("starts without a person where an admin listed the repository", async () => {
-    const at = await setUp(true)
+  it.each([
+    ["an admin listed the repository", true],
+    ["only its own app uses the repository", false],
+  ])("starts without a person where %s", async (_, listed) => {
+    const at = await setUp(listed)
+    if (listed) await othersAsk(at)
     const run = await fix(at)
     await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
     const issue = await issueOf(run.issue.id)
@@ -215,6 +231,7 @@ describe("an issue that belongs in another repository", () => {
 
   it("does not start once the listing was taken back", async () => {
     const at = await setUp(true)
+    await othersAsk(at)
     const run = await fix(at)
     // The other repository's queue is looked at a pass later.
     await test.db.repo.update({

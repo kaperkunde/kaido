@@ -189,6 +189,40 @@ const waitName = async (db: Db, issue: Issue): Promise<string> =>
     ? `kaido ${issue.number}`
     : `${issue.number}`
 
+/**
+ * The issue whose fix comes before a fix for this one: that asked for this
+ * change in another repository, and goes on without it. The two are made one
+ * after the other, so that the second builds on what the first really did. A
+ * person who says fix once more has it start at once.
+ */
+export async function comesAfter(
+  db: Db,
+  issueId: string,
+): Promise<Issue | null> {
+  const rows = await db.fixerFinding.findMany({
+    where: {
+      issueId,
+      repository: { not: null },
+      aside: false,
+      // That one cannot go on without this change.
+      wait: false,
+      fixRun: { state: { notIn: ["failed", "cancelled", "abandoned"] } },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { fixRun: { select: { issueId: true } } },
+  })
+  for (const { fixRun } of rows) {
+    const found = await standingOf(db, fixRun!.issueId)
+    if (
+      found?.standing === "waiting" &&
+      !(await leadsTo(db, found.issue.id, issueId))
+    ) {
+      return found.issue
+    }
+  }
+  return null
+}
+
 /** Ends the waits in a repository that are over. */
 export async function endIssueWaits(
   db: Db,
