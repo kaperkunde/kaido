@@ -5,6 +5,7 @@ import { ok, type Result } from "@kaperkunde/next-kit"
 import { LIVE } from "@/lib/core/apps/live"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { sendMail } from "@/lib/core/mail"
+import { resendLink } from "@/lib/core/portal/pending"
 import { gone, HOUR, read, sign } from "@/lib/core/portal/shared"
 import { ON_PORTAL } from "@/lib/core/portal/status"
 import { statusPath } from "@/lib/core/portal/status-link"
@@ -16,7 +17,8 @@ import type { CloseReason, IssueStatus } from "@/lib/generated/prisma/enums"
 import { publicStrings } from "@/lib/strings/public"
 
 /**
- * A reporter's account is an address they have confirmed, in every app at once.
+ * A reporter's account is an address they have proven, by a report's link or by
+ * a sign-in link, in every app at once.
  * It is never a `User`: each of those is an admin.
  */
 
@@ -87,7 +89,8 @@ export async function endSession(
 /**
  * Mails a sign-in link to a reporter's address. Says nothing about whether
  * there is one. Callers limit how often, and answer first: the time it takes
- * would say it. An admin gets a link of their own.
+ * would say it. An admin gets a link of their own. The address need not be
+ * confirmed yet: using the link proves it.
  */
 export async function mailSignIn(
   db: Db,
@@ -102,7 +105,6 @@ export async function mailSignIn(
   const reporter = await db.reporter.findFirst({
     where: {
       externalId: `email:${email}`,
-      emailVerifiedAt: { not: null },
       blockedAt: null,
     },
   })
@@ -196,4 +198,81 @@ export async function listMyIssues(db: Db, email: string): Promise<MyIssue[]> {
     createdAt: issue.createdAt,
     path: statusPath(issue.app, issue),
   }))
+}
+
+export type UnconfirmedReport = {
+  id: string
+  app: string
+  /** The start of its text, by which its owner knows it. */
+  text: string
+  /** Null while the report is held until it is confirmed. */
+  issue: {
+    number: number
+    status: IssueStatus
+    closeReason: CloseReason | null
+    path: string
+  } | null
+}
+
+/** Sent on the portal with this address, whoever typed it. */
+const unconfirmedOf = (email: string): Prisma.ReportWhereInput => ({
+  kind: "report",
+  channel: "portal",
+  trust: "unverified_email",
+  confirmedAt: null,
+  reporter: { externalId: `email:${email}` },
+  app: { ...LIVE, portalEnabled: true },
+  OR: [{ issueId: null }, { issue: ON_PORTAL }],
+})
+
+/**
+ * Reports with the address that nobody has confirmed, newest first. Signing in
+ * proves the address, not that its owner wrote them: they stay unverified until
+ * their own link is used.
+ */
+export async function listUnconfirmed(
+  db: Db,
+  email: string,
+): Promise<UnconfirmedReport[]> {
+  const reports = await db.report.findMany({
+    where: unconfirmedOf(email),
+    orderBy: { createdAt: "desc" },
+    take: LISTED_MAX,
+    include: {
+      app: { include: { org: { select: { slug: true } } } },
+      issue: true,
+    },
+  })
+  return reports.map(({ id, app, issue, text }) => ({
+    id,
+    app: app.name,
+    text: oneLine(text, 120),
+    issue: issue && {
+      number: issue.number,
+      status: issue.status,
+      closeReason: issue.closeReason,
+      path: statusPath(app, issue),
+    },
+  }))
+}
+
+/**
+ * Mails the link that confirms one of those reports, also long after the first
+ * one ran out. Never confirms it here: a session lasts too long to vouch for a
+ * text, which may start a fix.
+ */
+export async function mailUnconfirmed(
+  db: Db,
+  { email, reportId }: { email: string; reportId: string },
+  now: Date = new Date(),
+): Promise<Result> {
+  const report = await db.report.findFirst({
+    where: { ...unconfirmedOf(email), id: reportId },
+    include: {
+      app: { include: { org: { select: { slug: true, name: true } } } },
+    },
+  })
+  if (!report) return gone()
+  const pending = sign("pending", { r: report.id, e: email }, now)
+  return resendLink(db, report.app, pending, now)
 }

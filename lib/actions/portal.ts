@@ -13,6 +13,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 
 import {
+  mailUnconfirmed,
   maySignIn,
   previewSignIn,
   redeemSignIn,
@@ -212,6 +213,20 @@ export async function signInByLink(
   })
   if (state.status === "ok") redirect(paths.myIssues())
   return state
+}
+
+export async function confirmEarlier(
+  _previous: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  return guarded(async () => {
+    const reporter = await currentReporter()
+    if (!reporter) return gone()
+    return mailUnconfirmed(getDb(), {
+      email: reporter.email,
+      reportId: field(form, "report"),
+    })
+  })
 }
 
 export async function signOutReporter(): Promise<void> {

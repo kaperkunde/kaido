@@ -191,7 +191,7 @@ webhook. Never put it on the forge or in the public API's answer.
 
 ## Reporters who are signed in
 
-- A reporter's account is an address they confirmed, for every app at once
+- A reporter's account is an address they proved, for every app at once
   (`lib/core/portal/account.ts`). It is never a `User`, as each of those is an
   admin: it has a cookie and a table of its own (`ReporterSession`), and
   `currentReporter` never stands in for `currentAdmin`.
@@ -215,6 +215,11 @@ webhook. Never put it on the forge or in the public API's answer.
   where they are not signed in as a reporter too. It opens no "My issues".
 - "My issues" lists what the address filed on the portal, or an admin passed on
   for it, once confirmed and only where the portal may show it (`ON_PORTAL`).
+- A sign-in link also goes to an address no report of which was ever confirmed.
+  Signing in with it proves the address, not who wrote the reports: those are
+  listed apart (`listUnconfirmed`) and keep their trust, held ones too. Each is
+  confirmed only by a link mailed for it, which "My issues" can send again after
+  the first ran out; the session alone never does it, as it lasts too long.
 
 ## Mail to admins
 

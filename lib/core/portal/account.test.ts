@@ -4,7 +4,9 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
 import {
   endSession,
   listMyIssues,
+  listUnconfirmed,
   mailSignIn,
+  mailUnconfirmed,
   previewSignIn,
   redeemSignIn,
   SESSION_DAYS,
@@ -139,14 +141,10 @@ it("takes no other link for a sign-in", async () => {
   expect((await redeemSignIn(test.db, lastToken())).ok).toBe(false)
 })
 
-it("mails nothing to unknown, unconfirmed, blocked and admin addresses", async () => {
+it("mails nothing to unknown, blocked and admin addresses", async () => {
   await mailSignIn(test.db, "nobody@example.org")
-  const app = await portalApp()
-  await send(app)
-  mail.length = 0
-  await mailSignIn(test.db, email)
   expect(mail).toEqual([])
-
+  const app = await portalApp()
   await confirmedAgain(app)
   await test.db.reporter.updateMany({
     where: { externalId: `email:${email}` },
@@ -303,4 +301,93 @@ it("limits a signed-in reporter by address, wherever they send from", async () =
     })
   for (let i = 0; i < 5; i++) expect((await from(i)).ok).toBe(true)
   expect(await from(9)).toMatchObject({ code: "RATE_LIMITED" })
+})
+
+it("signs in an address no report of which was confirmed, and trusts none", async () => {
+  const app = await portalApp({ portalKeyless: true })
+  await submitReport(test.db, {
+    app,
+    text: words(),
+    email,
+    honeypot: "",
+    ip: "203.0.113.1",
+    keyless: true,
+  })
+  const rows = () =>
+    test.db.report.findMany({
+      where: { appId: app.id },
+      include: { reporter: true, issue: { include: { watchers: true } } },
+    })
+  const before = await rows()
+  mail.length = 0
+  await mailSignIn(test.db, email)
+  expect(mail).toMatchObject([{ to: email }])
+  expect((await redeemSignIn(test.db, lastToken())).ok).toBe(true)
+
+  expect(await listMyIssues(test.db, email)).toEqual([])
+  expect(await listUnconfirmed(test.db, email)).toMatchObject([
+    {
+      id: before[0]!.id,
+      app: app.name,
+      issue: { path: statusPath(app, before[0]!.issue!) },
+    },
+  ])
+  expect(await rows()).toEqual(before)
+})
+
+it("confirms an earlier report by a new link, long after the first", async () => {
+  for (const portalRequireConfirmation of [false, true]) {
+    const app = await portalApp({ portalRequireConfirmation })
+    const text = words()
+    await send(app, undefined, text)
+    const later = new Date(Date.now() + 30 * DAY)
+    expect((await redeemLink(test.db, app, lastToken(), later)).ok).toBe(false)
+
+    const [report] = await listUnconfirmed(test.db, email)
+    expect(report).toMatchObject({
+      text,
+      issue: portalRequireConfirmation ? null : { number: expect.any(Number) },
+    })
+    mail.length = 0
+    const input = { email, reportId: report!.id }
+    expect((await mailUnconfirmed(test.db, input, later)).ok).toBe(true)
+    expect(mail).toMatchObject([{ to: email }])
+    // Asking for the link confirms nothing.
+    expect(await listUnconfirmed(test.db, email)).toHaveLength(1)
+
+    expect((await redeemLink(test.db, app, lastToken(), later)).ok).toBe(true)
+    expect(await listUnconfirmed(test.db, email)).toEqual([])
+    expect((await mailUnconfirmed(test.db, input, later)).ok).toBe(false)
+  }
+  expect(await listMyIssues(test.db, email)).toHaveLength(2)
+})
+
+it("keeps back others' unconfirmed reports and what the portal may not show", async () => {
+  const app = await portalApp()
+  await send(app)
+  const [report] = await listUnconfirmed(test.db, email)
+  mail.length = 0
+  const eve = { email: "eve@example.org", reportId: report!.id }
+  expect(await listUnconfirmed(test.db, eve.email)).toEqual([])
+  expect((await mailUnconfirmed(test.db, eve)).ok).toBe(false)
+
+  await test.db.issue.updateMany({
+    where: { appId: app.id },
+    data: { confidential: true },
+  })
+  expect(await listUnconfirmed(test.db, email)).toEqual([])
+  const own = { email, reportId: report!.id }
+  expect((await mailUnconfirmed(test.db, own)).ok).toBe(false)
+  expect(mail).toEqual([])
+
+  // An app's own word for an address, through the API, is not the portal's.
+  await test.db.issue.updateMany({
+    where: { appId: app.id },
+    data: { confidential: false },
+  })
+  await test.db.report.update({
+    where: { id: report!.id },
+    data: { channel: "api" },
+  })
+  expect(await listUnconfirmed(test.db, email)).toEqual([])
 })

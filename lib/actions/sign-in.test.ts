@@ -17,7 +17,7 @@ import { makeApp } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { signIn } from "./auth"
-import { confirmLink, sendReport, signInByLink } from "./portal"
+import { confirmEarlier, confirmLink, sendReport, signInByLink } from "./portal"
 
 // The forms that sign in or mail a sign-in link, with a browser's cookies.
 
@@ -136,6 +136,23 @@ it("asks before a sign-in link replaces another session", async () => {
   // Refused, but not used up.
   await signInByLink(IDLE, form({ token, replaces: ANN }))
   expect(await signedInAs()).toBe(EVE)
+})
+
+it("mails a link for an earlier report only to who is signed in with it", async () => {
+  await reportLink(EVE)
+  const { id } = await test.db.report.findFirstOrThrow({
+    where: { reporter: { email: EVE }, confirmedAt: null },
+    orderBy: { createdAt: "desc" },
+  })
+  mail.length = 0
+  const ask = () => confirmEarlier(IDLE, form({ report: id }))
+  expect(await ask()).toMatchObject({ status: "error" })
+  await signInAs(ANN)
+  expect(await ask()).toMatchObject({ status: "error" })
+  expect(mail).toEqual([])
+  await signInAs(EVE)
+  expect(await ask()).toMatchObject({ status: "ok" })
+  expect(mail.map(({ to }) => to)).toEqual([EVE])
 })
 
 const askLink = (email: string) => signIn(IDLE, form({ email, intent: "link" }))

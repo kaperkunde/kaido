@@ -113,12 +113,13 @@ Answer (201): `{ "outcome", "issue" }`, and `mailed` with `confirm_email`.
 | `received`      | number  | The team has the report.                                             |
 | `confirm_email` | `null`  | Open the link we mailed you, **or the team may not get the report.** |
 
-The link works for 48 hours and opens a page of Kaido, so your app has nothing to
-do for it and is not told. The answer is the same for every address, also for one
-that is blocked: only the link tells its owner. If `mailed` is `false`, the mail
-could not be sent. Sending the same report again with the same `Idempotency-Key` mails a new link,
-and answers `received` once a link was used. Without an address, a second try may
-come from another network.
+The link works for 48 hours and opens a page of Kaido, so your app has nothing
+to do for it and is not told. Later, the person can sign in at `/sign-in` with
+the address and have a new link mailed. The answer is the same for every
+address, also for one that is blocked: only the link tells its owner. If
+`mailed` is `false`, the mail could not be sent. Sending the same report again
+with the same `Idempotency-Key` mails a new link, and answers `received` once a
+link was used. Without an address, a second try may come from another network.
 
 Errors are problem documents as above: 400, 403 (not accepted, or the network is
 blocked), 404 (no such app, or it takes no reports without a key), 409, 413, 415
