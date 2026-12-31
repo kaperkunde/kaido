@@ -8,7 +8,9 @@ import {
   type ActionCtx,
   type AnyAction,
 } from "@/lib/core/contracts/action"
+import { cardOfIssue } from "@/lib/core/cards/read"
 import { askSchema } from "@/lib/core/contracts/ask"
+import { whyYouOut, whyYouSchema } from "@/lib/core/contracts/why-you"
 import { addFixerComment } from "@/lib/core/fix/comments"
 import { aheadFrom, allowAhead } from "@/lib/core/fix/origin"
 import { FINDING } from "@/lib/strings/findings"
@@ -468,6 +470,7 @@ export const getIssue = defineAction({
       forge: z.number().int(),
       none: z.number().int(),
     }),
+    whyYou: whyYouSchema,
     awaiting: z
       .object({
         reasoning: z.string(),
@@ -563,7 +566,15 @@ export const getIssue = defineAction({
   async run(ctx, input) {
     const issue = await findIssue(ctx, input.number)
     if (!issue.ok) return issue
-    return ok(await issueDetail(ctx.db, issue.id, ctx.now))
+    const detail = await issueDetail(ctx.db, issue.id, ctx.now)
+    // The card knows it for all that is asked, its pull request's too.
+    const asking =
+      detail.issue.state.state === "needs_you" &&
+      (await cardOfIssue(ctx.db, issue.orgId, input.number, ctx.now))
+    return ok({
+      ...detail,
+      whyYou: whyYouOut(asking ? asking.whyYou : null),
+    })
   },
 })
 
@@ -594,6 +605,7 @@ export const listReviewQueue = defineAction({
           ),
         fixerNoteStep: fixerNoteStep.nullable(),
         ask: card,
+        whyYou: whyYouSchema,
         closeAdvice: closeAdviceSchema,
         recommended: decisionSchema.nullable(),
         recommendation: z
@@ -610,7 +622,11 @@ export const listReviewQueue = defineAction({
   async run(ctx) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    return ok(await reviewQueue(ctx.db, org.orgId))
+    const { items, ...queue } = await reviewQueue(ctx.db, org.orgId)
+    return ok({
+      ...queue,
+      items: items.map((item) => ({ ...item, whyYou: whyYouOut(item.whyYou) })),
+    })
   },
 })
 
