@@ -6,6 +6,7 @@ import {
   careForSome,
   failingUpdate,
   passedUpdate,
+  releaseToStart,
   ruleCapReached,
 } from "./care"
 import { listOpenPulls } from "./list"
@@ -20,7 +21,8 @@ import { isUpdate } from "./update"
  * version is asked of a person (`closeWhy`).
  *
  * One whose checks passed is judged as soon, where Kaido may merge by the rule:
- * else a person would be asked for a merge that the scheduled look makes.
+ * else a person would be asked for a merge that the scheduled look makes. A
+ * release whose checks did not start gets them started as soon (./release).
  */
 
 export async function fixUpdates(db: Db, now: Date): Promise<void> {
@@ -41,7 +43,9 @@ export async function fixUpdates(db: Db, now: Date): Promise<void> {
   const due = repos.filter((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items).some(
       (pull) =>
-        failingUpdate(pull) || (repo.org.pullJudge && passedUpdate(pull)),
+        failingUpdate(pull) ||
+        releaseToStart(pull) ||
+        (repo.org.pullJudge && passedUpdate(pull)),
     ),
   )
   for (const { id: repoId, orgId, org } of due) {
@@ -52,6 +56,7 @@ export async function fixUpdates(db: Db, now: Date): Promise<void> {
       // Broken ones first, as there is a limit to the day's runs.
       for (const [pulls, fits] of [
         [found.toUpdate, failingUpdate],
+        [found.toStart, releaseToStart],
         [found.toJudge, passedUpdate],
       ] as const) {
         const heads = new Map(pulls.map((pull) => [pull.number, pull.head]))

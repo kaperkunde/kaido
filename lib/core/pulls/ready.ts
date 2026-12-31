@@ -75,6 +75,8 @@ export type Around = {
   updates?: boolean
   /** A bot's green update is judged by the rule, unasked (./updates). */
   judges?: boolean
+  /** The checks of a bot's release are started, unasked (./updates). */
+  starts?: boolean
   /** Another pull request that makes the same update. */
   carried?: number | null
   /** What came of the fixer's try at the conflicts. Untrusted. */
@@ -104,6 +106,8 @@ export type Standing = {
   updates?: true
   /** Nothing is wrong with a bot's update, and the fixer judges it unasked. */
   judges?: true
+  /** The checks of a bot's release did not start: Kaido does that unasked. */
+  starts?: true
 }
 
 const you = (waitsFor: string | null): Standing => ({
@@ -260,6 +264,7 @@ export function standing(
   }
   if (pull.checks === "running") return others(WAITS.running(pull.pending))
   if (pull.checks === "unknown") return others(WAITS.unknown)
+  if (around.starts) return { ...others(WAITS.starts), starts: true }
   const missing = run?.headSha === pull.headSha ? run.missingChecks : []
   const absent = [...new Set([...required, ...missing])]
   if (absent.length > 0) return you(WAITS.absent(absent))

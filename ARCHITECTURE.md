@@ -1048,6 +1048,12 @@ wizard does not take it for the user's own first app.
   then a person is told, and it goes on by itself once they pass.
 - Without batching, pull request runs do so on three pull requests of a
   repository at a time (`RESTARTS_AT_ONCE`). The others wait and need nobody.
+- The same commit starts checks that never ran on a bot's release
+  (`pulls/release.ts`): its workflow opened it with its own token, and GitHub
+  holds the checks of those until a person approves them. The rule does so within
+  minutes, once a head, only where the whole diff is a release and checks do run
+  on other pull requests of that branch. Then the same run judges it, where Kaido
+  may merge. None is merged by a verdict without checks.
 - That commit changes nothing, so what a person accepted at the press still holds
   on it, and "fix, then merge" is still to be fixed (`isAsItBegan`).
 - A session that waits for checks (`KAIDO-WAIT: checks`) runs them again itself.

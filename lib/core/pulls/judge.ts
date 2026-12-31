@@ -7,6 +7,7 @@ import type { Db } from "@/lib/db"
 import type { PullRun, PullVerdict } from "@/lib/generated/prisma/client"
 import { JUDGE } from "@/lib/strings/pulls"
 
+import { bareRelease } from "./release"
 import { isOver } from "./store"
 
 /**
@@ -50,12 +51,16 @@ export function staysWith(
 /** The same, before a session is spent on it. */
 export function leftFor(
   pull: Parameters<typeof staysWith>[0] &
-    Pick<ForgeOpenPullRequest, "checks" | "conflicts" | "rules">,
+    Parameters<typeof bareRelease>[0] &
+    Pick<ForgeOpenPullRequest, "rules">,
 ): string | null {
   const stays = staysWith(pull)
   if (stays) return stays
-  // With conflicts none run, and the fixer can solve those.
-  if (pull.checks === "none" && !pull.conflicts) return JUDGE.noChecks
+  // With conflicts none run, and the fixer can solve those. Those of a release
+  // Kaido starts.
+  if (pull.checks === "none" && !pull.conflicts && !bareRelease(pull)) {
+    return JUDGE.noChecks
+  }
   // While checks run, those are what blocks it.
   return pull.checks === "passed" && pull.rules === "blocked"
     ? JUDGE.blocked
