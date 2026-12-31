@@ -551,13 +551,16 @@ noticed for another repository, such as the same bug there: this is filed for th
 app that uses that repository, and still needs your approval if another app that
 uses it has you asked before every fix. A change that a fix needs in another
 repository follows the list above instead. Triage still comes first.
+While it fixes something it filed itself, only what that fix needs is filed too,
+and only where it all began with somebody trusted. The rest stays on the run.
 Choose under **Settings, Fixer** which app gets the problems with Kaido itself;
 without one they stay on the run.
 
-Some stay on the run until you file them there, above all where the fixer could
-read a private repository and others can see the app's issues. Read those before
-you file them: Kaido takes out secrets and addresses, but cannot know what else
-is private.
+Where the fixer could read a private repository and others can see the app's
+issues, Kaido files it as a confidential issue. A fix for it in a repository
+that others may read waits for your approval, whatever the settings. Read the
+issue first: Kaido takes out secrets and addresses, but cannot know what else is
+private.
 
 A run that such a change would let go on waits for the issue and goes on by
 itself once you close it as fixed, or its fix is merged. For a fix in Kaido it

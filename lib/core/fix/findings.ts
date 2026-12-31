@@ -26,6 +26,7 @@ import { plain } from "./abandon"
 import { oneLine } from "./claude-sessions"
 import { CHANGE_MARK, changeableRepo } from "./companion"
 import { confidentialPull } from "./confidential"
+import { runFromTrusted } from "./origin"
 
 /**
  * A session tells of a problem outside its task that stood in its way: a fault
@@ -34,7 +35,8 @@ import { confidentialPull } from "./confidential"
  * come in as a report nobody trusts, the reviewer looks first, and a person
  * approves a fix (`review/execute.ts`), but for what `origin.ts` allows.
  * Where an issue could carry something private out, it is filed as confidential.
- * Where a chain could form, it stays on the run for a person. A change it needs in another repository goes
+ * Where a chain could form (`endsChain`), it stays on the run for a person. A
+ * change it needs in another repository goes
  * the same way (`companion.ts`).
  */
 
@@ -338,14 +340,41 @@ export async function fromFixer(db: Db, issueId: string): Promise<boolean> {
   return (await db.issue.count({ where: { id: issueId, ...FROM_FIXER } })) > 0
 }
 
-/** Whether the run itself works on what a fixer filed. */
-async function onFinding(db: Db, { fix, pull }: Run): Promise<boolean> {
-  if (fix) return fromFixer(db, fix.issueId)
+/** The issues the run works on, where a fixer filed one of them. */
+async function onFindings(db: Db, { fix, pull }: Run): Promise<string[]> {
+  if (fix) return (await fromFixer(db, fix.issueId)) ? [fix.issueId] : []
   const { repoId, prNumber } = pull
-  const runs = await db.fixRun.count({
-    where: { repoId, prNumber, issue: FROM_FIXER },
+  const runs = await db.fixRun.findMany({
+    where: { repoId, prNumber },
+    select: { issueId: true },
   })
-  return runs > 0
+  const ids = runs.map((run) => run.issueId)
+  const filed = await db.issue.count({
+    where: { id: { in: ids }, ...FROM_FIXER },
+  })
+  return filed > 0 ? ids : []
+}
+
+/**
+ * Whether what a run found while it worked on something a fixer filed goes no
+ * further by itself. Only what its fix needs does, and only where all of it
+ * began with somebody trusted: what is just met on the way could go on without
+ * end. Nor does the very problem the run is there to solve.
+ */
+async function endsChain(
+  db: Db,
+  run: Run,
+  finding: FixerFinding,
+  app: TargetApp,
+  /** Its session cannot go on without it. */
+  wait: boolean,
+): Promise<boolean> {
+  const issueIds = await onFindings(db, run)
+  if (issueIds.length === 0) return false
+  const needed = wait || (finding.repository !== null && !finding.aside)
+  if (!needed || !(await runFromTrusted(db, run))) return true
+  const same = await sameProblem(db, finding, [app.id])
+  return same !== null && issueIds.includes(same.id)
 }
 
 /** Whether the run works on what the team keeps to itself. */
@@ -599,11 +628,16 @@ async function settleOne(
   db: Db,
   run: Run,
   finding: FixerFinding,
+  wait: boolean,
   now: Date,
 ): Promise<FixerFinding> {
   const app = await targetApp(db, run, finding)
   const held: FindingHold | null =
-    typeof app === "string" ? app : (await onFinding(db, run)) ? "chain" : null
+    typeof app === "string"
+      ? app
+      : (await endsChain(db, run, finding, app, wait))
+        ? "chain"
+        : null
   if (held === null && typeof app !== "string") {
     if ((await file(db, run, finding, app, now)).ok) {
       return db.fixerFinding.findUniqueOrThrow({ where: { id: finding.id } })
@@ -699,8 +733,9 @@ export async function keepFindings(
           finding = await passOn(db, run, finding, now)
         }
       }
-      if (!finding.issueId && !finding.held) {
-        finding = await settleOne(db, run, finding, now)
+      // One that was only met on the way may be needed by now.
+      if (!finding.issueId && (!finding.held || finding.held === "chain")) {
+        finding = await settleOne(db, run, finding, wait, now)
       }
       kept.push({ finding, fresh, wait })
     } catch (error) {

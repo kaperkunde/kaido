@@ -36,7 +36,12 @@ import {
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { ciCheck, pullBench } from "@/test/pulls"
 
-import { FINDINGS_MAX, FIXER_REPORTER, readFindings } from "./findings"
+import {
+  FINDINGS_MAX,
+  FIXER_REPORTER,
+  keepFindings,
+  readFindings,
+} from "./findings"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -925,18 +930,66 @@ describe("a run", () => {
       })
     })
 
-    it("what comes up while it works on such an issue", async () => {
+    describe("what comes up while it works on such an issue", () => {
+      async function onFiled(at: At) {
+        const first = await fix(at)
+        await say(first.id, `${ASKS}\n${told("No tool")}`)
+        return fix(at, (await findings(first.id))[0]!.issueId!)
+      }
+
+      it("and began with a stranger", async () => {
+        const at = await setUp()
+        const next = await onFiled(at)
+        await test.db.report.updateMany({
+          where: { channel: "api" },
+          data: { trust: "anonymous" },
+        })
+        await say(next.id, `${ASKS}\n${told("No other tool", { wait: true })}`)
+        expect((await findings(next.id))[0]).toMatchObject({
+          held: "chain",
+          issueId: null,
+        })
+        expect((await read(next.id)).state).toBe("paused")
+      })
+
+      it("and its fix does without, until it cannot", async () => {
+        const at = await setUp()
+        const next = await onFiled(at)
+        await say(next.id, `${ASKS}\n${told("No other tool")}`)
+        expect((await findings(next.id))[0]).toMatchObject({
+          held: "chain",
+          issueId: null,
+        })
+        const again = readFindings(told("No other tool", { wait: true })).told
+        await keepFindings(test.db, { fix: await read(next.id) }, again, now)
+        const [one] = await findings(next.id)
+        expect(one).toMatchObject({ held: null, issueId: expect.any(String) })
+      })
+
+      it("and is that issue again", async () => {
+        const at = await setUp()
+        const next = await onFiled(at)
+        await say(next.id, `${ASKS}\n${told("No tool", { wait: true })}`)
+        expect((await findings(next.id))[0]).toMatchObject({
+          held: "chain",
+          issueId: null,
+        })
+        expect((await read(next.id)).state).toBe("paused")
+      })
+    })
+
+    it("nothing its fix needs where the work began with somebody trusted", async () => {
       const at = await setUp()
       const first = await fix(at)
       await say(first.id, `${ASKS}\n${told("No tool")}`)
-      const issueId = (await findings(first.id))[0]!.issueId!
-      const next = await fix(at, issueId)
+      const next = await fix(at, (await findings(first.id))[0]!.issueId!)
       await say(next.id, `${ASKS}\n${told("No other tool", { wait: true })}`)
-      expect((await findings(next.id))[0]).toMatchObject({
-        held: "chain",
-        issueId: null,
+      const [one] = await findings(next.id)
+      expect(one).toMatchObject({ held: null, issueId: expect.any(String) })
+      expect(await read(next.id)).toMatchObject({
+        state: "queued",
+        waitingForIssueId: one!.issueId,
       })
-      expect((await read(next.id)).state).toBe("paused")
     })
   })
 
