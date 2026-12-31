@@ -320,7 +320,12 @@ webhook. Never put it on the forge or in the public API's answer.
   publishes, deploys or has secrets, whoever wanted the work. Found are files a
   step names, also through the root `package.json`, and what those run in turn
   (`workflow-follow.ts`, four files deep). What cannot be followed is `open`:
-  any changed file that can be run may then be meant.
+  any changed file that can be run may then be meant, or, where it is only a
+  command of a shell (`"$RUNTIME" pull`), any that can be started by itself:
+  not a module that only exports, JSX or a test. Text and pictures never count.
+  A step of the pull request's own checks that has no secrets or rights to write
+  counts only for the files it names itself: they ran before the merge with all
+  that they have after it, and what tests load is the app, not a script.
 - Any other pull request that changes `.github/**` merges only by a person's
   press, and none does where `Repo.mergeWorkflows` is off: then on GitHub. The
   press, or a routine change, uses `workflowToken`

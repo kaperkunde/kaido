@@ -325,6 +325,125 @@ describe("scripts that scripts run", () => {
     expect((await run({ "bin/x.sh": SENDS })).risky).toEqual(["bin/x.sh"])
   })
 
+  it("knows a pattern from a comment", async () => {
+    const files = {
+      "a.sh": 'case "$1" in\n  */* | /*) exit 1 ;;\nesac\nnode b.mjs',
+      "b.mjs": "/** What it does. */\nrun() /* now */",
+    }
+    const changed = { "src/x.ts": PLAIN, "bin/x.sh": PLAIN, "x.sql": PLAIN }
+    expect(
+      await chain("run: bash a.sh", files, changed, { job: SECRETS }),
+    ).toEqual({ run: [], risky: [] })
+    // Whatever is there is run.
+    expect(
+      await chain("run: bash ./*", {}, { "x.sh": PLAIN }, { job: SECRETS }),
+    ).toMatchObject({ open: ["x.sh"] })
+  })
+
+  it("never counts text and pictures", async () => {
+    const files = { "a.mjs": "// See NOTES.md.\nread('shots/a.png')" }
+    const changed = { "NOTES.md": SENDS, "shots/a.png": null }
+    expect(
+      await chain("run: node a.mjs", files, changed, { job: SECRETS }),
+    ).toEqual({ run: [], risky: [] })
+  })
+
+  describe("where only a shell's command is not known", () => {
+    const MODULE: [string, string] = ["export const token = 1", "export {}"]
+    const changed = {
+      "src/x.ts": MODULE,
+      "src/x.test.ts": PLAIN,
+      "src/x.tsx": PLAIN,
+      "bin/plain.mjs": PLAIN,
+      "bin/both.mjs": [
+        "export const a = 1",
+        "export const a = 1\nif (process.argv[2]) a()",
+      ] as [string, string],
+      "bin/x.sh": PLAIN,
+    }
+    const open = async (text: string) =>
+      (
+        await chain("run: bash a.sh", { "a.sh": text }, changed, {
+          job: SECRETS,
+        })
+      ).open
+
+    it.each([
+      '"$RUNTIME" pull a',
+      'docker run --entrypoint node "$IMAGE" -e 1',
+    ])("leaves what can be started by itself to a person: %s", async (text) => {
+      expect((await open(`"$RUNTIME" ps\n${text}`))?.toSorted()).toEqual([
+        "bin/both.mjs",
+        "bin/plain.mjs",
+        "bin/x.sh",
+      ])
+    })
+
+    it("leaves all code to a person where code is started", async () => {
+      expect(await open('node "$NEXT"')).toHaveLength(6)
+      expect(await open('"$RUNTIME" ps\nls | xargs node')).toHaveLength(6)
+    })
+  })
+
+  describe("in checks that the pull request ran", () => {
+    const checks = (step: string, job = "") =>
+      `on:\n  pull_request:\njobs:\n  a:\n${job}    steps:\n      - ${step}\n`
+    const TOKEN: [string, string] = ["const token = 1", "const token = 2"]
+    const files = {
+      "a.test.ts": 'import { x } from "./src/x"\nconst a = "release"',
+    }
+    const run = (text: string) => look(text, { "src/x.ts": TOKEN }, { files })
+
+    it("does not count what a test loads", async () => {
+      const says = "run: node a.test.ts"
+      expect(await run(checks(says))).toEqual({ run: [], risky: [] })
+      for (const text of [
+        step(says),
+        checks(says, SECRETS),
+        checks(says, "    if: github.ref == 'refs/heads/main'\n"),
+      ]) {
+        expect(await run(text)).toMatchObject({ risky: ["src/x.ts"] })
+      }
+    })
+
+    it("still counts a script that a step names and that publishes", async () => {
+      expect(
+        await look(checks("run: bash x.sh"), { "x.sh": SENDS }),
+      ).toMatchObject({ risky: ["x.sh"] })
+    })
+
+    it("leaves room to follow the scripts with secrets", async () => {
+      const app = Object.fromEntries(
+        Array.from({ length: 70 }, (_, i) => [`src/m${i}.ts`, "export {}"]),
+      )
+      const imports = Object.keys(app).map((path) => `import "./${path}"`)
+      const text = `${checks("run: node a.test.ts")}  b:\n${SECRETS}    steps:\n      - run: node b.mjs\n`
+      expect(
+        await look(
+          text,
+          { "bin/x.sh": PLAIN },
+          {
+            files: {
+              ...app,
+              "a.test.ts": imports.join("\n"),
+              "b.mjs": 'import "./c.mjs"',
+              "c.mjs": 'import "./d.mjs"',
+              "d.mjs": "1",
+            },
+          },
+        ),
+      ).toEqual({ run: [], risky: [] })
+    })
+  })
+
+  it("does not count what only names a cache", async () => {
+    const says =
+      "{ uses: a/cache@v1, with: { key: \"${{ hashFiles('src/**') }}\" } }"
+    expect(
+      await chain(says, {}, { "src/x.ts": PLAIN }, { job: SECRETS }),
+    ).toEqual({ run: [], risky: [] })
+  })
+
   it("leaves one that it cannot read to a person", async () => {
     const changed = { "x.sh": PLAIN }
     const unread = await look(step("run: bash a.sh", SECRETS), changed, {
