@@ -35,6 +35,7 @@ import { FINDING } from "@/lib/strings/findings"
 import {
   BROKEN_TEST_RULE,
   CHECKS,
+  DIFF_RULE,
   PULL_BASE_RULE,
   READING_RULE,
   SAVED_OUTPUT_RULE,
@@ -273,6 +274,7 @@ export function buildPullTask(input: PullTaskInput): string {
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
     READING_RULE,
+    DIFF_RULE,
     WAITING_RULE,
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.reruns ? outsideRules(input.repo) : null,

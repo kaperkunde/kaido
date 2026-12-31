@@ -479,6 +479,16 @@ export const READING_RULE =
   "- Unless the team's instructions say otherwise, read only what you need: search first, then read the lines that matter, one large file at a time, also in long output. For wide exploration of work with several parts, use a subagent that returns a short digest, if you have one."
 
 /**
+ * To every session on a pull request: an update's whole diff, lock file and
+ * built files with it, or two versions of a package side by side, fill its
+ * context and say little. What a lock file is all about still gets a look, as
+ * a merge may rest on it. Which packages are a team's own, so that their
+ * release notes are enough, only the team can say: a default, as above.
+ */
+export const DIFF_RULE =
+  "- Unless the team says otherwise, start with the diff's list of files and their sizes (`git diff --stat`), then read the files that matter. Leave out lock files and built or generated files. Only where one is all that changes, or may be what is wrong, search it for the lines that matter: which packages, versions and sources change. For a dependency, read the release notes between the two versions first, then check only what this repository imports or runs of it. Compare the package's own code only where that leaves a doubt, and only those parts. Where the team says that a package's release notes can be relied on, they are enough for a patch or minor update."
+
+/**
  * To every session: each look at something that still runs costs its whole
  * context again, and Kaido reads the end of a turn as the end of the work, also
  * with a command still running. Claude's own stop hook asks for a commit and a
