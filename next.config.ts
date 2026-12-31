@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `next dev` would otherwise write AGENTS.md into the repo.
   agentRules: false,
+  experimental: { agentUpgrade: false },
   serverExternalPackages: ["pg", "nodemailer", "node-cron"],
   async headers() {
     return [

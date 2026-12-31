@@ -12,6 +12,11 @@ pnpm dev               # the log prints the setup token for /setup
 Before a pull request, run what CLAUDE.md lists under "Before pushing".
 ARCHITECTURE.md says where things go.
 
+`pnpm screenshots [paths]` shows the pages with demo data, at 390 and 1280 px,
+in `e2e/.artifacts/screenshots`. It makes its own database as root on Debian or
+Ubuntu; elsewhere, set `DEMO_DATABASE_URL` to an empty, migrated one and run
+`pnpm exec playwright install chromium` once.
+
 ## Changelog
 
 A change that users notice adds one file, `changelog/<YYYY-MM-DD>-<topic>.md`,
