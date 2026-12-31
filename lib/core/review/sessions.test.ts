@@ -480,8 +480,10 @@ describe("the task", () => {
     const looked = (await lookAt(test.db, issue.id, now))!
     const names = Array.from({ length: 40 }, (_, i) => `acme/library-${i}`)
     const { about } = looked
+    const moves = names.map((name, i) => `move-${i}-${name}`)
     const many = {
       ...looked,
+      repoIds: [...looked.repoIds, ...moves],
       readNames: names,
       about: (limits?: Parameters<typeof about>[0]) =>
         limits?.reads === false
@@ -492,6 +494,7 @@ describe("the task", () => {
     const task = triageTask(many, 20_000)!
     expect(task.length).toBeLessThanOrEqual(20_000)
     expect(task).not.toContain("acme/library-1")
+    expect(task).toContain(looked.repos[0]!.id)
     expect(task).toContain("Never close a crash.")
     expect(task).toContain("The export is empty.")
   })
