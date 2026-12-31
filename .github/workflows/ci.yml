@@ -1,5 +1,7 @@
-# Pull requests and pushes to main. No secrets, GitHub-hosted runners only.
-# A push to main that passes everything publishes ghcr.io/<repository>.
+# Pull requests and pushes to main, on GitHub-hosted runners only.
+# A push to main that passes everything publishes ghcr.io/<repository>. Only the
+# last job, which then has a Coolify deploy it, has secrets, and it runs no code
+# of the repository (docs/self-hosting.md, "Deploy each new image by itself").
 
 name: ci
 
@@ -111,12 +113,63 @@ jobs:
           TOKEN: ${{ github.token }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           image="ghcr.io/$GITHUB_REPOSITORY"
+          # An old run that is started again must not move "main" back: compare
+          # with the commit that is published, or with the branch where none is.
+          published=""
+          if docker pull -q "$image:main" > /dev/null; then
+            published=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image:main")
+          fi
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...${published:-main}" --jq .status)
           docker build -f deploy/Dockerfile \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.licenses=MIT" \
-            -t "$image:sha-$GITHUB_SHA" -t "$image:main" .
+            -t "$image:sha-$GITHUB_SHA" .
           docker push "$image:sha-$GITHUB_SHA"
+          if [ "$newest" = ahead ]; then
+            echo "::notice::A newer commit is on main, so the tag main stays as it is."
+            exit 0
+          fi
+          docker tag "$image:sha-$GITHUB_SHA" "$image:main"
           docker push "$image:main"
+
+  # Skipped with "publish", so never for a pull request.
+  deploy:
+    name: deploy the published image
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    # Its secrets can be kept to the branch main; a repository's own cannot.
+    environment: production
+    env:
+      DEPLOY_WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
+      DEPLOY_TOKEN: ${{ secrets.COOLIFY_DEPLOY_TOKEN }}
+    steps:
+      - name: Ask Coolify to deploy
+        if: env.DEPLOY_WEBHOOK != '' || env.DEPLOY_TOKEN != ''
+        # "force" has it pull the base image again. Without it, Coolify reuses
+        # what it built for the same commit, and drops a request while another
+        # deployment runs. The log is public, so it gets no address or answer.
+        run: |
+          answer="$RUNNER_TEMP/answer.json"
+          status=$(curl -s --proto '=https' --max-time 60 --retry 3 --retry-delay 10 \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" --data force=true \
+            -o "$answer" -w '%{http_code}' "$DEPLOY_WEBHOOK") || {
+            echo "::error::The deploy request did not get through (curl exit code $?)."
+            exit 1
+          }
+          if [ "$status" != 200 ]; then
+            echo "::error::The deploy request was answered with status $status."
+            exit 1
+          fi
+          # A refusal for one application also has status 200, but no deployment.
+          if ! jq -e '.deployments | length > 0 and all(.[]; .deployment_uuid)' "$answer" > /dev/null 2>&1; then
+            echo "::error::Coolify took the request, but queued no deployment."
+            exit 1
+          fi
+          echo "The deployment is queued."
