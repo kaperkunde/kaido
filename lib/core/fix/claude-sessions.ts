@@ -17,7 +17,6 @@ import {
 import { z } from "zod"
 
 import { READS_MAX } from "@/lib/core/contracts/reads"
-import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type {
   Fixer,
   FixerPermission,
@@ -91,8 +90,14 @@ const tokenUsage = TokenUsageSchema.pick({ budget: true })
 const providerInfo = ProviderInfoSchema.pick({ capabilities: true }).extend({
   capabilities: z.array(z.string()),
   name: ProviderInfoSchema.shape.name.optional().catch(undefined),
-  limits: ProviderInfoSchema.shape.limits
-    .pick({ extra_repos: true })
+  // One limit it cannot read does not cost the other.
+  limits: z
+    .object({
+      extra_repos: ProviderInfoSchema.shape.limits.shape.extra_repos
+        .optional()
+        .catch(undefined),
+      task_chars: z.number().positive().optional().catch(undefined),
+    })
     .optional()
     .catch(undefined),
 })
@@ -102,6 +107,11 @@ type Model = z.output<typeof ModelListSchema>["models"][number]
 const CLAUDE = PROVIDERS.find(
   (profile) => profile.kind === "claude_code_cloud",
 )!
+/**
+ * What a server takes that names no limit: one from before `provider_info`. Not
+ * the package's default, which may grow without those servers.
+ */
+export const TASK_CHARS_UNSAID = 20_000
 /** A fix reads much code: a model with less room than this is passed over. */
 const CONTEXT_MIN = 64_000
 /** An upgraded provider is noticed after this long. */
@@ -201,6 +211,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     capabilities: readonly string[]
     name?: string
     readRepos?: number
+    taskChars: number
   }
   let known: (Profile & { at: number }) | null = null
 
@@ -210,13 +221,15 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     const info = await call("provider_info", {}, providerInfo)
     if (!info.ok && info.code !== "NOT_FOUND") return info
     const { capabilities, name } = info.ok ? info.data : CLAUDE
+    const limits = info.ok ? info.data.limits : undefined
     known = {
       at: Date.now(),
       capabilities,
       ...(name ? { name: oneLine(name, 60) } : {}),
-      ...(info.ok && info.data.limits
-        ? { readRepos: info.data.limits.extra_repos }
-        : {}),
+      ...(limits?.extra_repos === undefined
+        ? {}
+        : { readRepos: limits.extra_repos }),
+      taskChars: limits?.task_chars ?? TASK_CHARS_UNSAID,
     }
     return ok(known)
   }
@@ -338,10 +351,11 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       // Asked afresh: with no sign-in, this is all that says it answers.
       const about = await profile(true)
       if (!about.ok) return about
-      const { capabilities, name, readRepos } = about
+      const { capabilities, name, readRepos, taskChars } = about
       const is = {
         ...(name ? { name } : {}),
         ...(readRepos === undefined ? {} : { readRepos }),
+        taskChars,
       }
       // A provider with no sign-in of its own (it has a key) is ready.
       const ready = ok({ ...is, signedIn: true, signsIn: false })
@@ -401,8 +415,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       // What does not fit is named in the task: the session can still get it.
       const readsLeft = all.slice(reads.length)
       const told = `${run.task}\n\n${READS.notCloned(readsLeft)}`
+      const { taskChars } = about.ok ? about : { taskChars: TASK_CHARS_UNSAID }
       const task =
-        readsLeft.length > 0 && told.length <= FIXER_TASK_MAX ? told : run.task
+        readsLeft.length > 0 && told.length <= taskChars ? told : run.task
       const result = await call(
         "start_session",
         {

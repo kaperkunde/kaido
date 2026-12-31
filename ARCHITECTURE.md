@@ -1555,6 +1555,10 @@ wizard does not take it for the user's own first app.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
+- Kaido sets no limit on a task's length. The session provider does: it refuses a
+  longer one, and says how much it takes in `provider_info` (`limits.task_chars`).
+  A server that does not say is an old one, which takes 20,000 characters. All
+  below on what gives way is for a task that is longer than that.
 - What would cut the task's rules, leave a trusted request out or leave no
   report does not go in. The first and the newest public report are shortened,
   then the newest comments go to the session in one message right after its task

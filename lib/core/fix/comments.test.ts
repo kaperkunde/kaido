@@ -12,6 +12,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { TASK_CHARS_UNSAID } from "./claude-sessions"
 import { addFixerComment, COMMENTS_MAX, taskComments } from "./comments"
 import { queueFixRun } from "./queue"
 import { buildTask } from "./task"
@@ -241,6 +242,7 @@ describe("a comment for the fixer", () => {
     const answer = "Take B, not token=abc123def456"
 
     async function full() {
+      fakes.fixer.about = { taskChars: TASK_CHARS_UNSAID }
       const at = await setUp()
       const repo = await test.db.repo.update({
         where: { id: at.repo.id },

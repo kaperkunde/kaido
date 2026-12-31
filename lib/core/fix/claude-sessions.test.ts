@@ -201,6 +201,7 @@ describe("the claude-sessions fixer", () => {
     expect(await fixer.status()).toEqual({
       ok: true,
       name: "Claude Code cloud",
+      taskChars: 20_000,
       signedIn: true,
       signsIn: false,
     })
@@ -443,6 +444,7 @@ describe("the claude-sessions fixer", () => {
     expect(await server.fixer.status()).toEqual({
       ok: true,
       name: "Claude Code cloud",
+      taskChars: 20_000,
       signedIn: true,
       detail: "me@example.org · max",
     })

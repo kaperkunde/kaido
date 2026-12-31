@@ -2,8 +2,6 @@ import type { Result } from "@kaperkunde/next-kit"
 
 /** A coding agent that works one task on one repository and pushes a branch. */
 
-export const FIXER_TASK_MAX = 20_000
-
 export type FixerSessionState = "working" | "turn_ended" | "blocked" | "gone"
 
 export type FixerStart = {
@@ -12,7 +10,7 @@ export type FixerStart = {
   baseBranch: string
   /** Repositories cloned beside it, to read. The task says read only. */
   readRepos?: string[]
-  /** At most FIXER_TASK_MAX characters. No secrets. */
+  /** At most `taskChars` characters (`FixerStatus`). No secrets. */
   task: string
   title: string
   environmentId?: string | null
@@ -72,6 +70,8 @@ export type FixerStatus = {
   signsIn?: boolean
   /** The most repositories to read a session gets there. Left out: any. */
   readRepos?: number
+  /** The longest task a session gets there, in characters. Left out: any. */
+  taskChars?: number
 }
 
 export interface Fixer {
