@@ -3,12 +3,13 @@ import { z } from "zod"
 
 import type { FixerStatus, FixerUsage } from "@/lib/core/contracts/fixer"
 import { fromPrivateRepo } from "@/lib/core/issues/private-words"
+import { usedBy } from "@/lib/core/repos/links"
 import {
   isAttached,
   lookUp,
   readsForPull,
-  readsForSession,
   readsOf,
+  sameRepo,
   type SessionReads,
 } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
@@ -23,6 +24,7 @@ import { confidentialPull } from "./confidential"
 import { ANYWHERE, placesOf, type Places } from "./elsewhere"
 import { fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
 import { givenUpOn } from "./ran-on"
+import { readsForFix } from "./paired"
 import { fixerChoice, pausedByPerson, roomAt, stopAt, takeRoom } from "./usage"
 
 /**
@@ -105,6 +107,31 @@ async function isPrivate(
   return pull ? confidentialPull(db, pull) : false
 }
 
+/**
+ * How many of its app's other repositories a fix may start with: private ones,
+ * and those it may get to change.
+ */
+async function ofItsApp(db: Db, run: FixRun): Promise<number> {
+  const { appId } = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    select: { appId: true },
+  })
+  const rows = await db.repo.findMany({
+    where: {
+      ...usedBy(appId),
+      id: { not: run.repoId },
+      connection: { provider: "github" },
+      OR: [{ private: true }, { private: null }, { fixingEnabled: true }],
+    },
+    select: { fullName: true },
+  })
+  // Those that were chosen as well are counted there.
+  const chosen = readsOf(run.reads).filter((read) => !read.always)
+  return rows.filter(
+    ({ fullName }) => !chosen.some((read) => sameRepo(read.repo, fullName)),
+  ).length
+}
+
 async function needOf(
   db: Db,
   job: Job,
@@ -121,6 +148,7 @@ async function needOf(
       : 0
     const reads =
       chosen +
+      (job.fix ? await ofItsApp(db, job.fix) : 0) +
       (await db.appReadRepo.count({
         // Not known counts as private.
         where: {
@@ -132,7 +160,7 @@ async function needOf(
   }
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const extra = job.fix
-    ? await readsForSession(db, job.fix, repo)
+    ? await readsForFix(db, job.fix, repo)
     : await readsForPull(db, job.pull, repo)
   return {
     private: await isPrivate(db, job, repo, extra),

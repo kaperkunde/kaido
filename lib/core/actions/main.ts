@@ -92,7 +92,7 @@ export const mainBranches = defineAction({
         id: z.string(),
         fullName: z.string(),
         fixing: z.boolean().describe("Fixing is on for the repository."),
-        app: z.string().nullable().describe("An app that uses it."),
+        app: z.string().nullable().describe("The app its failures go to."),
         mergesInto: z
           .string()
           .nullable()

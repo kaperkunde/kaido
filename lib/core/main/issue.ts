@@ -1,11 +1,10 @@
 import { nextIssueNumber } from "@/lib/core/counters"
 import { endPassed, stopFixRun } from "@/lib/core/fix/control"
 import { BUSY_STATES, NOT_WAITING } from "@/lib/core/fix/states"
-import { queueRouting } from "@/lib/core/forge/route"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { notifyWatchers } from "@/lib/core/notify"
 import { storedPulls } from "@/lib/core/pulls/snapshot"
-import { appsUsing } from "@/lib/core/repos/links"
+import { appFor } from "@/lib/core/repos/links"
 import { giveCard } from "@/lib/core/review/card"
 import type { Db } from "@/lib/db"
 import {
@@ -86,12 +85,9 @@ async function create(
   check: Failing,
   now: Date,
 ): Promise<Issue | null> {
-  const apps = await appsUsing(db, repo.id)
-  const [app] = apps
+  const app = await appFor(db, repo.id)
   if (!app) return null
-  // With several apps the reviewer's rules decide, as for a forge issue.
-  const routing = apps.length > 1
-  const issue = await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     const reporter = await tx.reporter.upsert({
       where: { appId_externalId: { appId: app.id, externalId: MAIN_REPORTER } },
       create: {
@@ -114,8 +110,6 @@ async function create(
         mainBranch: true,
         kind: "bug",
         reviewedKind: "bug",
-        appUndecided: routing,
-        appRouting: routing,
         reportCount: 1,
         lastReportAt: now,
         createdAt: now,
@@ -146,8 +140,6 @@ async function create(
     await recorded(tx, check, issue.id)
     return issue
   })
-  if (routing) await queueRouting(db, issue.id)
-  return issue
 }
 
 /** The newest failure goes on the issue, in place of the one before. */
@@ -313,7 +305,7 @@ async function failing(
     const elsewhere =
       app.archivedAt !== null &&
       !issue.appUndecided &&
-      (await appsUsing(db, repo.id)).length > 0
+      (await appFor(db, repo.id)) !== null
     if (issue.status === "closed") {
       const what = afterClosing(check, issue)
       if (what !== "reopen") return what

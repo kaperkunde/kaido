@@ -62,7 +62,7 @@ describe("a merged fix", () => {
   const taskOf = async (id: string) =>
     fakes.fixer.sessions.get((await read(id)).sessionId!)!.run.task
 
-  /** An app's repository, and a shared one that two other apps use. */
+  /** An app's repository, and one of another app that Kaido does not fix. */
   async function setUp() {
     const { id: orgId } = await makeOrg(test.db, { askUntrusted: false })
     const app = await makeApp(test.db, { orgId })
@@ -71,10 +71,7 @@ describe("a merged fix", () => {
       orgId,
       appId: (await makeApp(test.db, { orgId })).id,
       private: true,
-    })
-    const second = await makeApp(test.db, { orgId })
-    await test.db.appRepo.create({
-      data: { appId: second.id, repoId: shared.id },
+      fixingEnabled: false,
     })
     const issue = await makeIssue(test.db, {
       appId: app.id,
@@ -222,7 +219,7 @@ describe("a merged fix", () => {
       await test.db.fixerFinding.findFirstOrThrow({
         where: { fixRunId: at.id },
       }),
-    ).toMatchObject({ held: "several_apps", issueId: null })
+    ).toMatchObject({ held: "no_repo", issueId: null })
     // Another fix here would do the same again.
     expect(await issueOf(at)).toMatchObject({
       status: "waiting_review",
@@ -246,7 +243,7 @@ describe("a merged fix", () => {
     )
     expect(
       await test.db.fixerFinding.count({
-        where: { fixRunId: at.id, held: "several_apps", aside: true },
+        where: { fixRunId: at.id, held: "no_repo", aside: true },
       }),
     ).toBe(1)
     expect((await issueOf(at)).status).toBe("closed")

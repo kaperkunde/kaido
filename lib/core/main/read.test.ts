@@ -6,9 +6,7 @@ import type { ForgeBranchRun } from "@/lib/core/contracts/forge"
 import { fixRunSettled } from "@/lib/core/review/hooks"
 import { tick as fixTick } from "@/lib/core/fix/tick"
 import { setPause } from "@/lib/core/fix/usage"
-import { routeIssue } from "@/lib/core/forge/route"
 import { handleForgeWebhook } from "@/lib/core/forge/webhook"
-import { setIssueApp } from "@/lib/core/issues/app-choice"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import { publicIssue } from "@/lib/core/portal/status"
 import { applyDecision, approveReview } from "@/lib/core/review/execute"
@@ -537,31 +535,16 @@ describe("main branches", () => {
       ).toBeNull()
     })
 
-    it("asks which app where several use the repository", async () => {
-      const other = await makeApp(test.db, { orgId: repo.orgId })
+    it("goes to the app linked first where several use the repository", async () => {
+      const other = await makeApp(test.db, { orgId: repo.orgId, name: "Aaa" })
       await test.db.appRepo.create({
-        data: { appId: other.id, repoId: repo.id },
+        data: { appId: other.id, repoId: repo.id, createdAt: at(-9000) },
       })
       const issue = await broken()
-      expect(issue).toMatchObject({ appUndecided: true, appRouting: true })
-      expect(await shown()).toMatchObject([{ fix: "choose_app" }])
-      // No model is set up here, so a person chooses.
-      await routeIssue(test.db, issue.id, at(11))
-      expect(await only()).toMatchObject({
-        status: "waiting_review",
-        appUndecided: true,
-      })
-      const chosen = await setIssueApp(test.db, {
-        issueId: issue.id,
+      expect(issue).toMatchObject({
         appId: other.id,
-        by,
-        now: at(11),
-      })
-      expect(chosen.ok).toBe(true)
-      await pass(12)
-      expect(await only()).toMatchObject({
-        appId: other.id,
-        status: "waiting_review",
+        appUndecided: false,
+        appRouting: false,
       })
       expect(await shown()).toMatchObject([{ fix: "ready" }])
     })

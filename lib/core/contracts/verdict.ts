@@ -40,7 +40,7 @@ const reads = z
         .boolean()
         .optional()
         .describe(
-          "The fix needs a change there too. That change gets an issue and a session of its own, unless the fix setup lets the fix's own session make it (companionsInSession).",
+          "The fix needs a change there too. That change gets an issue and a session of its own, unless the fix's own session may make it: in the other repositories of its app, and where the fix setup allows it (companionsInSession).",
         ),
     }),
   )
