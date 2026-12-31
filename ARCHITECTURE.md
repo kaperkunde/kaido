@@ -1407,6 +1407,11 @@ wizard does not take it for the user's own first app.
   (`READING_RULE`), so that a session does not fill its context with whole files.
   It is a default: it gives way to these instructions, and a fix task with no
   room left goes without it.
+- Beside it, and a default in the same way, `WAITING_RULE`: wait for a long
+  command in one call, end once the work is pushed, and give up on a CI job that
+  no machine picks up within 5 minutes. Kaido watches the checks of what was
+  pushed, and reads the end of a turn as the end of the work, also where a
+  command still runs in the background.
 - A task that changes code also says what to do about a test that was broken
   before (`BROKEN_TEST_RULE`): leave it to a branch that fixes it, fix it only
   where the session's checks need that, or report it once. Sessions run at the

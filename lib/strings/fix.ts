@@ -475,6 +475,15 @@ export const SAVED_OUTPUT_RULE =
 export const READING_RULE =
   "- Unless the team's instructions say otherwise, read only what you need: search first, then read the lines that matter, one large file at a time, also in long output. For wide exploration of work with several parts, use a subagent that returns a short digest, if you have one."
 
+/**
+ * To every session: each look at something that still runs costs its whole
+ * context again, and Kaido reads the end of a turn as the end of the work, also
+ * with a command still running. After a push the checks are Kaido's to watch. A
+ * default too: what the team wrote wins.
+ */
+export const WAITING_RULE =
+  "- Unless the team says otherwise, wait for a long command in one call, not with repeated sleeps or looks. Never end your turn while it runs: that counts as the end of your work. Once you have pushed, end at once and leave the checks to Kaido. If you need a CI job before that and no machine picks it up within 5 minutes, stop waiting and say so in your note."
+
 /** Checks that are queued: no machine is free to run them. */
 export const MACHINE = {
   chip: "Waits for a free machine",
