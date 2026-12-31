@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { EVIDENCE } from "@/lib/strings/fix"
+import { EVIDENCE } from "@/lib/strings/evidence"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,

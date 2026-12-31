@@ -5,7 +5,7 @@ import type {
   PullRun,
   Repo,
 } from "@/lib/generated/prisma/client"
-import { EVIDENCE } from "@/lib/strings/fix"
+import { EVIDENCE } from "@/lib/strings/evidence"
 
 import { oneLine } from "./claude-sessions"
 import { onConfidential, readsPublic } from "./findings"

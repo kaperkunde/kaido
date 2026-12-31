@@ -401,6 +401,11 @@ its change is likely to break, and leaves the full suite to your checks. Where
 no checks run the tests, it runs the full suite once itself. If your CI has
 little room, or a lot of it, say here how much to test before a push.
 
+A session does not wait for the checks on what it pushed: Kaido watches those. If
+it needs a CI job before that, it gives up when no machine has picked it up
+within 5 minutes, and says so in its note. If your own runners often queue for
+longer, name another time here.
+
 Just before those checks a fix session merges the newest base branch into its
 own branch, once, and then pushes even if the base branch has moved again. A
 session on a pull request does that only if there is a conflict. If your team

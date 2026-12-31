@@ -491,7 +491,8 @@ describe("the fixer's task", () => {
   it("stays under the cap, keeps the first and newest, and says what it left", () => {
     const reports = Array.from(
       { length: 40 },
-      (_, i) => `report-number-${i} ${"x".repeat(5000)}`,
+      // The first is too long by itself; beside it there is room for one more.
+      (_, i) => `report-number-${i} ${"x".repeat(i === 0 ? 5000 : 3000)}`,
     )
     const task = buildTask({ ...input, reports })
     expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
