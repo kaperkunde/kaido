@@ -8,6 +8,7 @@ import { executeAction } from "@/lib/core/contracts/action"
 import { buildPullTask, type PullTaskInput } from "@/lib/core/pulls/task"
 import {
   BROKEN_TEST_RULE,
+  DIFF_RULE,
   FRESH_BASE_RULE,
   PULL_BASE_RULE,
   TEST_RULE,
@@ -151,6 +152,21 @@ describe("a test that was broken before", () => {
     expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(
       BROKEN_TEST_RULE,
     )
+  })
+})
+
+describe("reading a diff", () => {
+  it("has one rule for every pull request, and the team can change it", () => {
+    for (const task of [
+      buildPullTask(pull),
+      buildPullTask({ ...pull, conflicts: true, judge: true }),
+    ]) {
+      expect(task.split(DIFF_RULE)).toHaveLength(2)
+    }
+    expect(buildTask(fix)).not.toContain(DIFF_RULE)
+    expect(DIFF_RULE).toContain("Unless the team says otherwise")
+    // A merge may rest on a lock file that is all that changes.
+    expect(DIFF_RULE).toMatch(/lock files.*Only where one is all that changes/)
   })
 })
 
