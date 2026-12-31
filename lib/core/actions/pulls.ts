@@ -406,6 +406,7 @@ export const listPullRequests = defineAction({
       items,
       toSolve: _,
       toUpdate: ______,
+      toJudge: _______,
       behind: _____,
       all: __,
       ...rest

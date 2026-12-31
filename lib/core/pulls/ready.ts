@@ -73,6 +73,8 @@ export type Around = {
   solves?: boolean
   /** And with a bot's failing update (./updates). */
   updates?: boolean
+  /** A bot's green update is judged by the rule, unasked (./updates). */
+  judges?: boolean
   /** Another pull request that makes the same update. */
   carried?: number | null
   /** What came of the fixer's try at the conflicts. Untrusted. */
@@ -100,6 +102,8 @@ export type Standing = {
   solves?: true
   /** The same for the failing checks of a bot's update. */
   updates?: true
+  /** Nothing is wrong with a bot's update, and the fixer judges it unasked. */
+  judges?: true
 }
 
 const you = (waitsFor: string | null): Standing => ({
@@ -262,6 +266,12 @@ export function standing(
   if (pull.checks === "none") return you(WAITS.none)
   if (pull.review) return you(WAITS.review[pull.review])
   if (around.needsPerson) return you(WAITS.person)
+  // What the opinion says can hold it, so that comes first.
+  if (around.judges) {
+    return around.advice === "looking"
+      ? others(WAITS.looking)
+      : { ...others(WAITS.judges), judges: true }
+  }
   if (pull.rules) return you(WAITS.rules[pull.rules])
   if (pull.conflicts === null) return others(WAITS.conflictsUnknown)
   if (around.advice === "looking") return others(WAITS.looking)

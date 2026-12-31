@@ -2,7 +2,12 @@ import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
 import { UPDATE } from "@/lib/strings/pulls"
 
-import { careForSome, failingUpdate, ruleCapReached } from "./care"
+import {
+  careForSome,
+  failingUpdate,
+  passedUpdate,
+  ruleCapReached,
+} from "./care"
 import { listOpenPulls } from "./list"
 import { clean, storedPulls } from "./snapshot"
 import { isUpdate } from "./update"
@@ -13,6 +18,9 @@ import { isUpdate } from "./update"
  * session also says whether the update should be made at all. It can put it on
  * hold until something else is there, which ends by itself; to ignore the
  * version is asked of a person (`closeWhy`).
+ *
+ * One whose checks passed is judged as soon, where Kaido may merge by the rule:
+ * else a person would be asked for a merge that the scheduled look makes.
  */
 
 export async function fixUpdates(db: Db, now: Date): Promise<void> {
@@ -26,26 +34,33 @@ export async function fixUpdates(db: Db, now: Date): Promise<void> {
     select: {
       id: true,
       orgId: true,
-      org: { select: { pullRunsPerDay: true } },
+      org: { select: { pullJudge: true, pullRunsPerDay: true } },
       pullRequestSnapshot: { select: { items: true } },
     },
   })
   const due = repos.filter((repo) =>
-    storedPulls(repo.pullRequestSnapshot?.items).some(failingUpdate),
+    storedPulls(repo.pullRequestSnapshot?.items).some(
+      (pull) =>
+        failingUpdate(pull) || (repo.org.pullJudge && passedUpdate(pull)),
+    ),
   )
   for (const { id: repoId, orgId, org } of due) {
     try {
       if (await ruleCapReached(db, orgId, now, org.pullRunsPerDay)) continue
       const filter = { repoId, limit: 0 }
-      const { toUpdate } = await listOpenPulls(db, orgId, filter, now)
-      const heads = new Map(toUpdate.map((pull) => [pull.number, pull.head]))
-      if (heads.size > 0) {
-        await careForSome(db, repoId, { heads, fits: failingUpdate }, now)
+      const found = await listOpenPulls(db, orgId, filter, now)
+      // Broken ones first, as there is a limit to the day's runs.
+      for (const [pulls, fits] of [
+        [found.toUpdate, failingUpdate],
+        [found.toJudge, passedUpdate],
+      ] as const) {
+        const heads = new Map(pulls.map((pull) => [pull.number, pull.head]))
+        if (heads.size > 0) await careForSome(db, repoId, { heads, fits }, now)
       }
     } catch (error) {
       // Only the class of error: a message may carry a title.
       console.error(
-        "[pulls] failing updates not taken up",
+        "[pulls] updates not taken up",
         error instanceof Error ? error.name : "error",
       )
     }

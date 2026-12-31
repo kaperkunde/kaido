@@ -206,6 +206,8 @@ export const WAITS = {
     names.length ? `Waits for a fix: ${named(names)}` : "Waits for a fix",
   /** A bot's update that fails. Nobody is asked about it. */
   updates: "The fixer finds out why it fails, without you",
+  /** A bot's update that passed, where Kaido may merge. Nobody is asked yet. */
+  judges: "The fixer judges it by the rule, without you",
   sameUpdate: (number: number) =>
     `Pull request ${number} makes the same update. This one waits for it`,
   running: (names: string[]) =>
@@ -444,7 +446,7 @@ export const PULL_RULE = {
   on: "Fixer works on open pull requests",
   label: "Rule",
   hint: "The fixer takes up pull requests with failing checks or conflicts, or all of them where it may merge and close. It leaves out drafts and forks. The rule can only narrow this down.",
-  when: "It runs on the triage schedule, or when you press Run the fixer under Pull requests. Conflicts are taken up sooner, once nobody has pushed for an hour, and so are updates by Renovate or Dependabot whose checks failed. It can put such an update on hold, and asks you before a version is ignored. It adds commits, and merges only if you turn that on. It closes a pull request only if nothing useful is left in it, or by the rule once that is on.",
+  when: "It runs on the triage schedule, or when you press Run the fixer under Pull requests. Conflicts are taken up sooner, once nobody has pushed for an hour, and so are updates by Renovate or Dependabot once their checks are in: those that failed, and those that passed where it may merge. It can put such an update on hold, and asks you before a version is ignored. It adds commits, and merges only if you turn that on. It closes a pull request only if nothing useful is left in it, or by the rule once that is on.",
   scheduledLimit: "Runs it may start by itself in 24 hours",
   scheduledHint:
     "1 to 1,000. At most half of them go to conflicts. What you start with Run the fixer or Merge does not count. More runs use more of what your session providers allow.",

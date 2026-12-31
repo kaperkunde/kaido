@@ -70,6 +70,25 @@ export async function conflictCapReached(
   return (await db.pullRun.count({ where })) >= Math.ceil(limit / 2)
 }
 
+/**
+ * So do green updates that are judged unasked (./updates): bots rebase the
+ * others after each merge, which makes each of them one to judge again. What it
+ * repairs and may merge counts here too.
+ */
+export async function judgeCapReached(
+  db: Db,
+  orgId: string,
+  now: Date,
+  limit: number,
+) {
+  const where = {
+    ...scheduledWindow(orgId, now),
+    judging: true,
+    conflicted: false,
+  }
+  return (await db.pullRun.count({ where })) >= Math.ceil(limit / 2)
+}
+
 /** When another slot opens, including if a lowered limit is already exceeded. */
 export async function ruleCapView(
   db: Db,
@@ -249,12 +268,25 @@ export const leftConflicts = (
         : run.state !== "passed" && run.startSha === run.headSha)))
 
 /** Nothing to fix, but it can be judged. One on hold is looked at later. */
-const canBeJudged = (pull: Found) =>
+const canBeJudged = (pull: Parameters<typeof needsWork>[0]) =>
   pull.ownBranch &&
   !pull.draft &&
   !droppedByRenovate(pull) &&
   Boolean(pull.headSha) &&
   (pull.checks === "passed" || pull.checks === "running")
+
+/**
+ * A bot's update with nothing wrong, which is not a person's by the facts. Where
+ * Kaido may merge, the fixer judges it unasked (./updates).
+ */
+export const passedUpdate = (
+  pull: Parameters<typeof needsWork>[0] & Parameters<typeof leftFor>[0],
+) =>
+  isUpdate(pull) &&
+  canBeJudged(pull) &&
+  pull.checks === "passed" &&
+  pull.conflicts === false &&
+  !leftFor(pull)
 
 type Tried = Pick<PullRun, keyof typeof TRIED>
 
@@ -459,6 +491,18 @@ async function careForRepo(
       byRule &&
       clash &&
       (await conflictCapReached(
+        db,
+        repo.orgId,
+        input.now,
+        input.scheduledRunsPerDay,
+      ))
+    ) {
+      continue
+    }
+    if (
+      input.only &&
+      !red &&
+      (await judgeCapReached(
         db,
         repo.orgId,
         input.now,

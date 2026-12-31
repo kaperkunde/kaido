@@ -355,8 +355,10 @@ The fixer works on open pull requests by one rule, under Settings, Fixer. It
 adds commits and leaves the merge to you, until you turn on **May merge and close
 by itself**. It then judges each open pull request by the rule, on the
 triage schedule: merge it once its checks pass, put it right first, close it as
-out of date, or leave it for you. Its card says which and why. An app can add to
-the rule for its repositories.
+out of date, or leave it for you. An update by Renovate or Dependabot does not
+wait for the schedule: it is judged within minutes of its checks passing, and
+you are asked only if the fixer leaves it to you. Its card says which and why.
+An app can add to the rule for its repositories.
 
 Read the rule before you turn it on. The default merges small updates by
 Renovate and other dependency bots, and leaves people's pull requests to you.

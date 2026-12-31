@@ -823,6 +823,13 @@ wizard does not take it for the user's own first app.
   fixer.
 - A person's press counts over the verdict. One to close then only offers it, as
   `KAIDO-CLOSE:` does.
+- A green update of Renovate or Dependabot is judged within minutes of its checks
+  passing, not at the scheduled look (`updates.ts`), once Kaido's opinion is
+  there, as that can name a step. Until then nobody is asked for the merge. The
+  list only says so where `care.ts` would really start it (`toBeJudged`); else it
+  would wait for nothing. These take at most half of the day's runs, as bots
+  rebase the others after each merge; with none left they wait
+  (`day_limit`), and the scheduled look may use the rest.
 - A head is judged once, until it changes or a person presses "Run the fixer". A
   person who stops the run or takes the merge back settles that head too.
 - No session starts to judge a green one where its end is known

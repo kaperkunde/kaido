@@ -11,6 +11,7 @@ import { closePull } from "./close"
 import { listOpenPulls } from "./list"
 import { requestMerge } from "./merge"
 import { tick as readPulls } from "./read"
+import { stopPullRun } from "./stop"
 import { bumpsOf, carriedBy } from "./update"
 
 let test: TestDb
@@ -208,6 +209,119 @@ describe("a dependency bot's update that fails", () => {
     pushes(repo, made)
     await seen()
     expect(await runs()).toBe(3)
+  })
+})
+
+describe("a dependency bot's update that passes", () => {
+  const GREEN = { checks: [ciCheck("passed")] }
+  const MERGE = "KAIDO-VERDICT: merge\nA small update with green checks."
+  const may = (pullJudge = true, more = {}) =>
+    test.db.organization.updateMany({ data: { pullJudge, ...more } })
+
+  async function green(pull: Pull = {}, data = {}) {
+    const made = await setUp({ ...GREEN, ...pull }, data)
+    await may()
+    return made
+  }
+
+  it.each(["renovate[bot]", "dependabot[bot]"])(
+    "of %s is judged and merged at once, and nobody is asked",
+    async (author) => {
+      const { repo } = await green({ author })
+      expect(await row(repo)).toMatchObject({
+        needsYou: false,
+        ask: null,
+        waitsFor: "The fixer judges it by the rule, without you",
+        state: { state: "fixing", reason: "in_line" },
+      })
+      expect((await card(repo)).question).toBeNull()
+      await seen(1)
+      expect(await bench.run(repo.id)).toMatchObject({
+        trigger: "schedule",
+        judging: true,
+        state: "running",
+      })
+      await says(repo, MERGE)
+      expect((await row(repo)).needsYou).toBe(false)
+      await bench.pass(3)
+      expect(bench.calls("mergePullRequest")).toHaveLength(1)
+    },
+  )
+
+  it("is judged only once its checks are in", async () => {
+    const { repo } = await green({ checks: [ciCheck("pending")] })
+    await seen()
+    expect(await runs()).toBe(0)
+    expect((await row(repo)).needsYou).toBe(false)
+    fakes.forge.checks.set("sha:topic-1", GREEN.checks)
+    await seen()
+    expect(await runs()).toBe(1)
+  })
+
+  it("is asked about once the fixer leaves it to a person", async () => {
+    const { repo } = await green()
+    await seen()
+    await says(repo, "KAIDO-VERDICT: person\nA major update.")
+    await seen()
+    expect(await runs()).toBe(1)
+    expect((await card(repo)).question).toBe("Merge into main?")
+  })
+
+  it("is asked about once a person stopped the fixer", async () => {
+    const { repo } = await green()
+    await seen()
+    const { id } = await bench.run(repo.id)
+    await stopPullRun(test.db, id, repo.orgId, "Kim", bench.now())
+    await seen()
+    expect(await runs()).toBe(1)
+    expect((await row(repo)).needsYou).toBe(true)
+  })
+
+  it.each<[string, Pull, object, object]>([
+    ["a person's", { author: "sam", isBot: false }, {}, {}],
+    ["one of a fork", { ownBranch: false }, {}, {}],
+    ["one that needs a review", { review: "required" }, {}, {}],
+    ["one where fixing is off", {}, { fixingEnabled: false }, {}],
+    ["one where Kaido may not merge", {}, {}, { pullJudge: false }],
+    ["one where the rule is off", {}, {}, { pullCare: false }],
+  ])("is not %s", async (_, pull, data, org) => {
+    const { repo } = await green(pull, data)
+    await test.db.organization.updateMany({ data: org })
+    await seen()
+    expect(await runs()).toBe(0)
+    expect((await row(repo)).needsYou).toBe(true)
+  })
+
+  it("is not one whose branch others go into", async () => {
+    const { repo } = await green()
+    open(repo, 2, { ...GREEN, author: "sam", isBot: false, base: "topic-1" })
+    await seen()
+    expect(await runs()).toBe(0)
+    expect((await row(repo)).needsYou).toBe(true)
+    const { items } = await listOpenPulls(test.db, repo.orgId, { number: 1 })
+    expect(items[0]!.needsYou).toBe(true)
+  })
+
+  it("leaves half of the day's runs, and waits for the next day", async () => {
+    const { repo } = await green()
+    open(repo, 2, GREEN)
+    open(repo, 3)
+    await may(true, { pullRunsPerDay: 4 })
+    await test.db.pullHold.create({
+      data: { repoId: repo.id, prNumber: 3, byName: "Kim" },
+    })
+    for (const number of [4, 5]) open(repo, number, GREEN)
+    await seen()
+    await seen()
+    expect(await runs()).toBe(2)
+    const all = (await list(repo)).all
+    const waiting = all.filter(({ state }) => state.reason === "day_limit")
+    expect(waiting).toHaveLength(2)
+    expect(waiting.every(({ needsYou }) => !needsYou)).toBe(true)
+    await test.db.pullHold.deleteMany()
+    await seen()
+    expect(await runs()).toBe(3)
+    expect((await bench.run(repo.id, 3)).judging).toBe(true)
   })
 })
 
