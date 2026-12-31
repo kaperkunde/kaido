@@ -32,6 +32,7 @@ export const STRATEGY: Record<
 }
 
 export const SETUP = {
+  unlinked: "No active app uses that repository any more.",
   companions: "Changes in other repositories",
   companionsNow: (count: number) =>
     count === 0

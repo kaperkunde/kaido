@@ -1,7 +1,7 @@
+import { FINDING } from "@/lib/strings/findings"
 import { readSaid } from "@/lib/core/fix/abandon"
 import { summaryOr } from "@/lib/core/cards/words"
 import type { Ask } from "@/lib/core/contracts/ask"
-import { QUESTION } from "@/lib/strings/cards"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { givenTo, handedOver, wantsMove } from "@/lib/core/fix/handover"
 import { leftOutOf } from "@/lib/core/fix/keyless"
@@ -217,11 +217,13 @@ async function abandoned(
     ...(move
       ? {
           ask: {
-            summary: summaryOr(
-              draft.summary ?? "",
-              issue.publicSummary ?? issueTitle(issue.title, undefined),
-            ),
-            question: QUESTION.move(move.app),
+            summary: move.off
+              ? FINDING.moveHere(move)
+              : summaryOr(
+                  draft.summary ?? "",
+                  issue.publicSummary ?? issueTitle(issue.title, undefined),
+                ),
+            question: FINDING.moveQuestion(move),
             recommended: { action: "fix" },
             options: [],
           } satisfies Ask,

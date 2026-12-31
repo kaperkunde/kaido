@@ -473,6 +473,33 @@ describe("a fix", () => {
     expect(body.endsWith("// x")).toBe(true)
   })
 
+  it("explains why a change needs setup without enabling it", async () => {
+    const { key, issue, repo } = await running()
+    const kit = await makeRepo(test.db, {
+      orgId: repo.orgId,
+      appId: issue.appId,
+      fixingEnabled: false,
+    })
+    const { text } = await call("ask_person", {
+      key,
+      found: "The button comes from the kit.",
+      problems: [
+        {
+          about: "repository",
+          repository: kit.fullName,
+          title: "Draw the button",
+          details: "It comes from there.",
+          whole: true,
+        },
+      ],
+    })
+    expect(text).toContain("Fixing is off")
+    expect(
+      (await test.db.repo.findUniqueOrThrow({ where: { id: kit.id } }))
+        .fixingEnabled,
+    ).toBe(false)
+  })
+
   it("gives its whole issue to another repository", async () => {
     const { id, key, issue, repo } = await running()
     const kit = await makeRepo(test.db, {

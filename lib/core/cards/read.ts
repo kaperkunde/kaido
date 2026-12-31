@@ -1,3 +1,6 @@
+import { FINDING } from "@/lib/strings/findings"
+import { wantsMove } from "@/lib/core/fix/handover"
+import { changeTarget } from "@/lib/core/fix/companion"
 import { batchViews } from "@/lib/core/batches/view"
 import { CI } from "@/lib/core/fix/states"
 import { ASKS_PERMISSION, askedPermission } from "@/lib/core/fix/permission"
@@ -189,6 +192,24 @@ async function issueCardsOf(
       asksFix && recommended.kind === "fix" && !move
         ? await aheadFrom(db, row.id, recommended.repoId)
         : null
+    const requested = run?.state === "paused" ? await wantsMove(db, run) : null
+    const offered =
+      requested && FINDING.moveQuestion({ ...requested, off: true })
+    const held =
+      run?.state === "paused" && !requested
+        ? await db.fixerFinding.findFirst({
+            where: {
+              fixRunId: run.id,
+              held: "no_repo",
+              wait: true,
+              issueId: null,
+            },
+            orderBy: { createdAt: "desc" },
+          })
+        : null
+    const target = held?.repository
+      ? await changeTarget(db, row.orgId, held.repository)
+      : null
     cards.set(
       row.id,
       issueCard({
@@ -211,6 +232,26 @@ async function issueCardsOf(
           : null,
         fixedIn: fixedIn.get(row.id) ?? null,
         busy: run !== null && !goesOnWithFix(run),
+        blocked:
+          requested &&
+          // Another app's, with fixing on, is asked for as any move is, unless
+          // fixing was off when the question was put.
+          (requested.off || !requested.app || item.ask?.question === offered) &&
+          item.recommended?.kind === "fix" &&
+          item.recommended.repoId === requested.repoId
+            ? {
+                ...requested,
+                warning: await moveWarning(db, row, requested.repoId),
+              }
+            : held && target?.reason
+              ? {
+                  findingId: held.id,
+                  reason: target.reason,
+                  repoId: target.repo?.id,
+                  title: held.title,
+                  body: held.body,
+                }
+              : null,
         move: move && {
           ...move,
           warning: await moveWarning(db, row, move.repoId),

@@ -13,6 +13,7 @@ import {
   resumePullRequestAction,
 } from "@/lib/actions/chat"
 import {
+  fileFixerFindingAction,
   goOnWithoutPermissionAction,
   retryFixRunAction,
   setFixerPauseAction,
@@ -43,6 +44,7 @@ type Send = (input: never) => Promise<ActionState<object>>
 
 /** The registry's actions that a card presses, by name. */
 const SENDS: Record<string, Send> = {
+  file_fixer_finding: fileFixerFindingAction,
   approve_review: approveReviewAction,
   set_verdict: setVerdictAction,
   add_fixer_comment: commentToFixerAction,

@@ -1,6 +1,8 @@
 /** What a fixer files about something that stood in its way. */
 
+import type { Move } from "@/lib/core/fix/handover"
 import { WAIT_MARK } from "@/lib/core/fix/waits"
+import { QUESTION } from "@/lib/strings/cards"
 
 /** "#12", with its organization where that is another one. */
 const named = (issue: { number: number; organization?: string | null }) =>
@@ -38,6 +40,24 @@ export const FINDING = {
     no_repo:
       "Not filed: Kaido does not fix that repository. Link it to an app and turn fixing on for it, then file this.",
   },
+  off: (name: string) => `Fixing is off for ${name}.`,
+  unsupported: (name: string) =>
+    `Kaido cannot fix ${name} because it is on Forgejo.`,
+  unlinked: (name: string) =>
+    `${name} is not linked to an active app in this organization.`,
+  enableFile: "Enable fixing and file",
+  enableMove: "Enable fixing and move",
+  moveHere: ({ name, app, off }: Omit<Move, "repoId">) =>
+    `The fixer says this issue belongs in ${name}${app ? `, which ${app} uses` : ""}.${off ? " Fixing is off there." : ""}`,
+  moveQuestion: ({ name, app, off }: Omit<Move, "repoId">) =>
+    off
+      ? "Turn on fixing there and move this issue?"
+      : app
+        ? QUESTION.move(app)
+        : `Move this issue to ${name} and fix it there?`,
+  notSuggested:
+    "That repository is not what is suggested now. Look at the current suggestion first.",
+  changeQuestion: "Turn on fixing and file this change as a separate issue?",
   file: "File as an issue",
   filing: "Filing…",
   app: "App",
@@ -161,6 +181,9 @@ export const HANDOVER = {
     `The fixer found that this belongs in ${repo}. It wrote: ${words}`,
   approval:
     "The fixer would move this to another repository, so the fix there needs your approval.",
+  /** To a session that goes on without what it asked for. */
+  blocked: (reasons: string[]) =>
+    `What you asked for in another repository could not be done: ${reasons.join(" ")} Kaido can move an issue and have changes made there, but only a person can remove that hurdle, and they were told. Do not ask for the same again unless they say that it is removed.`,
 }
 
 /** What a fixer filed went to the wrong app. */
