@@ -156,6 +156,11 @@ const CASES: Case[] = [
   ["what the fixer takes up", "fixing in_line", { solves: "now" }],
   ["left to its bot", "waiting update_bot", { solves: "update_bot" }],
   ["left to its author", "waiting author", { solves: "author" }],
+  [
+    "after another one",
+    "waiting pull_request PR 4",
+    { solves: "pull_request", after: "PR 4" },
+  ],
   ["no runs left today", "waiting day_limit", { solves: "day_limit" }],
   ["too young", "waiting update_age", {}, { state: "checking", rests: true }],
   ["nothing yet", "waiting forge", {}],

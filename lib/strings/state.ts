@@ -98,6 +98,9 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
 export const fixLimit = (repo: string, places: number) =>
   `${repo} is at its limit of ${places} at once`
 
+/** The pull request that one waits for. */
+export const afterPull = (number: number) => `PR ${number}`
+
 /** What it is tested and merged with. */
 export const testedWith = (numbers: number[]): string | null =>
   numbers.length === 0

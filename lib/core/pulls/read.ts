@@ -108,10 +108,12 @@ async function justDone(
 
 /** As many of the files that run the checks as a card names. */
 const FILES_MAX = 20
+/** As many of all its files as are compared with those of others (./turns). */
+const COMPARED_MAX = 300
 
 /**
- * Which of them move a database or change what runs the checks, from their
- * diffs. A diff is read once for each
+ * Which files they change, and which of them move a database or change what
+ * runs the checks, from their diffs. A diff is read once for each
  * head commit. A merge looks again, so one that is not read yet is only shown
  * without the warning.
  */
@@ -122,16 +124,19 @@ async function withDiffs(
   pulls: StoredPull[],
 ): Promise<StoredPull[]> {
   const row = await db.pullRequestSnapshot.findUnique({ where: { repoId } })
-  const known = new Map(
+  const stored = new Map(
     storedPulls(row?.items).map((pull) => [pull.number, pull]),
   )
   let left = DIFFS_AT_ONCE
   const out: StoredPull[] = []
   for (const pull of pulls) {
-    const before = known.get(pull.number)
+    const before = stored.get(pull.number)
     const same = before?.headSha === pull.headSha && before.base === pull.base
     let { databases, ciFiles: ci } = same ? before : pull
-    if (!(databases && ci) && !pull.draft && left > 0) {
+    // Until they are read again, those of its last commit tell enough.
+    let files = before?.files ?? null
+    const known = same && databases && ci && files
+    if (!known && !pull.draft && left > 0) {
       left--
       const read = await forge.readPullFiles(repo, pull.number)
       if (read.ok) {
@@ -141,11 +146,20 @@ async function withDiffs(
           .sort((a, b) => +isWorkflowFile(b) - +isWorkflowFile(a))
           .slice(0, FILES_MAX)
           .map((file) => clean(file, 300))
+        files = [
+          ...new Set(
+            read.files.flatMap(({ path, from }) =>
+              from ? [from, path] : [path],
+            ),
+          ),
+        ]
+          .slice(0, COMPARED_MAX)
+          .map((file) => clean(file, 300))
       }
       // A forge that refuses is not asked for the others too.
       else left = 0
     }
-    out.push({ ...pull, databases, ciFiles: ci })
+    out.push({ ...pull, databases, ciFiles: ci, files })
   }
   return out
 }

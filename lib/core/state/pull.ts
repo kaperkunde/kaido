@@ -53,7 +53,9 @@ export type PullFacts = {
   /** Its checks run. */
   testing: boolean
   /** The fixer takes it up by itself: now, or what it leaves it for. */
-  solves: "now" | "update_bot" | "author" | "day_limit" | null
+  solves: "now" | "update_bot" | "author" | "day_limit" | "pull_request" | null
+  /** The pull request that comes first, with `pull_request`. */
+  after?: string
   /** Triage is still reading it. */
   looking: boolean
   createdAt: Date
@@ -104,7 +106,9 @@ export function pullState(pull: PullFacts, fixer: FixerFacts): State {
     return { ...at("triage", "reading", "triage"), owner: "triage" }
   }
   if (pull.solves === "now") return at("fixing", "in_line", "fixer")
-  if (pull.solves) return at("waiting", pull.solves, "nobody")
+  if (pull.solves) {
+    return at("waiting", pull.solves, "nobody", undefined, pull.after)
+  }
   if (pull.testing) return at("fixing", "tests", "nobody")
   if (fix) return fix
   return at("waiting", "forge", "nobody")
