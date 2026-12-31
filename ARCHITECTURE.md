@@ -1197,6 +1197,13 @@ wizard does not take it for the user's own first app.
   something a fixer filed, or a private source. The last is when the session
   could read a repository not known to be public, and the app has a portal or a
   repository not known to be private.
+- `KAIDO-ISSUE: owner/name` is one that belongs in another repository and that
+  the run's own work does without (`FixerFinding.aside`), like code to share or
+  the same bug there. It goes to the app of that repository, as a change asked
+  for does ([below](#a-change-in-another-repository)), but a fix always waits for
+  a person: neither `fixFindings` nor `Repo.companions` speaks for it, and its
+  session is not told that another fix needs it. With `Wait: yes` it is such a
+  change, whatever the mark.
 - One that went to the wrong app does not move. A person has it filed anew for
   the right one (`refile_fixer_issue`, `lib/core/fix/refile.ts`), with a text
   they checked: the old reports, watchers and names stay behind. The new issue is
@@ -1205,7 +1212,7 @@ wizard does not take it for the user's own first app.
   follow. The old issue closes as a duplicate, the one kind across apps, so
   whatever else waits for it follows too; with others' reports or watchers on it
   it stays open.
-- With `Wait: yes` and `needs_person`, the run waits for the issue
+- With `Wait: yes` and `needs_person`, no question needed, the run waits for the issue
   (`waitingForIssueId`): a fix run as `queued` with its session, without a place
   (`issue-wait.ts`); a pull request run where it stopped (`endPullWaits`). At
   most two waits, one for each issue. Solved is closed as fixed. In Kaido's own
@@ -1659,7 +1666,10 @@ that fills a seam there must keep honouring its override.
 - A tool writes the last message that the task describes, checks it with what
   reads such a message, and keeps it (`AskKey.said`). `withSaid` puts it in place
   of the last message once the turn has ended, so an end means one thing however
-  it is said. An end in the message itself is newer and counts instead. A comment
+  it is said. `ask_person` needs its form only where a person is asked: not with
+  a problem to wait for or an issue to hand over whole. Where Kaido then cannot
+  wait, a fix session is sent back for the form, as for one in words.
+  An end in the message itself is newer and counts instead. A comment
   that reached a fix session after its call undoes the call, but for a question.
 - A new way to end needs both: the words in the task, and a tool. A session that
   only reproduces has no key and ends in words.

@@ -205,7 +205,7 @@ describe("a run", () => {
       const run = await fix(at)
       expect(
         fakes.fixer.sessions.get((await read(run.id)).sessionId!)!.run.task,
-      ).toContain("KAIDO-ISSUE: <kaido, or app for anything else>")
+      ).toContain("KAIDO-ISSUE: <kaido, owner/name, or app for anything else>")
       const key = `${at.repo.fullName}:claude/a`
       fakes.forge.branches.add(key)
       fakes.forge.diffs.set(key, {

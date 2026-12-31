@@ -509,7 +509,9 @@ The fixer can file an issue for a problem outside its task: a permission or tool
 it lacks, a separate bug, or something wrong with Kaido. It is marked as filed by
 the fixer, and a fix for it needs your approval, unless you turn on "Fix what the
 fixer files itself" under **Rules**. A change in another repository needs that
-one on the list above. Triage still comes first.
+one on the list above. What the fixer only noticed for another repository, such
+as code worth sharing, is filed for the app that uses that repository, and a fix
+for it always needs your approval. Triage still comes first.
 Choose under **Settings, Fixer** which app gets the problems with Kaido itself;
 without one they stay on the run.
 

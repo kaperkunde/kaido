@@ -327,7 +327,7 @@ export async function handleAsk(db: Db, request: Request): Promise<Response> {
  * The poll with what the session said by a tool as its last message, before
  * anything is taken out of that. Words of its own that are an end Kaido knows
  * are newer and count instead, and so does a message it was sent after its call
- * (`toldAt`). A question goes when it `pushed` more after it, as in
+ * (`toldAt`). What stopped it goes when it `pushed` more after it, as in
  * `withAsked`. Fails only where `pushed` does.
  */
 export async function withSaid<Poll extends FixerPoll>(
@@ -357,7 +357,8 @@ export async function withSaid<Poll extends FixerPoll>(
   } else {
     // Stopped by the usage limit, it goes on later.
     if (saysLimit(text)) return asIs
-    if (asked.ask) {
+    // It stopped for something, with a question or without.
+    if (readAbandon(asked.said)?.reason === "needs_person") {
       const more = await pushed()
       if (!more.ok) return more
       if (more.pushed) return asIs

@@ -5,7 +5,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { UNTRUSTED_APPROVAL } from "@/lib/strings/review"
 
-import { approvedAhead, asksForChange } from "./companion"
+import { approvedAhead, askedElsewhere } from "./companion"
 import { fromFixer, sendKeys } from "./findings"
 
 /**
@@ -21,7 +21,9 @@ export async function findingNeedsPerson(
   repoId: string | null,
 ): Promise<string | null> {
   if (!(await fromFixer(db, issueId))) return null
-  if (await asksForChange(db, issueId)) {
+  const elsewhere = await askedElsewhere(db, issueId)
+  if (elsewhere === "aside") return FINDING.elsewhereApproval
+  if (elsewhere) {
     return repoId !== null &&
       (await approvedAhead(db, issueId, repoId)) &&
       (await fromTrusted(db, issueId))
