@@ -279,14 +279,17 @@ the sessions. Without, the fixer stops and asks in its last message.
 A fix sometimes needs something the repositories do not have, such as an entry in
 an error tracker. If you run a [PCP](https://github.com/kaperkunde/pcp), connect it
 under Settings > PCP: you sign in there and choose which servers Kaido may reach.
-Then switch it on for an app, on its Fix setup page. All of it is optional:
-without a PCP, Kaido works in full and names it nowhere else. An agent can ask for
-both over MCP (`connect_pcp`, `propose_fixer_tools`) and gives you a link: you say
-yes there, once for all the apps and tools it lists.
+From then on the fixers of every app may ask for its tools. You can turn that off
+for an app, on its Fix setup page. All of it is optional: without a PCP, Kaido
+works in full and names it nowhere else. An agent can ask over MCP to connect one
+(`connect_pcp`) and to allow tools for apps (`propose_fixer_tools`), and gives you
+a link: you say yes there, once for all the apps and tools it lists.
 
 - A fixer starts with no tool allowed. Each call it asks for waits on the issue,
   with the tool, the arguments and the reason. Allow it once, always for this app,
   or say no; the fixer goes on with your answer.
+- Before it leaves you a step, such as a setting on a service, a fixer looks for a
+  tool that does it and asks for that.
 - Triage may look at which tools there are, but can call none. It names those a
   fix will need, and a fixer can ask for one ahead too. Those not on the app's
   list you can allow for that one fix, with any arguments, on the same card as

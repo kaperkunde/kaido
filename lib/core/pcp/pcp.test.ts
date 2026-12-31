@@ -103,18 +103,15 @@ async function connect(orgId: string) {
   expect(done).toEqual({ ok: true, declined: false })
 }
 
-/** A repository of an app; `on`: connected, and its fixers may ask. */
+/** A repository of an app; `on`: connected, so its fixers may ask. */
 async function setUp(on = true) {
-  const repo = await bench.repo({ parallelFixes: 3 })
+  const repo = await bench.repo({ parallelFixes: 4 })
   const { app } = await test.db.appRepo.findFirstOrThrow({
     where: { repoId: repo.id },
     include: { app: true },
   })
   const of = { orgId: repo.orgId, slug: app.slug }
-  if (on) {
-    await connect(repo.orgId)
-    await turnToolsOn(test.db, of)
-  }
+  if (on) await connect(repo.orgId)
   return { repo, app, of }
 }
 
@@ -641,19 +638,23 @@ it("takes out PCP's tokens, and not words that begin like one", () => {
 })
 
 describe("a fixer", () => {
-  it("is told of tools only where a person let it ask", async () => {
+  it("is told of tools once a PCP is connected, unless that is off", async () => {
     const at = await setUp(false)
-    // Also where it is switched on, as after disconnecting.
-    await turnToolsOn(test.db, at.of)
-    const without = await fix(at)
-    expect(without.task).not.toMatch(/pcp|api\/v1\/tools/i)
-    await restrictTools(test.db, { ...at.of, off: true }, bench.now())
+    const nothing = /pcp|api\/v1\/tools|search for a tool/i
+    expect((await fix(at)).task).not.toMatch(nothing)
     await connect(at.repo.orgId)
-    expect((await fix(at)).task).not.toMatch(/pcp|api\/v1\/tools/i)
+    expect((await fix(at)).task).toContain("https://kaido.example/api/v1/tools")
+    await test.db.toolKey.deleteMany()
+    await restrictTools(test.db, { ...at.of, off: true }, bench.now())
+    // Connecting anew does not turn it on.
+    await disconnectPcp(test.db, at.repo.orgId, bench.now())
+    await connect(at.repo.orgId)
+    expect((await fix(at)).task).not.toMatch(nothing)
     expect(await test.db.toolKey.count()).toBe(0)
     await turnToolsOn(test.db, at.of)
     const { id, key, task } = await fix(at)
     expect(task).toContain("https://kaido.example/api/v1/tools")
+    expect(task).toContain("Before you leave a step to a person")
     const run = await read(id)
     expect(run.taskText).not.toContain(key)
     expect(task).not.toMatch(/kd_(ask|tools)_/)

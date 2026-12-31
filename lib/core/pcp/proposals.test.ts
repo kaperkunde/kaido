@@ -189,7 +189,18 @@ describe("asking for tools", () => {
   })
 
   describe("of a connected one", () => {
-    beforeEach(() => signIn())
+    beforeEach(async () => {
+      await signIn()
+      for (const slug of [shop, blog]) {
+        await restrictTools(test.db, { orgId, slug, off: true }, new Date())
+      }
+    })
+
+    it("has nothing to give to an app whose fixers may only ask", async () => {
+      await makeApp(test.db, { orgId, slug: "fresh" })
+      expect(await has("fresh")).toEqual([true, []])
+      expect((await ask([{ app: "fresh" }])).data.state).toBe("given")
+    })
 
     it("gives nothing before one yes, and then all of it", async () => {
       const { data } = await ask(both())

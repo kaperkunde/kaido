@@ -10,7 +10,7 @@ import {
 } from "vitest"
 
 import { overrides } from "@/lib/core/overrides"
-import { turnToolsOn } from "@/lib/core/pcp/apps"
+import { restrictTools } from "@/lib/core/pcp/apps"
 import { finishPcp, startPcp } from "@/lib/core/pcp/connection"
 import { PCP } from "@/lib/strings/pcp"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -92,7 +92,8 @@ async function setUp({ connected = true, on = true } = {}) {
       },
       now,
     )
-    if (on) await turnToolsOn(test.db, { orgId: org.id, slug: app.slug })
+    const of = { orgId: org.id, slug: app.slug }
+    if (!on) await restrictTools(test.db, { ...of, off: true }, now)
     pcp.asked.length = 0
   }
   return { repo, issue }
