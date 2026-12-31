@@ -120,8 +120,8 @@ import {
 } from "@/lib/core/fix/findings"
 import { isWorkflow, readProtectedWhy } from "@/lib/core/fix/protected"
 import {
+  judgeScripts,
   judgeWorkflowChange,
-  riskyScripts,
   type Judged,
 } from "@/lib/core/fix/workflow-judge"
 import { isAttached, readsForPull } from "@/lib/core/repos/reads"
@@ -523,12 +523,17 @@ async function failingOn(db: Db, linked: Linked, run: PullRun) {
 }
 
 const protectedFor = (repo: Repo) => [
-  // Nothing that runs the checks is merged without a person who saw it.
+  // Nothing that runs the checks is merged before a person or the model saw it.
   ...new Set([...repo.protectedPaths, PROTECTED_WORKFLOWS]),
 ]
 
-/** Why its files need a person who looks at this very one, or null. */
+/**
+ * Why its files need a person who looks at this very one, or null. Changes to
+ * workflows alone do only where the model finds harm in them, in a repository
+ * that lets it judge them.
+ */
 export async function protectedIn(
+  db: Db,
   repo: Repo,
   linked: Linked,
   { base, head }: { base: string; head: string },
@@ -541,8 +546,17 @@ export async function protectedIn(
   }
   const isProtected = picomatch(protectedFor(repo), { dot: true })
   const hit = diff.files.filter((file) => isProtected(file))
+  if (hit.length === 0) return ok({ why: null })
+  const why = JUDGE.protected(oneLine(hit.join(", ")))
+  if (!repo.judgeWorkflows || !repo.mergeWorkflows || !hit.every(isCi)) {
+    return ok({ why })
+  }
+  const change = { ...linked, base, head }
+  const answer = await judgeWorkflowChange(db, repo.id, change, diff.changes)
+  if (!answer.ok) return answer
+  const { judged } = answer
   return ok({
-    why: hit.length > 0 ? JUDGE.protected(oneLine(hit.join(", "))) : null,
+    why: judged.fine ? null : `${why}. ${WORKFLOW_JUDGE.asks(judged.why)}`,
   })
 }
 
@@ -576,7 +590,8 @@ async function whyPerson(
   if (sharedHead(run.headRef, repo, listed)) {
     return ok({ why: PULL_RUN.shared })
   }
-  return protectedIn(repo, linked, { base: run.baseRef, head: run.headSha })
+  const range = { base: run.baseRef, head: run.headSha }
+  return protectedIn(db, repo, linked, range)
 }
 
 /** Closes what was judged out of date, unless it is a person's after all. */
@@ -647,16 +662,17 @@ async function ciChanged(
 
 /**
  * What the fixer changed that a workflow runs to publish, deploy or use
- * secrets, where Kaido judges its workflow changes: nobody saw it either.
+ * secrets, and that the model does not find fine, where it judges workflows.
  */
 async function scriptsChanged(
+  db: Db,
   repo: Repo,
   linked: Linked,
   range: { base: string; head: string },
   changes: ForgeFileChange[],
 ): Promise<Result<{ found: { files: string[]; why: string } | null }>> {
   return repo.judgeWorkflows && repo.mergeWorkflows
-    ? riskyScripts({ ...linked, ...range }, changes)
+    ? judgeScripts(db, repo.id, { ...linked, ...range }, changes)
     : ok({ found: null })
 }
 
@@ -1842,6 +1858,7 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     return
   }
   const scripts = await scriptsChanged(
+    db,
     repo,
     linked,
     { base: run.baseRef, head: pushed },
@@ -2023,17 +2040,17 @@ export async function finishMerge(
   }
   const { ciFiles } = held
   if (ciFiles.length > 0) {
-    // Never by a verdict or a rule, also where the file only moved away.
+    const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
     if (run.mergeBy === null) {
-      const files = oneLine(ciFiles.join(", "))
-      await end(db, run, now, "stopped", JUDGE.protected(files))
-      return
-    }
-    const { mergeWorkflows } = await db.repo.findUniqueOrThrow({
-      where: { id: run.repoId },
-      select: { mergeWorkflows: true },
-    })
-    if (!mergeWorkflows) {
+      // By a verdict or a rule: only what the model finds fine.
+      const range = { base: run.baseRef, head: run.headSha }
+      const seen = await protectedIn(db, repo, linked, range)
+      if (!seen.ok) return forgeTrouble(db, run, now, seen.message)
+      if (seen.why) {
+        await end(db, run, now, "stopped", seen.why)
+        return
+      }
+    } else if (!repo.mergeWorkflows) {
       await end(db, run, now, "passed", PULL_RUN.onGithub)
       return
     }
@@ -2042,7 +2059,7 @@ export async function finishMerge(
     const answer = await judgeFixers(db, run, linked, held.files)
     if (answer && !answer.ok) return forgeTrouble(db, run, now, answer.message)
     const judged = answer && answer.judged
-    if (!judged?.routine) {
+    if (!judged?.fine) {
       const why = judged && WORKFLOW_JUDGE.asks(judged.why)
       const noted =
         why && !run.protectedWhy?.includes(why)
@@ -2061,7 +2078,7 @@ export async function finishMerge(
       if (noted) await end(db, noted, now, "passed", said)
       return
     }
-    // Routine: the press they gave covers it.
+    // Fine: the press they gave covers it.
     const goesOn = await movePull(
       db,
       run,
@@ -2112,7 +2129,7 @@ export async function finishMerge(
         prNumber: run.prNumber,
         base: run.baseRef,
         headSha: run.headSha,
-        workflows: run.mergeBy !== null && ciFiles.some(isWorkflowFile),
+        workflows: ciFiles.some(isWorkflowFile),
         pullRunId: run.id,
       },
       now,
@@ -2141,7 +2158,7 @@ export async function finishMerge(
     // Everything else goes without that permission.
     {
       squashFirst: true,
-      workflows: run.mergeBy !== null && ciFiles.some(isWorkflowFile),
+      workflows: ciFiles.some(isWorkflowFile),
     },
   )
   if (!result.ok && result.code === "NO_WORKFLOWS") {
@@ -2342,7 +2359,7 @@ async function takeOver(
     }
     const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
     const range = { base: run.baseRef, head: sha }
-    const scripts = await scriptsChanged(repo, linked, range, ci.changes)
+    const scripts = await scriptsChanged(db, repo, linked, range, ci.changes)
     if (!scripts.ok) return forgeTrouble(db, run, now, scripts.message)
     changes = [...ci.files, ...(scripts.found?.files ?? [])]
     asks = scripts.found && WORKFLOW_JUDGE.asks(scripts.found.why)

@@ -101,7 +101,7 @@ async function decide(
   if (pr.draft) return fail("CONFLICT", MERGE.draft)
   if (sha !== head || pr.base !== base) return fail("CONFLICT", MERGE.changed)
   if (action !== "close") {
-    const files = await protectedIn(repo, linked, { base, head })
+    const files = await protectedIn(db, repo, linked, { base, head })
     if (!files.ok) return files
     if (files.why) return fail("CONFLICT", TRIAGE.other(files.why))
   }

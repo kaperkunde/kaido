@@ -4,8 +4,8 @@ import { oneLine } from "./claude-sessions"
 
 /**
  * Protected files are not merged by Kaido alone. Where a person wanted the work,
- * a session may still change one kind: what runs the checks. The routine ones of
- * those can merge without a person (`workflow-judge.ts`).
+ * a session may still change one kind: what runs the checks. Those can merge
+ * without a person where the model finds them fine (`workflow-judge.ts`).
  */
 
 /** Files with secrets, or globs for them: off limits whoever asks. */
@@ -19,7 +19,7 @@ const MARK = "Protected:"
 const WHY_MAX = 300
 
 /** For a session on work that a person wanted. */
-export const WORKFLOW_RULE = `- A person wanted this. If it needs a change to files matching \`${PROTECTED_WORKFLOWS}\`, make it yourself: do not ask. A person merges it. Never skip or weaken a check, widen permissions, or use a secret in a new place. Then start your note with a line \`${MARK} <which files and why, in one sentence>\`.`
+export const WORKFLOW_RULE = `- A person wanted this. If it needs a change to files matching \`${PROTECTED_WORKFLOWS}\`, make it yourself: do not ask. It is looked at before it merges. Never skip or weaken a check, widen permissions, or use a secret in a new place. Then start your note with a line \`${MARK} <which files and why, in one sentence>\`.`
 
 export const PUSHED_WORKFLOW_RULE =
   "- A pushed workflow can run with the repository's secrets before anybody looks: least permissions, no trigger that gives a fork's code secrets."

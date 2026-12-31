@@ -189,8 +189,7 @@ export async function installationToken(
 
 /**
  * For the one merge or branch update of a workflow change that a person
- * pressed for, that is a routine one of the fixer, or that the target branch has
- * already: this repository only, and never kept. Null: the permission is
+ * pressed for, that the model finds fine, or that the target branch has already: this repository only, and never kept. Null: the permission is
  * missing. It is asked anew, so one accepted a moment ago counts.
  */
 export async function workflowToken(

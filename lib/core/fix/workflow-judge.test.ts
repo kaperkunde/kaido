@@ -29,7 +29,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { requestMerge } from "@/lib/core/pulls/merge"
 
 import { queueFixRun } from "./queue"
-import { WORKFLOW_TOOL } from "./workflow-judge"
+import { judgeWorkflowChange, WORKFLOW_TOOL } from "./workflow-judge"
 
 vi.mock("@/lib/core/review/hooks", () => ({ fixRunSettled: vi.fn() }))
 
@@ -48,16 +48,10 @@ jobs:
       - run: bash scripts/x.sh
 `
 const BY_HAND = "@@ -2 +2,2 @@ on:\n   pull_request:\n+  workflow_dispatch:"
-const BY_HAND_NIGHTLY = "@@ -2 +2,2 @@ on:\n   schedule:\n+  workflow_dispatch:"
 const READS = `permissions: { contents: read }\n${WORKFLOW}`
-const NIGHTLY = READS.replace(
-  "pull_request:",
-  "schedule: [{ cron: 1 1 * * * }]",
-)
 /** The whole file before, where it is another one. */
 const BEFORE: Record<string, string> = {
   [BY_HAND]: READS,
-  [BY_HAND_NIGHTLY]: NIGHTLY,
 }
 /** The whole file after each of them. */
 const AFTER: Record<string, string> = {
@@ -67,7 +61,6 @@ const AFTER: Record<string, string> = {
 ${WORKFLOW}`,
   [GRANTS]: `permissions: { contents: write }\n${WORKFLOW}`,
   [BY_HAND]: READS.replace("jobs:", "  workflow_dispatch:\njobs:"),
-  [BY_HAND_NIGHTLY]: NIGHTLY.replace("jobs:", "  workflow_dispatch:\njobs:"),
 }
 
 const change = (patch: string, path = CI): ForgeFileChange => ({ path, patch })
@@ -102,14 +95,14 @@ describe("a workflow change of the fixer", () => {
     fakes = useFakes()
     bench.reset()
     asked = 0
-    gives = { verdict: "routine", why: "It cancels outdated runs." }
+    gives = { verdict: "fine", why: "It cancels outdated runs." }
     prompt = ""
     llm.setScript((request) => {
       asked++
       prompt = JSON.stringify(request)
       return gives
         ? { calls: [{ name: WORKFLOW_TOOL, args: gives }] }
-        : { text: "Routine!" }
+        : { text: "Fine!" }
     })
     await test.db.organization.deleteMany()
     await test.db.modelState.deleteMany()
@@ -197,7 +190,7 @@ describe("a workflow change of the fixer", () => {
     return read()
   }
 
-  it("merges like any other where it is routine, and is judged once", async () => {
+  it("merges like any other where it is fine, and is judged once", async () => {
     const run = await pushed([
       change("@@ -1 +1 @@\n+a", "src/a.ts"),
       change(CANCELS),
@@ -215,40 +208,75 @@ describe("a workflow change of the fixer", () => {
     const run = await pushed([change(patch), SCRIPT])
     expect(run.state).toBe("merged")
     expect(prompt).toContain("actions/checkout@v4.1.0 # root@host")
-    expect(prompt).toContain("run by a workflow: scripts/x.sh")
-  })
-
-  it("merges a start by hand, and shows the model the whole workflow", async () => {
-    expect((await pushed([change(BY_HAND)])).state).toBe("merged")
-    expect(asked).toBe(1)
+    expect(prompt).toContain("File scripts/x.sh, which a workflow runs")
     expect(prompt).toContain(`All of ${CI} after the change`)
-    expect(prompt).toContain("run: bash scripts/x.sh")
   })
 
   it.each<[string, string, string]>([
-    ["publishes", BY_HAND, "npm publish"],
-    ["reaches another system", BY_HAND, "ssh box ./restart"],
-    ["runs what cannot be followed", BY_HAND_NIGHTLY, 'bash "$1"'],
-  ])(
-    "asks a person about a start by hand of a script that %s",
-    async (_, patch, script) => {
-      const why = patch === BY_HAND ? "byHand" : "byHandOpen"
-      expect(await pushed([change(patch)], {}, "human", script)).toMatchObject({
-        state: "pr_for_human",
-        outcome: expect.stringContaining(WORKFLOW_JUDGE[why]),
+    ["what it may do", GRANTS, "contents: write"],
+    ["what starts it", BY_HAND, "workflow_dispatch:"],
+  ])("leaves it to the model where that changes %s", async (_, patch, has) => {
+    expect((await pushed([change(patch)])).state).toBe("merged")
+    expect(asked).toBe(1)
+    expect(prompt).toContain(has)
+  })
+
+  it("tells the model what the scripts of a workflow reach", async () => {
+    const run = await pushed([change(BY_HAND)], {}, "human", "npm publish")
+    expect(run.state).toBe("merged")
+    expect(prompt).toContain(`The scripts that ${CI} runs publish`)
+  })
+
+  describe("that is a whole file", () => {
+    const NEW = ".github/workflows/new.yml"
+    const at = (path: string, before: string | null, after: string | null) =>
+      fakes.forge.texts.set(`acme/web:${path}`, { before, after })
+    const judge = async (one: ForgeFileChange) => {
+      const repo = await makeRepo(test.db, {
+        appId: (await makeApp(test.db)).id,
+      })
+      const range = { repo: "acme/web", base: "main", head: "topic" }
+      const change = { forge: fakes.forge, ...range }
+      const answer = await judgeWorkflowChange(test.db, repo.id, change, [one])
+      return answer.ok ? answer.judged : answer.message
+    }
+
+    it("is judged where it is new, gone, moved or no workflow", async () => {
+      at(NEW, null, WORKFLOW)
+      expect(await judge(change("+on:", NEW))).toEqual({ fine: true })
+      at(NEW, WORKFLOW, null)
+      expect(await judge(change("-on:", NEW))).toEqual({ fine: true })
+      expect(prompt).toContain("It is not there any more.")
+      at(NEW, null, WORKFLOW)
+      at("docs/a.yml", WORKFLOW, null)
+      const moved = { path: NEW, from: "docs/a.yml", patch: null }
+      expect(await judge(moved)).toEqual({ fine: true })
+      expect(prompt).toContain(`File ${NEW}, which was docs/a.yml`)
+      at(".github/dependabot.yml", "version: 1", "version: 2")
+      expect(await judge(change("+a", ".github/dependabot.yml"))).toEqual({
+        fine: true,
+      })
+      expect(asked).toBe(4)
+    })
+
+    it("is a person's where the model cannot be shown it", async () => {
+      expect(await judge(change("+on:", NEW))).toEqual({
+        fine: false,
+        why: WORKFLOW_JUDGE.unread,
+      })
+      fakes.forge.texts.set(`acme/web:${NEW}`, null)
+      expect(await judge(change("+on:", NEW))).toMatchObject({ fine: false })
+      at(NEW, WORKFLOW, `${WORKFLOW}# a\r      - run: b\n`)
+      expect(await judge(change("+# a", NEW))).toEqual({
+        fine: false,
+        why: WORKFLOW_JUDGE.unreadable,
       })
       expect(asked).toBe(0)
-    },
-  )
-
-  it("asks the model where pull requests run that already", async () => {
-    const run = await pushed([change(BY_HAND)], {}, "human", 'bash "$1"')
-    expect(run.state).toBe("merged")
-    expect(asked).toBe(1)
+    })
   })
 
   it("asks a person where the change is too long to read whole", async () => {
-    const patch = `${CANCELS}\n+# ${"a".repeat(20_000)}`
+    const patch = `${CANCELS}\n+# ${"a".repeat(120_000)}`
     AFTER[patch] = AFTER[CANCELS]!
     expect(await pushed([change(patch)])).toMatchObject({
       state: "pr_for_human",
@@ -272,13 +300,19 @@ describe("a workflow change of the fixer", () => {
   })
 
   describe("with a script that a workflow runs", () => {
-    const asks = WORKFLOW_JUDGE.scripts("scripts/x.sh")
+    const asks = WORKFLOW_JUDGE.asks("It sends a token away.")
 
     it.each<["human" | "ai", ForgeFileChange[]]>([
       ["human", [SCRIPT]],
       ["ai", [SCRIPT]],
       ["human", [change(CANCELS), SCRIPT]],
-    ])("is a person's where that publishes (%#)", async (source, changes) => {
+    ])("is judged where that publishes (%#)", async (source, changes) => {
+      const fine = await pushed(changes, {}, source, "npm publish")
+      expect(fine).toMatchObject({ state: "merged", protectedFiles: [] })
+      expect(asked).toBe(1)
+      expect(prompt).toContain("File scripts/x.sh")
+
+      gives = { verdict: "person", why: "It sends a token away." }
       const run = await pushed(changes, {}, source, "npm publish")
       expect(run).toMatchObject({
         state: "pr_for_human",
@@ -286,8 +320,7 @@ describe("a workflow change of the fixer", () => {
         protectedWhy: expect.stringContaining(asks),
       })
       expect(run.protectedFiles).toHaveLength(1)
-      expect(asked).toBe(0)
-      expect(merges()).toEqual([])
+      expect(merges()).toHaveLength(1)
     })
 
     it.each<[Partial<Prisma.RepoUncheckedCreateInput>, string]>([
@@ -300,7 +333,7 @@ describe("a workflow change of the fixer", () => {
     })
   })
 
-  it("asks a person, and says why, where the model finds it is not", async () => {
+  it("asks a person, and says why, where the model finds harm in it", async () => {
     gives = { verdict: "person", why: "It runs a script from a new site." }
     const run = await pushed([change(CANCELS)])
     expect(run).toMatchObject({
@@ -310,15 +343,6 @@ describe("a workflow change of the fixer", () => {
       protectedWhy: expect.stringContaining("to save time. Look at that"),
     })
     expect(merges()).toEqual([])
-  })
-
-  it("asks a person about security whatever the model would say", async () => {
-    const run = await pushed([change(GRANTS)])
-    expect(run).toMatchObject({
-      state: "pr_for_human",
-      outcome: expect.stringContaining(WORKFLOW_JUDGE.permissions),
-    })
-    expect(asked).toBe(0)
   })
 
   it("asks a person where the model gives no usable answer", async () => {
@@ -388,20 +412,19 @@ describe("a workflow change of the fixer", () => {
       return bench.run(repo.id)
     }
 
-    it("merges at that press where it is routine", async () => {
+    it("merges at that press where it is fine", async () => {
       expect((await fixed(CANCELS)).state).toBe("merged")
       expect(merges()).toMatchObject([
         { args: [1, expect.anything(), { workflows: true }] },
       ])
     })
 
-    it("takes one more press for a script that publishes", async () => {
+    it("takes one more press for a script that does harm", async () => {
+      gives = { verdict: "person", why: "It sends a token away." }
       expect(await fixed("", true, [SCRIPT])).toMatchObject({
         state: "passed",
         protectedFiles: ["scripts/x.sh"],
-        protectedWhy: expect.stringContaining(
-          WORKFLOW_JUDGE.scripts("scripts/x.sh"),
-        ),
+        protectedWhy: expect.stringContaining("It sends a token away."),
       })
       expect(merges()).toEqual([])
       const other = await fixed("", false, [SCRIPT])
@@ -412,10 +435,11 @@ describe("a workflow change of the fixer", () => {
       [GRANTS, true],
       [CANCELS, false],
     ])("takes one more press where not (%#)", async (patch, on) => {
+      gives = { verdict: "person", why: "It may write for no reason." }
       const run = await fixed(patch, on)
       expect(run).toMatchObject({ state: "passed", protectedFiles: [CI] })
       expect(
-        run.protectedWhy?.includes(WORKFLOW_JUDGE.permissions) ?? false,
+        run.protectedWhy?.includes("It may write for no reason.") ?? false,
       ).toBe(on)
       expect(merges()).toEqual([])
     })

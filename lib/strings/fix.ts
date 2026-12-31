@@ -106,9 +106,9 @@ export const SETUP = {
     "Kaido may merge workflow changes after a person presses Merge",
   mergeWorkflowsHint:
     "For files under .github only. Off: they are merged on GitHub.",
-  judgeWorkflows: "Merge the fixer's routine workflow changes without asking",
+  judgeWorkflows: "Let the AI judge workflow changes",
   judgeWorkflowsHint:
-    "Only for work a person wanted. The AI judges changes to concurrency, caching, time limits, names, job order or the version of a tool. In a workflow that can only read and has no secrets, it also judges a manual start and the version of a container image. Everything else in a workflow still asks you, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
+    "It reads what a change to a workflow does, or to a script that a workflow runs to publish, deploy or use secrets. One it finds fine merges like any other once its checks pass. One it finds harmful or suspicious, or cannot judge, asks you and says why. In a fix that no person wanted, workflow changes always ask you.",
   noWorkflows:
     "The GitHub App lacks the “Workflows” permission, so this does not work yet for workflow files.",
   secrets: "Secrets in what the fixer is told",
@@ -362,41 +362,15 @@ export const CHECKS = {
     "What you have now did not come back to you before, so it does not mean that a repair of yours failed. Below, oldest first, is what came back earlier and what you said you did about it. Keep those repairs.",
 }
 
-/** Why a change to workflows is not merged as routine (`workflow-judge.ts`). */
+/** Why a change to workflows waits for a person (`workflow-judge.ts`). */
 export const WORKFLOW_JUDGE = {
   /** After the names of the files. */
   asks: (why: string) => `Look at that before you merge: ${why}`,
-  permissions: "it changes what a workflow is permitted to do.",
-  secrets: "it changes something about secrets, tokens or passwords.",
-  triggers: "it changes what starts a workflow.",
-  byHand:
-    "it lets people start a workflow by hand that can change, publish or deploy something, or that has secrets.",
-  byHandOpen:
-    "it lets people start a workflow by hand, and Kaido cannot follow all that its scripts run.",
-  deploy: "it changes where a job publishes or deploys to.",
-  weaker: "it can let a check pass that failed, or run in fewer cases.",
-  newAction: "it uses an action that is new, or another version of one.",
-  command: "it changes a command that a workflow runs.",
-  env: "it changes the variables that a workflow runs with.",
-  machine: "it changes what kind of machine a job runs on.",
-  image: "it changes a container or a service that a job uses.",
-  needs: "it changes which jobs wait for each other, so one can be skipped.",
-  cancels:
-    "it changes when a run that can publish, deploy or use secrets is cut off.",
-  lessTime:
-    "it gives a job that can publish, deploy or use secrets less time, so it can be cut off.",
-  other: "it changes something that Kaido does not know as routine.",
   unreadable: "it has a workflow that Kaido cannot read for sure.",
-  wholeFile: "it adds, removes or renames a whole workflow.",
-  otherFiles: "it changes files under .github that are not workflows.",
   unread: "Kaido could not read the change.",
   tooLarge: "the change is too large for Kaido to judge.",
   /** Before `asks`, where no protected file changed. */
   runs: "It changes files that a workflow runs.",
-  scripts: (files: string) =>
-    `a workflow runs ${files}, which can publish, deploy or read secrets.`,
-  mayRun: (files: string) =>
-    `a workflow could run ${files}: Kaido cannot follow all that its scripts run.`,
   noAnswer: "the AI could not judge the change.",
   notPermitted:
     "Its checks passed, but the GitHub App lacks the “Workflows” permission to merge a workflow change.",

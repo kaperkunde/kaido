@@ -26,7 +26,7 @@ import {
   runsUnmerged,
   SECRET,
   WORKFLOWS,
-} from "./workflow-rules"
+} from "./workflow-read"
 
 /**
  * Which changed files outside `.github` the workflows run: those that a step
@@ -205,20 +205,18 @@ const followSteps = (
   )
 
 /**
- * Whether what a workflow runs publishes, deploys or reaches another system, as
- * far as its scripts can be followed. "open": they cannot, and no pull request
- * runs them before it is merged, so a start by hand would be new for them.
+ * Whether the scripts that a workflow runs publish, deploy, use secrets or reach
+ * another system, as far as they can be followed.
  */
 export async function scriptsReach(
   change: Change,
   workflow: string,
   texts: ForgeFileText[],
-): Promise<Result<{ reach: boolean | "open" }, CompareErrorCode>> {
+): Promise<Result<{ reach: boolean }, CompareErrorCode>> {
   const scripts = packageScripts(
     texts.find(({ path }) => path === PACKAGE)?.after,
   )
-  const steps = stepsOf(workflow)
-  const followed = await followSteps(change, steps, scripts)
+  const followed = await followSteps(change, stepsOf(workflow), scripts)
   if (!followed.ok) return followed
   const reach = followed.trails
     .flatMap(({ texts }) => texts)
@@ -226,10 +224,7 @@ export async function scriptsReach(
       (text) =>
         DELIVERS.test(text) || GIVES_SECRETS.test(text) || reachesOut(text),
     )
-  const open =
-    steps.some(({ pieces }) => pieces === null) ||
-    followed.trails.some((trail) => trail.open !== null)
-  return ok({ reach: reach || (open && !runsUnmerged(workflow) && "open") })
+  return ok({ reach })
 }
 
 /** Text and pictures, whatever names them. */
