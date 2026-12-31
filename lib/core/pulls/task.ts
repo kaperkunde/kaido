@@ -61,6 +61,11 @@ export const CLOSE_SURE_MARK = "KAIDO-CLOSE-SURE:"
 /** Fine in itself, but a step outside the code comes before the merge. */
 export const STEP_MARK = "KAIDO-FIRST:"
 
+/** Of a dependency bot's update: until what it waits. Kaido holds it so long. */
+export const HOLD_UNTIL_MARK = "KAIDO-HOLD:"
+/** Of such an update: this version should never be taken. A person decides. */
+export const IGNORE_MARK = "KAIDO-IGNORE:"
+
 /** The tools of `lib/core/session-mcp.ts` that end such a session. */
 export const PULL_END_TOOLS = [
   "ask_person",
@@ -95,6 +100,8 @@ export type PullTaskInput = Instructions & {
   knownStep?: string | null
   /** What Kaido's opinion says is wrong with it, to be put right first. */
   toFix?: string | null
+  /** A dependency bot opened it. */
+  update?: boolean
   draft: boolean
   conflicts: boolean
   failing: FailedCheck[]
@@ -151,6 +158,17 @@ const CONFLICT_RULES = [
   "- Keep what both sides are for. Afterwards the pull request changes for users what it changed before, and nothing that the base branch brought is lost.",
   `- Push nothing and ask a person, as said below under \`${ABANDON_MARK} needs_person\`, only where the two sides contradict each other so that somebody has to choose, or where solving it changes what the pull request does. Say in the form which of these it is and between what. Recommend \`fix\`, with the way you would go in its answer.`,
   "- Where an earlier session asked that and the person said to go on, they chose the way it recommended: go that way and do not ask again.",
+]
+
+/** `asked`: a person wants this one, so nothing holds it without them. */
+const updateRules = (asked: boolean) => [
+  "- A bot offers this update of a dependency. Where it fails, first decide whether this version should be taken at all: the newest one is sometimes wrong, because another dependency or this code does not work with it. Read its release notes, and which versions the packages that depend on it allow. Then do one of these:",
+  "  Take it: get it green and end as these rules say. Your note says under Cause why this version is right.",
+  asked
+    ? "  Let it wait, where something else has to come first, like support for it in another package: push nothing and ask a person, as said below under needs_person. Say until what."
+    : `  Hold it, where something else has to come first, like support for it in another package: push nothing and start your last message with \`${HOLD_UNTIL_MARK}\` and, in one or two plain sentences, until what it waits and why. Kaido then puts it on hold by itself, until the bot offers another version or its checks pass.`,
+  `  Ignore this version, where it should never be taken: push nothing and start your last message with \`${IGNORE_MARK}\` and why, in one or two plain sentences. Kaido asks a person, and their yes closes it: that is how Renovate and Dependabot are told not to offer a version again. A rule against closing is about closing without that yes.`,
+  "  A close is not enough where later versions will not do either, or where the bot opens it again, as Renovate does with a group of updates that names no version. Then its settings need a rule for this package. Do not add that here: report it as a problem of this repository, as said below, with the package, the versions and the setting that fits by the bot's documentation, and let this one wait for it.",
 ]
 
 const quote = (text: string, label: string, maxLength: number) =>
@@ -257,6 +275,9 @@ export function buildPullTask(input: PullTaskInput): string {
     "- Only add commits: never rebase, amend or force-push.",
     PULL_BASE_RULE,
     ...(input.conflicts ? CONFLICT_RULES : []),
+    ...(input.update
+      ? updateRules(input.askedFor || Boolean(input.askedInChat))
+      : []),
     "- Do not open a pull request, and do not merge, close or comment on this one.",
     "- Never get a check green by skipping, deleting or weakening a test or a check.",
     "- First find the cause yourself. How to solve it is your decision: make the smallest change that does.",
@@ -311,6 +332,16 @@ const NO_REASON = "It did not say why."
 /** Why the session left the pull request alone, or null if it did not say. */
 export const readLeft = (message: string | undefined) =>
   after(LEFT_MARK, message)
+
+/** Until what an update waits, and why, or null. */
+export const readHoldUntil = (message: string | undefined) =>
+  given(after(HOLD_UNTIL_MARK, message))
+
+/** Why this version of an update should be ignored, or null. */
+export const readIgnore = (message: string | undefined) =>
+  given(after(IGNORE_MARK, message))
+
+const given = (why: string | null) => (why === null ? null : oneLine(why))
 
 /**
  * Why it should be closed, or null if the session did not say so. Without a

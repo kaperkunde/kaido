@@ -113,7 +113,7 @@ it("has a question and an answer when the pull request needs a fix first", async
 
 it("gives a bot's pull request to the fixer, which nobody has to triage", async () => {
   const { orgId } = await setup([
-    { number: 50, author: "renovate", checks: "failed" },
+    { number: 50, author: "other[bot]", checks: "failed" },
   ])
   const { cards } = await listPullCards(test.db, orgId, {})
   const [card] = cards

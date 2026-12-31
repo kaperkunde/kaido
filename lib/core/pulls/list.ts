@@ -40,12 +40,14 @@ import { pullAsk } from "./ask"
 import { blockOf, githubPullUrl } from "./block"
 import {
   conflictCapReached,
+  failingUpdate,
   leftConflicts,
   leftTo,
   onlyConflicts,
   ruleCapReached,
   sharedHead,
   triesOf,
+  wasAt,
 } from "./care"
 import { holds, mergesItself } from "./claims"
 import { draftWhy, type KnownRepo } from "./draft"
@@ -73,6 +75,7 @@ import {
   waitsOutside,
 } from "./store"
 import { comesFirst, waitingTurns } from "./turns"
+import { carriedBy, checksAreIn } from "./update"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -252,10 +255,11 @@ export async function listOpenPulls(
   const chosen = repoId ? repos.filter((repo) => repo.id === repoId) : repos
   const githubWeb = githubHost(app?.htmlUrl).web
 
-  // Whether its conflicts are solved now depends on the others there.
+  // Whether the fixer takes it up now depends on the others there.
   const byItself = !chosen.some((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items).some(
-      (pull) => pull.number === number && onlyConflicts(pull),
+      (pull) =>
+        pull.number === number && (onlyConflicts(pull) || failingUpdate(pull)),
     ),
   )
   const found: (Found & {
@@ -429,14 +433,21 @@ export async function listOpenPulls(
     ).map((row) => [`${row.repoId}#${row.prNumber}`, row] as const),
   )
 
-  // Then the fixer takes up no more conflicts by itself.
-  const spent =
+  // Then the fixer takes up nothing more by itself, or no more conflicts.
+  const dayOver =
     org?.pullCare === true &&
-    found.some(onlyConflicts) &&
-    ((await ruleCapReached(db, orgId, now, org.pullRunsPerDay)) ||
+    found.some((pull) => onlyConflicts(pull) || failingUpdate(pull)) &&
+    (await ruleCapReached(db, orgId, now, org.pullRunsPerDay))
+  const spent =
+    dayOver ||
+    (org?.pullCare === true &&
+      found.some(onlyConflicts) &&
       (await conflictCapReached(db, orgId, now, org.pullRunsPerDay)))
   /** Whose conflicts the fixer would solve now, and what their state is from. */
   const conflicting = new Map<Found, PullFacts>()
+  /** Failing updates that it takes up now, and those another one makes. */
+  const failingUpdates: Found[] = []
+  const carried: Found[] = []
   const listed = found.map((pull) => {
     const byApp =
       pull.provider === "github" &&
@@ -574,17 +585,20 @@ export async function listOpenPulls(
     const ownRuns = (runsOn.get(`${pull.repoId}#${pull.number}`) ?? []).map(
       ([, run]) => run,
     )
-    const solves =
+    const besides = found.filter(
+      (other) => other.repoId === pull.repoId && !other.closed,
+    )
+    const takesUp =
       care &&
-      onlyConflicts(pull) &&
-      !unsolved &&
+      (onlyConflicts(pull)
+        ? !unsolved
+        : failingUpdate(pull) && !wasAt(ownRuns, pull.headSha)) &&
       !sharedHead(pull.head, pull.from, {
         defaultBranch: pull.from.pullRequestSnapshot?.mainBranch ?? null,
-        pullRequests: found.filter(
-          (other) => other.repoId === pull.repoId && !other.closed,
-        ),
+        pullRequests: besides,
       }) &&
       triesOf(ownRuns, pull, false).allowed
+    const carrier = takesUp ? carriedBy(pull, besides) : null
     const draft =
       pull.draft && !merged && !closed
         ? draftWhy(pull, { repo: pull.repo, repos: known })
@@ -597,6 +611,7 @@ export async function listOpenPulls(
       waitsFor,
       needsYou,
       solves: alone,
+      updates,
     }: Standing = merged || closed
       ? { waitsFor: null, needsYou: false }
       : batch
@@ -628,7 +643,9 @@ export async function listOpenPulls(
             requiredChecks: pull.requiredChecks,
             draft: draft?.says,
             care,
-            solves,
+            solves: takesUp,
+            updates: takesUp,
+            carried: carrier,
             unsolved:
               pullRun && unsolved
                 ? oneLine(
@@ -661,7 +678,9 @@ export async function listOpenPulls(
       needsYou && github && !permission
         ? pullAsk({
             title: pull.title,
-            form: ended ? pullRun!.ask : null,
+            // An update that was only rebased is asked about as before.
+            form:
+              ended || (close && !close.older) ? (pullRun?.ask ?? null) : null,
             change,
             know: toKnow({
               pull,
@@ -698,9 +717,9 @@ export async function listOpenPulls(
     const own = holdsBy.get(`${pull.repoId}#${pull.number}`)
     const held =
       issue?.heldAt && issue.status !== "closed"
-        ? { by: issue.heldByName, at: issue.heldAt }
+        ? { by: issue.heldByName, at: issue.heldAt, why: null }
         : own
-          ? { by: own.byName, at: own.at }
+          ? { by: own.byName, at: own.at, why: own.why }
           : null
     const rests = pullRun ? restsUntil(pullRun, now) : null
     const facts: PullFacts = {
@@ -749,12 +768,24 @@ export async function listOpenPulls(
         ? "now"
         : alone
           ? (left?.who ?? (spent ? "day_limit" : "now"))
-          : null,
+          : updates
+            ? carrier
+              ? "pull_request"
+              : dayOver
+                ? "day_limit"
+                : "now"
+            : null,
+      ...(carrier ? { after: afterPull(carrier) } : {}),
       looking: opinion?.state === "looking",
       createdAt: new Date(pull.createdAt),
     }
     const state = pullState(facts, fixer)
     if (alone && !left && !held) conflicting.set(pull, facts)
+    if (updates && !held) {
+      if (carrier) carried.push(pull)
+      // Without its diff nobody knows yet whether another one makes it.
+      else if (checksAreIn(pull) && pull.bumps) failingUpdates.push(pull)
+    }
     const goesOnAt =
       state.reason === "update_age"
         ? rests
@@ -808,7 +839,9 @@ export async function listOpenPulls(
       closed,
       ready: !merged && !closed && waitsFor === null,
       notStarted: notStarted(pull, pull.requiredChecks),
-      waitsFor,
+      waitsFor: held?.why ?? waitsFor,
+      /** Until what the fixer put it on hold, in its words. Untrusted. */
+      heldFor: held?.why ?? null,
       /** When it goes on by itself, where that is known. */
       goesOnAt: goesOnAt?.toISOString() ?? null,
       // One answer for the list, the counts and the card.
@@ -816,7 +849,8 @@ export async function listOpenPulls(
       hold,
       step,
       // Its rule only says what happens anyway.
-      opinion: (alone || repairs) && opinion?.byRule ? null : opinion,
+      opinion:
+        (alone || repairs || updates) && opinion?.byRule ? null : opinion,
       toFix: toFix ? OPINION.fixFirst(toFix.summary ?? "") : null,
       protectedChange:
         touched && !merged && !closed
@@ -884,14 +918,14 @@ export async function listOpenPulls(
   const all = inTurn.filter(
     (pull) => number === undefined || pull.number === number,
   )
-  const headsOf = (rows: Map<Found, unknown>) =>
-    [...rows.keys()].map(({ repoId, number, headSha: head }) => ({
+  const headsOf = (rows: Iterable<Found>) =>
+    [...rows].map(({ repoId, number, headSha: head }) => ({
       repoId,
       number,
       head,
     }))
-  const behind = headsOf(turns)
-  const toSolve = headsOf(conflicting).filter(
+  const behind = headsOf([...turns.keys(), ...carried])
+  const toSolve = headsOf(conflicting.keys()).filter(
     (pull) =>
       !behind.some(
         (one) => one.repoId === pull.repoId && one.number === pull.number,
@@ -933,7 +967,12 @@ export async function listOpenPulls(
     },
     /** Whose conflicts the fixer is to solve now, unasked (./conflicts). */
     toSolve,
-    /** Whose conflicts wait until another one is merged (./turns). */
+    /** Bots' updates that fail, to be taken up now, unasked (./updates). */
+    toUpdate: headsOf(failingUpdates),
+    /**
+     * Those that wait until another one is merged: their conflicts would come
+     * back (./turns), or it makes the same update.
+     */
     behind,
     repositories: repos.map((repo) => ({
       id: repo.id,

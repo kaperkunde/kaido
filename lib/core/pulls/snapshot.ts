@@ -66,6 +66,8 @@ const item = z.object({
   ciFiles: z.array(z.string()).nullable().default(null),
   /** The files it changes, some of very many. Null: not read yet. */
   files: z.array(z.string()).nullable().default(null),
+  /** The versions it writes, a line each (./update). Null: not read yet. */
+  bumps: z.array(z.string()).nullable().default(null),
   /**
    * The main branch's commit that this head was last seen missing from; empty
    * where it was missing once and has to be looked up again. Null: this head
@@ -113,6 +115,7 @@ export function toStored(pull: ForgeOpenPullRequest): StoredPull {
     databases: null,
     ciFiles: null,
     files: null,
+    bumps: null,
     missingFrom: null,
     inMain: false,
     closed: false,

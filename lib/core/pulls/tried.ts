@@ -2,6 +2,7 @@
 
 /** What is known of the runs on a pull request, to count its tries. */
 export const TRIED = {
+  title: true,
   state: true,
   trigger: true,
   attempts: true,

@@ -19,6 +19,7 @@ export const BUTTON = {
   triage: "Triage",
   fix: "Fix",
   close: "Close",
+  ignore: "Ignore version",
   hold: "Hold",
   resume: "Resume",
   reopen: "Reopen",

@@ -1,6 +1,11 @@
 import type { Db } from "@/lib/db"
 
-import { careForConflicts, conflictCapReached, ruleCapReached } from "./care"
+import {
+  careForSome,
+  conflictCapReached,
+  onlyConflicts,
+  ruleCapReached,
+} from "./care"
 import { listOpenPulls } from "./list"
 import { storedPulls } from "./snapshot"
 
@@ -39,7 +44,9 @@ export async function solveConflicts(db: Db, now: Date): Promise<void> {
       const filter = { repoId, limit: 0 }
       const { toSolve } = await listOpenPulls(db, orgId, filter, now)
       const heads = new Map(toSolve.map((pull) => [pull.number, pull.head]))
-      if (heads.size > 0) await careForConflicts(db, repoId, heads, now)
+      if (heads.size > 0) {
+        await careForSome(db, repoId, { heads, fits: onlyConflicts }, now)
+      }
     } catch (error) {
       // Only the class of error: a message may carry a title.
       console.error(

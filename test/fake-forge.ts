@@ -315,6 +315,14 @@ export function fakeForge(): FakeForge {
                   : runs.length
                     ? ("passed" as const)
                     : ("none" as const),
+            // Some failed, and others are still to come.
+            ...(runs.some((run) => run.state === "failed")
+              ? {
+                  pending: runs
+                    .filter((run) => run.state === "pending" && !run.stopped)
+                    .map((run) => run.name),
+                }
+              : {}),
             conflicts: pr.mergeable === null ? null : !pr.mergeable,
             createdAt: new Date("2026-12-01T00:00:00Z"),
           }

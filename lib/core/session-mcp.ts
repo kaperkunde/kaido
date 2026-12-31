@@ -54,6 +54,10 @@ import {
   readClose,
   readLeft,
   readStep,
+  HOLD_UNTIL_MARK,
+  IGNORE_MARK,
+  readHoldUntil,
+  readIgnore,
   STEP_MARK,
 } from "@/lib/core/pulls/task"
 import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
@@ -575,11 +579,22 @@ const OUTCOMES = [
   "close_sure",
   "close_ask",
   "step_first",
+  "hold_update",
+  "ignore_update",
   "verdict_merge",
   "verdict_fix",
   "verdict_close",
   "verdict_person",
 ] as const
+
+/** These push nothing. */
+const NO_WORK: string[] = [
+  "leave",
+  "close_sure",
+  "close_ask",
+  "hold_update",
+  "ignore_update",
+] satisfies (typeof OUTCOMES)[number][]
 
 const endPullRequestWork = defineTool({
   ...shared,
@@ -592,7 +607,7 @@ const endPullRequestWork = defineTool({
     outcome: z
       .enum(OUTCOMES)
       .describe(
-        "pushed: you pushed commits. leave: nothing should be done, or you cannot do it. close_sure: nothing useful is left in it, every change compared. close_ask: it has no use any more, but you are not sure. step_first: fine in itself, but a step outside the code comes before the merge. Where your task asks for a verdict, one of verdict_merge, verdict_fix, verdict_close and verdict_person, or step_first.",
+        "pushed: you pushed commits. leave: nothing should be done, or you cannot do it. close_sure: nothing useful is left in it, every change compared. close_ask: it has no use any more, but you are not sure. step_first: fine in itself, but a step outside the code comes before the merge. Only where your task offers it, for a bot's update: hold_update, it waits until what why says; ignore_update, this version should never be taken. Where your task asks for a verdict, one of verdict_merge, verdict_fix, verdict_close and verdict_person, or step_first, hold_update or ignore_update.",
       ),
     why: words(900, "Why, or which step, in one or two plain sentences.")
       .optional()
@@ -619,7 +634,13 @@ const endPullRequestWork = defineTool({
         return { problem: "outcome: this task asks for no verdict." }
       }
       // A person who asks for the merge meanwhile takes the verdict's place.
-      if (!verdict && outcome !== "step_first" && pull.judging && !pull.merge) {
+      const always = ["step_first", "hold_update", "ignore_update"]
+      if (
+        !verdict &&
+        !always.includes(outcome) &&
+        pull.judging &&
+        !pull.merge
+      ) {
         return { problem: "outcome: this task asks for a verdict." }
       }
       if (outcome === "pushed" ? !args.note : !why) {
@@ -627,7 +648,7 @@ const endPullRequestWork = defineTool({
           problem: `${outcome === "pushed" ? "note" : "why"}: is missing.`,
         }
       }
-      if (args.note && ["leave", "close_sure", "close_ask"].includes(outcome)) {
+      if (args.note && NO_WORK.includes(outcome)) {
         return { problem: `note: with ${outcome} you push nothing.` }
       }
       const problem = args.note && noteProblem(args.note)
@@ -652,6 +673,16 @@ const endPullRequestWork = defineTool({
             reads: (text) => readClose(text)?.sure === sure,
           }
         }
+        case "hold_update":
+          return {
+            said: `${HOLD_UNTIL_MARK} ${why}`,
+            reads: (text) => readHoldUntil(text) !== null,
+          }
+        case "ignore_update":
+          return {
+            said: `${IGNORE_MARK} ${why}`,
+            reads: (text) => readIgnore(text) !== null,
+          }
         case "step_first":
           return {
             said: `${STEP_MARK} ${why}${below}`,
