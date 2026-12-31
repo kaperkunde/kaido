@@ -616,7 +616,7 @@ function assemble(input: TaskInput, short: boolean) {
   const blocks: string[] = []
   let used = 0
   let trimmed = 0
-  /** What the first report lost, in characters. */
+  /** What the first report and the newest lost, in characters. */
   let shortened = 0
   for (const [index, report] of wanted.entries()) {
     const label = `report ${index + 1}`
@@ -625,14 +625,15 @@ function assemble(input: TaskInput, short: boolean) {
       label,
       input.trusted ? FIXER_TASK_MAX : REPORT_MAX,
     )
-    // The first one is what it is all about: rather short than left out.
-    const over = block.length + 1 - room
-    if (index === 0 && !input.trusted && over > 0) {
+    // The first is what it is all about, and the newest how it stands now:
+    // rather short than left out.
+    const over = used + block.length + 1 - room
+    if (index <= 1 && !input.trusted && over > 0) {
       const length = Math.min(scrub(report).length, REPORT_MAX)
       const left = length - over - TRIMMED
       if (left >= REPORT_MIN) {
         block = quote(report, label, left)
-        shortened = over
+        shortened += over
       }
     }
     if (used + block.length + 1 > room) {

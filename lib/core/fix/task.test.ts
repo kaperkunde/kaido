@@ -487,6 +487,22 @@ describe("the fixer's task", () => {
     expect(task).not.toContain("report-number-1 ")
     expect(task).toContain("Rules:")
   })
+
+  it("shortens the newest report rather than leave it out", () => {
+    const first = `first ${"x".repeat(3000)}`
+    const rest =
+      FIXER_TASK_MAX - buildTask({ ...input, reports: [first] }).length
+    const newest = `newest ${"y".repeat(3900)}`
+    // Rules that leave room for only a part of it.
+    const comments = ["c".repeat(Math.max(0, rest - 2500))]
+    const task = buildTask({ ...input, comments, reports: [first, newest] })
+    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(task).toContain(first)
+    expect(task).toContain("newest yyy")
+    expect(task).toContain("[trimmed]")
+    expect(task).not.toContain("left out for length")
+    expect(task).toContain("KAIDO-CHANGE")
+  })
 })
 
 /** The boundaries are random: without them two tasks can be compared. */
