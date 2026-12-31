@@ -20,7 +20,6 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
-import { fileAndWait } from "./filed-wait"
 import { readFindings } from "./findings"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
@@ -267,18 +266,11 @@ describe("the wait for its version", () => {
     expect(asked).toEqual([])
   })
 
-  it("is kept where a person files the change for a private repository", async () => {
+  it("is kept where the change is asked for from a private repository", async () => {
     const at = await setUp({}, true)
     await say(at.id, asks(at.kit.fullName))
     const finding = await test.db.fixerFinding.findFirstOrThrow()
-    expect(finding).toMatchObject({ held: "private", package: KIT })
-    const filed = await fileAndWait(test.db, {
-      orgId: at.orgId,
-      findingId: finding.id,
-      by: "Kim",
-      now,
-    })
-    expect(filed).toMatchObject({ ok: true, runWaits: true })
+    expect(finding).toMatchObject({ held: null, package: KIT })
     await solve(at, (await read(at.id)).waitingForIssueId!)
     await pass()
     expect((await card(at)).state.reason).toBe("package")

@@ -120,7 +120,13 @@ import {
 } from "./failures"
 import { tellChange } from "./changed"
 import { goingOnWithout, namesPrivate } from "./companion"
-import { apart, issueToWaitFor, keepFindings, toldLine } from "./findings"
+import {
+  apart,
+  issueToWaitFor,
+  keepFindings,
+  privateHere,
+  toldLine,
+} from "./findings"
 import {
   chooseFixer,
   environmentAt,
@@ -705,7 +711,9 @@ async function start(
       (await hiddenFrom(db, inTaskIds, repo)) ||
       (await hiddenFromAny(db, inTaskIds, pairs.mayBePublic)) ||
       (evidence.internal && repo.private !== true) ||
-      (repo.private !== true && (await fromPrivateRepo(db, issue.id, repo.id))),
+      (repo.private !== true &&
+        (await fromPrivateRepo(db, issue.id, repo.id))) ||
+      (await privateHere(db, issue.id, repo)),
     wanted: verdict?.source === "human",
     neededBy: await goingOnWithout(db, issue.id),
     comments: comments.shown.map(({ body }) => body),
