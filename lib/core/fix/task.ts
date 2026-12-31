@@ -13,6 +13,7 @@ import {
   TEST_RULE,
   WAIT,
 } from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 
 import { accessRules } from "./access-call"
 import type { AccessAnswer } from "./access"
@@ -484,7 +485,8 @@ export const teamComment = (body: string, number: number) =>
   `Team comment ${number}:\n${scrub(body)}`
 
 /**
- * `short` leaves out what each repository holds, how to ask for one, how to
+ * `short` leaves out what each repository holds, how to clone a public one or
+ * ask for another, how to
  * recommend closing the issue, how to set a question apart or ask it by a call,
  * what to do about a log it cannot open, when to merge the base branch, how much
  * to test, what to do about a test that was broken before, where scratch files
@@ -553,6 +555,7 @@ function assemble(input: TaskInput, short: boolean) {
             ? []
             : [
                 CLOSE_RULE,
+                CLONE_PUBLIC_RULE,
                 input.accessCall
                   ? accessRules(input.accessCall, Boolean(input.toolCall))
                   : NEEDS_REPO_RULE,

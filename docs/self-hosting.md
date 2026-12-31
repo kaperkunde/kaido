@@ -248,7 +248,9 @@ Triage picks the repositories a fix reads before it starts, and the issue says
 which. A fixer that finds it needs another one asks through `POST /api/v1/access`
 of your Kaido, and works on meanwhile. One on the app's list, or linked to the
 app, it gets at once if everybody behind the issue is trusted, unless it is
-private and the fix may be public. For the rest the issue asks you, with one
+private and the fix may be public. A public one it may clone without asking, and
+if it asks for one that Kaido's GitHub App sees, it gets that the same way. For
+the rest the issue asks you, with one
 card for all that the fix waits for. The fixer clones what you allow. If it
 cannot, it goes on in a new session that has it.
 
@@ -487,6 +489,10 @@ told, and looks there when it needs to. It is told to change nothing in them.
 - A private one is left out where the repository being worked on may be public.
 - What only one app's fixes need belongs on that app's own list, in its fix
   setup. Triage gives those to a fix that needs them.
+- Where fixes in one repository always need another, such as an app and the
+  server it calls, say so under **Rules**: "Fixes in acme/app also read
+  acme/server." Triage then names it with each fix there. It has to be on the
+  app's list or linked in Kaido.
 
 ### When something stood in the fixer's way
 
