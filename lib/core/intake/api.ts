@@ -33,6 +33,8 @@ export const LIMITS = {
 } satisfies Record<string, RateLimit>
 
 export const MAX_BODY_BYTES = 64 * 1024
+/** With log files, which JSON makes longer: a quote or a line end takes two. */
+export const MAX_REPORT_BYTES = 3 * 1024 * 1024
 
 /** Only this is kept of an address: enough to group reports, not to read it. */
 export function hashIp(ip: string): string {
@@ -87,8 +89,11 @@ export function limited(key: string, limit: RateLimit): Response | null {
 }
 
 /** The body as text, or null when it is longer than the limit. */
-export async function readBody(request: Request): Promise<string | null> {
-  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
+export async function readBody(
+  request: Request,
+  max = MAX_BODY_BYTES,
+): Promise<string | null> {
+  if (Number(request.headers.get("content-length")) > max) {
     return null
   }
   if (!request.body) return ""
@@ -99,7 +104,7 @@ export async function readBody(request: Request): Promise<string | null> {
     const { done, value } = await reader.read()
     if (done) break
     size += value.byteLength
-    if (size > MAX_BODY_BYTES) {
+    if (size > max) {
       await reader.cancel()
       return null
     }
@@ -108,12 +113,12 @@ export async function readBody(request: Request): Promise<string | null> {
   return Buffer.concat(chunks).toString("utf8")
 }
 
-/** The body as the schema has it, or the answer that says what is wrong. */
+/** A report's body as the schema has it, or the answer that says what is wrong. */
 export async function readInput<T>(
   request: Request,
   schema: z.ZodType<T>,
 ): Promise<T | Response> {
-  const raw = await readBody(request)
+  const raw = await readBody(request, MAX_REPORT_BYTES)
   if (raw === null) {
     return problemResponse(413, "INVALID", "The request is too large.")
   }
@@ -200,6 +205,7 @@ export async function handleReport(
       input.reporterTrusted && found.key.trustedAt ? found.key.id : undefined,
     issueNumber: input.issueId,
     metadata: input.metadata,
+    logs: input.logs,
     ipHash,
     sendKey,
   })
@@ -221,6 +227,13 @@ export async function handleReport(
           : result.outcome,
       ...(input.reporterTrusted
         ? { trusted: result.report.vouchedKeyId !== null }
+        : {}),
+      ...(input.logs?.length
+        ? {
+            logs: await db.reportLog.count({
+              where: { reportId: result.report.id },
+            }),
+          }
         : {}),
     },
     { status: 201 },

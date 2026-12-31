@@ -121,7 +121,15 @@ export async function seedDemo(db: Db): Promise<void> {
   })
 
   const addIssue = async (
-    { text, hours }: { text: string; hours: number },
+    {
+      text,
+      hours,
+      logs,
+    }: {
+      text: string
+      hours: number
+      logs?: { name: string; text: string; bytes: number }[]
+    },
     data: Partial<Prisma.IssueUncheckedCreateInput>,
   ) => {
     const createdAt = ago(hours)
@@ -132,7 +140,7 @@ export async function seedDemo(db: Db): Promise<void> {
       lastReportAt: createdAt,
       ...data,
     })
-    await makeReport(db, {
+    const report = await makeReport(db, {
       issueId: issue.id,
       reporterId: reporter.id,
       channel: "portal",
@@ -140,6 +148,11 @@ export async function seedDemo(db: Db): Promise<void> {
       text,
       createdAt,
     })
+    if (logs) {
+      await db.reportLog.createMany({
+        data: logs.map((log) => ({ ...log, reportId: report.id })),
+      })
+    }
     await db.activityEntry.create({
       data: { issueId: issue.id, type: "created", createdAt },
     })
@@ -151,6 +164,14 @@ export async function seedDemo(db: Db): Promise<void> {
     {
       text: "The search finds nothing when I type a trailing space.\n\nSteps: search for “mug ”, press Enter.",
       hours: 1,
+      logs: [
+        {
+          name: "app.log",
+          text: "10:02:11 [search] query of 4 characters\n10:02:11 [search] 0 results\n",
+          bytes: 184_320,
+        },
+        { name: "crash-2026-12-31.txt", text: "No crash.\n", bytes: 10 },
+      ],
     },
     { title: "Search ignores results after a trailing space" },
   )

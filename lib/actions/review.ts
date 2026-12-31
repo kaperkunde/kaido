@@ -4,6 +4,7 @@ import {
   listIssues,
   exportIssuesCsv,
   getIssue,
+  getReportLog,
   listReviewQueue,
   approveSuggestion,
   setVerdict,
@@ -38,6 +39,7 @@ import { callAction } from "@/lib/server/action"
 export const listIssuesAction = callAction(listIssues)
 export const exportIssuesCsvAction = callAction(exportIssuesCsv)
 export const getIssueAction = callAction(getIssue)
+export const getReportLogAction = callAction(getReportLog)
 export const listReviewQueueAction = callAction(listReviewQueue)
 export const approveReviewAction = callAction(approveSuggestion)
 export const setVerdictAction = callAction(setVerdict)

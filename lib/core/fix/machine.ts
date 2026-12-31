@@ -210,6 +210,7 @@ import {
   readHandover,
 } from "./handover"
 import { evidenceFor } from "./evidence"
+import { logsFor } from "./log-call"
 import { findingNeedsPerson, untrustedNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
@@ -708,6 +709,7 @@ async function start(
       reasoning && (await namesPrivate(db, run, reasoning)) ? null : reasoning,
     reports: used.map((report) => report.text),
     evidence,
+    logs: await logsFor(db, inTaskIds),
     baseBranch: run.baseBranch,
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),

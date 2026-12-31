@@ -68,7 +68,13 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       where: { issueId },
       orderBy: { createdAt: "asc" },
       take: REPORTS_SHOWN,
-      include: { reporter: true },
+      include: {
+        reporter: true,
+        logs: {
+          select: { id: true, name: true, bytes: true },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        },
+      },
     }),
     db.watcher.groupBy({
       by: ["channel"],
@@ -192,6 +198,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       mergeKind: report.mergeKind,
       similarity: report.similarity,
       createdAt: report.createdAt.toISOString(),
+      logs: report.logs,
     })),
     watchers: {
       total: count("webhook") + count("email") + count("forge") + count("none"),

@@ -5,6 +5,7 @@ import { fromKeyless } from "@/lib/core/fix/keyless"
 import { liveRun } from "@/lib/core/fix/live"
 import { findingNeedsPerson } from "@/lib/core/fix/origin"
 import { CLOSED_UNMERGED } from "@/lib/core/fix/states"
+import { copyLogs } from "@/lib/core/intake/logs"
 import { issueTitle } from "@/lib/core/issues/labels"
 import type { Decider } from "@/lib/core/contracts/seams"
 import { copyRef, originOf } from "@/lib/core/trust/copies"
@@ -156,6 +157,17 @@ export async function reopenWith(
       (copy) => !there.some(({ forgeRef }) => forgeRef === copy.forgeRef),
     )
     await tx.report.createMany({ data: missing })
+    const made = await tx.report.findMany({
+      where: {
+        issueId: target.id,
+        forgeRef: { in: missing.map((copy) => copy.forgeRef) },
+      },
+      select: { id: true, forgeRef: true },
+    })
+    for (const { id, forgeRef } of made) {
+      const from = copies.findIndex((copy) => copy.forgeRef === forgeRef)
+      await copyLogs(tx, reports[from]!.id, id)
+    }
     await tx.issue.update({
       where: { id: target.id },
       data: {

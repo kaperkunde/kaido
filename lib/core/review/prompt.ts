@@ -5,6 +5,7 @@ import { upTo } from "@/lib/core/fix/cut"
 import type { DeliveryChoice } from "@/lib/core/fix/delivery"
 import { scrub } from "@/lib/core/fix/scrub"
 import type { ReadOption } from "@/lib/core/repos/reads"
+import { sizeOf } from "@/lib/strings/logs"
 import {
   quoteUntrusted as quote,
   UNTRUSTED_RULE,
@@ -104,6 +105,8 @@ export type PromptIssue = {
     kind: string
     text: string
     metadata: unknown
+    /** The files that came with it: triage gets no more than this. */
+    logs?: { name: string; bytes: number }[]
     createdAt: Date
     /** Who wrote it, as Kaido says it (lib/core/trust/describe). */
     from?: string[]
@@ -379,6 +382,16 @@ export function issueMessage(input: {
       lines.push(
         "Metadata:",
         quoteUntrusted(JSON.stringify(report.metadata), { maxLength: 500 }),
+      )
+    }
+    if (report.logs?.length) {
+      lines.push(
+        "Log files came with it. You cannot read them; the team and a fixer can. Do not ask the reporter for logs that are here:",
+        quoteUntrusted(
+          report.logs
+            .map(({ name, bytes }) => `${name}, ${sizeOf(bytes)}`)
+            .join("\n"),
+        ),
       )
     }
   })

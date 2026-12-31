@@ -61,6 +61,7 @@ export async function handleKeylessReport(
     app,
     text: input.text,
     email: input.email ?? "",
+    logs: input.logs,
     honeypot: "",
     ip,
     sendKey,

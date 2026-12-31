@@ -104,6 +104,30 @@ reason.
 - Outages and failing main branches open and close by themselves, so no verdict
   opens one.
 
+## Log files of a report
+
+- An app can send log files with a report (`lib/core/intake/logs.ts`), in the
+  same request: so they are stored with it or not at all, and one sent again is
+  no second case. They are JSON strings, which keeps them text.
+- They stay with the team. They have a table of their own (`ReportLog`), so what
+  copies or shows a report's text elsewhere (the forge, status pages, mails,
+  webhooks) does not have them. A new reader has to ask for them by name.
+- `scrub` takes secrets and addresses out before they are stored, not where they
+  are shown: nobody needs the rest, and no reader can forget it.
+- Triage is told their names and sizes only. A fix's task has the same and how to
+  get one (`lib/core/fix/log-call.ts`): `GET /api/v1/logs/<id>` with the run's
+  key, into a file that the session searches. It gives only the logs that the
+  run's own task names, so a trusted run gets no stranger's.
+- A trusted request's logs do go to its fixer, unlike its metadata: they are what
+  the team sends them for. They are quoted as untrusted all the same.
+- A session without a key (a reproducer, a short task, an install it cannot
+  reach) is told that there are logs it cannot open.
+- An admin opens one as plain text at `/api/logs/<id>`, never as a page of Kaido.
+- They are deleted after 30 days, and with their report. A copy of a report on an
+  issue that is opened again has copies, with the same end.
+- What an app may hold is limited (`APP_LOGS_MAX`), apart for reports without a
+  key, since anybody can send those. Past that the report is kept without logs.
+
 ## Trusted requesters
 
 What a listed person asks for is fixed, whatever the AI issue reviewer would
@@ -1940,9 +1964,10 @@ that fills a seam there must keep honouring its override.
   after that asks in its last message.
 - Ten calls each time a session is started or sent on, good or bad.
 - With a leaked key somebody could put a wrong question on that run's card, so
-  that the run waits for a person, or use up its calls. The key reads nothing and
-  reaches no other run, and what comes in is untrusted like any words of a
-  session. An answer still takes a person's press.
+  that the run waits for a person, or use up its calls. The key reads nothing but
+  the logs that the run's task names and reaches no other run, and what comes in
+  is untrusted like any words of a session. An answer still takes a person's
+  press.
 - `/mcp/session` (`lib/core/session-mcp.ts`) has a tool for each way a fix or
   pull request session ends: `ask_person`, `end_without_change`, `wait_for`,
   `hand_over_change` and `end_pull_request_work`. `read_docs` gives a topic of the

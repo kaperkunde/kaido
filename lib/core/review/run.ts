@@ -439,6 +439,7 @@ export async function lookAt(
         include: {
           reporter: { select: { externalId: true } },
           repo: { select: { id: true, fullName: true } },
+          logs: { select: { name: true, bytes: true } },
         },
       },
       activity: {
