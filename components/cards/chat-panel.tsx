@@ -4,6 +4,7 @@ import { Button } from "@kaperkunde/ui/button"
 import { cn } from "@kaperkunde/ui/cn"
 import { FormError } from "@kaperkunde/ui/form-status"
 import { Textarea } from "@kaperkunde/ui/input"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useId, useRef, useState } from "react"
 import type { z } from "zod"
@@ -66,15 +67,18 @@ function Said({ message }: { message: Message }) {
 
 /**
  * The chat about an issue or a pull request: beside its card, and over the
- * whole screen on a phone. It starts with the open question.
+ * whole screen on a phone. It starts with the open question. Where its card left
+ * the page it stands alone.
  */
 export function ChatPanel({
   card,
   talk: { about, owner },
+  alone,
   onClose,
 }: {
   card: CardView
   talk: Talk
+  alone: boolean
   onClose: () => void
 }) {
   const id = useId()
@@ -85,7 +89,7 @@ export function ChatPanel({
   const [sending, setSending] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [button, setButton] = useState<Pressed>(null)
-  const end = useRef<HTMLDivElement>(null)
+  const end = useRef<HTMLLIElement>(null)
 
   const target = JSON.stringify(about)
   const read = useCallback(async () => {
@@ -137,11 +141,25 @@ export function ChatPanel({
   return (
     <section
       aria-labelledby={`${id}-title`}
-      className="bg-card border-border max-lg:fixed max-lg:inset-0 max-lg:z-50 flex min-h-0 flex-col lg:rounded-r-xl lg:border-l"
+      className={cn(
+        "bg-card border-border max-lg:fixed max-lg:inset-0 max-lg:z-50 flex min-h-0 flex-col",
+        alone
+          ? "lg:max-h-[80dvh] lg:w-[27.5rem] lg:rounded-t-xl lg:border lg:border-b-0 lg:shadow-lg"
+          : "lg:rounded-r-xl lg:border-l",
+      )}
     >
       <header className="border-border flex items-center justify-between gap-3 border-b px-4 py-2">
         <h2 id={`${id}-title`} className="min-w-0 text-base wrap-anywhere">
-          {CHAT.title(owner, card.name)}
+          {alone ? (
+            <Link
+              href={card.href}
+              className="text-primary inline-flex min-h-11 items-center hover:underline"
+            >
+              {CHAT.title(owner, card.name)}
+            </Link>
+          ) : (
+            CHAT.title(owner, card.name)
+          )}
         </h2>
         <Button
           variant="plain"
@@ -191,8 +209,8 @@ export function ChatPanel({
             />
           </li>
         )}
+        <li ref={end} aria-hidden />
       </ol>
-      <div ref={end} />
       <form
         className="border-border flex items-end gap-2 border-t p-4"
         onSubmit={(event) => {

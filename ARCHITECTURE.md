@@ -429,6 +429,10 @@ wizard does not take it for the user's own first app.
 
 - A person's text about an issue or pull request is stored (`Message`) before
   anything is done with it (`lib/core/chat/talk.ts`). One that fails keeps it.
+- What a person writes can move the issue, and so take its card to another list
+  or off the page. So the open chats live above the page
+  (`components/cards/chats.tsx`): each goes with its card, or stands alone in a
+  corner until it is closed or the person leaves the page.
 - The model that reads what the text asks for (`understand.ts`) gets that text,
   the state and the labels of the buttons, and no report, session or forge text
   but the open question, quoted. It picks one button or one of a few intents.

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next"
 
+import { ChatsProvider } from "@/components/cards/chats"
 import { AdminShell } from "@/components/shell/admin-shell"
 import { waitingForYou } from "@/lib/core/issues/waiting"
 import { listOpenPulls } from "@/lib/core/pulls/list"
@@ -43,7 +44,7 @@ export default async function AdminLayout({
       host={new URL(siteUrl()).host}
       version={packageJson.version.split(".").slice(0, 2).join(".")}
     >
-      {children}
+      <ChatsProvider org={org?.slug ?? null}>{children}</ChatsProvider>
     </AdminShell>
   )
 }
