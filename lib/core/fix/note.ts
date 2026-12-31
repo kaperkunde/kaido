@@ -24,18 +24,18 @@ const NOTHING =
   /^(?:none|no|n\/a|-+|nothing(?: (?:is|else|more|left|open|remains))*)?[\s.!]*$/i
 
 const IN_COMMIT =
-  "Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report."
+  "Put the same in the commit message, without its first line. There, leave out @names, issue numbers, links, addresses and words of a report."
 /** The note of a confidential issue's fix is for Kaido alone. */
 export const NOT_IN_COMMIT =
   "Put it nowhere else: not in the commit message either."
 
 const STILL_OPEN_RULE =
-  "  That last line is for a change that helps and does not do all that this issue asks for, like one that makes a fault rarer and leaves its cause: say what has to happen for the rest. The issue then stays open after the merge, and a person decides about it. Else leave the line out, as the merge closes the issue. Not for a problem apart from this issue, or for what you only could not check."
+  "  That last line is only for a change that does not do all that this issue asks for: say what has to happen for the rest. The issue then stays open after the merge, and a person decides about it. Not for a problem apart from this issue, or for what you only could not check."
 
 /** `short`: for a task with no room left. */
 export const noteRules = (confidential = false, short = false) =>
   [
-    `- When you have pushed a change, make your last message a short note for whoever merges it, in plain text like this, with nothing before it. ${confidential ? NOT_IN_COMMIT : IN_COMMIT}`,
+    `- When you have pushed a change, make your last message a note${short ? "" : " for whoever merges it,"} in plain text like this, with nothing before it. ${confidential ? NOT_IN_COMMIT : IN_COMMIT}`,
     NOTE_MARK,
     `What: what changes for users${short ? "" : ", in plain words"}.`,
     "Checked: how you checked it.",

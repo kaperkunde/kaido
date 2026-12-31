@@ -5,7 +5,11 @@ import { heardReply } from "@/lib/core/chat/session"
 import type { Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
-import type { Fixer, FixerPoll } from "@/lib/core/contracts/fixer"
+import {
+  FIXER_TASK_MAX,
+  type Fixer,
+  type FixerPoll,
+} from "@/lib/core/contracts/fixer"
 import type {
   ForgeAdapter,
   ForgeCheckRun,
@@ -70,7 +74,6 @@ import {
   readNeededTools,
   type AccessAnswer,
 } from "./access"
-import { accessCall } from "./access-call"
 import { cancelAccess } from "./access-open"
 import {
   ABANDON_MARK,
@@ -221,6 +224,8 @@ import { isHeld, pullIsHeld } from "./pause-held"
 import { repliesFor } from "./answered"
 import {
   buildTask,
+  crowdedBy,
+  earlierNotes,
   EXTRA_BRANCH_PREFIX,
   crowds,
   fitComments,
@@ -679,7 +684,6 @@ async function start(
     endTools,
     toolCall,
     toolsNamed,
-    accessCall: accessCall(askCall),
     repo: repo.fullName,
     appName: issue.app.name,
     issueNumber: issue.number,
@@ -752,7 +756,10 @@ async function start(
   // Without room for what goes for the other repository, it is asked for there.
   const { input, paired, reads } = fitPairs(taskInput, pairs.paired)
   // Said out loud, not sent short.
-  if (!input) return fail(db, run, now, INSTRUCTIONS.noRoom)
+  if (!input) {
+    const words = INSTRUCTIONS.noRoom(FIXER_TASK_MAX, crowdedBy(taskInput))
+    return fail(db, run, now, words)
+  }
   const task = buildTask(input)
   const inTask = input.comments.length
   const [first, rest] = [
@@ -810,8 +817,8 @@ async function start(
     environmentId: environmentAt(repo, seat.id),
   })
   const session =
-    started.ok && restIds.length > 0
-      ? await withRest(db, starting, started, inTask)
+    started.ok && (restIds.length > 0 || input.notesLater)
+      ? await withRest(db, starting, started, input)
       : started
   if (!session.ok) {
     const limit = limitInError(session.message, now)
@@ -963,16 +970,24 @@ async function withRest<T extends { externalId: string }>(
   db: Db,
   run: FixRun,
   session: T,
-  inTask: number,
+  input: TaskInput,
 ): Promise<Result<T>> {
+  const inTask = input.comments?.length ?? 0
   const { externalId } = session
   const sent = await sendWaiting(
     db,
     { ...run, sessionId: externalId },
     (comments) =>
       [
-        COMMENTS.rest,
-        ...comments.map((body, index) => teamComment(body, inTask + index + 1)),
+        ...(input.notesLater ? [COMMENTS.earlier, earlierNotes(input)] : []),
+        ...(comments.length > 0
+          ? [
+              COMMENTS.rest,
+              ...comments.map((body, index) =>
+                teamComment(body, inTask + index + 1),
+              ),
+            ]
+          : []),
       ].join("\n\n"),
   )
   if (sent.ok) return { ...session, ok: true }

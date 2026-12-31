@@ -52,39 +52,37 @@ export type PullWait = { pull: number; until: "settled"; note: string }
 export type ToolWait = { until: "answered"; access: boolean; note: string }
 export type Wait = FixWait | IssueWait | PullWait | ToolWait
 
-/** What a task says about waiting, for the issues that can be waited for. */
-export function waitRules(issues: number[], trusted: boolean): string {
-  const names = issues.join(", ")
-  return [
-    "- Other fixes here run at the same time. Working on the same file is no reason to wait: clashes are solved afterwards. Wait for another fix only when yours depends on it: it has the same cause, it changes an interface or schema you need, or it rewrites the very code you must change.",
-    "  Decide that once you know the cause and before you change anything. Then push nothing and make your last message exactly this, with nothing before it and no code block:",
-    `  ${WAIT_MARK} <Kaido issue number> merged`,
-    "  <why, and what you found so far>",
+/** Another fix here that is under way, for the issues that can be waited for. */
+const fixWait = (issues: number[] | null, trusted: boolean) =>
+  [
+    `  \`${WAIT_MARK} <Kaido issue number> merged\`: another fix here has the same cause, changes an interface or schema you need, or rewrites the very code you must change. You can wait for: ${issues?.join(", ") ?? "those that your task names"}. Working on the same file is no reason: clashes are solved afterwards.`,
     ...(trusted
       ? []
       : [
-          "  With pull_request in place of merged, you go on as soon as it has a pull request, and build on that.",
+          `  \`${WAIT_MARK} <Kaido issue number> pull_request\`: the same${issues ? "" : ", only where your task has it"}, but you go on as soon as it has a pull request, and build on that.`,
         ]),
-    `  You can wait for: ${names}. This session goes on by itself when the wait is over.`,
   ].join("\n")
-}
 
-/** What a task says about waiting for an issue, whoever fixes it and where. */
-export const ISSUE_WAIT_RULES = [
-  "- Your change may be of no use before another Kaido issue is fixed and live, also one of another app or repository. If you know its number, wait for it and ask nobody. A report that says so is not enough: check that yours depends on it. Do that before you change anything. Then push nothing and make your last message exactly this, with nothing before it and no code block:",
-  `  ${WAIT_MARK} <Kaido issue number> live`,
-  "  <why, and what you found so far>",
-  "  For an issue about Kaido itself, which gave you this task, write kaido before the number. This session goes on by itself when the wait is over.",
-  "  If you need it in a new version of a package, write `live in <npm name>`, also if it is merged: Kaido waits for npm. Ask nobody to publish it.",
-].join("\n")
-
-/** What a task says about a pull request that is there already. */
-export const PULL_WAIT_RULES = [
-  "- An open pull request of this repository can already make the change your issue needs, or one that yours is of no use without. Check that in its code: its title, or a report that says so, is not enough. Then do not make that change a second time, and do not end with needs_person to have it merged or its checks watched: Kaido watches it, and shows it to a person once it needs one. Decide that before you change anything. Then push nothing and make your last message exactly this, with nothing before it and no code block:",
-  `  ${WAIT_MARK} pull request <its number at the forge, not a Kaido issue number>`,
-  "  <why, and what you found so far>",
-  "  This session goes on by itself when it is merged or closed.",
-].join("\n")
+/**
+ * What a task says about waiting: for an issue, whoever fixes it and where, for
+ * a pull request that is there already, and for the `issues` under way here.
+ * `null`: those that the task names (`topics.ts`). `short`: only for those.
+ */
+export const waitRules = (
+  issues: number[] | null,
+  trusted: boolean,
+  short = false,
+) =>
+  [
+    "- Yours may have to wait for another change. Check in the code that it depends on that: a title, or a report that says so, is not enough. Decide it before you change anything. Then push nothing, ask nobody, do not make that change a second time, and make your last message exactly one of the lines below and, on the next line, why and what you found so far, with nothing before it and no code block. This session goes on by itself when the wait is over.",
+    ...(short
+      ? []
+      : [
+          `  \`${WAIT_MARK} <Kaido issue number> live\`: yours is of no use before that issue, also one of another app or repository, is fixed and live. For one about Kaido itself, which gave you this task, write kaido before the number. If you need it in a new version of a package, write \`live in <npm name>\`, also if it is merged: Kaido waits for npm.`,
+          `  \`${WAIT_MARK} pull request <its number at the forge, not a Kaido issue number>\`: an open one of this repository makes the change your issue needs, or one that yours is of no use without. Kaido watches it, and shows it to a person once it needs one.`,
+        ]),
+    ...(issues?.length !== 0 ? [fixWait(issues, trusted)] : []),
+  ].join("\n")
 
 /** What the session's last message waits for, or null. */
 export function readWait(message: string | undefined): Wait | null {

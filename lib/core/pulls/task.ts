@@ -35,6 +35,7 @@ import { FINDING } from "@/lib/strings/findings"
 import {
   BROKEN_TEST_RULE,
   CHECKS,
+  defaultRules,
   DIFF_RULE,
   PULL_BASE_RULE,
   READING_RULE,
@@ -44,7 +45,11 @@ import {
   WAITING_RULE,
 } from "@/lib/strings/fix"
 import { CLONE_PUBLIC_RULE, PUBLIC_RULE } from "@/lib/strings/reads"
-import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
+import {
+  QUOTED_RULE,
+  quoteUntrusted,
+  UNTRUSTED_RULE,
+} from "@/lib/core/security/quote"
 
 /**
  * The task for a session on somebody's open pull request. Kaido writes the
@@ -273,7 +278,7 @@ export function buildPullTask(input: PullTaskInput): string {
     "- This session starts from the pull request's branch. Commit on top of it and push only to your session's claude/ branch. Kaido adds your commits to the pull request.",
     "- Never push to the pull request's branch or any other branch.",
     "- Only add commits: never rebase, amend or force-push.",
-    PULL_BASE_RULE,
+    QUOTED_RULE,
     ...(input.conflicts ? CONFLICT_RULES : []),
     ...(input.update
       ? updateRules(input.askedFor || Boolean(input.askedInChat))
@@ -291,13 +296,16 @@ export function buildPullTask(input: PullTaskInput): string {
     CLONE_PUBLIC_RULE,
     input.fixedPrivate === true ? null : PUBLIC_RULE,
     "- Do not put secrets in the code or in commits.",
-    TEST_RULE,
-    BROKEN_TEST_RULE,
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
-    READING_RULE,
-    DIFF_RULE,
-    WAITING_RULE,
+    defaultRules(
+      PULL_BASE_RULE,
+      TEST_RULE,
+      BROKEN_TEST_RULE,
+      READING_RULE,
+      DIFF_RULE,
+      WAITING_RULE,
+    ),
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.reruns ? outsideRules(input.repo) : null,
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,

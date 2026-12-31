@@ -779,7 +779,7 @@ describe("a change in another repository", () => {
     })
 
     it("asks for the change where the task has no room for both", async () => {
-      const at = await setUp({ fixerInstructions: "d".repeat(15_000) })
+      const at = await setUp({ fixerInstructions: "d".repeat(18_000) })
       const { given } = await start(at)
       expect(given.readRepos).toEqual([at.docs.fullName])
       expect(given.task).not.toContain(LETS)
@@ -1025,7 +1025,7 @@ describe("a change in another repository", () => {
       const { at, given } = await start({}, {}, undefined, (one) =>
         test.db.repo.update({
           where: { id: one.docs.id },
-          data: { fixerInstructions: "d".repeat(7000) },
+          data: { fixerInstructions: "d".repeat(12_000) },
         }),
       )
       expect(given.readRepos).toEqual([at.docs.fullName])

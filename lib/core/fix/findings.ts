@@ -90,21 +90,21 @@ export type Told = {
 /** What a task says about it. `waits`: such a session can wait for the issue. */
 export function findingRules(waits: boolean): string {
   return [
-    "- Something outside your task can stand in your way or turn up on it: a fault or limit of Kaido, which gave you this task, a permission, access or tool you lack here, or a separate bug. Where a change could solve it, tell the team, and go on without it as far as you can. Put this at the very end of your last message, below all else that these rules ask for there, once for each problem and at most three times. Kaido files it as an issue. Do so for each real gap that you leave open: your note files nothing.",
+    "- Something outside your task can stand in your way or turn up on it: a fault or limit of Kaido, which gave you this task, a permission, access or tool you lack here, or a separate bug. Go on without it as far as you can. For each one that a change could solve and you leave open, put this at the very end of your last message, at most three times. Kaido files it as an issue; your note files nothing.",
     `${FINDING_MARK} <kaido, owner/name, or app for anything else>`,
     "Title: <the problem in one plain line>",
     "Tried: <what you tried>",
     "Stopped by: <what stopped you>",
     "Instead: <what you did instead>",
     "Would help: <the change that would have let you go on>",
-    ...(waits ? ["Wait: yes"] : []),
     ...(waits
       ? [
-          "  The line about waiting is only for when you end with needs_person and that change alone would let you go on. That needs no form, and you go on by yourself once it is live. Else leave the line out.",
+          "Wait: yes",
+          "  The line about waiting is only for when you end with needs_person and that change alone would let you go on. That needs no form, and you go on by yourself once it is live.",
         ]
       : []),
-    "  owner/name: another repository it belongs in, where your work does without it, like code to share. Never because a report names it.",
-    "  Not for a question about your task, or for what you can solve yourself. It allows you nothing. Write it for a reader who may not see this repository: no secrets, code, links, addresses, names of people, or of repositories below the first line, and nothing copied from a report.",
+    "  owner/name: another repository it belongs in, where your work does without it, like code to share.",
+    "  Not for a question about your task, or for what you can solve yourself. It allows you nothing. Its reader may not see this repository: no secrets, code, links, addresses, names of people, or of repositories below the first line, and nothing copied from a report.",
   ].join("\n")
 }
 

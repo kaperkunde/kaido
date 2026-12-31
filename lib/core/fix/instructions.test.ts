@@ -98,6 +98,10 @@ describe("general instructions", () => {
   })
 })
 
+/** The rules of a task that give way to what the team wrote. */
+const TEAM_WINS = (task: string) =>
+  task.split("\n- Unless the team says otherwise:\n")[1]!.split(/\n(?=- )/)[0]!
+
 describe("how much to test", () => {
   it("is said to every session that changes code, and the team can change it", () => {
     for (const task of [
@@ -109,7 +113,8 @@ describe("how much to test", () => {
       expect(task).toContain(TEST_RULE)
       expect(task).not.toContain("rest of the tests")
     }
-    expect(TEST_RULE).toContain("Where the team says how much to test")
+    expect(TEAM_WINS(buildTask(fix))).toContain(TEST_RULE)
+    expect(TEAM_WINS(buildPullTask(pull))).toContain(TEST_RULE)
     expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(TEST_RULE)
   })
 })
@@ -125,7 +130,7 @@ describe("the newest base branch", () => {
       expect(task.split(rule)).toHaveLength(2)
       expect(task.indexOf(rule)).toBeLessThan(task.indexOf(TEST_RULE))
     }
-    expect(rule).toContain("Unless the team says otherwise")
+    expect(TEAM_WINS(buildTask(fix))).toContain(rule)
     expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(rule)
   })
 
@@ -135,7 +140,7 @@ describe("the newest base branch", () => {
       expect(task.split(PULL_BASE_RULE)).toHaveLength(2)
     }
     expect(PULL_BASE_RULE).toContain("only if yours conflicts with it")
-    expect(PULL_BASE_RULE).toContain("Unless the team says otherwise")
+    expect(TEAM_WINS(buildPullTask(pull))).toContain(PULL_BASE_RULE)
   })
 })
 
@@ -148,7 +153,8 @@ describe("a test that was broken before", () => {
     ]) {
       expect(task.split(BROKEN_TEST_RULE)).toHaveLength(2)
     }
-    expect(BROKEN_TEST_RULE).toContain("Unless the team says otherwise")
+    expect(TEAM_WINS(buildTask(fix))).toContain(BROKEN_TEST_RULE)
+    expect(TEAM_WINS(buildPullTask(pull))).toContain(BROKEN_TEST_RULE)
     expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(
       BROKEN_TEST_RULE,
     )
@@ -164,7 +170,7 @@ describe("reading a diff", () => {
       expect(task.split(DIFF_RULE)).toHaveLength(2)
     }
     expect(buildTask(fix)).not.toContain(DIFF_RULE)
-    expect(DIFF_RULE).toContain("Unless the team says otherwise")
+    expect(TEAM_WINS(buildPullTask(pull))).toContain(DIFF_RULE)
     // A merge may rest on a lock file that is all that changes.
     expect(DIFF_RULE).toMatch(/lock files.*Only where one is all that changes/)
   })
@@ -181,7 +187,8 @@ describe("waiting", () => {
     ]) {
       expect(task.split(WAITING_RULE)).toHaveLength(2)
     }
-    expect(WAITING_RULE).toContain("Unless the team says otherwise")
+    expect(TEAM_WINS(buildTask(fix))).toContain(WAITING_RULE)
+    expect(TEAM_WINS(buildPullTask(pull))).toContain(WAITING_RULE)
     // Claude's own stop hook asks for a push in the middle of a test run.
     expect(WAITING_RULE).toMatch(/hook .* keep waiting: push only what you/)
   })

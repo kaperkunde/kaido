@@ -33,6 +33,7 @@ import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { handleTools } from "./tool-call"
 import { MAX_WAIT_MS } from "./waits"
+import { topicText, TOPICS } from "./topics"
 
 /** What a fixer asks for beside what it has, with and without a PCP. */
 
@@ -217,9 +218,11 @@ describe("without a PCP", () => {
     const { task, key } = await fix(await setUp(), {
       verdict: { tools: [{ tool: "docs/find", why: "x" }] },
     })
-    expect(task).toContain("https://kaido.example/api/v1/access")
-    expect(task).toContain("KAIDO-WAIT: access")
-    expect(task).not.toMatch(
+    const rules = topicText("access")
+    expect(rules).toContain("https://kaido.example/api/v1/access")
+    expect(rules).toContain("KAIDO-WAIT: access")
+    expect(task).toContain("\n  access: ")
+    expect(`${task}\n${TOPICS.map(topicText).join("\n")}`).not.toMatch(
       /PCP|\/api\/v1\/tools|server\/tool|KAIDO-WAIT: tools/,
     )
     const { access } = await send(key, wantsTool("docs/find"))
@@ -393,7 +396,7 @@ describe("without a PCP", () => {
       return (said as { repositories?: object[] }).repositories
     }
     const ours = await fix(at)
-    expect(ours.task).toContain('{"list": true}')
+    expect(topicText("access")).toContain('{"list": true}')
     expect(ours.task).toContain(PUBLIC_RULE)
     expect(await names(ours.key)).toEqual([
       { name: "acme/ui", private: true, holds: "Buttons", apps: [] },

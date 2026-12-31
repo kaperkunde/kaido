@@ -183,7 +183,7 @@ export const solvedIssue = (run: FixRun): string | null =>
   timelineOf(run).findLast(({ event }) => event === FINDING.over)?.solved ??
   null
 
-/** As `ISSUE_WAIT_RULES` has a session write it. */
+/** As `waitRules` has a session write it. */
 const waitName = async (db: Db, issue: Issue): Promise<string> =>
   issue.appId === (await kaidoProblemsApp(db))
     ? `kaido ${issue.number}`

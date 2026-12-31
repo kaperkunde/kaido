@@ -280,6 +280,35 @@ describe("a comment for the fixer", () => {
       )
     })
 
+    it("sends what earlier sessions wrote with them where that has no room", async () => {
+      const at = await full()
+      const id = await queue(at)
+      await test.db.repo.update({
+        where: { id: at.repo.id },
+        data: {
+          fixerInstructions: "i".repeat(4000),
+          protectedPaths: Array.from(
+            { length: 53 },
+            (_, i) => `${i}${"p".repeat(190)}`,
+          ),
+        },
+      })
+      const abandonNote = `${"w".repeat(2000)} Which one, A or B?`
+      await test.db.fixRun.update({ where: { id }, data: { abandonNote } })
+      await pass()
+      const run = await read(id)
+      expect(run.state).toBe("session_running")
+      expect(run.taskText).not.toContain("Which one, A or B?")
+      expect(run.taskText).toContain("what earlier sessions wrote.")
+      await pass()
+      const { messages } = await session(id)
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain(abandonNote)
+      expect(messages[0]!.indexOf(abandonNote)).toBeLessThan(
+        messages[0]!.indexOf(COMMENTS.rest),
+      )
+    })
+
     it("puts away a session that does not take it, and tries once more", async () => {
       const at = await full()
       const id = await queue(at)

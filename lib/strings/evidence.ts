@@ -11,5 +11,5 @@ export const EVIDENCE = {
     `(Not given, as it is not in this organization, may hold something private, or is one too many: the timeline of ${names.join(", ")}.)`,
   noRoom: (labels: string[]) => `(Left out for length: ${labels.join(", ")}.)`,
   /** To a session that fixes. */
-  rule: "- Never guess what a log or file says that you cannot open. If the fix needs it, end with needs_person and name it. Else say under `Cause` if it is confirmed.",
+  rule: "- Never guess what a log or file says that you cannot open. If the fix needs it, end with needs_person and name it. Else say under `Cause` whether it is confirmed.",
 } as const
