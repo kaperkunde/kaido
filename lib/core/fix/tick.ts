@@ -5,6 +5,7 @@ import { fixUpdates } from "@/lib/core/pulls/updates"
 import { advancePull, endPullWaits } from "@/lib/core/pulls/run"
 import { PULL_BUSY, PULL_WAITING, restsUntil } from "@/lib/core/pulls/store"
 import { takeUpStopped } from "@/lib/core/pulls/take-up"
+import { TRIAGE_ACTIVE } from "@/lib/core/review/session-queue"
 import type { Db } from "@/lib/db"
 
 import { resumeHeld } from "./comments"
@@ -117,7 +118,14 @@ export async function tick(db: Db, now: Date): Promise<string> {
     distinct: ["repoId"],
     select: { repoId: true },
   })
-  const waiting = [...new Set([...fixes, ...pulls].map((row) => row.repoId))]
+  const triages = await db.triageSession.findMany({
+    where: { state: { in: TRIAGE_ACTIVE } },
+    distinct: ["repoId"],
+    select: { repoId: true },
+  })
+  const waiting = [
+    ...new Set([...fixes, ...pulls, ...triages].map((row) => row.repoId)),
+  ]
   for (const repoId of waiting) await wakeRepo(db, repoId, "tick")
   // Closed or moved on without an answer, by whatever way.
   await endPaused(

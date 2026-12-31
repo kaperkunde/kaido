@@ -54,7 +54,7 @@ export function didNotStart(
 /** Where only the session itself says what it runs on. */
 export async function noteModel(
   db: Db,
-  { fix, pull }: Job,
+  { fix, pull }: Exclude<Job, { triage: object }>,
   poll: Pick<FixerPoll, "model">,
 ): Promise<void> {
   const fixerModel = modelOf(poll.model)

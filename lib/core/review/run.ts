@@ -28,9 +28,10 @@ import { endHold } from "@/lib/core/issues/hold"
 import { withIssueLock } from "@/lib/core/issues/lock"
 import { ModelError, safeWords } from "@/lib/core/model/failure"
 import { atOnce } from "@/lib/core/model/state"
-import type { Db } from "@/lib/db"
+import type { Db, DbTx } from "@/lib/db"
 import type {
   Issue,
+  Organization,
   ReviewRun,
   ReviewTrigger,
 } from "@/lib/generated/prisma/client"
@@ -60,9 +61,16 @@ import {
   reviewMessages,
   rulesMessage,
   type PromptCandidate,
+  type PromptLimits,
   type PromptNamed,
 } from "./prompt"
 import { isBeingReviewed, issuesInHand } from "./progress"
+import {
+  placeIssues,
+  queueSessions,
+  triageOff,
+  wakeQueues,
+} from "./session-queue"
 import { issuesAnswered, issuesFreed, issuesToReview } from "./select"
 import { LOOKUPS_MAX, toolLookup, type ToolLookup } from "./tools"
 
@@ -73,8 +81,6 @@ const READS_OFFERED = 50
 const MAX_OUTPUT_TOKENS = 16_000
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000
 const FAILURES_IN_A_ROW = 3
-
-const OFF = "No language model is configured (KAIDO_LLM_*)."
 
 /** With how and when it was closed, to judge whether it is done. */
 const statusOf = (
@@ -346,15 +352,18 @@ type Model = { runModel: ReviewModel; model: string }
 
 export type Reviewed =
   /** `kind` is the verdict as stored, "close:<reason>" for a close. */
-  { kind: string } | { skipped: true }
+  | { kind: string }
+  | { skipped: true }
+  /** A session does it, once it is its turn. */
+  | { queued: true }
 
-async function reviewOne(
-  db: Db,
-  issueId: string,
-  run: ReviewRun,
-  { runModel, model }: Model,
-  now: Date,
-): Promise<Result<Reviewed>> {
+export type Looked = NonNullable<Awaited<ReturnType<typeof lookAt>>>
+
+/**
+ * All that is known of one issue: what is asked about it, by whomever, and what
+ * an answer may choose. Null: triage leaves it alone.
+ */
+export async function lookAt(db: Db, issueId: string, now: Date) {
   const issue = await db.issue.findUnique({
     where: { id: issueId },
     include: {
@@ -376,9 +385,9 @@ async function reviewOne(
     },
   })
   // Archived since the run began.
-  if (!issue || issue.app.archivedAt) return ok({ skipped: true })
+  if (!issue || issue.app.archivedAt) return null
   // The fixer began on it, or a person put it on hold, since then.
-  if (issue.fixerSince || issue.heldAt) return ok({ skipped: true })
+  if (issue.fixerSince || issue.heldAt) return null
 
   // Without rules nobody asked for a delivery, so none is offered.
   const hasRules = Boolean(issue.org.rules.trim() || issue.app.rules.trim())
@@ -458,9 +467,9 @@ async function reviewOne(
     alike,
   )
   const shown = [...alike, ...named].map((other) => other.number)
-  const messages = reviewMessages(
-    rulesMessage(issue.org.rules, issue.app.rules),
+  const about = (limits?: PromptLimits) =>
     issueMessage({
+      limits,
       repos: repos.map((repo) => ({ ...repo, holds: holds(repo.fullName) })),
       moves,
       notThere,
@@ -491,13 +500,73 @@ async function reviewOne(
         said: talked,
         earlier,
       },
-    }),
+    })
+  return {
+    issue,
+    options,
+    repos,
+    /** Those a fix may be sent to: moving it there is a person's to say. */
+    repoIds: [...repoIds, ...moves.map(({ id }) => id)],
+    moves,
+    readNames,
+    canChooseDelivery,
+    canSync,
+    notThere,
+    shown,
+    rules: rulesMessage(issue.org.rules, issue.app.rules),
     // Without a repository to fix there is no fixer to tell.
-    repos.length > 0
-      ? instructionsMessage(issue.org.fixInstructions, repos)
-      : null,
-  )
+    instructions:
+      repos.length > 0
+        ? instructionsMessage(issue.org.fixInstructions, repos)
+        : null,
+    about,
+  }
+}
 
+type Read = { answer: Answer } | { problem: string; bare?: Answer }
+
+/** What an answer comes to, or why it cannot be used. */
+export async function readVerdict(
+  db: Db,
+  { issue, repoIds, moves }: Looked,
+  given: unknown,
+  /** The numbers of the issues it was shown. */
+  shown: number[],
+): Promise<Read> {
+  const read = readAnswer(given)
+  if (!read.ok) return { problem: read.problem }
+  const { answer } = read
+  // To move an issue is a person's to say, also where they are trusted.
+  const { decision } = answer
+  if (
+    decision.kind === "fix" &&
+    moves.some(({ id }) => id === decision.repoId)
+  ) {
+    const { reasoning, ...recommended } = decision
+    answer.decision = { kind: "human_review", recommended, reasoning }
+  }
+  const wrong = await unusable(db, issue, answer.decision, repoIds, shown)
+  if (wrong) return { problem: wrong }
+  return answer.askProblem
+    ? { problem: answer.askProblem, bare: answer }
+    : { answer }
+}
+
+async function reviewOne(
+  db: Db,
+  issueId: string,
+  run: ReviewRun,
+  { runModel, model }: Model,
+  now: Date,
+): Promise<Result<Reviewed>> {
+  const looked = await lookAt(db, issueId, now)
+  if (!looked) return ok({ skipped: true })
+  const { issue, repos, shown } = looked
+  const messages = reviewMessages(
+    looked.rules,
+    looked.about(),
+    looked.instructions,
+  )
   const lookup = repos.length > 0 ? await toolLookup(db, issue) : null
   let answer: Answer | null = null
   /** A verdict whose card was not complete: better than none. */
@@ -506,11 +575,11 @@ async function reviewOne(
   for (let attempt = 0; attempt < 2 && !answer; attempt++) {
     const given = await ask(runModel, {
       model,
-      repoIds: [...repoIds, ...moves.map(({ id }) => id)],
-      canChooseDelivery,
-      readNames,
+      repoIds: looked.repoIds,
+      canChooseDelivery: looked.canChooseDelivery,
+      readNames: looked.readNames,
       lookup,
-      canSync,
+      canSync: looked.canSync,
       messages:
         attempt === 0
           ? messages
@@ -523,40 +592,43 @@ async function reviewOne(
             ],
     })
     if (given === undefined) continue
-    const read = readAnswer(given)
-    if (!read.ok) {
+    const read = await readVerdict(db, looked, given, shown)
+    if ("answer" in read) answer = read.answer
+    else {
       problem = read.problem
-      continue
+      bare = read.bare ?? bare
     }
-    // To move an issue is a person's to say, also where they are trusted.
-    const { decision } = read.answer
-    if (
-      decision.kind === "fix" &&
-      moves.some(({ id }) => id === decision.repoId)
-    ) {
-      const { reasoning, ...recommended } = decision
-      read.answer.decision = { kind: "human_review", recommended, reasoning }
-    }
-    const wrong = await unusable(
-      db,
-      issue,
-      read.answer.decision,
-      [...repoIds, ...moves.map(({ id }) => id)],
-      shown,
-    )
-    if (wrong) {
-      problem = wrong
-      continue
-    }
-    if (read.answer.askProblem) {
-      bare = read.answer
-      problem = read.answer.askProblem
-      continue
-    }
-    answer = read.answer
   }
-  answer ??= bare
+  return settleVerdict(db, looked, run, answer ?? bare, {
+    lookup,
+    seenAt: issue.updatedAt,
+    now,
+  })
+}
 
+/**
+ * Carries out what was answered. Null: nothing usable was, so a person
+ * decides. Skipped: the issue changed since `seenAt`.
+ */
+export async function settleVerdict(
+  db: Db,
+  looked: Looked,
+  run: Pick<ReviewRun, "id" | "trigger">,
+  answer: Answer | null,
+  {
+    lookup = null,
+    seenAt,
+    now,
+    session = false,
+  }: {
+    lookup?: ToolLookup | null
+    seenAt: Date
+    now: Date
+    /** It may know a repository that is not in what it was told. */
+    session?: boolean
+  },
+): Promise<Result<{ kind: string } | { skipped: true }>> {
+  const { issue, options, repos, readNames, canSync, notThere } = looked
   // What leaves the team never names a private repository unseen: a question
   // waits for a person, and a title or summary is left out.
   const effect =
@@ -580,7 +652,11 @@ async function reviewOne(
         })),
       ),
     ],
-    messages.map((message) => JSON.stringify(message.content)).join("\n"),
+    session
+      ? null
+      : [looked.rules, looked.instructions ?? "", looked.about()]
+          .map((text) => JSON.stringify(text))
+          .join("\n"),
     [
       issue.app.name,
       issue.app.slug,
@@ -609,7 +685,7 @@ async function reviewOne(
           },
     },
     {
-      expectedUpdatedAt: issue.updatedAt,
+      expectedUpdatedAt: seenAt,
       replaceAwaiting: run.trigger === "single",
       unanswered: !answer,
       card: answer
@@ -767,6 +843,52 @@ export async function issuesForRun(
 }
 
 /**
+ * With triage by sessions a run only puts its issues in line, and none is in
+ * the way of another. The sessions end it (`endTriage`).
+ */
+async function queueRun(
+  db: Db,
+  org: Organization,
+  { trigger }: { trigger: ReviewTrigger },
+) {
+  const found = await issuesForRun(db, org.id, trigger, org.reviewOnArrival)
+  const places = await placeIssues(
+    db,
+    org.id,
+    found.map(({ id }) => id),
+  )
+  if (places.length > 0) await readAnew(db, org.id)
+  const { run, waiting } = await db.$transaction(async (tx) => {
+    await lockRuns(tx, org.id)
+    const now = new Date()
+    await endDeadRuns(tx, org.id, now)
+    const others = await tx.reviewRun.findMany({
+      where: aliveRuns(org.id, now),
+      select: { pending: true },
+    })
+    const inHand = new Set(others.flatMap(({ pending }) => pending))
+    const waiting = places.filter(({ id }) => !inHand.has(id))
+    const run = await tx.reviewRun.create({
+      data: {
+        orgId: org.id,
+        trigger,
+        pending: waiting.map(({ id }) => id),
+        aliveAt: now,
+        ...(waiting.length === 0 ? { finishedAt: now } : {}),
+      },
+    })
+    await queueSessions(tx, run, waiting, now)
+    return { run, waiting }
+  })
+  await wakeQueues(db, waiting)
+  return { runId: run.id, queued: waiting.length, done: Promise.resolve(run) }
+}
+
+/** `running` knows this process alone: another container may start one too. */
+const lockRuns = (tx: DbTx, orgId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`review:${orgId}`}, 0))`
+
+/**
  * Starts a run over an organization's open issues, or on arrival only over the
  * new ones and those that waited for another issue, and returns at once. A run
  * over all of them can take an hour: one on arrival goes on beside it, with what
@@ -778,10 +900,12 @@ export async function startReviewRun(
 ): Promise<
   Result<{ runId: string; queued: number; done: Promise<ReviewRun> }>
 > {
-  const config = llmConfig()
-  if (!config.enabled) return fail("UNAVAILABLE", OFF)
   const org = await db.organization.findUnique({ where: { id: input.orgId } })
   if (!org) return fail("NOT_FOUND", "That organization does not exist.")
+  const off = await triageOff(db, org)
+  if (off) return fail("UNAVAILABLE", off)
+  if (org.triageBy === "sessions") return ok(await queueRun(db, org, input))
+  const config = llmConfig()
 
   const busy = () => fail("CONFLICT", "Triage is already running.")
   const arrival = input.trigger === "arrival"
@@ -798,16 +922,21 @@ export async function startReviewRun(
     )
     const model = modelOf(db, config, org.model, input.trigger === "manual")
     const begun = await db.$transaction(async (tx) => {
-      // `running` knows this process alone: another container may start one too.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`review:${org.id}`}, 0))`
+      await lockRuns(tx, org.id)
       const now = new Date()
       await endDeadRuns(tx, org.id, now)
       const others = await tx.reviewRun.findMany({
         where: aliveRuns(org.id, now),
-        select: { trigger: true, pending: true },
+        select: {
+          trigger: true,
+          pending: true,
+          _count: { select: { sessions: true } },
+        },
       })
-      const inTheWay = others.some(({ trigger }) =>
-        arrival ? trigger === "arrival" : trigger !== "single",
+      const inTheWay = others.some(
+        ({ trigger, _count }) =>
+          _count.sessions === 0 &&
+          (arrival ? trigger === "arrival" : trigger !== "single"),
       )
       if (inTheWay) return null
       // One of them may have begun since the issues were read.
@@ -845,7 +974,7 @@ export async function startReviewRun(
   }
 }
 
-/** "Triage again": one issue, awaited. */
+/** "Triage again": one issue, awaited, or put in line for a session. */
 export async function reviewIssue(
   db: Db,
   input: {
@@ -855,13 +984,13 @@ export async function reviewIssue(
     by?: Decider
   },
 ): Promise<Result<Reviewed>> {
-  const config = llmConfig()
-  if (!config.enabled) return fail("UNAVAILABLE", OFF)
   const issue = await db.issue.findUnique({
     where: { id: input.issueId },
     include: { org: true, app: true },
   })
   if (!issue) return fail("NOT_FOUND", "That issue does not exist.")
+  const off = await triageOff(db, issue.org)
+  if (off) return fail("UNAVAILABLE", off)
   if (issue.app.archivedAt) {
     return fail("CONFLICT", removalStrings.archivedFirst(issue.app.name))
   }
@@ -877,7 +1006,11 @@ export async function reviewIssue(
         : "A fix is running for this issue.",
     )
   }
-  const model = modelOf(db, config, issue.org.model, true)
+  const model =
+    issue.org.triageBy === "api"
+      ? modelOf(db, llmConfig(), issue.org.model, true)
+      : null
+  const waiting = model ? [] : await placeIssues(db, issue.orgId, [issue.id])
   await readAnew(db, issue.orgId)
   // Under the lock, so that a second press finds the first one's run.
   const run = await withIssueLock(issue.id, async () => {
@@ -886,17 +1019,25 @@ export async function reviewIssue(
       const now = input.now ?? new Date()
       await endHold(db, { issueId: issue.id, by, now })
     }
-    return db.reviewRun.create({
-      data: {
-        orgId: issue.orgId,
-        trigger: "single",
-        model: model.model,
-        pending: [issue.id],
-        aliveAt: new Date(),
-      },
+    return db.$transaction(async (tx) => {
+      const run = await tx.reviewRun.create({
+        data: {
+          orgId: issue.orgId,
+          trigger: "single",
+          model: model?.model ?? null,
+          pending: [issue.id],
+          aliveAt: new Date(),
+        },
+      })
+      await queueSessions(tx, run, waiting, new Date())
+      return run
     })
   })
   if (!run) return fail("CONFLICT", "This issue is being triaged already.")
+  if (!model) {
+    await wakeQueues(db, waiting)
+    return ok({ queued: true })
+  }
   let result: Result<Reviewed>
   try {
     result = await whileAlive(db, run.id, () =>

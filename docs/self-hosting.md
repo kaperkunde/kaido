@@ -255,6 +255,23 @@ if the same kind comes back a third time, the run asks you. To allow the command
 open the session from that card and answer there. This needs a sessions server
 with the tool `answer_permission`; without it, the run asks you after a few minutes.
 
+### Triage by sessions
+
+Triage asks the AI model over its API, which costs money for each issue. It can use
+your session providers instead: under Rules > Edit schedule, set **Done by** to **Sessions, as the fixer uses**. Each issue
+then waits in the same queue as the fixes, takes one of the repository's places and
+goes to whichever provider comes up for a new run. The verdict follows the same rules
+and approvals.
+
+- **Risk:** every report, also from somebody you do not know, then reaches a session
+  that can write to a repository before a person has seen it. The session is told to
+  only read the text and judge. With the API, the model has no such access.
+- It is slower: an issue waits for a free place, and a session takes minutes.
+- It needs a session provider and a repository on GitHub. While any repository of the
+  organization is private, only providers that may have private work take part.
+- The model is still used for the rest, such as opinions on pull requests, if you
+  have set one up.
+
 ### When a fixer needs more
 
 Triage picks the repositories a fix reads before it starts, and the issue says

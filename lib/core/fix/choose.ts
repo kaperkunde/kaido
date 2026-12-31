@@ -17,8 +17,11 @@ import type {
   FixerConnection,
   FixRun,
   PullRun,
+  TriageSession,
 } from "@/lib/generated/prisma/client"
 import { FIXERS } from "@/lib/strings/fixers"
+
+import { triageIsPrivate } from "@/lib/core/review/sessions"
 
 import { confidentialPull } from "./confidential"
 import { ANYWHERE, placesOf, type Places } from "./elsewhere"
@@ -74,13 +77,18 @@ export type Need = {
   failed: string[]
 }
 
+/** What waits in a repository's queue. */
 export type Job =
-  { fix: FixRun; pull?: undefined } | { pull: PullRun; fix?: undefined }
+  | { fix: FixRun; pull?: undefined; triage?: undefined }
+  | { pull: PullRun; fix?: undefined; triage?: undefined }
+  | { triage: TriageSession; fix?: undefined; pull?: undefined }
+
+export const runOf = (job: Job) => job.fix ?? job.pull ?? job.triage
 
 /** Private unless it is known not to be. What the forge does not say is. */
 async function isPrivate(
   db: Db,
-  { fix, pull }: Job,
+  { fix, pull }: Exclude<Job, { triage: TriageSession }>,
   repo: { orgId: string; fullName: string },
   extra: Result<SessionReads>,
 ): Promise<boolean> {
@@ -137,8 +145,14 @@ async function needOf(
   job: Job,
   rows: FixerConnection[],
 ): Promise<Need> {
-  const run = job.fix ?? job.pull
+  const run = runOf(job)
   const failed = run.failedFixers
+  if (job.triage) {
+    // It starts with no other repository.
+    const asks = rows.some((row) => !row.privateRepos)
+    const hidden = asks && (await triageIsPrivate(db, job.triage))
+    return { private: hidden, reads: 0, failed }
+  }
   // With no choice, or no rule to keep, nobody is asked.
   if (rows.every((row) => row.privateRepos)) {
     const chosen = job.fix
@@ -318,7 +332,7 @@ export async function chooseFixer(
 ): Promise<Choice> {
   if (await pausedByPerson(db)) return { seat: null, wait: "all" }
   const places = job.fix ? placesOf(job.fix) : ANYWHERE
-  const spent = [...places.spent, ...givenUpOn(job.fix ?? job.pull)]
+  const spent = [...places.spent, ...givenUpOn(runOf(job))]
   const found = await rank(db, job, { ...places, spent }, now)
   const { every, rows, allowed, need, inOrder, ranked, full, reason } = found
   if (every.length === 0)

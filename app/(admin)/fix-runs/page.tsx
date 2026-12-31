@@ -6,11 +6,15 @@ import { FixerCard } from "@/components/cards/show"
 import { PauseFixes } from "@/components/fix/fixer-pause"
 import { FixRunList } from "@/components/fix/fix-run-list"
 import { ArrivalSwitch } from "@/components/review/arrival-switch"
+import { TriageList } from "@/components/review/triage-list"
 import { PullRunList } from "@/components/pulls/pull-run-list"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
 import { listFixRuns } from "@/lib/core/actions/fix"
-import { getReviewSchedule } from "@/lib/core/actions/review"
+import {
+  getReviewSchedule,
+  listTriageSessions,
+} from "@/lib/core/actions/review"
 import { fixRunViews, pullRunViews, type RunView } from "@/lib/core/state/runs"
 import { paths } from "@/lib/core/urls"
 import { getDb } from "@/lib/db"
@@ -18,7 +22,6 @@ import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { listPullRuns } from "@/lib/core/actions/pulls"
 import { RUNS } from "@/lib/strings/fix"
-import { UI as REVIEW } from "@/lib/strings/review"
 
 export const dynamic = "force-dynamic"
 
@@ -49,6 +52,7 @@ export default async function FixRunsPage({
       return view ? [{ ...row, view }] : []
     })
   const schedule = await runQuery(getReviewSchedule, {})
+  const triage = await runQuery(listTriageSessions, { active, limit: 20 })
   return (
     <>
       <PageHeader
@@ -64,8 +68,8 @@ export default async function FixRunsPage({
       {schedule.ok && (
         <section className="border-border bg-card rounded-card flex flex-col gap-2 border p-4">
           <ArrivalSwitch on={schedule.onArrival} />
-          {!schedule.configured && (
-            <p className="text-warning text-sm">{REVIEW.noModel}</p>
+          {schedule.off && (
+            <p className="text-warning text-sm">{schedule.off}</p>
           )}
         </section>
       )}
@@ -76,6 +80,9 @@ export default async function FixRunsPage({
         />
       ) : (
         <FixRunList runs={shown(runs, views)} />
+      )}
+      {triage.ok && triage.sessions.length > 0 && (
+        <TriageList sessions={triage.sessions} />
       )}
       {pullRuns.length > 0 && <PullRunList runs={shown(pullRuns, pullViews)} />}
     </>

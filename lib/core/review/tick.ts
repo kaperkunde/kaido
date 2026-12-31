@@ -15,12 +15,12 @@ import { dueKey } from "./schedule"
  */
 async function reviewArrivals(
   db: Db,
-  { id: orgId, reviewOnArrival }: Organization,
+  { id: orgId, reviewOnArrival, triageBy }: Organization,
   now: Date,
 ): Promise<boolean> {
   const issues = await issuesForRun(db, orgId, "arrival", reviewOnArrival)
   if (issues.length === 0) return false
-  if (await outOfBudgetUntil(db)) return false
+  if (triageBy === "api" && (await outOfBudgetUntil(db))) return false
   if (await arrivalRetry(db, orgId, now)) return false
   // Refused while another one on arrival goes on: a later tick takes the rest.
   return (await startReviewRun(db, { orgId, trigger: "arrival" })).ok
@@ -32,7 +32,7 @@ async function reviewArrivals(
  */
 async function goOnReviewing(
   db: Db,
-  orgId: string,
+  { id: orgId, triageBy }: Organization,
   now: Date,
 ): Promise<boolean> {
   const last = await db.reviewRun.findFirst({
@@ -44,7 +44,8 @@ async function goOnReviewing(
     orderBy: { startedAt: "desc" },
     select: { cutOff: true },
   })
-  if (!last?.cutOff || (await modelStop(db))) return false
+  if (!last?.cutOff) return false
+  if (triageBy === "api" && (await modelStop(db))) return false
   if (await arrivalRetry(db, orgId, now)) return false
   return (await startReviewRun(db, { orgId, trigger: "schedule" })).ok
 }
@@ -105,7 +106,7 @@ export async function tick(db: Db, now: Date): Promise<string> {
     if (due && org.reviewNextAt) await backToSchedule(db, org, now)
     if (!claim) {
       if (
-        (await goOnReviewing(db, org.id, now)) ||
+        (await goOnReviewing(db, org, now)) ||
         (await reviewArrivals(db, org, now))
       ) {
         started++

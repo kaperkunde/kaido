@@ -22,6 +22,11 @@ export const MODEL = {
     subject: "Kaido’s triage has stopped",
     waits:
       "New issues wait until the AI model answers again. You get this message once, not for each issue.",
+    withoutTriage: {
+      subject: "Kaido’s AI model cannot be asked",
+      waits:
+        "Triage goes on, as sessions do it. Opinions on pull requests wait until the AI model answers again. You get this message once.",
+    },
     open: "Open issues",
     reason: "You are an admin of this Kaido.",
   },

@@ -9,7 +9,7 @@ import { stillWaits } from "./hold"
 
 /** Which issues a run looks at. */
 
-const REVIEWABLE: IssueStatus[] = ["new", "open", "waiting_reporter"]
+export const REVIEWABLE: IssueStatus[] = ["new", "open", "waiting_reporter"]
 
 // One with no app yet has no rules to be reviewed by.
 // A failing main branch is facts, and goes to a person (lib/core/main).

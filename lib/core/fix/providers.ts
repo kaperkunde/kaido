@@ -6,6 +6,7 @@ import { z } from "zod"
 
 import { PULL_ACTIVE } from "@/lib/core/pulls/store"
 import { secretBox } from "@/lib/core/security/secrets"
+import { TRIAGE_BUSY } from "@/lib/core/review/session-queue"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 import type { FixerChoice } from "@/lib/generated/prisma/enums"
@@ -196,7 +197,12 @@ export async function disconnectFixer(
     (await db.fixRun.count({
       where: { ...on, state: { in: UNFINISHED_STATES } },
     })) +
-    (await db.pullRun.count({ where: { ...on, state: { in: PULL_ACTIVE } } }))
+    (await db.pullRun.count({
+      where: { ...on, state: { in: PULL_ACTIVE } },
+    })) +
+    (await db.triageSession.count({
+      where: { ...on, state: { in: TRIAGE_BUSY } },
+    }))
   if (busy > 0) return fail("CONFLICT", FIXERS.inUse(busy))
   const { count } = await db.fixerConnection.deleteMany({ where: { id } })
   return count > 0 ? ok({ provider: id }) : fail("NOT_FOUND", FIXERS.notThere)

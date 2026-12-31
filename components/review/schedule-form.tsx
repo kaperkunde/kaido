@@ -22,6 +22,7 @@ export function ScheduleForm({
     time: string
     weekday: number
     timezone: string
+    by: keyof typeof UI.bys
     model: string | null
     models: string[]
   }
@@ -32,6 +33,7 @@ export function ScheduleForm({
     weekday: schedule.weekday,
     timezone: schedule.timezone,
     model: schedule.model ?? "",
+    by: schedule.by,
   })
   const [saved, setSaved] = useState(false)
   const { pending, error, run } = useRun()
@@ -109,23 +111,44 @@ export function ScheduleForm({
           </Field>
         </>
       )}
-      <Field label={UI.model} htmlFor="model">
+      <Field
+        label={UI.by}
+        htmlFor="by"
+        hint={value.by === "sessions" ? UI.bySessionsHint : undefined}
+      >
         <Select
-          id="model"
-          value={value.model}
-          onChange={(event) => set({ model: event.target.value })}
+          id="by"
+          value={value.by}
+          onChange={(event) =>
+            set({ by: event.target.value as keyof typeof UI.bys })
+          }
         >
-          <option value="">
-            {UI.defaultModel}
-            {schedule.models[0] ? ` · ${schedule.models[0]}` : ""}
-          </option>
-          {schedule.models.map((model) => (
-            <option key={model} value={model}>
-              {model}
+          {Object.entries(UI.bys).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
             </option>
           ))}
         </Select>
       </Field>
+      {value.by === "api" && (
+        <Field label={UI.model} htmlFor="model">
+          <Select
+            id="model"
+            value={value.model}
+            onChange={(event) => set({ model: event.target.value })}
+          >
+            <option value="">
+              {UI.defaultModel}
+              {schedule.models[0] ? ` · ${schedule.models[0]}` : ""}
+            </option>
+            {schedule.models.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <FormStatus error={error} message={saved ? UI.saved : null} />
       <Button
         type="submit"

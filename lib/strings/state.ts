@@ -26,7 +26,7 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   soon: () => "starts soon",
   scheduled: () => "at the next run",
   unscheduled: () => "not started yet",
-  no_model: () => "no language model is set up",
+  no_model: () => "it is not set up",
   answered: () => "the reporter answered",
   reading: () => "reading",
   writing: () => "writing the question",

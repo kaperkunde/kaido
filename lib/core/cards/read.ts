@@ -18,7 +18,7 @@ import {
   type OpenPullsFilter,
   type PullRow,
 } from "@/lib/core/pulls/list"
-import { llmConfig } from "@/lib/core/review/llm"
+import { triageOff } from "@/lib/core/review/session-queue"
 import { lastFix, whyOf } from "@/lib/core/review/try-again"
 import { issueStates, issuesIn, type IssueState } from "@/lib/core/state/read"
 import type { Reason } from "@/lib/core/state/types"
@@ -156,7 +156,8 @@ async function issueCardsOf(
   const items = await itemsOf(db, orgId, rows, states)
   const deliveries = Object.fromEntries(setups.map((one) => [one.id, one]))
   const fixedIn = new Map(runs.map((run) => [run.issueId, run.repoId]))
-  const reviewer = llmConfig().enabled
+  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } })
+  const reviewer = (await triageOff(db, org)) === null
   const githubRepos = new Set(
     setups
       .filter(({ connection }) => connection.provider === "github")

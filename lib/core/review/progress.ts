@@ -1,11 +1,11 @@
 import { outOfBudgetUntil } from "@/lib/core/model/state"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
-import type { IssueStatus } from "@/lib/generated/prisma/client"
+import type { IssueStatus, Organization } from "@/lib/generated/prisma/client"
 
 import { aliveRuns } from "./alive"
-import { llmConfig } from "./llm"
 import { dueKey, nextDue } from "./schedule"
+import { NO_SESSIONS, triageOff } from "./session-queue"
 
 /** Where the AI issue reviewer is with a new issue. */
 
@@ -56,14 +56,19 @@ export async function issuesInHand(
   return new Set(runs.flatMap((run) => run.pending))
 }
 
-/** A run for issues that came in is under way: the scheduled one waits. */
+/**
+ * A run for issues that came in is under way: the scheduled one waits. Not for
+ * one by sessions: what it has in hand is in line, and more can join that.
+ */
 export async function arrivalRunGoesOn(
   db: Db,
   orgId: string,
   now: Date,
 ): Promise<boolean> {
   const runs = await db.reviewRun.count({
-    where: { AND: [aliveRuns(orgId, now), { trigger: "arrival" }] },
+    where: {
+      AND: [aliveRuns(orgId, now), { trigger: "arrival" }, NO_SESSIONS],
+    },
   })
   return runs > 0
 }
@@ -90,12 +95,12 @@ export async function arrivalRetry(
 /** What holds for a new issue that no run has in hand. */
 async function upcoming(
   db: Db,
-  orgId: string,
+  org: Organization,
   now: Date,
   runGoesOn: boolean,
 ): Promise<ReviewProgress> {
-  if (!llmConfig().enabled) return { state: "off", at: null }
-  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } })
+  const orgId = org.id
+  if (await triageOff(db, org)) return { state: "off", at: null }
   if (env().KAIDO_SCHEDULER === "off") return { state: "unscheduled", at: null }
   const retry = org.reviewOnArrival ? await arrivalRetry(db, orgId, now) : null
   if (org.reviewOnArrival && !retry) return { state: "soon", at: null }
@@ -146,20 +151,34 @@ export async function reviewProgress(
     app?: { archivedAt: Date | null }
   }) => ReviewProgress | null
 > {
+  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } })
   const runs = await db.reviewRun.findMany({
     where: aliveRuns(orgId, now),
-    select: { trigger: true, pending: true },
+    select: {
+      trigger: true,
+      pending: true,
+      sessions: { select: { issueId: true, state: true } },
+    },
   })
   const inHand = new Set(runs.flatMap((run) => run.pending))
-  const other = notBefore(
-    await upcoming(
-      db,
-      orgId,
-      now,
-      runs.some((run) => run.trigger !== "single"),
+  // Its session has yet to start.
+  const inLine = new Set(
+    runs.flatMap(({ sessions }) =>
+      sessions.flatMap(({ issueId, state }) =>
+        state === "queued" ? [issueId] : [],
+      ),
     ),
-    await outOfBudgetUntil(db),
   )
+  const planned = await upcoming(
+    db,
+    org,
+    now,
+    runs.some((run) => run.trigger !== "single" && run.sessions.length === 0),
+  )
+  const other =
+    org.triageBy === "api"
+      ? notBefore(planned, await outOfBudgetUntil(db))
+      : planned
   return (issue) => {
     if (
       issue.status !== "new" ||
@@ -169,6 +188,7 @@ export async function reviewProgress(
     ) {
       return null
     }
+    if (inLine.has(issue.id)) return { state: "soon", at: null }
     return inHand.has(issue.id) ? { state: "running", at: null } : other
   }
 }

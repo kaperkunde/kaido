@@ -9,6 +9,7 @@ import { endPaused } from "@/lib/core/fix/settle"
 import { overtakenIn, overtakenSchema } from "@/lib/core/pulls/in-main"
 import { goOnPermitted } from "@/lib/core/pulls/run"
 import { PULL_BUSY } from "@/lib/core/pulls/store"
+import { TRIAGE_BUSY } from "@/lib/core/review/session-queue"
 
 import {
   defineAction,
@@ -699,7 +700,11 @@ export const removeRepository = defineAction({
     const onPulls = await ctx.db.pullRun.count({
       where: { repoId: repositoryId, state: { in: PULL_BUSY } },
     })
-    if (running > 0 || onPulls > 0) {
+    // Those in line only go with it: their issues are triaged elsewhere.
+    const triaging = await ctx.db.triageSession.count({
+      where: { repoId: repositoryId, state: { in: TRIAGE_BUSY } },
+    })
+    if (running > 0 || onPulls > 0 || triaging > 0) {
       return fail("CONFLICT", forgeErrors.fixRunning)
     }
     await endPaused(ctx.db, { repoId: repositoryId }, ctx.now)

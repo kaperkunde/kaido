@@ -443,6 +443,11 @@ model AdminToken {
 // Organizations, apps, repositories
 // ---------------------------------------------------------------------------
 
+enum TriageBy {
+  api
+  sessions
+}
+
 enum ReviewFrequency {
   manual
   hourly
@@ -473,6 +478,8 @@ model Organization {
   reviewNextAt    DateTime?
   /// Empty: the install's KAIDO_LLM_MODEL.
   model           String?
+  /// Who judges an issue: that model, or a session of the fixer's providers.
+  triageBy        TriageBy        @default(api)
   /// What the fixer does with open pull requests, in plain words. Empty: the
   /// default (lib/core/pulls/rule.ts).
   pullRule        String          @default("")
@@ -498,6 +505,7 @@ model Organization {
   reviewRuns       ReviewRun[]
   fixRuns          FixRun[]
   pullRuns         PullRun[]
+  triageSessions   TriageSession[]
   findings         FixerFinding[]
 
   trustedRequesters TrustedRequester[]
@@ -829,6 +837,7 @@ model Repo {
   mainBranchRead      MainBranchRead?
   mainBranchChecks    MainBranchCheck[]
   pullRuns            PullRun[]
+  triageSessions      TriageSession[]
   pullOpinions        PullOpinion[]
   workflowJudgements  WorkflowJudgement[]
   mergeBatches        MergeBatch[]
@@ -1526,24 +1535,25 @@ model Issue {
   updatedAt      DateTime  @default(now()) @updatedAt
   closedAt       DateTime?
 
-  reports       Report[]
-  watchers      Watcher[]
-  verdicts      Verdict[]         @relation("verdictIssue")
-  duplicateIn   Verdict[]         @relation("verdictDuplicateOf")
+  reports        Report[]
+  watchers       Watcher[]
+  verdicts       Verdict[]         @relation("verdictIssue")
+  triageSessions TriageSession[]
+  duplicateIn    Verdict[]         @relation("verdictDuplicateOf")
   /// The holds that wait for it.
-  heldBy        Verdict[]         @relation("verdictWaitsFor")
-  activity      ActivityEntry[]
-  fixRuns       FixRun[]
-  notifications Notification[]
-  mainChecks    MainBranchCheck[]
-  outages       Outage[]
+  heldBy         Verdict[]         @relation("verdictWaitsFor")
+  activity       ActivityEntry[]
+  fixRuns        FixRun[]
+  notifications  Notification[]
+  mainChecks     MainBranchCheck[]
+  outages        Outage[]
   /// What fixers filed as this issue, and the runs that wait for it.
-  findings      FixerFinding[]
-  waitedBy      FixRun[]          @relation("waitingForIssue")
-  pullsWaiting  PullRun[]         @relation("pullWaitingForIssue")
-  messages      Message[]
-  forgePosts    ForgePost[]
-  adminMails    AdminMail[]
+  findings       FixerFinding[]
+  waitedBy       FixRun[]          @relation("waitingForIssue")
+  pullsWaiting   PullRun[]         @relation("pullWaitingForIssue")
+  messages       Message[]
+  forgePosts     ForgePost[]
+  adminMails     AdminMail[]
 
   @@unique([orgId, number])
   @@unique([forgeRepoId, forgeNumber])
@@ -1800,8 +1810,71 @@ model ReviewRun {
   finishedAt     DateTime?
 
   verdicts Verdict[]
+  /// With Organization.triageBy "sessions": one for each issue. The run is over
+  /// with the last of them, and no process has to be at work on it.
+  sessions TriageSession[]
 
   @@index([orgId, startedAt])
+}
+
+enum TriageState {
+  queued
+  starting
+  running
+  done
+  failed
+  cancelled
+}
+
+/// The triage of one issue by a session. It waits in the queue of a repository
+/// and takes one of its places, as fix runs do (lib/core/review/sessions.ts).
+model TriageSession {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// Where the session starts, and whose queue it is in.
+  repoId       String
+  repo         Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  issueId      String
+  issue        Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  reviewRunId  String
+  reviewRun    ReviewRun    @relation(fields: [reviewRunId], references: [id], onDelete: Cascade)
+  /// The issue's id while it is not over: one at a time.
+  activeKey    String?      @unique
+  state        TriageState  @default(queued)
+  attempts     Int          @default(0)
+  /// Issue.updatedAt as the session was told of it. A verdict on an issue that
+  /// changed since is dropped, and a new session starts, this many times so far.
+  seenAt       DateTime?
+  restarts     Int          @default(0)
+  /// The numbers of the other issues it was shown.
+  shown        Int[]        @default([])
+  /// It was asked a second time, as its first answer could not be used.
+  askedAgain   Boolean      @default(false)
+  /// That answer, where only its card was not complete. Untrusted.
+  bare         Json?
+  /// Only words newer than this are an answer to that.
+  heardAt      DateTime?
+  limitedAt    DateTime?
+  /// As in FixRun.
+  sessionId    String?
+  sessionUrl   String?
+  fixerId      String?
+  fixerName    String?
+  fixerModel   String?
+  fixerWhy     String?
+  failedFixers String[]     @default([])
+  blockedOn    String?
+  error        String?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @default(now()) @updatedAt
+
+  @@index([repoId, state])
+  @@index([orgId, createdAt])
+  @@index([reviewRunId])
+  @@index([issueId])
 }
 
 enum ActivityType {

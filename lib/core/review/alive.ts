@@ -1,7 +1,7 @@
 import type { Db, DbTx } from "@/lib/db"
 
 /**
- * Which review runs still have a process at work on them. That process says so
+ * Which review runs still have a process at work on them, or sessions. That process says so
  * on the row while it works, so a run cut off by a restart is known within
  * minutes, and one that goes on in another container is left alone, however
  * long it takes.
@@ -14,6 +14,17 @@ const SILENT_MS = 3 * 60 * 1000
 const OLD_RUN_MS = 60 * 60 * 1000
 const OLD_SINGLE_MS = 10 * 60 * 1000
 
+/** Sessions of it that are not over: they need no process to go on. */
+const IN_LINE = {
+  sessions: {
+    some: {
+      state: {
+        in: ["queued" as const, "starting" as const, "running" as const],
+      },
+    },
+  },
+}
+
 const CUT_OFF = "Kaido stopped in the middle of this triage."
 
 export function aliveRuns(orgId: string, now: Date) {
@@ -23,6 +34,7 @@ export function aliveRuns(orgId: string, now: Date) {
     finishedAt: null,
     OR: [
       { aliveAt: since(SILENT_MS) },
+      IN_LINE,
       {
         aliveAt: null,
         trigger: { not: "single" as const },

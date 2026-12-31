@@ -30,6 +30,7 @@ import {
   setReviewOnArrival,
   setNextReview,
   listReviewRuns,
+  listTriageSessions,
   getOverview,
 } from "@/lib/core/actions/review"
 import { callAction } from "@/lib/server/action"
@@ -63,4 +64,5 @@ export const updateReviewScheduleAction = callAction(updateReviewSchedule)
 export const setReviewOnArrivalAction = callAction(setReviewOnArrival)
 export const setNextReviewAction = callAction(setNextReview)
 export const listReviewRunsAction = callAction(listReviewRuns)
+export const listTriageSessionsAction = callAction(listTriageSessions)
 export const getOverviewAction = callAction(getOverview)

@@ -1169,7 +1169,7 @@ export const setFixerPause = defineAction({
   name: "set_fixer_pause",
   title: "Pause or resume the fixer",
   description:
-    "Use this when no new fix should start for now (paused true), or when the queue should go on (paused false). Sessions at work go on either way. Kaido pauses by itself when no session provider has usage left, and goes on after a limit resets; paused false then tries at once. It covers every fix, reproduction and pull request run on this Kaido.",
+    "Use this when no new fix should start for now (paused true), or when the queue should go on (paused false). Sessions at work go on either way. Kaido pauses by itself when no session provider has usage left, and goes on after a limit resets; paused false then tries at once. It covers every fix, reproduction, pull request run and triage by a session on this Kaido.",
   kind: "write",
   openWorld: true,
   input: z.object({

@@ -101,6 +101,28 @@ export const KEYLESS_APPROVAL =
 export const UNTRUSTED_APPROVAL =
   "Somebody who isn’t trusted has a word in this, so a fix needs your approval."
 
+export const TRIAGE_OFF = "No language model is configured (KAIDO_LLM_*)."
+
+/** Triage by sessions of the fixer's providers (`Organization.triageBy`). */
+export const BY_SESSION = {
+  noProvider:
+    "Triage is set to sessions, and no session provider is connected. Connect one under Settings > Fixer, or let the AI model do it.",
+  noRepo:
+    "Triage is set to sessions, and they start in a repository on GitHub. Add one first, or let the AI model do it.",
+  /** The session's name at its provider. */
+  title: (issue: number) => `Triage of issue #${issue}`,
+  noStart: "No session started.",
+  tooLong: "The issue is too long for this session provider.",
+  lost: "Its session is gone.",
+  tooSlow: "Its session took too long.",
+  keepsChanging: "The issue changed each time while a session read it.",
+  /** To the session. */
+  declined:
+    "Kaido does not allow that, and you do not need it: your task is only to judge the issue from what it says. Give your verdict now.",
+  asked: "you asked a question, and nobody can answer it",
+  noVerdict: "your last message has no verdict",
+} as const
+
 /** Why an issue waits when the model's answers could not be used. */
 export const UNANSWERED =
   "Triage came to no usable answer. Decide yourself, or run triage on it again."
@@ -309,6 +331,23 @@ export const UI = {
   ],
   at: "At",
   timezone: "Time zone",
+  by: "Done by",
+  bys: {
+    api: "The AI model",
+    sessions: "Sessions, as the fixer uses",
+  },
+  bySessionsHint:
+    "A session of whichever provider is next judges each issue. It waits in the same queue as the fixes and takes one of a repository’s places. A stranger’s report then reaches a session that can write to a repository before you have seen it. It is told to change nothing.",
+  oneInLine: "It is in line for a session.",
+  sessions: "Triage by sessions",
+  sessionStates: {
+    queued: "In line",
+    starting: "Starting",
+    running: "At work",
+    done: "Decided",
+    failed: "Failed",
+    cancelled: "Not needed any more",
+  },
   model: "Model",
   defaultModel: "Default",
   waitingCount: (count: number) =>

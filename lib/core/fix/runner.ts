@@ -1,11 +1,17 @@
 import { advancePull, stoppedAt } from "@/lib/core/pulls/run"
 import { isOver, PULL_BUSY } from "@/lib/core/pulls/store"
 import { mergesInTurn } from "@/lib/core/pulls/turns"
+import { TRIAGE_BUSY } from "@/lib/core/review/session-queue"
+import { triageStep } from "@/lib/core/review/sessions"
 import type { Db } from "@/lib/db"
-import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
+import type {
+  FixRun,
+  PullRun,
+  TriageSession,
+} from "@/lib/generated/prisma/client"
 import { FIXERS } from "@/lib/strings/fixers"
 
-import { chooseFixer, type Choice, type Job } from "./choose"
+import { chooseFixer, runOf, type Choice, type Job } from "./choose"
 import { fixerIdOf } from "./fixer"
 import { endIssueWaits } from "./issue-wait"
 import { holdsNoPlace } from "./free-machine"
@@ -23,7 +29,8 @@ import { endWaits } from "./wait"
 /**
  * One job per repository. A pass works every run that holds one of its places
  * side by side, then fills the free places one by one (`Repo.parallelFixes`):
- * runs that are half done first, then fix runs, then pull request runs.
+ * runs that are half done first, then fix runs and issues to triage by a
+ * session, the oldest of both first, then pull request runs.
  * Several repositories run side by side too. A run that waits for another fix,
  * for an issue, for a pull request, for an answer about a tool, for something
  * outside the code, for a machine to run its checks or for its turn in a batch
@@ -40,8 +47,8 @@ const oldestPull = [...OLDEST, { id: "asc" as const }]
 type Done = { said: string; wake: "now" | "freed" | null }
 
 /** Its next step starts a session, or sends one on. */
-const needsSession = ({ fix, pull }: Job) =>
-  ["queued", "starting"].includes((fix ?? pull).state)
+const needsSession = (job: Job) =>
+  ["queued", "starting"].includes(runOf(job).state)
 
 /** How a job goes on now. `turn`: the provider whose one turn it took. */
 type Go = { choice?: Choice; turn: string | null }
@@ -53,9 +60,12 @@ async function placeFor(
   now: Date,
 ): Promise<Go | "this" | "all"> {
   if (!needsSession(job)) return { turn: null }
-  const run = job.fix ?? job.pull
+  const run = runOf(job)
   // A session that is there goes on where it is.
-  if (job.fix ? job.fix.sessionId !== null : stoppedAt(job.pull) !== null) {
+  const goesOn = job.pull
+    ? stoppedAt(job.pull) !== null
+    : run.sessionId !== null
+  if (goesOn) {
     const id = fixerIdOf(run)
     const may = await mayGoOn(db, id, now)
     if (may !== "no") return { turn: may === "turn" ? id : null }
@@ -71,11 +81,14 @@ async function placeFor(
 }
 
 /** Others start meanwhile, so it says why it does not. */
-async function sayWaits(db: Db, { fix, pull }: Job) {
-  const data = { blockedOn: FIXERS.onlyWaiting }
-  const where = (run: FixRun | PullRun) => ({ id: run.id, blockedOn: null })
-  if (fix) await db.fixRun.updateMany({ where: where(fix), data })
-  else await db.pullRun.updateMany({ where: where(pull), data })
+async function sayWaits(db: Db, job: Job) {
+  const only = {
+    where: { id: runOf(job).id, blockedOn: null },
+    data: { blockedOn: FIXERS.onlyWaiting },
+  }
+  if (job.fix) await db.fixRun.updateMany(only)
+  else if (job.pull) await db.pullRun.updateMany(only)
+  else await db.triageSession.updateMany(only)
 }
 
 export async function fixPass(
@@ -88,10 +101,11 @@ export async function fixPass(
   await endPullWaits(db, repoId, now)
   await endToolWaits(db, repoId, now)
   await watchOutside(db, repoId, now)
-  const { fixes, pulls } = await busyRuns(db, repoId)
+  const { fixes, pulls, triages } = await busyRuns(db, repoId)
   const busy: Job[] = [
     ...fixes.map((fix) => ({ fix })),
     ...pulls.map((pull) => ({ pull })),
+    ...triages.map((triage) => ({ triage })),
   ]
   const free = await freePlaces(db, repoId)
   const done: Done[] = []
@@ -102,7 +116,9 @@ export async function fixPass(
       done.push(
         job.fix
           ? await fixStep(db, job.fix, now, go)
-          : await pullStep(db, job.pull, now, go),
+          : job.pull
+            ? await pullStep(db, job.pull, now, go)
+            : await judgeStep(db, job.triage, now, go),
       )
     } catch (error) {
       errors.push(error)
@@ -135,7 +151,7 @@ export async function fixPass(
       await work(job, go)
     }
     waits ||= typeof go === "string"
-    tried.push((job.fix ?? job.pull).id)
+    tried.push(runOf(job).id)
   }
   if (waits) done.push(await greenMerges(db, repoId, now))
 
@@ -236,6 +252,12 @@ async function nextJob(
   const pullRun = (where: object) =>
     db.pullRun.findFirst({ where: { ...pull, ...where }, orderBy: oldestPull })
 
+  const triageOf = (where: object) =>
+    db.triageSession.findFirst({
+      where: { repoId, state: "queued", id: { notIn: tried }, ...where },
+      orderBy: oldestPull,
+    })
+
   // One that stopped on the usage limit is half done: it goes first. Then one
   // whose wait for another fix is over.
   const limited = { limitedAt: { not: null } }
@@ -243,9 +265,15 @@ async function nextJob(
   if (first) return { fix: first }
   const limitedPull = await pullRun(limited)
   if (limitedPull) return { pull: limitedPull }
+  const limitedTriage = await triageOf(limited)
+  if (limitedTriage) return { triage: limitedTriage }
   // Fix runs go first: many red pull requests must not hold them up.
-  const next =
-    (await fixRun({ waitingSince: { not: null } })) ?? (await fixRun({}))
+  const waited = await fixRun({ waitingSince: { not: null } })
+  if (waited) return { fix: waited }
+  // One line for fixes and triage: whoever came first.
+  const next = await fixRun({})
+  const triage = await triageOf({})
+  if (triage && (!next || triage.createdAt < next.createdAt)) return { triage }
   if (next) return { fix: next }
   const last = await pullRun({})
   return last && { pull: last }
@@ -301,6 +329,25 @@ async function pullStep(
   }
 }
 
+/** A step of an issue that a session triages. */
+async function judgeStep(
+  db: Db,
+  row: TriageSession,
+  now: Date,
+  { choice, turn }: Go,
+): Promise<Done> {
+  await triageStep(db, row, now, choice)
+  const after = await db.triageSession.findUnique({ where: { id: row.id } })
+  if (turn && after?.state !== "running") await giveTurnBack(db, turn, now)
+  if (!after) return { said: "gone", wake: null }
+  // One that did not start is tried again by the next tick.
+  const holds = TRIAGE_BUSY.includes(after.state)
+  return {
+    said: `triage: ${after.state}`,
+    wake: holds || after.state === row.state ? null : "freed",
+  }
+}
+
 /** A pull request that is green by now needs no session to be merged. */
 async function greenMerges(db: Db, repoId: string, now: Date): Promise<Done> {
   const runs = await db.pullRun.findMany({
@@ -316,6 +363,8 @@ async function waiting(db: Db, repoId: string): Promise<boolean> {
   const where = { repoId, state: "queued" as const }
   return (
     (await db.fixRun.findFirst({ where: { ...where, ...NOT_WAITING } })) !==
-      null || (await db.pullRun.findFirst({ where })) !== null
+      null ||
+    (await db.pullRun.findFirst({ where })) !== null ||
+    (await db.triageSession.findFirst({ where })) !== null
   )
 }
