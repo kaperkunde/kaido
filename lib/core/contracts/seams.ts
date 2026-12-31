@@ -66,6 +66,8 @@ export type IngestInput = {
   /** A reply to this issue (its number in the app's organization). */
   issueNumber?: number | null
   metadata?: Record<string, string | number | boolean | null>
+  /** Log files. Untrusted; the caller has capped their number and size. */
+  logs?: { name: string; text: string }[]
   ipHash?: string | null
   /** API: the sender's name for this one report. Sent again, it is a no-op. */
   sendKey?: string | null

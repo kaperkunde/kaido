@@ -1,0 +1,1 @@
+- Apps can send log files with a report (`logs` in the intake API, up to 5 files and 1 MiB together). You open or download them on the issue, an agent reads them with `get_report_log`, and a fixer looks into them when it needs to. Only your team sees them. Secrets and email addresses are taken out, and they are deleted after 30 days.

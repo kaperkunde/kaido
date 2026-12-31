@@ -54,7 +54,8 @@ import {
  * is wrong with its form. The form is only kept here. It becomes a question
  * when the turn ends, by the way a form in the last message takes, so the two
  * are one card. Whoever holds the key can do no more than put words on that
- * card: the call reads nothing and starts nothing.
+ * card: the call reads nothing and starts nothing. `log-call.ts` is
+ * where the same key reads something: the log files that the run's task names.
  *
  * With the same key a session says how it ends through the tools of
  * `lib/core/session-mcp.ts`, where it has those. That is kept and read the same

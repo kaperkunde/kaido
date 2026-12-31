@@ -1416,11 +1416,30 @@ model Report {
   /// channel admin: the admin who filed it.
   adminId           String?
 
+  logs ReportLog[]
+
   @@unique([repoId, forgeRef])
   @@index([issueId, createdAt])
   @@index([appId, createdAt])
   @@index([appId, sendKeyHash])
   @@index([reporterId, createdAt])
+}
+
+/// A log file that an app sent with a report (lib/core/intake/logs.ts).
+/// Untrusted, for the team alone, and deleted after a while.
+model ReportLog {
+  id        String   @id @default(cuid())
+  reportId  String
+  report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  name      String
+  /// Without what looked like a secret or an address.
+  text      String
+  /// Of the text, in UTF-8.
+  bytes     Int
+  createdAt DateTime @default(now())
+
+  @@index([reportId])
+  @@index([createdAt])
 }
 
 enum IssueStatus {

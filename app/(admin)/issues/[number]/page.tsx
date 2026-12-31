@@ -17,6 +17,7 @@ import { ConfidentialLeft } from "@/components/issues/confidential-left"
 import { MoveIssue } from "@/components/issues/move-issue"
 import { ConfidentialButton } from "@/components/issues/confidential-button"
 import { AskedBackground } from "@/components/issues/asked-background"
+import { ReportLogs } from "@/components/issues/report-logs"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
 import { MoveToApp } from "@/components/review/app-choice"
 import { Rating } from "@/components/review/rating"
@@ -98,6 +99,7 @@ export default async function IssuePage({
             </p>
             {/* Untrusted: plain text only. */}
             <p className="break-words whitespace-pre-wrap">{report.text}</p>
+            <ReportLogs logs={report.logs} />
           </li>
         ))}
       </ul>

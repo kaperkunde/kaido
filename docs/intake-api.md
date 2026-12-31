@@ -22,6 +22,7 @@ curl -X POST "$KAIDO_URL/api/v1/reports" \
 | `reporterTrusted` | no       | The account is one your team trusts |
 | `issueId`         | no       | The issue number a reply answers    |
 | `metadata`        | no       | Up to 20 keys                       |
+| `logs`            | no       | [Log files](#log-files), up to 5    |
 
 Answer (201): `{ "id", "issue", "outcome" }`, where `outcome` is `new`,
 `merged`, `maybe_duplicate` or `reply`. Errors are RFC 9457 problem documents.
@@ -49,8 +50,39 @@ which are then accepted without an `email`. Send an `email` if the
 person should get updates and questions. A Kaido from before this field refuses
 it with a 400.
 
-**Limits** per minute: 120 per address, 60 per key, 20 per reporter. 64 KiB per
-request.
+**Limits** per minute: 120 per address, 60 per key, 20 per reporter. 3 MiB per
+request. A proxy in front of Kaido has to let that through: nginx stops at 1 MB
+unless `client_max_body_size` says more.
+
+## Log files
+
+A report or a reply can carry logs, with a key or [without](#without-a-key):
+
+```json
+{
+  "reporter": "user-42",
+  "text": "Sync fails",
+  "logs": [{ "name": "app.log", "text": "10:02:11 sync started\n10:02:14 …" }]
+}
+```
+
+- At most 5 files with 1 MiB of text together, counted in UTF-8. More is a 400
+  whose `field` starts with `logs`, and nothing is stored, so cut a long log yourself and
+  keep its end. A file's name takes 1 to 100 characters.
+- Text only, as a JSON string: no archives and no base64.
+- They are for the team and for the session that fixes the issue. Triage hears
+  only their names and sizes. They are on no public page and are never copied
+  to GitHub or Forgejo.
+- Kaido takes out what looks like a secret or an email address before it stores
+  them. It cannot know everything: leave out what you would leave out of a
+  report's text.
+- They are deleted after 30 days, or with the report.
+- With a key, the answer has `logs`, how many files are stored. Empty ones are
+  left out. An app that holds 500 MiB of logs (100 MiB of those sent without a
+  key) gets no more until old ones are deleted: the report is taken, without its
+  files.
+- A Kaido from before this field refuses it with a 400: send the report again
+  without it.
 
 ## A client for it
 
@@ -100,6 +132,7 @@ curl -X POST "$KAIDO_URL/api/v1/apps/acme/my-app/reports" \
 | ------- | ------------------ | ---------------------------------------------- |
 | `text`  | yes                | 10 to 10,000 characters, with your app version |
 | `email` | if the app says so | Their address                                  |
+| `logs`  | no                 | [Log files](#log-files), as with a key         |
 
 No other field is taken: nothing here can vouch for a person or answer an issue.
 Whether an address is needed is up to the app's settings. Offer the field, and

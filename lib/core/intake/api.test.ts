@@ -15,7 +15,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { trustApiKey } from "@/lib/core/apps/keys"
 
-import { handleReport, LIMITS, MAX_BODY_BYTES } from "./api"
+import { handleReport, LIMITS, MAX_REPORT_BYTES } from "./api"
 import { openApiDocument } from "./openapi"
 import {
   keylessRequestSchema,
@@ -105,7 +105,7 @@ describe("POST /api/v1/reports", () => {
     expect(typo.status).toBe(400)
     const empty = await post(key, { ...report(), text: "  " })
     expect(await empty.json()).toMatchObject({ field: "text" })
-    const huge = await post(key, "x".repeat(MAX_BODY_BYTES + 1))
+    const huge = await post(key, "x".repeat(MAX_REPORT_BYTES + 1))
     expect(huge.status).toBe(413)
     const unknown = await post(key, { ...report(), issueId: 999 })
     expect(unknown.status).toBe(404)

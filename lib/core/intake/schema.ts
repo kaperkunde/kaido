@@ -2,6 +2,14 @@ import { z } from "zod"
 
 import { publicStrings } from "@/lib/strings/public"
 
+import {
+  bytesOf,
+  LOG_NAME_MAX,
+  LOGS_KEPT_DAYS,
+  LOGS_MAX,
+  LOGS_MAX_BYTES,
+} from "./log-limits"
+
 /**
  * The intake API's request and response. The route validates with these and
  * the OpenAPI document is made from them (openapi.ts).
@@ -13,6 +21,32 @@ export const MAX_METADATA_KEYS = 20
 /** A header, not a field: an older Kaido refuses a field it does not know. */
 export const SEND_KEY_HEADER = "Idempotency-Key"
 export const MAX_SEND_KEY_CHARS = 200
+
+const logsSchema = z
+  .array(
+    z.strictObject({
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(LOG_NAME_MAX)
+        .describe("The file's name, for example app.log."),
+      text: z
+        .string()
+        .max(LOGS_MAX_BYTES)
+        .describe("What is in it, as plain text."),
+    }),
+  )
+  .max(LOGS_MAX)
+  .refine(
+    (logs) =>
+      logs.reduce((sum, { text }) => sum + bytesOf(text), 0) <= LOGS_MAX_BYTES,
+    { message: "The log files are too large: at most 1 MiB together." },
+  )
+  .optional()
+  .describe(
+    `Log files, as text: at most ${LOGS_MAX}, and 1 MiB together in UTF-8. Only the team and the session that fixes it can read them, for ${LOGS_KEPT_DAYS} days.`,
+  )
 
 export const reportRequestSchema = z.strictObject({
   reporter: z
@@ -61,6 +95,7 @@ export const reportRequestSchema = z.strictObject({
     .describe(
       `Context such as the app version or page. At most ${MAX_METADATA_KEYS} keys.`,
     ),
+  logs: logsSchema,
 })
 export type ReportRequest = z.infer<typeof reportRequestSchema>
 
@@ -77,6 +112,13 @@ export const reportResponseSchema = z.object({
     .optional()
     .describe(
       "Only when reporterTrusted was sent as true: whether it counted. If false, the report was handled like any other.",
+    ),
+  logs: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      "Only when logs were sent: how many are stored. Empty ones are not, and none are while the app has too many.",
     ),
 })
 export type ReportResponse = z.infer<typeof reportResponseSchema>
@@ -99,6 +141,7 @@ export const keylessRequestSchema = z.strictObject({
     .describe(
       "Their address. Some apps need one: the answer is then a 400 with the field email. An app that asks for none ignores it.",
     ),
+  logs: logsSchema,
 })
 
 export const keylessResponseSchema = z.object({

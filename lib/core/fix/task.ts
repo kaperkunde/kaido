@@ -46,6 +46,7 @@ import {
   teamInstructions,
   type Instructions,
 } from "./instructions"
+import { logRules, type TaskLog } from "./log-call"
 import { noteRules } from "./note"
 import { outsideRules } from "./outside"
 import {
@@ -82,6 +83,8 @@ export type TaskInput = Instructions & {
   reports: string[]
   /** What Kaido has beside them, while there is room. Untrusted. */
   evidence?: Evidence | null
+  /** The log files that came with the reports. Only their names are here. */
+  logs?: TaskLog[]
   baseBranch: string
   protectedPaths: string[]
   /** The longest task the session provider takes. Left out: any length. */
@@ -613,6 +616,11 @@ function assemble(input: TaskInput, short: boolean) {
       : []),
     ...work(input),
     ...(short || reproducing ? [] : [EVIDENCE.rule]),
+    // The short rules and a reproducer have no key to get one with.
+    ...logRules(
+      input.logs ?? [],
+      short || reproducing ? null : (input.askCall ?? null),
+    ),
     ...(input.mainBranch
       ? [
           ...MAIN_BRANCH_RULES,
