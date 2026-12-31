@@ -15,7 +15,8 @@ process.
 | `lib/actions`        | Server actions (`"use server"`)                            |
 | `lib/server`         | Sessions, the action binding, start-up                     |
 | `prisma`             | Schema and migrations                                      |
-| `test`               | PGlite database, factories, fakes                          |
+| `test`               | PGlite database, factories, fakes, demo data               |
+| `e2e/screenshots`    | `pnpm screenshots`: the pages with the demo data           |
 
 ## Actions: one definition, two doors
 

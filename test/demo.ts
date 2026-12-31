@@ -1,0 +1,301 @@
+import { createAdmin, createAuth } from "@/lib/core/auth"
+import { askSchema } from "@/lib/core/contracts/ask"
+import { toStored } from "@/lib/core/pulls/snapshot"
+import { paths } from "@/lib/core/urls"
+import type { Db } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+
+import {
+  makeApiKey,
+  makeApp,
+  makeConnection,
+  makeFixRun,
+  makeIssue,
+  makeOrg,
+  makeRepo,
+  makeReport,
+  makeReporter,
+} from "./factories"
+
+/**
+ * What `pnpm screenshots` shows: one organization with an app, a repository
+ * and an issue in each state. A screen that needs more gets it here.
+ */
+
+const ADMIN = {
+  name: "Ada Admin",
+  email: "ada@example.org",
+  password: "correct horse battery",
+}
+const REPO_ID = "demo-repo"
+const RUN_ID = "demo-run"
+
+/** The main pages. An issue's number is its place in `seedDemo`. */
+export const DEMO_PATHS = [
+  paths.overview(),
+  paths.issues(),
+  paths.issue(1),
+  paths.issue(2),
+  paths.issue(4),
+  paths.newIssue(),
+  paths.pullRequests(),
+  paths.pull(REPO_ID, 41),
+  paths.fixRuns(),
+  paths.fixRun(RUN_ID),
+  paths.apps(),
+  paths.app("shop"),
+  paths.repositories(),
+  paths.rules(),
+  paths.reporters(),
+  paths.agents(),
+  paths.settings("organization"),
+  paths.settings("fixer"),
+  paths.portal("acme", "shop"),
+]
+
+export async function seedDemo(db: Db): Promise<void> {
+  if ((await db.user.count()) > 0) {
+    throw new Error("The demo data needs an empty database.")
+  }
+  const admin = await createAdmin(createAuth(db), {
+    ...ADMIN,
+    verify: ADMIN.password,
+  })
+  if (!admin.ok) throw new Error(admin.message)
+
+  const now = Date.now()
+  const ago = (hours: number) => new Date(now - hours * 60 * 60 * 1000)
+
+  const org = await makeOrg(db, {
+    slug: "acme",
+    name: "Acme",
+    rules: "Fix bugs in the checkout first. Ask before removing a feature.",
+  })
+  const app = await makeApp(db, {
+    orgId: org.id,
+    slug: "shop",
+    name: "Shop",
+    portalEnabled: true,
+  })
+  await makeApiKey(db, app.id)
+  const connection = await makeConnection(db, { orgId: org.id })
+  const repo = await makeRepo(db, {
+    id: REPO_ID,
+    appId: app.id,
+    connectionId: connection.id,
+    fullName: "acme/shop",
+    private: false,
+    syncState: "webhook",
+    syncedAt: ago(1),
+  })
+  const reporter = await makeReporter(db, {
+    appId: app.id,
+    externalId: "sam@example.org",
+    email: "sam@example.org",
+    trust: "verified_email",
+    reportCount: 5,
+  })
+
+  const addIssue = async (
+    { text, hours }: { text: string; hours: number },
+    data: Partial<Prisma.IssueUncheckedCreateInput>,
+  ) => {
+    const createdAt = ago(hours)
+    const issue = await makeIssue(db, {
+      appId: app.id,
+      reportCount: 1,
+      createdAt,
+      lastReportAt: createdAt,
+      ...data,
+    })
+    await makeReport(db, {
+      issueId: issue.id,
+      reporterId: reporter.id,
+      channel: "portal",
+      trust: "verified_email",
+      text,
+      createdAt,
+    })
+    await db.activityEntry.create({
+      data: { issueId: issue.id, type: "created", createdAt },
+    })
+    return issue
+  }
+
+  // 1: new, not looked at yet.
+  await addIssue(
+    {
+      text: "The search finds nothing when I type a trailing space.\n\nSteps: search for “mug ”, press Enter.",
+      hours: 1,
+    },
+    { title: "Search ignores results after a trailing space" },
+  )
+
+  // 2: needs an answer.
+  const asked = await addIssue(
+    {
+      text: "Please let me pay by invoice. My company does not use cards.",
+      hours: 20,
+    },
+    {
+      title: "Pay by invoice",
+      status: "waiting_review",
+      kind: "feature",
+      severity: "S3",
+      lastReviewedAt: ago(3),
+    },
+  )
+  const reasoning =
+    "A new way to pay changes what the shop promises, so a person decides."
+  const verdict = await db.verdict.create({
+    data: {
+      issueId: asked.id,
+      source: "ai",
+      kind: "human_review",
+      state: "awaiting_review",
+      reasoning,
+      recommended: { kind: "fix", repoId: repo.id },
+      ask: askSchema.parse({
+        summary:
+          "A customer wants to pay by invoice. The shop only takes cards today.",
+        question: "Add payment by invoice?",
+        recommended: { action: "fix", answer: "Yes, add it" },
+        options: [{ action: "close_wont_fix" }],
+      }),
+      createdAt: ago(3),
+    },
+  })
+  await db.activityEntry.create({
+    data: {
+      issueId: asked.id,
+      type: "ai_review",
+      verdictId: verdict.id,
+      body: reasoning,
+      createdAt: ago(3),
+    },
+  })
+
+  // 3: waits for the reporter.
+  const waiting = await addIssue(
+    { text: "It does not work on my phone.", hours: 30 },
+    {
+      title: "Shop does not work on a phone",
+      status: "waiting_reporter",
+      kind: "bug",
+      severity: "S3",
+      lastReviewedAt: ago(26),
+    },
+  )
+  await db.verdict.create({
+    data: {
+      issueId: waiting.id,
+      source: "ai",
+      kind: "ask",
+      question: "Which phone and browser do you use?",
+      reasoning: "The report does not say what fails.",
+      createdAt: ago(26),
+    },
+  })
+
+  // 4: being fixed.
+  const fixing = await addIssue(
+    { text: "The total is wrong when a voucher is applied twice.", hours: 50 },
+    {
+      title: "Voucher counts twice in the total",
+      status: "fix_running",
+      kind: "bug",
+      severity: "S1",
+      fixerSince: ago(1),
+      lastReviewedAt: ago(2),
+    },
+  )
+  const fix = await db.verdict.create({
+    data: {
+      issueId: fixing.id,
+      source: "ai",
+      kind: "fix",
+      repoId: repo.id,
+      reasoning: "A clear bug in the checkout, with steps.",
+      createdAt: ago(2),
+    },
+  })
+  await makeFixRun(db, {
+    id: RUN_ID,
+    issueId: fixing.id,
+    repoId: repo.id,
+    verdictId: fix.id,
+    state: "session_running",
+    sessionId: "demo-session",
+    startedAt: ago(1),
+    createdAt: ago(2),
+  })
+
+  // 5: done.
+  await addIssue(
+    { text: "The logo is blurry.", hours: 90 },
+    {
+      title: "Blurry logo",
+      status: "closed",
+      closeReason: "fixed",
+      kind: "bug",
+      severity: "S4",
+      lastReviewedAt: ago(80),
+      closedAt: ago(70),
+    },
+  )
+
+  const pull = {
+    isBot: false,
+    draft: false,
+    base: "main",
+    ownBranch: true,
+    headByPerson: true,
+    labels: [],
+    conflicts: false,
+  }
+  await db.pullRequestSnapshot.create({
+    data: {
+      repoId: repo.id,
+      mainBranch: "main",
+      readAt: new Date(now),
+      triedAt: new Date(now),
+      items: [
+        toStored({
+          ...pull,
+          number: 41,
+          title: "Show stock on the product page",
+          author: "sam",
+          head: "stock",
+          headSha: "a".repeat(40),
+          checks: "passed",
+          createdAt: ago(5),
+        }),
+        toStored({
+          ...pull,
+          number: 42,
+          title: "Move the checkout to the new API",
+          author: "kim",
+          head: "checkout-api",
+          headSha: "b".repeat(40),
+          checks: "failed",
+          failed: ["test"],
+          createdAt: ago(28),
+        }),
+      ],
+    },
+  })
+}
+
+/** The cookies of a session of the demo's admin. */
+export async function signInDemo(db: Db) {
+  const { email, password } = ADMIN
+  const response = await createAuth(db).api.signInEmail({
+    body: { email, password },
+    asResponse: true,
+  })
+  return response.headers.getSetCookie().map((line) => {
+    const [pair = ""] = line.split(";")
+    const at = pair.indexOf("=")
+    return { name: pair.slice(0, at), value: pair.slice(at + 1) }
+  })
+}

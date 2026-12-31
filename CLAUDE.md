@@ -36,6 +36,11 @@ it, with the full suite, on every pull request: do not run that here as well,
 least of all on an untouched `main`. After a merge that only solved conflicts,
 test what they touched.
 
+To look at a screen you changed, run `pnpm screenshots [paths]`: it seeds a new
+database (`test/demo.ts`) and photographs the pages at 390 and 1280 px into
+`e2e/.artifacts/screenshots`. In a cloud session it needs no setup. Where a
+screen needs other data, add it to the seed.
+
 When you change `prisma/` or raw SQL, also run `pnpm test:int:local [files]`. In
 a cloud session it needs no setup: it installs and starts what is missing and
 migrates a new database. `pnpm test:int` is the same tests on a migrated
