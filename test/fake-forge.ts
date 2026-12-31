@@ -48,6 +48,11 @@ export type FakeForge = ForgeAdapter & {
    * a whole entry, not readable.
    */
   texts: Map<string, { before: string | null; after: string | null } | null>
+  /** The same where it matters at which `head`: by that, then by path. */
+  textsAt: Map<
+    string,
+    Record<string, { before: string | null; after: string | null }>
+  >
   /** While true, they cannot be read for now. */
   refuseTexts: boolean
   /** Where the search finds a text. Null: it cannot be searched. */
@@ -154,6 +159,7 @@ export function fakeForge(): FakeForge {
     diffs: new Map(),
     patches: new Map(),
     texts: new Map(),
+    textsAt: new Map(),
     refuseTexts: false,
     places: new Map(),
     inFiles: new Map(),
@@ -340,6 +346,16 @@ export function fakeForge(): FakeForge {
       record("readFiles", repo, input)
       if (forge.refuseTexts) {
         return fail("UNAVAILABLE", "The forge did not answer.")
+      }
+      const at = forge.textsAt.get(input.head)
+      if (at) {
+        return ok({
+          files: Object.entries(at).map(([path, text]) => ({
+            path,
+            ...text,
+            complete: true,
+          })),
+        })
       }
       const files = [...forge.texts].flatMap(([key, text]) => {
         const path = key.slice(repo.length + 1)

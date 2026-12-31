@@ -67,7 +67,11 @@ describe("which checks normally run on GitHub", () => {
       // The one being judged.
       commit("fix", [check("lint", "pull_request")]),
     ])
-    expect(await read()).toMatchObject({ ok: true, own: ["test", "preview"] })
+    expect(await read()).toMatchObject({
+      ok: true,
+      own: ["test", "preview"],
+      commits: ["b"],
+    })
     expect(server.requests.at(-1)?.body).toMatchObject({
       variables: { owner: "acme", name: "web", number: 3, base: "main" },
     })
@@ -86,6 +90,7 @@ describe("which checks normally run on GitHub", () => {
       ok: true,
       own: null,
       merged: [["test"], []],
+      commits: ["m1", "m2"],
     })
   })
 

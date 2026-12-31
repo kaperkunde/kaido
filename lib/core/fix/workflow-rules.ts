@@ -20,7 +20,7 @@ type Fields = Record<string, unknown>
 type Why = string | null
 
 export const WORKFLOWS = ".github/workflows"
-const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/
+export const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/
 
 export const SECRET =
   /\bsecrets\b|token|passw|credential|api[_-]?key|private[_-]?key/i
