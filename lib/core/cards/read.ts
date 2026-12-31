@@ -1,6 +1,6 @@
 import { FINDING } from "@/lib/strings/findings"
 import { wantsMove } from "@/lib/core/fix/handover"
-import { changeTarget } from "@/lib/core/fix/companion"
+import { heldChange } from "@/lib/core/fix/unfiled"
 import { batchViews } from "@/lib/core/batches/view"
 import { CI } from "@/lib/core/fix/states"
 import { ASKS_PERMISSION, askedPermission } from "@/lib/core/fix/permission"
@@ -81,7 +81,7 @@ async function setUpFor(db: Db, issueId: string): Promise<string | null> {
   if (rest.place && !rest.place.fixingEnabled) {
     return paths.fixSetup(rest.place.id)
   }
-  if (rest.open || rest.held !== "no_repo") return null
+  if (rest.open || !rest.change) return null
   const linked = await db.repo.findMany({
     where: { orgId: run.orgId, connection: { provider: "github" } },
     select: { id: true, fullName: true, fixingEnabled: true },
@@ -200,16 +200,15 @@ async function issueCardsOf(
         ? await db.fixerFinding.findFirst({
             where: {
               fixRunId: run.id,
-              held: "no_repo",
+              held: { in: ["no_repo", "private"] },
+              repository: { not: null },
               wait: true,
               issueId: null,
             },
             orderBy: { createdAt: "desc" },
           })
         : null
-    const target = held?.repository
-      ? await changeTarget(db, row.orgId, held.repository)
-      : null
+    const change = held && (await heldChange(db, held))
     cards.set(
       row.id,
       issueCard({
@@ -243,14 +242,8 @@ async function issueCardsOf(
                 ...requested,
                 warning: await moveWarning(db, row, requested.repoId),
               }
-            : held && target?.reason
-              ? {
-                  findingId: held.id,
-                  reason: target.reason,
-                  repoId: target.repo?.id,
-                  title: held.title,
-                  body: held.body,
-                }
+            : change && (change.reason || held?.held === "private")
+              ? change
               : null,
         move: move && {
           ...move,

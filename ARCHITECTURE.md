@@ -1315,8 +1315,11 @@ wizard does not take it for the user's own first app.
   fix in a repository not known to be private (`privateHere`), whatever the
   settings, as what that pushes can be read there. Its task has the rules for
   confidential issues and for private words. One that a person files is not
-  confidential for that: they checked it. Findings with `held` `private` are from
-  an earlier version.
+  confidential for that: they checked it.
+- The session checks the words of a change it asks for itself. With `Unsure: yes`
+  it is not sure that others may read them: where others could, the change stays
+  on the run as `private`, and a person reads it first. The version before kept
+  all from a private source so.
 - `KAIDO-ISSUE: owner/name` is one that belongs in another repository and that
   the run's own work does without (`FixerFinding.aside`), like code to share or
   the same bug there. It goes to the app of that repository, as a change asked
@@ -1456,6 +1459,16 @@ wizard does not take it for the user's own first app.
   said that it cannot go on without: the run waits for the issue
   (`lib/core/fix/filed-wait.ts`). That goes for every finding of a fix run. One
   on a pull request is only filed.
+
+- A change that a merged fix needs and that stayed on its run is all its issue
+  asks about (`lib/core/fix/unfiled.ts`). The card says why, quotes all that would
+  be filed (`CardView.quote`), and its answer files it, which closes the issue
+  (`filed-wait.ts`). A person who closes the issue instead drops it
+  (`FixerFinding.droppedAt`), and every button that would do so says it first.
+  `approve_review` refuses: the stored suggestion is still to close, and that
+  would drop it unsaid. What is neither filed nor dropped when its issue is
+  closed, as before there was a choice, is listed on Issues until a person files
+  or drops it (`leftBehind`).
 
 - With `Whole: yes` the session gives its whole issue away
   (`lib/core/fix/handover.ts`). Where the issue's app uses that repository, the

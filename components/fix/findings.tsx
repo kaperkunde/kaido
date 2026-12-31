@@ -54,11 +54,14 @@ export async function Findings({
   hint,
   findings,
   from = false,
+  leftBehind = false,
 }: {
   title: string
   hint: string
   findings: Finding[]
   from?: boolean
+  /** Of closed issues: with a link to each, and a way to drop it. */
+  leftBehind?: boolean
 }) {
   if (findings.length === 0) return null
   const choose = ({ held }: Finding) =>
@@ -110,6 +113,14 @@ export async function Findings({
                 <p className="text-sm wrap-anywhere whitespace-pre-wrap">
                   {finding.text}
                 </p>
+                {leftBehind && finding.run.issueNumber !== null && (
+                  <Link
+                    href={paths.issue(finding.run.issueNumber)}
+                    className={LINK}
+                  >
+                    {FINDING.fromRun(finding.run.name, finding.run.issueNumber)}
+                  </Link>
+                )}
                 {finding.issue ? (
                   <ToIssue
                     issue={finding.issue}
@@ -118,15 +129,18 @@ export async function Findings({
                 ) : (
                   <>
                     <p className="text-muted-foreground text-sm">
-                      {finding.held
-                        ? (finding.reason ?? FINDING.held[finding.held])
-                        : FINDING.pending}
+                      {finding.dropped
+                        ? FINDING.dropped
+                        : finding.held
+                          ? (finding.reason ?? FINDING.held[finding.held])
+                          : FINDING.pending}
                     </p>
                     {finding.held && (
                       <FileFinding
                         findingId={finding.id}
                         enableRepoId={finding.enableRepoId ?? undefined}
                         apps={choose(finding) ? apps : null}
+                        drops={leftBehind}
                       />
                     )}
                   </>

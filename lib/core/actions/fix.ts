@@ -39,7 +39,12 @@ import {
   startWaitingRun,
   stopFixRun,
 } from "@/lib/core/fix/control"
-import { kaidoProblemsApp, SETTINGS_ID } from "@/lib/core/fix/findings"
+import {
+  findingViews,
+  kaidoProblemsApp,
+  SETTINGS_ID,
+} from "@/lib/core/fix/findings"
+import { dropFinding, leftBehind } from "@/lib/core/fix/unfiled"
 import { fileAndWait } from "@/lib/core/fix/filed-wait"
 import { CHECK_MINUTES, suggestCheckLimit } from "@/lib/core/fix/check-limit"
 import {
@@ -271,20 +276,25 @@ export const finding = z.object({
     .enum(Object.values(FindingHold) as [FindingHold, ...FindingHold[]])
     .nullable()
     .describe(
-      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: kept by an earlier version, as the repository serves several. private: kept by an earlier version, as it may hold something private and others can see that app's issues; now such a one is filed as confidential. chain: the run works on something a fixer filed, and its fix does not need this or the work did not begin with somebody trusted. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; reason says why, and enableRepoId is there where fixing only has to be turned on. A person can file it with file_fixer_finding.",
+      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: kept by an earlier version, as the repository serves several. private: it may hold something private and others can see that app's issues; its session was not sure, or an earlier version kept it. One that the session is sure of is filed as confidential. chain: the run works on something a fixer filed, and its fix does not need this or the work did not begin with somebody trusted. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; reason says why, and enableRepoId is there where fixing only has to be turned on. A person can file it with file_fixer_finding.",
     ),
   reason: z
     .string()
     .nullable()
     .optional()
-    .describe("With held no_repo: what is in the way in that repository now."),
+    .describe(
+      "With held no_repo or private: what is in the way in that repository now.",
+    ),
   enableRepoId: z
     .string()
     .nullable()
     .optional()
     .describe(
-      "With held no_repo: the repository's id, where fixing is off and file_fixer_finding can turn it on.",
+      "The repository's id, where fixing is off and file_fixer_finding can turn it on.",
     ),
+  dropped: z
+    .boolean()
+    .describe("A person closed the issue without it. It can still be filed."),
   issue: z
     .object({
       number: z.number().int(),
@@ -1361,7 +1371,7 @@ export const fileFixerFinding = defineAction({
   name: "file_fixer_finding",
   title: "File what the fixer told of",
   description:
-    "Use this when a person has read a problem that stayed on a run (findings with held, in get_fix_run or get_pull_run) and wants it filed as an issue. With held private, they first check that nothing private is in it. If the run waits for a person because of it, it then waits for the issue instead and goes on by itself (runWaits). The issue is no trusted request: a fix for it needs a person's approval.",
+    "Use this when a person has read a problem that stayed on a run (findings with held, in get_fix_run or get_pull_run) and wants it filed as an issue. With held private, they first check that nothing private is in it. If the run waits for a person because of it, it then waits for the issue instead and goes on by itself (runWaits). If the run's fix is merged and its issue asks for nothing else, that issue is closed as fixed (closed). The issue is no trusted request: a fix for it needs a person's approval.",
   kind: "write",
   input: z.object({
     findingId: id.describe("The finding's id."),
@@ -1383,6 +1393,9 @@ export const fileFixerFinding = defineAction({
     runWaits: z
       .boolean()
       .describe("The run asks nothing any more and waits for the issue."),
+    closed: z
+      .boolean()
+      .describe("The issue whose fix needed it is closed as fixed now."),
   }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
@@ -1393,6 +1406,42 @@ export const fileFixerFinding = defineAction({
       enableRepoId: input.enableRepoId,
       app: input.app,
       by: ctx.admin.name,
+      byId: ctx.admin.id,
+      now: ctx.now,
+    })
+  },
+})
+
+export const listUnfiledChanges = defineAction({
+  name: "list_unfiled_changes",
+  title: "List changes that were never filed",
+  description:
+    "Use this when you need the changes that a merged fix still needed in another repository and that nobody filed, though the issue is closed and nobody chose to drop them. After the person read one, file it with file_fixer_finding or drop it with drop_fixer_finding.",
+  kind: "read",
+  input: z.object({}),
+  output: z.object({ findings }),
+  async run(ctx) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    return ok({ findings: await findingViews(ctx.db, leftBehind(org.orgId)) })
+  },
+})
+
+export const dropFixerFinding = defineAction({
+  name: "drop_fixer_finding",
+  title: "Drop a change that was never filed",
+  description:
+    "Use this when a person does not want a change from list_unfiled_changes any more. It leaves that list, and can still be filed from its issue.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({ findingId: id.describe("The finding's id.") }),
+  output: z.object({ dropped: z.boolean() }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    return dropFinding(ctx.db, {
+      orgId: org.orgId,
+      findingId: input.findingId,
       now: ctx.now,
     })
   },
@@ -1478,6 +1527,8 @@ export const actions: AnyAction[] = [
   setChoice,
   disconnectProvider,
   fileFixerFinding,
+  listUnfiledChanges,
+  dropFixerFinding,
   getKaidoProblemApp,
   setKaidoProblemApp,
 ]

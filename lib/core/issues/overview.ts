@@ -1,6 +1,7 @@
 import { LIVE, OF_LIVE_APP } from "@/lib/core/apps/live"
 import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
 import { readStored } from "@/lib/core/fix/ask"
+import { unfiledOf } from "@/lib/core/fix/unfiled"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
 import { scheduleView } from "@/lib/core/review/schedule"
@@ -66,6 +67,7 @@ export async function itemsOf(
       const open = asked && asked.note === waiting?.fixerNote ? asked : null
       const said = readSaid(waiting?.fixerNote ?? null)
       const recommended = readRecommended(waiting?.recommended)
+      const unfiled = waiting && (await unfiledOf(db, row.id))
       const readRepos = row.appUndecided ? [] : readsOfApp(row.appId)
       return {
         ...issueRow(row, names, null, states.get(row.id), statusOf),
@@ -82,8 +84,11 @@ export async function itemsOf(
               verdict: waiting,
               recommended,
               question: open !== null,
+              unfiled,
             })
           : null,
+        /** A change that a merged fix still needs elsewhere. */
+        unfiled,
         closeAdvice: open && said.advice,
         fixerNoteStep: waiting?.fixerNoteStep ?? null,
         ...readsShown(waiting ?? undefined, recommended, readRepos),

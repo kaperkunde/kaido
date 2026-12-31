@@ -268,6 +268,7 @@ function askedOf({ pull, issue }: PullCardFacts, about: string): Asked {
   if (pull.fixRun?.working && issue?.question) {
     return {
       summary: issue.summary,
+      quote: issue.quote,
       question: issue.question,
       answers: issue.answers,
       covers: [],
@@ -427,6 +428,7 @@ export function pullCard(facts: PullCardFacts): CardView {
           at: pull.goesOnAt,
         }
       : null,
+    ...(asked.question && asked.quote ? { quote: asked.quote } : {}),
     question: asked.question,
     whyYou: asked.question
       ? // Its fixer's question is its issue's.

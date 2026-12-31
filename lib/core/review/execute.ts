@@ -1,3 +1,4 @@
+import { dropUnfiled } from "@/lib/core/fix/unfiled"
 import { movesTo } from "@/lib/core/issues/move"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
@@ -792,6 +793,7 @@ export async function apply(
       await tell("question", decision.question)
       break
     case "close":
+      if (input.source === "human") await dropUnfiled(db, issue.id, now)
       if (decision.reason === "spam") await countSpam(db, issue.id)
       await tell(
         decision.reason === "fixed" ? "fixed" : "closed",

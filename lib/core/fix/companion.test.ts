@@ -1014,6 +1014,28 @@ describe("a change in another repository", () => {
       )
     })
 
+    it("asks a person to read what its session is not sure of", async () => {
+      const at = await setUp({ private: false })
+      const run = await fix(at)
+      await say(
+        run.id,
+        `${ASKS}\n${wants(at.docs.fullName)}\nUnsure: yes, a name`,
+      )
+      const { id, held, body } = await finding(run.id)
+      expect(held).toBe("private")
+      expect(body).not.toContain("Unsure")
+      expect(
+        await cardOfIssue(test.db, at.orgId, run.issue.number, now),
+      ).toMatchObject({
+        question: FINDING.separateQuestion,
+        quote: { text: expect.stringContaining(body) },
+        answers: [{ act: { do: "file", findingId: id } }],
+      })
+      expect(
+        await executeAction(fileFixerFinding, ctx(at), { findingId: id }),
+      ).toMatchObject({ ok: true, runWaits: true, closed: false })
+    })
+
     it("changes nothing for a run that was answered meanwhile", async () => {
       const at = await setUp({ fixingEnabled: false })
       const run = await fix(at)

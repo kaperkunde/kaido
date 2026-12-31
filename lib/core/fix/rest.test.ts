@@ -1,13 +1,26 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import {
+  dropFixerFinding,
+  fileFixerFinding,
+  listUnfiledChanges,
+} from "@/lib/core/actions/fix"
+import {
+  approveSuggestion,
+  listReviewQueue,
+  setVerdict,
+} from "@/lib/core/actions/review"
+import { callOf } from "@/lib/core/cards/call"
 import { cardOfIssue } from "@/lib/core/cards/read"
-import type { ActionCtx } from "@/lib/core/contracts/action"
+import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { reopenIssue } from "@/lib/core/issues/manage"
 import { applyDecision } from "@/lib/core/review/execute"
 import { fixRunSettled } from "@/lib/core/review/hooks"
 import { hashToken } from "@/lib/core/security/tokens"
-import { BUTTON, QUESTION } from "@/lib/strings/cards"
+import { BUTTON } from "@/lib/strings/cards"
+import { FINDING } from "@/lib/strings/findings"
+import { WHY_HELD } from "@/lib/strings/why-you"
 import { TRY_AGAIN } from "@/lib/strings/state"
 import { paths } from "@/lib/core/urls"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -266,14 +279,193 @@ describe("a merged fix", () => {
         },
       ],
     })
+    const { id: findingId } = await heldIn(at)
     const shown = await card(at)
-    expect(shown?.question).toBe(QUESTION.close_fixed)
-    expect(shown?.summary).toContain(title)
-    expect(shown?.answers).toContainEqual(
-      expect.objectContaining({
-        act: { do: "open", url: paths.fixSetup(at.shared.id) },
-      }),
+    expect(shown?.question).toBe(
+      FINDING.fileQuestion({ enables: true, closes: true }),
     )
+    expect(shown?.summary).toContain(title)
+    expect(shown?.summary).toContain(FINDING.off(at.shared.fullName))
+    expect(shown?.answers).toMatchObject([
+      {
+        label: FINDING.enableFile,
+        act: { do: "file", findingId, enableRepoId: at.shared.id },
+      },
+      { label: FINDING.closeWithout },
+      { act: { do: "open", url: paths.fixSetup(at.shared.id) } },
+    ])
+  })
+
+  const heldIn = (at: At) =>
+    test.db.fixerFinding.findFirstOrThrow({ where: { fixRunId: at.id } })
+  const ctx = (at: At): ActionCtx => ({
+    db: test.db,
+    admin,
+    orgId: at.orgId,
+    now: new Date(),
+  })
+
+  describe("whose change elsewhere stayed on its run", () => {
+    const TITLE = "Send the limit along"
+
+    /** Others can read what is filed there, and the session is not sure. */
+    async function unsure(titles = [TITLE], extra = NOTE) {
+      const at = await setUp()
+      await test.db.repo.update({
+        where: { id: at.shared.id },
+        data: { fixingEnabled: true, private: false },
+      })
+      await mergedWith(
+        at,
+        [
+          extra,
+          ...titles.map(
+            (title) =>
+              `${elsewhere("KAIDO-CHANGE", at.shared.fullName, title)}\nUnsure: yes`,
+          ),
+        ].join("\n"),
+      )
+      return at
+    }
+    const left = async (at: At) => {
+      const listed = await executeAction(listUnfiledChanges, ctx(at), {})
+      if (!listed.ok) throw new Error(listed.message)
+      return listed.findings.map(({ title }) => title)
+    }
+
+    it("shows all of it, files it and closes the issue", async () => {
+      const at = await unsure()
+      const { id: findingId, held } = await heldIn(at)
+      expect(held).toBe("private")
+      const shown = await card(at)
+      const text = `${TITLE}\n\nNeeded: both sides use it.\nChange: one line.`
+      expect(shown).toMatchObject({
+        question: FINDING.fileQuestion({ enables: false, closes: true }),
+        quote: { label: FINDING.gets(at.shared.fullName), text },
+        whyYou: { text: WHY_HELD.private },
+        answers: [
+          { label: FINDING.fileClose, act: { do: "file", findingId } },
+          {
+            label: FINDING.closeWithout,
+            confirm: { text: expect.stringContaining("dropped") },
+          },
+        ],
+      })
+      const queue = await executeAction(listReviewQueue, ctx(at), {})
+      expect(queue).toMatchObject({
+        items: [{ unfiled: { findingId, text, fileable: true } }],
+      })
+
+      const filed = await executeAction(fileFixerFinding, ctx(at), {
+        findingId,
+      })
+      expect(filed).toMatchObject({ ok: true, closed: true, runWaits: false })
+      const issue = await issueOf(at)
+      expect(issue).toMatchObject({
+        status: "closed",
+        closeReason: "fixed",
+        verdicts: [],
+      })
+      expect(issue.activity.map(({ body }) => body).join("\n")).toContain(
+        "The fixer filed #",
+      )
+      const there = await heldIn(at)
+      expect(there).toMatchObject({ held: null, droppedAt: null })
+      expect(
+        await test.db.report.findFirstOrThrow({
+          where: { issueId: there.issueId! },
+        }),
+      ).toMatchObject({ text })
+      expect(await left(at)).toEqual([])
+    })
+
+    it("asks about the next one before it closes", async () => {
+      const at = await unsure([TITLE, "Show the limit"])
+      expect((await card(at))?.question).toBe(
+        FINDING.fileQuestion({ enables: false, closes: false }),
+      )
+      const file = async () => {
+        const [act] = (await card(at))!.answers
+        if (act?.act?.do !== "file") throw new Error("Nothing to file")
+        return executeAction(fileFixerFinding, ctx(at), {
+          findingId: act.act.findingId,
+        })
+      }
+      expect(await file()).toMatchObject({ ok: true, closed: false })
+      const next = await card(at)
+      expect(next?.quote?.text).toContain("Show the limit")
+      expect(next?.question).toContain("close this issue")
+      expect(await file()).toMatchObject({ ok: true, closed: true })
+    })
+
+    it("drops it where a person closes without it, never unsaid", async () => {
+      const at = await unsure()
+      const { number } = at.issue
+      expect(
+        await executeAction(approveSuggestion, ctx(at), { number }),
+      ).toMatchObject({ ok: false, code: "CONFLICT" })
+      expect((await issueOf(at)).status).toBe("waiting_review")
+      const without = (await card(at))!.answers[1]!
+      const { input } = callOf(without.act!)!
+      expect(
+        await executeAction(setVerdict, ctx(at), input as never),
+      ).toMatchObject({ ok: true, status: "closed" })
+      expect(await heldIn(at)).toMatchObject({
+        issueId: null,
+        droppedAt: expect.any(Date),
+      })
+      expect(await left(at)).toEqual([])
+    })
+
+    it("lists one whose issue was closed before that was asked", async () => {
+      const at = await unsure()
+      const { id: findingId } = await heldIn(at)
+      const drop = () => executeAction(dropFixerFinding, ctx(at), { findingId })
+      expect(await drop()).toMatchObject({ ok: false, code: "CONFLICT" })
+      await test.db.issue.update({
+        where: { id: at.issue.id },
+        data: { status: "closed", closeReason: "fixed", closedAt: new Date() },
+      })
+      expect(await left(at)).toEqual([TITLE])
+      expect(await drop()).toMatchObject({ ok: true, dropped: true })
+      expect(await left(at)).toEqual([])
+      // A person may still think better of it.
+      expect(
+        await executeAction(fileFixerFinding, ctx(at), { findingId }),
+      ).toMatchObject({ ok: true, closed: false })
+    })
+
+    it("keeps the issue open where a part is left here too", async () => {
+      const at = await unsure([TITLE], PARTLY)
+      expect((await card(at))!.answers).toContainEqual(
+        expect.objectContaining({
+          label: BUTTON.closeRest,
+          confirm: expect.objectContaining({
+            text: expect.stringContaining(at.shared.fullName),
+          }),
+        }),
+      )
+      const { id: findingId } = await heldIn(at)
+      expect(
+        await executeAction(fileFixerFinding, ctx(at), { findingId }),
+      ).toMatchObject({ ok: true, closed: false })
+      expect((await issueOf(at)).status).toBe("waiting_review")
+    })
+
+    it("asks nobody where others cannot read it", async () => {
+      const at = await setUp()
+      await test.db.repo.update({
+        where: { id: at.shared.id },
+        data: { fixingEnabled: true },
+      })
+      await test.db.app.updateMany({ data: { portalEnabled: false } })
+      await mergedWith(
+        at,
+        `${NOTE}\n${elsewhere("KAIDO-CHANGE", at.shared.fullName, TITLE)}\nUnsure: yes`,
+      )
+      expect((await heldIn(at)).issueId).not.toBeNull()
+      expect((await issueOf(at)).status).toBe("closed")
+    })
   })
 
   it.each([

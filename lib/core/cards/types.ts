@@ -24,8 +24,11 @@ export type Act =
       /** Such changes start without a person from now on. */
       allowAhead?: true
     }
-  /** A change that stayed on its run: fixing is turned on there, and it is filed. */
-  | { do: "file"; findingId: string; enableRepoId: string }
+  /**
+   * A change that stayed on its run is filed. An issue that asked for nothing
+   * else is closed. `enableRepoId`: fixing is turned on there first.
+   */
+  | { do: "file"; findingId: string; enableRepoId?: string }
   | { do: "decide"; number: number; decision: Decision; notes?: string }
   /** An answer that waits until fixing is on again. */
   | { do: "say"; number: number; text: string }
@@ -117,6 +120,8 @@ export type CardView = {
   until?: { words: string; at: string } | null
   /** Where a person can get on what it waits for: that one asks. */
   link?: { words: string; label: string; href: string } | null
+  /** Words the question is about, all of them, and where they would go. */
+  quote?: { label: string; text: string } | null
   question: string | null
   /** Why Kaido asks that and does not go on by itself. */
   whyYou?: WhyYou | null

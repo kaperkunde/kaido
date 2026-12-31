@@ -43,7 +43,7 @@ export const CHANGE_RULES = [
   "  Without Wait it starts by itself once yours is merged. So do your part here, and name nothing of it as still open.",
   "  Wait is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. Else leave the line out, push your fix, and name that change in your note.",
   "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido hands the issue over. Neither needs a form. If fixing is off there, a person is asked to turn it on: ask once.",
-  "  Its reader may not see this repository: no secrets, code beyond the interface, links, addresses or names of people, and nothing copied from a report. If the interface changes later, end with the block again, same title.",
+  "  Its reader may not see this repository: no secrets, code beyond the interface, links, addresses or names of people, and nothing copied from a report. Check the text for that before you send it, as Kaido files it without a person. Only where you are not sure that all of it may be read there, add the line `Unsure: yes`: a person then reads it first. If the interface changes later, end with the block again, same title.",
 ].join("\n")
 
 /** What such a change has to come after, as the session that asked says it. */
