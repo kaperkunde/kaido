@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.int.config.mts",
+    "test:int:local": "bash scripts/test-int-local.sh",
     "test:e2e": "playwright test --pass-with-no-tests",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
