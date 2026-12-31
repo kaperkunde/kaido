@@ -10,7 +10,8 @@ pnpm dev               # the log prints the setup token for /setup
 ```
 
 Before a pull request, run what CLAUDE.md lists under "Before pushing".
-ARCHITECTURE.md says where things go.
+CLAUDE.md says where things are, and which sections of ARCHITECTURE.md are about
+them.
 
 ## Changelog
 
