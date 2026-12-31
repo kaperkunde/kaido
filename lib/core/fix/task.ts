@@ -199,6 +199,10 @@ const MAIN_BRANCH_RULES = [
   "- Kaido sees by itself when it passes again.",
 ]
 
+/** Kaido starts these by itself, and who broke a branch often repairs it. */
+const REPAIRED_RULE =
+  "- First see whether somebody repairs it already. Look at the other work in this repository, at the open pull requests with their branches, and at what reached the branch since the failed run. Where another fix or an open pull request solves it, wait for that instead of doing it twice. Look again right before you push. If it is solved on the branch by then, push nothing and end with already_fixed."
+
 /** A session that only reproduces starts nothing. */
 const RUN_NOTHING =
   "- Never run, re-run or trigger a workflow, a release, a publish or a deploy, and push no tag."
@@ -612,7 +616,9 @@ function assemble(input: TaskInput, short: boolean) {
     ...(input.mainBranch
       ? [
           ...MAIN_BRANCH_RULES,
-          reproducing ? RUN_NOTHING : outsideRules(input.repo),
+          ...(reproducing
+            ? [RUN_NOTHING]
+            : [REPAIRED_RULE, outsideRules(input.repo)]),
           ...(input.question ? [`- ${RETRY}`] : []),
         ]
       : []),

@@ -150,6 +150,7 @@ describe("a main branch", () => {
     settings: Partial<Prisma.RepoUncheckedCreateInput> = {},
   ) {
     repo = await makeRepo(test.db, settings)
+    await test.db.app.updateMany({ data: { alwaysReviewFixes: true } })
     began = now
     failsWith(NO_MACHINE)
     shows(ran("failed"))
