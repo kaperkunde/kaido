@@ -18,6 +18,14 @@ import { fieldsOf, listOf, parseWorkflow } from "./workflow-rules"
  * is not there and what is too deep or too much is `open`: it could be anything.
  */
 
+/**
+ * What could be run that nobody can name. "command": only what a shell can start
+ * by itself. "any": also what other code loads. Null: nothing.
+ */
+export type Open = "command" | "any" | null
+const wider = (one: Open, other: Open): Open =>
+  one === "any" || other === "any" ? "any" : (one ?? other)
+
 /** Where to read the files. `head` is what would be merged into `base`. */
 export type Change = {
   forge: ForgeAdapter
@@ -72,6 +80,8 @@ function flat(text: string): string {
     .replace(/^[ \t]*#.*$/gm, "")
     .replace(/\b[a-z][\w+.-]*:\/\/[^\s"'`)]+/gi, " ")
     .replace(/\$\{\{.*?\}\}/gs, GIVEN)
+    // It runs in a container, from its image.
+    .replace(/--entrypoint(?:\s+|=)\S+/g, " ")
   const inside: string[] = []
   for (let i = 0; i < 5; i++) {
     rest = rest.replace(/\$\(([^()]*)\)|`([^`]*)`/g, (_, a, b) => {
@@ -82,19 +92,30 @@ function flat(text: string): string {
   return [rest, ...inside].join("\n")
 }
 
-const RUNNER =
-  "(?:bash|sh|zsh|ksh|source|\\.|node|tsx|ts-node|bun|deno|python3?|ruby|perl|pwsh)"
+/** What starts code, which loads more, and what starts shell scripts. */
+const CODE_RUNNER = "node|tsx|ts-node|bun|deno|python3?|ruby|perl|pwsh"
+const SHELL_RUNNER = "bash|sh|zsh|ksh"
 const VARIABLE = "[\"']?\\$\\{?[\\w@*]+[^\\s/;&|)]*[\"']?(?=[\\s;&|)]|$)"
+/** All there is, by wildcards alone. */
+const ALL = "[\"']?[./]*\\*[*./]*[\"']?(?=[\\s;&|)]|$)"
+const started = (by: string) =>
+  new RegExp(
+    `(?:^|[\\s;&|(])(?:${by})\\s+(?:-[\\w-]+\\s+)*(?:${VARIABLE}|${ALL})`,
+    "m",
+  )
+const listed = (by: string) => new RegExp(`\\bxargs\\b[^\\n;|]*\\b(?:${by})\\b`)
 /** What runs is only known once it runs. */
 const HIDDEN = [
-  new RegExp(`(?:^|[\\s;&|(])${RUNNER}\\s+(?:-[\\w-]+\\s+)*${VARIABLE}`, "m"),
+  started(`${SHELL_RUNNER}|source|\\.`),
   new RegExp(
     `(?:^|[;&|(])[ \\t]*(?:(?:then|do|else|exec|sudo|time)\\s+)*(?!["']?\\$[@*])${VARIABLE}`,
     "m",
   ),
   /\beval\s+["']?\$(?!KAIDO_GIVEN)/,
-  new RegExp(`\\bxargs\\b[^\\n;|]*\\b${RUNNER.replace("\\.|", "")}\\b`),
+  listed(SHELL_RUNNER),
 ]
+/** The same, where it is code. */
+const HIDDEN_LOADS = [started(CODE_RUNNER), listed(CODE_RUNNER)]
 const HIDDEN_CODE = [
   /\b(?:import|require)\(\s*[^\s"'`)]/,
   /\b(?:spawn|execFile|fork)(?:Sync)?\(\s*(?!process\.execPath)[\w$]/,
@@ -163,9 +184,9 @@ const IMPORT =
   /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]((?:\.{1,2}|[@~])\/[^"'`]+)["'`]/g
 
 /** What a text runs. */
-function refsIn({ kind, text, folder }: Piece): { refs: Ref[]; open: boolean } {
+function refsIn({ kind, text, folder }: Piece): { refs: Ref[]; open: Open } {
   const refs: Ref[] = []
-  let open = false
+  let open: Open = null
   const plain =
     kind === "code"
       ? text.replace(/^\s*\/\/.*$/gm, "").replace(/\b[a-z]+:\/\/\S+/gi, " ")
@@ -175,7 +196,7 @@ function refsIn({ kind, text, folder }: Piece): { refs: Ref[]; open: boolean } {
     /\b(?:cd|make\s+-C)\s+["']?([\w./-]+)/g,
   )) {
     folders.push(...folders.map((one) => posix.join(one, to!)))
-    if (folders.length > 16) return { refs, open: true }
+    if (folders.length > 16) return { refs, open: "any" }
   }
   const from = (kind === "code" && [...plain.matchAll(IMPORT)]) || []
   for (const [, name] of from) {
@@ -201,11 +222,18 @@ function refsIn({ kind, text, folder }: Piece): { refs: Ref[]; open: boolean } {
   const code = kind === "code" ? plain.replace(IMPORT, " ") : plain
   for (const word of code.split(/[\s"'`;&|()<>=,[\]]+/)) {
     const ref = word && refOf(word, folders, kind, quiet)
-    if (ref === "open") open ||= kind !== "words"
+    if (ref === "open" && kind !== "words") {
+      const shell = kind === "shell" && SHELL.test(word.replace(/[.,:]+$/, ""))
+      open = wider(open, shell ? "command" : "any")
+    } else if (ref === "open") continue
     else if (ref && ref.paths.length > 0) refs.push(ref)
   }
-  const hidden = { shell: HIDDEN, code: HIDDEN_CODE, words: [] }[kind]
-  return { refs, open: open || hidden.some((one) => one.test(plain)) }
+  const hides = (by: RegExp[]) => by.some((one) => one.test(plain))
+  if (kind === "shell" && hides(HIDDEN)) open = wider(open, "command")
+  if (hides({ shell: HIDDEN_LOADS, code: HIDDEN_CODE, words: [] }[kind])) {
+    open = "any"
+  }
+  return { refs, open }
 }
 
 /** What a file runs, or null: Kaido does not read such a file. */
@@ -283,7 +311,7 @@ export type Trail = {
   /** The text of each file that is run on the way. */
   texts: string[]
   /** Not all that is run could be followed. */
-  open: boolean
+  open: Open
 }
 
 /**
@@ -300,7 +328,7 @@ export async function follow(
   const used = new Set<string>()
   const trails = starts.map((next) => ({
     texts: [] as string[],
-    open: false,
+    open: null as Open,
     seen: new Set<string>(),
     next,
   }))
@@ -308,7 +336,7 @@ export async function follow(
     const asked = trails.map((trail) => {
       const pieces = trail.next.flatMap((piece) => {
         const { commands, open } = more(piece.text)
-        trail.open ||= open
+        if (open) trail.open = "any"
         trail.texts.push(...commands)
         return [
           piece,
@@ -321,7 +349,7 @@ export async function follow(
       })
       return pieces.flatMap((piece) => {
         const { refs, open } = refsIn(piece)
-        trail.open ||= open
+        trail.open = wider(trail.open, open)
         return refs
       })
     })
@@ -330,7 +358,7 @@ export async function follow(
     ].filter((path) => !read.has(path))
     if (read.size + paths.length > PATHS_MAX) {
       for (const [i, trail] of trails.entries()) {
-        trail.open ||= asked[i]!.length > 0
+        if (asked[i]!.length > 0) trail.open = "any"
       }
       break
     }
@@ -363,7 +391,7 @@ export async function follow(
             match ? match(file) : file === path,
           ),
         )
-        if (needed && files.length === 0) trail.open = true
+        if (needed && files.length === 0) trail.open = "any"
         for (const [path, text] of files) {
           if (trail.seen.has(path)) continue
           trail.seen.add(path)
@@ -372,7 +400,7 @@ export async function follow(
           if (!looksRun(path)) continue
           const pieces = text === null ? null : piecesOf(path, text)
           if (!pieces || level === LEVELS || used.size > FILES_MAX) {
-            trail.open = true
+            trail.open = "any"
           }
           trail.texts.push(...(pieces ?? []).map((piece) => piece.text))
           trail.next.push(...(pieces ?? []))
@@ -380,7 +408,7 @@ export async function follow(
       }
     }
     if (used.size > FILES_MAX) {
-      for (const trail of trails) trail.open ||= trail.next.length > 0
+      for (const trail of trails) if (trail.next.length > 0) trail.open = "any"
       break
     }
   }

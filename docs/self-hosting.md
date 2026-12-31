@@ -165,7 +165,10 @@ it does not merge issues that already exist.
   follow a script, such as one in Python or a name that is put together, every
   changed file that could be run asks you if that step can publish, deploy or
   use secrets, or if the file looks as if it does. The scripts of other
-  `package.json` files are not followed.
+  `package.json` files are not followed. Where only a command in a shell script
+  is not known, source files that other code loads do not ask you, nor do tests.
+  Neither does what the tests load in a pull request's own checks without
+  secrets, and text and pictures never do.
 
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.

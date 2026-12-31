@@ -45,16 +45,33 @@ type Step = {
   folder: string | null
   /** It has secrets, or may write, or delivers. */
   trusted: boolean
+  /**
+   * The pull request's own checks run it already, and it has nothing to lose:
+   * the merge gives what it runs no more than it had.
+   */
+  ran: boolean
   /** What it runs. Null: it cannot be told. */
   pieces: Piece[] | null
 }
+
+/** Whether a condition may leave a job or step out of a pull request's checks. */
+const mayLeaveOutUnmerged = (condition: unknown) =>
+  /\bgithub\b/.test(
+    String(condition ?? "").replace(
+      /^\s*(?:\$\{\{)?\s*github\.event_name\s*==\s*'pull_request'\s*(?:\}\})?\s*$/,
+      "",
+    ),
+  )
 
 function stepsOf(text: string): Step[] {
   const workflow = parseWorkflow(text)
   // Kaido cannot tell: every file it names may be run with everything.
   if (!workflow) {
-    return [{ says: text, folder: null, trusted: true, pieces: null }]
+    return [
+      { says: text, folder: null, trusted: true, ran: false, pieces: null },
+    ]
   }
+  const before = runsUnmerged(text)
   return Object.values(fieldsOf(workflow.jobs)).flatMap((value) => {
     const job = fieldsOf(value)
     const around = JSON.stringify([workflow.env, job.env, job.container])
@@ -70,12 +87,16 @@ function stepsOf(text: string): Step[] {
       const step = fieldsOf(one)
       const uses = typeof step.uses === "string" ? step.uses : ""
       const all = JSON.stringify(step)
+      const powers = trusted || GIVES_SECRETS.test(all) || DELIVERS.test(all)
       return {
         says: [step.run, ...Object.values(fieldsOf(step.with))]
           .filter((part) => typeof part === "string")
-          .join("\n"),
+          .join("\n")
+          // It only reads them, most often to name a cache.
+          .replace(/\bhashFiles\([^)]*\)/g, ""),
         folder: uses.startsWith("./") ? cleaned(uses) : null,
-        trusted: trusted || GIVES_SECRETS.test(all) || DELIVERS.test(all),
+        trusted: powers,
+        ran: before && !powers && ![job.if, step.if].some(mayLeaveOutUnmerged),
         pieces: stepPieces({ "working-directory": defaults, ...step }),
       }
     })
@@ -94,7 +115,8 @@ function names(says: string, path: string): boolean {
     .split(/[^\w@./*-]+/)
     .some((word) => {
       const name = cleaned(word.replace(/\.$/, ""))
-      if (!name || name.length > 300) return false
+      // Only wildcards: the start of a comment, or a pattern for any text.
+      if (/^[*./]*$/.test(name) || name.length > 300) return false
       const inFolder = word.includes("/")
       if (name.includes("*")) return inFolder && picomatch.isMatch(path, name)
       const is = (file: string) => file === name || file.endsWith(`/${name}`)
@@ -206,9 +228,19 @@ export async function scriptsReach(
     )
   const open =
     steps.some(({ pieces }) => pieces === null) ||
-    followed.trails.some((trail) => trail.open)
+    followed.trails.some((trail) => trail.open !== null)
   return ok({ reach: reach || (open && !runsUnmerged(workflow) && "open") })
 }
+
+/** Text and pictures, whatever names them. */
+const NEVER_RUN = /\.(?:mdx?|png|jpe?g|gif|webp|avif|ico|svg)$/i
+/** Code that something else loads: JSX, tests and types. */
+const LOADED = /\.[jt]sx$|\.(?:test|spec|stories|d)\.[cm]?[jt]s$/
+/** Whether code does something when it is started, and not only when imported. */
+const standsAlone = (text: string) =>
+  /^#!/.test(text) ||
+  !/^\s*(?:export\b|module\.exports\b|exports\.)/m.test(text) ||
+  /\bprocess\.argv\b|\bimport\.meta\.main\b|\brequire\.main\b/.test(text)
 
 const isRisky = (text: string) => DELIVERS.test(text) || SECRET.test(text)
 
@@ -216,7 +248,8 @@ const isRisky = (text: string) => DELIVERS.test(text) || SECRET.test(text)
  * `run`: the changed files that a workflow runs. `risky`: those of them that
  * publish, deploy or read secrets, by what they hold or by the step they are in.
  * `open`: the risky ones of which Kaido only knows that they could be run, as
- * not all that the workflow's scripts run could be followed.
+ * not all that the workflow's scripts run could be followed. Where that is a
+ * command of a shell, only code that can be started by itself is meant.
  */
 export async function scriptsIn(
   change: Change,
@@ -236,6 +269,8 @@ export async function scriptsIn(
   const found = texts
     .filter(({ path }) => path !== PACKAGE)
     .flatMap(({ after }) => (after === null ? [] : stepsOf(after)))
+    // What that runs in turn is mostly the app itself, by its tests.
+    .map((step) => (step.ran ? { ...step, pieces: [] } : step))
   const followed = await followSteps(change, found, after)
   if (!followed.ok) return followed
   const steps = found.map((step, i) => {
@@ -246,7 +281,7 @@ export async function scriptsIn(
       says,
       scripts: packageRuns(says, after).names,
       trusted: step.trusted || texts.some((text) => DELIVERS.test(text)),
-      open: open || step.pieces === null,
+      open: step.pieces === null ? ("any" as const) : open,
     }
   })
 
@@ -264,9 +299,12 @@ export async function scriptsIn(
     }
   }
   const toRead: string[] = []
+  /** Code that only a command nobody knows could start: whether with powers. */
+  const maybe = new Map<string, { paths: string[]; trusted: boolean }>()
   for (const { path, from } of all) {
     if (path === PACKAGE || isCi(path)) continue
     const paths = [path, ...(from ? [from] : [])]
+    if (paths.every((one) => NEVER_RUN.test(one))) continue
     const by = steps.filter(({ says, folder }) =>
       paths.some(
         (one) =>
@@ -276,8 +314,18 @@ export async function scriptsIn(
     )
     if (by.length > 0) run.add(path)
     else if (paths.some(canRun)) {
-      by.push(...steps.filter((step) => step.open))
+      by.push(...steps.filter((step) => step.open !== null))
       if (by.length > 0) open.add(path)
+      if (
+        by.length > 0 &&
+        by.every((step) => step.open === "command") &&
+        paths.every((one) => CODE.test(one))
+      ) {
+        if (paths.every((one) => LOADED.test(one))) continue
+        maybe.set(path, { paths, trusted: by.some((step) => step.trusted) })
+        toRead.push(...paths)
+        continue
+      }
     }
     if (by.length === 0) continue
     if (by.some((step) => step.trusted) || paths.some(isRisky)) risky.add(path)
@@ -290,10 +338,20 @@ export async function scriptsIn(
       paths: toRead,
     })
     if (!read.ok) return read
-    for (const { path, before, after, complete } of read.files) {
-      if (!complete || isRisky(`${before ?? ""}\n${after ?? ""}`)) {
-        risky.add(path)
-      }
+    const said = new Map(
+      read.files.map(({ path, before, after, complete }) => [
+        path,
+        complete ? [before, after].filter((text) => text !== null) : null,
+      ]),
+    )
+    for (const [path, { paths, trusted }] of maybe) {
+      const texts = paths.map((one) => said.get(one))
+      const alone = texts.some((one) => one === null || one?.some(standsAlone))
+      if (alone && (trusted || paths.some(isRisky))) risky.add(path)
+      if (!alone) said.delete(path)
+    }
+    for (const [path, texts] of said) {
+      if (!texts || isRisky(texts.join("\n"))) risky.add(path)
     }
   }
   return ok({
