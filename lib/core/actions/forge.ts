@@ -17,6 +17,7 @@ import {
   type AnyAction,
 } from "@/lib/core/contracts/action"
 import { adapterFor, forgeFor } from "@/lib/core/forge/adapters"
+import { checkGithubSetup } from "@/lib/core/forge/app-check"
 import { refreshGrant } from "@/lib/core/forge/grant"
 import { forgejoClient } from "@/lib/core/forge/forgejo/adapter"
 import { listInstallations } from "@/lib/core/forge/github/app"
@@ -728,6 +729,40 @@ export const checkRepositoryAccess = defineAction({
   },
 })
 
+export const checkGithubApp = defineAction({
+  name: "check_github_app",
+  title: "Check the GitHub App's setup",
+  description:
+    "Use this when GitHub should reach Kaido faster, something from GitHub does not arrive, or you want to know whether the install's GitHub App is set up as Kaido needs it. It asks GitHub for the App's events and permissions, and says what is missing and what that costs. GitHub has no way for Kaido to change them: give the App's owner page, where they tick the missing events and set the missing permissions, and save. A permission that was added also has to be accepted by each account that has the App; check_repository_access says whether that is done.",
+  kind: "read",
+  openWorld: true,
+  input: z.object({}),
+  output: z.object({
+    app: z.string().describe("The App's name on GitHub."),
+    complete: z.boolean().describe("Nothing is missing."),
+    missing: z.array(
+      z.object({
+        kind: z.enum(["event", "permission"]),
+        name: z.string().describe("As GitHub's API has it."),
+        label: z.string().describe("As its page on GitHub has it."),
+        level: z
+          .string()
+          .nullable()
+          .describe("read or write, for a permission."),
+        cost: z.string().describe("What does not work without it."),
+      }),
+    ),
+    page: z
+      .string()
+      .describe(
+        "Permissions & events of the App on GitHub, or a page that leads there.",
+      ),
+  }),
+  async run(ctx) {
+    return checkGithubSetup(ctx.db)
+  },
+})
+
 export const checkWorkflowPermission = defineAction({
   name: "check_workflow_permission",
   title: "Check for the Workflows permission",
@@ -872,6 +907,7 @@ export const actions: AnyAction[] = [
   unlinkRepository,
   removeRepository,
   checkRepositoryAccess,
+  checkGithubApp,
   checkWorkflowPermission,
   setForgeSync,
   syncForgeNow,

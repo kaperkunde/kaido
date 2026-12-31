@@ -987,19 +987,23 @@ describe("who may say yes", () => {
   it("is nobody through an action, so no agent", () => {
     expect(actions.map((action) => action.name)).toEqual([
       "get_pcp",
+      "connect_pcp",
+      "discard_pcp_proposal",
       "disconnect_pcp",
       "list_tool_calls",
       "decline_tool_call",
       "get_fixer_tools",
+      "propose_fixer_tools",
       "restrict_fixer_tools",
     ])
+    // connect_pcp only asks for it (proposals.test.ts).
     expect(
       registry
         .filter((action) =>
           /(approve|allow)_(tool|call|fixer)|connect_pcp$/.test(action.name),
         )
         .map((action) => action.name),
-    ).toEqual(["disconnect_pcp"])
+    ).toEqual(["connect_pcp", "disconnect_pcp"])
   })
 
   it("sees what would not show", () => {

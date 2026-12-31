@@ -1,22 +1,32 @@
 "use server"
 
-import { guarded, type ActionState, type Result } from "@kaperkunde/next-kit"
+import {
+  fail,
+  guarded,
+  type ActionState,
+  type Result,
+} from "@kaperkunde/next-kit"
 import { revalidatePath } from "next/cache"
 
 import * as pcp from "@/lib/core/actions/pcp"
 import { turnToolsOn } from "@/lib/core/pcp/apps"
 import { allowTool, approveCall } from "@/lib/core/pcp/calls"
 import { startPcp } from "@/lib/core/pcp/connection"
+import { approveTools, pcpProposal } from "@/lib/core/pcp/proposals"
 import { kickJobs } from "@/lib/core/runner"
 import { getDb } from "@/lib/db"
+import { pcpErrors } from "@/lib/strings/pcp"
 import { callAction } from "@/lib/server/action"
 import { fromBrowser } from "@/lib/server/browser"
 
 export const getPcpAction = callAction(pcp.getPcp)
+export const proposePcpAction = callAction(pcp.connectPcp)
+export const discardPcpProposalAction = callAction(pcp.discardPcpProposal)
 export const disconnectPcpAction = callAction(pcp.disconnect)
 export const listToolCallsAction = callAction(pcp.listToolCalls)
 export const declineToolCallAction = callAction(pcp.declineToolCall)
 export const getFixerToolsAction = callAction(pcp.getFixerTools)
+export const proposeFixerToolsAction = callAction(pcp.proposeFixerTools)
 export const restrictFixerToolsAction = callAction(pcp.restrictFixerTools)
 
 /**
@@ -49,6 +59,25 @@ export async function connectPcpAction(input: { address: string }) {
       { orgId, address: String(input.address), userId: by.userId },
       new Date(),
     ),
+  )
+}
+
+/** Yes to the PCP that was asked for: the address its page showed. */
+export async function approvePcpAction(input: { proposal: string }) {
+  return byPerson<{ url: string }>(async ({ orgId, by }) => {
+    const asked = await pcpProposal(getDb(), orgId)
+    if (asked?.proposal !== String(input.proposal)) {
+      return fail("NOT_FOUND", pcpErrors.requestOver)
+    }
+    const { address } = asked
+    return startPcp(getDb(), { orgId, address, userId: by.userId }, new Date())
+  })
+}
+
+/** Yes to all that was asked for on that page. */
+export async function approveFixerToolsAction(input: { proposal: string }) {
+  return byPerson<object>(({ orgId }) =>
+    approveTools(getDb(), { orgId, proposal: String(input.proposal) }),
   )
 }
 

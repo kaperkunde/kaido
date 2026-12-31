@@ -504,6 +504,8 @@ model Organization {
   outageKeys        OutageKey[]
   outageMonitors    OutageMonitor[]
   pcp               PcpConnection?
+  pcpProposal       PcpProposal?
+  toolProposals     ToolProposal[]
   adminMails        AdminMail[]
 }
 
@@ -534,6 +536,34 @@ model PcpConnection {
   /// When PCP refused the tokens: somebody ended the connection there.
   lostAt         DateTime?
   createdAt      DateTime     @default(now())
+}
+
+/// A PCP that was proposed, mostly by an agent. It is an address alone and does
+/// nothing: an admin connects it in the browser, or discards it. A row never
+/// changes, so a yes is for what its page showed. Another address is a new one.
+model PcpProposal {
+  id             String       @id @default(cuid())
+  orgId          String       @unique
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  address        String
+  proposedByName String
+  proposedViaMcp Boolean      @default(false)
+  proposedAt     DateTime     @default(now())
+}
+
+/// Tools of the connected PCP that were proposed for apps' fixers. It gives
+/// nothing until an admin says yes to all of it in the browser.
+model ToolProposal {
+  id             String       @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// Each app with its tools, as they were then (lib/core/pcp/proposals.ts).
+  apps           Json
+  proposedByName String
+  proposedViaMcp Boolean      @default(false)
+  proposedAt     DateTime     @default(now())
+
+  @@index([orgId])
 }
 
 enum TrustLevel {

@@ -10,7 +10,7 @@ import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeOrg } from "@/test/factories"
 import { mcpRequest } from "@/test/mcp"
 
-import { actions as pcp } from "./pcp"
+import { actions as pcp, connecting } from "./pcp"
 import { registry } from "./registry"
 
 // "Every admin action is one server action in both places."
@@ -88,20 +88,28 @@ describe("the action registry", () => {
     expect(bound.filter((name) => !names.includes(name))).toEqual([])
   })
 
-  it("serves every action as an MCP tool, those about a PCP only with one", async () => {
+  it("serves every action as an MCP tool, those about a PCP only with one, but for connecting it", async () => {
     const admin = await makeAdmin(test.db)
     const list = async () => {
       const { tools } = await mcpRequest({ db: test.db, admin }, "tools/list")
       return {
         names: (tools as { name: string }[]).map((tool) => tool.name).sort(),
-        text: JSON.stringify(tools),
+        tools: tools as { name: string }[],
       }
     }
-    const about = pcp.map((action) => action.name)
+    const about = pcp
+      .filter((action) => !connecting.includes(action))
+      .map((action) => action.name)
     const without = names.filter((name) => !about.includes(name)).sort()
     const none = await list()
     expect(none.names).toEqual(without)
-    expect(none.text).not.toMatch(/pcp/i)
+    // No other tool names one.
+    expect(
+      none.tools
+        .filter((tool) => /pcp/i.test(JSON.stringify(tool)))
+        .map((tool) => tool.name)
+        .sort(),
+    ).toEqual(["connect_pcp", "discard_pcp_proposal", "get_pcp"])
 
     const { id: orgId } = await makeOrg(test.db)
     const row = { address: "https://pcp.example", metadata: {}, clientId: "c" }

@@ -109,6 +109,13 @@ describe("connecting a forge", () => {
   }
   const stateOf = (url: string) => new URL(url).searchParams.get("state")!
 
+  it("has no App to check before there is one", async () => {
+    expect(await run("check_github_app", {})).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    })
+  })
+
   it("creates the App from a manifest, then installs it", async () => {
     const start = await run("connect_forge", {
       provider: "github",
@@ -217,6 +224,49 @@ describe("connecting a forge", () => {
       ok: false,
       code: "CONFLICT",
     })
+  })
+
+  it("says what the App lacks, what that costs and where to add it", async () => {
+    const { APP_EVENTS, APP_PERMISSIONS } = await import("./github/app")
+    const about = {
+      slug: "kaido-acme",
+      owner: { login: "acme", type: "Organization" },
+      events: [...APP_EVENTS] as string[],
+      permissions: { ...APP_PERMISSIONS } as Record<string, string>,
+    }
+    const answer: [RegExp, unknown] = [/api\.github\.com\/app$/, about]
+    answers.push(answer)
+    const page =
+      "https://github.com/organizations/acme/settings/apps/kaido-acme/permissions"
+    const app = "Kaido acme"
+    expect(await run("check_github_app", {})).toEqual({
+      ok: true,
+      app,
+      complete: true,
+      missing: [],
+      page,
+    })
+
+    about.events = ["issues", "issue_comment", "pull_request", "status"]
+    about.permissions = { ...APP_PERMISSIONS, contents: "read" }
+    delete about.permissions.workflows
+    const lacks = await run("check_github_app", {})
+    expect(lacks).toMatchObject({ ok: true, complete: false, page })
+    expect(lacks.missing).toMatchObject([
+      { kind: "permission", name: "contents", level: "write" },
+      { kind: "permission", name: "workflows", level: "write" },
+      { kind: "event", name: "check_suite", level: null },
+      { kind: "event", name: "push", label: "Push" },
+    ])
+
+    // Not known is not the same as missing.
+    answer[1] = { slug: "kaido-acme" }
+    expect(await run("check_github_app", {})).toMatchObject({
+      ok: false,
+      code: "UNAVAILABLE",
+    })
+    answers.pop()
+    expect(await run("check_github_app", {})).toMatchObject({ ok: false })
   })
 
   it("turns fixing on for a new repository, with its workflows protected", async () => {

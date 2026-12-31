@@ -344,7 +344,7 @@ export async function approveCall(
 }
 
 /** Keeps what the tool does and takes with it: the yes is for that. */
-async function allow(
+export async function allow(
   db: DbTx,
   appId: string,
   tool: string,
@@ -358,6 +358,27 @@ async function allow(
   })
 }
 
+/** What a tool does and takes, if a person may allow it for good. */
+export async function allowable(
+  db: Db,
+  orgId: string,
+  tool: string,
+): Promise<Result<{ tier: string; inputSchema: string }>> {
+  if (!TOOL_NAME.test(tool)) {
+    return fail("INVALID", pcpErrors.toolName, { field: "tool" })
+  }
+  const found = await describeTool(db, orgId, tool)
+  if (!found.ok) return found
+  const { tier, inputSchema } = found
+  if (tier === "destructive") {
+    return fail("INVALID", PCP.eachTime.destructive, { field: "tool" })
+  }
+  if (inputSchema === null) {
+    return fail("INVALID", PCP.eachTime.unknown, { field: "tool" })
+  }
+  return ok({ tier, inputSchema })
+}
+
 /** Puts a tool on an app's list. Only from a browser too. */
 export async function allowTool(
   db: Db,
@@ -367,17 +388,8 @@ export async function allowTool(
     where: { orgId_slug: { orgId, slug } },
   })
   if (!app) return fail("NOT_FOUND", pcpErrors.noApp)
-  if (!TOOL_NAME.test(tool)) {
-    return fail("INVALID", pcpErrors.toolName, { field: "tool" })
-  }
-  const found = await describeTool(db, orgId, tool)
+  const found = await allowable(db, orgId, tool)
   if (!found.ok) return found
-  if (found.tier === "destructive") {
-    return fail("INVALID", PCP.eachTime.destructive, { field: "tool" })
-  }
-  if (found.inputSchema === null) {
-    return fail("INVALID", PCP.eachTime.unknown, { field: "tool" })
-  }
   await allow(db, app.id, tool, found)
   const rows = await db.allowedTool.findMany({
     where: { appId: app.id },
