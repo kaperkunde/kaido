@@ -42,10 +42,11 @@ import { FIXERS } from "@/lib/strings/fixers"
 import { BY_SESSION } from "@/lib/strings/review"
 
 import type { Answer } from "./answer"
-import { lookAt, readVerdict, settleVerdict } from "./run"
+import { lookAt, passToModel, readVerdict, settleVerdict } from "./run"
 import { REVIEWABLE } from "./select"
 import { endTriage } from "./session-queue"
 import { askAgain, saidVerdict, triageTask } from "./session-task"
+import { sessionMayRead } from "./who-reads"
 
 /**
  * One issue judged by a session. The fixer's runner gives it a place and a
@@ -229,8 +230,17 @@ async function start(
     })
     return
   }
-  const looked = await lookAt(db, row.issueId, now)
+  const looked = await lookAt(db, row.issueId, now, { forSession: true })
   if (!looked) return end(db, row, { state: "cancelled" }, now)
+  // Somebody else may have joined in while it was in line.
+  if (!(await sessionMayRead(db, row.issueId))) {
+    const { trigger } = await db.reviewRun.findUniqueOrThrow({
+      where: { id: row.reviewRunId },
+    })
+    await end(db, row, { state: "cancelled" }, now)
+    await passToModel(db, looked.issue, trigger)
+    return
+  }
   const repo = await db.repo.findUniqueOrThrow({ where: { id: row.repoId } })
   const task = triageTask(looked, status.taskChars ?? Infinity)
   // Stored before the call: a crash during it still counts as a try.

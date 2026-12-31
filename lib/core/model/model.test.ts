@@ -290,7 +290,7 @@ describe("a model that cannot be asked", () => {
     expect(await lookAtModel(test.db, at(30))).toBe("waits")
     expect(await modelPaused(test.db, at(30))).toBe(true)
     expect(asked).toBe(1)
-    const progress = await reviewProgress(test.db, orgId, at(30))
+    const progress = await reviewProgress(test.db, orgId, at(30), ids)
     const issue = await test.db.issue.findUniqueOrThrow({
       where: { id: ids[0] },
     })

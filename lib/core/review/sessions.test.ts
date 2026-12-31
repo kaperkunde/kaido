@@ -9,20 +9,29 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { BY_SESSION, UNANSWERED } from "@/lib/strings/review"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
+  makeAdmin,
   makeApp,
   makeIssue,
   makeOrg,
   makeReport,
   makeRepo,
+  makeReporter,
 } from "@/test/factories"
-import { fakeFixer, resetOverrides, useFakes } from "@/test/fakes"
+import {
+  createFakeLlm,
+  fakeFixer,
+  resetOverrides,
+  useFakes,
+  useLlmEnv as llmEnv,
+} from "@/test/fakes"
 
-import { lookAt, reviewIssue, startReviewRun } from "./run"
+import { reviewProgress } from "./progress"
+import { lookAt, reviewIssue, reviewsIdle, startReviewRun } from "./run"
 import { triageOff } from "./session-queue"
 import { saidVerdict, triageTask } from "./session-task"
 import { TRIAGE_TIMEOUT_MS } from "./sessions"
 
-/** Triage by sessions, in the fixer's queue. No model is set up in any test. */
+/** Triage by sessions, in the fixer's queue. No model is set up unless a test says so. */
 
 const MINUTE = 60_000
 
@@ -30,9 +39,11 @@ let test: TestDb
 let fixer: ReturnType<typeof useFakes>["fixer"]
 let forge: ReturnType<typeof useFakes>["forge"]
 let now: Date
+let adminId: string
 
 beforeAll(async () => {
   test = await createTestDb()
+  adminId = (await makeAdmin(test.db)).id
 })
 afterAll(() => test.close())
 beforeEach(async () => {
@@ -75,9 +86,23 @@ async function issueOf({ app }: World, text = "The export fails", data = {}) {
     reportCount: 1,
     ...data,
   })
+  await byAdmin(issue.id, text)
+  return issue
+}
+
+/** An issue that Kaido reported itself: unlike a request, triage may close it. */
+async function kaidos({ app }: World, text = "The export fails") {
+  const issue = await makeIssue(test.db, {
+    appId: app.id,
+    reportCount: 1,
+    outage: true,
+  })
   await makeReport(test.db, { issueId: issue.id, text })
   return issue
 }
+
+const byAdmin = (issueId: string, text: string) =>
+  makeReport(test.db, { issueId, text, channel: "admin", adminId })
 
 async function run({ org }: World) {
   const started = await startReviewRun(test.db, {
@@ -119,7 +144,7 @@ const last = () => sessionIds().at(-1)!
 describe("triage by a session", () => {
   it("judges an issue without any model, and ends its run", async () => {
     const world = await setup()
-    const issue = await issueOf(world)
+    const issue = await kaidos(world)
     const { runId, queued } = await run(world)
     expect(queued).toBe(1)
     expect(await runById(runId)).toMatchObject({
@@ -173,7 +198,7 @@ describe("triage by a session", () => {
       where: { id: world.app.id },
       data: { alwaysReviewFixes },
     })
-    const issue = await issueOf(world)
+    const issue = await kaidos(world)
     await run(world)
     await pass()
     fixer.set(
@@ -238,7 +263,7 @@ describe("one queue with the fixes", () => {
 
   it("lets the oldest go first, and shares the places", async () => {
     const world = await setup()
-    const early = await issueOf(world)
+    const early = await kaidos(world)
     await run(world)
     const fixId = await fix(world)
     await test.db.fixRun.update({
@@ -331,7 +356,7 @@ describe("one queue with the fixes", () => {
 describe("a session that goes wrong", () => {
   async function started(text?: string) {
     const world = await setup()
-    const issue = await issueOf(world, text)
+    const issue = await kaidos(world, text)
     const { runId } = await run(world)
     await pass()
     return { world, issue, runId, first: last() }
@@ -376,7 +401,7 @@ describe("a session that goes wrong", () => {
 
   it("starts anew when the issue changed meanwhile", async () => {
     const { issue, first } = await started()
-    await makeReport(test.db, { issueId: issue.id, text: "It is worse now" })
+    await byAdmin(issue.id, "It is worse now")
     await test.db.issue.update({
       where: { id: issue.id },
       data: { updatedAt: new Date(now.getTime() + 500), reportCount: 2 },
@@ -453,6 +478,279 @@ describe("what it needs", () => {
     expect(await triageOff(test.db, { ...ready, triageBy: "api" })).not.toBe(
       null,
     )
+  })
+})
+
+describe("who reads an issue", () => {
+  /** An issue that somebody who is not trusted reported. */
+  async function strangers({ app }: World, text: string, data = {}) {
+    const issue = await makeIssue(test.db, { appId: app.id, reportCount: 1 })
+    await makeReport(test.db, { issueId: issue.id, text, ...data })
+    return issue
+  }
+  const sessionsOf = (issueId: string) =>
+    test.db.triageSession.count({ where: { issueId } })
+  const tasks = () => [...fixer.sessions.values()].map(({ run }) => run.task)
+
+  /** With a model that closes what it is asked about. */
+  async function withModel(work: (asked: string[]) => Promise<void>) {
+    const llm = await createFakeLlm()
+    const restore = llmEnv(llm.baseURL)
+    const asked: string[] = []
+    llm.setScript((request) => {
+      asked.push(JSON.stringify(request))
+      return { calls: [{ name: "submit_verdict", args: close }] }
+    })
+    try {
+      await work(asked)
+    } finally {
+      await reviewsIdle()
+      restore()
+      await llm.close()
+    }
+  }
+
+  it.each([
+    ["without an address", { trust: "anonymous" as const }, true],
+    ["with an address nobody checked", {}, true],
+    ["with a verified address", { trust: "verified_email" as const }, true],
+    [
+      "with a confirmed address that is not on the list",
+      { channel: "portal" as const, confirmedAt: new Date() },
+      true,
+    ],
+    [
+      "also where fixes ask nobody",
+      { trust: "verified_email" as const },
+      false,
+    ],
+  ])("leaves a report %s to the model", async (_, data, askUntrusted) => {
+    const world = await setup({}, { askUntrusted })
+    const theirs = await strangers(world, "Words of a visitor", data)
+    const ours = await issueOf(world, "Words of the team")
+    await withModel(async (asked) => {
+      expect((await run(world)).queued).toBe(2)
+      await reviewsIdle()
+      expect((await issueById(theirs.id)).status).toBe("closed")
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toContain("Words of a visitor")
+    })
+    await pass()
+    expect(await sessionsOf(theirs.id)).toBe(0)
+    expect((await rowOf(ours.id)).state).toBe("running")
+    expect(tasks()).toHaveLength(1)
+    expect(tasks()[0]).not.toContain("Words of a visitor")
+  })
+
+  it("leaves an issue to the model where only one report is trusted", async () => {
+    const world = await setup()
+    const issue = await issueOf(world, "Words of the team")
+    await makeReport(test.db, { issueId: issue.id, text: "Me too" })
+    await withModel(async (asked) => {
+      expect(await reviewIssue(test.db, { issueId: issue.id })).toMatchObject({
+        ok: true,
+        kind: "fix",
+      })
+      expect(asked).toHaveLength(1)
+    })
+    expect(await sessionsOf(issue.id)).toBe(0)
+  })
+
+  it("leaves an issue to the model where somebody else commented", async () => {
+    const world = await setup()
+    const issue = await issueOf(world)
+    await test.db.message.create({
+      data: {
+        orgId: world.org.id,
+        issueId: issue.id,
+        from: "forge",
+        body: "Me too",
+      },
+    })
+    expect(
+      await startReviewRun(test.db, {
+        orgId: world.org.id,
+        trigger: "manual",
+      }),
+    ).toMatchObject({ ok: false, message: BY_SESSION.noModel })
+    expect(await sessionsOf(issue.id)).toBe(0)
+  })
+
+  it("lets it wait for a person without a model", async () => {
+    const world = await setup()
+    const theirs = await strangers(world, "Words of a visitor")
+    expect(await reviewIssue(test.db, { issueId: theirs.id })).toMatchObject({
+      ok: false,
+      code: "UNAVAILABLE",
+      message: BY_SESSION.noModel,
+    })
+    const start = { orgId: world.org.id, trigger: "arrival" as const }
+    await test.db.organization.update({
+      where: { id: world.org.id },
+      data: { reviewOnArrival: true },
+    })
+    expect(await startReviewRun(test.db, start)).toMatchObject({ ok: false })
+    expect(await test.db.reviewRun.count()).toBe(0)
+
+    const ours = await issueOf(world)
+    expect(await startReviewRun(test.db, start)).toMatchObject({
+      ok: true,
+      queued: 1,
+    })
+    await pass()
+    expect(await sessionsOf(theirs.id)).toBe(0)
+    expect((await issueById(theirs.id)).status).toBe("new")
+    const progress = await reviewProgress(test.db, world.org.id, now, [
+      theirs.id,
+      ours.id,
+    ])
+    expect(progress(theirs)?.state).toBe("off")
+    expect(progress(ours)?.state).toBe("running")
+  })
+
+  it("lets it wait for a model that has stopped, and trusted ones go on", async () => {
+    const world = await setup()
+    const theirs = await strangers(world, "Words of a visitor")
+    const ours = await issueOf(world)
+    const nextLookAt = new Date(now.getTime() + 60 * MINUTE)
+    await test.db.modelState.create({
+      data: {
+        id: "install",
+        reason: "outage",
+        stopped: "outage",
+        since: now,
+        nextLookAt,
+      },
+    })
+    try {
+      await withModel(async (asked) => {
+        const start = { orgId: world.org.id, trigger: "schedule" as const }
+        expect(await startReviewRun(test.db, start)).toMatchObject({
+          ok: true,
+          queued: 1,
+        })
+        expect(await startReviewRun(test.db, start)).toMatchObject({
+          ok: false,
+        })
+        expect(asked).toHaveLength(0)
+      })
+    } finally {
+      await test.db.modelState.deleteMany()
+    }
+    expect(await sessionsOf(theirs.id)).toBe(0)
+    expect(await sessionsOf(ours.id)).toBe(1)
+  })
+
+  it("asks again right before a session starts", async () => {
+    const world = await setup()
+    const issue = await issueOf(world, "Words of the team")
+    await withModel(async (asked) => {
+      const { runId } = await run(world)
+      await makeReport(test.db, { issueId: issue.id, text: "Me too" })
+      await pass()
+      await reviewsIdle()
+      expect(fixer.sessions.size).toBe(0)
+      expect((await rowOf(issue.id)).state).toBe("cancelled")
+      expect((await runById(runId)).finishedAt).not.toBeNull()
+      expect(asked).toHaveLength(1)
+      expect((await issueById(issue.id)).status).toBe("fix_running")
+    })
+  })
+
+  it("does not start one when somebody joined in and there is no model", async () => {
+    const world = await setup()
+    const issue = await issueOf(world)
+    await run(world)
+    await makeReport(test.db, { issueId: issue.id, text: "Me too" })
+    await pass()
+    await pass()
+    expect(fixer.sessions.size).toBe(0)
+    expect((await rowOf(issue.id)).state).toBe("cancelled")
+    expect((await issueById(issue.id)).status).toBe("new")
+  })
+
+  it("starts none anew once somebody joined in", async () => {
+    const world = await setup()
+    const issue = await issueOf(world)
+    await run(world)
+    await pass()
+    await makeReport(test.db, { issueId: issue.id, text: "Words of a visitor" })
+    await test.db.issue.update({
+      where: { id: issue.id },
+      data: { updatedAt: new Date(now.getTime() + 500) },
+    })
+    fixer.set(last(), said(close))
+    await pass()
+    await pass()
+    expect(fixer.sessions.size).toBe(1)
+    expect((await issueById(issue.id)).status).toBe("new")
+  })
+
+  it("never uses another app's repository for it", async () => {
+    const world = await setup()
+    const bare = await makeApp(test.db, { orgId: world.org.id })
+    const theirs = await strangers(
+      { ...world, app: bare },
+      "Words of a visitor",
+    )
+    const ours = await issueOf({ ...world, app: bare })
+    await run(world)
+    await pass()
+    expect(await sessionsOf(theirs.id)).toBe(0)
+    // What trusted people wrote still finds a place where fixing works.
+    expect((await rowOf(ours.id)).repoId).toBe(world.repo.id)
+  })
+
+  it("leaves alone one whose app is not chosen yet", async () => {
+    const world = await setup()
+    const issue = await issueOf(world, "Which app?", { appUndecided: true })
+    expect((await run(world)).queued).toBe(0)
+    expect(await sessionsOf(issue.id)).toBe(0)
+  })
+
+  it("takes a listed person's confirmed report", async () => {
+    const world = await setup({}, { askUntrusted: true })
+    const email = "listed@example.org"
+    await test.db.trustedRequester.create({
+      data: {
+        orgId: world.org.id,
+        email,
+        proposedById: adminId,
+        proposedByName: "Admin",
+        confirmedAt: new Date(Date.now() - MINUTE),
+      },
+    })
+    const reporter = await makeReporter(test.db, {
+      appId: world.app.id,
+      externalId: `email:${email}`,
+    })
+    const issue = await strangers(world, "Words of a listed person", {
+      channel: "portal",
+      reporterId: reporter.id,
+      confirmedAt: new Date(),
+    })
+    await run(world)
+    await pass()
+    expect((await rowOf(issue.id)).state).toBe("running")
+  })
+
+  it("says of other people's issues only their number and status", async () => {
+    const world = await setup()
+    const theirs = await strangers(world, "Words of a visitor")
+    const other = await issueOf(world, "Other words of the team")
+    const issue = await issueOf(world, `Like #${theirs.number}`)
+    expect(await reviewIssue(test.db, { issueId: issue.id })).toMatchObject({
+      queued: true,
+    })
+    await pass()
+    const [task] = tasks()
+    expect(task).toContain(`#${theirs.number}: new`)
+    expect(task).not.toContain("Words of a visitor")
+    expect(task).toContain(`#${other.number}: new`)
+    expect(task).toContain("Other words of the team")
+    // The model is shown them all.
+    const looked = (await lookAt(test.db, issue.id, now))!
+    expect(looked.about()).toContain("Words of a visitor")
   })
 })
 

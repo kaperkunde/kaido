@@ -42,6 +42,8 @@ async function goOnReviewing(
       orgId,
       trigger: { in: ["schedule", "manual"] },
       finishedAt: { not: null },
+      // One by sessions says nothing about the model.
+      sessions: { none: {} },
     },
     orderBy: { startedAt: "desc" },
     select: { cutOff: true },

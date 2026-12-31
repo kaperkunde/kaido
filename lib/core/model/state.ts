@@ -138,7 +138,7 @@ async function tellAdmins(
   })
   if (count === 0) return
   const admins = await db.user.findMany({ select: { email: true } })
-  // With triage by sessions everywhere, no new issue waits for the model.
+  // With triage by sessions everywhere, only what others wrote waits for the model.
   const triages = await db.organization.count({ where: { triageBy: "api" } })
   const { subject, waits } = triages > 0 ? MODEL.mail : MODEL.mail.withoutTriage
   let sent = 0

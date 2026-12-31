@@ -16,7 +16,7 @@ import { llmConfig } from "./llm"
  * Triage by sessions: what is put in the queue, and how one of it ends. There
  * is no queue of its own: a session starts in a repository, so each one waits in
  * that repository's queue, among its fixes (`fix/runner.ts`). What such a
- * session does is in `sessions.ts`.
+ * session does is in `sessions.ts`, and which issues get one in `who-reads.ts`.
  */
 
 /** It holds one of its repository's places. */

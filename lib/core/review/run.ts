@@ -75,6 +75,7 @@ import {
 } from "./session-queue"
 import { issuesAnswered, issuesFreed, issuesToReview } from "./select"
 import { LOOKUPS_MAX, toolLookup, type ToolLookup } from "./tools"
+import { modelAway, readable, sessionMayRead } from "./who-reads"
 
 const CANDIDATES = 8
 /** The app's own come first, so those are never the ones left out. */
@@ -398,13 +399,36 @@ export type Reviewed =
   /** A session does it, once it is its turn. */
   | { queued: true }
 
+/** Of other issues, the numbers of those whose text a session may read. */
+async function readableNumbers(
+  db: Db,
+  orgId: string,
+  others: { number: number }[],
+): Promise<Set<number>> {
+  const rows = await db.issue.findMany({
+    where: { orgId, number: { in: others.map((other) => other.number) } },
+    select: { id: true, number: true },
+  })
+  const may = await readable(
+    db,
+    rows.map(({ id }) => id),
+  )
+  return new Set(rows.flatMap(({ id, number }) => (may.has(id) ? number : [])))
+}
+
 export type Looked = NonNullable<Awaited<ReturnType<typeof lookAt>>>
 
 /**
  * All that is known of one issue: what is asked about it, by whomever, and what
  * an answer may choose. Null: triage leaves it alone.
  */
-export async function lookAt(db: Db, issueId: string, now: Date) {
+export async function lookAt(
+  db: Db,
+  issueId: string,
+  now: Date,
+  /** Of other issues it gets only the text that it may read (`who-reads.ts`). */
+  { forSession = false } = {},
+) {
   const issue = await db.issue.findUnique({
     where: { id: issueId },
     include: {
@@ -507,8 +531,8 @@ export async function lookAt(db: Db, issueId: string, now: Date) {
       waited: await waitedFor(db, issue, verdict, trusted, pulls),
     })),
   )
-  const alike = await candidates(db, issue, now)
-  const named = await namedIssues(
+  const near = await candidates(db, issue, now)
+  const mentioned = await namedIssues(
     db,
     issue,
     {
@@ -519,7 +543,19 @@ export async function lookAt(db: Db, issueId: string, now: Date) {
       inReports: numbersIn(issue.reports.map((report) => report.text)),
     },
     trusted,
-    alike,
+    near,
+  )
+  const others = [...near, ...mentioned]
+  const open = forSession
+    ? await readableNumbers(db, issue.orgId, others)
+    : new Set(others.map((other) => other.number))
+  const alike = near.map((other) =>
+    open.has(other.number) ? other : { ...other, text: null },
+  )
+  const named = mentioned.map((other) =>
+    other.text === null || open.has(other.number)
+      ? other
+      : { ...other, text: null, hidden: true },
   )
   const shown = [...alike, ...named].map((other) => other.number)
   const about = (limits?: PromptLimits) =>
@@ -907,16 +943,52 @@ export async function issuesForRun(
   )
 }
 
+type Found = { id: string; number: number }[]
+type Started = { runId: string; queued: number; done: Promise<ReviewRun> }
+
 /**
- * With triage by sessions a run only puts its issues in line, and none is in
- * the way of another. The sessions end it (`endTriage`).
+ * With triage by sessions: what a session may read is put in line, and the
+ * model judges the rest in a run of its own (`who-reads.ts`).
+ */
+async function shareOut(
+  db: Db,
+  org: Organization,
+  input: { trigger: ReviewTrigger; now?: Date },
+): Promise<Result<Started>> {
+  const { trigger } = input
+  const found = await issuesForRun(db, org.id, trigger, org.reviewOnArrival)
+  const may = await readable(
+    db,
+    found.map(({ id }) => id),
+  )
+  const forSessions = found.filter(({ id }) => may.has(id))
+  const others = found.filter(({ id }) => !may.has(id))
+  if (others.length === 0) return ok(await queueRun(db, org, input, found))
+  const inLine =
+    forSessions.length > 0 ? await queueRun(db, org, input, forSessions) : null
+  const away = await modelAway(db, { byPerson: trigger === "manual" })
+  const judged = away
+    ? fail("UNAVAILABLE", away.why)
+    : await startModelRun(db, org, input, others)
+  // The others stay as they are: a later run takes them.
+  if (!judged.ok) return inLine ? ok(inLine) : judged
+  return ok({
+    runId: inLine?.runId ?? judged.runId,
+    queued: (inLine?.queued ?? 0) + judged.queued,
+    done: judged.done,
+  })
+}
+
+/**
+ * Such a run only puts its issues in line, and none is in the way of another.
+ * The sessions end it (`endTriage`).
  */
 async function queueRun(
   db: Db,
   org: Organization,
   { trigger }: { trigger: ReviewTrigger },
-) {
-  const found = await issuesForRun(db, org.id, trigger, org.reviewOnArrival)
+  found: Found,
+): Promise<Started> {
   const places = await placeIssues(
     db,
     org.id,
@@ -962,29 +1034,58 @@ const lockRuns = (tx: DbTx, orgId: string) =>
 export async function startReviewRun(
   db: Db,
   input: { orgId: string; trigger: ReviewTrigger; now?: Date },
-): Promise<
-  Result<{ runId: string; queued: number; done: Promise<ReviewRun> }>
-> {
+): Promise<Result<Started>> {
   const org = await db.organization.findUnique({ where: { id: input.orgId } })
   if (!org) return fail("NOT_FOUND", "That organization does not exist.")
   const off = await triageOff(db, org)
   if (off) return fail("UNAVAILABLE", off)
-  if (org.triageBy === "sessions") return ok(await queueRun(db, org, input))
+  return org.triageBy === "sessions"
+    ? shareOut(db, org, input)
+    : startModelRun(db, org, input)
+}
+
+/**
+ * An issue that waited for a session, and that none may read any more: the
+ * model judges it. False: it cannot now, so a later run or a person does.
+ */
+export async function passToModel(
+  db: Db,
+  issue: { id: string; number: number; orgId: string },
+  trigger: ReviewTrigger,
+): Promise<boolean> {
+  const org = await db.organization.findUniqueOrThrow({
+    where: { id: issue.orgId },
+  })
+  if (await modelAway(db)) return false
+  // Beside whatever runs: nothing else would come back for this one.
+  const started = await startModelRun(db, org, { trigger }, [issue], true)
+  return started.ok
+}
+
+/** The model judges what a run takes, or `given`, in the background. */
+async function startModelRun(
+  db: Db,
+  org: Organization,
+  input: { trigger: ReviewTrigger; now?: Date },
+  given?: Found,
+  beside = false,
+): Promise<Result<Started>> {
   const config = llmConfig()
 
   const busy = () => fail("CONFLICT", "Triage is already running.")
   const arrival = input.trigger === "arrival"
-  const key = arrival ? `arrival:${org.id}` : org.id
+  const key = beside
+    ? `beside:${given?.[0]?.id}`
+    : arrival
+      ? `arrival:${org.id}`
+      : org.id
   if (running.has(key)) return busy()
   running.add(key)
   let started = false
   try {
-    const found = await issuesForRun(
-      db,
-      org.id,
-      input.trigger,
-      org.reviewOnArrival,
-    )
+    const found =
+      given ??
+      (await issuesForRun(db, org.id, input.trigger, org.reviewOnArrival))
     const model = modelOf(db, config, org.model, input.trigger === "manual")
     const begun = await db.$transaction(async (tx) => {
       await lockRuns(tx, org.id)
@@ -1000,6 +1101,7 @@ export async function startReviewRun(
       })
       const inTheWay = others.some(
         ({ trigger, _count }) =>
+          !beside &&
           _count.sessions === 0 &&
           (arrival ? trigger === "arrival" : trigger !== "single"),
       )
@@ -1039,7 +1141,10 @@ export async function startReviewRun(
   }
 }
 
-/** "Triage again": one issue, awaited, or put in line for a session. */
+/**
+ * "Triage again": one issue, awaited, or put in line for a session that may
+ * read it.
+ */
 export async function reviewIssue(
   db: Db,
   input: {
@@ -1071,10 +1176,11 @@ export async function reviewIssue(
         : "A fix is running for this issue.",
     )
   }
-  const model =
-    issue.org.triageBy === "api"
-      ? modelOf(db, llmConfig(), issue.org.model, true)
-      : null
+  const byModel =
+    issue.org.triageBy === "api" || !(await sessionMayRead(db, issue.id))
+  const away = byModel && (await modelAway(db, { byPerson: true }))
+  if (away) return fail("UNAVAILABLE", away.why)
+  const model = byModel ? modelOf(db, llmConfig(), issue.org.model, true) : null
   const waiting = model ? [] : await placeIssues(db, issue.orgId, [issue.id])
   await readAnew(db, issue.orgId)
   // Under the lock, so that a second press finds the first one's run.

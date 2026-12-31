@@ -304,25 +304,24 @@ export async function listIssueRows(
   }: { page?: number; size?: number; now?: Date } = {},
 ) {
   const where = await whereFor(db, orgId, filter, now)
-  const [rows, matching, total, open, waiting, repos, progress] =
-    await Promise.all([
-      db.issue.findMany({
-        where,
-        include: rowInclude,
-        orderBy: { number: "desc" },
-        skip: (page - 1) * size,
-        take: size,
-      }),
-      db.issue.count({ where }),
-      db.issue.count({ where: { orgId } }),
-      db.issue.count({
-        where: { ...OF_LIVE_APP, orgId, status: { not: "closed" } },
-      }),
-      waitingForYou(db, orgId, now),
-      repoNames(db, orgId),
-      reviewProgress(db, orgId, now),
-    ])
+  const [rows, matching, total, open, waiting, repos] = await Promise.all([
+    db.issue.findMany({
+      where,
+      include: rowInclude,
+      orderBy: { number: "desc" },
+      skip: (page - 1) * size,
+      take: size,
+    }),
+    db.issue.count({ where }),
+    db.issue.count({ where: { orgId } }),
+    db.issue.count({
+      where: { ...OF_LIVE_APP, orgId, status: { not: "closed" } },
+    }),
+    waitingForYou(db, orgId, now),
+    repoNames(db, orgId),
+  ])
   const ids = rows.map((row) => row.id)
+  const progress = await reviewProgress(db, orgId, now, ids)
   const states = await issueStates(db, orgId, { id: { in: ids } }, now)
   const statusOf = await oldStatus(db, ids)
   return {

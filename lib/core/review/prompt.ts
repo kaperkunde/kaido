@@ -148,6 +148,8 @@ export type PromptNamed = {
   status: string
   /** Null: of another app, whose words are not shown here. */
   text: string | null
+  /** The text is left out, as others than trusted people wrote it. */
+  hidden?: boolean
 }
 
 export type PromptCandidate = {
@@ -156,8 +158,12 @@ export type PromptCandidate = {
   reportCount: number
   similarity: number | null
   maybe: boolean
-  text: string
+  /** Null: left out, as others than trusted people wrote it. */
+  text: string | null
 }
+
+const HIDDEN =
+  "(Its text is not shown here. Do not call this a duplicate of it, unless this issue says so itself.)"
 
 export function rulesMessage(orgRules: string, appRules: string): string {
   return [
@@ -389,7 +395,9 @@ export function issueMessage(input: {
       ].filter(Boolean)
       lines.push(
         `#${other.number}: ${other.status}, ${other.reportCount} reports${match.length ? `, ${match.join(", ")}` : ""}`,
-        quoteUntrusted(other.text, { maxLength: otherChars }),
+        other.text === null
+          ? HIDDEN
+          : quoteUntrusted(other.text, { maxLength: otherChars }),
       )
     }
   }
@@ -397,8 +405,9 @@ export function issueMessage(input: {
     lines.push("", "Other issues named above:")
     for (const other of named) {
       lines.push(
-        `#${other.number}: ${other.status}${other.text === null ? ", of another app: only for waitsFor" : ""}`,
+        `#${other.number}: ${other.status}${other.text === null && !other.hidden ? ", of another app: only for waitsFor" : ""}`,
       )
+      if (other.hidden) lines.push(HIDDEN)
       if (other.text !== null) {
         lines.push(quoteUntrusted(other.text, { maxLength: otherChars }))
       }
