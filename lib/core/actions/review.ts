@@ -518,6 +518,15 @@ export const getIssue = defineAction({
           .nullable(),
       }),
     ),
+    moveRepos: z.array(
+      z.object({
+        id: z.string(),
+        fullName: z.string(),
+        app: z.string(),
+        appId: z.string(),
+        fixingEnabled: z.boolean(),
+      }),
+    ),
     fixRepos: z.array(fixRepo),
     readRepos,
     filedByFixer: findings.describe(

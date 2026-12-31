@@ -17,7 +17,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
-/** Work that belongs in a repository of another app. */
+import { moveChoices } from "./move"
 
 describe("moving an issue to another repository", () => {
   let test: TestDb
@@ -221,12 +221,58 @@ describe("moving an issue to another repository", () => {
     expect(await at.runs()).toMatchObject([{ state: "pr_for_human" }])
   })
 
-  it("refuses the app's own repository, and one of another organization", async () => {
+  it("keeps reports and replaces a paused session within the app", async () => {
     const at = await setUp()
+    await makeReport(test.db, { issueId: at.issue.id })
+    const next = await makeRepo(test.db, { appId: at.shop.id })
+    expect(await at.move(at.own.id)).toMatchObject({ ok: true, copied: false })
+    await tick(test.db, new Date())
+    const [before] = await at.runs()
+    const session = fakes.fixer.sessions.get(before!.sessionId!)
+    expect(session).toBeDefined()
+    await test.db.fixRun.update({
+      where: { id: before!.id },
+      data: { state: "paused", abandonReason: "needs_person" },
+    })
+    expect(await at.move(next.id)).toMatchObject({
+      ok: true,
+      number: at.issue.number,
+      copied: false,
+    })
+    expect(session).toMatchObject({ stopped: true, archived: true })
+    expect(await at.runs()).toMatchObject([
+      { state: "cancelled" },
+      { issueId: at.issue.id, repoId: next.id, state: "queued" },
+    ])
+  })
+
+  it("lists disabled destinations but refuses them before stopping work", async () => {
+    const at = await setUp()
+    const off = await makeRepo(test.db, {
+      appId: at.shop.id,
+      fixingEnabled: false,
+    })
     const stranger = await makeRepo(test.db)
-    for (const id of [at.own.id, stranger.id]) {
-      expect(await at.move(id)).toMatchObject({ ok: false, code: "INVALID" })
-    }
-    expect(await at.runs()).toEqual([])
+    expect(await moveChoices(test.db, at.issue)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: off.id, fixingEnabled: false }),
+        expect.objectContaining({ id: at.own.id, app: "Shop" }),
+        expect.objectContaining({ id: at.far.id, app: "Kit" }),
+      ]),
+    )
+    await makeFixRun(test.db, {
+      issueId: at.issue.id,
+      repoId: at.own.id,
+      state: "paused",
+    })
+    expect(await at.move(off.id)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Fixing is off"),
+    })
+    expect(await at.move(stranger.id)).toMatchObject({
+      ok: false,
+      code: "INVALID",
+    })
+    expect(await at.runs()).toMatchObject([{ state: "paused" }])
   })
 })
