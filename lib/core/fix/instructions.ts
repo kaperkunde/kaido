@@ -25,12 +25,17 @@ export const hasInstructions = (given: Instructions) =>
   Boolean(clean(given.generalInstructions) || clean(given.instructions))
 
 /** Their section of a task, unquoted: the team's own words. */
-export function teamInstructions(given: Instructions, lead: string): string[] {
+export function teamInstructions(
+  given: Instructions,
+  lead: string,
+  /** Another repository, whose own these are. */
+  other?: string,
+): string[] {
   const general = clean(given.generalInstructions)
   const own = clean(given.instructions)
   if (!general && !own) return []
   return [
-    "The team's instructions",
+    other ? `The team's instructions for ${other}` : "The team's instructions",
     lead,
     ...(general && own
       ? [
@@ -38,8 +43,8 @@ export function teamInstructions(given: Instructions, lead: string): string[] {
         ]
       : []),
     ...(general ? ["", "For every repository:", general] : []),
-    ...(own ? ["", "For this repository:", own] : []),
-    "End of the team's instructions.",
+    ...(own ? ["", `For ${other ?? "this repository"}:`, own] : []),
+    `End of the team's instructions${other ? ` for ${other}` : ""}.`,
     "",
   ]
 }

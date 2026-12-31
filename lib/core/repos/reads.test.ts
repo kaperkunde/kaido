@@ -691,6 +691,26 @@ describe("the app's list", () => {
   })
 })
 
+it("tells triage which repository a fix may change in its own session", async () => {
+  const told = async (companionsInSession: boolean) => {
+    const at = await setUp()
+    await test.db.repo.update({
+      where: { id: at.repo.id },
+      data: { companions: ["acme/worker"], companionsInSession },
+    })
+    await test.db.report.updateMany({
+      where: { issueId: at.issue.id },
+      data: { channel: "admin", adminId: at.ctx.admin.id },
+    })
+    requests = []
+    await review(at, {})
+    return JSON.stringify(requests[0])
+  }
+  const words = "acme/worker (a fix may change it too, from acme/web)"
+  expect(await told(true)).toContain(words)
+  expect(await told(false)).not.toContain(words)
+})
+
 describe("the organization's list", () => {
   const setForAll = (at: Setup, repository: string, holds = "Shared code") =>
     executeAction(setReadRepository, at.ctx, { repository, holds })

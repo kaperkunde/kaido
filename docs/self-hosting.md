@@ -399,6 +399,10 @@ its change is likely to break, and leaves the full suite to your checks. Where
 no checks run the tests, it runs the full suite once itself. If your CI has
 little room, or a lot of it, say here how much to test before a push.
 
+A test that was broken or flaky before, a session leaves to a branch that fixes
+it already. Else it fixes it only where its own checks need that, or reports it
+once. If your team wants it otherwise, say so here.
+
 For example, for a fork:
 
 > When a fix is also useful upstream (owner/name), open one small pull request
@@ -414,7 +418,7 @@ it. Its note is on the fix run.
 ### Changes in other repositories
 
 A fix can need a change in another repository, for instance in shared docs. The
-fixer never gets to write there. It asks, and that becomes an issue for the app
+fixer does not write there, unless you name the two as a pair (below). It asks, and that becomes an issue for the app
 that uses the other repository. When you approve its fix, a session of its own
 makes the change on one branch there, under that repository's own fix setup. A
 first fix that depends on it waits and then goes on by itself; if you decline,
@@ -426,6 +430,17 @@ setup of the one that asks. A change then starts without you only if the first
 fix came from a trusted report. With "Ask before fixing reports from people who
 aren't trusted" off, one an app sent with its key and an address counts too. What a private
 repository asks of one that others can see always waits until you have read it.
+
+For pairs such as an app and its server, turn on **The same session may make the
+change there** below that list. Where triage sees that both need a change, the
+fix then gets the other repository from the start, pushes one more branch there
+and opens a pull request, so that both are ready together. The conditions above
+hold; where they are not met, or for a confidential issue, a session of its own
+makes the change as before. Kaido does not merge the two together: the second
+pull request lands by its own repository's rules, or you merge it. The fixer's
+account at GitHub needs write access there, and its provider has to take more
+than one repository for a session. It holds for one direction: turn it on in the
+server's setup too if its fixes may change the app.
 
 If a session finds that the whole issue belongs in another repository of the same
 app, it hands the issue over. You get a card that suggests the fix there, or it

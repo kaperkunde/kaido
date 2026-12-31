@@ -406,6 +406,155 @@ describe("a change in another repository", () => {
     })
   })
 
+  describe("made by the same session", () => {
+    /** Triage marked the docs for a change, and the pair is named. */
+    async function start(
+      at: At,
+      {
+        marked = true,
+        inSession = true,
+        report,
+        confidential = false,
+      }: {
+        marked?: boolean
+        inSession?: boolean
+        report?: Partial<Prisma.ReportUncheckedCreateInput>
+        confidential?: boolean
+      } = {},
+    ) {
+      await test.db.repo.update({
+        where: { id: at.repo.id },
+        data: {
+          companions: [at.docs.fullName],
+          companionsInSession: inSession,
+        },
+      })
+      fakes.forge.repositories = [at.repo, at.docs].map((repo) => ({
+        fullName: repo.fullName,
+        private: repo.private === true,
+        archived: false,
+      }))
+      const issue = await makeIssue(test.db, {
+        appId: at.app.id,
+        status: "fix_running",
+        confidential,
+      })
+      await makeReport(test.db, {
+        channel: "api",
+        trust: "unverified_email",
+        ...report,
+        issueId: issue.id,
+      })
+      const queued = await queueFixRun(test.db, {
+        issueId: issue.id,
+        repoId: at.repo.id,
+      })
+      if (!queued.ok) throw new Error(queued.message)
+      await test.db.fixRun.update({
+        where: { id: queued.fixRun.id },
+        data: {
+          reads: [
+            {
+              repo: at.docs.fullName,
+              private: at.docs.private,
+              given: true,
+              ...(marked ? { changes: true } : {}),
+            },
+          ],
+        },
+      })
+      await pass()
+      return {
+        issue,
+        id: queued.fixRun.id,
+        given: await taskOf(queued.fixRun.id),
+      }
+    }
+    const LETS = "The team lets you change"
+
+    it("gets one more branch and pull request there, by that one's setup", async () => {
+      const at = await setUp({
+        baseBranch: "trunk",
+        strategy: "merge_dev",
+        targetBranch: "next",
+        protectedPaths: ["infra/**"],
+        fixerInstructions: "Keep the old API for a year.",
+      })
+      const { given, issue, id } = await start(at)
+      expect(given.readRepos).toEqual([at.docs.fullName])
+      const { task } = given
+      expect(task).toContain(`${LETS} \`${at.docs.fullName}\` too`)
+      expect(task).toContain(
+        `from the branch \`trunk\`, push one branch, \`claude/extra-kaido-${issue.number}\`, and open one pull request from it into \`next\``,
+      )
+      expect(task).toContain("matching: `.github/**`, `infra/**`.")
+      expect(task).toContain(
+        `For ${at.docs.fullName}:\nKeep the old API for a year.`,
+      )
+      expect(task).toContain(
+        `Never push to any other branch of \`${at.repo.fullName}\`.`,
+      )
+      expect(JSON.stringify(timelineOf(await read(id)))).toContain(
+        `May also change ${at.docs.fullName}`,
+      )
+    })
+
+    it("only reads it where that is off, or nobody marked it", async () => {
+      for (const how of [{ inSession: false }, { marked: false }]) {
+        const { given } = await start(await setUp(), how)
+        expect(given.readRepos).toHaveLength(1)
+        expect(given.task).not.toContain(LETS)
+        expect(given.task).toContain("Never push to any other branch.")
+      }
+    })
+
+    it("only reads it where a person would be asked about the change", async () => {
+      const stranger = { channel: "portal", trust: "anonymous" } as const
+      expect(
+        (await start(await setUp(), { report: stranger })).given.task,
+      ).not.toContain(LETS)
+
+      const asks = await setUp()
+      await test.db.app.update({
+        where: { id: asks.other.id },
+        data: { alwaysReviewFixes: true },
+      })
+      expect((await start(asks)).given.task).not.toContain(LETS)
+
+      // From a private repository into one that others can see.
+      const open = await setUp({ private: false })
+      expect((await start(open)).given.task).not.toContain(LETS)
+    })
+
+    it("only reads it where no pull request of its could be handled there", async () => {
+      for (const docs of [
+        { fixingEnabled: false },
+        { strategy: "branch_only" as const },
+      ]) {
+        expect((await start(await setUp(docs))).given.task).not.toContain(LETS)
+      }
+      expect(
+        (await start(await setUp(), { confidential: true })).given.task,
+      ).not.toContain(LETS)
+    })
+
+    it("says that the words were private where the other one is public", async () => {
+      const at = await setUp({ private: false }, { private: false })
+      const { given } = await start(at)
+      expect(given.task).toContain(LETS)
+      expect(given.task).toContain("was written in private")
+    })
+
+    it("asks for the change where the task has no room for both", async () => {
+      const at = await setUp({ fixerInstructions: "d".repeat(15_000) })
+      const { given } = await start(at)
+      expect(given.readRepos).toEqual([at.docs.fullName])
+      expect(given.task).not.toContain(LETS)
+      expect(given.task).not.toContain("dddd")
+      expect(given.task).toContain("KAIDO-CHANGE: <owner/name")
+    })
+  })
+
   describe("that stayed on the run", () => {
     it("is filed by a person, which answers the question", async () => {
       const at = await setUp({ private: false })
@@ -514,6 +663,30 @@ describe("a change in another repository", () => {
     expect((await taskOf(queued.fixRun.id)).task).toContain(
       `KAIDO-WAIT: ${run.issue.number} live`,
     )
+  })
+
+  it("keeps a pair's own session off without a repository listed", async () => {
+    const at = await setUp()
+    const save = (input: object) =>
+      executeAction(updateFixSetup, ctx(at), {
+        repoId: at.repo.id,
+        enabled: false,
+        strategy: "pr",
+        baseBranch: "main",
+        ...input,
+      })
+    const setup = () =>
+      executeAction(getFixSetup, ctx(at), { repoId: at.repo.id })
+    const is = (on: boolean) => ({ repos: [{ companionsInSession: on }] })
+    expect(await setup()).toMatchObject(is(false))
+    await save({ companionsInSession: true })
+    expect(await setup()).toMatchObject(is(false))
+    await save({ companions: [at.docs.fullName], companionsInSession: true })
+    expect(await setup()).toMatchObject(is(true))
+    await save({})
+    expect(await setup()).toMatchObject(is(true))
+    await save({ companions: [] })
+    expect(await setup()).toMatchObject(is(false))
   })
 
   it("lets an admin approve linked repositories ahead", async () => {

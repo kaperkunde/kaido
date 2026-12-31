@@ -75,6 +75,8 @@ export type FixSetupInput = {
   slowChecks?: string[]
   /** "owner/name" of linked ones, at most COMPANIONS_MAX. */
   companions?: string[]
+  /** The fix's own session may make changes there. Off without companions. */
+  companionsInSession?: boolean
 }
 
 export const COMPANIONS_MAX = 20
@@ -224,6 +226,9 @@ export async function saveFixSetup(
       batchMax: input.batchMax,
       slowChecks,
       companions: companions.names,
+      companionsInSession:
+        companions.names.length > 0 &&
+        (input.companionsInSession ?? repo.companionsInSession),
     },
   })
   return ok({ repoId: repo.id })

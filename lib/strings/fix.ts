@@ -39,6 +39,9 @@ export const SETUP = {
       : `${count} approved ahead`,
   companionsHint:
     "A fix here can ask for a change in another repository, which a session of its own makes there. List those where you approve that ahead, one per line as owner/name. It starts without you only if the fix came from a trusted report or, where Rules let fixes for people who aren’t trusted start, one an app sent with its key. That repository’s own rules hold, and what may carry something private into the open still waits for you.",
+  companionsInSession: "The same session may make the change there",
+  companionsInSessionHint:
+    "For pairs such as an app and its server. Where triage sees that both need a change, the fix pushes one more branch in the listed repository and opens a pull request there, under the same conditions. The two merge apart, each by its own repository’s rules. The fixer’s account at GitHub needs write access there.",
   notLinked: (repo: string) =>
     `${repo} is not linked to this organization as a GitHub repository.`,
   branches: "Branches and checks",
@@ -433,6 +436,14 @@ export const SCRATCH_RULE =
  */
 export const TEST_RULE =
   "- Before you push, run lint, type checks and the tests your change is likely to break, end-to-end ones too. Leave the full suite to the checks before the merge; where none run the tests, run it once, at the end. Never run it on unchanged code. After a merge that only solved conflicts, test just what they touched. Where the team says how much to test, do that instead."
+
+/**
+ * To every session that changes code: many run at once, and each meets the same
+ * broken test. Fixed or told of, never both, or another session fixes it again.
+ * A default too: what the team wrote wins.
+ */
+export const BROKEN_TEST_RULE =
+  "- A test outside your task fails? Unless the team says otherwise, first run it alone, nothing beside it, on the newest code of the branch yours goes into. Passes there each time: your change or your parallel runs cause it, so do not report it. Fails there too: if an unmerged branch fixes it, leave it. Else fix its cause only if your checks need that, in its own commit, and say so in your note; if not, report it once."
 
 /**
  * To every session. Claude saves long output in a folder of its own, where a
