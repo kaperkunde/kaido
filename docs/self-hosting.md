@@ -135,40 +135,31 @@ it does not merge issues that already exist.
   A pull request that needs it shows both steps with links. Merges that wait for
   it then go on by themselves. Without it everything else works; "Check access"
   on a repository names it. Kaido uses it only to merge what a person pressed
-  Merge for or a routine change (below), and to add the fixer's commits to that pull request. For each it
+  Merge for or that the AI finds fine (below), and to add the fixer's commits to that pull request. For each it
   asks for a token for that one repository; every other token is without it. To
   merge workflow changes on GitHub instead, turn off **Kaido may merge workflow
   changes after a person presses Merge** in the repository's fix setup.
 
-  Each workflow change of the fixer waits for a person, unless you turn on
-  **Merge the fixer's routine workflow changes without asking** there. In work a
-  person wanted, changes to concurrency, caching, time limits, names, comments,
-  job order (waiting for fewer jobs), GitHub's own machines or the version of a
-  tool then go to the AI model, and merge once the checks
-  pass if it finds them routine. In a workflow with read-only permissions that
-  has no secrets and does not publish, deploy or reach another system, so do an
-  added manual start (`workflow_dispatch`) and another version of a container
-  image. Everything else in a workflow still asks you,
-  with the reason, and so does whatever could not be judged. A model can be
-  wrong, and a merged workflow runs with the repository's secrets.
+  **Let the AI judge workflow changes**, there too, is on for repositories you
+  add. The AI model reads what a workflow change does. One it finds fine merges
+  like any other once its checks pass: in a fix that a person wanted, and in a
+  pull request that Kaido may merge by your team's rule. One it finds harmful or
+  suspicious asks you, with the reason, and so does whatever could not be judged:
+  no model or no answer, a change that is too large, or a workflow that programs
+  can read differently. A model can be wrong, and a merged workflow runs with the
+  repository's secrets. Turned off, every workflow change waits for a person.
 
-  When a workflow that can publish or deploy, has secrets or uses a tool such as
-  `kubectl`, `ssh` or `terraform` is cut off (`cancel-in-progress`) always asks
-  you, and so does a workflow with characters in it that programs read
-  differently, such as a carriage return alone.
-
-  With this on, a fix to a script also asks you where a workflow runs that
-  script to publish, deploy or use secrets. Kaido finds scripts that a step
-  names, also through the root `package.json`, and what those run in turn, up to
-  four files deep. It reads shell, JavaScript and TypeScript, Makefiles, the
-  `RUN` lines of a Dockerfile and the repository's own actions. Where it cannot
-  follow a script, such as one in Python or a name that is put together, every
-  changed file that could be run asks you if that step can publish, deploy or
-  use secrets, or if the file looks as if it does. The scripts of other
-  `package.json` files are not followed. Where only a command in a shell script
-  is not known, source files that other code loads do not ask you, nor do tests.
-  Neither does what the tests load in a pull request's own checks without
-  secrets, and text and pictures never do.
+  With this on, the AI also judges a fix to a script that a workflow runs to
+  publish, deploy or use secrets. Kaido finds scripts that a step names, also
+  through the root `package.json`, and what those run in turn, up to four files
+  deep. It reads shell, JavaScript and TypeScript, Makefiles, the `RUN` lines of a
+  Dockerfile and the repository's own actions. Where it cannot follow a script,
+  such as one in Python or a name that is put together, every changed file that
+  could be run is judged if that step can publish, deploy or use secrets, or if
+  the file looks as if it does. The scripts of other `package.json` files are not
+  followed. Where only a command in a shell script is not known, source files that
+  other code loads do not count, nor do tests. Neither does what the tests load in
+  a pull request's own checks without secrets, and text and pictures never do.
 
 - **Forgejo:** a base URL and an access token. Issues, comments and webhooks
   work; fixing is GitHub only.

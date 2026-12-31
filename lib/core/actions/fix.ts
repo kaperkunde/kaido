@@ -508,7 +508,7 @@ export const getFixSetup = defineAction({
         judgeWorkflows: z
           .boolean()
           .describe(
-            "A routine workflow change of the fixer merges like any other fix, without a person. Any other waits for one, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
+            "Kaido's AI reads what a workflow change does, or a change to a script that a workflow runs to publish, deploy or use secrets. One it finds fine merges like any other, without a person. One it finds harmful or suspicious, or cannot judge, waits for one.",
           ),
         workflowPermission: z
           .object({
@@ -731,13 +731,13 @@ export const updateFixSetup = defineAction({
       .boolean()
       .optional()
       .describe(
-        "Whether Kaido may merge changes to .github after a person asked for the merge. Never without one, but for judgeWorkflows. Off: they are merged on GitHub. Left out: unchanged.",
+        "Whether Kaido may merge changes to .github after a person asked for the merge. Never without one, but for those that judgeWorkflows lets through. Off: they are merged on GitHub. Left out: unchanged.",
       ),
     judgeWorkflows: z
       .boolean()
       .optional()
       .describe(
-        "With mergeWorkflows: whether Kaido's AI judges the fixer's own workflow changes, in work a person wanted, and merges the routine ones without asking: only concurrency, caching, time limits, names, job order, GitHub's own machines or the version of a tool, and, in a workflow with read-only permissions that has no secrets and does not publish, deploy or reach another system, an added manual start (workflow_dispatch) or the version of a container image. All else in a workflow waits for a person, and so does a change to a script that a workflow runs to publish, deploy or use secrets. Only turn it on when a person asked for that. Left out: unchanged.",
+        "With mergeWorkflows: whether Kaido's AI judges workflow changes, and changes to scripts that a workflow runs to publish, deploy or use secrets, by what they do. Those it finds fine merge like any other, without a person: in fixes that a person wanted, and in pull requests that Kaido may merge by the team's rule. Those it finds harmful or suspicious, or cannot judge, wait for a person, with the reason. Off: all changes to .github wait. On for repositories that are new here. Only change it when a person asked for that. Left out: unchanged.",
       ),
     environmentId: z
       .string()

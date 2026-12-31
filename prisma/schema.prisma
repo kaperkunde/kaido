@@ -788,9 +788,9 @@ model Repo {
   protectedPaths      String[]        @default([])
   /// Kaido may merge changes to `.github/**` once a person pressed Merge.
   mergeWorkflows      Boolean         @default(true)
-  /// With mergeWorkflows: a routine workflow change of the fixer merges like
-  /// any other (lib/core/fix/workflow-judge.ts).
-  judgeWorkflows      Boolean         @default(false)
+  /// With mergeWorkflows: a workflow change that the model finds fine merges
+  /// like any other (lib/core/fix/workflow-judge.ts).
+  judgeWorkflows      Boolean         @default(true)
   fixerEnvironmentId  String?
   /// The same for the providers connected in the settings, by their id.
   fixerEnvironments   Json            @default("{}")
@@ -1191,12 +1191,13 @@ model PullOpinion {
   @@unique([repoId, prNumber, headSha, baseRef])
 }
 
-/// What the model said of a change of the fixer to workflows, asked once.
+/// What the model said of a change to workflows, asked once.
 model WorkflowJudgement {
   repoId    String
   repo      Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
   /// A hash of the change.
   diff      String
+  /// It found the change fine.
   routine   Boolean
   /// The model's own words. Untrusted.
   why       String

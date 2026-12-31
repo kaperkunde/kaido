@@ -60,7 +60,7 @@ export const trustCopy = {
     "If they comment on their issue or reply afterwards, a person decides.",
     "To stop a fix, comment on the issue, reply or close it.",
     "It merges only where fixes are merged and a branch is named. Otherwise you get a pull request.",
-    "Changes to protected files, and to .github, wait for a person. Only routine workflow changes do not, in a repository where you turned that on.",
+    "Changes to protected files, and to .github, wait for a person. Only workflow changes that the AI finds fine do not, in a repository where it judges them.",
     "The issues you file with New request are trusted too.",
     "So is what an app sends for an account it trusts, with an API key you allowed to say so (the app's API keys).",
   ],

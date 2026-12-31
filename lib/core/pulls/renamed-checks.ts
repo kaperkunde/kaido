@@ -14,7 +14,7 @@ import {
   parseWorkflow,
   WORKFLOW,
   WORKFLOWS,
-} from "@/lib/core/fix/workflow-rules"
+} from "@/lib/core/fix/workflow-read"
 
 /**
  * Which expected checks can no longer run, as no job has their name any more:

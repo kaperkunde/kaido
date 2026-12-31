@@ -988,6 +988,7 @@ describe("a workflow changed for work a person wanted", () => {
         strategy: "merge_dev",
         targetBranch: "dev",
         protectedPaths: [".github/**"],
+        judgeWorkflows: false,
       })
       const id = await queue(at)
       const { issueId } = await read(id)
