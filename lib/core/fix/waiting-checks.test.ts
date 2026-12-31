@@ -13,7 +13,7 @@ import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
 
-/** Checks that fail once a person has the change for its protected files. */
+/** Checks that fail once the pull request waits for a person. */
 
 const WORKFLOW = ".github/workflows/ci.yml"
 const PROTECTED = `It changes protected files: ${WORKFLOW}`
@@ -47,8 +47,11 @@ const check = (
   url: `https://ci.example/${name}`,
 })
 
-/** A fix that changes a workflow: a person has it, and its checks still run. */
-async function handedOver(strategy: FixStrategy = "merge_dev") {
+/** A fix that a person has while its checks still run: it changes a workflow. */
+async function handedOver(
+  strategy: FixStrategy = "merge_dev",
+  files = ["src/a.ts", WORKFLOW],
+) {
   const app = await makeApp(test.db)
   const repo = await makeRepo(test.db, {
     appId: app.id,
@@ -123,14 +126,18 @@ async function handedOver(strategy: FixStrategy = "merge_dev") {
   }
   await pass()
   fakes.forge.branches.add(key)
-  changes("src/a.ts", WORKFLOW)
+  changes(...files)
   await at.ends("KAIDO-NOTE\nProtected: ci.yml, to run the tests.", "first")
-  expect(await read()).toMatchObject({
-    state: "pr_for_human",
-    outcome: PROTECTED,
-    protectedFiles: [WORKFLOW],
-    headSha: "first",
-  })
+  expect(await read()).toMatchObject(
+    files.includes(WORKFLOW)
+      ? {
+          state: "pr_for_human",
+          outcome: PROTECTED,
+          protectedFiles: [WORKFLOW],
+          headSha: "first",
+        }
+      : { state: "pr_open", headSha: "first" },
+  )
   return at
 }
 type At = Awaited<ReturnType<typeof handedOver>>
@@ -236,6 +243,80 @@ describe.each(["merge_dev", "pr"] as const)("with %s", (strategy) => {
     })
     expect(await at.sentBack()).toHaveLength(1)
   })
+})
+
+describe("that only waits for its merge", () => {
+  const opened = () => handedOver("pr", ["src/a.ts"])
+
+  it("goes back to its own session, and then asks for the merge", async () => {
+    const at = await opened()
+    await at.set(check("failed"))
+    const row = await at.row("failed")
+    expect(row).toMatchObject({ needsYou: false, ask: null })
+    expect(row.state).toMatchObject({ state: "fixing", next: "fixer" })
+
+    await failedOnce(at)
+    expect((await at.messages())[0]).toContain(CHECKS.thenPerson)
+    await at.ends("KAIDO-NOTE\nWhat: repaired.", "second")
+    await at.set(check("passed"))
+    await pass(11)
+    await pass(11)
+    expect(await at.read()).toMatchObject({
+      state: "pr_open",
+      headSha: "second",
+    })
+    expect(await at.sentBack()).toHaveLength(1)
+    expect(fakes.fixer.sessions.size).toBe(1)
+    expect(merged()).toBe(false)
+    expect((await at.row("passed")).needsYou).toBe(true)
+  })
+
+  it.each([
+    ["the same failure comes twice", "second", CHECKS.outcome.same],
+    ["its session changed nothing", undefined, CHECKS.outcome.nothing],
+  ])("asks a person once %s", async (_, sha, outcome) => {
+    const at = await opened()
+    await failedOnce(at)
+    await at.ends("KAIDO-NOTE\nWhat: tried.", sha)
+    await at.set(check("failed"))
+    for (let i = 0; i < 4; i++) await pass(11)
+    expect(await at.read()).toMatchObject({
+      state: "pr_for_human",
+      ciState: "failed",
+      outcome,
+    })
+    expect(await at.sentBack()).toHaveLength(1)
+    expect(fakes.forge.pullRequests).toHaveLength(1)
+    const row = await at.row("failed")
+    expect(row).toMatchObject({ needsYou: true })
+    expect(row.whyYou?.text).toBe(outcome)
+  })
+
+  it("stays as it is where somebody pushed to it", async () => {
+    const at = await opened()
+    const key = `${at.repo.fullName}:claude/task-one`
+    fakes.forge.heads.set(key, "theirs")
+    fakes.forge.checks.set("theirs", [check("failed")])
+    await pass(11)
+    await pass(11)
+    expect((await at.read()).state).toBe("pr_open")
+    expect(await at.sentBack()).toHaveLength(0)
+  })
+})
+
+it("goes back too where a person has it for a step or a refused merge", async () => {
+  const at = await handedOver()
+  // Green by the required ones: another check failed.
+  await test.db.fixRun.updateMany({
+    data: { protectedFiles: [], ciState: "passed", outcome: "It was refused." },
+  })
+  at.changes("src/a.ts")
+  await failedOnce(at)
+  await at.ends("KAIDO-NOTE\nWhat: repaired.", "second")
+  await at.set(check("passed"))
+  await pass(11)
+  expect(await at.read()).toMatchObject({ state: "pr_open", strategy: "pr" })
+  expect(merged()).toBe(false)
 })
 
 it("is a person's to merge also when the protected change is gone", async () => {

@@ -76,18 +76,15 @@ export function asksPerson(run: {
 }
 
 /**
- * A person has its pull request for what it changes, not for its checks. When
- * those fail its session gets them, as `ciState` does not say yet that it
- * could not put them right (`protectedChecks` in `machine.ts`).
+ * Its pull request waits for a person, for another reason than its checks: they
+ * merge it, or look at what it changes. When those fail its session gets them,
+ * as `ciState` does not say yet that it could not put them right
+ * (`checksOfWaiting` in `machine.ts`).
  */
 export const repairsChecks = (
-  run: Pick<
-    FixRun,
-    "state" | "ciState" | "protectedFiles" | "sessionId" | "headSha"
-  >,
+  run: Pick<FixRun, "state" | "ciState" | "sessionId" | "headSha">,
 ): boolean =>
-  run.state === "pr_for_human" &&
-  run.protectedFiles.length > 0 &&
+  (run.state === "pr_open" || run.state === "pr_for_human") &&
   (run.ciState === null || run.ciState === CI.passed) &&
   run.sessionId !== null &&
   run.headSha !== null

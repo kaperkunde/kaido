@@ -17,7 +17,7 @@ import { LOOK_EVERY_MS } from "./outside"
 import { wakeRepo } from "./queue"
 import { repairIssues } from "./repair"
 import { endPaused, settle } from "./settle"
-import { lateChecks, protectedChecks } from "./machine"
+import { lateChecks, checksOfWaiting } from "./machine"
 import { BUSY_STATES, CLOSED_UNMERGED } from "./states"
 import { move } from "./store"
 import { endIdlePause } from "./usage"
@@ -63,7 +63,7 @@ async function watchPullRequests(db: Db, now: Date): Promise<void> {
       !pr ||
       !(
         (await lateChecks(db, run, now)) ||
-        (await protectedChecks(db, run, now))
+        (await checksOfWaiting(db, run, now))
       )
     ) {
       // Looked at: not again for a while.
