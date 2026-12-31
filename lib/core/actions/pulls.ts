@@ -910,6 +910,8 @@ const runSummary = z.object({
   outOfUsage: z
     .boolean()
     .describe("Its session stopped on its provider's usage limit. It goes on."),
+  sessionUrl: z.string().nullable(),
+  ranOn,
   createdAt: z.string(),
 })
 
@@ -937,6 +939,8 @@ function summary(
     mergeAsked: run.trigger === "merge" || (run.merge && run.mergeBy !== null),
     outcome: run.outcome,
     outOfUsage: run.state === "queued" && run.limitedAt !== null,
+    sessionUrl: run.sessionUrl,
+    ranOn: ranOnView(run),
     createdAt: run.createdAt.toISOString(),
   }
 }
@@ -992,8 +996,6 @@ export const getPullRun = defineAction({
       base: z.string(),
       askedBy: z.string().nullable(),
       mergeBy: z.string().nullable(),
-      sessionUrl: z.string().nullable(),
-      ranOn,
       note: z.string().nullable(),
       blockedOn: z.string().nullable(),
       block,
@@ -1028,8 +1030,6 @@ export const getPullRun = defineAction({
         base: run.baseRef,
         askedBy: run.askedBy,
         mergeBy: run.mergeBy,
-        sessionUrl: run.sessionUrl,
-        ranOn: ranOnView(run),
         note: run.note,
         blockedOn: run.blockedOn,
         block: await blockOfRun(ctx.db, run),

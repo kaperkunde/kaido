@@ -5,7 +5,9 @@ import { paths } from "@/lib/core/urls"
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
 import { REPRODUCE, RUNS, STRATEGY } from "@/lib/strings/fix"
 
-export type FixRunRow = {
+import { SessionLink, type RunSession } from "./ran-on"
+
+export type FixRunRow = RunSession & {
   id: string
   number: number
   strategy: FixStrategy
@@ -33,6 +35,7 @@ export function FixRunList({ runs }: { runs: FixRunRow[] }) {
           cell: (run) =>
             run.reproduceOnly ? REPRODUCE.title : STRATEGY[run.strategy].short,
         },
+        { header: RUNS.sessionAt, cell: (run) => <SessionLink {...run} /> },
         {
           header: RUNS.state,
           cell: (run) => <StateLine state={run.view} />,
