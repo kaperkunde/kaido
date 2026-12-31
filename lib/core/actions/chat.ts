@@ -319,7 +319,7 @@ export const moveToRepository = defineAction({
   name: "move_issue",
   title: "Move an issue to another repository and fix it there",
   description:
-    "Use this when the work an issue asks for belongs in a repository of another app of the organization. The issue goes to that app and its fix starts there. Where this app's own users sent or follow it, it stays, and the other app gets an issue of its own, in Kaido's words, for which this one waits. Say which repository before you call it.",
+    "Use this when the work an issue asks for belongs in a different repository. Choose from get_issue.moveRepos. The issue stays in its app if it uses the repository. Otherwise it moves to the destination app and its fix starts there. Where this app's own users sent or follow it, it stays, and the other app gets an issue of its own, in Kaido's words, for which this one waits. Say which repository before you call it.",
   kind: "write",
   openWorld: true,
   input: z.object({

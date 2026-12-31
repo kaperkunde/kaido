@@ -334,6 +334,32 @@ describe("an issue that belongs in another repository", () => {
     )
   })
 
+  it("replaces a waiting session with a fresh fix in the same app", async () => {
+    const at = await setUp(true)
+    const run = await fix(at)
+    await say(run.id, ASKS)
+    expect((await read(run.id)).state).toBe("paused")
+    const move = () =>
+      executeAction(
+        moveToRepository,
+        { db: test.db, admin, orgId: at.orgId, now },
+        { number: run.issue.number, repoId: at.kit.id },
+      )
+    expect(await move()).toMatchObject({
+      ok: true,
+      copied: false,
+      number: run.issue.number,
+    })
+    expect(await move()).toMatchObject({ already: true })
+    await pass()
+    const issue = await issueOf(run.issue.id)
+    expect(issue.verdicts).toEqual([])
+    expect(issue.fixRuns).toMatchObject([
+      { id: run.id, state: "cancelled" },
+      { repoId: at.kit.id, state: "session_running", strategy: "pr" },
+    ])
+  })
+
   it("moves there after a yes, where only another app uses it", async () => {
     const at = await setUp(true)
     const run = await fix(at)

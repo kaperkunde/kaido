@@ -1,0 +1,1 @@
+- Admins can choose where to fix an open issue from its page or through MCP, even while the fixer waits for an answer.

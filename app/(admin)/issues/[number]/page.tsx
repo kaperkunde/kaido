@@ -14,6 +14,7 @@ import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { AddWatcher } from "@/components/issues/add-watcher"
 import { DetailSections } from "@/components/issues/detail-sections"
 import { ConfidentialLeft } from "@/components/issues/confidential-left"
+import { MoveIssue } from "@/components/issues/move-issue"
 import { ConfidentialButton } from "@/components/issues/confidential-button"
 import { AskedBackground } from "@/components/issues/asked-background"
 import { LinkedPulls } from "@/components/pulls/linked-pulls"
@@ -235,6 +236,7 @@ export default async function IssuePage({
         <MoveToApp number={number} apps={appChoice.apps} />
       )}
 
+      <MoveIssue number={number} repos={detail.moveRepos} />
       <LinkedPulls issueId={issue.id} />
       <FixerCard issueId={issue.id} />
       {awaiting && <AskedBackground {...awaiting} />}

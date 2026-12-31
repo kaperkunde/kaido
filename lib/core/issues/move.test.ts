@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { moveToRepository } from "@/lib/core/actions/chat"
 import { registry } from "@/lib/core/actions/registry"
+import { getIssue } from "@/lib/core/actions/review"
 import { cardOfIssue } from "@/lib/core/cards/read"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { tick } from "@/lib/core/fix/tick"
@@ -221,12 +222,29 @@ describe("moving an issue to another repository", () => {
     expect(await at.runs()).toMatchObject([{ state: "pr_for_human" }])
   })
 
-  it("refuses the app's own repository, and one of another organization", async () => {
+  it("lists disabled destinations but refuses them and foreign repositories", async () => {
     const at = await setUp()
     const stranger = await makeRepo(test.db)
-    for (const id of [at.own.id, stranger.id]) {
-      expect(await at.move(id)).toMatchObject({ ok: false, code: "INVALID" })
-    }
+    await test.db.repo.update({
+      where: { id: at.own.id },
+      data: { fixingEnabled: false },
+    })
+    const detail = await executeAction(
+      getIssue,
+      { db: test.db, admin, orgId: at.shop.orgId, now: new Date() },
+      { number: at.issue.number },
+    )
+    expect(detail.ok && detail.moveRepos).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: at.own.id, fixingEnabled: false }),
+        expect.objectContaining({ id: at.far.id, fixingEnabled: true }),
+      ]),
+    )
+    expect(await at.move(at.own.id)).toMatchObject({
+      code: "INVALID",
+      message: expect.stringContaining("Fixing is off"),
+    })
+    expect(await at.move(stranger.id)).toMatchObject({ code: "INVALID" })
     expect(await at.runs()).toEqual([])
   })
 })

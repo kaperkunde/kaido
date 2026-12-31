@@ -18,6 +18,7 @@ import { MAIN } from "@/lib/strings/main"
 import { OUTAGES } from "@/lib/strings/outages"
 import { trustActivity, trustCopy } from "@/lib/strings/trust"
 
+import { moveOptions } from "./move"
 import { appChoiceOf } from "./app-choice"
 import { readLeft } from "./confidential"
 import {
@@ -243,6 +244,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
         : null,
     })),
     fixRepos: repos,
+    moveRepos: row.status === "closed" ? [] : await moveOptions(db, row),
     readRepos,
     /** The runs whose fixer told of what this issue is about. */
     filedByFixer: await findingViews(db, { issueId }),

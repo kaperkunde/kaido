@@ -105,6 +105,13 @@ a private report and anyone could read it, nothing is saved yet and the answer i
 a warning: show it to the person, and call again with `repeats`, `post` or
 `keep`, as they choose.
 
+Use `get_issue.moveRepos` to choose a repository for `move_issue` without a
+suggestion. If `fixingEnabled` is false, enable fixing with `update_fix_setup`
+first. The current app takes precedence for shared repositories. When changing
+apps, reports from the original app’s users stay there and the original issue
+waits for a separate issue in the destination app. Moving ends a waiting
+session and starts a fresh fix. Resolve an open pull request first.
+
 `move_issue`, and `approve_review` where the suggestion is a move, answer with a
 warning when the issue comes from private work and the repository may be public.
 Tell the person, and call again with `acceptPublic` once they said yes. The fix

@@ -495,7 +495,13 @@ export const MOVE = {
   pullOpen:
     "Its pull request is open. Merge or close that one before the issue moves.",
   closed: "The issue is closed. Reopen it first.",
-  nowhere: "No other app with fixing on uses that repository.",
+  nowhere: "Choose a GitHub repository linked to an active app.",
+  off: "Fixing is off for this repository.",
+  setup: "Fixing settings",
+  choose: "Choose a repository",
+  start: "Move and fix",
+  stopped: "The issue moved to another repository.",
+  here: (repo: string) => `Fix in ${repo}.`,
   noWords:
     "Reports of this app’s own users stay here, and Kaido has no words of its own for the other app yet. Press Triage first.",
   /** Before it leaves a private repository. */
