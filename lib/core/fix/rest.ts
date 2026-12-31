@@ -7,7 +7,7 @@ import { readStillOpen } from "./note"
 
 /**
  * What a merged fix leaves of its issue. A merge closes the issue, unless the
- * session said in its note that a part is still open, or asked for a change in
+ * session answered in its note that a part is left, or asked for a change in
  * another repository that nobody has as an issue. Then a person decides
  * (`review/try-again.ts`). These are a session's words: they keep an issue open
  * and start nothing here. A part that belongs in another repository of the app

@@ -2,10 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { cardOfIssue } from "@/lib/core/cards/read"
 import type { ActionCtx } from "@/lib/core/contracts/action"
+import { shortRepo } from "@/lib/core/issues/labels"
 import { reopenIssue } from "@/lib/core/issues/manage"
 import { applyDecision } from "@/lib/core/review/execute"
 import { fixRunSettled } from "@/lib/core/review/hooks"
-import { QUESTION } from "@/lib/strings/cards"
+import { BUTTON, QUESTION } from "@/lib/strings/cards"
 import { TRY_AGAIN } from "@/lib/strings/state"
 import { paths } from "@/lib/core/urls"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -28,7 +29,7 @@ import { tick } from "./tick"
 
 const NOTE = "KAIDO-NOTE\nWhat: Imports recover sooner.\nChecked: a test."
 const OPEN = "The import still stalls. The queue has to be bounded."
-const PARTLY = `${NOTE}\nStill open: ${OPEN}`
+const PARTLY = `${NOTE}\nPart left: yes\nStill open: ${OPEN}`
 
 const elsewhere = (mark: string, repo: string, title: string) =>
   `${mark}: ${repo}\nTitle: ${title}\nNeeded: both sides use it.\nChange: one line.`
@@ -139,6 +140,31 @@ describe("a merged fix", () => {
     })
   })
 
+  it("closes it after a no, also with words about something else", async () => {
+    const at = await setUp()
+    await mergedWith(
+      at,
+      `${NOTE}\nPart left: no\nStill open: A test tool does not build.`,
+    )
+    expect(await issueOf(at)).toMatchObject({
+      status: "closed",
+      closeReason: "fixed",
+      verdicts: [],
+    })
+  })
+
+  it("asks in general where a card cannot show what is left", async () => {
+    const at = await setUp()
+    await mergedWith(
+      at,
+      `${NOTE}\nPart left: yes\nStill open: The loop in src/a.ts stalls.`,
+    )
+    const shown = await card(at)
+    expect(shown?.question).toBe(TRY_AGAIN.rest)
+    expect(shown?.summary).toContain("The loop in src/a.ts stalls.")
+    expect(shown?.answers.map(({ label }) => label)).toContain(BUTTON.closeRest)
+  })
+
   it("keeps it open where a part is left, and asks a person about that", async () => {
     const at = await setUp()
     await mergedWith(at, PARTLY)
@@ -159,8 +185,15 @@ describe("a merged fix", () => {
       TRY_AGAIN.inPart,
     )
     const shown = await card(at)
-    expect(shown?.question).toBe(TRY_AGAIN.rest)
-    expect(shown?.summary).toContain("The import still stalls.")
+    expect(shown?.question).toBe("The import still stalls. Fix that too?")
+    expect(shown?.summary).toContain(TRY_AGAIN.notAll)
+    expect(shown?.answers).toMatchObject([
+      { label: BUTTON.fix },
+      {
+        label: "No, close it",
+        act: { do: "decide", decision: { kind: "close", reason: "fixed" } },
+      },
+    ])
 
     // Nothing starts by itself, and nothing is asked twice.
     await fixRunSettled(test.db, at.id)
@@ -325,6 +358,9 @@ describe("a merged fix", () => {
         fixRuns: [{}],
         verdicts: [{ recommended: { kind: "fix", repoId: app.id } }],
       })
+      expect((await card(at))?.question).toBe(
+        `The button in ${app.fullName}. Fix that in ${shortRepo(app.fullName)} too?`,
+      )
     })
 
     it("asks where something private could come along", async () => {

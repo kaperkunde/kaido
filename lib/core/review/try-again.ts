@@ -3,6 +3,7 @@ import type { Ask, AskAction } from "@/lib/core/contracts/ask"
 import type { Decision } from "@/lib/core/contracts/verdict"
 import { cutAsk } from "@/lib/core/fix/ask"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
+import { nameOfRest } from "@/lib/core/fix/note"
 import { type Rest, restOf } from "@/lib/core/fix/rest"
 import { FINAL_STATES } from "@/lib/core/fix/states"
 import { timelineOf } from "@/lib/core/fix/store"
@@ -44,10 +45,14 @@ export function whyOf(run: FixRun | null): string {
   return TRY_AGAIN.ended(run.state === "failed", why)
 }
 
-/** What a merged fix left. `short`: for a card, which has few sentences. */
+/**
+ * What a merged fix left. `short`: for a card, which has few sentences. `named`:
+ * its question says what is open.
+ */
 function restWords(
   { open, change, held, unfiled, place, filed }: Rest,
   short = false,
+  named = false,
 ): string {
   const cut = (text: string) =>
     short ? oneLine(firstSentences(text, 1), 220) : text
@@ -58,7 +63,7 @@ function restWords(
     ])
   }
   return joined([
-    TRY_AGAIN.open(cut(open)),
+    named ? TRY_AGAIN.notAll : TRY_AGAIN.open(cut(open)),
     place && !place.fixingEnabled ? TRY_AGAIN.notSetUp(place.fullName) : null,
     filed.length > 0 ? TRY_AGAIN.mayBeFiled(filed) : null,
     unfiled > 0 ? TRY_AGAIN.unfiled(unfiled) : null,
@@ -92,6 +97,9 @@ export async function askAboutRest(
       ...(move ? {} : usedBy(issue.appId)),
     },
   })
+  // Where it moves, that is the question.
+  const name = rest.open && repo && !move ? nameOfRest(rest.open) : null
+  const where = rest.place && shortRepo(rest.place.fullName)
   const [recommended, action, question]: [Decision, AskAction, string] =
     !rest.open
       ? [
@@ -113,9 +121,11 @@ export async function askAboutRest(
             "fix",
             move
               ? QUESTION.move(move.app)
-              : rest.place
-                ? TRY_AGAIN.restIn(shortRepo(rest.place.fullName))
-                : TRY_AGAIN.rest,
+              : name
+                ? TRY_AGAIN.restNamed(name, where)
+                : where
+                  ? TRY_AGAIN.restIn(where)
+                  : TRY_AGAIN.rest,
           ]
         : [{ kind: "hold" }, "hold", CARD.question.hold]
   await putQuestion(db, issue.id, {
@@ -123,7 +133,7 @@ export async function askAboutRest(
     reasoning: restWords(rest),
     ask: cutAsk({
       summary: aboutIssue(issue),
-      why: restWords(rest, true),
+      why: restWords(rest, true, name !== null),
       question,
       recommended: { action },
       options: [],

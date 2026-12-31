@@ -289,7 +289,8 @@ describe("the fixer's task", () => {
     const line = "\nStill open: only if a part is left"
     const roomy = outside(buildTask(input))
     expect(roomy).toContain(line)
-    expect(roomy).toContain("The issue then stays open after the merge")
+    expect(roomy).toContain("\nPart left: yes or no")
+    expect(roomy).toContain("it stays open after the merge")
     const full = outside(
       buildTask({
         ...input,
@@ -300,7 +301,7 @@ describe("the fixer's task", () => {
       }),
     )
     expect(full).toContain(line)
-    expect(full).not.toContain("The issue then stays open after the merge")
+    expect(full).not.toContain("it stays open after the merge")
   })
 
   it("quotes what an earlier fix left open", () => {

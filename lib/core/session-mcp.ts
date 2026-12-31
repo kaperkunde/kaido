@@ -15,6 +15,7 @@ import { z } from "zod"
 
 import { REPLY_MAX } from "@/lib/core/chat/reply-rule"
 import { keepReply } from "@/lib/core/chat/session"
+import { WORDS_MAX } from "@/lib/core/cards/words"
 import { askSchema, type Ask } from "@/lib/core/contracts/ask"
 import {
   ABANDON_MARK,
@@ -34,6 +35,8 @@ import {
   NOTE_MARK,
   NOTE_MAX,
   readNote,
+  nameOfRest,
+  PART_LEFT,
   STILL_OPEN,
   STILL_OPEN_MAX,
 } from "@/lib/core/fix/note"
@@ -185,13 +188,19 @@ const note = {
 }
 /** Only of an issue's fix: a pull request has no issue to keep open. */
 const stillOpen = {
+  part_left: z
+    .boolean()
+    .describe(
+      "Whether your change leaves out something that this issue asks for. false: the merge closes the issue. true: it stays open after the merge, and a person decides about the rest. Answer for this issue alone: a problem apart from it goes into problems, and what you only could not check into not_checked. A part in another repository is asked for with problems, and is then not left.",
+    ),
   still_open: words(STILL_OPEN_MAX, "What is left of the issue.")
     .optional()
     .describe(
-      "Only for a change that helps and does not solve the issue: what this issue asks for and your change does not do, and what has to happen for it. The issue then stays open after the merge, and a person decides about the rest. A part in another repository is asked for with problems, and is then not still open; if you cannot, name that repository as owner/name. Else leave it out: the merge closes the issue.",
+      'Only with part_left, and then always. First what is not done, in one short plain sentence that names no file, like "The list on phones is still unsorted.": a person is asked about the rest with it. Then what has to happen for it. If the part belongs in another repository and you cannot ask for it with problems, name that repository as owner/name.',
     ),
 }
-type Note = z.infer<z.ZodObject<typeof note & typeof stillOpen>>
+type Note = z.infer<z.ZodObject<typeof note>> &
+  Partial<z.infer<z.ZodObject<typeof stillOpen>>>
 
 const LABELS: [keyof Note, string][] = [
   ["protected", "Protected"],
@@ -201,21 +210,37 @@ const LABELS: [keyof Note, string][] = [
   ["different", "Different"],
   ["could_break", "Could break"],
   ["not_checked", "Not checked"],
+  ["part_left", PART_LEFT],
   ["still_open", STILL_OPEN],
 ]
 
 const noteText = (given: Note) =>
   [
     NOTE_MARK,
-    ...LABELS.flatMap(([name, label]) =>
-      given[name] ? [`${label}: ${given[name]}`] : [],
-    ),
+    ...LABELS.flatMap(([name, label]) => {
+      const said = given[name]
+      if (said === undefined) return []
+      const text = typeof said === "boolean" ? (said ? "yes" : "no") : said
+      return [`${label}: ${text}`]
+    }),
   ].join("\n")
 
 const noteProblem = (given: Note) =>
   noteText(given).length - NOTE_MARK.length > NOTE_MAX
     ? `The note is too long: at most ${NOTE_MAX} characters in all.`
     : null
+
+const leftProblem = ({ part_left: left, still_open: open }: Note) => {
+  if (!left) {
+    return open
+      ? "still_open: only with part_left. If it is no part of this issue, leave it out and tell of a separate problem with problems."
+      : null
+  }
+  if (!open) return "still_open: is missing. With part_left, say what is left."
+  return nameOfRest(open)
+    ? null
+    : `still_open: its first sentence must name what is not done, in at most ${WORDS_MAX.question} characters, without a file name or "I".`
+}
 
 const problemText = ({
   about,
@@ -558,7 +583,7 @@ const handOverChange = defineTool({
   run: async (args, { app }) =>
     end(app as App, args, (pull) => {
       if (pull) return ONLY_ISSUE
-      const problem = noteProblem(args)
+      const problem = noteProblem(args) ?? leftProblem(args)
       return problem
         ? { problem }
         : {
