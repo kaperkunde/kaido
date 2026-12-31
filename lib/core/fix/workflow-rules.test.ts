@@ -457,3 +457,109 @@ ${step}`
     expect(judge(first.replace("CI: 1", "CI: 2"))).toBe(WORKFLOW_JUDGE.env)
   })
 })
+
+describe("a workflow that can only read and delivers nothing", () => {
+  const CHECKS = `on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux]
+    services:
+      db:
+        image: acme/db:pg17.2-alpine
+        env: { POSTGRES_PASSWORD: test }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: pnpm test
+`
+  const START = "  pull_request:\n"
+  const byHand = (text: string, start = "  workflow_dispatch:\n") => {
+    expect(text).toContain(START)
+    return text.replace(START, START + start)
+  }
+  const swap = (was: string, is: string) => {
+    expect(CHECKS).toContain(was)
+    return CHECKS.replace(was, is)
+  }
+
+  it("may get a start by hand, however it is written", () => {
+    expect(judge(byHand(CHECKS), CHECKS)).toBeNull()
+    expect(
+      judge(byHand(CHECKS, "  workflow_dispatch: {}\n"), CHECKS),
+    ).toBeNull()
+    const on = (starts: string) =>
+      `on: ${starts}\n${CHECKS.slice(CHECKS.indexOf("permissions"))}`
+    expect(judge(on("[push, workflow_dispatch]"), on("push"))).toBeNull()
+    expect(judge(on("{ push: , workflow_dispatch: }"), on("[push]"))).toBeNull()
+  })
+
+  it.each<[keyof typeof WORKFLOW_JUDGE, string, string]>([
+    ["byHand", "permissions:\n  contents: read\n", ""],
+    ["byHand", "contents: read", "issues: write"],
+    ["byHand", "  test:\n", "  test:\n    permissions: write-all\n"],
+    ["byHand", "  test:\n", "  test:\n    environment: live\n"],
+    ["byHand", "pnpm test", "pnpm publish"],
+    ["byHand", "pnpm test", "ssh box ./restart"],
+    ["byHand", "pnpm test", "echo ${{ secrets.A }}"],
+    ["triggers", "on:\n", "on:\n  pull_request_target:\n"],
+    ["triggers", "on:\n", "on:\n  workflow_run: { workflows: [a] }\n"],
+    // It would be skipped, which counts as passed.
+    ["weaker", "!= 'pull_request' ||", "== 'pull_request' &&"],
+    ["weaker", "!= 'pull_request' ||", "!= 'workflow_dispatch' ||"],
+    ["weaker", "!= 'pull_request' ||", "!= 'push' &&"],
+    [
+      "weaker",
+      "- run: pnpm test",
+      "- run: pnpm test\n        if: github.head_ref",
+    ],
+  ])("not a start by hand: %s (%#)", (why, was, is) => {
+    const before = swap(was, is)
+    expect(judge(byHand(before), before)).toBe(WORKFLOW_JUDGE[why])
+  })
+
+  it("not another start, inputs, or one that others follow", () => {
+    const { triggers } = WORKFLOW_JUDGE
+    for (const start of [
+      "  schedule: [{ cron: 1 1 * * * }]\n",
+      "  workflow_dispatch:\n  issue_comment:\n",
+      "  workflow_dispatch: { inputs: { a: { type: string } } }\n",
+    ]) {
+      expect(judge(byHand(CHECKS, start), CHECKS)).toBe(triggers)
+    }
+    expect(judge(CHECKS, byHand(CHECKS))).toBe(triggers)
+    const body = "on: { workflow_run: { workflows: [ci] } }"
+    const follows = text(body, body, ".github/workflows/b.yml")
+    expect(judge(byHand(CHECKS), CHECKS, [follows])).toBe(triggers)
+  })
+
+  it("may get another version of the same image", () => {
+    const { image } = WORKFLOW_JUDGE
+    const to = (name: string, before = CHECKS) =>
+      judge(before.replace("acme/db:pg17.2-alpine", name), before)
+    expect(to("acme/db:pg18-alpine")).toBeNull()
+    for (const other of [
+      "someone/db:pg18-alpine",
+      "acme/db:pg18",
+      "acme/db:latest",
+      "acme/db",
+      "acme/db:${{ vars.A }}",
+      "acme/db:pg18-alpine@sha256:abc",
+    ]) {
+      expect(to(other)).toBe(image)
+    }
+    expect(
+      to("acme/db:pg18-alpine", swap("contents: read", "issues: write")),
+    ).toBe(image)
+    expect(judge(swap("POSTGRES_PASSWORD: test", "A: b"), CHECKS)).toBe(image)
+    const box = (tag: string) =>
+      swap("  test:\n", `  test:\n    container: node:${tag}\n`)
+    expect(judge(box("24"), box("22"))).toBeNull()
+    expect(judge(box("24"), CHECKS)).toBe(image)
+  })
+})

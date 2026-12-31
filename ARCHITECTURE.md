@@ -299,7 +299,14 @@ webhook. Never put it on the forge or in the public API's answer.
   (`workflow-rules.ts`) compare the whole files, parsed, before and after, and
   name the few kinds that may be routine: names, comments, concurrency, time
   limits, jobs that wait for fewer others, GitHub's own machines, and the
-  version or cache of a tool that is set up. All else is a person's,
+  version or cache of a tool that is set up. Where a workflow has only read
+  permissions, written down, no secrets, and delivers nothing, also a start by
+  hand without inputs (`workflow_dispatch`) and another version of the same
+  container image. A start by hand is a person's where a job or step may be
+  skipped for it (a skipped check counts as passed), where another workflow
+  follows this kind (`workflow_run`), and where the scripts it runs deliver or,
+  unless pull requests run them already, cannot be followed (`scriptsReach`);
+  the model then reads the whole workflow. All else is a person's,
   unasked, also `cancel-in-progress` in a workflow that can publish or deploy, has
   secrets or uses a tool that changes another system (`kubectl`, `ssh`, `psql`,
   `docker compose up`, a `curl` that sends something), less time for a job that

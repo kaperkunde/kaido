@@ -737,7 +737,7 @@ export const updateFixSetup = defineAction({
       .boolean()
       .optional()
       .describe(
-        "With mergeWorkflows: whether Kaido's AI judges the fixer's own workflow changes, in work a person wanted, and merges the routine ones without asking: only concurrency, caching, time limits, names, job order, GitHub's own machines or the version of a tool. All else in a workflow waits for a person, and so does a change to a script that a workflow runs to publish, deploy or use secrets. Only turn it on when a person asked for that. Left out: unchanged.",
+        "With mergeWorkflows: whether Kaido's AI judges the fixer's own workflow changes, in work a person wanted, and merges the routine ones without asking: only concurrency, caching, time limits, names, job order, GitHub's own machines or the version of a tool, and, in a workflow with read-only permissions that has no secrets and does not publish, deploy or reach another system, an added manual start (workflow_dispatch) or the version of a container image. All else in a workflow waits for a person, and so does a change to a script that a workflow runs to publish, deploy or use secrets. Only turn it on when a person asked for that. Left out: unchanged.",
       ),
     environmentId: z
       .string()
