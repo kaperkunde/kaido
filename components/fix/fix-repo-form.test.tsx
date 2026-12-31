@@ -45,6 +45,7 @@ const repo: FixRepo = {
   batchTrial: null,
   batchWorkflow: "",
   companions: [],
+  companionsInSession: false,
 }
 
 it("is not put back as the page loaded it after a save", () => {

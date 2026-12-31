@@ -46,6 +46,26 @@ describe("the fixer's task", () => {
     expect(reproducer).toContain("Never run, re-run or trigger a workflow")
   })
 
+  it("never lets what goes for a paired repository push out a trusted request", () => {
+    const pair = (instructions: string) => ({
+      ...input,
+      trusted: true,
+      reports: ["Short", "r".repeat(12_000)],
+      paired: [
+        {
+          repo: "acme/server",
+          branch: "claude/extra-kaido-7",
+          baseBranch: "main",
+          into: "main",
+          protectedPaths: [".github/**"],
+          instructions,
+        },
+      ],
+    })
+    expect(doesNotFit(pair(""))).toBe(false)
+    expect(doesNotFit(pair("d".repeat(5000)))).toBe(true)
+  })
+
   it("fits a failing main branch beside the longest words of the team", () => {
     const full = {
       ...input,

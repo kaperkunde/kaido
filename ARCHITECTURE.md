@@ -1221,8 +1221,8 @@ wizard does not take it for the user's own first app.
 
 ## A change in another repository
 
-- No session can write to a second repository, and a running one is never given
-  more. One whose fix needs a change elsewhere asks for it with
+- But for the pairs below, no session may write to a second repository, and a
+  running one is never given more. One whose fix needs a change elsewhere asks for it with
   `KAIDO-CHANGE: owner/name` at the end of its last message
   (`lib/core/fix/companion.ts`). To only read one, see
   [Repositories a fix may read](#repositories-a-fix-may-read).
@@ -1242,6 +1242,19 @@ wizard does not take it for the user's own first app.
   person. Where the repository asked for can no longer be fixed, the reviewer is
   offered none, and a person hears why. It lifts no hold: what a repository that may be private asks of an app others can see waits
   for a person who reads it.
+- With `Repo.companionsInSession` (off at first) a fix's own session makes the
+  matching change in those companions itself (`lib/core/fix/paired.ts`): one more
+  branch there, `claude/extra-kaido-<issue>`, and one pull request that it opens.
+  Only for one that triage or a person marked with `changes`, so that it is there
+  from the start, and only where a change by a session of its own would start
+  without a person too: it began with somebody trusted, no other app of that
+  repository always asks, and nothing private could get into the open. Not for a
+  confidential issue, whose pull request Kaido could not keep quiet, nor where
+  that repository only takes branches. The task has that repository's own
+  instructions and protected paths, always with `.github/**`. Kaido does not tie
+  the two together: the other pull request is one like any that somebody opened
+  there, and nothing merges it but that repository's rules or a person. In every
+  other case the session asks, as above. It is an instruction, not a lock.
 - Order: with `Wait: yes` the first run waits until the other change is in, and
   goes on by itself. Without it, the first is delivered, and the task of the
   second says which issue to wait for if it has to come after. A no, or 14 days,
@@ -1432,7 +1445,8 @@ those on its list or the organization's, and those linked to it.
   not found.
 - A person may name any repository the GitHub App sees; the screen warns.
 - The reviewer can mark one with `changes`: the fix needs a change there too. It
-  is still only read. The session asks for that change with `KAIDO-CHANGE`, and
+  is still only read, but for a pair
+  ([above](#a-change-in-another-repository)). The session asks for that change with `KAIDO-CHANGE`, and
   it gets an issue and a session of its own. What a run starts with is on the
   issue's timeline.
 - A session that lacks one asks for it while it works

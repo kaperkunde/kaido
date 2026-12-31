@@ -32,8 +32,8 @@ export const ACCESS = {
   activity: {
     starts: (run: number, lines: string[]) =>
       [`Fix run #${run} starts with what triage picked:`, ...lines].join("\n"),
-    read: (repo: string, changes: boolean, why: string) =>
-      `${repo}, ${changes ? "to read; a change there gets an issue of its own" : "to read only"}${why ? `: ${why}` : ""}`,
+    read: (repo: string, changes: boolean, why: string, itself = false) =>
+      `${repo}, ${itself ? "which it may change too" : changes ? "to read; a change there gets an issue of its own" : "to read only"}${why ? `: ${why}` : ""}`,
     asks: (run: number, name: string, why: string) =>
       `Fix run #${run} asks for ${name}: ${why}`,
     covered: (run: number, name: string, why: string) =>
