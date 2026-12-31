@@ -74,7 +74,13 @@ export async function readHold(
   { forge, repo }: { forge: ForgeAdapter; repo: RepoName },
   { repoId, number, head }: { repoId: string; number: number; head: string },
 ): Promise<
-  Result<{ why: string | null; ciFiles: string[]; files: ForgeFileChange[] }>
+  Result<{
+    why: string | null
+    /** The same, where a step outside the code is all it waits for by now. */
+    step: string | null
+    ciFiles: string[]
+    files: ForgeFileChange[]
+  }>
 > {
   const changed = await forge.readPullFiles(repo, number)
   if (!changed.ok) return changed
@@ -87,13 +93,15 @@ export async function readHold(
   const opinions = await db.pullOpinion.findMany({
     where: { repoId, prNumber: number, verdict: { not: null } },
   })
+  const moves = databaseMoves(changed.files)
+  // One on an older commit may be gone before a session is done.
+  const here = opinions.find(
+    (row) => row.headSha === head && row.verdict === "step",
+  )
   return ok({
     ciFiles: ciFiles(changed.files),
     files: changed.files,
-    why: holdReason(
-      databaseMoves(changed.files),
-      said?.holdWhy,
-      lastSaid(opinions, head),
-    ),
+    why: holdReason(moves, said?.holdWhy, lastSaid(opinions, head)),
+    step: holdReason(moves, said?.holdWhy, here ?? null),
   })
 }

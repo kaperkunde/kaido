@@ -155,6 +155,21 @@ const CONFLICT_RULES = [
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
 
+/** The rule as a task has it: a task without it was given under another one. */
+export const ruleSection = ({
+  rule,
+  appRules,
+}: Pick<PullTaskInput, "rule" | "appRules">): string =>
+  [
+    scrub(rule, { keepEmails: true }),
+    ...appRules.flatMap(({ app, rule }) => [
+      "",
+      `For the app ${app} the team adds this. Where the two conflict, this wins:`,
+      scrub(rule, { keepEmails: true }),
+    ]),
+    "End of the team's rule.",
+  ].join("\n")
+
 export function buildPullTask(input: PullTaskInput): string {
   const facts = [
     input.failing.length ? "it has failing checks" : null,
@@ -180,13 +195,7 @@ export function buildPullTask(input: PullTaskInput): string {
           ? "An admin of this Kaido asked for this pull request by name, to be merged once its checks pass: work on it. The rule says how."
           : "An admin of this Kaido wrote it. It decides whether you work on this pull request, and what you do. It may well be that nothing should be done.",
     "",
-    scrub(input.rule, { keepEmails: true }),
-    ...input.appRules.flatMap(({ app, rule }) => [
-      "",
-      `For the app ${app} the team adds this. Where the two conflict, this wins:`,
-      scrub(rule, { keepEmails: true }),
-    ]),
-    "End of the team's rule.",
+    ruleSection(input),
     "",
     ...teamInstructions(
       input,

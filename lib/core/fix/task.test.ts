@@ -473,21 +473,6 @@ describe("the fixer's task", () => {
     },
   )
 
-  it("shortens the newest report rather than leave it out", () => {
-    const newest = `It is worse now ${"n".repeat(3900)}`
-    const task = buildTask({
-      ...input,
-      reports: ["f".repeat(4000), newest],
-      comments: ["c".repeat(1500)],
-    })
-    expect(task).toContain("f".repeat(4000))
-    expect(task).toContain("It is worse now nnn")
-    expect(task).not.toContain(newest)
-    expect(task).toContain("n\n[trimmed]\n")
-    expect(task).not.toContain("left out for length")
-    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
-  })
-
   it("stays under the cap, keeps the first and newest, and says what it left", () => {
     const reports = Array.from(
       { length: 40 },
@@ -502,6 +487,22 @@ describe("the fixer's task", () => {
     expect(task).toContain("report-number-39 ")
     expect(task).not.toContain("report-number-1 ")
     expect(task).toContain("Rules:")
+  })
+
+  it("shortens the newest report rather than leave it out", () => {
+    const first = `first ${"x".repeat(3000)}`
+    const rest =
+      FIXER_TASK_MAX - buildTask({ ...input, reports: [first] }).length
+    const newest = `newest ${"y".repeat(3900)}`
+    // Rules that leave room for only a part of it.
+    const comments = ["c".repeat(Math.max(0, rest - 2500))]
+    const task = buildTask({ ...input, comments, reports: [first, newest] })
+    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(task).toContain(first)
+    expect(task).toContain("newest yyy")
+    expect(task).toContain("[trimmed]")
+    expect(task).not.toContain("left out for length")
+    expect(task).toContain("KAIDO-CHANGE")
   })
 })
 
