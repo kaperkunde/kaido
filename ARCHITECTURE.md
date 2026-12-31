@@ -231,7 +231,9 @@ webhook. Never put it on the forge or in the public API's answer.
   job of its own, so a long pass of the fixer does not hold it up.
 - An issue's title is read when the mail is sent, and a confidential one's is
   left out: mail passes other servers. So is that of its pull request, whoever
-  opened it (`confidentialPulls` in `line.ts`).
+  opened it (`confidentialPulls` in `line.ts`): one that a person made is known
+  by its title or branch, where that names the issue ("Kaido issue 12",
+  "kaido-12") or its issue at the forge.
 - With several organizations a link goes through `/api/open`, which switches to
   the right one, as numbers are per organization.
 
@@ -861,7 +863,9 @@ wizard does not take it for the user's own first app.
 - `FixRun.fixerId` and `PullRun.fixerId` say where the session is: everything
   about it goes through `fixerOf(db, run)`. Null is the one from the
   environment. `failedFixers` are those that did not start the session: they
-  come last, and while another is left it is no try of the run.
+  come last, and while another is left it is no try of the run. Once the tries
+  are used up and another one that may have it is only out of usage, the run is
+  `queued` and waits for that one (`givenUpOn` in `ran-on.ts`).
 - A session that ends with no push, no question and no reason is an `ended` fact
   in the run's timeline (`lib/core/fix/elsewhere.ts`). After two in a row at one
   provider, that one gets no more of the run and the next one that may have it
@@ -870,8 +874,14 @@ wizard does not take it for the user's own first app.
   the count anew.
 - Try again (`again` in the timeline) puts those that failed last, and starts a
   new session elsewhere where the old one only ended with nothing or ran too
-  long. A person or an agent can name the provider (`mayTake`). An open pull
-  request stays with its session.
+  long. A person or an agent can name the provider (`mayTake`); the run waits
+  for it where it is out of usage. An open pull request stays with its session.
+- A run that has begun and that no provider can take, while others can take
+  other runs, asks a person after an hour (`noneTakes` in `machine.ts`).
+- A session that a run leaves, or that ran past its time while its provider did
+  not answer, is stopped and archived (`lib/core/fix/left-session.ts`). Until
+  that worked it is a `LeftSession` row, tried every ten minutes for a week,
+  unless a run goes on in it.
 - Known from the fixer's `usage()` (`plan_usage`), from the words Claude Code
   leaves where it stopped, from the session's record, and from a refusal
   (`lib/core/fix/limit.ts`). A session could write those words itself: all it

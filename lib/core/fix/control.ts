@@ -136,7 +136,7 @@ export async function retryFixRun(
   db: Db,
   runId: string,
   by?: string,
-  /** The session provider it goes to. Left out: one that failed goes last. */
+  /** The session provider it goes to, once that has usage. Left out: one that failed goes last. */
   provider?: string,
 ): Promise<Result<{ runId: string; number: number }>> {
   const found = await db.fixRun.findUnique({ where: { id: runId } })

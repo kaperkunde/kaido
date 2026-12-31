@@ -132,7 +132,6 @@ export const FIXERS = {
   tryAt: "Choose provider",
   tryAtTitle: "Try again at which provider?",
   notNow: (name: string) => `${name} cannot take a session now.`,
-  outOfUsage: (name: string) => `${name} has reached its usage limit.`,
   notPrivate: (name: string) =>
     `${name} may not get private repositories or confidential issues.`,
   isOff: (name: string) => `${name} is turned off.`,
@@ -140,5 +139,9 @@ export const FIXERS = {
     "A fix for this issue is under way already, so no provider can be chosen.",
   pullStays:
     "Its pull request is open, so it can only go on at the provider it ran on.",
+  /** None can take it now, and nobody is asked yet. */
+  noneNow: "Waiting for a session provider",
+  waitsForUsage: (name: string) =>
+    `${name} did not start it, waiting until another one has usage`,
   passedOver: (name: string) => `${name} did not start it, trying the next`,
 }

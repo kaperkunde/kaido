@@ -22,7 +22,7 @@ import {
   makeIssue,
   makeRepo,
 } from "@/test/factories"
-import { resetOverrides, useFakes } from "@/test/fakes"
+import { fakeFixer, resetOverrides, useFakes } from "@/test/fakes"
 import { mcpCall, mcpRequest } from "@/test/mcp"
 import { ciCheck, MINUTE, pullBench, oneMachine } from "@/test/pulls"
 
@@ -2260,5 +2260,44 @@ describe("a forge that does not answer now and then", () => {
     silent()
     for (let look = 0; look < 8; look++) await bench.pass(11)
     expect((await bench.run(repo.id)).state).toBe("failed")
+  })
+})
+
+describe("a session that its provider does not start", () => {
+  it("waits for another one that is out of usage", async () => {
+    const second = fakeFixer()
+    overrides.fixers = { second }
+    const plan = (usedPercent: number) => ({
+      extra: false,
+      windows: [{ usedPercent, resetsAt: null, shared: true }],
+    })
+    fakes.fixer.plan = plan(10)
+    fakes.fixer.broken = "It has no environment for that."
+    second.plan = plan(100)
+    // What other tests left of a pause.
+    await test.db.fixerConnection.deleteMany()
+    await test.db.fixerConnection.create({
+      data: { id: "second", position: 1 },
+    })
+    try {
+      const { repo } = await setUp()
+      await press(repo, { fix: true })
+      for (let turn = 0; turn < 4; turn++) await bench.pass()
+      const waits = await bench.run(repo.id)
+      expect(waits).toMatchObject({
+        state: "queued",
+        failedFixers: ["install"],
+      })
+      expect(failuresOf(waits).map(({ kind }) => kind)).not.toContain("session")
+
+      second.plan = plan(5)
+      await bench.pass(31)
+      expect(await bench.run(repo.id)).toMatchObject({
+        state: "running",
+        fixerId: "second",
+      })
+    } finally {
+      await test.db.fixerConnection.deleteMany()
+    }
   })
 })

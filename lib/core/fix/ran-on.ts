@@ -5,6 +5,22 @@ import type { FixRun } from "@/lib/generated/prisma/client"
 import type { Job, Seat } from "./choose"
 import { oneLine } from "./cut"
 
+/** A session is tried twice. */
+export const MAX_ATTEMPTS = 2
+
+type Tries = { attempts: number; failedFixers: string[] }
+
+/**
+ * The providers that get no more tries at a session they did not start: the
+ * run's own are used up, and only one that has not failed at it can take it.
+ */
+export const givenUpOn = (run: Tries): string[] =>
+  run.attempts >= MAX_ATTEMPTS ? run.failedFixers : []
+
+/** No provider is left to try: each that was given up on leaves one more. */
+export const outOfTries = (run: Tries): boolean =>
+  run.attempts >= MAX_ATTEMPTS + givenUpOn(run).length
+
 /** A provider's name for a model, as it is stored and shown. */
 export const modelOf = (said: string | undefined): string | null =>
   (said && oneLine(said, 100)) || null
@@ -12,19 +28,22 @@ export const modelOf = (said: string | undefined): string | null =>
 /**
  * What a run keeps when a provider did not start its session. `passed`: another
  * one is there that has not failed at it, so this one is passed over and it is
- * no try of the run's own.
+ * no try of the run's own. `waits`: the tries are used up, but another one that
+ * may have it is only out of usage, so the run is queued until that one can.
  */
 export function didNotStart(
-  run: { failedFixers: string[] },
+  run: Tries,
   before: { attempts: number },
-  { id, others }: Seat,
+  { id, others, full }: Seat,
 ): {
   passed: boolean
+  waits: boolean
   data: { failedFixers: string[]; attempts?: number }
 } {
   const passed = others && !run.failedFixers.includes(id)
   return {
     passed,
+    waits: !passed && full && run.attempts >= MAX_ATTEMPTS,
     data: {
       failedFixers: [...new Set([...run.failedFixers, id])],
       ...(passed ? { attempts: before.attempts } : {}),
