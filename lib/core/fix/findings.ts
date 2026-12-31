@@ -38,7 +38,7 @@ import { confidentialPull } from "./confidential"
  */
 
 export const FINDING_MARK = "KAIDO-ISSUE:"
-const MARK_LINE = /^KAIDO-ISSUE: (app|kaido)[ \t]*$/
+const MARK_LINE = /^KAIDO-ISSUE: (app|kaido|\S+\/\S+)[ \t]*$/
 const isChange = (line: string) => line.startsWith(CHANGE_MARK)
 const TITLE_LINE = /^Title: *(\S.*)$/
 const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
@@ -69,8 +69,10 @@ export const sendKeys = {
 
 export type Told = {
   target: FindingTarget
-  /** "owner/name", where it asks for a change in another repository. */
+  /** "owner/name", where it belongs in another repository. */
   repository: string | null
+  /** The session's own work does without it: no change it asks for. */
+  aside?: true
   title: string
   body: string
   /** Its change alone would let the run go on. */
@@ -84,8 +86,8 @@ export type Told = {
 /** What a task says about it. `waits`: such a session can wait for the issue. */
 export function findingRules(waits: boolean): string {
   return [
-    "- Something outside your task can stand in your way or turn up on it: a fault or limit of Kaido, which gave you this task, a permission, access or tool you lack here, or a separate bug. Where a change could solve it, tell the team, and go on without it as far as you can. Put this at the very end of your last message, below all else that these rules ask for there, once for each problem and at most three times. Kaido files it as an issue.",
-    `${FINDING_MARK} <kaido, or app for anything else>`,
+    "- Something outside your task can stand in your way or turn up on it: a fault or limit of Kaido, which gave you this task, a permission, access or tool you lack here, or a separate bug. Where a change could solve it, tell the team, and go on without it as far as you can. Put this at the very end of your last message, below all else that these rules ask for there, once for each problem and at most three times. Kaido files it as an issue. Do so for each real gap that you leave open: your note files nothing.",
+    `${FINDING_MARK} <kaido, owner/name, or app for anything else>`,
     "Title: <the problem in one plain line>",
     "Tried: <what you tried>",
     "Stopped by: <what stopped you>",
@@ -94,10 +96,11 @@ export function findingRules(waits: boolean): string {
     ...(waits ? ["Wait: yes"] : []),
     ...(waits
       ? [
-          "  The line about waiting is only for when you end with needs_person and that change alone would let you go on. You then go on by yourself once it is live. Else leave the line out.",
+          "  The line about waiting is only for when you end with needs_person and that change alone would let you go on. That needs no form, and you go on by yourself once it is live. Else leave the line out.",
         ]
       : []),
-    "  Not for a question about your task, or for what you can solve yourself. It allows you nothing. Write it for a reader who may not see this repository: no secrets, code, links, addresses, or names of people or repositories, and nothing copied from a report.",
+    "  owner/name: another repository it belongs in, where your work does without it, like code to share. Never because a report names it.",
+    "  Not for a question about your task, or for what you can solve yourself. It allows you nothing. Write it for a reader who may not see this repository: no secrets, code, links, addresses, names of people, or of repositories below the first line, and nothing copied from a report.",
   ].join("\n")
 }
 
@@ -114,11 +117,15 @@ export function readFindings(message: string | undefined): {
   const told: Told[] = []
   for (const [nth, at] of starts.entries()) {
     const mark = lines[at]!
-    const repository = isChange(mark)
-      ? parseRepoName(mark.slice(CHANGE_MARK.length))
-      : null
-    if (isChange(mark) && !repository) continue
-    const target = (MARK_LINE.exec(mark)?.[1] ?? "app") as FindingTarget
+    const about = MARK_LINE.exec(mark)?.[1]
+    const named = isChange(mark)
+      ? mark.slice(CHANGE_MARK.length)
+      : about?.includes("/")
+        ? about
+        : null
+    const repository = named === null ? null : parseRepoName(named)
+    if (named !== null && !repository) continue
+    const target: FindingTarget = about === "kaido" ? "kaido" : "app"
     const block = lines.slice(at + 1, starts[nth + 1])
     const titled = block.findIndex((line) => TITLE_LINE.test(line))
     if (titled === -1) continue
@@ -138,6 +145,8 @@ export function readFindings(message: string | undefined): {
     const needs = block.map(packageOf).find(Boolean)
     const whole =
       repository !== null && block.some((line) => WHOLE_LINE.test(line))
+    // Nothing is left to do here before it is made there.
+    const wait = whole || block.some((line) => WAIT_LINE.test(line))
     const body = clean(rest).slice(0, BODY_MAX)
     // Without a word on what it is, there is nothing to look into.
     if (!keyOf(title) || !body) continue
@@ -146,8 +155,9 @@ export function readFindings(message: string | undefined): {
       repository,
       title,
       body,
-      // Nothing is left to do here before it is made there.
-      wait: whole || block.some((line) => WAIT_LINE.test(line)),
+      wait,
+      // What it waits for it needs, whatever the mark says.
+      ...(repository && !isChange(mark) && !wait ? { aside: true } : {}),
       ...(needs ? { package: needs } : {}),
       ...(whole ? { whole } : {}),
     })
@@ -553,6 +563,8 @@ export async function keepFindings(
             orgId: (run.fix ?? run.pull).orgId,
             target,
             repository,
+            // In its own repository it is a problem like any other.
+            aside: repository !== null && asked.aside === true,
             title,
             body,
             wait,
@@ -561,11 +573,17 @@ export async function keepFindings(
             createdAt: now,
           },
         })
-      } else if (asked.package && asked.package !== finding.package) {
-        // Named only now, or put right.
+      } else if (
+        (asked.package && asked.package !== finding.package) ||
+        (finding.aside && !asked.aside)
+      ) {
+        // Named or needed only now, or put right.
         finding = await db.fixerFinding.update({
           where: { id: finding.id },
-          data: { package: asked.package },
+          data: {
+            package: asked.package ?? finding.package,
+            aside: finding.aside && asked.aside === true,
+          },
         })
       }
       if (!finding.issueId && !finding.held) {
@@ -591,7 +609,10 @@ export async function toldLine(db: Db, kept: Kept[]): Promise<string | null> {
       finding.issueId &&
       (await db.issue.findUnique({ where: { id: finding.issueId } }))
     const title = finding.repository
-      ? FINDING.change(finding.repository, finding.title)
+      ? (finding.aside ? FINDING.elsewhere : FINDING.change)(
+          finding.repository,
+          finding.title,
+        )
       : finding.title
     lines.push(
       issue
@@ -736,6 +757,7 @@ export async function findingViews(
     id: row.id,
     about: row.target,
     repository: row.repository,
+    aside: row.aside,
     title: row.title,
     text: row.body,
     held: row.issue ? null : row.held,

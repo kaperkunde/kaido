@@ -267,6 +267,19 @@ describe("the tools", () => {
     ],
     [
       "ask_person",
+      { found: "x", problems: [{ about: "app", title: "x", details: "y" }] },
+      "form: is missing",
+    ],
+    [
+      "hand_over_change",
+      {
+        ...NOTE,
+        problems: [{ about: "app", title: "x", details: "y", aside: true }],
+      },
+      "aside: only about repository",
+    ],
+    [
+      "ask_person",
       {
         found: "x",
         form: ASK,
@@ -354,7 +367,6 @@ describe("a fix", () => {
     const { failed, text } = await call("ask_person", {
       key,
       found: "Nothing here draws the button.",
-      form: ASK,
       problems: [
         {
           about: "repository",
@@ -374,6 +386,83 @@ describe("a fix", () => {
     expect(await test.db.fixerFinding.count({ where: { fixRunId: id } })).toBe(
       0,
     )
+  })
+
+  it("waits for a change elsewhere without a question", async () => {
+    const { id, key, issue, repo } = await running()
+    const kit = await makeRepo(test.db, {
+      orgId: repo.orgId,
+      appId: issue.appId,
+      private: true,
+    })
+    await test.db.repo.update({
+      where: { id: repo.id },
+      data: { private: true },
+    })
+    const { failed, text } = await call("ask_person", {
+      key,
+      found: "The kit lacks it.",
+      problems: [
+        {
+          about: "repository",
+          repository: kit.fullName,
+          title: "Add the option",
+          details: "The fix needs it.",
+          wait: true,
+        },
+      ],
+    })
+    expect({ failed, text }).toMatchObject({ failed: false })
+    await say(id)
+    const { issueId } = await test.db.fixerFinding.findFirstOrThrow({
+      where: { fixRunId: id },
+    })
+    expect(await read(id)).toMatchObject({
+      state: "queued",
+      waitingForIssueId: issueId,
+    })
+  })
+
+  it("no longer waits when it pushed after that", async () => {
+    const { id, key, repo } = await running()
+    await call("ask_person", {
+      key,
+      found: "It is slow.",
+      problems: [{ about: "app", title: "Slow", details: "So.", wait: true }],
+    })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    fakes.forge.pushedAt.set(
+      `${repo.fullName}:${BRANCH}`,
+      new Date(Date.now() + 60_000),
+    )
+    await say(id, "I solved it myself.", BRANCH)
+    expect(await read(id)).toMatchObject({ branch: BRANCH, abandonNote: null })
+  })
+
+  it("tells of what belongs in another repository beside its change", async () => {
+    const { id, key, issue, repo } = await running()
+    const kit = await makeRepo(test.db, {
+      orgId: repo.orgId,
+      appId: issue.appId,
+    })
+    await call("hand_over_change", {
+      key,
+      ...NOTE,
+      problems: [
+        {
+          about: "repository",
+          repository: kit.fullName,
+          title: "Share the parser",
+          details: "Two apps have a copy.",
+          aside: true,
+        },
+      ],
+    })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    await say(id, "Pushed.", BRANCH)
+    expect(
+      await test.db.fixerFinding.findFirstOrThrow({ where: { fixRunId: id } }),
+    ).toMatchObject({ repository: kit.fullName, aside: true })
   })
 
   it("names the package that it needs a new version of", async () => {

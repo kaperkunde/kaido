@@ -21,6 +21,9 @@ export const FINDING = {
   /** A change it needs in another repository. */
   changeIn: (repo: string) => `A change in ${repo}`,
   change: (repo: string, title: string) => `a change in ${repo}, ${title}`,
+  /** What it found there and does without. */
+  belongsIn: (repo: string) => `In ${repo}`,
+  elsewhere: (repo: string, title: string) => `in ${repo}, ${title}`,
   filedAs: (issue: Parameters<typeof named>[0]) => `Filed as ${named(issue)}`,
   pending: "Being filed",
   held: {
@@ -85,6 +88,8 @@ export const FINDING = {
   /** Why a person approves a fix. */
   changeApproval:
     "Another repository’s fix needs this change. A yes starts a session of its own that pushes one branch here and nothing else; this repository’s own checks and merge rules hold, and the session that asked gets no access.",
+  elsewhereApproval:
+    "The fixer found this while it worked in another repository, and does not need it there. A yes starts a session of its own here; this repository’s own checks and merge rules hold.",
   /** The change is for a repository that Kaido does not fix now. */
   notThere:
     "This asks for a change in a repository that Kaido does not fix now, so it cannot be done there. Link that repository to this app and turn fixing on for it, or decide without it.",

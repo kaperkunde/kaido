@@ -258,7 +258,12 @@ export const finding = z.object({
     .string()
     .nullable()
     .describe(
-      "Set when it asks for a change in this other repository. A fix for its issue is a session of its own that pushes one branch there.",
+      "Set when it asks for a change in this other repository, or belongs there. A fix for its issue is a session of its own that pushes one branch there.",
+    ),
+  aside: z
+    .boolean()
+    .describe(
+      "With repository: the run only found it there, and its own work does without it. A fix for it always waits for a person.",
     ),
   title: z.string(),
   text: z.string(),
@@ -266,7 +271,7 @@ export const finding = z.object({
     .enum(Object.values(FindingHold) as [FindingHold, ...FindingHold[]])
     .nullable()
     .describe(
-      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it wants changed; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
+      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
     ),
   issue: z
     .object({

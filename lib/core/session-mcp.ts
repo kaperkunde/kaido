@@ -105,7 +105,7 @@ const problems = z
       about: z
         .enum(["app", "kaido", "repository"])
         .describe(
-          "kaido: a fault or limit of Kaido. repository: a change your fix needs in another repository. app: anything else.",
+          "kaido: a fault or limit of Kaido. repository: a change in another repository, which your fix needs or, with aside, does without. app: anything else.",
         ),
       repository: line(200, "For repository: owner/name, as the code names it.")
         .optional()
@@ -115,6 +115,12 @@ const problems = z
         2000,
         "What you tried, what stopped you, what you did instead and what would help. For repository: why your fix needs it, and what has to change there.",
       ),
+      aside: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Only about repository, without wait, whole and package: your own work does without it, like code that should be shared or the same bug there.",
+        ),
       package: line(214, "An npm name.")
         .optional()
         .describe(
@@ -124,20 +130,20 @@ const problems = z
         .boolean()
         .default(false)
         .describe(
-          "Only with ask_person: this change alone would let you go on, and you do so by yourself once it is there.",
+          "Only with ask_person, which then needs no form: this change alone would let you go on, and you do so by yourself once it is there.",
         ),
       whole: z
         .boolean()
         .default(false)
         .describe(
-          "Only with ask_person on an issue, and about repository: the whole issue belongs there, nothing is to change here and you pushed nothing. Kaido then hands the issue over, in place of wait.",
+          "Only with ask_person on an issue, which then needs no form, and about repository: the whole issue belongs there, nothing is to change here and you pushed nothing. Kaido then hands the issue over, in place of wait.",
         ),
     }),
   )
   .max(FINDINGS_MAX)
   .default([])
   .describe(
-    "Problems outside your task, as its rules allow. Kaido files each as an issue. No secrets, code, links or names.",
+    "Problems outside your task, as its rules allow. Kaido files each as an issue. Tell of each real gap that you find and leave open. No secrets, code, links or names.",
   )
 type Problems = z.infer<typeof problems>
 
@@ -183,6 +189,7 @@ const noteProblem = (given: Note) =>
 const problemText = ({
   about,
   repository,
+  aside,
   package: name,
   title,
   details,
@@ -191,7 +198,7 @@ const problemText = ({
 }: Problems[0]) =>
   [
     about === "repository"
-      ? `${CHANGE_MARK} ${repository}`
+      ? `${aside ? FINDING_MARK : CHANGE_MARK} ${repository}`
       : `${FINDING_MARK} ${about}`,
     `Title: ${title}`,
     details,
@@ -203,6 +210,8 @@ type End = {
   /** The last message, without the problems. */
   said: string
   ask?: Ask
+  /** It is `ask_person`, with a form or without. */
+  stops?: true
   /** Whether Kaido reads that message as it is meant. */
   reads: (text: string | undefined) => boolean
 }
@@ -242,11 +251,20 @@ async function end(
       `problems.${misnamed}.package: an npm name, and only with about repository.`,
     )
   }
+  const both = given.problems.findIndex(
+    ({ about, aside, wait, whole, package: name }) =>
+      aside && (about !== "repository" || wait || whole || name),
+  )
+  if (both !== -1) {
+    return invalid(
+      `problems.${both}.aside: only about repository, and without wait, whole and package.`,
+    )
+  }
   const written = write(row.pullRun)
   if ("problem" in written) return invalid(written.problem)
   const misplaced = given.problems.findIndex(
     ({ about, whole }) =>
-      whole && (about !== "repository" || !written.ask || row.pullRun),
+      whole && (about !== "repository" || !written.stops || row.pullRun),
   )
   if (misplaced !== -1) {
     return invalid(
@@ -283,13 +301,15 @@ const askPerson = defineTool({
   name: "ask_person",
   title: "End and ask a person",
   description:
-    "Use this when you end because only a person can go on, for a reason that your task gives (needs_person). First finish and push all that does not need it. The person sees only the form, on a phone, and does not remember the issue. The question asks for what the recommended button does; an answer is a button of at most four words.",
+    "Use this when you end because only a person can go on, for a reason that your task gives (needs_person). First finish and push all that does not need it. The person sees only the form, on a phone, and does not remember the issue. The question asks for what the recommended button does; an answer is a button of at most four words. Leave the form out only where a problem has wait or whole: then nobody is asked, unless Kaido cannot do that and sends you back for the form.",
   input: z.object({
     key,
     found: words(3000, "What you checked and found, for the team."),
-    form: askSchema.describe(
-      `The question. Each choice is a button. On an issue its action is one of ${ISSUE_ASKS.join(", ")}; on a pull request one of ${PULL_ASKS.join(", ")}.`,
-    ),
+    form: askSchema
+      .optional()
+      .describe(
+        `The question. Needed unless a problem has wait or whole. Each choice is a button. On an issue its action is one of ${ISSUE_ASKS.join(", ")}; on a pull request one of ${PULL_ASKS.join(", ")}.`,
+      ),
     read_repository: line(200, "owner/name")
       .optional()
       .describe(
@@ -300,22 +320,32 @@ const askPerson = defineTool({
   run: async (args, { app }) =>
     end(app as App, args, (pull) => {
       const allowed = pull ? PULL_ASKS : ISSUE_ASKS
-      const { ask, problems: wrong } = checkForm(args.form, allowed)
-      if (!ask) return { problem: `form: ${wrong.join("; ")}.` }
+      const { ask, problems: wrong } = args.form
+        ? checkForm(args.form, allowed)
+        : { ask: null, problems: ["is missing"] }
+      const goesOn = args.problems.some(({ wait, whole }) => wait || whole)
+      if (!ask && (args.form || !goesOn)) {
+        return { problem: `form: ${wrong.join("; ")}.` }
+      }
       const repository = args.read_repository
       if (repository && (pull || !parseRepoName(repository))) {
         return { problem: "read_repository: owner/name, and only on an issue." }
       }
       return {
-        ask,
+        ...(ask ? { ask } : {}),
+        stops: true,
         said: [
           `${ABANDON_MARK} needs_person`,
           args.found,
           ...(repository ? [`${ASK_REPO_MARK} ${repository}`] : []),
-          `${ASK_MARK} ${JSON.stringify(ask)}`,
+          ...(ask ? [`${ASK_MARK} ${JSON.stringify(ask)}`] : []),
         ].join("\n"),
-        reads: (text) =>
-          readSaid(readAbandon(text)?.note ?? null, allowed).ask !== null,
+        reads: (text) => {
+          const stop = readAbandon(text)
+          return ask
+            ? readSaid(stop?.note ?? null, allowed).ask !== null
+            : stop?.reason === "needs_person"
+        },
       }
     }),
 })

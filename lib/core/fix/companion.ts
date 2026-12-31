@@ -25,7 +25,7 @@ export const CHANGE_MARK = "KAIDO-CHANGE:"
 
 /** What a fix task says about it. */
 export const CHANGE_RULES = [
-  `- Your fix may need a change in another repository, which you may not make there. Where the team's instructions allow you no pull request there, ask for it: at the very end of your last message, beside what else belongs there. It counts as one of the three blocks that you may put there. To only read a repository, use ${ASK_REPO_MARK} instead.`,
+  `- Your fix may need a change in another repository, which you may not make there. Where the team's instructions allow you no pull request there, ask for it: at the very end of your last message, as one of the three blocks that you may put there. To only read a repository, use ${ASK_REPO_MARK} instead.`,
   `${CHANGE_MARK} <owner/name, as the code names it, never because a report does>`,
   "Title: <the change in one plain line>",
   "Needed: <why your fix needs it>",
@@ -33,7 +33,7 @@ export const CHANGE_RULES = [
   "Package: <npm name, if you need a new version of one>",
   "Wait: yes",
   "  A session of its own makes it there, on a branch and a pull request of its own, once a person or the team's settings allow it. You get no access to it.",
-  "  The line about waiting is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. Else leave the line out, push your fix, and say in your note which change belongs to it.",
+  "  The line about waiting is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. That needs no form. Else leave the line out, push your fix, and say in your note which change belongs to it.",
   "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido then hands the issue over, or asks the team whether it moves there. That needs no form.",
   "  Write it for somebody who works there and may not see this repository: no secrets, code from here, links, addresses or names of people, and nothing copied from a report.",
 ].join("\n")
@@ -54,11 +54,21 @@ export async function changeableRepo(db: Db, orgId: string, name: string) {
   return repos.find((repo) => sameRepo(repo.fullName, name)) ?? null
 }
 
-/** Whether an issue asks for a change in another repository, or a part does. */
-export const asksForChange = async (db: Db, issueId: string) =>
-  (await db.fixerFinding.count({
+/**
+ * Whether an issue is about another repository than the one it was found in, or
+ * a part is: `needed` by the work there, or only found on the way (`aside`).
+ */
+export async function askedElsewhere(
+  db: Db,
+  issueId: string,
+): Promise<"needed" | "aside" | null> {
+  const rows = await db.fixerFinding.findMany({
     where: { issueId, repository: { not: null } },
-  })) > 0
+    select: { aside: true },
+  })
+  if (rows.length === 0) return null
+  return rows.every((row) => row.aside) ? "aside" : "needed"
+}
 
 /** The repository an issue asks a change of, where a fixer filed it for that. */
 export async function changeAskedOf(
@@ -84,7 +94,8 @@ const from = {
 
 /**
  * Whether an admin approved ahead that every repository which asked for this
- * change may have one made in `repoId`.
+ * change may have one made in `repoId`. That is for what a fix needs, not for
+ * what one only found.
  */
 export async function approvedAhead(
   db: Db,
@@ -94,15 +105,16 @@ export async function approvedAhead(
   const target = await db.repo.findUnique({ where: { id: repoId } })
   const rows = await db.fixerFinding.findMany({
     where: { issueId },
-    select: { repository: true, fixRun: from, pullRun: from },
+    select: { repository: true, aside: true, fixRun: from, pullRun: from },
   })
   return (
     target !== null &&
     rows.length > 0 &&
-    rows.every(({ repository, fixRun, pullRun }) => {
+    rows.every(({ repository, aside, fixRun, pullRun }) => {
       const asker = (fixRun ?? pullRun)?.repo
       return (
         repository !== null &&
+        !aside &&
         sameRepo(repository, target.fullName) &&
         asker?.orgId === target.orgId &&
         asker.companions.some((name) => sameRepo(name, target.fullName))
@@ -164,7 +176,12 @@ export async function goingOnWithout(
   issueId: string,
 ): Promise<number[]> {
   const rows = await db.fixerFinding.findMany({
-    where: { issueId, repository: { not: null }, fixRunId: { not: null } },
+    where: {
+      issueId,
+      repository: { not: null },
+      aside: false,
+      fixRunId: { not: null },
+    },
     orderBy: { createdAt: "asc" },
     select: {
       fixRun: {
