@@ -1805,7 +1805,9 @@ that fills a seam there must keep honouring its override.
   address is a new request, and tools are kept as they were (tier and input
   schema) and compared with PCP again at the yes. Kaido sends nothing to a
   proposed address before it. Connecting or disconnecting ends the requests for
-  tools.
+  tools. So does removing an app, for each that names it: a request is shown and
+  answered whole, or it is over. The page names each app with its slug, which
+  never changes, and writes out what would not show in a name (`shown.ts`).
 - The card shows the whole call, with what would not show written out
   (`shownArgs`), and those bytes are what is sent. So arguments that PCP would
   fill in itself (`{"$result": …}`, its words in brackets) are refused, by the

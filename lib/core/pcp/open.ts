@@ -25,6 +25,18 @@ export const cancelCalls = (
   })
 
 /**
+ * Requests for tools that name this app are over, also for the other apps in
+ * them: a yes is for all of a request or for nothing.
+ */
+export const endToolProposals = (
+  db: DbTx,
+  { id, orgId }: { id: string; orgId: string },
+) =>
+  db.toolProposal.deleteMany({
+    where: { orgId, apps: { array_contains: [{ appId: id }] } },
+  })
+
+/**
  * Tools that runs asked for or were allowed can no longer be had. `tool`: only
  * that one.
  */

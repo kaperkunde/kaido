@@ -14,7 +14,7 @@ import { overrides } from "@/lib/core/overrides"
 import { resetEnv } from "@/lib/env"
 import { pcpErrors } from "@/lib/strings/pcp"
 import { createTestDb, type TestDb } from "@/test/db"
-import { makeAdmin, makeApp } from "@/test/factories"
+import { makeAdmin, makeApp, makeIssue } from "@/test/factories"
 import { fakePcp } from "@/test/fake-pcp"
 import { resetOverrides } from "@/test/fakes"
 import { mcpCall } from "@/test/mcp"
@@ -272,6 +272,43 @@ describe("asking for tools", () => {
       const again = (await ask(both())).data
       expect(again.proposal).not.toBe(proposal)
       expect(await yes(again.proposal)).toEqual({ ok: true })
+    })
+
+    it.each(["archived", "deleted"])(
+      "ends when one of its apps is %s, also once that is back",
+      async (outcome) => {
+        if (outcome === "archived") {
+          const { id: appId } = await test.db.app.findFirstOrThrow({
+            where: { slug: blog },
+          })
+          await makeIssue(test.db, { appId })
+        }
+        const { proposal } = (await ask(both())).data
+        const other = (await ask([{ app: shop }])).data.proposal
+        expect((await call("remove_app", { app: blog })).data).toMatchObject({
+          outcome,
+        })
+        const left = await toolProposals(test.db, { orgId })
+        expect(left.map((one) => one.proposal)).toEqual([other])
+        if (outcome === "archived") {
+          expect((await call("restore_app", { app: blog })).failed).toBeNull()
+        }
+        expect(await yes(proposal)).toMatchObject({ code: "NOT_FOUND" })
+        expect(await has(shop)).toEqual(nothing)
+        expect(await yes(other)).toEqual({ ok: true })
+      },
+    )
+
+    it("is shown and answered whole, or not at all", async () => {
+      const { proposal } = (await ask(both())).data
+      await test.db.app.updateMany({
+        where: { slug: blog },
+        data: { archivedAt: new Date() },
+      })
+      expect(await toolProposals(test.db, { id: String(proposal) })).toEqual([])
+      expect(await yes(proposal)).toMatchObject({ code: "NOT_FOUND" })
+      expect(await has(shop)).toEqual(nothing)
+      expect(await test.db.toolProposal.count()).toBe(0)
     })
 
     it("still waits when PCP was away at the yes", async () => {

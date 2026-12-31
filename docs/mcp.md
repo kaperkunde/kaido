@@ -167,6 +167,7 @@ settings. Nothing private and no use without a limit is allowed by connecting.
 3. `propose_fixer_tools` with one or more apps, each with the tools that may run
    without asking (`server/tool`). With no tools, an app's fixers may only ask. The
    admin says yes to all of it at once, on the page of its `approvalUrl`.
+   Removing one of the apps with `remove_app` ends the request.
 4. `get_fixer_tools` says for each app what it has now, and what still waits.
 
 Asking for the same again gives the same link. `discard_pcp_proposal` takes a

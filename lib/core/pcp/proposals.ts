@@ -4,7 +4,7 @@ import { z } from "zod"
 import { LIVE } from "@/lib/core/apps/live"
 import { allPrivate } from "@/lib/core/repos/links"
 import { siteUrl } from "@/lib/core/urls"
-import type { Db } from "@/lib/db"
+import type { Db, DbTx } from "@/lib/db"
 import { pcpErrors } from "@/lib/strings/pcp"
 
 import { allow, allowable, unchanged } from "./calls"
@@ -114,6 +114,18 @@ const sameWish = (one: Wanted, other: Wanted) =>
   })
 
 /**
+ * Whether all of these apps are in use, which stays so until the transaction
+ * ends. Before any request is touched: removing an app takes them in that order.
+ */
+async function heldLive(tx: DbTx, orgId: string, ids: string[]) {
+  const live = await tx.$queryRaw<unknown[]>`
+    SELECT "id" FROM "App"
+    WHERE "orgId" = ${orgId} AND "id" = ANY(${ids}) AND "archivedAt" IS NULL
+    ORDER BY "id" FOR UPDATE`
+  return live.length === ids.length
+}
+
+/**
  * Asks to let apps' fixers ask for tools, and to allow some for good. `proposal`
  * null: the apps have all of it.
  */
@@ -175,6 +187,10 @@ export async function proposeTools(
     // One at a time, and never beside a disconnect, which ends them all.
     const row = await held(tx, orgId)
     if (!row?.tokensBox) return fail("CONFLICT", pcpErrors.notConnected)
+    const ids = wanted.map((one) => one.appId)
+    if (!(await heldLive(tx, orgId, ids))) {
+      return fail("NOT_FOUND", pcpErrors.noApp)
+    }
     const waiting = await tx.toolProposal.findMany({ where: { orgId } })
     const before = waiting.find((one) =>
       sameWish(wantedSchema.parse(one.apps), wanted),
@@ -190,7 +206,10 @@ export async function proposeTools(
   }, LOCK)
 }
 
-/** Those that wait, as their page shows them. */
+/**
+ * Those that wait, as their page shows them: whole, or not at all. One with an
+ * app that is not in use is left out, as there is no yes to a part.
+ */
 export async function toolProposals(
   db: Db,
   where: { orgId: string } | { id: string },
@@ -205,10 +224,8 @@ export async function toolProposals(
     where: { id: { in: wanted.flat().map((one) => one.appId) }, ...LIVE },
     include: { repos: { include: { repo: { select: { private: true } } } } },
   })
-  return rows.map((row, i) => ({
-    ...said(row),
-    org: row.org,
-    apps: wanted[i]!.flatMap(({ appId, tools }) => {
+  return rows.flatMap((row, i) => {
+    const its = wanted[i]!.flatMap(({ appId, tools }) => {
       const app = apps.find((one) => one.id === appId)
       if (!app) return []
       return {
@@ -220,8 +237,10 @@ export async function toolProposals(
         private: allPrivate(app.repos.map(({ repo }) => repo.private)),
         tools: tools.map(({ tool, tier }) => ({ tool, tier })),
       }
-    }),
-  }))
+    })
+    if (its.length < wanted[i]!.length) return []
+    return { ...said(row), org: row.org, apps: its }
+  })
 }
 
 /** A person says yes to all of a request. Only from a browser. */
@@ -253,19 +272,15 @@ export async function approveTools(
     if (!connection?.tokensBox) {
       return fail("CONFLICT", pcpErrors.notConnected)
     }
+    const ids = wanted.map((one) => one.appId)
+    const live = await heldLive(tx, orgId, ids)
     const { count } = await tx.toolProposal.deleteMany({ where: { id } })
-    if (count === 0) return fail("NOT_FOUND", pcpErrors.requestOver)
-    const live = await tx.app.findMany({
-      where: { orgId, id: { in: wanted.map((one) => one.appId) }, ...LIVE },
-      select: { id: true },
-    })
-    const ids = live.map((app) => app.id)
+    if (count === 0 || !live) return fail("NOT_FOUND", pcpErrors.requestOver)
     await tx.app.updateMany({
       where: { id: { in: ids } },
       data: { fixerTools: true },
     })
     for (const { appId, tools: its } of wanted) {
-      if (!ids.includes(appId)) continue
       for (const { tool, ...as } of its) await allow(tx, appId, tool, as)
     }
     return ok({})
