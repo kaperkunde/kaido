@@ -57,7 +57,12 @@ export async function restOf(
 ): Promise<Rest | null> {
   if (run.state !== "merged") return null
   const held = await db.fixerFinding.findMany({
-    where: { fixRunId: run.id, issueId: null, held: { not: null } },
+    where: {
+      fixRunId: run.id,
+      issueId: null,
+      held: { not: null },
+      droppedAt: null,
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   })
   const said = readStillOpen(run.mergeNote)

@@ -102,6 +102,8 @@ export const discardFixerProposalAction = callAction(
 export const setFixerChoiceAction = callAction(fix.setChoice)
 export const disconnectFixerProviderAction = callAction(fix.disconnectProvider)
 export const fileFixerFindingAction = callAction(fix.fileFixerFinding)
+export const listUnfiledChangesAction = callAction(fix.listUnfiledChanges)
+export const dropFixerFindingAction = callAction(fix.dropFixerFinding)
 export const getKaidoProblemAppAction = callAction(fix.getKaidoProblemApp)
 export const setKaidoProblemAppAction = callAction(fix.setKaidoProblemApp)
 

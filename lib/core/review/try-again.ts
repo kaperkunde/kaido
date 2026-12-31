@@ -12,7 +12,7 @@ import { asReads, readsOf, suggestReads } from "@/lib/core/repos/reads"
 import { usedBy } from "@/lib/core/repos/links"
 import { shortRepo } from "@/lib/core/issues/labels"
 import type { Db } from "@/lib/db"
-import type { FixRun } from "@/lib/generated/prisma/client"
+import type { FixRun, Verdict } from "@/lib/generated/prisma/client"
 import { QUESTION } from "@/lib/strings/cards"
 import { CARD } from "@/lib/strings/review"
 import { TRY_AGAIN } from "@/lib/strings/state"
@@ -70,12 +70,18 @@ function restWords(
   ])
 }
 
+const NEEDS = TRY_AGAIN.needs("\0", "").split("\0")[0]!
+
+/** Whether all that is asked is what becomes of a change that is not filed. */
+export const asksToFile = ({ reasoning }: Pick<Verdict, "reasoning">) =>
+  reasoning.startsWith(NEEDS)
+
 /**
  * A fix is merged and does not solve all of its issue: a person decides about
  * the rest. The yes to the first fix does not count for more, so nothing starts
  * by itself. Where only a change elsewhere is missing, another fix here would do
- * the same again: that one is filed, and this issue closed. With the issue's
- * lock.
+ * the same again: a person files that one, which closes this issue, or closes it
+ * without (`fix/unfiled.ts`). With the issue's lock.
  */
 export async function askAboutRest(
   db: Db,

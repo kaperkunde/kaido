@@ -1,6 +1,7 @@
 import { why, type WhyYou } from "@/lib/core/contracts/why-you"
 import { isBareHold, type Decision } from "@/lib/core/contracts/verdict"
 import { aheadFrom } from "@/lib/core/fix/origin"
+import type { HeldChange } from "@/lib/core/fix/unfiled"
 import { movesTo } from "@/lib/core/issues/move"
 import { paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
@@ -18,6 +19,8 @@ import {
 import { TRY_AGAIN } from "@/lib/strings/state"
 import { confidentialCopy, trustNotes } from "@/lib/strings/trust"
 import { WHY_ISSUE } from "@/lib/strings/why-you"
+
+import { asksToFile } from "./try-again"
 
 /**
  * Why a verdict waits for a person. What held it back wrote so in front of the
@@ -65,7 +68,6 @@ const ENDS: [note: string, line: WhyYou][] = [
   [TRY_AGAIN.news, why(WHY_ISSUE.news)],
   [TRY_AGAIN.reopened, why(WHY_ISSUE.reopened)],
   [start(TRY_AGAIN.open), why(WHY_ISSUE.rest)],
-  [start((repo) => TRY_AGAIN.needs(repo, "")), why(WHY_ISSUE.restElsewhere)],
   [start((what) => TRY_AGAIN.ended(true, what)), why(WHY_ISSUE.ended)],
   [start((what) => TRY_AGAIN.ended(false, what)), why(WHY_ISSUE.ended)],
   [start(TRY_AGAIN.branch), why(WHY_ISSUE.ended)],
@@ -85,6 +87,7 @@ export async function whyVerdict(
     verdict,
     recommended,
     question,
+    unfiled = null,
   }: {
     issue: Pick<Issue, "id" | "orgId" | "appId" | "mainBranch">
     app: { slug: string; alwaysReviewFixes: boolean }
@@ -92,9 +95,12 @@ export async function whyVerdict(
     recommended: Decision | null
     /** The fixer waits for the answer. */
     question: boolean
+    /** What a merged fix still needs elsewhere. */
+    unfiled?: Pick<HeldChange, "why"> | null
   },
 ): Promise<WhyYou> {
   const { reasoning, reviewRunId, trustedName } = verdict
+  if (unfiled && asksToFile(verdict)) return why(unfiled.why)
   const fix = recommended?.kind === "fix" ? recommended : null
   if (fix && (await movesTo(db, issue, fix.repoId))) return why(WHY_ISSUE.move)
   if (reasoning.startsWith(FINDING.changeApproval)) {

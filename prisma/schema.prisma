@@ -2422,7 +2422,8 @@ enum FindingHold {
   no_app
   /// The repository serves several apps.
   several_apps
-  /// From a repository that may be private, for an app others can see.
+  /// It may hold something private, for an app others can see: its session was
+  /// not sure. The version before held all from a private repository.
   private
   /// The run works on something a fixer filed.
   chain
@@ -2465,6 +2466,8 @@ model FixerFinding {
   waitedAt   DateTime?
   /// When what it asks for last changed, after it was filed.
   changedAt  DateTime?
+  /// When a person closed the issue without having it filed.
+  droppedAt  DateTime?
   createdAt  DateTime      @default(now())
 
   @@unique([fixRunId, key])

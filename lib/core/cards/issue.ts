@@ -2,6 +2,7 @@ import { FINDING } from "@/lib/strings/findings"
 import type { AskOption } from "@/lib/core/contracts/ask"
 import type { AccessCard } from "@/lib/core/fix/access"
 import type { Move } from "@/lib/core/fix/handover"
+import type { HeldChange } from "@/lib/core/fix/unfiled"
 import type { Decision } from "@/lib/core/contracts/verdict"
 import { why, type WhyYou } from "@/lib/core/contracts/why-you"
 import { landing, type DeliveryRepo } from "@/lib/core/fix/delivery"
@@ -101,21 +102,12 @@ export type IssueCardFacts = {
   /** A fix would have nothing to go on with now. */
   busy: boolean
   /** What the fixer asked for elsewhere, and cannot have as things are. */
-  blocked?:
-    | (Move & { warning: string | null })
-    | {
-        findingId: string
-        reason: string
-        repoId?: string
-        title: string
-        body: string
-      }
-    | null
+  blocked?: (Move & { warning: string | null }) | HeldChange | null
   /** The app that a suggested repository belongs to, where it is another. */
   move: { repoId: string; app: string; warning: string | null } | null
   /** The setting that alone has a person asked: where it is, and for what. */
   ahead?: { from: string[]; to: string } | null
-  /** Where a person turns fixing on for what a merged fix still needs. */
+  /** Where a person sets up what a merged fix still needs. */
   setUp?: string | null
   /** A model is set up, and nobody has the issue in hand. */
   mayTriage: boolean
@@ -309,6 +301,7 @@ export function permissionQuestion(asked: PermissionAsked, pull: boolean) {
 
 export type Asked = {
   summary: string
+  quote?: CardView["quote"]
   question: string | null
   sends?: string
   answers: CardButton[]
@@ -591,6 +584,9 @@ function aheadButton(
   ]
 }
 
+const isFixed = (decision: Decision | null) =>
+  decision?.kind === "close" && decision.reason === "fixed"
+
 /** Kaido's question for what it suggests, with the button that answers it. */
 function suggested(facts: IssueCardFacts): {
   question: string
@@ -715,6 +711,86 @@ function answerButton(
   }
 }
 
+/** All that would be filed, and where. */
+const quoteOf = ({ repository, text }: HeldChange) => ({
+  label: FINDING.gets(repository),
+  text,
+})
+
+const fileButton = (change: HeldChange, label: string): CardButton => {
+  const { findingId, enableRepoId } = change
+  return enableRepoId
+    ? actButton(
+        "answer",
+        FINDING.enableFile,
+        { do: "file", findingId, enableRepoId },
+        { text: change.text, yes: FINDING.enableFile },
+      )
+    : actButton("answer", label, { do: "file", findingId })
+}
+
+/** Closing an issue drops what its merged fix still needs elsewhere: said first. */
+function dropping(
+  { item: { unfiled } }: IssueCardFacts,
+  button: CardButton,
+): CardButton {
+  if (!unfiled) return button
+  const add = <T extends { act: Act; confirm?: Confirm }>(one: T): T =>
+    one.act.do === "decide" && one.act.decision.kind === "close"
+      ? {
+          ...one,
+          confirm: {
+            text: joined([one.confirm?.text, FINDING.drops(unfiled)]),
+            yes: one.confirm?.yes ?? BUTTON.close,
+          },
+        }
+      : one
+  return button.choose
+    ? {
+        ...button,
+        choose: { ...button.choose, options: button.choose.options.map(add) },
+      }
+    : add(button)
+}
+
+/** The fix is merged, and only a change elsewhere is left, which is not filed. */
+function filing(
+  facts: IssueCardFacts,
+  change: NonNullable<QueueItem["unfiled"]>,
+): Asked {
+  const { item, about, setUp } = facts
+  const { repository, title, reason, fileable, enableRepoId, more } = change
+  return {
+    summary: threeOf(
+      about,
+      joined([TRY_AGAIN.needs(repository, firstSentences(title, 1)), reason]),
+    ),
+    quote: quoteOf(change),
+    question: fileable
+      ? FINDING.fileQuestion({ enables: enableRepoId !== null, closes: !more })
+      : QUESTION.close_fixed,
+    answers: [
+      ...(fileable
+        ? [fileButton(change, more ? FINDING.fileOne : FINDING.fileClose)]
+        : []),
+      actButton("answer", FINDING.closeWithout, {
+        do: "decide",
+        number: item.number,
+        decision: { kind: "close", reason: "fixed" },
+      }),
+      ...(setUp
+        ? [
+            actButton("answer", BUTTON.openFixSetup, {
+              do: "open",
+              url: setUp,
+            }),
+          ]
+        : []),
+    ],
+    covers: ["close"],
+  }
+}
+
 /** What a verdict that waits asks. */
 function questioned(facts: IssueCardFacts): Asked {
   const { item, about, move } = facts
@@ -722,30 +798,24 @@ function questioned(facts: IssueCardFacts): Asked {
   const { blocked } = facts
   if (blocked) {
     if ("findingId" in blocked) {
-      const { repoId, findingId, reason, title } = blocked
+      const { fileable, enableRepoId, reason, title } = blocked
       return {
-        summary: joined([reason, title]),
-        question: repoId ? FINDING.changeQuestion : QUESTION.hold,
-        answers: repoId
-          ? [
-              actButton(
-                "answer",
-                FINDING.enableFile,
-                {
-                  do: "file",
-                  findingId,
-                  enableRepoId: repoId,
-                },
-                { text: blocked.body, yes: FINDING.enableFile },
-              ),
-            ]
+        summary: joined([reason ?? blocked.why, title]),
+        quote: quoteOf(blocked),
+        question: fileable
+          ? enableRepoId
+            ? FINDING.changeQuestion
+            : FINDING.separateQuestion
+          : QUESTION.hold,
+        answers: fileable
+          ? [fileButton(blocked, FINDING.file)]
           : [
               actButton("answer", BUTTON.hold, {
                 do: "hold",
                 number: item.number,
               }),
             ],
-        covers: repoId ? ["fix"] : ["fix", "hold"],
+        covers: fileable ? ["fix"] : ["fix", "hold"],
       }
     }
     const { warning, name, app, repoId, off } = blocked
@@ -769,6 +839,9 @@ function questioned(facts: IssueCardFacts): Asked {
       ],
       covers: ["fix"],
     }
+  }
+  if (item.unfiled && item.ask && !item.question && isFixed(recommended)) {
+    return filing(facts, item.unfiled)
   }
   const own = suggested(facts)
   const names = (rows: { repo: string }[]) => rows.map(({ repo }) => repo)
@@ -1083,6 +1156,7 @@ export function issueCard(facts: IssueCardFacts): CardView {
     from?.question && state.state === "needs_you"
       ? {
           summary: from.summary,
+          quote: from.quote,
           question: from.question,
           answers: from.answers,
           covers: from.answers.flatMap(({ act }) =>
@@ -1100,7 +1174,7 @@ export function issueCard(facts: IssueCardFacts): CardView {
     make: () => CardButton | null | undefined,
   ): CardButton[] => {
     const made = covers.has(kind) ? null : make()
-    return made ? [made] : []
+    return made ? [dropping(facts, made)] : []
   }
   const done = state.state === "done"
   const mainRun = https(facts.mainRun)
@@ -1157,6 +1231,7 @@ export function issueCard(facts: IssueCardFacts): CardView {
           },
         }
       : {}),
+    ...(asked.question && asked.quote ? { quote: asked.quote } : {}),
     question: asked.question,
     whyYou: !asked.question
       ? null
@@ -1164,7 +1239,7 @@ export function issueCard(facts: IssueCardFacts): CardView {
         ? from.whyYou
         : whyIssue(facts),
     ...(asked.sends ? { sends: asked.sends } : {}),
-    answers: asked.answers,
+    answers: asked.answers.map((answer) => dropping(facts, answer)),
     actions,
     talk: {
       owner: state.owner,
