@@ -117,7 +117,12 @@ const hold = z.object({
   waitsForPull: z
     .object({
       repo: z.string().trim().min(1).max(200).describe("owner/name."),
-      number: z.number().int().min(1).max(2_147_483_647),
+      number: z
+        .number()
+        .int()
+        .min(1)
+        .max(2_147_483_647)
+        .describe("The pull request's number there."),
     })
     .optional()
     .describe(

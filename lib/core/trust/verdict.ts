@@ -20,8 +20,9 @@ import { trustedReports, type Requester } from "./evaluate"
 /**
  * What a trusted request does to the reviewer's verdict. It may still ask, or
  * point to a duplicate, or wait for an issue that will be worked on or for an
- * open pull request. It may not refuse, hold or hand it off: that becomes a fix. Where no fix may start, or the requester has
- * commented since, a person decides, and approving gives a pull request.
+ * open pull request. It may not refuse, hold or hand it off: that becomes a fix.
+ * Where no fix may start, or the requester has commented since, a person
+ * decides, and approving gives a pull request.
  */
 
 export type Trusted = {

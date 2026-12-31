@@ -10,9 +10,9 @@ import { LISTENING } from "./states"
 
 /**
  * A person has the fixer wait for another issue, or for a pull request of the
- * repository it works in. The run keeps its session, its
- * branch and its pull request, and goes on by itself once that one is over,
- * however it ended: they named it, so there is nothing left to ask.
+ * repository it works in. The run keeps its session, its branch and its pull
+ * request, and goes on by itself once that one is over, however it ended: they
+ * named it, so there is nothing left to ask.
  */
 export async function holdRunFor(
   db: Db,
