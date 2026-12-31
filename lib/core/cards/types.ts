@@ -16,8 +16,11 @@ export type Act =
       do: "approve"
       number: number
       recommendation: string | null
+      enableRepoId?: string
+      acceptPublic?: true
       delivery?: "pr" | "merge_dev"
     }
+  | { do: "file"; findingId: string; enableRepoId: string }
   | { do: "decide"; number: number; decision: Decision; notes?: string }
   /** An answer that waits until fixing is on again. */
   | { do: "say"; number: number; text: string }

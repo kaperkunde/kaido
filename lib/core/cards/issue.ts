@@ -1,3 +1,4 @@
+import { FINDING } from "@/lib/strings/findings"
 import type { AskOption } from "@/lib/core/contracts/ask"
 import type { AccessCard } from "@/lib/core/fix/access"
 import type { Decision } from "@/lib/core/contracts/verdict"
@@ -93,6 +94,16 @@ export type IssueCardFacts = {
   /** A fix would have nothing to go on with now. */
   busy: boolean
   /** The app that a suggested repository belongs to, where it is another. */
+  blocked?:
+    | { name: string; app: string; repoId: string; warning: string | null }
+    | {
+        findingId: string
+        reason: string
+        repoId?: string
+        title: string
+        body: string
+      }
+    | null
   move: { repoId: string; app: string; warning: string | null } | null
   /** A model is set up, and nobody has the issue in hand. */
   mayTriage: boolean
@@ -662,6 +673,56 @@ function answerButton(
 function questioned(facts: IssueCardFacts): Asked {
   const { item, about, move } = facts
   const { ask, recommended, asks, reads } = item
+  const { blocked } = facts
+  if (blocked) {
+    if ("findingId" in blocked) {
+      const { repoId, findingId, reason, title } = blocked
+      return {
+        summary: joined([reason, title]),
+        question: repoId ? FINDING.changeQuestion : QUESTION.hold,
+        answers: repoId
+          ? [
+              actButton(
+                "answer",
+                FINDING.enableFile,
+                {
+                  do: "file",
+                  findingId,
+                  enableRepoId: repoId,
+                },
+                { text: blocked.body, yes: FINDING.enableFile },
+              ),
+            ]
+          : [
+              actButton("answer", BUTTON.hold, {
+                do: "hold",
+                number: item.number,
+              }),
+            ],
+        covers: repoId ? ["fix"] : ["fix", "hold"],
+      }
+    }
+    const { warning, name, app, repoId } = blocked
+    return {
+      summary: FINDING.moveHere(name, app),
+      question: FINDING.enableQuestion,
+      answers: [
+        actButton(
+          "answer",
+          FINDING.enableMove,
+          {
+            do: "approve",
+            number: item.number,
+            recommendation: item.recommendation,
+            enableRepoId: repoId,
+            ...(warning ? { acceptPublic: true } : {}),
+          },
+          warning ? { text: warning, yes: FINDING.enableMove } : undefined,
+        ),
+      ],
+      covers: ["fix"],
+    }
+  }
   const own = suggested(facts)
   const names = (rows: { repo: string }[]) => rows.map(({ repo }) => repo)
   // A question that does not fit is told, and Kaido asks for the first answer.

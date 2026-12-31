@@ -1925,7 +1925,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     }
     const found = await issueToWaitFor(db, { fix: kept }, findings, now)
     if (!found) {
-      if (await sendBack(db, kept, now, abandoned, poll)) return
+      if (
+        !findings.some(
+          ({ finding, wait }) => wait && finding.held === "no_repo",
+        ) &&
+        (await sendBack(db, kept, now, abandoned, poll))
+      )
+        return
       return pause(db, kept, now, abandoned, poll)
     }
     await waitForIssue(

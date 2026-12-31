@@ -334,6 +334,113 @@ describe("an issue that belongs in another repository", () => {
     )
   })
 
+  it.each(["kit", "far"] as const)(
+    "requires explicit approval before enabling %s",
+    async (key) => {
+      const at = await setUp(true)
+      const target = at[key]
+      await test.db.repo.update({
+        where: { id: target.id },
+        data: { fixingEnabled: false },
+      })
+      const run = await fix(at)
+      await test.db.issue.update({
+        where: { id: run.issue.id },
+        data: { title: "A missing button" },
+      })
+      await say(run.id, `${ASKS}\n${gives(target.fullName)}`)
+      const card = await cardOfIssue(test.db, at.orgId, run.issue.number, now)
+      expect(card).toMatchObject({
+        summary: expect.stringContaining("Fixing is off"),
+        answers: [{ act: { do: "approve", enableRepoId: target.id } }],
+      })
+      const act = card!.answers[0]!.act!
+      if (act.do !== "approve") throw Error()
+      const ctx = { db: test.db, admin, orgId: at.orgId, now }
+      const input = {
+        number: run.issue.number,
+        recommendation: act.recommendation!,
+        enableRepoId: target.id,
+        acceptPublic: act.acceptPublic,
+      }
+      expect(
+        (
+          await executeAction(approveSuggestion, ctx, {
+            ...input,
+            recommendation: "old",
+          })
+        ).ok,
+      ).toBe(false)
+      expect(
+        (await test.db.repo.findUniqueOrThrow({ where: { id: target.id } }))
+          .fixingEnabled,
+      ).toBe(false)
+      expect(await executeAction(approveSuggestion, ctx, input)).toMatchObject({
+        ok: true,
+      })
+      await pass()
+      expect((await read(run.id)).state).toBe("cancelled")
+      expect(await test.db.fixRun.count({ where: { repoId: target.id } })).toBe(
+        1,
+      )
+    },
+  )
+  it("keeps fixing off when the configured base branch is missing", async () => {
+    const at = await setUp(false, {
+      fixingEnabled: false,
+      baseBranch: "missing",
+    })
+    const run = await fix(at)
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+    const card = await cardOfIssue(test.db, at.orgId, run.issue.number, now)
+    const act = card!.answers[0]!.act!
+    if (act.do !== "approve") throw Error()
+    expect(
+      await executeAction(
+        approveSuggestion,
+        { db: test.db, admin, orgId: at.orgId, now },
+        {
+          number: run.issue.number,
+          recommendation: act.recommendation!,
+          enableRepoId: at.kit.id,
+        },
+      ),
+    ).toMatchObject({ ok: false, message: expect.stringContaining("missing") })
+    expect(
+      (await test.db.repo.findUniqueOrThrow({ where: { id: at.kit.id } }))
+        .fixingEnabled,
+    ).toBe(false)
+    expect((await read(run.id)).state).toBe("paused")
+  })
+
+  it("explains a forge that cannot run fixes", async () => {
+    const at = await setUp(false, { fixingEnabled: false })
+    await test.db.forgeConnection.update({
+      where: { id: at.kit.connectionId },
+      data: { provider: "forgejo" },
+    })
+    const run = await fix(at)
+    await say(run.id, `${ASKS}\n${gives(at.kit.fullName)}`)
+    expect(
+      await cardOfIssue(test.db, at.orgId, run.issue.number, now),
+    ).toMatchObject({
+      summary: expect.stringContaining("Forgejo"),
+      answers: [{ act: { do: "hold" } }],
+    })
+  })
+
+  it("explains an unknown destination", async () => {
+    const at = await setUp(false)
+    const run = await fix(at)
+    await say(run.id, `${ASKS}\n${gives("acme/unknown")}`)
+    expect(
+      await cardOfIssue(test.db, at.orgId, run.issue.number, now),
+    ).toMatchObject({
+      summary: expect.stringContaining("not linked"),
+      answers: [{ act: { do: "hold" } }],
+    })
+  })
+
   it("moves there after a yes, where only another app uses it", async () => {
     const at = await setUp(true)
     const run = await fix(at)

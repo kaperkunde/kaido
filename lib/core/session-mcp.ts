@@ -1,3 +1,4 @@
+import { changeTarget } from "@/lib/core/fix/companion"
 import { VERDICT_MARK } from "@/lib/core/pulls/marks"
 import { WAIT_MARK } from "@/lib/core/fix/waits"
 import {
@@ -335,10 +336,20 @@ async function end(
       "Kaido cannot read that. Say it in fewer and plainer words, without anything that looks like a secret.",
     )
   }
+  const reasons = new Set<string>()
+  for (const { repository } of read.told) {
+    if (!repository) continue
+    const { reason } = await changeTarget(
+      db,
+      (row.fixRun ?? row.pullRun!).orgId,
+      repository,
+    )
+    if (reason) reasons.add(reason)
+  }
   const stopped = await keepCall(db, row.id, { ask: written.ask ?? null, said })
   return stopped
     ? toolError(stopped.message, { code: stopped.code.toLowerCase() })
-    : ok({ ended: true, next: NEXT })
+    : ok({ ended: true, next: [...reasons, NEXT].join(" ") })
 }
 
 const shared = {

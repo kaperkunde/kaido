@@ -6,7 +6,7 @@ import { HANDOVER } from "@/lib/strings/findings"
 
 import { readAbandon } from "./abandon"
 import { readAsk } from "./ask"
-import { changeableRepo } from "./companion"
+import { changeableRepo, changeTarget } from "./companion"
 import { readsPublic, type Told } from "./findings"
 import { fromTrusted } from "./origin"
 
@@ -30,7 +30,7 @@ export type Handover = {
   words: string | null
   /** The repository that gets the issue. Null: a person is asked, as usual. */
   to: string | null
-  /** Another app's: a person is asked whether the issue moves there. */
+  /** A person must approve changing apps or enabling fixing. */
   move: string | null
 }
 
@@ -63,28 +63,28 @@ export async function readHandover(
   ) {
     return asIs
   }
-  const repo = await changeableRepo(db, run.orgId, whole.repository!)
+  const { repo } = await changeTarget(db, run.orgId, whole.repository!)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     select: { id: true, orgId: true, appId: true },
   })
   if (!repo || repo.id === run.repoId) return asIs
   const others = !repo.apps.some((link) => link.appId === issue.appId)
-  if (others && !(await movesTo(db, issue, repo.id))) return asIs
+  const ask = others || !repo.fixingEnabled
   // Tried there before: two sessions could send it back and forth for ever.
   const tried = await db.fixRun.count({
     where: { issueId: run.issueId, repoId: repo.id, reproduceOnly: false },
   })
-  if (others && tried > 0) return asIs
+  if (ask && tried > 0) return asIs
   return {
     told: told.filter((one) => one !== whole),
     words: `${whole.title}\n${whole.body}`,
-    to: tried > 0 || others ? null : repo.fullName,
-    move: others ? repo.fullName : null,
+    to: tried > 0 || ask ? null : repo.fullName,
+    move: ask ? repo.fullName : null,
   }
 }
 
-/** Ahead of the note of a run that asks to move its issue to another app. */
+/** Ahead of the note of a run that asks a person to approve a move. */
 const MOVE_MARK = "KAIDO-MOVE:"
 
 export const moveNote = (to: string, note: string) =>
@@ -94,16 +94,20 @@ export const moveNote = (to: string, note: string) =>
 export async function wantsMove(
   db: Db,
   run: Pick<FixRun, "orgId" | "issueId" | "state" | "abandonNote">,
-): Promise<{ repoId: string; app: string } | null> {
+): Promise<{ repoId: string; app: string; disabled?: string } | null> {
   const [first = ""] = (run.abandonNote ?? "").split("\n")
   if (run.state !== "paused" || !first.startsWith(MOVE_MARK)) return null
   const name = first.slice(MOVE_MARK.length).trim()
-  const repo = await changeableRepo(db, run.orgId, name)
+  const { repo } = await changeTarget(db, run.orgId, name)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     select: { id: true, orgId: true, appId: true },
   })
-  return repo && (await movesTo(db, issue, repo.id))
+  if (!repo) return null
+  const move = await movesTo(db, issue, repo.id, true)
+  return repo.fixingEnabled
+    ? move
+    : { repoId: repo.id, app: move?.app ?? "", disabled: repo.fullName }
 }
 
 /** The note of a run that ends so, for the session that takes over. */

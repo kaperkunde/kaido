@@ -1,3 +1,4 @@
+import { enableFixing } from "@/lib/core/fix/setup"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
@@ -39,7 +40,7 @@ import {
   type IssueFilter,
 } from "@/lib/core/issues/query"
 import { setTriage } from "@/lib/core/issues/triage"
-import { moveIssue, movesTo } from "@/lib/core/issues/move"
+import { moveIssue, movesTo, moveWarning } from "@/lib/core/issues/move"
 import {
   applyDecision,
   approveReview,
@@ -704,6 +705,13 @@ export const approveSuggestion = defineAction({
       .describe(
         "list_review_queue's recommendation for the suggestion the person saw. If it is no longer that one, nothing is done and changed says what it is now.",
       ),
+    enableRepoId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Only with the person's explicit approval to enable fixing for this suggested repository. Supply recommendation too.",
+      ),
     acceptPublic: z
       .boolean()
       .default(false)
@@ -733,6 +741,27 @@ export const approveSuggestion = defineAction({
     const row = await ctx.db.issue.findUniqueOrThrow({
       where: { id: issue.id },
     })
+    let seen = input.recommendation
+    if (input.enableRepoId) {
+      if (
+        !waiting ||
+        suggested?.kind !== "fix" ||
+        input.enableRepoId !== suggested.repoId ||
+        input.recommendation !== (await currentId(ctx.db, waiting))
+      )
+        return fail(
+          "CONFLICT",
+          "Check the current suggestion before enabling fixing.",
+        )
+      if (!input.acceptPublic) {
+        const warning = await moveWarning(ctx.db, row, suggested.repoId)
+        if (warning) return fail("CONFLICT", warning, { field: "acceptPublic" })
+      }
+      const enabled = await enableFixing(ctx.db, issue.orgId, suggested.repoId)
+      if (!enabled.ok) return enabled
+      // Enabling adds the landing branch to the same verdict's fingerprint.
+      seen = await currentId(ctx.db, waiting)
+    }
     if (
       waiting &&
       suggested?.kind === "fix" &&
@@ -740,7 +769,7 @@ export const approveSuggestion = defineAction({
     ) {
       // The fix belongs to another app: the issue goes there with it.
       const recommendation = await currentId(ctx.db, waiting)
-      if (input.recommendation && input.recommendation !== recommendation) {
+      if (seen && seen !== recommendation) {
         return ok({
           ...(await outcomeOf(ctx, issue.id)),
           already: false,
@@ -768,7 +797,7 @@ export const approveSuggestion = defineAction({
         by: decider(ctx),
         delivery: input.delivery,
         reads: input.reads,
-        seen: input.recommendation,
+        seen,
         now: ctx.now,
       }),
     )

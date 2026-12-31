@@ -1,3 +1,4 @@
+import { enableFixing } from "./setup"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
@@ -25,7 +26,7 @@ import { FINDING } from "@/lib/strings/findings"
 
 import { plain } from "./abandon"
 import { oneLine } from "./claude-sessions"
-import { CHANGE_MARK, changeableRepo } from "./companion"
+import { CHANGE_MARK, changeableRepo, changeTarget } from "./companion"
 import { confidentialPull } from "./confidential"
 
 /**
@@ -764,6 +765,7 @@ export async function fileFinding(
   input: {
     orgId: string
     findingId: string
+    enableRepoId?: string
     /** Its slug in the organization. Left out: the app it belongs to. */
     app?: string
     by: string
@@ -777,6 +779,19 @@ export async function fileFinding(
   if (!row) return fail("NOT_FOUND", FINDING.noFinding)
   const { fixRun, pullRun, ...finding } = row
   if (finding.issueId) return fail("CONFLICT", FINDING.filedAlready)
+  if (input.enableRepoId) {
+    const target =
+      finding.repository &&
+      (await changeTarget(db, input.orgId, finding.repository))
+    if (
+      !target ||
+      target.repo?.id !== input.enableRepoId ||
+      finding.held !== "no_repo"
+    )
+      return fail("CONFLICT", FINDING.held.no_repo)
+    const enabled = await enableFixing(db, input.orgId, input.enableRepoId)
+    if (!enabled.ok) return enabled
+  }
   const run: Run = fixRun ? { fix: fixRun } : { pull: pullRun! }
   const app = !input.app
     ? await targetApp(db, run, finding)
@@ -840,35 +855,53 @@ export async function findingViews(
     db,
     rows.flatMap((row) => row.issue?.id ?? []),
   )
-  return rows.map((row) => ({
-    id: row.id,
-    about: row.target,
-    repository: row.repository,
-    aside: row.aside,
-    title: row.title,
-    text: row.body,
-    held: row.issue ? null : row.held,
-    issue: row.issue && {
-      number: row.issue.number,
-      status: statusOf(row.issue),
-      organization: row.issue.orgId === row.orgId ? null : row.issue.org.slug,
-    },
-    run: row.fixRun
-      ? {
-          kind: "fix" as "fix" | "pull",
-          id: row.fixRun.id,
-          name: FINDING.fixRun(row.fixRun.number),
-          issueNumber: row.fixRun.issue.number as number | null,
-        }
-      : {
-          kind: "pull" as "fix" | "pull",
-          id: row.pullRun!.id,
-          name: FINDING.pullRun(
-            row.pullRun!.repo.fullName,
-            row.pullRun!.prNumber,
-          ),
-          issueNumber: null,
+  return Promise.all(
+    rows.map(async (row) => {
+      const target =
+        row.held === "no_repo" && row.repository
+          ? await changeTarget(db, row.orgId, row.repository)
+          : null
+      return {
+        ...(target
+          ? {
+              reason: target.reason,
+              enableRepoId:
+                target.repo && !target.repo.fixingEnabled
+                  ? target.repo.id
+                  : null,
+            }
+          : {}),
+        id: row.id,
+        about: row.target,
+        repository: row.repository,
+        aside: row.aside,
+        title: row.title,
+        text: row.body,
+        held: row.issue ? null : row.held,
+        issue: row.issue && {
+          number: row.issue.number,
+          status: statusOf(row.issue),
+          organization:
+            row.issue.orgId === row.orgId ? null : row.issue.org.slug,
         },
-    createdAt: row.createdAt.toISOString(),
-  }))
+        run: row.fixRun
+          ? {
+              kind: "fix" as "fix" | "pull",
+              id: row.fixRun.id,
+              name: FINDING.fixRun(row.fixRun.number),
+              issueNumber: row.fixRun.issue.number as number | null,
+            }
+          : {
+              kind: "pull" as "fix" | "pull",
+              id: row.pullRun!.id,
+              name: FINDING.pullRun(
+                row.pullRun!.repo.fullName,
+                row.pullRun!.prNumber,
+              ),
+              issueNumber: null,
+            },
+        createdAt: row.createdAt.toISOString(),
+      }
+    }),
+  )
 }

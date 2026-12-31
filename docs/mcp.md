@@ -105,6 +105,12 @@ a private report and anyone could read it, nothing is saved yet and the answer i
 a warning: show it to the person, and call again with `repeats`, `post` or
 `keep`, as they choose.
 
+When fixing is off at a handover destination, only after the person agrees,
+pass the suggested repository ID as `enableRepoId` and the current
+`recommendation` to `approve_review`. For a separate change, pass the
+finding's `enableRepoId` with `findingId` to `file_fixer_finding` after the
+person has checked the text and agreed to enable fixing.
+
 `move_issue`, and `approve_review` where the suggestion is a move, answer with a
 warning when the issue comes from private work and the repository may be public.
 Tell the person, and call again with `acceptPublic` once they said yes. The fix

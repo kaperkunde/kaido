@@ -1,3 +1,4 @@
+import { FINDING } from "@/lib/strings/findings"
 import { WAIT_MARK } from "@/lib/core/fix/waits"
 import { LIVE } from "@/lib/core/apps/live"
 import { shortRepo } from "@/lib/core/issues/labels"
@@ -37,7 +38,7 @@ export const CHANGE_RULES = [
   "Wait: yes",
   "  A session of its own makes it there, on its own branch and pull request, once a person or the team's settings allow it. You get no access to it.",
   "  Wait is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. Else leave the line out, push your fix, and say in your note which change belongs to it.",
-  "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido then hands the issue over, or asks the team whether it moves there. Neither needs a form.",
+  "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido then hands the issue over, or asks the team whether it moves there. Neither needs a form. If fixing is off there, only a person can enable it. Ask once and let Kaido explain any setup needed.",
   "  Write it for somebody who works there and may not see this repository: no secrets, code from here beyond the interface, links, addresses or names of people, and nothing copied from a report. If the interface changes later, end with the block again, same title.",
 ].join("\n")
 
@@ -88,11 +89,31 @@ export function originRule(issues: Needing[]): string {
  * a name counts only for one the organization linked and lets Kaido fix.
  */
 export async function changeableRepo(db: Db, orgId: string, name: string) {
+  const { repo } = await changeTarget(db, orgId, name)
+  return repo?.fixingEnabled ? repo : null
+}
+
+export async function changeTarget(db: Db, orgId: string, name: string) {
   const repos = await db.repo.findMany({
-    where: { orgId, fixingEnabled: true, connection: { provider: "github" } },
-    include: { apps: { where: { app: LIVE }, select: { appId: true } } },
+    where: { orgId, fullName: { equals: name, mode: "insensitive" } },
+    include: {
+      connection: { select: { provider: true } },
+      apps: { where: { app: LIVE }, select: { appId: true } },
+    },
   })
-  return repos.find((repo) => sameRepo(repo.fullName, name)) ?? null
+  const repo = repos.find((repo) => repo.connection.provider === "github")
+  if (!repo || !repo.apps.length)
+    return {
+      repo: null,
+      reason:
+        repos.length && !repo
+          ? FINDING.unsupported(name)
+          : FINDING.unlinked(name),
+    }
+  return {
+    repo,
+    reason: repo.fixingEnabled ? null : FINDING.off(repo.fullName),
+  }
 }
 
 /**

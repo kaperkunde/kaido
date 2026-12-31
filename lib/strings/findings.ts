@@ -38,6 +38,17 @@ export const FINDING = {
     no_repo:
       "Not filed: Kaido does not fix that repository. Link it to an app and turn fixing on for it, then file this.",
   },
+  off: (name: string) => `Fixing is off for ${name}.`,
+  unsupported: (name: string) =>
+    `Kaido cannot fix ${name} because it is on Forgejo.`,
+  unlinked: (name: string) =>
+    `${name} is not linked to an active app in this organization.`,
+  enableFile: "Enable fixing and file",
+  enableMove: "Enable fixing and move",
+  moveHere: (name: string, app?: string) =>
+    `The fixer says this issue belongs in ${name}${app ? ` in ${app}` : ""}. Fixing is off there.`,
+  enableQuestion: "Turn on fixing and move this issue there?",
+  changeQuestion: "Turn on fixing and file this change as a separate issue?",
   file: "File as an issue",
   filing: "Filing…",
   app: "App",

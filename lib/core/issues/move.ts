@@ -28,12 +28,13 @@ export async function movesTo(
   db: Db,
   issue: Moving,
   repoId: string,
+  includeDisabled = false,
 ): Promise<{ repoId: string; appId: string; app: string } | null> {
   const repo = await db.repo.findFirst({
     where: {
       id: repoId,
       orgId: issue.orgId,
-      fixingEnabled: true,
+      fixingEnabled: includeDisabled ? undefined : true,
       connection: { provider: "github" },
     },
     select: {

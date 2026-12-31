@@ -1,3 +1,4 @@
+import { LIVE } from "@/lib/core/apps/live"
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
 import { isProven } from "@/lib/core/batches/view"
@@ -99,6 +100,21 @@ async function linkedNames(
     if (row.fullName !== repo.fullName) found.push(row.fullName)
   }
   return ok({ names: [...new Set(found)] })
+}
+
+export async function enableFixing(db: Db, orgId: string, repoId: string) {
+  const repo = await db.repo.findFirst({
+    where: { orgId, id: repoId, apps: { some: { app: LIVE } } },
+  })
+  if (!repo) return fail("CONFLICT", "The repository is no longer linked.")
+  if (repo.fixingEnabled) return ok({ repoId })
+  return saveFixSetup(db, {
+    orgId,
+    repoId,
+    enabled: true,
+    strategy: repo.strategy,
+    baseBranch: repo.baseBranch,
+  })
 }
 
 export async function saveFixSetup(

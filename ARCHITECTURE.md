@@ -1299,7 +1299,9 @@ wizard does not take it for the user's own first app.
   repository alone. The fix is a run like any other: one branch and pull request
   there, with that repository's protected paths, checks and strategy.
 - The name counts only for a repository that the organization linked and has
-  fixing on for. Another stays on the run (`no_repo`). It is kept on the finding
+  fixing on for. A person can enable fixing while approving a handover
+  or filing a held change (`no_repo`). Both check the existing fix setup.
+  The name is kept on the finding
   and not in the report, which others may read.
 - A person approves it, whatever the session says. `Repo.companions` approves
   ahead: for changes asked for by fixes in that one repository, in the ones

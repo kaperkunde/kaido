@@ -1,3 +1,4 @@
+import { cardOfIssue } from "@/lib/core/cards/read"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import {
@@ -11,7 +12,6 @@ import { waitingForYou } from "@/lib/core/issues/waiting"
 import { applyDecision } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
-import { ABANDON } from "@/lib/strings/fix"
 import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -480,7 +480,7 @@ describe("a change in another repository", () => {
     })
   })
 
-  it("waits without a question, and asks for one where it cannot", async () => {
+  it("waits for a filed change and explains an unlinked target itself", async () => {
     const at = await setUp()
     const run = await fix(at)
     const bare = "KAIDO-ABANDON: needs_person\nThe docs come first."
@@ -491,10 +491,10 @@ describe("a change in another repository", () => {
     })
     const other = await fix(at)
     await say(other.id, `${bare}\n${wants("acme/unknown")}`)
-    expect((await read(other.id)).state).toBe("session_running")
-    expect(JSON.stringify(timelineOf(await read(other.id)))).toContain(
-      ABANDON.completing,
-    )
+    expect((await read(other.id)).state).toBe("paused")
+    expect(
+      await cardOfIssue(test.db, at.orgId, other.issue.number, now),
+    ).toMatchObject({ summary: expect.stringContaining("not linked") })
   })
 
   it("goes to the run's own app where that uses the repository too", async () => {
@@ -858,6 +858,20 @@ describe("a change in another repository", () => {
         data: { fixingEnabled: true },
       })
       expect(await file()).toMatchObject({ ok: true, runWaits: true })
+    })
+
+    it("can enable fixing and file a dependency without moving the original", async () => {
+      const at = await setUp({ fixingEnabled: false })
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      const { id } = await finding(run.id)
+      const input = { findingId: id, enableRepoId: at.docs.id }
+      expect(
+        await cardOfIssue(test.db, at.orgId, run.issue.number, now),
+      ).toMatchObject({ answers: [{ act: { do: "file", ...input } }] })
+      expect(
+        await executeAction(fileFixerFinding, ctx(at), input),
+      ).toMatchObject({ ok: true, runWaits: true })
     })
 
     it("never finds one of another organization", async () => {

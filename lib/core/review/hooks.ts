@@ -1,3 +1,4 @@
+import { FINDING } from "@/lib/strings/findings"
 import { readSaid } from "@/lib/core/fix/abandon"
 import { summaryOr } from "@/lib/core/cards/words"
 import type { Ask } from "@/lib/core/contracts/ask"
@@ -217,11 +218,15 @@ async function abandoned(
     ...(move
       ? {
           ask: {
-            summary: summaryOr(
-              draft.summary ?? "",
-              issue.publicSummary ?? issueTitle(issue.title, undefined),
-            ),
-            question: QUESTION.move(move.app),
+            summary: move.disabled
+              ? FINDING.moveHere(move.disabled, move.app)
+              : summaryOr(
+                  draft.summary ?? "",
+                  issue.publicSummary ?? issueTitle(issue.title, undefined),
+                ),
+            question: move.disabled
+              ? FINDING.enableQuestion
+              : QUESTION.move(move.app),
             recommended: { action: "fix" },
             options: [],
           } satisfies Ask,
@@ -232,7 +237,7 @@ async function abandoned(
     fixerNoteStep: run.step,
     trustedName: trusted,
   })
-  if (id) await giveCard(db, id)
+  if (id && !move) await giveCard(db, id)
 }
 
 /** It ended without a change, and a report it never had is there. */

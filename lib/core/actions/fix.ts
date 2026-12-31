@@ -250,6 +250,8 @@ export const permission = z
   )
 
 export const finding = z.object({
+  reason: z.string().nullable().optional(),
+  enableRepoId: z.string().nullable().optional(),
   id: z.string(),
   about: z
     .enum(["app", "kaido"])
@@ -1353,6 +1355,11 @@ export const fileFixerFinding = defineAction({
   kind: "write",
   input: z.object({
     findingId: id.describe("The finding's id."),
+    enableRepoId: id
+      .optional()
+      .describe(
+        "Only with explicit approval to turn on fixing before filing this change.",
+      ),
     app: z
       .string()
       .min(1)
@@ -1373,6 +1380,7 @@ export const fileFixerFinding = defineAction({
     return fileAndWait(ctx.db, {
       orgId: org.orgId,
       findingId: input.findingId,
+      enableRepoId: input.enableRepoId,
       app: input.app,
       by: ctx.admin.name,
       now: ctx.now,
