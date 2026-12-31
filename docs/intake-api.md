@@ -69,7 +69,7 @@ What a server that sends reports should do:
   signed-in person's confirmed address, never for one typed into a form.
 - **Leave out** passwords, tokens and keys, query strings, and other people's
   names, addresses and messages. Kaido shows the text and the metadata to the
-  team and to the AI model that does triage.
+  team, to the AI model that does triage and to the session that fixes it.
 - **Limit people yourself.** All your reports share the limits of one key.
 
 **Reports by software.** For an AI agent, or a server that notices a problem

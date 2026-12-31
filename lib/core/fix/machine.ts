@@ -22,6 +22,7 @@ import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { askForTools } from "@/lib/core/pcp/access"
 import {
+  isAttached,
   readsForSession,
   sameRepo,
   type ReadRepo,
@@ -184,6 +185,7 @@ import {
   type Seen,
 } from "./outside"
 import { handedOver, handoverNote, moveNote, readHandover } from "./handover"
+import { evidenceFor } from "./evidence"
 import { findingNeedsPerson, untrustedNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
@@ -191,6 +193,7 @@ import { readQuiet } from "./quiet"
 import { keptTest, readReproduction } from "./reproduce"
 import {
   failed,
+  isRepeat,
   mayNotReturn,
   PUSHED,
   returnsOf,
@@ -487,7 +490,14 @@ async function start(
       reports: {
         where: { pendingEmail: false, NOT: without },
         orderBy: { createdAt: "asc" },
-        select: { id: true, text: true, reporterId: true },
+        select: {
+          id: true,
+          text: true,
+          reporterId: true,
+          channel: true,
+          metadata: true,
+          adminId: true,
+        },
         take: 200,
       },
     },
@@ -604,7 +614,7 @@ async function start(
   const endTools = linked?.ok
     ? await hasSessionTools(linked, {
         branch: run.testBranch || run.baseBranch,
-        reads: extra.reads.length,
+        reads: extra.reads.filter(isAttached).length,
       })
     : false
   const comments = await taskComments(db, issue.id, { tools: endTools })
@@ -613,6 +623,19 @@ async function start(
     run.step === "fix" ? await newToolAccess(db, run, askCall) : null
   const toolsNamed =
     toolCall && verdict ? await namedTools(db, run, verdict.tools, now) : []
+  const inTaskIds = used.map(({ id }) => id)
+  const written = inTaskIds.flatMap(
+    (id) => issue.reports.find((report) => report.id === id) ?? [],
+  )
+  const evidence = await evidenceFor(db, run, {
+    repo,
+    reports: written,
+    teamWords: [
+      ...written.filter(({ adminId }) => adminId).map(({ text }) => text),
+      ...comments.shown.map(({ body }) => body),
+    ],
+    trusted: Boolean(trusted ?? heard),
+  })
   const taskInput = {
     askCall,
     endTools,
@@ -628,22 +651,16 @@ async function start(
     reasoning:
       reasoning && (await namesPrivate(db, run, reasoning)) ? null : reasoning,
     reports: used.map((report) => report.text),
+    evidence,
     baseBranch: run.baseBranch,
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),
     mainBranch: issue.mainBranch,
     confidential: issue.confidential,
     privateWords:
-      (await hiddenFrom(
-        db,
-        used.map(({ id }) => id),
-        repo,
-      )) ||
-      (await hiddenFromAny(
-        db,
-        used.map(({ id }) => id),
-        pairs.mayBePublic,
-      )) ||
+      (await hiddenFrom(db, inTaskIds, repo)) ||
+      (await hiddenFromAny(db, inTaskIds, pairs.mayBePublic)) ||
+      (evidence.internal && repo.private !== true) ||
       (repo.private !== true && (await fromPrivateRepo(db, issue.id, repo.id))),
     wanted: verdict?.source === "human",
     neededBy: await goingOnWithout(db, issue.id),
@@ -746,13 +763,14 @@ async function start(
     await noteLeftOut(db, run, await db.report.count({ where: without }), now)
   }
   const names = extra.reads.map((read) => read.repo)
+  const attached = extra.reads.filter(isAttached).map((read) => read.repo)
   await claimForTask(db, run.id, commentIds)
   await forgetDelivery(db, run.id, restIds)
 
   const started = await fixer.start({
     repo: repo.fullName,
     baseBranch: (run.step === "fix" && run.testBranch) || run.baseBranch,
-    ...(names.length > 0 ? { readRepos: names } : {}),
+    ...(attached.length > 0 ? { readRepos: attached } : {}),
     task,
     title: `${run.step === "reproduce" ? "Reproduce" : "Fix"} Kaido issue ${issue.number} (run ${run.number})`,
     environmentId: environmentAt(repo, seat.id),
@@ -1082,7 +1100,9 @@ function resumeMessage(
             currentFailure(back.now),
           ]
       : []),
-    ...(before ? [CHECKS.earlier, before] : []),
+    ...(before
+      ? [isRepeat(back) ? CHECKS.earlier : CHECKS.earlierOther, before]
+      : []),
     ...(waited ? [waited.words] : []),
     ...outside.words,
     ...(comments.length > 0

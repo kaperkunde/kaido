@@ -36,4 +36,7 @@ it, with the full suite, on every pull request: do not run that here as well,
 least of all on an untouched `main`. After a merge that only solved conflicts,
 test what they touched.
 
-`pnpm test:int` needs a migrated Postgres with pgvector in `DATABASE_URL`.
+When you change `prisma/` or raw SQL, also run `pnpm test:int:local [files]`. In
+a cloud session it needs no setup: it installs and starts what is missing and
+migrates a new database. `pnpm test:int` is the same tests on a migrated
+Postgres with pgvector in `DATABASE_URL`.

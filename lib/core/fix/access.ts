@@ -5,6 +5,7 @@ import { neededToolsSchema } from "@/lib/core/contracts/verdict"
 import { allPrivate } from "@/lib/core/repos/links"
 import {
   checkReads,
+  isAttached,
   needsPerson,
   readOptions,
   readsOf,
@@ -161,10 +162,14 @@ export function readNeededTools(tools: unknown): Need[] {
 }
 
 /** What a run may read, with one more. */
-const withRead = (run: Pick<FixRun, "reads">, read: ReadRepo) => [
-  ...readsOf(run.reads).filter((had) => !sameRepo(had.repo, read.repo)),
-  read,
-]
+const withRead = (run: Pick<FixRun, "reads">, given: ReadRepo): ReadRepo[] => {
+  const reads = readsOf(run.reads)
+  const had = reads.find((row) => sameRepo(row.repo, given.repo))
+  const read: ReadRepo = { ...had, ...given, attach: true }
+  // The organization's are read again at each start. This one stays.
+  delete read.always
+  return [...reads.filter((row) => row !== had), read]
+}
 
 /** Its session asks for repositories to read. */
 export async function askForRepos(
@@ -211,7 +216,7 @@ export async function askForRepos(
         tx,
         run.id,
         trusted && open ? { ...read, open } : read,
-        { granted: trusted && (covered || open), publicOnly },
+        { allowed: trusted && (covered || open), publicOnly },
         now,
       ),
     )
@@ -226,9 +231,9 @@ async function askForRepo(
   runId: string,
   read: ReadRepo,
   {
-    granted,
+    allowed,
     publicOnly,
-  }: { granted: boolean; publicOnly: { here: boolean; everywhere: boolean } },
+  }: { allowed: boolean; publicOnly: { here: boolean; everywhere: boolean } },
   now: Date,
 ): Promise<Result<{ answer: AccessAnswer }>> {
   const run = await heldRun(tx, runId)
@@ -237,9 +242,14 @@ async function askForRepo(
   const why = read.why ?? ""
   const of = { fixRunId: run.id, kind: "repository" as const }
   const before = await tx.accessRequest.findFirst({ where: { ...of, name } })
-  if (!before || before.state === "cancelled") {
-    const had = readsOf(run.reads)
-    if (had.some((row) => sameRepo(row.repo, name))) {
+  const had = readsOf(run.reads)
+  const mine = had.find((row) => sameRepo(row.repo, name))
+  // One it was to clone itself: nobody has to allow it again, and if it cannot,
+  // a new session starts with it.
+  const toClone = mine && !isAttached(mine) && !run.prNumber
+  const granted = allowed || Boolean(toClone)
+  if (!toClone && (!before || before.state === "cancelled")) {
+    if (mine) {
       return ok({ answer: { name, state: "has", next: ACCESS_WORDS.has } })
     }
     const no = (next: string) =>

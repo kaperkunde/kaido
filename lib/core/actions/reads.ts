@@ -24,7 +24,7 @@ const app = z
   .max(100)
   .optional()
   .describe(
-    "The app's slug or id. Left out: the organization's own list, which every fix and pull request session of every repository starts with.",
+    "The app's slug or id. Left out: the organization's own list, which every fix and pull request session of every repository may read.",
   )
 const repository = z
   .string()
@@ -60,7 +60,7 @@ export const listReadRepositories = defineAction({
   name: "list_read_repositories",
   title: "List repositories a fix may read",
   description:
-    "Use this when you need an app's own list of repositories its fixes may read beside the one they change, such as shared packages, or, without app, the list that every session starts with.",
+    "Use this when you need an app's own list of repositories its fixes may read beside the one they change, such as shared packages, or, without app, the list that every session may read.",
   kind: "read",
   input: z.object({ app }),
   output: z.object({
@@ -93,7 +93,7 @@ export const setReadRepository = defineAction({
   name: "set_read_repository",
   title: "Let fixes read a repository",
   description:
-    "Use this when a person wants an app's fixes to be able to read a repository, or wants to change what is said about it. Triage may then give it to a fix by itself, unless it is private and the fix may be public: that waits for a person. Without app, every fix and pull request session of the organization starts with it from then on; a private one is left out where the repository being worked on may be public. Leave app out only when the person wants it for every session.",
+    "Use this when a person wants an app's fixes to be able to read a repository, or wants to change what is said about it. Triage may then give it to a fix by itself, unless it is private and the fix may be public: that waits for a person. Without app, every fix and pull request session of the organization may read it from then on; a private one is left out where the repository being worked on may be public. Leave app out only when the person wants it for every session.",
   kind: "write",
   idempotent: true,
   openWorld: true,

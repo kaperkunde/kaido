@@ -26,7 +26,7 @@ export const READS = {
   // The organization's list
   everyTitle: "Repositories every session may read",
   everyHint:
-    "Shared packages that every fix and pull request session, in every repository, starts with. Say what each holds: the fixer is told. A private one is left out where the repository being worked on may be public. The fixer’s account at GitHub needs access too, or no session can start.",
+    "Shared packages that every fix and pull request session, in every repository, is told of. Say what each holds. It clones a public one when it needs it. It starts with a private one, or without it where the repository being worked on may be public. The fixer’s account at GitHub needs access to that too, or no session can start.",
   full: (max: number) =>
     `Every session can start with ${max} repositories at most. Remove one first, or put this one on an app’s own list.`,
   repository: "Repository",

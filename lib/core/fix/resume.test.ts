@@ -1597,7 +1597,11 @@ describe("conflicts before Kaido merges", () => {
     await pass()
     await pass(3)
     await pass()
-    expect((await session(at.id)).messages).toHaveLength(2)
+    const { messages } = await session(at.id)
+    expect(messages).toHaveLength(2)
+    // Other conflicts than before: no repair of its has failed.
+    expect(messages[1]).toContain(CHECKS.earlierOther)
+    expect(messages[1]).not.toContain(CHECKS.earlier)
   })
 
   it("still leave a protected file to a person", async () => {

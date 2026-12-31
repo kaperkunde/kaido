@@ -284,6 +284,32 @@ describe("without a PCP", () => {
     expect((await sessionOf(id)).run.readRepos).toEqual(["acme/server"])
   })
 
+  it("starts a new session with one that the first could not clone itself", async () => {
+    const at = await setUp()
+    fakes.forge.repositories!.find(
+      (row) => row.fullName === "acme/ui",
+    )!.private = false
+    await test.db.appReadRepo.updateMany({
+      data: { appId: null, orgId: at.orgId },
+    })
+    // A stranger's report changes nothing: the task named it.
+    const { id, key } = await fix(at, { report: { trust: "anonymous" } })
+    expect((await sessionOf(id)).run.readRepos).toBeUndefined()
+    expect((await sessionOf(id)).run.task).toContain("`acme/ui` (public)")
+    const { access } = await send(key, wants("acme/ui"))
+    expect(access).toEqual([
+      { name: "acme/ui", state: "granted", next: ACCESS_WORDS.clone },
+    ])
+
+    const before = (await read(id)).sessionId
+    fakes.forge.branches.add(`${at.repo.fullName}:claude/task-1`)
+    await say(id, "KAIDO-WAIT: access\nThe buttons.", "claude/task-1")
+    await bench.pass()
+    await bench.pass()
+    expect((await read(id)).sessionId).not.toBe(before)
+    expect((await sessionOf(id)).run.readRepos).toEqual(["acme/ui"])
+  })
+
   it("asks about a public one where a stranger has a word", async () => {
     const at = await setUp()
     fakes.forge.repositories!.push({

@@ -437,9 +437,9 @@ describe("a pull request a fix run owns", () => {
     await care(repo.orgId, "schedule")
     await bench.pass()
     // With what the fix was given to read.
-    expect([...fakes.fixer.sessions.values()].at(-1)?.run.readRepos).toEqual([
-      "acme/ui",
-    ])
+    const { run } = [...fakes.fixer.sessions.values()].at(-1)!
+    expect(run.task).toContain("`acme/ui` (public)")
+    expect(run.readRepos).toBeUndefined()
     await bench.push(repo.id)
     await bench.pass()
     await bench.pass(3)
