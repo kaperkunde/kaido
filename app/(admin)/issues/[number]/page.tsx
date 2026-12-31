@@ -1,3 +1,5 @@
+import { buttonVariants } from "@kaperkunde/ui/button"
+import { cn } from "@kaperkunde/ui/cn"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 
@@ -7,6 +9,7 @@ import { Findings, RefileFixerIssue } from "@/components/fix/findings"
 import { CommentDelivery } from "@/components/fix/fixer-words"
 import { IssueFixRuns } from "@/components/fix/issue-fix-runs"
 import { Reproduction } from "@/components/fix/reproduction"
+import { ExternalLink } from "@/components/fix/safe-link"
 import { ForgeIssueLink } from "@/components/forge/forge-issue-link"
 import { AddWatcher } from "@/components/issues/add-watcher"
 import { DetailSections } from "@/components/issues/detail-sections"
@@ -29,7 +32,7 @@ import { getDb } from "@/lib/db"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
 import { FINDING } from "@/lib/strings/findings"
-import { COMMENTS } from "@/lib/strings/fix"
+import { COMMENTS, RUNS } from "@/lib/strings/fix"
 import { UI } from "@/lib/strings/review"
 import { confidentialCopy, trustCopy } from "@/lib/strings/trust"
 
@@ -217,6 +220,12 @@ export default async function IssuePage({
           {UI.watchers(issue.watchers)}
         </span>
         <ForgeIssueLink issueId={issue.id} />
+        <ExternalLink
+          href={issue.sessionUrl}
+          className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+        >
+          {RUNS.session}
+        </ExternalLink>
         <ConfidentialButton number={number} confidential={issue.confidential} />
       </div>
 

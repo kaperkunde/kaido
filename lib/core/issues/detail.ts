@@ -2,6 +2,7 @@ import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
 import { readStored } from "@/lib/core/fix/ask"
 import { findingViews, FIXER_REPORTER } from "@/lib/core/fix/findings"
 import { questionOf } from "@/lib/core/fix/question"
+import { sessionOfIssue } from "@/lib/core/fix/session-link"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
 import { currentId, fixRepos } from "@/lib/core/review/execute"
 import { MAIN_REPORTER } from "@/lib/core/main/checks"
@@ -165,6 +166,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       forgeUrl: full.forgeUrl,
       forgeProvider: full.forgeRepo?.connection.provider ?? null,
       trustedBy: trusted[0]?.name ?? null,
+      sessionUrl: await sessionOfIssue(db, issueId),
       confidentialLeft: readLeft(full.confidentialLeft),
     },
     reports: reports.map((report) => ({

@@ -226,6 +226,7 @@ export async function seedDemo(db: Db): Promise<void> {
     verdictId: fix.id,
     state: "session_running",
     sessionId: "demo-session",
+    sessionUrl: "https://sessions.example/demo-session",
     startedAt: ago(1),
     createdAt: ago(2),
   })
