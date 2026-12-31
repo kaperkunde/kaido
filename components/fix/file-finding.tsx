@@ -15,9 +15,11 @@ import { FINDING } from "@/lib/strings/findings"
 /** Files what stayed on the run. `apps`: a person says where it belongs. */
 export function FileFinding({
   findingId,
+  enableRepoId,
   apps,
 }: {
   findingId: string
+  enableRepoId?: string
   apps: { slug: string; name: string }[] | null
 }) {
   const id = useId()
@@ -48,12 +50,16 @@ export function FileFinding({
         disabled={pending || (apps !== null && !app)}
         onClick={() =>
           run(
-            () => fileFixerFindingAction({ findingId, app }),
+            () => fileFixerFindingAction({ findingId, app, enableRepoId }),
             () => router.refresh(),
           )
         }
       >
-        {pending ? FINDING.filing : FINDING.file}
+        {pending
+          ? FINDING.filing
+          : enableRepoId
+            ? FINDING.enableFile
+            : FINDING.file}
       </Button>
       <FormError error={error} />
     </div>

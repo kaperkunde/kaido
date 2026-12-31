@@ -6,7 +6,7 @@ import { HANDOVER } from "@/lib/strings/findings"
 
 import { readAbandon } from "./abandon"
 import { readAsk } from "./ask"
-import { changeableRepo, ownPlace } from "./companion"
+import { changeableRepo, changeTarget, ownPlace } from "./companion"
 import { readsPublic, type Told } from "./findings"
 import { readStillOpen } from "./note"
 import { fromTrusted } from "./origin"
@@ -18,7 +18,7 @@ import { fromTrusted } from "./origin"
  * and the fix for it is a new run like any other. Where another app uses it, a
  * person is asked whether the issue moves to that app (`issues/move.ts`). Else
  * it stays an ordinary change: an issue of its own there, for which this one
- * waits.
+ * waits. Where fixing is off there, a person is asked to turn it on first.
  *
  * What a merged fix leaves for another repository of its app goes there in the
  * same way (`rest.ts`).
@@ -34,7 +34,7 @@ export type Handover = {
   words: string | null
   /** The repository that gets the issue. Null: a person is asked, as usual. */
   to: string | null
-  /** Another app's: a person is asked whether the issue moves there. */
+  /** A person must approve changing apps or enabling fixing. */
   move: string | null
 }
 
@@ -67,47 +67,90 @@ export async function readHandover(
   ) {
     return asIs
   }
-  const repo = await changeableRepo(db, run.orgId, whole.repository!)
+  const { repo } = await changeTarget(db, run.orgId, whole.repository!)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     select: { id: true, orgId: true, appId: true },
   })
   if (!repo || repo.id === run.repoId) return asIs
   const others = !repo.apps.some((link) => link.appId === issue.appId)
-  if (others && !(await movesTo(db, issue, repo.id))) return asIs
+  const ask = others || !repo.fixingEnabled
   // Tried there before: two sessions could send it back and forth for ever.
   const tried = await db.fixRun.count({
     where: { issueId: run.issueId, repoId: repo.id, reproduceOnly: false },
   })
-  if (others && tried > 0) return asIs
+  if (ask && tried > 0) return asIs
   return {
     told: told.filter((one) => one !== whole),
     words: `${whole.title}\n${whole.body}`,
-    to: tried > 0 || others ? null : repo.fullName,
-    move: others ? repo.fullName : null,
+    to: tried > 0 || ask ? null : repo.fullName,
+    move: ask ? repo.fullName : null,
   }
 }
 
-/** Ahead of the note of a run that asks to move its issue to another app. */
+/** Ahead of the note of a run that asks a person to approve a move. */
 const MOVE_MARK = "KAIDO-MOVE:"
 
 export const moveNote = (to: string, note: string) =>
   `${MOVE_MARK} ${to}\n${note}`
 
+const askedMove = (run: Pick<FixRun, "abandonNote">) => {
+  const [first = ""] = (run.abandonNote ?? "").split("\n")
+  return first.startsWith(MOVE_MARK)
+    ? first.slice(MOVE_MARK.length).trim()
+    : null
+}
+
+export type Move = {
+  repoId: string
+  name: string
+  /** Null: the issue's own app uses it. */
+  app: string | null
+  /** Fixing is off there: a person has to turn it on first. */
+  off: boolean
+}
+
 /** Where a run that waits would have its issue moved, while that can be. */
 export async function wantsMove(
   db: Db,
   run: Pick<FixRun, "orgId" | "issueId" | "state" | "abandonNote">,
-): Promise<{ repoId: string; app: string } | null> {
-  const [first = ""] = (run.abandonNote ?? "").split("\n")
-  if (run.state !== "paused" || !first.startsWith(MOVE_MARK)) return null
-  const name = first.slice(MOVE_MARK.length).trim()
-  const repo = await changeableRepo(db, run.orgId, name)
+): Promise<Move | null> {
+  const name = run.state === "paused" ? askedMove(run) : null
+  if (!name) return null
+  const { repo } = await changeTarget(db, run.orgId, name)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     select: { id: true, orgId: true, appId: true },
   })
-  return repo && (await movesTo(db, issue, repo.id))
+  if (!repo) return null
+  const move = await movesTo(db, issue, repo.id, true)
+  return {
+    repoId: repo.id,
+    name: repo.fullName,
+    app: move?.app ?? null,
+    off: !repo.fixingEnabled,
+  }
+}
+
+/**
+ * What a session that goes on hears of a repository it asked for in vain, so
+ * that it does not ask the same again. Null: nothing is in the way there.
+ */
+export async function blockedWords(
+  db: Db,
+  run: Pick<FixRun, "id" | "orgId" | "abandonNote">,
+): Promise<string | null> {
+  const held = await db.fixerFinding.findMany({
+    where: { fixRunId: run.id, held: "no_repo", wait: true, issueId: null },
+    select: { repository: true },
+  })
+  const names = [askedMove(run), ...held.map((row) => row.repository)]
+  const reasons = new Set<string>()
+  for (const name of names) {
+    const reason = name && (await changeTarget(db, run.orgId, name)).reason
+    if (reason) reasons.add(reason)
+  }
+  return reasons.size > 0 ? HANDOVER.blocked([...reasons]) : null
 }
 
 /** The note of a run that ends so, for the session that takes over. */

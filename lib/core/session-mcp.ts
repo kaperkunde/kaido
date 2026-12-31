@@ -25,7 +25,7 @@ import {
 } from "@/lib/core/fix/abandon"
 import { ASK_MARK, checkForm, ISSUE_ASKS, PULL_ASKS } from "@/lib/core/fix/ask"
 import { admitCall, keepCall } from "@/lib/core/fix/ask-call"
-import { CHANGE_MARK, readAfter } from "@/lib/core/fix/companion"
+import { CHANGE_MARK, changeTarget, readAfter } from "@/lib/core/fix/companion"
 import {
   FINDING_MARK,
   FINDINGS_MAX,
@@ -43,6 +43,7 @@ import {
 import { readOutside } from "@/lib/core/fix/outside"
 import { readWait } from "@/lib/core/fix/wait"
 import { readPackageName } from "@/lib/core/repos/npm"
+import { sameRepo } from "@/lib/core/repos/reads"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
 import {
   hashIp,
@@ -365,10 +366,22 @@ async function end(
       "Kaido cannot read that. Say it in fewer and plainer words, without anything that looks like a secret.",
     )
   }
+  // What stands in the way there is for a person, and said once.
+  const { orgId, repoId } = row.fixRun ?? row.pullRun!
+  const own = await db.repo.findUniqueOrThrow({
+    where: { id: repoId },
+    select: { fullName: true },
+  })
+  const reasons = new Set<string>()
+  for (const { repository } of read.told) {
+    if (!repository || sameRepo(repository, own.fullName)) continue
+    const { reason } = await changeTarget(db, orgId, repository)
+    if (reason) reasons.add(reason)
+  }
   const stopped = await keepCall(db, row.id, { ask: written.ask ?? null, said })
   return stopped
     ? toolError(stopped.message, { code: stopped.code.toLowerCase() })
-    : ok({ ended: true, next: NEXT })
+    : ok({ ended: true, next: [...reasons, NEXT].join(" ") })
 }
 
 const shared = {

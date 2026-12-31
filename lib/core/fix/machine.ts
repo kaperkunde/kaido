@@ -202,7 +202,13 @@ import {
   startWait,
   type Seen,
 } from "./outside"
-import { handedOver, handoverNote, moveNote, readHandover } from "./handover"
+import {
+  blockedWords,
+  handedOver,
+  handoverNote,
+  moveNote,
+  readHandover,
+} from "./handover"
 import { evidenceFor } from "./evidence"
 import { findingNeedsPerson, untrustedNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
@@ -1175,6 +1181,7 @@ function resumeMessage(
   outside: Outside,
   confidential: boolean,
   replies: string | null = null,
+  blocked: string | null = null,
 ): string {
   const back = untold(run)
   const before = back && earlierFailures(back.before)
@@ -1204,6 +1211,7 @@ function resumeMessage(
         : [RESUME.noWords]),
     ...comments,
     ...(replies ? [replies] : []),
+    ...(blocked ? [blocked] : []),
     ...(confidential ? [CONFIDENTIAL_WORDS] : []),
     RESUME.goOn,
     ...outside.rules,
@@ -1321,9 +1329,18 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   const outside = await outsideWords(db, starting)
   const untoldYet = issue.confidential && !run.toldConfidentialAt
   const replies = await repliesFor(db, starting)
+  const blocked = await blockedWords(db, starting)
   const sent = await sendWaiting(db, starting, (comments) =>
     [
-      resumeMessage(starting, comments, waited, outside, untoldYet, replies),
+      resumeMessage(
+        starting,
+        comments,
+        waited,
+        outside,
+        untoldYet,
+        replies,
+        blocked,
+      ),
       ...(keyCall ? [keyAgain(keyCall)] : []),
     ].join("\n\n"),
   )
@@ -1970,7 +1987,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     }
     const found = await issueToWaitFor(db, { fix: kept }, findings, now)
     if (!found) {
-      if (await sendBack(db, kept, now, abandoned, poll)) return
+      if (
+        !findings.some(
+          ({ finding, wait }) => wait && finding.held === "no_repo",
+        ) &&
+        (await sendBack(db, kept, now, abandoned, poll))
+      )
+        return
       return pause(db, kept, now, abandoned, poll)
     }
     await waitForIssue(

@@ -1371,7 +1371,9 @@ wizard does not take it for the user's own first app.
   repository alone. The fix is a run like any other: one branch and pull request
   there, with that repository's protected paths, checks and strategy.
 - The name counts only for a repository that the organization linked and has
-  fixing on for. Another stays on the run (`no_repo`). It is kept on the finding
+  fixing on for. A person can enable fixing while approving a handover
+  or filing a held change (`no_repo`). Both check the existing fix setup.
+  The name is kept on the finding
   and not in the report, which others may read.
 - A person approves it, whatever the session says, unless the app of the first
   fix's issue uses that repository too: triage could send a fix there as well
@@ -1462,6 +1464,13 @@ wizard does not take it for the user's own first app.
   question that nobody answered. Commits already pushed here stay, and the run
   names their branch. Where only another app uses the repository, it is a change
   with `Wait: yes`, as what one app's users sent stays with that app.
+- Where fixing is off in that repository, the run pauses with `KAIDO-MOVE:` ahead
+  of its note, as for a move to another app, and the card offers to turn fixing
+  on and move the issue in one press. Only `enableRepoId` of `approve_review` and
+  `file_fixer_finding` turns it on (`enableFixing`), with the checks of the fix
+  setup and never for a session. One that is not linked, or is on Forgejo, gets
+  its own reason. The session hears the reason when it ends and when it goes on
+  (`blockedWords`), so that it does not ask again.
 - What a merged fix leaves open (`lib/core/fix/rest.ts`) goes on where its note
   names another repository as `owner/name`, in the same way and under the same
   conditions, once for each repository of the app. Not where the run asked for a

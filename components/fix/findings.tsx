@@ -119,12 +119,13 @@ export async function Findings({
                   <>
                     <p className="text-muted-foreground text-sm">
                       {finding.held
-                        ? FINDING.held[finding.held]
+                        ? (finding.reason ?? FINDING.held[finding.held])
                         : FINDING.pending}
                     </p>
                     {finding.held && (
                       <FileFinding
                         findingId={finding.id}
+                        enableRepoId={finding.enableRepoId ?? undefined}
                         apps={choose(finding) ? apps : null}
                       />
                     )}
