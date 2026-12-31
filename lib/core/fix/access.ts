@@ -6,9 +6,11 @@ import { allPrivate } from "@/lib/core/repos/links"
 import {
   checkReads,
   isAttached,
+  mayBeShown,
   needsPerson,
   readOptions,
   readsOf,
+  refreshRepos,
   sameRepo,
   type ReadRepo,
 } from "@/lib/core/repos/reads"
@@ -186,13 +188,16 @@ export async function askForRepos(
     db,
     run.orgId,
     repo,
-    needs.map(({ name, why }) => ({ repo: name, why: whyOf(why) })),
+    // The next session starts with it (`withRead`).
+    needs.map(({ name, why }) => ({
+      repo: name,
+      why: whyOf(why),
+      attach: true,
+    })),
   )
   if (!checked.ok) return checked
-  const held = needsPerson(
-    checked,
-    (await readOptions(db, run.orgId))(issue.appId),
-  )
+  const options = (await readOptions(db, run.orgId))(issue.appId)
+  const held = needsPerson(checked, options)
   // A stranger's words may have steered the session to it.
   const trusted = await fromTrusted(db, run.issueId)
   const publicOnly = await isPublicOnly(db, run)
@@ -211,12 +216,22 @@ export async function askForRepos(
     const covered = !held.includes(read)
     // Not on the app's list, but anybody can read it.
     const open = !covered && read.private === false
+    // One of the organization's, and what is made of it stays private too.
+    const inside =
+      !covered &&
+      !open &&
+      checked.fixedPrivate === true &&
+      options.some((option) => sameRepo(option.fullName, read.repo))
     const asked = await db.$transaction((tx) =>
       askForRepo(
         tx,
         run.id,
-        trusted && open ? { ...read, open } : read,
-        { allowed: trusted && (covered || open), publicOnly },
+        {
+          ...read,
+          ...(trusted && open ? { open } : {}),
+          ...(trusted && inside ? { inside } : {}),
+        },
+        { allowed: trusted && (covered || open || inside), publicOnly },
         now,
       ),
     )
@@ -279,10 +294,41 @@ async function askForRepo(
       })
     }
     const words =
-      ACCESS.activity[!granted ? "asks" : read.open ? "open" : "covered"]
+      ACCESS.activity[
+        !granted
+          ? "asks"
+          : read.open
+            ? "open"
+            : read.inside
+              ? "inside"
+              : "covered"
+      ]
     await noteAccess(tx, run, words(run.number, name, why), now)
   }
   return ok({ answer: answerOf(kept.row, publicOnly.here) })
+}
+
+/** The repositories a run's session may know of, with what each holds. */
+export async function reposFor(db: Db, run: FixRun) {
+  await refreshRepos(db, run.orgId)
+  const { repo, issue } = await db.fixRun.findUniqueOrThrow({
+    where: { id: run.id },
+    select: { repo: true, issue: { select: { appId: true } } },
+  })
+  const trusted = await fromTrusted(db, run.issueId)
+  return (await readOptions(db, run.orgId))(issue.appId)
+    .filter(
+      (option) =>
+        mayBeShown(option, trusted) &&
+        !sameRepo(option.fullName, repo.fullName),
+    )
+    .map(({ fullName, private: hidden, holds, apps }) => ({
+      name: fullName,
+      // Not known counts as private.
+      private: hidden !== false,
+      holds: scrub(holds),
+      ...(trusted ? { apps } : {}),
+    }))
 }
 
 /** All that a run asked for, as its session hears of it. */

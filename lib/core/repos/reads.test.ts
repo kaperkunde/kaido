@@ -11,6 +11,7 @@ import {
 } from "vitest"
 
 import {
+  describeRepository,
   listReadRepositories,
   removeReadRepository,
   setReadRepository,
@@ -222,6 +223,46 @@ describe("the AI issue reviewer picks what a fix reads", () => {
     await review(at, { reads: [read("acme/ui")] })
     expect((await latest(at)).kind).toBe("fix")
     expect((await pass())?.run.task).toContain("`acme/ui` (private)")
+  })
+
+  it("is shown public ones of other apps, whoever reported, and may give them", async () => {
+    const at = await setUp()
+    const vault = fakes.forge.repositories.find(
+      (row) => row.fullName === "acme/secret",
+    )!
+    vault.private = false
+    vault.description = "Shared keys\nand locks."
+    await review(at, { reads: [read("acme/secret")] })
+    const sent = JSON.stringify(requests[0])
+    expect(sent).toContain("- acme/secret: Shared keys and locks")
+    expect(sent).not.toContain("Vault")
+    // Anybody can read it, and it is not attached: nobody is asked.
+    expect((await latest(at)).kind).toBe("fix")
+    const session = await pass()
+    expect(session?.run.readRepos).toBeUndefined()
+    expect(session?.run.task).toContain("`acme/secret` (public): Shared keys")
+  })
+
+  it("but asks a person before one that is not the app's own is attached", async () => {
+    const at = await setUp()
+    fakes.forge.repositories.find(
+      (row) => row.fullName === "acme/secret",
+    )!.private = false
+    await review(at, { reads: [{ ...read("acme/secret"), changes: true }] })
+    expect((await latest(at)).kind).toBe("human_review")
+  })
+
+  it("is told what there is where nothing can be fixed too", async () => {
+    const at = await setUp()
+    await test.db.repo.updateMany({
+      where: { orgId: at.org.id },
+      data: { fixingEnabled: false },
+    })
+    await review(at, { kind: "hold", repoId: undefined })
+    const sent = JSON.stringify(requests[0])
+    expect(sent).toContain("no fix is available here")
+    expect(sent).toContain("acme/ui: Shared buttons and forms")
+    expect(sent).not.toContain("acme/secret")
   })
 
   it("asks a person when the forge does not say", async () => {
@@ -713,6 +754,57 @@ it("tells triage which repository a fix may change in its own session", async ()
   const words = "acme/worker (a fix may change it too, from acme/web)"
   expect(await told(true)).toContain(words)
   expect(await told(false)).not.toContain(words)
+})
+
+describe("what a linked repository holds", () => {
+  it("is GitHub's description until a person says it", async () => {
+    const at = await setUp()
+    const worker = await test.db.repo.findFirstOrThrow({
+      where: { orgId: at.org.id, fullName: "acme/worker" },
+    })
+    fakes.forge.repositories.find(
+      (row) => row.fullName === "acme/worker",
+    )!.description = "Runs jobs"
+    const describe = (holds: string) =>
+      executeAction(describeRepository, at.ctx, {
+        repositoryId: worker.id,
+        holds,
+      })
+    const told = async () => {
+      requests = []
+      await review(at, { kind: "hold", repoId: undefined })
+      return JSON.stringify(requests[0])
+    }
+    expect(await told()).toContain("acme/worker: Runs jobs")
+    expect(await describe("The queue")).toMatchObject({ ok: true })
+    expect(await told()).toContain("acme/worker: The queue")
+    await describe("")
+    expect(await told()).toContain("acme/worker: Runs jobs")
+
+    const other = await setUp()
+    expect(
+      await executeAction(describeRepository, other.ctx, {
+        repositoryId: worker.id,
+        holds: "Mine",
+      }),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" })
+  })
+
+  it("stands in for an app's list that does not say", async () => {
+    const at = await setUp()
+    fakes.forge.repositories.find(
+      (row) => row.fullName === "acme/ui",
+    )!.description = "Buttons"
+    await executeAction(setReadRepository, at.ctx, {
+      app: at.app.slug,
+      repository: "acme/ui",
+      holds: "",
+    })
+    await review(at, {})
+    expect(
+      await executeAction(listReadRepositories, at.ctx, { app: at.app.slug }),
+    ).toMatchObject({ repositories: [{ holds: "", about: "Buttons" }] })
+  })
 })
 
 describe("the organization's list", () => {

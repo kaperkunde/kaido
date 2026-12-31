@@ -9,13 +9,18 @@ import {
 } from "@/lib/core/contracts/action"
 import { READS_MAX } from "@/lib/core/contracts/reads"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
-import { lookUp, sameRepo } from "@/lib/core/repos/reads"
+import {
+  HOLDS_MAX,
+  lookUp,
+  readOptions,
+  sameRepo,
+} from "@/lib/core/repos/reads"
 import { forgeErrors } from "@/lib/strings/forge"
 import { READS } from "@/lib/strings/reads"
 
 /**
  * The list of repositories a fix for an app may read, and the organization's:
- * those that every session gets.
+ * those that every session gets. And what each linked repository holds.
  */
 
 const app = z
@@ -68,6 +73,11 @@ export const listReadRepositories = defineAction({
       z.object({
         fullName: z.string(),
         holds: z.string(),
+        about: z
+          .string()
+          .describe(
+            "What triage and the fixer are told that it holds: the same, or where that is empty, what is said of the linked repository or its description on GitHub.",
+          ),
         private: z.boolean().nullable().describe("Null: not known."),
       }),
     ),
@@ -79,10 +89,16 @@ export const listReadRepositories = defineAction({
       where: found.list,
       orderBy: { fullName: "asc" },
     })
+    const options = (await readOptions(ctx.db, found.orgId))(
+      found.list.appId ?? "",
+    )
     return ok({
       repositories: rows.map((row) => ({
         fullName: row.fullName,
         holds: row.holds,
+        about:
+          options.find((one) => sameRepo(one.fullName, row.fullName))?.holds ??
+          "",
         private: row.private,
       })),
     })
@@ -105,8 +121,10 @@ export const setReadRepository = defineAction({
     holds: z
       .string()
       .trim()
-      .max(300)
-      .describe("What it holds, in a sentence: triage chooses by it."),
+      .max(HOLDS_MAX)
+      .describe(
+        "What it holds, in a sentence: triage chooses by it. Empty: what describe_repository or GitHub says.",
+      ),
   }),
   output: z.object({ fullName: z.string(), private: z.boolean() }),
   async run(ctx, input) {
@@ -154,7 +172,46 @@ export const removeReadRepository = defineAction({
   },
 })
 
+export const describeRepository = defineAction({
+  name: "describe_repository",
+  title: "Say what a repository holds",
+  description:
+    "Use this when a person wants to change what triage and the fixer are told that a linked GitHub repository holds. They go by it to find where something belongs. Without it they get the repository's description on GitHub. list_repositories shows both.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({
+    repositoryId: z
+      .string()
+      .min(1)
+      .max(100)
+      .describe("The repository's id (list_repositories)."),
+    holds: z
+      .string()
+      .trim()
+      .max(HOLDS_MAX)
+      .describe(
+        "What it holds, in a sentence. Empty: its description on GitHub counts again.",
+      ),
+  }),
+  output: z.object({ repositoryId: z.string() }),
+  async run(ctx, { repositoryId, holds }) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const repo = await ctx.db.repo.findFirst({
+      where: { id: repositoryId, orgId: org.orgId },
+      include: { connection: { select: { provider: true } } },
+    })
+    if (!repo) return fail("NOT_FOUND", forgeErrors.noRepo)
+    if (repo.connection.provider !== "github") {
+      return fail("INVALID", READS.notGithub)
+    }
+    await ctx.db.repo.update({ where: { id: repo.id }, data: { holds } })
+    return ok({ repositoryId: repo.id })
+  },
+})
+
 export const actions: AnyAction[] = [
+  describeRepository,
   listReadRepositories,
   setReadRepository,
   removeReadRepository,

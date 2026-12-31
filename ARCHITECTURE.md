@@ -1524,9 +1524,18 @@ wizard does not take it for the user's own first app.
 
 A session has the repository it fixes, and those the issue needs to read
 (`lib/core/repos/reads.ts`), at most five. The AI issue reviewer picks them
-with its verdict, from two sources: the app's own list (`AppReadRepo`, with
-what each holds) and the organization's linked repositories. The app's own are
-those on its list or the organization's, and those linked to it.
+with its verdict, from two sources: the app's own list (`AppReadRepo`) and the
+organization's linked repositories. The app's own are those on its list or the
+organization's, and those linked to it.
+
+- What each holds is told with it, so that work and questions go to the right
+  place: an admin's words on a list or on the linked repository (`holds`), or
+  else the forge's description (`about`). A review run and a session's lookup
+  read that anew (`refreshRepos`), with whether each is private.
+- The reviewer sees that list with every issue, also where nothing can be fixed.
+  A fix session looks it up when it needs it (`{"list": true}` of
+  `/api/v1/access`): in the task it would take room from the reports. Both see
+  only what `mayBeShown` lets through.
 
 - Only some are attached to the session (`isAttached`): private ones, those with
   `changes`, and those a session asked for (`attach`), as it may not have been
@@ -1549,9 +1558,11 @@ those on its list or the organization's, and those linked to it.
 - A report can steer the reviewer, and what a session reads can end up in what
   it pushes. So unless every report of the issue is trusted, a person approves
   a repository that is not the app's own, and a private one for a fix that may
-  be public. Not known counts as the worse. At the start of a run nobody
+  be public. A public one that is not attached needs nobody, as a session may
+  clone it anyway. Not known counts as the worse. At the start of a run nobody
   decided, one that fails this by now is left out, and the timeline says so.
-- Unless every report is trusted, the reviewer sees only the app's own. Before
+- Unless every report is trusted, the reviewer sees only the app's own and
+  public ones, and not which apps use them. Before
   its question, title or summary leaves the team, code looks for the names of
   private repositories it was shown, full and short: a hit goes to a person, and
   such a title or summary is not used. What it says about one in other words is
@@ -1570,6 +1581,10 @@ those on its list or the organization's, and those linked to it.
 - Failing main branches are issues, so the same choice holds. A session on a
   pull request has what its fix had, checked again; on anybody else's, only the
   organization's list.
+- No rule in code keeps a fix for a public repository from reading a private one
+  once a person agreed: that would stop too much. The session itself watches what
+  gets out (`PUBLIC_RULE`): private code and settings stay in private
+  repositories, and where it is not sure it asks with `needs_person`.
 - "Read only" and "copy nothing from a private repository" are instructions.
   claude-sessions-mcp (`extra_repos`) cannot make a repository read-only.
 
@@ -1583,7 +1598,9 @@ it may use any, and works on. Each is one `AccessRequest` of its run
 - A repository is given at once if nobody would have to approve it at the start
   (`needsPerson`), and only where every report is trusted (`fromTrusted`): what
   a stranger wrote may have steered the session. So is a public one that is not
-  the app's own (`open` on the run's `reads`). All else waits for a person.
+  the app's own (`open` on the run's `reads`), and a private one that is linked,
+  where the repository being fixed is private too (`inside`): what comes of it
+  stays private. All else waits for a person.
 - Every task but a reproducer's lets the session clone a public repository
   itself, without a request (`CLONE_PUBLIC_RULE`): anybody can read it. That it
   changes nothing there is an instruction.

@@ -73,7 +73,11 @@ describe("the GitHub adapter", () => {
       request.url.includes("&page=2")
         ? { body: { repositories: [repository("old", { archived: true })] } }
         : {
-            body: { repositories: [repository("web", { private: true })] },
+            body: {
+              repositories: [
+                repository("web", { private: true, description: "The site" }),
+              ],
+            },
             headers: {
               link: `<${base}/installation/repositories?per_page=100&page=2>; rel="next"`,
             },
@@ -82,7 +86,12 @@ describe("the GitHub adapter", () => {
       ok: true,
       truncated: false,
       repositories: [
-        { fullName: "acme/web", private: true, archived: false },
+        {
+          fullName: "acme/web",
+          private: true,
+          archived: false,
+          description: "The site",
+        },
         { fullName: "acme/old", private: false, archived: true },
       ],
     })

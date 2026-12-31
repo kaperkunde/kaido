@@ -17,6 +17,7 @@ import { disconnectPcp, finishPcp, startPcp } from "@/lib/core/pcp/connection"
 import { resetEnv } from "@/lib/env"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { ACCESS, ACCESS_WORDS } from "@/lib/strings/access"
+import { PUBLIC_RULE } from "@/lib/strings/reads"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeIssue, makeReport } from "@/test/factories"
 import { fakePcp } from "@/test/fake-pcp"
@@ -327,6 +328,86 @@ describe("without a PCP", () => {
     const at = await setUp({ fixedPrivate: false })
     const { key } = await fix(at)
     expect((await send(key, wants("acme/ui"))).access[0]!.state).toBe("waiting")
+  })
+
+  /** The organization has it, for another app. */
+  const linkSecret = async (at: At) =>
+    test.db.repo.create({
+      data: {
+        orgId: at.orgId,
+        connectionId: at.repo.connectionId,
+        fullName: "acme/secret",
+        holds: "The vault",
+      },
+    })
+
+  it("gives a private one of the organization beside a private one, and keeps it", async () => {
+    const at = await setUp()
+    await linkSecret(at)
+    const { id, issue, key } = await fix(at, { verdict: {} })
+    const { access } = await send(key, wants("acme/secret"))
+    expect(access[0]!.state).toBe("granted")
+    expect((await timeline(issue.id)).join()).toContain("which is private")
+
+    fakes.forge.branches.add(`${at.repo.fullName}:claude/task-1`)
+    await say(id, "KAIDO-WAIT: access\nThe vault.", "claude/task-1")
+    await bench.pass()
+    await bench.pass()
+    expect((await sessionOf(id)).run.readRepos).toEqual(["acme/secret"])
+  })
+
+  it("asks for that beside a public one, or on a stranger's word", async () => {
+    const open = await setUp({ fixedPrivate: false })
+    await linkSecret(open)
+    const first = await fix(open)
+    expect((await send(first.key, wants("acme/secret"))).access[0]!.state).toBe(
+      "waiting",
+    )
+
+    const closed = await setUp()
+    await linkSecret(closed)
+    const second = await fix(closed, { report: { trust: "anonymous" } })
+    expect(
+      (await send(second.key, wants("acme/secret"))).access[0]!.state,
+    ).toBe("waiting")
+  })
+
+  it("tells the session which repositories there are", async () => {
+    const at = await setUp({ fixedPrivate: false })
+    await linkSecret(at)
+    fakes.forge.repositories.push({
+      fullName: "acme/server",
+      private: false,
+      archived: false,
+      description: "Answers calls",
+    })
+    await test.db.repo.create({
+      data: {
+        orgId: at.orgId,
+        connectionId: at.repo.connectionId,
+        fullName: "acme/server",
+      },
+    })
+    const names = async (key: string | undefined) => {
+      const { said } = await send(key, { list: true })
+      return (said as { repositories?: object[] }).repositories
+    }
+    const ours = await fix(at)
+    expect(ours.task).toContain('{"list": true}')
+    expect(ours.task).toContain(PUBLIC_RULE)
+    expect(await names(ours.key)).toEqual([
+      { name: "acme/ui", private: true, holds: "Buttons", apps: [] },
+      { name: "acme/secret", private: true, holds: "The vault", apps: [] },
+      { name: "acme/server", private: false, holds: "Answers calls", apps: [] },
+    ])
+    // It asked for nothing.
+    expect(await test.db.accessRequest.count()).toBe(0)
+
+    const theirs = await fix(at, { report: { trust: "anonymous" } })
+    expect(await names(theirs.key)).toEqual([
+      { name: "acme/ui", private: true, holds: "Buttons" },
+      { name: "acme/server", private: false, holds: "Answers calls" },
+    ])
   })
 
   it("does not say yes to what cannot be seen, or is there", async () => {

@@ -14,8 +14,10 @@ import { standingOf } from "@/lib/core/fix/findings"
 import { scrub } from "@/lib/core/fix/scrub"
 import { syncIssueToForge } from "@/lib/core/forge"
 import {
+  mayBeShown,
   namingPrivate,
   readOptions,
+  refreshRepos,
   readsOf,
   sameRepo,
 } from "@/lib/core/repos/reads"
@@ -398,15 +400,20 @@ async function reviewOne(
     { persons: false },
   )
   // A report could get what is shown here said back to its writer: other apps'
-  // repositories are only for a request that trusted people alone wrote.
+  // private repositories are only for a request that trusted people alone wrote.
   const trusted = await onlyTrustedWords(db, issue)
   // One repository to fix is not also one to read.
-  const moves = trusted && !asked ? await movesFor(db, issue) : []
+  const holds = (name: string) =>
+    options.find((option) => sameRepo(option.fullName, name))?.holds ?? ""
+  const moves = (trusted && !asked ? await movesFor(db, issue) : []).map(
+    (move) => ({ ...move, holds: holds(move.fullName) }),
+  )
   const reads = options
     .filter(
       (option) =>
-        repos.length > 0 &&
-        (trusted || option.own) &&
+        // A change asked for in one repository is made nowhere else.
+        !notThere &&
+        mayBeShown(option, trusted) &&
         !(repos.length === 1 && sameRepo(repos[0]!.fullName, option.fullName)),
     )
     .slice(0, READS_OFFERED)
@@ -420,7 +427,9 @@ async function reviewOne(
           }
         : { ...option, apps: [] },
     )
-  const readNames = reads.map((option) => option.fullName)
+  // Without a repository to fix they are only there to know of.
+  const readNames =
+    repos.length > 0 ? reads.map((option) => option.fullName) : []
   const canSync =
     issue.app.pushIssuesToForge &&
     !issue.forgeUrl &&
@@ -452,7 +461,7 @@ async function reviewOne(
   const messages = reviewMessages(
     rulesMessage(issue.org.rules, issue.app.rules),
     issueMessage({
-      repos,
+      repos: repos.map((repo) => ({ ...repo, holds: holds(repo.fullName) })),
       moves,
       notThere,
       reads,
@@ -641,6 +650,15 @@ async function reviewOne(
   return ok({ kind: kind === "close" ? `close:${closeReason}` : kind })
 }
 
+/**
+ * What is public, and what each repository holds, may have changed since the
+ * last run. A review does not fail over it.
+ */
+const readAnew = (db: Db, orgId: string) =>
+  refreshRepos(db, orgId).catch((thrown: unknown) =>
+    console.warn(`[review] repositories not read: ${safeWords(thrown)}`),
+  )
+
 async function carryOut(
   db: Db,
   run: ReviewRun,
@@ -653,6 +671,7 @@ async function carryOut(
   let error: string | null = null
   let failures = 0
   let cutOff = false
+  await readAnew(db, run.orgId)
   for (const [i, { id, number }] of issues.entries()) {
     try {
       if (i > 0) {
@@ -859,6 +878,7 @@ export async function reviewIssue(
     )
   }
   const model = modelOf(db, config, issue.org.model, true)
+  await readAnew(db, issue.orgId)
   // Under the lock, so that a second press finds the first one's run.
   const run = await withIssueLock(issue.id, async () => {
     if (await isBeingReviewed(db, issue, new Date())) return null

@@ -346,6 +346,16 @@ export const listRepositories = defineAction({
         ),
         provider,
         fullName: z.string(),
+        holds: z
+          .string()
+          .describe(
+            "What it holds, in a person's words (describe_repository).",
+          ),
+        about: z
+          .string()
+          .describe(
+            "The forge's description of it, which counts without holds.",
+          ),
         url: z.string().nullable(),
         sync: z.enum(["none", "webhook", "polling", "error"]),
         error: z.string().nullable(),
@@ -402,6 +412,8 @@ export const listRepositories = defineAction({
           apps: row.apps.map((link) => link.app),
           provider: kind,
           fullName: row.fullName,
+          holds: row.holds,
+          about: row.about,
           url: web ? `${web}/${row.fullName}` : null,
           sync: row.syncState,
           error: row.syncError,

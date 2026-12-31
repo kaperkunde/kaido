@@ -40,6 +40,8 @@ export const ACCESS = {
       `Fix run #${run} gets ${name}, which is on the app's list: ${why}`,
     open: (run: number, name: string, why: string) =>
       `Fix run #${run} gets ${name}, which is public: ${why}`,
+    inside: (run: number, name: string, why: string) =>
+      `Fix run #${run} gets ${name}, which is private like the repository it works on: ${why}`,
     allowed: (names: string[]) => `Allowed ${list(names)} for this fix`,
     declined: (names: string[]) => `Said no to ${list(names)}`,
   },
