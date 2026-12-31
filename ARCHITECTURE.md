@@ -1890,7 +1890,9 @@ that fills a seam there must keep honouring its override.
   answers name (`pcpFetch`), and follows no redirect.
 - A fix session may use `POST /api/v1/tools` (`lib/core/fix/tool-call.ts`), with
   the key it has for `/api/v1/ask`, only if its app has `fixerTools` on when it
-  starts (`ToolKey`). It can search, read what a tool takes, ask for a
+  starts (`ToolKey`). That is on from the start, as asking gives nothing: each
+  call still needs a yes. It is off only where a person turned it off, which
+  outlives a disconnect. The session can search, read what a tool takes, ask for a
   call and read what came of one. Only tools of the servers in PCP have a name
   here (`TOOL_NAME`): PCP's own, such as its memories, do not. Pull request runs
   and runs that only reproduce may not.
@@ -1916,7 +1918,7 @@ that fills a seam there must keep honouring its override.
   the fix, each call asks all the same (`fromAnonymous` in `fix/origin.ts`, which
   follows what fixers filed). Connecting anew empties the list.
 - **What gives a fixer more is no registry action**, so no agent can do it:
-  connecting, switching an app on, allowing a tool or a call
+  connecting, switching an app on again, allowing a tool or a call
   (`lib/actions/pcp.ts`, as for trusted requesters). What takes away is one, for
   both doors. No text of a report or a session changes any of it.
 - **An agent can ask for it** (`connect_pcp`, `propose_fixer_tools`,

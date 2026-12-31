@@ -596,7 +596,8 @@ model App {
   portalKeyless             Boolean      @default(false)
   pushIssuesToForge         Boolean      @default(false)
   /// Whether its fixers may look up the connected PCP's tools and ask for them.
-  fixerTools                Boolean      @default(false)
+  /// Off only where a person turned it off.
+  fixerTools                Boolean      @default(true)
   /// The tools allowed before AllowedTool. Unused: the version before reads it,
   /// so it goes a release later (ARCHITECTURE.md, "Database").
   oldAllowedTools           String[]     @default([]) @map("allowedTools") @ignore

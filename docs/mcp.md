@@ -167,8 +167,9 @@ settings. Nothing private and no use without a limit is allowed by connecting.
 2. `get_pcp` says `connected`, or has the request under `waiting`. With neither,
    the admin said no.
 3. `propose_fixer_tools` with one or more apps, each with the tools that may run
-   without asking (`server/tool`). With no tools, an app's fixers may only ask. The
-   admin says yes to all of it at once, on the page of its `approvalUrl`.
+   without asking (`server/tool`). Fixers of every app may ask for tools once a PCP
+   is connected, so an app with no tools is only for one where somebody turned that
+   off (`enabled` in `get_fixer_tools`). The admin says yes to all of it at once, on the page of its `approvalUrl`.
    Removing one of the apps with `remove_app` ends the request.
 4. `get_fixer_tools` says for each app what it has now, and what still waits.
 

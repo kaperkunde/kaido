@@ -18,7 +18,7 @@ export const PCP = {
     "PCP no longer accepts Kaido's token, or Kaido can no longer read it. Fixers cannot use its tools until you connect again.",
   by: "Connected by",
   disconnect: "Disconnect",
-  next: "Now choose the apps whose fixers may ask for tools, on each app's Fix setup page.",
+  next: "Fixers of every app may ask for its tools now, and each call waits for a person's yes. On an app's Fix setup page you can turn that off, or allow a tool without asking.",
   /** What a sign-in came back with. */
   back: {
     connected: "Connected.",
@@ -35,7 +35,7 @@ export const PCP = {
     organization: (name: string) => `For ${name}`,
     gets: "What fixers get from it",
     getsList: [
-      "In the apps you turn it on for, they can see which tools Kaido reaches there and ask to use one.",
+      "In every app, except where you turned it off, they can see which tools Kaido reaches there and ask to use one. You can turn it off on an app's Fix setup page.",
       "No tool is allowed by connecting. Each call waits until a person says yes, unless you allow its tool for good.",
       "They never get the PCP's token. What a tool answers does go to them.",
     ],

@@ -26,7 +26,7 @@ export async function appTools(db: Db, of: Of): Promise<Result<AppTools>> {
     : fail("NOT_FOUND", pcpErrors.noApp)
 }
 
-/** A person lets an app's fixers ask. Only from a browser. */
+/** A person lets an app's fixers ask again. Only from a browser. */
 export async function turnToolsOn(db: Db, of: Of): Promise<Result<AppTools>> {
   const app = await find(db, of)
   if (!app) return fail("NOT_FOUND", pcpErrors.noApp)

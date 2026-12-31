@@ -11,7 +11,7 @@ import {
 import { registry } from "@/lib/core/actions/registry"
 import { cardOfIssue } from "@/lib/core/cards/read"
 import { overrides } from "@/lib/core/overrides"
-import { restrictTools, turnToolsOn } from "@/lib/core/pcp/apps"
+import { restrictTools } from "@/lib/core/pcp/apps"
 import { allowTool } from "@/lib/core/pcp/calls"
 import { disconnectPcp, finishPcp, startPcp } from "@/lib/core/pcp/connection"
 import { resetEnv } from "@/lib/env"
@@ -112,7 +112,6 @@ async function setUp({ withPcp = false, fixedPrivate = true } = {}) {
       },
       bench.now(),
     )
-    await turnToolsOn(test.db, { orgId, slug: app.slug })
   }
   return { repo, app, orgId: repo.orgId }
 }
