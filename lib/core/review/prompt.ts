@@ -135,7 +135,10 @@ export type PromptLimits = {
   noteChars: number
   /** The chat and the forge's comments: all of it, or none. */
   said: boolean
-  /** The repositories a fix may also read. Without them a fixer can still ask. */
+  /**
+   * The repositories a fix may also read, and those of other apps an issue may
+   * move to. Without them a fixer can still ask for one, or for a move.
+   */
   reads: boolean
 }
 
@@ -267,8 +270,10 @@ export function issueMessage(input: {
   const quoteUntrusted: typeof quote = (text, options) =>
     quote(limits ? scrub(text) : text, options)
   const otherChars = limits?.otherChars ?? OTHER_CHARS
-  const { moves = [], pulls = [] } = input
-  const reads = limits?.reads === false ? [] : (input.reads ?? [])
+  const { pulls = [] } = input
+  const others = limits?.reads !== false
+  const reads = others ? (input.reads ?? []) : []
+  const moves = others ? (input.moves ?? []) : []
   const lines = [
     `Issue #${issue.number} of ${issue.appName}`,
     `Status: ${issue.status}. Opened ${day(issue.createdAt)}.${issue.openedAt ? ` Opened again, or moved to this app, ${day(issue.openedAt)}: what was decided before did not settle it.` : ""} ${issue.reportCount} reports from ${issue.reporters} reporters, ${issue.watchers} watching.`,

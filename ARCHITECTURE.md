@@ -1566,7 +1566,7 @@ wizard does not take it for the user's own first app.
   that `chooseFixer` gives it. Among fixes the older goes first (`nextJob`). A
   paused queue holds it too, and a usage limit puts it back in line.
 - The session gets what the model gets (`session-task.ts`), cut in steps until it
-  fits the provider's limit; the rules are never cut. The list of repositories to read goes
+  fits the provider's limit; the rules are never cut. The lists of repositories to read and to move to go
   last: a fixer can still ask for one. It has no key of Kaido. It
   is told to judge from the text alone, but that is a request: a report from
   anybody reaches a session that can write to a repository before a person has

@@ -66,7 +66,8 @@ LIMITS.push(
 /** The verdict's schema without saying each field twice. */
 function shortSchema(looked: Looked, reads: boolean): JSONSchema7 {
   const schema = verdictToolSchema({
-    repoIds: looked.repoIds,
+    // Those of `moves` are not named without the list.
+    repoIds: reads ? looked.repoIds : looked.repos.map(({ id }) => id),
     canChooseDelivery: looked.canChooseDelivery,
     readNames: reads ? looked.readNames : [],
     canSync: looked.canSync,
