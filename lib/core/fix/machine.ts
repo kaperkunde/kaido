@@ -180,6 +180,7 @@ import {
   waitsForMachine,
   waitsForPermission,
 } from "./free-machine"
+import { leftBefore } from "./rest"
 import { onlyStopped, RESTARTS_MAX, restartsOf } from "./restart"
 import { BLOCKED, isLate, lateUnderWay, UPDATES_MAX } from "./late"
 import { inert, noteSection, readNote } from "./note"
@@ -671,6 +672,11 @@ async function start(
     ],
     trusted: Boolean(trusted ?? heard),
   })
+  const left = await leftBefore(
+    db,
+    run,
+    trusted?.map((row) => row.reportId) ?? null,
+  )
   const taskInput = {
     askCall,
     endTools,
@@ -728,6 +734,7 @@ async function start(
       !run.buildsOnSha
         ? run.branch
         : null,
+    left: left && (await namesPrivate(db, run, left)) ? null : left,
     waited: ended && {
       note: run.waitNote!,
       words: [
@@ -1956,7 +1963,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const found = await linked.forge.getBranch(linked.repo, branch)
   if (!found.ok) return forgeTrouble(db, run, now, found.message, overdue)
   if (!found.branch) {
-    return (await mergedAlready(db, run, now, linked, branch, overdue))
+    return (await mergedAlready(db, run, now, linked, branch, overdue, last))
       ? undefined
       : nothing("No branch was pushed.")
   }
@@ -1986,7 +1993,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const diff = await linked.forge.compare(linked.repo, run.baseBranch, branch)
   if (!diff.ok) return forgeTrouble(db, run, now, diff.message, overdue)
   if (diff.files.length === 0) {
-    return (await mergedAlready(db, run, now, linked, branch, overdue))
+    return (await mergedAlready(db, run, now, linked, branch, overdue, last))
       ? undefined
       : nothing("The branch has no changes.")
   }
@@ -2043,6 +2050,7 @@ async function mergedAlready(
   { forge, repo }: Forge,
   branch: string,
   overdue: boolean,
+  said: string | undefined,
 ): Promise<boolean> {
   // One that Kaido knows of is followed by its number.
   if (run.prNumber) return false
@@ -2055,7 +2063,14 @@ async function mergedAlready(
   if (!pr?.merged || ![run.baseBranch, run.targetBranch].includes(pr.base)) {
     return false
   }
-  await merged(db, { ...run, branch }, now, pr, `Merged into ${pr.base}`)
+  const mergeNote = readNote(said) ?? run.mergeNote
+  await merged(
+    db,
+    { ...run, branch, mergeNote },
+    now,
+    pr,
+    `Merged into ${pr.base}`,
+  )
   return true
 }
 
@@ -2849,6 +2864,7 @@ async function merged(
     {
       state: "merged",
       branch: run.branch,
+      mergeNote: run.mergeNote,
       prNumber: pr.number,
       prUrl: pr.url,
       outcome: detail,

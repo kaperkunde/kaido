@@ -5,6 +5,7 @@ import { QUESTION } from "@/lib/strings/cards"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { givenTo, wantsMove } from "@/lib/core/fix/handover"
 import { leftOutOf } from "@/lib/core/fix/keyless"
+import { restOf } from "@/lib/core/fix/rest"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
@@ -30,7 +31,7 @@ import { TRY_AGAIN } from "@/lib/strings/state"
 import { giveCard, wouldClose } from "./card"
 import { apply } from "./execute"
 import { putQuestion } from "./put-question"
-import { askToTryAgain } from "./try-again"
+import { askAboutRest, askToTryAgain } from "./try-again"
 
 const ENDED: Partial<Record<FixState, string>> = {
   merged: "Merged",
@@ -55,6 +56,17 @@ const ACTIVE: FixState[] = [
   "waiting_ci",
   "waiting_outside",
 ]
+
+/** Whether another fix of its issue is not over. */
+const othersAtWork = async (db: Db, run: FixRun): Promise<boolean> =>
+  (await db.fixRun.count({
+    where: {
+      issueId: run.issueId,
+      id: { not: run.id },
+      reproduceOnly: false,
+      state: { in: ACTIVE },
+    },
+  })) > 0
 
 /** When the run's last session started, with the task as it was then. */
 const sessionStart = (run: FixRun) => eventAt(run, "Session started")
@@ -316,11 +328,14 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
         ? `, ${ABANDON.reason[run.abandonReason]}`
         : ""
     const given = await givenTo(db, run)
+    const rest = run.reproduceOnly ? null : await restOf(db, run)
     const ending = given
       ? HANDOVER.ended(shortRepo(given.repo.fullName))
       : asksPerson(run)
         ? ABANDON.asked
-        : `${word}${why}`
+        : rest
+          ? TRY_AGAIN.inPart
+          : `${word}${why}`
     const body = `${run.reproduceOnly ? "Reproduce" : "Fix"} run #${run.number} on ${shortRepo(run.repo.fullName)}: ${ending}`
     const seen = await db.activityEntry.findFirst({
       where: { issueId: issue.id, fixRunId: run.id, body },
@@ -332,7 +347,10 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
         issue.status === "fix_running" &&
         // Its pull request waits, and the issue stays the fixer's: said once.
         run.state !== "pr_for_human") ||
-      (run.state === "merged" && issue.status !== "closed")
+      (run.state === "merged" &&
+        issue.status !== "closed" &&
+        // What is left of it is asked already.
+        !(rest && issue.status === "waiting_review"))
     if (seen && !again) return
     await db.activityEntry.create({
       data: { issueId: issue.id, type: "fix_run", fixRunId: run.id, body },
@@ -342,6 +360,11 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     if (run.reproduceOnly) return
     if (run.state === "merged") {
       if (issue.status === "closed") return
+      if (rest) {
+        // Another fix at work may do the rest.
+        if (await othersAtWork(db, run)) return
+        return askAboutRest(db, run, rest)
+      }
       await db.issue.update({
         where: { id: issue.id },
         data: { status: "closed", closeReason: "fixed", closedAt: new Date() },
@@ -369,15 +392,7 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
     ) {
       return
     }
-    const others = await db.fixRun.count({
-      where: {
-        issueId: issue.id,
-        id: { not: run.id },
-        reproduceOnly: false,
-        state: { in: ACTIVE },
-      },
-    })
-    if (others > 0) return
+    if (await othersAtWork(db, run)) return
     if (given && (await handOver(db, issue, given))) return
     if (run.state === "abandoned" || run.state === "paused") {
       return abandoned(db, run, issue)

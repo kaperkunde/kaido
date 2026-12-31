@@ -30,7 +30,13 @@ import {
   FINDINGS_MAX,
   readFindings,
 } from "@/lib/core/fix/findings"
-import { NOTE_MARK, NOTE_MAX, readNote } from "@/lib/core/fix/note"
+import {
+  NOTE_MARK,
+  NOTE_MAX,
+  readNote,
+  STILL_OPEN,
+  STILL_OPEN_MAX,
+} from "@/lib/core/fix/note"
 import { readOutside } from "@/lib/core/fix/outside"
 import { readWait } from "@/lib/core/fix/wait"
 import { readPackageName } from "@/lib/core/repos/npm"
@@ -172,7 +178,15 @@ const note = {
   could_break: part("What may change for users of this code.").optional(),
   not_checked: part("What you could not check.").optional(),
 }
-type Note = z.infer<z.ZodObject<typeof note>>
+/** Only of an issue's fix: a pull request has no issue to keep open. */
+const stillOpen = {
+  still_open: words(STILL_OPEN_MAX, "What is left of the issue.")
+    .optional()
+    .describe(
+      "Only for a change that helps and does not solve the issue: what this issue asks for and your change does not do, and what has to happen for it. The issue then stays open after the merge, and a person decides about the rest. Else leave it out: the merge closes the issue.",
+    ),
+}
+type Note = z.infer<z.ZodObject<typeof note & typeof stillOpen>>
 
 const LABELS: [keyof Note, string][] = [
   ["protected", "Protected"],
@@ -182,6 +196,7 @@ const LABELS: [keyof Note, string][] = [
   ["different", "Different"],
   ["could_break", "Could break"],
   ["not_checked", "Not checked"],
+  ["still_open", STILL_OPEN],
 ]
 
 const noteText = (given: Note) =>
@@ -531,6 +546,7 @@ const handOverChange = defineTool({
   input: z.object({
     key,
     ...note,
+    ...stillOpen,
     what: part("What changes for users, in plain words."),
     problems,
   }),

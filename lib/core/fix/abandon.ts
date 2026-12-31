@@ -13,6 +13,7 @@ import {
   type Said,
 } from "./ask"
 import { answerHeld } from "./question"
+import { mayRead } from "./rest"
 import { scrub } from "./scrub"
 import { eventAt } from "./store"
 
@@ -272,15 +273,7 @@ export async function askedBefore(
   trustedReportIds: string[] | null,
 ): Promise<string | null> {
   const found = await stopped(db, run.issueId, run.id)
-  if (!found) return null
-  if (
-    run.trustedPerson !== null &&
-    !(
-      found.trustedPerson !== null &&
-      found.trustedReportIds.every((id) => trustedReportIds?.includes(id))
-    )
-  ) {
-    return null
-  }
-  return found.abandonNote
+  return found && mayRead(run, found, trustedReportIds)
+    ? found.abandonNote
+    : null
 }

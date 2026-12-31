@@ -118,6 +118,8 @@ export type TaskInput = Instructions & {
   pushed?: string | null
   /** What else is under way here. The first to go when there is no room. */
   others?: OtherWork | null
+  /** What the issue's last merged fix left open. Untrusted. */
+  left?: string | null
   /** An earlier session of the run waited: its untrusted note, and what now. */
   waited?: { note: string; words: string } | null
   /** It is about a workflow or check that fails on a main branch. */
@@ -229,6 +231,12 @@ function earlier(input: TaskInput): string[] {
         ? "A first session wrote this about its failing test."
         : "A first session tried to reproduce this with a failing test and could not, or its test could not be used. This is what it wrote.",
       quote(input.testNote, "reproducer's note", SUMMARY_MAX),
+    )
+  }
+  if (input.left) {
+    said.push(
+      "An earlier fix for this issue is merged and in the code. Its session wrote this about what it left open. Check it against the code, do only what is still missing, and do not make the merged change again.",
+      quote(input.left, "earlier session", SUMMARY_MAX),
     )
   }
   if (input.waited) {
@@ -507,7 +515,8 @@ export const teamComment = (body: string, number: number) =>
  * how to wait for a command, a CI job, an issue or a pull request, how to tell
  * of a problem elsewhere or ask for a change in another repository, and the
  * repository's own files: the session starts with those of its branch.
- * It also leaves out what to do about a log the session cannot open.
+ * It also leaves out what to do about a log the session cannot open, and when
+ * to say that a part of the issue is still open.
  */
 function assemble(input: TaskInput, short: boolean) {
   const reproducing = input.step === "reproduce"
@@ -586,7 +595,7 @@ function assemble(input: TaskInput, short: boolean) {
           ...(input.toolCall && !short
             ? [toolRules(input.toolCall, input.toolsNamed)]
             : []),
-          noteRules(input.confidential),
+          noteRules(input.confidential, short),
           ...(short ? [] : [findingRules(true), CHANGE_RULES]),
         ]),
   ].filter((line) => line !== null)
