@@ -1280,9 +1280,11 @@ wizard does not take it for the user's own first app.
 - `KAIDO-ISSUE: owner/name` is one that belongs in another repository and that
   the run's own work does without (`FixerFinding.aside`), like code to share or
   the same bug there. It goes to the app of that repository, as a change asked
-  for does ([below](#a-change-in-another-repository)), but a fix always waits for
-  a person: neither `fixFindings` nor `Repo.companions` speaks for it, and its
-  session is not told that another fix needs it. With `Wait: yes` it is such a
+  for does ([below](#a-change-in-another-repository)). `fixFindings` speaks for
+  it as for a finding in the run's own repository, `Repo.companions` does not. A
+  person is still asked where the fix is not for that repository alone, or
+  another app that uses it always asks (`foundThere`). Its session is not told
+  that another fix needs it. With `Wait: yes` it is such a
   change, whatever the mark.
 - One that went to the wrong app does not move. A person has it filed anew for
   the right one (`refile_fixer_issue`, `lib/core/fix/refile.ts`), with a text

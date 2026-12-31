@@ -81,6 +81,7 @@ it("says what held a suggestion back", async () => {
     [UNTRUSTED_APPROVAL, WHY_ISSUE.untrusted],
     [KEYLESS_APPROVAL, WHY_ISSUE.keyless],
     [FINDING.approval, WHY_ISSUE.finding],
+    [FINDING.elsewhereOff, WHY_ISSUE.aside],
     [READS.approval, WHY_ISSUE.reads],
     [UNANSWERED, WHY_ISSUE.noAnswer],
   ] as const) {

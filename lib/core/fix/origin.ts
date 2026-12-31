@@ -5,15 +5,21 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { UNTRUSTED_APPROVAL } from "@/lib/strings/review"
 
-import { approvedAhead, askedElsewhere, notListed } from "./companion"
+import {
+  approvedAhead,
+  askedElsewhere,
+  foundThere,
+  notListed,
+} from "./companion"
 import { fromFixer, sendKeys } from "./findings"
 
 /**
  * Why a person approves a fix that the AI issue reviewer wants, or null: the
  * fixer filed the issue, or a part of it, and gives itself no work, unless the
- * organization lets it and it all began with somebody trusted. For a change in
- * another repository only an admin's approval ahead for `repoId` lets it: never
- * where that is null, as it is not known yet what is fixed.
+ * organization lets it and it all began with somebody trusted. That goes for
+ * what it only found in another repository too. For a change that its work needs
+ * there, only an admin's approval ahead for `repoId` lets it. Neither where that
+ * is null, as it is not known yet what is fixed.
  */
 export async function findingNeedsPerson(
   db: Db,
@@ -22,8 +28,7 @@ export async function findingNeedsPerson(
 ): Promise<string | null> {
   if (!(await fromFixer(db, issueId))) return null
   const elsewhere = await askedElsewhere(db, issueId)
-  if (elsewhere === "aside") return FINDING.elsewhereApproval
-  if (elsewhere) {
+  if (elsewhere === "needed") {
     return repoId !== null &&
       (await approvedAhead(db, issueId, repoId)) &&
       (await fromTrusted(db, issueId))
@@ -34,7 +39,12 @@ export async function findingNeedsPerson(
     where: { id: issueId },
     select: { org: { select: { fixFindings: true } } },
   })
-  if (!org.fixFindings) return FINDING.approval
+  if (!org.fixFindings) {
+    return elsewhere ? FINDING.elsewhereOff : FINDING.approval
+  }
+  if (elsewhere && !(repoId && (await foundThere(db, issueId, repoId)))) {
+    return FINDING.elsewhereApproval
+  }
   return (await fromTrusted(db, issueId)) ? null : FINDING.origin
 }
 

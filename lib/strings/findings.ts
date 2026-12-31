@@ -95,6 +95,9 @@ export const FINDING = {
     "Something else than that setting has a person asked here. Approve it without allowing the next ones.",
   elsewhereApproval:
     "The fixer found this while it worked in another repository, and does not need it there. A yes starts a session of its own here; this repository’s own checks and merge rules hold.",
+  /** The same, where only the setting may be in the way. */
+  elsewhereOff:
+    "The fixer found this while it worked in another repository. It does not need it there, so a person approves a fix for it. “Fix what the fixer files itself” under Rules lets such fixes start without you where the work began with somebody trusted.",
   /** The change is for a repository that Kaido does not fix now. */
   notThere:
     "This asks for a change in a repository that Kaido does not fix now, so it cannot be done there. Link that repository to this app and turn fixing on for it, or decide without it.",

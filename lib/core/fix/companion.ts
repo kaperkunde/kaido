@@ -152,6 +152,25 @@ export const othersAsk = async (db: Db, repoId: string, appId: string) =>
 export const ownPlace = async (db: Db, repoId: string, appId: string) =>
   (await appUses(db, appId, repoId)) && !(await othersAsk(db, repoId, appId))
 
+/**
+ * Whether a fix in `repoId` is for what was found there and nowhere else, and no
+ * other app that uses it always asks.
+ */
+export async function foundThere(
+  db: Db,
+  issueId: string,
+  repoId: string,
+): Promise<boolean> {
+  const asked = await changeAskedOf(db, issueId)
+  const target = await db.repo.findUnique({ where: { id: repoId } })
+  if (!asked || !target || !sameRepo(asked, target.fullName)) return false
+  const { appId } = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    select: { appId: true },
+  })
+  return !(await othersAsk(db, repoId, appId))
+}
+
 type Asker = Prisma.RepoGetPayload<typeof repo>
 
 /**

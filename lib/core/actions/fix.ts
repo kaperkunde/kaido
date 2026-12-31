@@ -263,7 +263,7 @@ export const finding = z.object({
   aside: z
     .boolean()
     .describe(
-      "With repository: the run only found it there, and its own work does without it. A fix for it always waits for a person.",
+      "With repository: the run only found it there, and its own work does without it. A fix for it starts without a person only with fixFindings (get_rules).",
     ),
   title: z.string(),
   text: z.string(),
