@@ -1316,19 +1316,31 @@ wizard does not take it for the user's own first app.
 - The name counts only for a repository that the organization linked and has
   fixing on for. Another stays on the run (`no_repo`). It is kept on the finding
   and not in the report, which others may read.
-- A person approves it, whatever the session says. `Repo.companions` approves
-  ahead: for changes asked for by fixes in that one repository, in the ones
+- A person approves it, whatever the session says, unless the app of the first
+  fix's issue uses that repository too: triage could send a fix there as well
+  (`ownPlace`), so none is asked where it began with somebody trusted and no other
+  app of it always asks. For the others `Repo.companions` approves ahead: for changes asked for by fixes in that one repository, in the ones
   listed, not the other way round. Like `fixFindings` it needs a start with
   somebody trusted, and the target app's "always ask" goes before it.
   `fixFindings` never stands in for it: a repository not listed waits for a
   person. Where the repository asked for can no longer be fixed, the reviewer is
   offered none, and a person hears why. It lifts no hold: what a repository that may be private asks of an app others can see waits
   for a person who reads it.
-- A fix's own session may make the matching change itself in the other
-  repositories of its app, which it starts with (`lib/core/fix/paired.ts`): one
-  more branch there, `claude/extra-kaido-<issue>`, and one pull request that it
-  opens. With `Repo.companionsInSession` (off at first) also in those companions
-  that triage or a person marked with `changes`. Only where a change by a session of its own would start
+- Where that setting is all that has a person asked (`aheadFrom`), the card has
+  "Always allow" beside the yes, which adds the repository to it
+  (`allowAhead` of `approve_review`).
+- The parts of one request are made one after the other, each by a session in its
+  own repository's environment, as one session can seldom build and test, say, a
+  server and a phone app. Triage names every other repository that needs a part
+  with `changes`, and the first session asks for each. Kaido does not start such
+  a fix before the issue that asked for it is solved (`comesAfter`,
+  `issue-wait.ts`), unless that one waits for it. A person's Fix starts it at
+  once.
+- With `Repo.companionsInSession` (off at first) the first session makes the
+  matching change itself (`lib/core/fix/paired.ts`): one more branch there,
+  `claude/extra-kaido-<issue>`, and one pull request that it opens. That goes for
+  the companions its app uses too, and those that triage or a person marked with
+  `changes`. Only where a change by a session of its own would start
   without a person too: it began with somebody trusted, no other app of that
   repository always asks, and nothing private could get into the open. So a fix in a
   private repository asks for a change in a public one. Not for a
@@ -1341,15 +1353,17 @@ wizard does not take it for the user's own first app.
   from its rules, reports or comments (`fitPairs`, `machine.ts`). In every
   other case the session asks, as above. It is an instruction, not a lock.
 - Order: with `Wait: yes` the first run waits until the other change is in, and
-  goes on by itself. Without it, the first is delivered, and the task of the
-  second says which issue to wait for if it has to come after. A no, or 14 days,
+  goes on by itself. Without it, the first is delivered, and the second waits.
+  Where a person started that one at once, its task says which issue to wait for
+  if it has to come after. A no, or 14 days,
   gives the first run's question to a person.
 - `Interface:` in the block has the exact names both sides use, and `After:` says
   that the change there must come second: `this fix`, or an npm package whose new
   version it needs. Both stay in the finding's text, so the second session reads
   them in its report. `After:` also becomes a rule of its task (`originRule`),
   with the line to wait with, also once the first fix is merged and only the
-  release may be missing. It is an instruction: Kaido starts the session anyway.
+  release may be missing. Kaido itself
+  waits only for the first fix, not for the release.
 - The same title again in that run with another interface replaces the words of
   the report (`passOn`, `findings.ts`). A fix that starts later has them, and a
   session at work gets them once, quoted (`changed.ts`, `FixRun.toldChangeAt`).
@@ -1383,14 +1397,22 @@ wizard does not take it for the user's own first app.
   (`lib/core/fix/handover.ts`). Where the issue's app uses that repository, the
   issue stays one: the run ends as `abandoned`, with `KAIDO-HANDOVER:` ahead of
   its note, and `fixRunSettled` puts a fix there through `apply`, like a verdict
-  of the reviewer. A person approves it, unless `Repo.companions` lists the
-  repository, it began with somebody trusted, and the session read nothing
-  private that others could see there. The same is looked at when that fix
+  of the reviewer. It needs a person unless it began with somebody trusted, the session read
+  nothing private that others could see there, and no other app of that
+  repository always asks (or `Repo.companions` lists it). The same is looked at when that fix
   starts. A repository that had a fix run for the issue does not get it back: a
   person is asked. The run that starts there lands as usual: a handover is no
   question that nobody answered. Commits already pushed here stay, and the run
   names their branch. Where only another app uses the repository, it is a change
   with `Wait: yes`, as what one app's users sent stays with that app.
+- What a merged fix leaves open (`lib/core/fix/rest.ts`) goes on where its note
+  names another repository as `owner/name`, in the same way and under the same
+  conditions, once for each repository of the app. Not where the run asked for a
+  change there: the issue for that has it. A person is asked where the run filed
+  an issue that may be the same, and the fix is then suggested in the repository
+  that was named, never again in the one that is done. Where only another app uses
+  it, the issue would move there. Where fixing is off for it, the card says so and
+  links to its fix setup.
 
 ## Who judges a report
 
@@ -1596,8 +1618,7 @@ organization's, and those linked to it.
   such a title or summary is not used. What it says about one in other words is
   not found.
 - A person may name any repository the GitHub App sees; the screen warns.
-- The reviewer can mark one with `changes`: the fix needs a change there too. It
-  is still only read, but for a pair
+- The reviewer can mark one with `changes`: the fix needs a change there too. A request with several parts has all its other repositories marked so. Each is still only read, but for a pair
   ([above](#a-change-in-another-repository)). The session asks for that change with `KAIDO-CHANGE`, and
   it gets an issue and a session of its own. What a run starts with is on the
   issue's timeline.

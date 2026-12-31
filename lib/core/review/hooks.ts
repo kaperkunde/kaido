@@ -3,9 +3,9 @@ import { summaryOr } from "@/lib/core/cards/words"
 import type { Ask } from "@/lib/core/contracts/ask"
 import { QUESTION } from "@/lib/strings/cards"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
-import { givenTo, wantsMove } from "@/lib/core/fix/handover"
+import { givenTo, handedOver, wantsMove } from "@/lib/core/fix/handover"
 import { leftOutOf } from "@/lib/core/fix/keyless"
-import { restOf } from "@/lib/core/fix/rest"
+import { type Rest, restOf } from "@/lib/core/fix/rest"
 import { asksPerson } from "@/lib/core/fix/states"
 import { eventAt } from "@/lib/core/fix/store"
 import { hasNews } from "@/lib/core/intake/exact"
@@ -257,6 +257,26 @@ async function askAboutNews(
 }
 
 /**
+ * What a merged fix left belongs in another repository of its app: it goes on
+ * there, unless a person has to say so. False: they are asked about it.
+ */
+async function goesOnThere(
+  db: Db,
+  issue: Issue,
+  { open, place, mayGoOn }: Rest,
+): Promise<boolean> {
+  if (!open || !place?.fixingEnabled || !mayGoOn) return false
+  const handed = await handedOver(db, issue.id, place.id)
+  if (!handed || handed.needsPerson) return false
+  return handOver(
+    db,
+    issue,
+    { repo: place, words: open },
+    TRY_AGAIN.goesOnIn(place.fullName, oneLine(open, 600)),
+  )
+}
+
+/**
  * The fixer gave the issue to another repository of its app. That is a verdict
  * like the reviewer's, so all that holds one back holds here too (`apply`).
  * False: it cannot go there any more.
@@ -265,6 +285,7 @@ async function handOver(
   db: Db,
   issue: Issue,
   { repo, words }: { repo: Repo; words: string },
+  reasoning = HANDOVER.reason(repo.fullName, oneLine(words, 600)),
 ): Promise<boolean> {
   await db.issue.update({ where: { id: issue.id }, data: { status: "open" } })
   const applied = await apply(
@@ -275,7 +296,7 @@ async function handOver(
       decision: {
         kind: "fix",
         repoId: repo.id,
-        reasoning: HANDOVER.reason(repo.fullName, oneLine(words, 600)),
+        reasoning,
       },
     },
     { byFixer: true },
@@ -363,6 +384,7 @@ export async function fixRunSettled(db: Db, fixRunId: string): Promise<void> {
       if (rest) {
         // Another fix at work may do the rest.
         if (await othersAtWork(db, run)) return
+        if (await goesOnThere(db, issue, rest)) return
         return askAboutRest(db, run, rest)
       }
       await db.issue.update({

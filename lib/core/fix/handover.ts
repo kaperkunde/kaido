@@ -1,13 +1,14 @@
 import { movesTo } from "@/lib/core/issues/move"
-import { sameRepo } from "@/lib/core/repos/reads"
+import { namesRepo, sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixRun, Repo } from "@/lib/generated/prisma/client"
 import { HANDOVER } from "@/lib/strings/findings"
 
 import { readAbandon } from "./abandon"
 import { readAsk } from "./ask"
-import { changeableRepo } from "./companion"
+import { changeableRepo, ownPlace } from "./companion"
 import { readsPublic, type Told } from "./findings"
+import { readStillOpen } from "./note"
 import { fromTrusted } from "./origin"
 
 /**
@@ -18,6 +19,9 @@ import { fromTrusted } from "./origin"
  * person is asked whether the issue moves to that app (`issues/move.ts`). Else
  * it stays an ordinary change: an issue of its own there, for which this one
  * waits.
+ *
+ * What a merged fix leaves for another repository of its app goes there in the
+ * same way (`rest.ts`).
  */
 
 /** Kaido writes it ahead of the note of a run that gave its issue away. */
@@ -129,12 +133,26 @@ export async function givenTo(
   return repo ? { repo, words: read.words } : null
 }
 
+/** Whether a run gave its issue, or what it left of it, to this repository. */
+function gaveTo(
+  run: Pick<FixRun, "repoId" | "state" | "abandonNote" | "mergeNote">,
+  target: Pick<Repo, "id" | "fullName">,
+): boolean {
+  const read = readNoteOf(run)
+  if (read) return sameRepo(target.fullName, read.name)
+  return (
+    run.state === "merged" &&
+    run.repoId !== target.id &&
+    namesRepo(readStillOpen(run.mergeNote) ?? "", target.fullName)
+  )
+}
+
 /**
  * Whether the issue's last run gave it to `repoId`, and then why a person
  * approves a fix there. The session has read public text, so as for any change
- * in another repository only an admin's approval ahead (`Repo.companions`)
- * lets it start alone, where it all began with somebody trusted and nothing
- * private can come along. `except`: the run that is about to start there. `by`:
+ * in another repository it starts alone only in one of the issue's app, or one
+ * an admin approved ahead (`Repo.companions`), where it all began with somebody
+ * trusted and nothing private can come along. `except`: the run that is about to start there. `by`:
  * the run that gave it.
  */
 export async function handedOver(
@@ -144,12 +162,16 @@ export async function handedOver(
   except?: string,
 ): Promise<{ by: string; needsPerson: string | null } | null> {
   const run = await latest(db, issueId, except)
-  const read = run && readNoteOf(run)
-  if (!read) return null
+  if (!run) return null
   const target = await db.repo.findUnique({ where: { id: repoId } })
-  if (!target || !sameRepo(target.fullName, read.name)) return null
+  if (!target || !gaveTo(run, target)) return null
+  const { appId } = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    select: { appId: true },
+  })
   const free =
-    run.repo.companions.some((name) => sameRepo(name, target.fullName)) &&
+    (run.repo.companions.some((name) => sameRepo(name, target.fullName)) ||
+      (await ownPlace(db, repoId, appId))) &&
     (target.private === true || (await readsPublic(db, { fix: run }))) &&
     (await fromTrusted(db, issueId))
   return { by: run.id, needsPerson: free ? null : HANDOVER.approval }

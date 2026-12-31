@@ -573,7 +573,9 @@ describe("without a PCP", () => {
     expect((await timeline(issue.id)).join("\n")).toContain(
       ACCESS.activity.read("acme/ui", true, "Its rules."),
     )
-    expect(task).toContain("A change may be needed there too")
+    expect(task).toContain(
+      "Triage expects that a part of this issue belongs there",
+    )
   })
 
   it("gives a private one only to a session where it may be", async () => {

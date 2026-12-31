@@ -134,7 +134,7 @@ const problems = z
         .union([z.literal("this fix"), line(214, "An npm name.")])
         .optional()
         .describe(
-          "For repository, without aside, wait and whole: only if the change there must come after yours. `this fix`: once yours is live. Or the npm name of a package from here that it needs a new version of.",
+          "For repository, without aside, wait and whole, as the change there then comes after yours. `this fix`: once yours is live. Or the npm name of a package from here that it needs a new version of.",
         ),
       aside: z
         .boolean()
@@ -187,7 +187,7 @@ const stillOpen = {
   still_open: words(STILL_OPEN_MAX, "What is left of the issue.")
     .optional()
     .describe(
-      "Only for a change that helps and does not solve the issue: what this issue asks for and your change does not do, and what has to happen for it. The issue then stays open after the merge, and a person decides about the rest. Else leave it out: the merge closes the issue.",
+      "Only for a change that helps and does not solve the issue: what this issue asks for and your change does not do, and what has to happen for it. The issue then stays open after the merge, and a person decides about the rest. A part in another repository is asked for with problems, and is then not still open; if you cannot, name that repository as owner/name. Else leave it out: the merge closes the issue.",
     ),
 }
 type Note = z.infer<z.ZodObject<typeof note & typeof stillOpen>>

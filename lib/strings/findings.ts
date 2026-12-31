@@ -89,7 +89,10 @@ export const FINDING = {
 
   /** Why a person approves a fix. */
   changeApproval:
-    "Another repository’s fix needs this change. A yes starts a session of its own that pushes one branch here and nothing else; this repository’s own checks and merge rules hold, and the session that asked gets no access.",
+    "Another repository’s fix needs this change. A yes starts a session of its own that pushes one branch here and nothing else; this repository’s own checks and merge rules hold, and the session that asked gets no access. “Changes in other repositories” in the fix setup of the repository that asked lets such changes start without you.",
+  /** Nothing but that setting has a person asked. */
+  notAhead:
+    "Something else than that setting has a person asked here. Approve it without allowing the next ones.",
   elsewhereApproval:
     "The fixer found this while it worked in another repository, and does not need it there. A yes starts a session of its own here; this repository’s own checks and merge rules hold.",
   /** The change is for a repository that Kaido does not fix now. */

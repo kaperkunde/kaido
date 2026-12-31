@@ -1,4 +1,5 @@
 import { WAIT_MARK } from "@/lib/core/fix/waits"
+import { appUses } from "@/lib/core/repos/links"
 import { LIVE } from "@/lib/core/apps/live"
 import { shortRepo } from "@/lib/core/issues/labels"
 import { readPackageName } from "@/lib/core/repos/npm"
@@ -19,7 +20,9 @@ import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
  * own in the other repository, with that one's protected paths, checks and way
  * to land. It is filed, waited for and approved like all a fixer files
  * (`findings.ts`), but for one thing: an admin may approve such changes ahead,
- * for one repository on behalf of one other (`Repo.companions`).
+ * for one repository on behalf of one other (`Repo.companions`). Between the
+ * repositories of one app nobody has to. The one that asked goes first
+ * (`comesAfter`, `issue-wait.ts`).
  */
 
 export const CHANGE_MARK = "KAIDO-CHANGE:"
@@ -31,11 +34,12 @@ export const CHANGE_RULES = [
   "Title: <the change in one plain line>",
   "Needed: <why your fix needs it>",
   "Change: <what has to change there, and what does not>",
-  "After: <only if it must come after yours, without Wait: `this fix`, or the npm name it needs from here>",
+  "After: <only without Wait: `this fix`, or the npm name it needs from here>",
   "Interface: <exact names both sides use: functions, arguments, fields, literal strings, paths>",
   "Package: <npm name, if you need a new version of one>",
   "Wait: yes",
   "  A session of its own makes it there, on its own branch and pull request, once a person or the team's settings allow it. You get no access to it.",
+  "  Without Wait it starts by itself once yours is merged. So do your part here, and name nothing of it as still open.",
   "  Wait is only for when you end with needs_person because your fix cannot be made or merged before that change. You then go on by yourself once it is merged, and the package published. Else leave the line out, push your fix, and say in your note which change belongs to it.",
   "  If the whole issue belongs there and nothing is to change here, push nothing, end with needs_person and write `Whole: yes` instead of `Wait: yes`: Kaido then hands the issue over, or asks the team whether it moves there. Neither needs a form.",
   "  Write it for somebody who works there and may not see this repository: no secrets, code from here beyond the interface, links, addresses or names of people, and nothing copied from a report. If the interface changes later, end with the block again, same title.",
@@ -129,40 +133,75 @@ export async function changeAskedOf(
     : null
 }
 
-const from = {
-  select: { repo: { select: { orgId: true, companions: true } } },
-} satisfies Prisma.FixRunDefaultArgs
+const repo = {
+  select: { id: true, orgId: true, fullName: true, companions: true },
+} satisfies Prisma.RepoDefaultArgs
+
+/** Whether an app that uses the repository, other than this one, always asks. */
+export const othersAsk = async (db: Db, repoId: string, appId: string) =>
+  (await db.app.count({
+    where: {
+      ...LIVE,
+      id: { not: appId },
+      alwaysReviewFixes: true,
+      repos: { some: { repoId } },
+    },
+  })) > 0
+
+/** Whether triage could send this app's fix there by itself. */
+export const ownPlace = async (db: Db, repoId: string, appId: string) =>
+  (await appUses(db, appId, repoId)) && !(await othersAsk(db, repoId, appId))
+
+type Asker = Prisma.RepoGetPayload<typeof repo>
 
 /**
- * Whether an admin approved ahead that every repository which asked for this
- * change may have one made in `repoId`. That is for what a fix needs, not for
- * what one only found.
+ * The repositories that asked for this change and may not have one made in
+ * `repoId` without a person: no admin listed it there, and it is not another
+ * one of the app whose issue the fix is for. Null: that is not all that is in
+ * the way. It is for what a fix needs, not for what one only found.
  */
-export async function approvedAhead(
+export async function notListed(
   db: Db,
   issueId: string,
   repoId: string,
-): Promise<boolean> {
+): Promise<{ target: string; askers: Asker[] } | null> {
   const target = await db.repo.findUnique({ where: { id: repoId } })
   const rows = await db.fixerFinding.findMany({
     where: { issueId },
-    select: { repository: true, aside: true, fixRun: from, pullRun: from },
+    select: {
+      repository: true,
+      aside: true,
+      fixRun: { select: { repo, issue: { select: { appId: true } } } },
+      pullRun: { select: { repo } },
+    },
   })
-  return (
-    target !== null &&
-    rows.length > 0 &&
-    rows.every(({ repository, aside, fixRun, pullRun }) => {
-      const asker = (fixRun ?? pullRun)?.repo
-      return (
-        repository !== null &&
-        !aside &&
-        sameRepo(repository, target.fullName) &&
-        asker?.orgId === target.orgId &&
-        asker.companions.some((name) => sameRepo(name, target.fullName))
-      )
-    })
-  )
+  if (!target || rows.length === 0) return null
+  const askers = new Map<string, Asker>()
+  for (const { repository, aside, fixRun, pullRun } of rows) {
+    const asker = (fixRun ?? pullRun)?.repo
+    if (
+      repository === null ||
+      aside ||
+      !sameRepo(repository, target.fullName) ||
+      asker?.orgId !== target.orgId
+    ) {
+      return null
+    }
+    const free =
+      asker.companions.some((name) => sameRepo(name, target.fullName)) ||
+      (fixRun !== null && (await ownPlace(db, repoId, fixRun.issue.appId)))
+    if (!free) askers.set(asker.id, asker)
+  }
+  return { target: target.fullName, askers: [...askers.values()] }
 }
+
+/** Whether every repository that asked for this change may have it made there. */
+export const approvedAhead = async (
+  db: Db,
+  issueId: string,
+  repoId: string,
+): Promise<boolean> =>
+  (await notListed(db, issueId, repoId))?.askers.length === 0
 
 /**
  * Whether what a session wrote names a repository that may be private, where

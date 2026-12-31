@@ -7,6 +7,7 @@ import { applyDecision } from "@/lib/core/review/execute"
 import { fixRunSettled } from "@/lib/core/review/hooks"
 import { QUESTION } from "@/lib/strings/cards"
 import { TRY_AGAIN } from "@/lib/strings/state"
+import { paths } from "@/lib/core/urls"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -225,7 +226,7 @@ describe("a merged fix", () => {
       status: "waiting_review",
       verdicts: [
         {
-          reasoning: TRY_AGAIN.needs(at.shared.fullName, title),
+          reasoning: `${TRY_AGAIN.needs(at.shared.fullName, title)}. ${TRY_AGAIN.notSetUp(at.shared.fullName)}`,
           recommended: { kind: "close", reason: "fixed" },
         },
       ],
@@ -233,6 +234,11 @@ describe("a merged fix", () => {
     const shown = await card(at)
     expect(shown?.question).toBe(QUESTION.close_fixed)
     expect(shown?.summary).toContain(title)
+    expect(shown?.answers).toContainEqual(
+      expect.objectContaining({
+        act: { do: "open", url: paths.fixSetup(at.shared.id) },
+      }),
+    )
   })
 
   it("closes it when what is not filed is a matter of its own", async () => {
@@ -263,6 +269,141 @@ describe("a merged fix", () => {
     expect(asked!.reasoning).toContain(OPEN)
     expect(asked!.reasoning).toContain(TRY_AGAIN.unfiled(2))
     expect((await card(at))?.summary).toContain("2 problems")
+  })
+
+  describe("whose rest belongs in another repository", () => {
+    /** Another repository of the same app. */
+    const phone = (at: At, data = {}) =>
+      makeRepo(test.db, {
+        orgId: at.orgId,
+        appId: at.issue.appId,
+        private: true,
+        ...data,
+      })
+    const rest = (repo: { fullName: string }) =>
+      `${NOTE}\nStill open: the button in ${repo.fullName}.`
+    const trust = (at: At) =>
+      test.db.report.updateMany({
+        where: { issueId: at.issue.id },
+        data: { channel: "api", trust: "unverified_email" },
+      })
+
+    it("goes on there by itself, once, and then closes", async () => {
+      const at = await setUp()
+      await trust(at)
+      const app = await phone(at)
+      await mergedWith(at, rest(app))
+      const issue = await issueOf(at)
+      expect(issue).toMatchObject({ status: "fix_running", verdicts: [] })
+      expect(issue.fixRuns).toMatchObject([{}, { repoId: app.id }])
+      await fixRunSettled(test.db, at.id)
+      await pass()
+      const second = (await issueOf(at)).fixRuns[1]!
+      expect(second.state).toBe("session_running")
+      expect(await taskOf(second.id)).toContain(
+        "is merged, in another repository of the team",
+      )
+      // It names the first one back: nobody is sent to and fro.
+      await mergedWith({ ...at, repo: app }, rest(at.repo), second.id)
+      expect(await issueOf(at)).toMatchObject({
+        status: "waiting_review",
+        fixRuns: [{}, {}],
+        verdicts: [{ recommended: { kind: "fix", repoId: at.repo.id } }],
+      })
+    })
+
+    it("asks about it there where a stranger reported it", async () => {
+      const at = await setUp()
+      const app = await phone(at)
+      await test.db.report.updateMany({
+        where: { issueId: at.issue.id },
+        data: { channel: "portal", trust: "anonymous" },
+      })
+      await mergedWith(at, rest(app))
+      expect(await issueOf(at)).toMatchObject({
+        status: "waiting_review",
+        fixRuns: [{}],
+        verdicts: [{ recommended: { kind: "fix", repoId: app.id } }],
+      })
+    })
+
+    it("asks where something private could come along", async () => {
+      const at = await setUp()
+      await trust(at)
+      const app = await phone(at, { private: false })
+      await mergedWith(at, rest(app))
+      expect(await issueOf(at)).toMatchObject({
+        status: "waiting_review",
+        fixRuns: [{}],
+      })
+    })
+
+    it("leaves it to the issue that has it already", async () => {
+      const at = await setUp()
+      await trust(at)
+      const app = await phone(at)
+      await mergedWith(
+        at,
+        `${rest(app)}\n${elsewhere("KAIDO-CHANGE", app.fullName, "Add the button")}`,
+      )
+      expect(await issueOf(at)).toMatchObject({
+        status: "closed",
+        closeReason: "fixed",
+        fixRuns: [{}],
+      })
+      expect(
+        await test.db.issue.count({ where: { status: { not: "closed" } } }),
+      ).toBe(1)
+    })
+
+    it("asks where the run filed what may be the same", async () => {
+      const at = await setUp()
+      await trust(at)
+      const app = await phone(at)
+      await mergedWith(
+        at,
+        `${rest(app)}\n${elsewhere("KAIDO-ISSUE", "app", "The button is missing")}`,
+      )
+      const { issue } = await test.db.fixerFinding.findFirstOrThrow({
+        where: { fixRunId: at.id },
+        include: { issue: true },
+      })
+      const [asked] = (await issueOf(at)).verdicts
+      expect(asked!.reasoning).toContain(TRY_AGAIN.mayBeFiled([issue!.number]))
+      expect((await issueOf(at)).fixRuns).toHaveLength(1)
+    })
+
+    it("offers to move it to the app that uses that one", async () => {
+      const at = await setUp()
+      await trust(at)
+      await test.db.repo.update({
+        where: { id: at.shared.id },
+        data: { fixingEnabled: true },
+      })
+      await mergedWith(at, rest(at.shared))
+      expect((await issueOf(at)).verdicts).toMatchObject([
+        { recommended: { kind: "fix", repoId: at.shared.id, delivery: "pr" } },
+      ])
+      expect((await card(at))?.answers[0]?.act).toMatchObject({
+        do: "move",
+        repoId: at.shared.id,
+      })
+    })
+
+    it("says which setting is off, and where", async () => {
+      const at = await setUp()
+      await trust(at)
+      const app = await phone(at, { fixingEnabled: false })
+      await mergedWith(at, rest(app))
+      const [asked] = (await issueOf(at)).verdicts
+      expect(asked).toMatchObject({ recommended: { kind: "hold" } })
+      expect(asked!.reasoning).toContain(TRY_AGAIN.notSetUp(app.fullName))
+      expect((await card(at))?.answers).toContainEqual(
+        expect.objectContaining({
+          act: { do: "open", url: paths.fixSetup(app.id) },
+        }),
+      )
+    })
   })
 
   it("asks whether to try again once a person closed and opened it", async () => {

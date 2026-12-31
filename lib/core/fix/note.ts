@@ -30,7 +30,7 @@ export const NOT_IN_COMMIT =
   "Put it nowhere else: not in the commit message either."
 
 const STILL_OPEN_RULE =
-  "  That last line is for a change that helps and does not do all that this issue asks for, like one that makes a fault rarer and leaves its cause: say what has to happen for the rest. The issue then stays open after the merge, and a person decides about it. Else leave the line out, as the merge closes the issue. Not for a problem apart from this issue, or for what you only could not check."
+  "  That last line is for a change that helps and does not do all that this issue asks for, like one that makes a fault rarer and leaves its cause: say what has to happen for the rest. The issue then stays open after the merge, and a person decides about it. A part that belongs in another repository is asked for as said below, and is then not still open. If you cannot ask for it, name that repository here as owner/name: the issue goes on there. Else leave the line out, as the merge closes the issue. Not for a problem apart from this issue, or for what you only could not check."
 
 /** `short`: for a task with no room left. */
 export const noteRules = (confidential = false, short = false) =>

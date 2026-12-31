@@ -5,7 +5,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
 import { UNTRUSTED_APPROVAL } from "@/lib/strings/review"
 
-import { approvedAhead, askedElsewhere } from "./companion"
+import { approvedAhead, askedElsewhere, notListed } from "./companion"
 import { fromFixer, sendKeys } from "./findings"
 
 /**
@@ -36,6 +36,37 @@ export async function findingNeedsPerson(
   })
   if (!org.fixFindings) return FINDING.approval
   return (await fromTrusted(db, issueId)) ? null : FINDING.origin
+}
+
+/**
+ * The setting that alone has a person asked about a change in `repoId`
+ * (`Repo.companions`): of which repositories, or null where something else is in
+ * the way too.
+ */
+export async function aheadFrom(db: Db, issueId: string, repoId: string) {
+  const found = await notListed(db, issueId, repoId)
+  if (!found || found.askers.length === 0) return null
+  const { app } = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    select: { app: { select: { alwaysReviewFixes: true } } },
+  })
+  return !app.alwaysReviewFixes && (await fromTrusted(db, issueId))
+    ? found
+    : null
+}
+
+/** A person allows such changes from now on: it is listed where they are asked for. */
+export async function allowAhead(
+  db: Db,
+  found: NonNullable<Awaited<ReturnType<typeof aheadFrom>>>,
+): Promise<void> {
+  for (const { id } of found.askers) {
+    // In one statement: another save may be under way.
+    await db.repo.updateMany({
+      where: { id, NOT: { companions: { has: found.target } } },
+      data: { companions: { push: found.target } },
+    })
+  }
 }
 
 /**

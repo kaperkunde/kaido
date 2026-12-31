@@ -575,7 +575,7 @@ export const getFixSetup = defineAction({
         companionsInSession: z
           .boolean()
           .describe(
-            "The fix's own session may make a matching change in those, with a pull request there. In the other repositories of its app it may do so anyway.",
+            "The fix's own session may make a matching change in those, with a pull request there. False: a session of its own makes it once this fix is merged.",
           ),
         /** Names of the apps using it: the settings are theirs together. */
         apps: z.array(z.string()),
@@ -792,13 +792,13 @@ export const updateFixSetup = defineAction({
     companions: list(COMPANIONS_MAX)
       .optional()
       .describe(
-        "Linked repositories, as \"owner/name\", in which a fix here may have a change made without a person's approval. Only where the work goes back to trusted reports alone, or keyed ones too with askUntrusted off (get_rules). A separate session makes it, under that repository's own fix setup, and it does not hold the other way round. What a repository that may be private asks of one others can see still waits for a person. Only when a person asked for that. Empty clears it. Left out: unchanged.",
+        "Linked repositories, as \"owner/name\", in which a fix here may have a change made without a person's approval. The other repositories of the same app need no listing, unless another app of theirs approves every fix. Only where the work goes back to trusted reports alone, or keyed ones too with askUntrusted off (get_rules). A separate session makes it, under that repository's own fix setup, and it does not hold the other way round. What a repository that may be private asks of one others can see still waits for a person. Only when a person asked for that. Empty clears it. Left out: unchanged.",
       ),
     companionsInSession: z
       .boolean()
       .optional()
       .describe(
-        "Whether the fix's own session may make a matching change in the companions that triage or a person marked with changes: it pushes one more branch there and opens a pull request, which lands by that repository's rules. For pairs such as an app and its server. The same limits hold as for companions; where they do not allow it, a separate session makes the change as before. The session provider's GitHub account needs write access there. Off without companions. Only when a person asked for that. Left out: unchanged.",
+        "Whether the fix's own session may make a matching change in the companions that its app uses too, or that triage or a person marked with changes: it pushes one more branch there and opens a pull request, which lands by that repository's rules. For pairs such as an app and its server. The same limits hold as for companions; where they do not allow it, or with this off, a separate session makes the change once the fix is merged. The session provider's GitHub account needs write access there. Off without companions. Only when a person asked for that. Left out: unchanged.",
       ),
   }),
   output: z.object({ repoId: z.string() }),
