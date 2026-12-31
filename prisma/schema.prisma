@@ -2284,6 +2284,8 @@ model FixerFinding {
   body      String
   /// "owner/name", where it asks for a change in another repository.
   repository String?
+  /// It only belongs in `repository`: the work it was found in does without it.
+  aside     Boolean       @default(false)
   /// Its session cannot go on without it.
   wait      Boolean       @default(false)
   /// The npm package it needs a new version of, with `repository`.

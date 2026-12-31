@@ -11,6 +11,7 @@ import { waitingForYou } from "@/lib/core/issues/waiting"
 import { applyDecision } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { FINDING } from "@/lib/strings/findings"
+import { ABANDON } from "@/lib/strings/fix"
 import { withAsk } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
@@ -23,6 +24,7 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
+import { goingOnWithout } from "./companion"
 import { readFindings } from "./findings"
 import { findingNeedsPerson } from "./origin"
 import { queueFixRun } from "./queue"
@@ -54,6 +56,21 @@ describe("reading a message", () => {
         wait: true,
       },
     ])
+  })
+
+  it("tells what is needed there from what is only found there", () => {
+    const found = (wait: boolean) =>
+      readFindings(
+        wants("acme/docs", wait).replace("KAIDO-CHANGE", "KAIDO-ISSUE"),
+      ).told
+    expect(found(false)).toMatchObject([
+      { target: "app", repository: "acme/docs", aside: true, wait: false },
+    ])
+    // What it waits for it needs.
+    expect(found(true)).toMatchObject([{ repository: "acme/docs", wait: true }])
+    expect(found(true)[0]).not.toHaveProperty("aside")
+    expect(readFindings(wants("acme/docs")).told[0]).not.toHaveProperty("aside")
+    expect(readFindings("KAIDO-ISSUE: ../docs\nTitle: A\nB").told).toEqual([])
   })
 
   it.each(["", "docs", "acme/docs/x", "https://acme/docs", "../docs"])(
@@ -261,6 +278,57 @@ describe("a change in another repository", () => {
     expect(JSON.stringify((await read(run.id)).timeline)).toContain(why)
     expect(await test.db.fixRun.count({ where: { repoId: at.docs.id } })).toBe(
       0,
+    )
+  })
+
+  it("files what is only found there, for a person to approve", async () => {
+    const at = await setUp()
+    // Neither of these speaks for it.
+    await allow(at)
+    await test.db.organization.update({
+      where: { id: at.orgId },
+      data: { fixFindings: true },
+    })
+    const run = await fix(at)
+    const told = wants(at.docs.fullName, false)
+    await say(run.id, `${ASKS}\n${told.replace("KAIDO-CHANGE", "KAIDO-ISSUE")}`)
+    const { issue, ...row } = await finding(run.id)
+    expect(row).toMatchObject({ repository: at.docs.fullName, aside: true })
+    expect(issue).toMatchObject({ appId: at.other.id })
+    // Whatever becomes of the run, nobody is told that it needs this.
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { state: "pr_open", prNumber: 5 },
+    })
+    expect(await goingOnWithout(test.db, issue!.id)).toEqual([])
+    const held = await review(at, issue!.id)
+    expect(held).toMatchObject({ status: "waiting_review", fixRuns: [] })
+    expect(held.verdicts[0]!.reasoning).toContain(FINDING.elsewhereApproval)
+
+    // Told of again as a change it needs, it is one.
+    await test.db.fixRun.update({
+      where: { id: run.id },
+      data: { state: "session_running", prNumber: null },
+    })
+    await say(run.id, `${ASKS}\n${told}`)
+    expect((await finding(run.id)).aside).toBe(false)
+    expect(await findingNeedsPerson(test.db, issue!.id, at.docs.id)).toBeNull()
+  })
+
+  it("waits without a question, and asks for one where it cannot", async () => {
+    const at = await setUp()
+    const run = await fix(at)
+    const bare = "KAIDO-ABANDON: needs_person\nThe docs come first."
+    await say(run.id, `${bare}\n${wants(at.docs.fullName)}`)
+    expect(await read(run.id)).toMatchObject({
+      state: "queued",
+      waitingForIssueId: (await finding(run.id)).issueId,
+    })
+    const other = await fix(at)
+    await say(other.id, `${bare}\n${wants("acme/unknown")}`)
+    expect((await read(other.id)).state).toBe("session_running")
+    expect(JSON.stringify(timelineOf(await read(other.id)))).toContain(
+      ABANDON.completing,
     )
   })
 
