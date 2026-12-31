@@ -199,6 +199,8 @@ export const WAITS = {
   /** Nobody is asked about them. */
   solves: (base: string) =>
     `Its conflicts with ${base} get solved first, without you`,
+  solvesAfter: (base: string, number: number) =>
+    `Its conflicts with ${base} get solved once pull request ${number}, which changes the same files, is merged or closed`,
   conflictsUnknown: "Waits for a look at conflicts",
   failed: (names: string[]) =>
     names.length ? `Waits for a fix: ${named(names)}` : "Waits for a fix",

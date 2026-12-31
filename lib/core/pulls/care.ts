@@ -17,6 +17,7 @@ import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
 import { fixClaim } from "./claims"
 import { droppedByRenovate } from "./dropped"
 import { isJudged, leftFor, ownFixRun } from "./judge"
+import { listOpenPulls } from "./list"
 import type { StoredPull } from "./snapshot"
 import { activeKey, isOver } from "./store"
 
@@ -329,6 +330,18 @@ async function careForRepo(
   const found = listed.pullRequests
     .map((pull) => ownListed(repo, pull))
     .sort((a, b) => Number(needsWork(b)) - Number(needsWork(a)))
+  /** Whose conflicts wait for another one. Those in `conflicts` do not. */
+  const { behind } =
+    input.trigger === "schedule" &&
+    !input.conflicts &&
+    found.some(onlyConflicts)
+      ? await listOpenPulls(
+          db,
+          repo.orgId,
+          { repoId: repo.id, limit: 0 },
+          input.now,
+        )
+      : { behind: [] }
   for (const pull of found) {
     const red = needsWork(pull)
     const clash = onlyConflicts(pull)
@@ -336,6 +349,14 @@ async function careForRepo(
       input.conflicts &&
       // Another head was pushed since the list was read.
       !(clash && input.conflicts.get(pull.number) === pull.headSha)
+    ) {
+      continue
+    }
+    if (
+      clash &&
+      behind.some(
+        ({ number, head }) => number === pull.number && head === pull.headSha,
+      )
     ) {
       continue
     }

@@ -397,6 +397,7 @@ export const listPullRequests = defineAction({
     const {
       items,
       toSolve: _,
+      behind: _____,
       all: __,
       ...rest
     } = await listOpenPulls(ctx.db, org.orgId, input)

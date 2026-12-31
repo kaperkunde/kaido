@@ -32,6 +32,7 @@ const pull: StoredPull = {
   createdAt: now.toISOString(),
   databases: null,
   ciFiles: null,
+  files: null,
   missingFrom: null,
   inMain: false,
   closed: false,

@@ -621,6 +621,15 @@ wizard does not take it for the user's own first app.
   came back without having solved them, or they stopped it (`leftConflicts`), and
   then the question says why: the two sides contradict, or a protected file
   would change.
+- Pull requests into one branch that change the same files are got ready one at
+  a time (`lib/core/pulls/turns.ts`): each merge would bring the others into
+  conflict again. Conflicts wait, as Waiting (`pull_request`), while another one
+  is ready to merge or on its way there, or is older and has its own to be
+  solved; a day at most. Failing, held and draft ones hold up nobody, and
+  neither does one whose files are not known yet (`files` in the snapshot). A
+  press of Merge does not wait for those. Several presses go in their order: one
+  with nothing but conflicts stays in the queue while an earlier one with the
+  same files moves.
 - A merge that was asked for, or that a verdict decided, goes back to the fixer
   for conflicts alone (`goesBack`), whatever flag came with the press. So
   "Merge" is enough for a conflicting one without failing checks. Where a press

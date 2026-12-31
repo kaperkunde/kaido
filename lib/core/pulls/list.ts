@@ -20,7 +20,7 @@ import { batchViews } from "@/lib/core/batches/view"
 import { issueTitle } from "@/lib/core/issues/labels"
 import { llmConfig } from "@/lib/core/review/llm"
 import { stateView } from "@/lib/core/state/issue"
-import { pullState } from "@/lib/core/state/pull"
+import { pullState, type PullFacts } from "@/lib/core/state/pull"
 import { batchFacts, fixerFacts, runStates } from "@/lib/core/state/read"
 import type { Db } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -32,7 +32,9 @@ import {
   OPINION,
   PULL_RUN,
   PULLS,
+  WAITS,
 } from "@/lib/strings/pulls"
+import { afterPull } from "@/lib/strings/state"
 
 import { pullAsk } from "./ask"
 import { blockOf, githubPullUrl } from "./block"
@@ -70,6 +72,7 @@ import {
   waitsForTurn,
   waitsOutside,
 } from "./store"
+import { comesFirst, waitingTurns } from "./turns"
 
 /** The organization's open pull requests, from the snapshots alone. */
 
@@ -249,6 +252,12 @@ export async function listOpenPulls(
   const chosen = repoId ? repos.filter((repo) => repo.id === repoId) : repos
   const githubWeb = githubHost(app?.htmlUrl).web
 
+  // Whether its conflicts are solved now depends on the others there.
+  const byItself = !chosen.some((repo) =>
+    storedPulls(repo.pullRequestSnapshot?.items).some(
+      (pull) => pull.number === number && onlyConflicts(pull),
+    ),
+  )
   const found: (Found & {
     provider: ForgeProvider
     fixing: boolean
@@ -256,7 +265,9 @@ export async function listOpenPulls(
     from: (typeof repos)[number]
   })[] = chosen.flatMap((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items)
-      .filter((pull) => number === undefined || pull.number === number)
+      .filter(
+        (pull) => number === undefined || !byItself || pull.number === number,
+      )
       .map((pull) => ({
         ...pull,
         repoId: repo.id,
@@ -424,8 +435,9 @@ export async function listOpenPulls(
     found.some(onlyConflicts) &&
     ((await ruleCapReached(db, orgId, now, org.pullRunsPerDay)) ||
       (await conflictCapReached(db, orgId, now, org.pullRunsPerDay)))
-  const toSolve: { repoId: string; number: number; head: string }[] = []
-  const all = found.map((pull) => {
+  /** Whose conflicts the fixer would solve now, and what their state is from. */
+  const conflicting = new Map<Found, PullFacts>()
+  const listed = found.map((pull) => {
     const byApp =
       pull.provider === "github" &&
       pull.isBot &&
@@ -629,10 +641,6 @@ export async function listOpenPulls(
             now,
           })
     const left = alone ? leftTo(pull, opener === "people", ownRuns, now) : null
-    if (alone && !left) {
-      const { repoId, number, headSha: head } = pull
-      toSolve.push({ repoId, number, head })
-    }
     // What a session asked is about the commit it saw.
     const ended =
       pullRun && pullRun.headSha === pull.headSha
@@ -695,59 +703,58 @@ export async function listOpenPulls(
           ? { by: own.byName, at: own.at }
           : null
     const rests = pullRun ? restsUntil(pullRun, now) : null
-    const state = pullState(
-      {
-        merged,
-        closed,
-        held,
-        run: pullRun
-          ? {
-              state: pullRun.state,
-              worked: pullRun.worked,
-              limited: pullRun.limitedAt !== null,
-              limit:
-                pullRun.state === "queued" && full.has(pull.repoId)
-                  ? {
-                      repo: shortRepo(pull.repo),
-                      places: full.get(pull.repoId)!,
-                    }
-                  : null,
-              stopped: pullRun.blockedOn !== null,
-              permission: permission !== null,
-              stuck: isStuck(pullRun),
-              blocked: block !== null,
-              waitsForIssue: pullRun.waitingForIssue
-                ? `${pullRun.waitingForIssue.app.name} #${pullRun.waitingForIssue.number}`
+    const facts: PullFacts = {
+      merged,
+      closed,
+      held,
+      run: pullRun
+        ? {
+            state: pullRun.state,
+            worked: pullRun.worked,
+            limited: pullRun.limitedAt !== null,
+            limit:
+              pullRun.state === "queued" && full.has(pull.repoId)
+                ? {
+                    repo: shortRepo(pull.repo),
+                    places: full.get(pull.repoId)!,
+                  }
                 : null,
-              turn: waitsForTurn(pullRun),
-              outside: waitsOutside(pullRun),
-              machine: pullWaitsForMachine(pullRun),
-              rests: rests !== null,
-              since: pullRun.updatedAt,
-            }
+            stopped: pullRun.blockedOn !== null,
+            permission: permission !== null,
+            stuck: isStuck(pullRun),
+            blocked: block !== null,
+            waitsForIssue: pullRun.waitingForIssue
+              ? `${pullRun.waitingForIssue.app.name} #${pullRun.waitingForIssue.number}`
+              : null,
+            turn: waitsForTurn(pullRun),
+            outside: waitsOutside(pullRun),
+            machine: pullWaitsForMachine(pullRun),
+            rests: rests !== null,
+            since: pullRun.updatedAt,
+          }
+        : null,
+      // Another branch's run, or one from before, says nothing about it.
+      fix:
+        run && (run.prNumber ?? pull.number) === pull.number
+          ? (fixStates.get(run.id) ?? null)
           : null,
-        // Another branch's run, or one from before, says nothing about it.
-        fix:
-          run && (run.prNumber ?? pull.number) === pull.number
-            ? (fixStates.get(run.id) ?? null)
-            : null,
-        byPerson: opener === "people",
-        batch: batchFacts(batch ?? undefined, pull.number),
-        needsYou,
-        asksMerge: (ask?.recommended.action ?? "merge") === "merge",
-        blocked: block !== null,
-        draft,
-        testing: ["running", "unknown", "cancelled"].includes(pull.checks),
-        solves: repairs
-          ? "now"
-          : alone
-            ? (left?.who ?? (spent ? "day_limit" : "now"))
-            : null,
-        looking: opinion?.state === "looking",
-        createdAt: new Date(pull.createdAt),
-      },
-      fixer,
-    )
+      byPerson: opener === "people",
+      batch: batchFacts(batch ?? undefined, pull.number),
+      needsYou,
+      asksMerge: (ask?.recommended.action ?? "merge") === "merge",
+      blocked: block !== null,
+      draft,
+      testing: ["running", "unknown", "cancelled"].includes(pull.checks),
+      solves: repairs
+        ? "now"
+        : alone
+          ? (left?.who ?? (spent ? "day_limit" : "now"))
+          : null,
+      looking: opinion?.state === "looking",
+      createdAt: new Date(pull.createdAt),
+    }
+    const state = pullState(facts, fixer)
+    if (alone && !left && !held) conflicting.set(pull, facts)
     const goesOnAt =
       state.reason === "update_age"
         ? rests
@@ -847,6 +854,49 @@ export async function listOpenPulls(
       fixer: brief(pullRun, pull.headSha, closed, permission, now),
     }
   })
+  const turns = waitingTurns(
+    [...conflicting.keys()],
+    found.filter(
+      (pull, i) => !conflicting.has(pull) && comesFirst(listed[i]!.at, pull),
+    ),
+    now,
+  )
+  const inTurn = listed.map((row, i) => {
+    const pull = found[i]!
+    const turn = turns.get(pull)
+    if (!turn) return row
+    const at = pullState(
+      {
+        ...conflicting.get(pull)!,
+        solves: "pull_request",
+        after: afterPull(turn.number),
+      },
+      fixer,
+    )
+    return {
+      ...row,
+      at,
+      state: stateView(at),
+      waitsFor: WAITS.solvesAfter(pull.base, turn.number),
+      goesOnAt: turn.until.toISOString(),
+    }
+  })
+  const all = inTurn.filter(
+    (pull) => number === undefined || pull.number === number,
+  )
+  const headsOf = (rows: Map<Found, unknown>) =>
+    [...rows.keys()].map(({ repoId, number, headSha: head }) => ({
+      repoId,
+      number,
+      head,
+    }))
+  const behind = headsOf(turns)
+  const toSolve = headsOf(conflicting).filter(
+    (pull) =>
+      !behind.some(
+        (one) => one.repoId === pull.repoId && one.number === pull.number,
+      ),
+  )
   all.sort(
     (a, b) =>
       // A merged one keeps its place among those it was pressed in.
@@ -883,6 +933,8 @@ export async function listOpenPulls(
     },
     /** Whose conflicts the fixer is to solve now, unasked (./conflicts). */
     toSolve,
+    /** Whose conflicts wait until another one is merged (./turns). */
+    behind,
     repositories: repos.map((repo) => ({
       id: repo.id,
       fullName: repo.fullName,

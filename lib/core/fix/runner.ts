@@ -1,5 +1,6 @@
 import { advancePull, stoppedAt } from "@/lib/core/pulls/run"
 import { isOver, PULL_BUSY } from "@/lib/core/pulls/store"
+import { mergesInTurn } from "@/lib/core/pulls/turns"
 import type { Db } from "@/lib/db"
 import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 import { FIXERS } from "@/lib/strings/fixers"
@@ -121,7 +122,7 @@ export async function fixPass(
   let worked = 0
   let waits = paused
   while (!paused && worked < free) {
-    const job = await nextJob(db, repoId, tried)
+    const job = await nextJob(db, repoId, tried, now)
     if (!job) break
     const go = await placeFor(db, job, now)
     if (typeof go === "string") paused = go === "all"
@@ -191,6 +192,7 @@ async function nextJob(
   db: Db,
   repoId: string,
   tried: string[],
+  now: Date,
 ): Promise<Job | null> {
   const fixes = await db.fixRun.findMany({
     where: { repoId, state: { in: BUSY_STATES }, ...NOT_WAITING },
@@ -203,6 +205,7 @@ async function nextJob(
   const numbers = (rows: { prNumber: number | null }[]) =>
     rows.flatMap((row) => row.prNumber ?? [])
   const held = await heldPulls(db, repoId)
+  const later = await mergesInTurn(db, repoId, held, now)
   const fix = {
     repoId,
     state: "queued" as const,
@@ -226,7 +229,7 @@ async function nextJob(
     repoId,
     state: "queued" as const,
     id: { notIn: tried },
-    prNumber: { notIn: [...numbers(fixes), ...held] },
+    prNumber: { notIn: [...numbers(fixes), ...held, ...later] },
   }
   const fixRun = (where: object) =>
     db.fixRun.findFirst({ where: { ...fix, ...where }, orderBy: oldestFix })
