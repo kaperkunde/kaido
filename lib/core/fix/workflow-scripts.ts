@@ -22,6 +22,8 @@ import {
   GIVES_SECRETS,
   listOf,
   parseWorkflow,
+  reachesOut,
+  runsUnmerged,
   SECRET,
   WORKFLOWS,
 } from "./workflow-rules"
@@ -162,6 +164,52 @@ function packageRuns(says: string, scripts: Map<string, string>) {
   }
 }
 
+/** What each step runs in turn, also by the scripts of the package. */
+const followSteps = (
+  change: Change,
+  steps: Step[],
+  scripts: Map<string, string>,
+) =>
+  follow(
+    change,
+    steps.map(({ pieces }) => pieces ?? []),
+    (text) => {
+      const { names, open } = packageRuns(text, scripts)
+      return {
+        commands: names.map((name) => `${name}\n${scripts.get(name)}`),
+        open,
+      }
+    },
+  )
+
+/**
+ * Whether what a workflow runs publishes, deploys or reaches another system, as
+ * far as its scripts can be followed. "open": they cannot, and no pull request
+ * runs them before it is merged, so a start by hand would be new for them.
+ */
+export async function scriptsReach(
+  change: Change,
+  workflow: string,
+  texts: ForgeFileText[],
+): Promise<Result<{ reach: boolean | "open" }, CompareErrorCode>> {
+  const scripts = packageScripts(
+    texts.find(({ path }) => path === PACKAGE)?.after,
+  )
+  const steps = stepsOf(workflow)
+  const followed = await followSteps(change, steps, scripts)
+  if (!followed.ok) return followed
+  const reach = followed.trails
+    .flatMap(({ texts }) => texts)
+    .some(
+      (text) =>
+        DELIVERS.test(text) || GIVES_SECRETS.test(text) || reachesOut(text),
+    )
+  const open =
+    steps.some(({ pieces }) => pieces === null) ||
+    followed.trails.some((trail) => trail.open)
+  return ok({ reach: reach || (open && !runsUnmerged(workflow) && "open") })
+}
+
 const isRisky = (text: string) => DELIVERS.test(text) || SECRET.test(text)
 
 /**
@@ -188,17 +236,7 @@ export async function scriptsIn(
   const found = texts
     .filter(({ path }) => path !== PACKAGE)
     .flatMap(({ after }) => (after === null ? [] : stepsOf(after)))
-  const followed = await follow(
-    change,
-    found.map(({ pieces }) => pieces ?? []),
-    (text) => {
-      const { names, open } = packageRuns(text, after)
-      return {
-        commands: names.map((name) => `${name}\n${after.get(name)}`),
-        open,
-      }
-    },
-  )
+  const followed = await followSteps(change, found, after)
   if (!followed.ok) return followed
   const steps = found.map((step, i) => {
     const { texts, open } = followed.trails[i]!

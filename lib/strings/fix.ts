@@ -108,7 +108,7 @@ export const SETUP = {
     "For files under .github only. Off: they are merged on GitHub.",
   judgeWorkflows: "Merge the fixer's routine workflow changes without asking",
   judgeWorkflowsHint:
-    "Only for work a person wanted. The AI judges changes to concurrency, caching, time limits, names, job order or the version of a tool. Everything else in a workflow still asks you, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
+    "Only for work a person wanted. The AI judges changes to concurrency, caching, time limits, names, job order or the version of a tool. In a workflow that can only read and has no secrets, it also judges a manual start and the version of a container image. Everything else in a workflow still asks you, and so does a change to a script that a workflow runs to publish, deploy or use secrets.",
   noWorkflows:
     "The GitHub App lacks the “Workflows” permission, so this does not work yet for workflow files.",
   secrets: "Secrets in what the fixer is told",
@@ -369,6 +369,10 @@ export const WORKFLOW_JUDGE = {
   permissions: "it changes what a workflow is permitted to do.",
   secrets: "it changes something about secrets, tokens or passwords.",
   triggers: "it changes what starts a workflow.",
+  byHand:
+    "it lets people start a workflow by hand that can change, publish or deploy something, or that has secrets.",
+  byHandOpen:
+    "it lets people start a workflow by hand, and Kaido cannot follow all that its scripts run.",
   deploy: "it changes where a job publishes or deploys to.",
   weaker: "it can let a check pass that failed, or run in fewer cases.",
   newAction: "it uses an action that is new, or another version of one.",

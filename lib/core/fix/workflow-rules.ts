@@ -10,7 +10,9 @@ import { WORKFLOW_JUDGE } from "@/lib/strings/fix"
  * is routine. It is read from the whole files, parsed, before and after. Only
  * what is named here gets through: names, concurrency, time limits, jobs that
  * wait for fewer others, GitHub's own machines, and the version and cache of a
- * tool that is set up. Comments and layout do not show here at all.
+ * tool that is set up. In a workflow that can only read, has no secrets and
+ * delivers nothing, also a start by hand and the version of an image. Comments
+ * and layout do not show here at all.
  */
 
 type Fields = Record<string, unknown>
@@ -148,7 +150,7 @@ const textsIn = (value: unknown): string[] =>
       ])
 
 /** Line by line, with those that go on in the next one put together. */
-function reachesOut(value: unknown): boolean {
+export function reachesOut(value: unknown): boolean {
   const text = textsIn(value)
     .join("\n")
     .replace(/\\\r?\n/g, " ")
@@ -182,6 +184,105 @@ const delivers = (path: string, workflow: Fields) =>
     .map(fieldsOf)
     // What another workflow does cannot be told from here.
     .some((job) => job.environment !== undefined || job.uses !== undefined)
+
+/** Whether each job has rights that are written down, and none to change. */
+function onlyReads(workflow: Fields): boolean {
+  return Object.values(fieldsOf(workflow.jobs)).every((job) => {
+    const rights = fieldsOf(job).permissions ?? workflow.permissions
+    return isFields(rights)
+      ? Object.values(rights).every((one) => one === "read" || one === "none")
+      : rights === "read-all"
+  })
+}
+
+/** What starts a workflow, by its name, in whatever way it is written. */
+const startsOf = (workflow: Fields): Fields =>
+  isFields(workflow.on)
+    ? workflow.on
+    : Object.fromEntries(listOf(workflow.on).map((name) => [String(name), ""]))
+
+const BY_HAND = "workflow_dispatch"
+
+/** Whether all that changes is that a person can start it too, with no inputs. */
+function addsByHand(before: Fields, after: Fields): boolean {
+  const { [BY_HAND]: added, ...rest } = startsOf(after)
+  return (
+    isDeepStrictEqual({ ...startsOf(before) }, rest) &&
+    (added === "" || (isFields(added) && Object.keys(added).length === 0))
+  )
+}
+
+/** Whether a changed workflow that `byRule` let through can now start by hand. */
+export function startsByHand({ before, after }: ForgeFileText): boolean {
+  const [was, is] = [before, after].map((text) => parseWorkflow(text ?? ""))
+  return !!was && !!is && !isDeepStrictEqual(was.on, is.on)
+}
+
+/** Whether every pull request runs a workflow already, before it is merged. */
+export const runsUnmerged = (text: string) =>
+  Object.hasOwn(startsOf(parseWorkflow(text) ?? {}), "pull_request")
+
+/** It depends on what started the run. */
+const BY_EVENT =
+  /github\s*\.\s*(?:event|base_ref|head_ref)|github\s*\[|\(\s*github\s*\)|refs\/pull/i
+/** The same, but it holds for a start by hand, whatever comes after. */
+const NOT_FOR_OTHERS =
+  /^\s*(?:\$\{\{)?\s*github\.event_name\s*!=\s*'(?!workflow_dispatch')\w+'\s*(?:\|\||\}\}\s*$|$)/
+
+/**
+ * Whether a job or a step may be left out of a run that a person starts. A
+ * skipped check counts as passed, also in place of one that failed.
+ */
+const skipsByHand = (workflow: Fields) =>
+  Object.values(fieldsOf(workflow.jobs))
+    .flatMap((job) => [job, ...listOf(fieldsOf(job).steps)])
+    .map(fieldsOf)
+    .flatMap((of) => [
+      ...(NOT_FOR_OTHERS.test(String(of.if)) ? [] : [of.if]),
+      of["continue-on-error"],
+    ])
+    .some((one) => BY_EVENT.test(String(one)))
+
+function byHandWhy(path: string, before: Fields, after: Fields): Why {
+  if (!addsByHand(before, after)) return WORKFLOW_JUDGE.triggers
+  // Those that run with more than the code they are about should have.
+  const starts = Object.keys(startsOf(after))
+  if (
+    starts.some((one) => /^(?:pull_request_target|workflow_run)$/.test(one))
+  ) {
+    return WORKFLOW_JUDGE.triggers
+  }
+  if (!onlyReads(after) || delivers(path, after)) return WORKFLOW_JUDGE.byHand
+  return skipsByHand(after) ? WORKFLOW_JUDGE.weaker : null
+}
+
+/** An image with a plain version: its name, and the version without numbers. */
+function imageKind(value: unknown): string | null {
+  const [, name, tag] =
+    /^([\w./-]+(?::\d+\/[\w./-]+)?):([\w.-]+)$/.exec(String(value)) ?? []
+  return name && tag && /\d/.test(tag)
+    ? `${name}:${tag.replace(/\d+(?:\.\d+)*/g, "#")}`
+    : null
+}
+
+/** Whether a container, or a job's services, only get other versions. */
+function isImageVersion(before: unknown, after: unknown): boolean {
+  if (isDeepStrictEqual(before, after)) return true
+  if (!isFields(before) || !isFields(after)) {
+    const kind = imageKind(before)
+    return kind !== null && kind === imageKind(after)
+  }
+  return changedKeys(before, after).every(
+    (key) => key === "image" && isImageVersion(before[key], after[key]),
+  )
+}
+
+const isServiceVersion = (before: unknown, after: unknown) =>
+  isFields(before) &&
+  isFields(after) &&
+  changedKeys(before, after).every((id) =>
+    isImageVersion(before[id], after[id]),
+  )
 
 /** Every place that says what is cut off, with the group it holds for. */
 const cancelsIn = (workflow: Fields) =>
@@ -384,6 +485,9 @@ function jobsWhy(path: string, before: Fields, after: Fields, all: All): Why {
         (key === "timeout-minutes" && isMinutes(is[key])) ||
         // Looked at below, with all the jobs.
         key === "needs" ||
+        // And these with the whole workflow.
+        (key === "container" && isImageVersion(was[key], is[key])) ||
+        (key === "services" && isServiceVersion(was[key], is[key])) ||
         (key === "runs-on" &&
           system(is[key]) !== undefined &&
           system(is[key]) === system(was[key]))
@@ -406,6 +510,15 @@ function fileWhy(path: string, before: Fields, after: Fields, all: All): Why {
     return WORKFLOW_JUDGE.cancels
   }
   const [was, is] = [fieldsOf(before.jobs), fieldsOf(after.jobs)]
+  const newImage = Object.keys(is).some((id) =>
+    ["container", "services"].some(
+      (key) =>
+        !isDeepStrictEqual(fieldsOf(was[id])[key], fieldsOf(is[id])[key]),
+    ),
+  )
+  if (newImage && (!onlyReads(after) || delivers(path, after))) {
+    return WORKFLOW_JUDGE.image
+  }
   return Object.keys(is).some(
     (id) =>
       hasLessTime(fieldsOf(was[id]), fieldsOf(is[id])) &&
@@ -416,15 +529,16 @@ function fileWhy(path: string, before: Fields, after: Fields, all: All): Why {
 }
 
 function fieldsWhy(path: string, before: Fields, after: Fields, all: All): Why {
+  // Others can start when a workflow of some name is done.
+  const followed = () =>
+    all.some((file) => Object.hasOwn(startsOf(file.before), "workflow_run"))
   for (const key of changedKeys(before, after)) {
     if (key === "name" && isName(after.name)) {
-      // Others can start when a workflow of this name is done.
-      const followed = all.some(
-        (file) =>
-          isFields(file.before.on) &&
-          Object.hasOwn(file.before.on, "workflow_run"),
-      )
-      if (followed) return WORKFLOW_JUDGE.triggers
+      if (followed()) return WORKFLOW_JUDGE.triggers
+    } else if (key === "on") {
+      const why = byHandWhy(path, before, after)
+      if (why) return why
+      if (followed()) return WORKFLOW_JUDGE.triggers
     } else if (key === "jobs") {
       if (!isFields(before.jobs) || !isFields(after.jobs)) {
         return WORKFLOW_JUDGE.unreadable

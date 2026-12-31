@@ -47,6 +47,18 @@ jobs:
       - uses: actions/checkout@v4.1.0
       - run: bash scripts/x.sh
 `
+const BY_HAND = "@@ -2 +2,2 @@ on:\n   pull_request:\n+  workflow_dispatch:"
+const BY_HAND_NIGHTLY = "@@ -2 +2,2 @@ on:\n   schedule:\n+  workflow_dispatch:"
+const READS = `permissions: { contents: read }\n${WORKFLOW}`
+const NIGHTLY = READS.replace(
+  "pull_request:",
+  "schedule: [{ cron: 1 1 * * * }]",
+)
+/** The whole file before, where it is another one. */
+const BEFORE: Record<string, string> = {
+  [BY_HAND]: READS,
+  [BY_HAND_NIGHTLY]: NIGHTLY,
+}
 /** The whole file after each of them. */
 const AFTER: Record<string, string> = {
   [CANCELS]: `concurrency:
@@ -54,6 +66,8 @@ const AFTER: Record<string, string> = {
   cancel-in-progress: true
 ${WORKFLOW}`,
   [GRANTS]: `permissions: { contents: write }\n${WORKFLOW}`,
+  [BY_HAND]: READS.replace("jobs:", "  workflow_dispatch:\njobs:"),
+  [BY_HAND_NIGHTLY]: NIGHTLY.replace("jobs:", "  workflow_dispatch:\njobs:"),
 }
 
 const change = (patch: string, path = CI): ForgeFileChange => ({ path, patch })
@@ -107,7 +121,7 @@ describe("a workflow change of the fixer", () => {
     const { texts } = fakes.forge
     const workflow = changes.find(({ path }) => path === CI)?.patch ?? ""
     texts.set(`${repo}:${CI}`, {
-      before: WORKFLOW,
+      before: BEFORE[workflow] ?? WORKFLOW,
       after: AFTER[workflow] ?? WORKFLOW,
     })
     texts.set(`${repo}:scripts/x.sh`, { before: "a", after: script })
@@ -202,6 +216,35 @@ describe("a workflow change of the fixer", () => {
     expect(run.state).toBe("merged")
     expect(prompt).toContain("actions/checkout@v4.1.0 # root@host")
     expect(prompt).toContain("run by a workflow: scripts/x.sh")
+  })
+
+  it("merges a start by hand, and shows the model the whole workflow", async () => {
+    expect((await pushed([change(BY_HAND)])).state).toBe("merged")
+    expect(asked).toBe(1)
+    expect(prompt).toContain(`All of ${CI} after the change`)
+    expect(prompt).toContain("run: bash scripts/x.sh")
+  })
+
+  it.each<[string, string, string]>([
+    ["publishes", BY_HAND, "npm publish"],
+    ["reaches another system", BY_HAND, "ssh box ./restart"],
+    ["runs what cannot be followed", BY_HAND_NIGHTLY, 'bash "$1"'],
+  ])(
+    "asks a person about a start by hand of a script that %s",
+    async (_, patch, script) => {
+      const why = patch === BY_HAND ? "byHand" : "byHandOpen"
+      expect(await pushed([change(patch)], {}, "human", script)).toMatchObject({
+        state: "pr_for_human",
+        outcome: expect.stringContaining(WORKFLOW_JUDGE[why]),
+      })
+      expect(asked).toBe(0)
+    },
+  )
+
+  it("asks the model where pull requests run that already", async () => {
+    const run = await pushed([change(BY_HAND)], {}, "human", 'bash "$1"')
+    expect(run.state).toBe("merged")
+    expect(asked).toBe(1)
   })
 
   it("asks a person where the change is too long to read whole", async () => {

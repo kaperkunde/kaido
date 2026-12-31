@@ -143,7 +143,10 @@ it does not merge issues that already exist.
   person wanted, changes to concurrency, caching, time limits, names, comments,
   job order (waiting for fewer jobs), GitHub's own machines or the version of a
   tool then go to the AI model, and merge once the checks
-  pass if it finds them routine. Everything else in a workflow still asks you,
+  pass if it finds them routine. In a workflow with read-only permissions that
+  has no secrets and does not publish, deploy or reach another system, so do an
+  added manual start (`workflow_dispatch`) and another version of a container
+  image. Everything else in a workflow still asks you,
   with the reason, and so does whatever could not be judged. A model can be
   wrong, and a merged workflow runs with the repository's secrets.
 
