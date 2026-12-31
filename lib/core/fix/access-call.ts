@@ -48,7 +48,7 @@ export const accessCall = (call: AskCall | null): AskCall | null =>
 /** For a task. Tools are only spoken of where the session may use them. */
 export const accessRules = ({ url, file }: AskCall, tools: boolean) =>
   [
-    `- When you find that you cannot do without another repository to read${tools ? ", or a tool" : ""}, ask for it and work on. Never add a repository to the session. Write a JSON file outside the repository and send it:`,
+    `- When you find that you cannot do without another repository to read${tools ? ", or a tool" : ""}, and cannot clone it yourself, ask for it and work on. Never add a repository to the session. Write a JSON file outside the repository and send it:`,
     `  curl -sS -m 60 ${url} -H @${file} -H 'Content-Type: application/json' --data-binary @<file>`,
     '  {"repositories": [{"name": "<owner/name>", "why": "<one sentence for the person who decides>"}]} asks. {} says what became of all you asked for. {"cloned": ["<owner/name>"]} says that you could clone it yourself.',
     ...(tools

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { COMMENTS } from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 
 import { COMMENTS_MAX } from "./comments"
 import {
@@ -400,7 +401,7 @@ describe("the fixer's task", () => {
       const full = {
         ...input,
         trusted: true,
-        reports: [`${"r".repeat(6500)} the end`],
+        reports: [`${"r".repeat(6000)} the end`],
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
       const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
@@ -528,14 +529,14 @@ describe("repositories to read", () => {
       reads: [{ ...reads[0]!, holds: "h".repeat(300) }],
       fixedPrivate: false,
       trusted: true,
-      reports: ["r".repeat(7000)],
+      reports: ["r".repeat(6500)],
     }
     // Leaves less than what may give way takes.
     const left = FIXER_TASK_MAX - buildTask(room).length
     const full = { ...room, comments: ["c".repeat(left - 250)] }
     expect(doesNotFit(full)).toBe(false)
     const task = buildTask(full)
-    expect(task).toContain("r".repeat(7000))
+    expect(task).toContain("r".repeat(6500))
     expect(task).toContain("`acme/core` (private)")
     expect(task).not.toContain("hhh")
     expect(task).not.toContain("KAIDO-REPOSITORY")
@@ -547,7 +548,8 @@ describe("repositories to read", () => {
   it("says how to ask for one, also when there are none", () => {
     const task = buildTask(input)
     expect(task).toContain("KAIDO-REPOSITORY: owner/name")
-    expect(task).not.toContain("to read only")
+    expect(task).toContain(CLONE_PUBLIC_RULE)
+    expect(task).not.toContain("are here for you to read only")
   })
 })
 

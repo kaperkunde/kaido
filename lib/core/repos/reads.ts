@@ -28,6 +28,8 @@ const readRepo = z.object({
   changes: z.boolean().optional(),
   /** A person gave it to this run. */
   given: z.boolean().optional(),
+  /** Asked for by a session, and public: given at once (`fix/access.ts`). */
+  open: z.boolean().optional(),
   /** Every session of the organization has it: nobody chose it for this one. */
   always: z.boolean().optional(),
 })
@@ -308,7 +310,8 @@ export async function checkReads(
   db: Db,
   orgId: string,
   fixed: Fixed,
-  reads: (Reads[number] & Pick<ReadRepo, "asked" | "given" | "always">)[],
+  reads: (Reads[number] &
+    Pick<ReadRepo, "asked" | "given" | "open" | "always">)[],
 ): Promise<Result<Checked>> {
   const once = reads.filter(
     (read, index) =>
@@ -412,7 +415,7 @@ export async function readsForSession(
   const held = decided
     ? []
     : needsPerson({ reads, fixedPrivate }, options).filter(
-        (read) => !read.given,
+        (read) => !read.given && !(read.open && read.private === false),
       )
   return ok({
     reads: reads

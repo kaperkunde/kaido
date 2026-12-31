@@ -1432,7 +1432,9 @@ those on its list or the organization's, and those linked to it.
   What does not fit the provider's limit is named in the task.
 - Every name is held against the organization's GitHub connections, when a
   decision is made and again when the session starts. A name from a report
-  never counts.
+  never counts by itself: for the reviewer it says where on its list to look.
+- That fixes in one repository always read another is for the organization's
+  rules to say, or the instructions for the fixer. The reviewer names it then.
 - A report can steer the reviewer, and what a session reads can end up in what
   it pushes. So unless every report of the issue is trusted, a person approves
   a repository that is not the app's own, and a private one for a fix that may
@@ -1469,7 +1471,11 @@ it may use any, and works on. Each is one `AccessRequest` of its run
 
 - A repository is given at once if nobody would have to approve it at the start
   (`needsPerson`), and only where every report is trusted (`fromTrusted`): what
-  a stranger wrote may have steered the session. All else waits for a person.
+  a stranger wrote may have steered the session. So is a public one that is not
+  the app's own (`open` on the run's `reads`). All else waits for a person.
+- Every task but a reproducer's lets the session clone a public repository
+  itself, without a request (`CLONE_PUBLIC_RULE`): anybody can read it. That it
+  changes nothing there is an instruction.
 - All that one run waits for is one question on its issue's card. The run's
   state is not changed by it, so the session goes on. Kaido has no push message
   of its own: the card is on the Issues screen and counts in the badge.
