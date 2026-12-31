@@ -7,6 +7,7 @@ import { hashToken } from "@/lib/core/security/tokens"
 import { heldFor } from "@/lib/core/issues/held"
 import { oldStatus } from "@/lib/core/issues/old-status"
 import { overrides } from "@/lib/core/overrides"
+import { appFor } from "@/lib/core/repos/links"
 import { readPackageName } from "@/lib/core/repos/npm"
 import { readsForPull, readsOf, sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
@@ -223,26 +224,53 @@ export async function kaidoProblemsApp(db: Db): Promise<string | null> {
 }
 
 /**
+ * The app the run works for: that of its issue, also for a run on the pull
+ * request of a fix, else that of its repository. Null: none uses it any more.
+ */
+async function appOfRun(db: Db, { fix, pull }: Run): Promise<string | null> {
+  const { repoId, prNumber } = fix ?? pull
+  const run =
+    fix ??
+    (await db.fixRun.findFirst({
+      where: { repoId, prNumber },
+      orderBy: { number: "desc" },
+    }))
+  if (run) {
+    const { appId } = await db.issue.findUniqueOrThrow({
+      where: { id: run.issueId },
+      select: { appId: true },
+    })
+    return appId
+  }
+  return (await appFor(db, repoId))?.id ?? null
+}
+
+/**
  * The app that gets the wish for a change in another repository: the run's own
- * if it uses that one too. `slug`: a person says which.
+ * if it uses that one too, else the one linked to it first. Where an app of
+ * that repository has an open issue for the same already, that one, so that it
+ * stays one issue. `slug`: a person says which.
  */
 async function appOfChange(
   db: Db,
   run: Run,
-  { orgId, repository }: FixerFinding,
+  finding: FixerFinding,
   slug?: string,
 ): Promise<TargetApp | "no_repo" | "several_apps"> {
+  const { orgId, repository } = finding
   const repo = await changeableRepo(db, orgId, repository!)
   if (!repo || repo.apps.length === 0) return "no_repo"
   const uses = { orgId, repos: { some: { repoId: repo.id } } }
   if (slug) return (await liveApp(db, { ...uses, slug })) ?? "several_apps"
-  const own =
-    run.fix &&
-    (await liveApp(db, { ...uses, issues: { some: { id: run.fix.issueId } } }))
-  if (own) return own
-  return repo.apps.length === 1
-    ? ((await liveApp(db, uses)) ?? "no_repo")
-    : "several_apps"
+  const ids = repo.apps.map(({ appId }) => appId)
+  const same = (await onConfidential(db, run))
+    ? null
+    : await sameProblem(db, finding, ids)
+  const there = same && (await liveApp(db, { id: same.appId }))
+  if (there && (!isOpen(there) || (await readsPublic(db, run)))) return there
+  const own = await appOfRun(db, run)
+  const id = own && ids.includes(own) ? own : (await appFor(db, repo.id))?.id
+  return (id && (await liveApp(db, { id }))) || "no_repo"
 }
 
 /** The app it belongs to, or why Kaido cannot tell. */
@@ -256,19 +284,8 @@ async function targetApp(
     const id = await kaidoProblemsApp(db)
     return (id && (await liveApp(db, { id }))) || "no_app"
   }
-  if (run.fix) {
-    const { appId } = await db.issue.findUniqueOrThrow({
-      where: { id: run.fix.issueId },
-      select: { appId: true },
-    })
-    return (await liveApp(db, { id: appId })) ?? "no_app"
-  }
-  const apps = await db.app.findMany({
-    where: { archivedAt: null, repos: { some: { repoId: run.pull.repoId } } },
-    include: appInclude,
-    take: 2,
-  })
-  return apps.length === 1 ? apps[0]! : "several_apps"
+  const id = await appOfRun(db, run)
+  return (id && (await liveApp(db, { id }))) || "no_app"
 }
 
 /** Whether all that its sessions could read is public. Not known: no. */
@@ -385,13 +402,14 @@ export async function leadsTo(
 export async function sameProblem(
   db: Db,
   finding: FixerFinding,
-  app: App,
+  /** Of these apps. */
+  appIds: string[],
 ): Promise<Issue | null> {
   const rows = await db.fixerFinding.findMany({
     where: {
       key: finding.key,
       id: { not: finding.id },
-      issue: { appId: app.id },
+      issue: { appId: { in: appIds } },
     },
     orderBy: { createdAt: "desc" },
     take: 10,
@@ -401,7 +419,7 @@ export async function sameProblem(
     if (
       found &&
       found.standing === "waiting" &&
-      found.issue.appId === app.id &&
+      appIds.includes(found.issue.appId) &&
       !found.issue.appUndecided
     ) {
       return found.issue
@@ -433,7 +451,7 @@ async function file(
 ): Promise<Result<{ issue: Issue }>> {
   // Its words may tell of the issue it was met on.
   const confidential = await onConfidential(db, run)
-  const found = await sameProblem(db, finding, app)
+  const found = await sameProblem(db, finding, [app.id])
   const same = confidential && !found?.confidential ? null : found
   // A repository's name stays inside its own organization.
   const name =

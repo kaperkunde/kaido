@@ -27,6 +27,7 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 import { goingOnWithout, originRule, readAfter } from "./companion"
 import { readFindings } from "./findings"
 import { findingNeedsPerson } from "./origin"
+import { movesTo } from "@/lib/core/issues/move"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -895,6 +896,142 @@ describe("a change in another repository", () => {
     expect((await taskOf(queued.fixRun.id)).task).toContain(
       `KAIDO-WAIT: ${run.issue.number} live`,
     )
+  })
+
+  describe("that several apps use", () => {
+    const link = (appId: string, repoId: string, createdAt?: Date) =>
+      test.db.appRepo.create({ data: { appId, repoId, createdAt } })
+    const by = { minutes: (n: number) => new Date(Date.now() - n * 60_000) }
+
+    it("stays with the app it came from", async () => {
+      const at = await setUp()
+      await link(at.app.id, at.docs.id)
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      expect(await finding(run.id)).toMatchObject({
+        held: null,
+        issue: { appId: at.app.id },
+      })
+    })
+
+    it("goes to the one linked first where that one does not use it", async () => {
+      const at = await setUp()
+      const third = await makeApp(test.db, { orgId: at.orgId, name: "Zzz" })
+      await link(third.id, at.docs.id, by.minutes(60))
+      const run = await fix(at)
+      expect(await movesTo(test.db, run.issue, at.docs.id)).toMatchObject({
+        appId: third.id,
+      })
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      expect(await finding(run.id)).toMatchObject({
+        held: null,
+        issue: { appId: third.id },
+      })
+    })
+
+    it("is one issue where fixes of two apps ask for the same", async () => {
+      const at = await setUp()
+      await link(at.app.id, at.docs.id)
+      const first = await fix(at)
+      await say(first.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      const { issueId } = await finding(first.id)
+
+      const theirs = await makeRepo(test.db, {
+        orgId: at.orgId,
+        appId: at.other.id,
+        private: true,
+      })
+      const second = await fix({ ...at, app: at.other, repo: theirs })
+      await say(second.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      expect((await finding(second.id)).issueId).toBe(issueId)
+
+      // Solved, the next one is its own app's again.
+      await test.db.issue.update({
+        where: { id: issueId! },
+        data: { status: "closed", closeReason: "fixed", closedAt: now },
+      })
+      const third = await fix({ ...at, app: at.other, repo: theirs })
+      await say(third.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      expect((await finding(third.id)).issue?.appId).toBe(at.other.id)
+    })
+  })
+
+  describe("in a repository of the same app", () => {
+    const LETS = "The team lets you change"
+    /** The app uses the docs too. Nobody chose them or set up a pair. */
+    async function start(
+      docs: RepoData = {},
+      repo: RepoData = {},
+      report?: Parameters<typeof fix>[1],
+      more?: (at: At) => Promise<unknown>,
+    ) {
+      const at = await setUp(docs, repo)
+      await test.db.appRepo.create({
+        data: { appId: at.app.id, repoId: at.docs.id },
+      })
+      fakes.forge.repositories = [at.repo, at.docs].map((one) => ({
+        fullName: one.fullName,
+        private: one.private === true,
+        archived: false,
+      }))
+      await more?.(at)
+      const { id } = await fix(at, report)
+      return { at, id, given: await taskOf(id) }
+    }
+
+    it.each([
+      ["private", true],
+      ["public", false],
+    ])("starts with it and may change it, both %s", async (_, hidden) => {
+      const { at, given, id } = await start(
+        { private: hidden, baseBranch: "trunk" },
+        { private: hidden },
+      )
+      expect(given.readRepos).toEqual([at.docs.fullName])
+      expect(given.task).toContain(`${LETS} \`${at.docs.fullName}\` too`)
+      expect(given.task).toContain("from the branch `trunk`")
+      expect(JSON.stringify(timelineOf(await read(id)))).toContain(
+        `May also change ${at.docs.fullName}`,
+      )
+    })
+
+    it("only reads it where a stranger asked", async () => {
+      const stranger = { channel: "portal", trust: "anonymous" } as const
+      const { at, given } = await start(
+        { private: false },
+        { private: false },
+        stranger,
+      )
+      // Not attached either: it could be pushed to.
+      expect(given.readRepos).toBeUndefined()
+      expect(given.task).toContain(`\`${at.docs.fullName}\` (public)`)
+      expect(given.task).not.toContain(LETS)
+    })
+
+    it("only reads a public one from a private one", async () => {
+      const { at, given } = await start({ private: false })
+      expect(given.readRepos).toBeUndefined()
+      expect(given.task).toContain(`\`${at.docs.fullName}\` (public)`)
+      expect(given.task).not.toContain(LETS)
+    })
+
+    it("goes without a private one beside a public one", async () => {
+      const { at, given } = await start({}, { private: false })
+      expect(given.readRepos).toBeUndefined()
+      expect(given.task).not.toContain(at.docs.fullName)
+    })
+
+    it("leaves that out where it takes room from the rest", async () => {
+      const { at, given } = await start({}, {}, undefined, (one) =>
+        test.db.repo.update({
+          where: { id: one.docs.id },
+          data: { fixerInstructions: "d".repeat(7000) },
+        }),
+      )
+      expect(given.readRepos).toEqual([at.docs.fullName])
+      expect(given.task).not.toContain(LETS)
+      expect(given.task).toContain("KAIDO-CHANGE: <owner/name")
+    })
   })
 
   it("keeps a pair's own session off without a repository listed", async () => {
