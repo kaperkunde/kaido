@@ -694,6 +694,11 @@ wizard does not take it for the user's own first app.
   checked all the same.
 - Green means the required checks and every check of the commit the fixer
   started from. One that never registers times out as not green.
+- One whose job lost that name is not waited for (`pulls/renamed-checks.ts`).
+  The workflows have to prove it: a job had exactly that name, and in the merge
+  of head and base none can have it. The same job has to have run under its new
+  name. The pull request's own change counts only with a press behind the merge.
+  `requiredChecks` are never dropped: a person named them.
 - With conflicts GitHub runs no `pull_request` workflows, so that commit does not
   say which checks to expect. Without `requiredChecks`, `readCheckHistory` does:
   the newest commit of the pull request on which such a workflow ran, else what

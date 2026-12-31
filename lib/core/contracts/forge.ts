@@ -182,6 +182,8 @@ export type ForgeCheckHistory = {
   own: string[] | null
   /** On each of the last ones merged into the same branch, newest first. */
   merged: string[][]
+  /** The commits all of these ran on, in the same order. */
+  commits?: string[]
 }
 
 /** One run on a branch of one workflow, or of one check without a workflow. */

@@ -1092,6 +1092,71 @@ describe("every check of the commit before the fix", () => {
   })
 })
 
+describe("an expected check whose job was renamed", () => {
+  const path = ".github/workflows/ci.yml"
+  const job = (name: string) =>
+    `on: pull_request\njobs:\n  unit:\n    name: ${name}\n    runs-on: x\n`
+  const at = (before: string, after: string) => ({
+    [path]: { before: job(before), after: job(after) },
+  })
+
+  /** The fixer's commit, where the base branch has `base` by then. */
+  async function solved(base: string, checks: ForgeCheckRun[]) {
+    const { repo } = await setUp({ checks: [ciCheck("failed")] })
+    await press(repo, { fix: true })
+    await bench.pass()
+    const { sha } = await bench.push(repo.id, { checks })
+    const { textsAt } = fakes.forge
+    textsAt.set("sha:topic-1", at("test", "test"))
+    textsAt.set(sha, at(base, base))
+    textsAt.set("main", at(base, base))
+    await bench.pass()
+    await bench.pass(3)
+    return repo
+  }
+
+  it("is not waited for once the job ran under its new name", async () => {
+    const repo = await solved("unit tests", [ciCheck("passed", "unit tests")])
+    expect((await bench.run(repo.id)).state).toBe("merged")
+    expect(merges()).toHaveLength(1)
+  })
+
+  it("blocks while the job did not run under its new name", async () => {
+    const repo = await solved("unit tests", [ciCheck("passed", "lint")])
+    expect((await bench.run(repo.id)).state).toBe("checking")
+    await bench.pass(61)
+    expect((await bench.run(repo.id)).outcome).toContain("never ran: test")
+    expect(merges()).toEqual([])
+  })
+
+  it("blocks where the job still has its name", async () => {
+    const repo = await solved("test", [ciCheck("passed", "lint")])
+    await bench.pass(61)
+    expect((await bench.run(repo.id)).outcome).toContain("never ran: test")
+    expect(merges()).toEqual([])
+  })
+
+  it("does not merge where nothing ran at all", async () => {
+    const repo = await solved("unit tests", [])
+    await bench.pass(61)
+    expect((await bench.run(repo.id)).state).toBe("stopped")
+    expect(merges()).toEqual([])
+  })
+
+  it("waits while the workflows cannot be read", async () => {
+    fakes.forge.refuseTexts = true
+    fakes.forge.textsAt.clear()
+    const { repo } = await setUp({ checks: [ciCheck("failed")] })
+    await press(repo, { fix: true })
+    await bench.pass()
+    await finishes(repo, { checks: [ciCheck("passed", "unit tests")] })
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      error: "The forge did not answer.",
+    })
+  })
+})
+
 describe("what Renovate says about its own commits", () => {
   const age = "renovate/stability-days"
   const passed = [ciCheck("passed", "checks")]

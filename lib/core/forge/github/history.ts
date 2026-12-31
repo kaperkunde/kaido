@@ -117,14 +117,16 @@ export async function readGithubHistory(
   }
   const own = listOf(found.pullRequest.commits)
     .filter(({ commit }) => commit.oid !== except)
-    .map(({ commit }) => ranOn(commit))
-    .findLast((ran) => ran?.whole)
+    .map(({ commit }) => ({ oid: commit.oid, ran: ranOn(commit) }))
+    .findLast(({ ran }) => ran?.whole)
+  const merged = listOf(found.pullRequests).flatMap((pull) => {
+    const [last] = listOf(pull.commits)
+    const ran = last ? ranOn(last.commit) : null
+    return last && ran ? [{ oid: last.commit.oid, names: ran.names }] : []
+  })
   return ok({
-    own: own?.names ?? null,
-    merged: listOf(found.pullRequests).flatMap((pull) => {
-      const [last] = listOf(pull.commits)
-      const ran = last ? ranOn(last.commit) : null
-      return ran ? [ran.names] : []
-    }),
+    own: own?.ran?.names ?? null,
+    merged: merged.map(({ names }) => names),
+    commits: [...(own ? [own] : []), ...merged].map(({ oid }) => oid),
   })
 }

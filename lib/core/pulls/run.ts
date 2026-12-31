@@ -199,6 +199,7 @@ import { changed, look } from "./look"
 import { markPullsStale } from "./read"
 import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { changedOtherwise, onBothSides, readRebase, sameTitle } from "./rebase"
+import { goneChecks } from "./renamed-checks"
 import { FROM_THE_START } from "./restart"
 import { appRules, ruleFor } from "./rule"
 import { sparedSession } from "./spare"
@@ -1922,13 +1923,13 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
  * the commit it started from, back through earlier runs that made that one. A
  * check that never registers is not a check that passed. `held`: what a bot
  * still waited for on its own commit. It says so only there, so the commit on
- * top is not free of it.
+ * top is not free of it. `commits`: those that were looked at.
  */
 export async function checksBefore(
   db: Db,
   linked: Linked,
   run: Pick<PullRun, "repoId" | "prNumber" | "startSha" | "headSha">,
-): Promise<Result<{ names: string[]; held: string[] }>> {
+): Promise<Result<{ names: string[]; held: string[]; commits: string[] }>> {
   const names = new Set<string>()
   const said = new Map<string, ForgeCheckRun["state"]>()
   const seen = new Set([run.headSha])
@@ -1950,7 +1951,11 @@ export async function checksBefore(
     sha = earlier.find((row) => !seen.has(row.startSha))?.startSha
   }
   const held = [...said].filter(([, state]) => state === "pending")
-  return ok({ names: [...names], held: held.map(([name]) => name) })
+  return ok({
+    names: [...names],
+    held: held.map(([name]) => name),
+    commits: [...seen].filter((one) => one !== run.headSha),
+  })
 }
 
 /** Since when its checks take their time: not while they were queued. */
@@ -2785,6 +2790,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     ),
   ]
   let usual: string[] | null = []
+  let ranOn = [...before.commits, run.startSha]
   if (
     !own &&
     repo.requiredChecks.length === 0 &&
@@ -2799,17 +2805,36 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     })
     if (!history.ok) return forgeTrouble(db, run, now, history.message)
     usual = usualChecks(history)
+    ranOn = [...ranOn, ...(history.commits ?? [])]
   }
-  const expected = [
-    ...new Set([
-      ...repo.requiredChecks,
-      ...before.names,
-      ...(usual ?? []),
-      ...checks.skipped,
-    ]),
+  // What the repository's settings name is a person's to change.
+  const named = [...repo.requiredChecks, ...checks.skipped]
+  let expected = [
+    ...new Set([...named, ...before.names, ...(usual ?? [])]),
   ].filter((name) => !accepted.includes(name))
+  // Before any is found to be gone: some checks did run before.
+  const expectsNone = expected.length === 0
   const absent = (names: string[]) =>
     names.filter((name) => !checks.runs.some((row) => row.name === name))
+  const unseen = absent(expected).filter((name) => !named.includes(name))
+  if (
+    unseen.length > 0 &&
+    pr.mergeable === true &&
+    checks.failing.length === 0 &&
+    waited >= CI_SETTLE_MS
+  ) {
+    const found = await goneChecks(linked, {
+      base: run.baseRef,
+      head: run.headSha,
+      absent: unseen,
+      ran: checks.runs.map(({ name }) => name),
+      earlier: ranOn,
+      // `finishMerge` asks for another press where they changed after it.
+      reviewed: run.mergeBy !== null,
+    })
+    if (!found.ok) return forgeTrouble(db, run, now, found.message)
+    expected = expected.filter((name) => !found.gone.includes(name))
+  }
   let held = absent(before.held).filter((name) => !accepted.includes(name))
   let verdict = judge(checks.runs, expected, waited)
   // The forge needs a moment after a push to work out the conflicts.
@@ -2905,14 +2930,14 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   if (waitsOutside(run)) {
     // Not what a bot says of an update's age: no job that runs again.
     const jobs = checks.runs.filter(({ name }) => !saidByBot(name))
-    const named = expected.filter((name) => !saidByBot(name))
+    const waitsFor = expected.filter((name) => !saidByBot(name))
     const running = jobs.some(isUnderWay)
     const conflicts = pr.mergeable === false
     // One that failed before the others are done says nothing yet of them.
     const seen: Seen =
       pr.mergeable === true &&
       verdict !== "failed" &&
-      judge(jobs, named, waited) === "passed"
+      judge(jobs, waitsFor, waited) === "passed"
         ? { state: "passed" }
         : (verdict === "failed" && (conflicts || !running)) ||
             (!conflicts && onlyStopped(jobs))
@@ -3079,7 +3104,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
   // had none either. A verdict decides neither.
   const bare =
     run.mergeBy !== null &&
-    (own ? run.acceptNoChecks : usual !== null && expected.length === 0)
+    (own ? run.acceptNoChecks : usual !== null && expectsNone)
   if (verdict === "none" && !bare) {
     await end(db, run, now, "stopped", PULL_RUN.noChecksMerge)
     return
