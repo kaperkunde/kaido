@@ -198,6 +198,7 @@ export const RUNS = {
   strategy: "How it lands",
   state: "State",
   session: "Open session ↗",
+  sessionAt: "Session",
   stop: "Stop run",
   stopping: "Stopping…",
   stopConfirm: "Stop this run? Nothing will be merged.",

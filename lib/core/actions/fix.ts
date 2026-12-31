@@ -314,6 +314,8 @@ const summary = z.object({
   repoId: z.string(),
   repo: z.string(),
   prUrl: z.string().nullable(),
+  sessionUrl: z.string().nullable(),
+  ranOn,
   trustedBy: z.string().nullable(),
   step: z
     .enum(["reproduce", "fix"])
@@ -408,8 +410,6 @@ const detail = summary.extend({
   reads: z
     .array(z.object({ repo: z.string(), private: z.boolean().nullable() }))
     .describe("The repositories its session also has, to read only."),
-  sessionUrl: z.string().nullable(),
-  ranOn,
   prNumber: z.number().int().nullable(),
   ciState: z.string().nullable(),
   summary: z.string().nullable(),

@@ -227,6 +227,9 @@ export async function seedDemo(db: Db): Promise<void> {
     state: "session_running",
     sessionId: "demo-session",
     sessionUrl: "https://sessions.example/demo-session",
+    fixerName: "Claude Code cloud",
+    fixerModel: "Opus",
+    fixerWhy: "It is the only provider in use.",
     startedAt: ago(1),
     createdAt: ago(2),
   })
