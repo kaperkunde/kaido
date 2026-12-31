@@ -52,9 +52,14 @@ async function destinations(db: Db, issue: Moving, repoId?: string) {
 }
 
 /** Only cross-app suggestions are moves. Ordinary fixes stay ordinary fixes. */
-export async function movesTo(db: Db, issue: Moving, repoId: string) {
+export async function movesTo(
+  db: Db,
+  issue: Moving,
+  repoId: string,
+  includeDisabled = false,
+) {
   const [to] = await destinations(db, issue, repoId)
-  return to?.fixingEnabled && to.appId !== issue.appId
+  return to && (to.fixingEnabled || includeDisabled) && to.appId !== issue.appId
     ? { repoId, appId: to.appId, app: to.app }
     : null
 }

@@ -17,10 +17,15 @@ export type Act =
       do: "approve"
       number: number
       recommendation: string | null
+      /** Fixing is off in the suggested repository: turned on first. */
+      enableRepoId?: string
+      acceptPublic?: true
       delivery?: "pr" | "merge_dev"
       /** Such changes start without a person from now on. */
       allowAhead?: true
     }
+  /** A change that stayed on its run: fixing is turned on there, and it is filed. */
+  | { do: "file"; findingId: string; enableRepoId: string }
   | { do: "decide"; number: number; decision: Decision; notes?: string }
   /** An answer that waits until fixing is on again. */
   | { do: "say"; number: number; text: string }

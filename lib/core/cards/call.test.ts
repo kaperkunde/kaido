@@ -10,6 +10,7 @@ const pull = { repoId: "r1", number: 40 }
 /** One of each kind of button, with all it can carry. */
 const ACTS: { [Do in Act["do"]]: Extract<Act, { do: Do }> } = {
   approve: { do: "approve", number: 1, recommendation: "rec", delivery: "pr" },
+  file: { do: "file", findingId: "f1", enableRepoId: "r1" },
   decide: {
     do: "decide",
     number: 1,

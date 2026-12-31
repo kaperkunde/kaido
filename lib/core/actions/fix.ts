@@ -271,7 +271,19 @@ export const finding = z.object({
     .enum(Object.values(FindingHold) as [FindingHold, ...FindingHold[]])
     .nullable()
     .describe(
-      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: kept by an earlier version, as the repository serves several. private: kept by an earlier version, as it may hold something private and others can see that app's issues; now such a one is filed as confidential. chain: the run works on something a fixer filed, and its fix does not need this or the work did not begin with somebody trusted. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
+      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: kept by an earlier version, as the repository serves several. private: kept by an earlier version, as it may hold something private and others can see that app's issues; now such a one is filed as confidential. chain: the run works on something a fixer filed, and its fix does not need this or the work did not begin with somebody trusted. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; reason says why, and enableRepoId is there where fixing only has to be turned on. A person can file it with file_fixer_finding.",
+    ),
+  reason: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("With held no_repo: what is in the way in that repository now."),
+  enableRepoId: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "With held no_repo: the repository's id, where fixing is off and file_fixer_finding can turn it on.",
     ),
   issue: z
     .object({
@@ -1353,6 +1365,11 @@ export const fileFixerFinding = defineAction({
   kind: "write",
   input: z.object({
     findingId: id.describe("The finding's id."),
+    enableRepoId: id
+      .optional()
+      .describe(
+        "The finding's enableRepoId: fixing is turned on there first, with the setup it has, and stays on. Only when a person asked for that.",
+      ),
     app: z
       .string()
       .min(1)
@@ -1373,6 +1390,7 @@ export const fileFixerFinding = defineAction({
     return fileAndWait(ctx.db, {
       orgId: org.orgId,
       findingId: input.findingId,
+      enableRepoId: input.enableRepoId,
       app: input.app,
       by: ctx.admin.name,
       now: ctx.now,

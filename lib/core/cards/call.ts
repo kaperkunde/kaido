@@ -6,12 +6,19 @@ export type ActCall = { action: string; input: Record<string, unknown> }
 /** Null: only a person's browser may do it, so no action of the registry does. */
 export function callOf(act: Act): ActCall | null {
   switch (act.do) {
+    case "file":
+      return {
+        action: "file_fixer_finding",
+        input: { findingId: act.findingId, enableRepoId: act.enableRepoId },
+      }
     case "approve": {
       const { number, recommendation, delivery, allowAhead } = act
       return {
         action: "approve_review",
         input: {
           number,
+          ...(act.enableRepoId ? { enableRepoId: act.enableRepoId } : {}),
+          ...(act.acceptPublic ? { acceptPublic: true } : {}),
           ...(recommendation ? { recommendation } : {}),
           ...(delivery ? { delivery } : {}),
           ...(allowAhead ? { allowAhead } : {}),

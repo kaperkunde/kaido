@@ -18,8 +18,8 @@ import { applyDecision } from "@/lib/core/review/execute"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { BUTTON } from "@/lib/strings/cards"
 import { FINDING } from "@/lib/strings/findings"
-import { ABANDON } from "@/lib/strings/fix"
 import { withAsk } from "@/test/ask"
+import { addFixerComment } from "@/lib/core/fix/comments"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -570,7 +570,7 @@ describe("a change in another repository", () => {
     })
   })
 
-  it("waits without a question, and asks for one where it cannot", async () => {
+  it("waits for a filed change and explains an unlinked target itself", async () => {
     const at = await setUp()
     const run = await fix(at)
     const bare = "KAIDO-ABANDON: needs_person\nThe docs come first."
@@ -581,10 +581,10 @@ describe("a change in another repository", () => {
     })
     const other = await fix(at)
     await say(other.id, `${bare}\n${wants("acme/unknown")}`)
-    expect((await read(other.id)).state).toBe("session_running")
-    expect(JSON.stringify(timelineOf(await read(other.id)))).toContain(
-      ABANDON.completing,
-    )
+    expect((await read(other.id)).state).toBe("paused")
+    expect(
+      await cardOfIssue(test.db, at.orgId, other.issue.number, now),
+    ).toMatchObject({ summary: expect.stringContaining("not linked") })
   })
 
   it("goes to the run's own app where that uses the repository too", async () => {
@@ -1048,6 +1048,40 @@ describe("a change in another repository", () => {
         data: { fixingEnabled: true },
       })
       expect(await file()).toMatchObject({ ok: true, runWaits: true })
+    })
+
+    it("can enable fixing and file a dependency without moving the original", async () => {
+      const at = await setUp({ fixingEnabled: false })
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      const { id } = await finding(run.id)
+      const input = { findingId: id, enableRepoId: at.docs.id }
+      expect(
+        await cardOfIssue(test.db, at.orgId, run.issue.number, now),
+      ).toMatchObject({ answers: [{ act: { do: "file", ...input } }] })
+      expect(
+        await executeAction(fileFixerFinding, ctx(at), input),
+      ).toMatchObject({ ok: true, runWaits: true })
+    })
+
+    it("files it when it is asked for again once fixing is on", async () => {
+      const at = await setUp({ fixingEnabled: false })
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      expect(await finding(run.id)).toMatchObject({ held: "no_repo" })
+      await test.db.repo.update({
+        where: { id: at.docs.id },
+        data: { fixingEnabled: true },
+      })
+      await addFixerComment(test.db, {
+        issueId: run.issue.id,
+        body: "It is on now.",
+        by: { userId: null, name: "Ada" },
+        now,
+      })
+      await pass()
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      expect((await finding(run.id)).issueId).not.toBeNull()
     })
 
     it("never finds one of another organization", async () => {

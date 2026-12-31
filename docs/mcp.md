@@ -117,6 +117,12 @@ when its app uses the repository. When changing apps, reports and watchers
 belonging to the original app stay there and the issue waits for a separate
 fix in the destination app.
 
+When fixing is off at a handover destination, only after the person agrees,
+pass the suggested repository ID as `enableRepoId` and the current
+`recommendation` to `approve_review`. For a separate change, pass the
+finding's `enableRepoId` with `findingId` to `file_fixer_finding` after the
+person has checked the text and agreed to enable fixing.
+
 `move_issue`, and `approve_review` where the suggestion is a move, answer with a
 warning when the issue comes from private work and the repository may be public.
 Tell the person, and call again with `acceptPublic` once they said yes. The fix

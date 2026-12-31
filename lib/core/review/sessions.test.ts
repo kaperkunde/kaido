@@ -473,6 +473,28 @@ describe("the task", () => {
     expect(triageTask(looked, Infinity)!.length).toBeGreaterThan(task.length)
     expect(triageTask(looked, 1000)).toBeNull()
   })
+
+  it("leaves out the repositories to read before it does not fit", async () => {
+    const world = await setup({}, { rules: "Never close a crash." })
+    const issue = await issueOf(world, "The export is empty.")
+    const looked = (await lookAt(test.db, issue.id, now))!
+    const names = Array.from({ length: 40 }, (_, i) => `acme/library-${i}`)
+    const { about } = looked
+    const many = {
+      ...looked,
+      readNames: names,
+      about: (limits?: Parameters<typeof about>[0]) =>
+        limits?.reads === false
+          ? about(limits)
+          : `${about(limits)}\n${names.map((name) => `- ${name}: ${"what it holds ".repeat(12)}`).join("\n")}`,
+    }
+    expect(triageTask(many, 64_000)).toContain("acme/library-1")
+    const task = triageTask(many, 20_000)!
+    expect(task.length).toBeLessThanOrEqual(20_000)
+    expect(task).not.toContain("acme/library-1")
+    expect(task).toContain("Never close a crash.")
+    expect(task).toContain("The export is empty.")
+  })
 })
 
 describe("the answer", () => {
