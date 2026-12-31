@@ -1,7 +1,4 @@
 import type { AdminEvent } from "@/lib/core/admin-mail/events"
-import type { StateName } from "@/lib/core/state/types"
-
-import { STATE } from "./state"
 
 /** Mail to admins: the daily summary, and events as they happen. */
 
@@ -129,7 +126,25 @@ export const ADMIN_MAIL = {
 }
 
 export const DAILY_MAIL = {
-  subject: "Kaido today",
+  heading: "Kaido today",
+  /** What it says, so that the inbox tells whether to open it. */
+  subject: (needYou: number, done: number, added: number) => {
+    const parts = [
+      needYou > 0 && `${needYou} ${needYou === 1 ? "needs" : "need"} you`,
+      done > 0 && `${done} completed`,
+      added > 0 && `${added} new`,
+    ].filter(Boolean)
+    return ["Kaido today", parts.join(", ")].filter(Boolean).join(": ")
+  },
+  since: (at: Date, timeZone: string) =>
+    `Since ${new Intl.DateTimeFormat("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone,
+    }).format(at)}.`,
   reason: "Every admin of this Kaido gets a daily summary, unless turned off.",
   needYou: "Need you",
   done: "Completed",
@@ -137,14 +152,8 @@ export const DAILY_MAIL = {
   otherwise: "Closed without a fix",
   merged: "Pull requests merged",
   failed: "Fixes that failed",
-  count: (title: string, count: number) => `${title}: ${count}`,
   more: (count: number) => `And ${count} more.`,
-  open: (total: number, states: (readonly [StateName, number])[]) =>
-    `Open issues: ${total}${
-      states.length > 0
-        ? ` (${states.map(([state, count]) => `${STATE[state]}: ${count}`).join(", ")})`
-        : ""
-    }`,
+  open: "Open issues",
 }
 
 export const NOTIFICATIONS = {
