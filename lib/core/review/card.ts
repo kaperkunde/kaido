@@ -112,6 +112,7 @@ type Facts = {
 /** Kaido's notes that matter to who approves a fix the reviewer suggests. */
 const FIX_NOTES = [
   FINDING.changeApproval,
+  FINDING.privateApproval,
   FINDING.elsewhereApproval,
   FINDING.elsewhereOff,
   HANDOVER.approval,

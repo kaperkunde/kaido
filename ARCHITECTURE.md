@@ -1292,14 +1292,21 @@ wizard does not take it for the user's own first app.
   that it is a new issue, never a reply to a closed one.
 - What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin
   chooses. `held` says why one stays on its run instead, for a person to file:
-  no app chosen, a run that itself works on
-  something a fixer filed (`chain`), or a private source. `chain` does not hold
+  no app chosen, or a run that itself works on
+  something a fixer filed (`chain`). `chain` does not hold
   what the fix needs, a change elsewhere or anything with `Wait: yes`, where the
   work goes back only to somebody trusted, as above (`endsChain`). So the parts
   of one request go on without a person, and what is only met on the way, which
-  could go on without end, does not. The last is when the session
-  could read a repository not known to be public, and the app has a portal or a
-  repository not known to be private.
+  could go on without end, does not.
+- A private source holds up only the fix. Where the session could read a
+  repository not known to be public, and the app has a portal or a repository
+  not known to be private, the issue is filed as confidential (`mayTell`,
+  `findings.ts`), so nobody outside the team sees it. A person reads it before a
+  fix in a repository not known to be private (`privateHere`), whatever the
+  settings, as what that pushes can be read there. Its task has the rules for
+  confidential issues and for private words. One that a person files is not
+  confidential for that: they checked it. Findings with `held` `private` are from
+  an earlier version.
 - `KAIDO-ISSUE: owner/name` is one that belongs in another repository and that
   the run's own work does without (`FixerFinding.aside`), like code to share or
   the same bug there. It goes to the app of that repository, as a change asked
@@ -1369,8 +1376,8 @@ wizard does not take it for the user's own first app.
   somebody trusted, and the target app's "always ask" goes before it.
   `fixFindings` never stands in for it: a repository not listed waits for a
   person. Where the repository asked for can no longer be fixed, the reviewer is
-  offered none, and a person hears why. It lifts no hold: what a repository that may be private asks of an app others can see waits
-  for a person who reads it.
+  offered none, and a person hears why. It lifts no hold: what a repository that may be private asks of an app others can see is
+  filed as confidential, and its fix waits for a person who reads it.
 - Where that setting is all that has a person asked (`aheadFrom`), the card has
   "Always allow" beside the yes, which adds the repository to it
   (`allowAhead` of `approve_review`).
@@ -1413,7 +1420,7 @@ wizard does not take it for the user's own first app.
   the report (`passOn`, `findings.ts`). A fix that starts later has them, and a
   session at work gets them once, quoted (`changed.ts`, `FixRun.toldChangeAt`).
   Not passed on: to a closed issue, to a text a person wrote anew, or where the
-  finding would be held as private now.
+  session could read something private that others may see there now.
 - Where the first run needs a released package, merged is not enough. Its session
   names it (`Package:` in that block, or `KAIDO-WAIT: <issue> live in <package>`
   for an issue there is), and the wait ends once the npm registry's `latest` was

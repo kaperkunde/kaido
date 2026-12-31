@@ -12,7 +12,6 @@ import { readPackageName } from "@/lib/core/repos/npm"
 import { readsForPull, readsOf, sameRepo } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type {
-  App,
   FindingHold,
   FindingTarget,
   FixerFinding,
@@ -35,8 +34,9 @@ import { runFromTrusted } from "./origin"
  * the end of its last message. Its words are information and nothing more: they
  * come in as a report nobody trusts, the reviewer looks first, and a person
  * approves a fix (`review/execute.ts`), but for what `origin.ts` allows.
- * Where an issue could carry something private out, or a chain could form
- * (`endsChain`), it stays on the run for a person. A change it needs in another repository goes
+ * Where an issue could carry something private out, it is filed as confidential.
+ * Where a chain could form (`endsChain`), it stays on the run for a person. A
+ * change it needs in another repository goes
  * the same way (`companion.ts`).
  */
 
@@ -303,6 +303,36 @@ export async function readsPublic(
   return extra.ok && extra.reads.every((read) => read.private === false)
 }
 
+/**
+ * Whether its words could carry something private out: others can see what the
+ * app gets, and the session could read what is not known to be public.
+ */
+const mayTell = async (db: Db, run: Run, app: TargetApp) =>
+  isOpen(app) && !(await readsPublic(db, run))
+
+/**
+ * Whether Kaido filed the issue as confidential because it may hold something
+ * private, and this repository may be public. A person who files one, or takes
+ * the mark off, has read it.
+ */
+export async function privateHere(
+  db: Db,
+  issueId: string,
+  /** Null: not known yet. */
+  repo: { private: boolean | null } | null,
+): Promise<boolean> {
+  if (repo?.private === true) return false
+  const rows = await db.fixerFinding.findMany({
+    where: { issueId, issue: { confidential: true } },
+    include: { fixRun: true, pullRun: true },
+  })
+  for (const { fixRun, pullRun } of rows) {
+    const run: Run = fixRun ? { fix: fixRun } : { pull: pullRun! }
+    if (!(await readsPublic(db, run))) return true
+  }
+  return false
+}
+
 const FROM_FIXER = { reports: { some: { channel: "fixer" as const } } }
 
 /** Whether a fixer filed what the issue is about, or a part of it. */
@@ -335,7 +365,7 @@ async function endsChain(
   db: Db,
   run: Run,
   finding: FixerFinding,
-  app: App,
+  app: TargetApp,
   /** Its session cannot go on without it. */
   wait: boolean,
 ): Promise<boolean> {
@@ -473,12 +503,14 @@ async function file(
   db: Db,
   run: Run,
   finding: FixerFinding,
-  app: App,
+  app: TargetApp,
   now: Date,
+  /** A person who has read it. */
   by?: string,
 ): Promise<Result<{ issue: Issue }>> {
-  // Its words may tell of the issue it was met on.
-  const confidential = await onConfidential(db, run)
+  // Its words may tell of the issue it was met on, or of what is private.
+  const confidential =
+    (await onConfidential(db, run)) || (!by && (await mayTell(db, run, app)))
   const found = await sameProblem(db, finding, [app.id])
   const same = confidential && !found?.confidential ? null : found
   // A repository's name stays inside its own organization.
@@ -561,7 +593,8 @@ async function passOn(
   if (
     !app ||
     issue.status === "closed" ||
-    (isOpen(app) && !(await readsPublic(db, run))) ||
+    // Nor what a person who approved a fix there has not read.
+    (await mayTell(db, run, app)) ||
     (!issue.confidential && (await onConfidential(db, run)))
   ) {
     return finding
@@ -604,9 +637,7 @@ async function settleOne(
       ? app
       : (await endsChain(db, run, finding, app, wait))
         ? "chain"
-        : isOpen(app) && !(await readsPublic(db, run))
-          ? "private"
-          : null
+        : null
   if (held === null && typeof app !== "string") {
     if ((await file(db, run, finding, app, now)).ok) {
       return db.fixerFinding.findUniqueOrThrow({ where: { id: finding.id } })

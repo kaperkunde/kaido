@@ -12,7 +12,7 @@ import {
   sameRepo,
 } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
-import type { FixRun, Prisma } from "@/lib/generated/prisma/client"
+import type { FixRun, Prisma, Repo } from "@/lib/generated/prisma/client"
 
 /**
  * A fix that needs a change in another repository. Its session never gets to
@@ -183,7 +183,7 @@ export async function notListed(
   db: Db,
   issueId: string,
   repoId: string,
-): Promise<{ target: string; askers: Asker[] } | null> {
+): Promise<{ target: string; repo: Repo; askers: Asker[] } | null> {
   const target = await db.repo.findUnique({ where: { id: repoId } })
   const rows = await db.fixerFinding.findMany({
     where: { issueId },
@@ -211,7 +211,7 @@ export async function notListed(
       (fixRun !== null && (await ownPlace(db, repoId, fixRun.issue.appId)))
     if (!free) askers.set(asker.id, asker)
   }
-  return { target: target.fullName, askers: [...askers.values()] }
+  return { target: target.fullName, repo: target, askers: [...askers.values()] }
 }
 
 /** Whether every repository that asked for this change may have it made there. */

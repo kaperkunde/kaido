@@ -644,11 +644,8 @@ function assemble(input: TaskInput, short: boolean) {
             WAITING_RULE,
           ),
         ]),
-    input.confidential
-      ? CONFIDENTIAL_RULE
-      : input.privateWords
-        ? PRIVATE_WORDS_RULE
-        : null,
+    input.confidential ? CONFIDENTIAL_RULE : null,
+    input.privateWords ? PRIVATE_WORDS_RULE : null,
     input.trusted
       ? // Neither is told to look for a pull request that has the change.
         reproducing || short

@@ -36,6 +36,7 @@ export const WHY_ISSUE = {
   origin: "The fixer filed this, and not from trusted reports alone.",
   change: "The fix of another repository asked for this change.",
   ahead: "The repository that needs this change does not allow it ahead.",
+  privateFinding: "What the fixer filed may hold something private.",
   aside: "The fixer found this while it worked in another repository.",
   lapsed: "The request is not trusted any more.",
   replied: "The person who asked has replied or closed it since.",

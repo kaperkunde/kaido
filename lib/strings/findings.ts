@@ -90,6 +90,8 @@ export const FINDING = {
   /** Why a person approves a fix. */
   changeApproval:
     "Another repository’s fix needs this change. A yes starts a session of its own that pushes one branch here and nothing else; this repository’s own checks and merge rules hold, and the session that asked gets no access. “Changes in other repositories” in the fix setup of the repository that asked lets such changes start without you.",
+  privateApproval:
+    "The fixer filed this from a repository that may be private, and others may read what a fix pushes here. Check that nothing private is in it before you say yes.",
   /** Nothing but that setting has a person asked. */
   notAhead:
     "Something else than that setting has a person asked here. Approve it without allowing the next ones.",

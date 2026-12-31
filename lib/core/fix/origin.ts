@@ -11,7 +11,7 @@ import {
   foundThere,
   notListed,
 } from "./companion"
-import { fromFixer, sendKeys } from "./findings"
+import { fromFixer, privateHere, sendKeys } from "./findings"
 
 /**
  * Why a person approves a fix that the AI issue reviewer wants, or null: the
@@ -19,7 +19,8 @@ import { fromFixer, sendKeys } from "./findings"
  * organization lets it and it all began with somebody trusted. That goes for
  * what it only found in another repository too. For a change that its work needs
  * there, only an admin's approval ahead for `repoId` lets it. Neither where that
- * is null, as it is not known yet what is fixed.
+ * is null, as it is not known yet what is fixed, nor where the words may hold
+ * something private that others could read in what is pushed.
  */
 export async function findingNeedsPerson(
   db: Db,
@@ -27,6 +28,14 @@ export async function findingNeedsPerson(
   repoId: string | null,
 ): Promise<string | null> {
   if (!(await fromFixer(db, issueId))) return null
+  const repo =
+    repoId === null
+      ? null
+      : await db.repo.findUnique({
+          where: { id: repoId },
+          select: { private: true },
+        })
+  if (await privateHere(db, issueId, repo)) return FINDING.privateApproval
   const elsewhere = await askedElsewhere(db, issueId)
   if (elsewhere === "needed") {
     return repoId !== null &&
@@ -56,6 +65,7 @@ export async function findingNeedsPerson(
 export async function aheadFrom(db: Db, issueId: string, repoId: string) {
   const found = await notListed(db, issueId, repoId)
   if (!found || found.askers.length === 0) return null
+  if (await privateHere(db, issueId, found.repo)) return null
   const { app } = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
     select: { app: { select: { alwaysReviewFixes: true } } },

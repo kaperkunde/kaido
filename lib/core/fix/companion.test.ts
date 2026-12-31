@@ -33,11 +33,13 @@ import { resetOverrides, useFakes } from "@/test/fakes"
 
 import { TASK_CHARS_UNSAID } from "./claude-sessions"
 import { goingOnWithout, originRule, readAfter } from "./companion"
+import { CONFIDENTIAL_RULE, PRIVATE_WORDS_RULE } from "./confidential"
 import { readFindings } from "./findings"
 import { pullRequestMerged } from "./hooks"
-import { findingNeedsPerson } from "./origin"
+import { aheadFrom, findingNeedsPerson } from "./origin"
 import { movesTo } from "@/lib/core/issues/move"
 import { queueFixRun } from "./queue"
+import { restOf } from "./rest"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
 
@@ -751,16 +753,69 @@ describe("a change in another repository", () => {
       expect((await review(at, issue.id)).status).toBe("waiting_review")
     })
 
-    it("carries nothing from a private repository to a public one", async () => {
+    it("keeps what a private repository asks of a public one with the team", async () => {
       const at = await setUp({ private: false })
       await allow(at)
       const run = await fix(at)
       await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
-      expect(await finding(run.id)).toMatchObject({
-        held: "private",
-        issueId: null,
+      const { held, issue } = await finding(run.id)
+      expect(held).toBeNull()
+      expect(issue).toMatchObject({ appId: at.other.id, confidential: true })
+      expect(await read(run.id)).toMatchObject({
+        state: "queued",
+        waitingForIssueId: issue!.id,
       })
-      expect((await read(run.id)).state).toBe("paused")
+
+      // What a fix pushes there can be read: a person looks first.
+      const asks = await review(at, issue!.id)
+      expect(asks).toMatchObject({ status: "waiting_review", fixRuns: [] })
+      expect(asks.verdicts[0]!.reasoning).toContain(FINDING.privateApproval)
+      expect(await aheadFrom(test.db, issue!.id, at.docs.id)).toBeNull()
+      const yes = await applyDecision(test.db, {
+        issueId: issue!.id,
+        source: "human",
+        by: { userId: admin.id, name: admin.name },
+        decision: { kind: "fix", repoId: at.docs.id, reasoning: "" },
+      })
+      expect(yes.ok).toBe(true)
+      await pass()
+      const { id } = await test.db.fixRun.findFirstOrThrow({
+        where: { issueId: issue!.id },
+      })
+      const { task } = await taskOf(id)
+      expect(task).toContain(CONFIDENTIAL_RULE)
+      expect(task).toContain(PRIVATE_WORDS_RULE)
+      expect(task).not.toContain(at.repo.fullName)
+    })
+
+    it("joins no issue that others can see with what may be private", async () => {
+      const at = await setUp({ private: false })
+      const open = await makeIssue(test.db, { appId: at.other.id })
+      const first = await fix(at)
+      await say(first.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      // A person has read that one since, and shows it.
+      const { id } = await finding(first.id)
+      await test.db.fixerFinding.update({
+        where: { id },
+        data: { issueId: open.id },
+      })
+      const next = await fix(at)
+      await say(next.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      const { issue } = await finding(next.id)
+      expect(issue).toMatchObject({ confidential: true })
+      expect(issue!.id).not.toBe(open.id)
+      expect(await test.db.report.count({ where: { issueId: open.id } })).toBe(
+        0,
+      )
+    })
+
+    it("closes the issue whose fix is merged once the rest is filed so", async () => {
+      const at = await setUp({ private: false })
+      const run = await fix(at)
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName, false)}`)
+      expect(
+        await restOf(test.db, { ...(await read(run.id)), state: "merged" }),
+      ).toBeNull()
     })
   })
 
@@ -915,10 +970,18 @@ describe("a change in another repository", () => {
   })
 
   describe("that stayed on the run", () => {
+    /** Kaido fixes the other repository from now on. */
+    const fixes = (at: At) =>
+      test.db.repo.update({
+        where: { id: at.docs.id },
+        data: { fixingEnabled: true },
+      })
+
     it("is filed by a person, which answers the question", async () => {
-      const at = await setUp({ private: false })
+      const at = await setUp({ fixingEnabled: false })
       const run = await fix(at)
       await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      await fixes(at)
       const { id } = await finding(run.id)
       const waiting = async () =>
         (await waitingForYou(test.db, at.orgId)).length
@@ -952,9 +1015,10 @@ describe("a change in another repository", () => {
     })
 
     it("changes nothing for a run that was answered meanwhile", async () => {
-      const at = await setUp({ private: false })
+      const at = await setUp({ fixingEnabled: false })
       const run = await fix(at)
       await say(run.id, `${ASKS}\n${wants(at.docs.fullName)}`)
+      await fixes(at)
       const { id } = await finding(run.id)
       await executeAction(closeIssue, ctx(at), {
         number: run.issue.number,

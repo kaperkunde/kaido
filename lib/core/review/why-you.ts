@@ -36,6 +36,7 @@ const NOTES: [note: string, line: WhyYou][] = [
   ],
   [KEYLESS_APPROVAL, why(WHY_ISSUE.keyless)],
   [FINDING.approval, why(WHY_ISSUE.finding, UI.fixFindings, paths.rules())],
+  [FINDING.privateApproval, why(WHY_ISSUE.privateFinding)],
   [FINDING.origin, why(WHY_ISSUE.origin)],
   [FINDING.elsewhereApproval, why(WHY_ISSUE.aside)],
   [FINDING.elsewhereOff, why(WHY_ISSUE.aside, UI.fixFindings, paths.rules())],

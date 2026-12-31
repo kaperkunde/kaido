@@ -916,15 +916,18 @@ describe("a run", () => {
     })
 
     it.each([
-      ["a private repository, with a portal", true, true, "private"],
-      ["a repository nobody knows of, with a portal", null, true, "private"],
-      ["a private repository", true, false, null],
-      ["a public repository, with a portal", false, true, null],
-    ])("%s", async (_, isPrivate, portalEnabled, held) => {
+      ["a private repository, with a portal", true, true, true],
+      ["a repository nobody knows of, with a portal", null, true, true],
+      ["a private repository", true, false, false],
+      ["a public repository, with a portal", false, true, false],
+    ])("nothing of %s", async (_, isPrivate, portalEnabled, confidential) => {
       const at = await setUp({ private: isPrivate }, { portalEnabled })
       const run = await fix(at)
       await say(run.id, `${ASKS}\n${told("No tool")}`)
-      expect((await findings(run.id))[0]!.held).toBe(held)
+      expect((await findings(run.id))[0]).toMatchObject({
+        held: null,
+        issue: { confidential },
+      })
     })
 
     describe("what comes up while it works on such an issue", () => {
