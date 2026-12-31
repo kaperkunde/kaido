@@ -15,7 +15,8 @@ each has thousands of lines.
 
 Each area: its folder, where to start in it, and its sections.
 
-- **Reports coming in**: `lib/core/intake`, `ingest.ts`, `match.ts`. "Duplicates"
+- **Reports coming in**: `lib/core/intake`, `ingest.ts`, `match.ts`,
+  `logs.ts`. "Duplicates", "Log files of a report"
 - **Who is trusted**: `lib/core/trust`, `evaluate.ts`, `verdict.ts`. "Trusted
   requesters", "Problems with Kaido itself"
 - **Triage** (the AI issue reviewer): `lib/core/review`, `run.ts`, `prompt.ts`,

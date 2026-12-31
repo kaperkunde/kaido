@@ -3,12 +3,14 @@ import { Input, Select } from "@kaperkunde/ui/input"
 
 import { ExportButton } from "@/components/issues/export-button"
 import { WorkCards } from "@/components/cards/work-card"
+import { Findings } from "@/components/fix/findings"
 import { NoOrganization } from "@/components/issues/parts"
 import { ReviewControls } from "@/components/review/review-controls"
 import { ReviewRefresh } from "@/components/review/review-refresh"
 import { TARGET } from "@/components/review/target"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
+import { listUnfiledChanges } from "@/lib/core/actions/fix"
 import {
   getReviewSchedule,
   getRules,
@@ -23,6 +25,7 @@ import { getDb } from "@/lib/db"
 import { Severity } from "@/lib/generated/prisma/enums"
 import { runQuery } from "@/lib/server/action"
 import { currentOrg, requireAdmin } from "@/lib/server/session"
+import { FINDING } from "@/lib/strings/findings"
 import { STATE } from "@/lib/strings/state"
 import { QUEUE, TRIAGE, UI } from "@/lib/strings/review"
 import { requestCopy } from "@/lib/strings/trust"
@@ -55,13 +58,14 @@ export default async function IssuesPage({
   const filter = filterFrom(params)
   const page = Math.min(Math.max(Number(params.page) || 1, 1), 10_000)
   const org = await currentOrg(await requireAdmin())
-  const [result, rules, waiting, schedule] = await Promise.all([
+  const [result, rules, waiting, schedule, unfiled] = await Promise.all([
     runQuery(listIssues, { ...filter, page }),
     runQuery(getRules, {}),
     org ? issueCardsForYou(getDb(), org.id) : null,
     runQuery(getReviewSchedule, {}),
+    runQuery(listUnfiledChanges, {}),
   ])
-  if (!result.ok || !rules.ok || !waiting || !schedule.ok) {
+  if (!result.ok || !rules.ok || !waiting || !schedule.ok || !unfiled.ok) {
     return (
       <>
         <PageHeader title={UI.issues} />
@@ -157,6 +161,14 @@ export default async function IssuesPage({
           )}
           <WorkCards cards={waiting.cards} />
         </section>
+      )}
+      {plain && (
+        <Findings
+          title={FINDING.leftBehind}
+          hint={FINDING.leftBehindHint}
+          findings={unfiled.findings}
+          leftBehind
+        />
       )}
       {!plain && waiting.total > 0 && (
         <ButtonLink

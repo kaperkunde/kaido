@@ -32,12 +32,12 @@ To wire up an app from its own repository, ask your agent to call
 - **orgs:** `list_organizations`, `create_organization`, `update_organization`, `get_setup_progress`, `list_admins`, `invite_admin`, `revoke_admin_invite`, `remove_admin`, `list_admin_tokens`, `create_admin_token`, `revoke_admin_token`
 - **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `untrust_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
-- **issues and triage:** `list_issues`, `export_issues_csv`, `get_issue`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `set_fix_findings`, `set_ask_first`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `list_triage_sessions`, `get_overview`
+- **issues and triage:** `list_issues`, `export_issues_csv`, `get_issue`, `get_report_log`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `set_fix_findings`, `set_ask_first`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `list_triage_sessions`, `get_overview`
 - **chat and comments:** `chat`, `get_chat`, `add_comment`, `post_comment_again`, `move_issue`, `resume_issue`, `hold_pull_request`, `resume_pull_request`, `fix_pull_request`
 - **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_github_app`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
-- **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `update_fixer_provider`, `connect_fixer_provider`, `discard_fixer_proposal`, `set_fixer_choice`, `disconnect_fixer_provider`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`. `connect_fixer_provider` needs a person's yes in the browser, where they give the token. Signing in to a provider, and allowing one private work or use without a limit, is done there too: there is no tool for it.
+- **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `update_fixer_provider`, `connect_fixer_provider`, `discard_fixer_proposal`, `set_fixer_choice`, `disconnect_fixer_provider`, `file_fixer_finding`, `list_unfiled_changes`, `drop_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`. `connect_fixer_provider` needs a person's yes in the browser, where they give the token. Signing in to a provider, and allowing one private work or use without a limit, is done there too: there is no tool for it.
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`, `describe_repository`
 - **what a fixer asks for:** `list_access_requests`, `decline_access`. Allowing it a repository or a tool while it works is done by a person in the browser: there is no tool for it.
@@ -125,6 +125,14 @@ pass the suggested repository ID as `enableRepoId` and the current
 `recommendation` to `approve_review`. For a separate change, pass the
 finding's `enableRepoId` with `findingId` to `file_fixer_finding` after the
 person has checked the text and agreed to enable fixing.
+
+A merged fix can still need a change in another repository that Kaido did not
+file. `list_review_queue` then has it as `unfiled`, with the whole text, where it
+goes and why a person is asked. `file_fixer_finding` files it and closes the
+issue. `set_verdict` or `close_issue` closes without it, and it is dropped;
+`approve_review` refuses, as it would do that unsaid. `list_unfiled_changes` has
+those whose issue was closed before anybody chose: file each, or drop it with
+`drop_fixer_finding`.
 
 `move_issue`, and `approve_review` where the suggestion is a move, answer with a
 warning when the issue comes from private work and the repository may be public.

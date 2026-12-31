@@ -33,7 +33,7 @@ export const FINDING = {
       "Not filed: no app is chosen for problems with Kaido (Settings, Fixer).",
     several_apps: "Not filed: this repository serves several apps. Choose one.",
     private:
-      "Not filed: the fixer could read a repository that may be private, and others may see this app's issues. Check that nothing private is in it before you file it.",
+      "Not filed: the text may hold something private, and others may be able to read it there. Check that nothing private is in it before you file it.",
     chain:
       "Not filed: the run works on something a fixer filed. From there Kaido files only what the fix needs, and only where the work began with somebody trusted. You decide whether this is worth an issue of its own.",
     refused: "Not filed: the app did not take it.",
@@ -58,6 +58,31 @@ export const FINDING = {
   notSuggested:
     "That repository is not what is suggested now. Look at the current suggestion first.",
   changeQuestion: "Turn on fixing and file this change as a separate issue?",
+  separateQuestion: "File this change as a separate issue?",
+  /** Of a merged fix: `closes` where nothing else is left. */
+  fileQuestion: ({ enables, closes }: { enables: boolean; closes: boolean }) =>
+    enables
+      ? `Turn on fixing there, file this change${closes ? " and close this issue" : ""}?`
+      : `File this change there${closes ? " and close this issue" : ""}?`,
+  fileOne: "File it",
+  fileClose: "File and close",
+  closeWithout: "Close without filing",
+  /** Above the whole text. */
+  gets: (repo: string) => `What would be filed for ${repo}`,
+  drops: ({ repository, more }: { repository: string; more: boolean }) =>
+    more
+      ? `The changes that the merged fix still needs elsewhere, the first in ${repository}, are then dropped.`
+      : `The change that the merged fix still needs in ${repository} is then dropped.`,
+  /** To an approval, which would close the issue. */
+  decideFirst: (repo: string) =>
+    `The change that the fix still needs in ${repo} is not filed. File it, which closes this issue, or close the issue without it.`,
+  dropped: "Dropped: the issue was closed without it.",
+  leftBehind: "Changes that were never filed",
+  leftBehindHint:
+    "These issues are closed, and their fix also needed a change in another repository. File it or drop it: then it is gone from here.",
+  drop: "Drop it",
+  notLeftBehind:
+    "Only a change that is not filed and whose issue is closed can be dropped. Close the issue to drop it.",
   file: "File as an issue",
   filing: "Filing…",
   app: "App",

@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import type { IngestInput } from "@/lib/core/contracts/seams"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { formRules, type PublicApp } from "@/lib/core/portal/apps"
 import { mailReportLink } from "@/lib/core/portal/mails"
@@ -33,6 +34,8 @@ export type SubmitInput = {
   sendKey?: string | null
   /** Sent through the API without a key, not with the form. */
   keyless?: boolean
+  /** Log files, already capped. The form takes none. */
+  logs?: IngestInput["logs"]
   now?: Date
 }
 
@@ -153,6 +156,7 @@ export async function submitReport(
     holdForConfirmation:
       Boolean(email) && !proven && (rules.holdEmail || listed || blocked),
     keyless: input.keyless,
+    logs: input.logs,
     // Apart from the keys an app's own server uses: a stranger could take one,
     // and that report would then be refused.
     sendKey: input.sendKey ? `portal:${input.sendKey}` : null,

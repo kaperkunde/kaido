@@ -147,6 +147,12 @@ const problems = z
         .describe(
           "Only about repository, without wait, whole and package: your own work does without it, like code that should be shared or the same bug there.",
         ),
+      unsure: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Only about repository, without aside. First check that nothing private is in these words, as Kaido files them without a person. Set this only where you are not sure: a person then reads them first.",
+        ),
       package: line(214, "An npm name.")
         .optional()
         .describe(
@@ -252,6 +258,7 @@ const problemText = ({
   details,
   interface: names,
   after,
+  unsure,
   wait,
   whole,
 }: Problems[0]) =>
@@ -262,6 +269,7 @@ const problemText = ({
     `Title: ${title}`,
     // Ahead of free text, where a line could look like it.
     ...(after ? [`After: ${after}`] : []),
+    ...(unsure ? ["Unsure: yes"] : []),
     details,
     ...(names ? [`Interface:\n${names}`] : []),
     ...(name ? [`Package: ${name}`] : []),
@@ -320,6 +328,14 @@ async function end(
   if (both !== -1) {
     return invalid(
       `problems.${both}.aside: only about repository, and without wait, whole and package.`,
+    )
+  }
+  const vague = given.problems.findIndex(
+    ({ about, aside, unsure }) => unsure && (about !== "repository" || aside),
+  )
+  if (vague !== -1) {
+    return invalid(
+      `problems.${vague}.unsure: only about repository, and without aside.`,
     )
   }
   const unasked = given.problems.findIndex(

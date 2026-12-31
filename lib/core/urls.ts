@@ -40,6 +40,9 @@ export const paths = {
   receivedReport: () => "/issues/new/received",
   reportKaido: () => "/issues/new/kaido",
   issue: (number: number) => `/issues/${number}`,
+  /** A log file that came with a report, as plain text. */
+  reportLog: (id: string, download = false) =>
+    `/api/logs/${encodeURIComponent(id)}${download ? "?download" : ""}`,
   pullRequests: () => "/pull-requests",
   /** Only those that the badge counts. */
   pullsNeedingYou: () => "/pull-requests?needs=you",
@@ -97,6 +100,7 @@ export const paths = {
   apiKey: () => "/api/v1/key",
   apiTools: () => "/api/v1/tools",
   apiAccess: () => "/api/v1/access",
+  apiLog: (id: string) => `/api/v1/logs/${id}`,
   apiDocs: (topic: string) => `/api/v1/docs/${topic}`,
   apiTriageDocs: (topic: string) => `/api/v1/triage/${topic}`,
   openapi: () => "/api/v1/openapi.json",

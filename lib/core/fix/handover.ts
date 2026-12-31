@@ -141,7 +141,12 @@ export async function blockedWords(
   run: Pick<FixRun, "id" | "orgId" | "abandonNote">,
 ): Promise<string | null> {
   const held = await db.fixerFinding.findMany({
-    where: { fixRunId: run.id, held: "no_repo", wait: true, issueId: null },
+    where: {
+      fixRunId: run.id,
+      held: { in: ["no_repo", "private"] },
+      wait: true,
+      issueId: null,
+    },
     select: { repository: true },
   })
   const names = [askedMove(run), ...held.map((row) => row.repository)]

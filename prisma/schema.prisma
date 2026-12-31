@@ -1416,11 +1416,30 @@ model Report {
   /// channel admin: the admin who filed it.
   adminId           String?
 
+  logs ReportLog[]
+
   @@unique([repoId, forgeRef])
   @@index([issueId, createdAt])
   @@index([appId, createdAt])
   @@index([appId, sendKeyHash])
   @@index([reporterId, createdAt])
+}
+
+/// A log file that an app sent with a report (lib/core/intake/logs.ts).
+/// Untrusted, for the team alone, and deleted after a while.
+model ReportLog {
+  id        String   @id @default(cuid())
+  reportId  String
+  report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  name      String
+  /// Without what looked like a secret or an address.
+  text      String
+  /// Of the text, in UTF-8.
+  bytes     Int
+  createdAt DateTime @default(now())
+
+  @@index([reportId])
+  @@index([createdAt])
 }
 
 enum IssueStatus {
@@ -2405,7 +2424,8 @@ enum FindingHold {
   no_app
   /// The repository serves several apps.
   several_apps
-  /// From a repository that may be private, for an app others can see.
+  /// It may hold something private, for an app others can see: its session was
+  /// not sure. The version before held all from a private repository.
   private
   /// The run works on something a fixer filed.
   chain
@@ -2448,6 +2468,8 @@ model FixerFinding {
   waitedAt   DateTime?
   /// When what it asks for last changed, after it was filed.
   changedAt  DateTime?
+  /// When a person closed the issue without having it filed.
+  droppedAt  DateTime?
   createdAt  DateTime      @default(now())
 
   @@unique([fixRunId, key])

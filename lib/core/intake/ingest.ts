@@ -31,6 +31,7 @@ import type {
 } from "@/lib/generated/prisma/client"
 
 import { exactIssue } from "./exact"
+import { cleanLogs, keepLogs } from "./logs"
 import { nearestIssue } from "./match"
 
 const NOT_ACCEPTED = "This app does not accept reports at that trust level."
@@ -584,6 +585,8 @@ export async function ingestReport(
       : {}),
   }
 
+  const logs = cleanLogs(input.logs ?? [])
+
   // Only who asked answers for a trusted request.
   const heard = replyTo && (await heardOn(db, replyTo))
 
@@ -604,6 +607,7 @@ export async function ingestReport(
       const report = await tx.report.create({
         data: { ...data, reporterId: reporter.id, pendingEmail: true },
       })
+      await keepLogs(tx, report, logs, now)
       return { done: ok({ report, issue: null, outcome: "held" as const }) }
     }
 
@@ -616,6 +620,7 @@ export async function ingestReport(
           kind: "reply",
         },
       })
+      await keepLogs(tx, report, logs, now)
       // A reply is not trusted, so a person reads it before anything merges.
       await tx.report.updateMany({
         where: {
@@ -655,6 +660,7 @@ export async function ingestReport(
     const report = await tx.report.create({
       data: { ...data, reporterId: reporter.id, needsEmbedding: !embedded },
     })
+    await keepLogs(tx, report, logs, now)
     if (embedded) {
       await setReportEmbedding(
         tx,

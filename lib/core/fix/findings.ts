@@ -48,6 +48,8 @@ const TITLE_LINE = /^Title: *(\S.*)$/
 const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
 /** What it needs a new version of (`release.ts`). */
 const PACKAGE_LINE = /^Package: *(\S+)[ \t]*$/
+/** It may hold what its readers there may not see: a person looks first. */
+const UNSURE_LINE = /^Unsure: *yes\b.*$/i
 /** The issue belongs there and nothing is to do here (`handover.ts`). */
 const WHOLE_LINE = /^Whole: *yes[ \t.]*$/i
 
@@ -87,6 +89,8 @@ export type Told = {
   package?: string
   /** Its whole issue belongs in `repository`. */
   whole?: true
+  /** The session is not sure that nothing private is in a change it asks for. */
+  unsure?: true
 }
 
 /** What a task says about it. `waits`: such a session can wait for the issue. */
@@ -146,11 +150,14 @@ export function readFindings(message: string | undefined): {
         index !== titled &&
         !WAIT_LINE.test(line) &&
         !WHOLE_LINE.test(line) &&
+        !(isChange(mark) && UNSURE_LINE.test(line)) &&
         !packageOf(line),
     )
     const needs = block.map(packageOf).find(Boolean)
     const whole =
       repository !== null && block.some((line) => WHOLE_LINE.test(line))
+    const unsure =
+      isChange(mark) && block.some((line) => UNSURE_LINE.test(line))
     // Nothing is left to do here before it is made there.
     const wait = whole || block.some((line) => WAIT_LINE.test(line))
     const body = clean(rest).slice(0, BODY_MAX)
@@ -166,6 +173,7 @@ export function readFindings(message: string | undefined): {
       ...(repository && !isChange(mark) && !wait ? { aside: true } : {}),
       ...(needs ? { package: needs } : {}),
       ...(whole ? { whole } : {}),
+      ...(unsure ? { unsure } : {}),
     })
   }
   return { text: lines.slice(0, starts[0]).join("\n").trimEnd(), told }
@@ -516,8 +524,11 @@ async function runName(db: Db, { fix, pull }: Run): Promise<string> {
   return FINDING.pullRun(repo.fullName, pull.prNumber)
 }
 
-const reportText = ({ title, body }: Pick<FixerFinding, "title" | "body">) =>
-  `${title}\n\n${body}`
+/** What its report says. */
+export const reportText = ({
+  title,
+  body,
+}: Pick<FixerFinding, "title" | "body">) => `${title}\n\n${body}`
 
 /** Files it, or adds it to the issue it is under. */
 async function file(
@@ -649,12 +660,18 @@ async function settleOne(
   db: Db,
   run: Run,
   finding: FixerFinding,
-  wait: boolean,
+  { wait, unsure }: Pick<Told, "wait" | "unsure">,
   now: Date,
 ): Promise<FixerFinding> {
   const app = await targetApp(db, run, finding)
-  const held: FindingHold | null =
-    typeof app === "string"
+  // Not known who could see it there: a person reads it all the same.
+  const asks =
+    unsure &&
+    finding.repository !== null &&
+    (typeof app === "string" || (await mayTell(db, run, app)))
+  const held: FindingHold | null = asks
+    ? "private"
+    : typeof app === "string"
       ? app
       : (await endsChain(db, run, finding, app, wait))
         ? "chain"
@@ -754,13 +771,15 @@ export async function keepFindings(
           finding = await passOn(db, run, finding, now)
         }
       }
-      // One that was only met on the way may be needed by now, and fixing may
-      // be on by now where it was off.
+      // One that was only met on the way may be needed by now, fixing may be on
+      // by now where it was off, and its session may be sure by now.
       if (
         !finding.issueId &&
-        (!finding.held || ["chain", "no_repo"].includes(finding.held))
+        (!finding.held ||
+          ["chain", "no_repo", "private"].includes(finding.held))
       ) {
-        finding = await settleOne(db, run, finding, wait, now)
+        const { unsure } = asked
+        finding = await settleOne(db, run, finding, { wait, unsure }, now)
       }
       kept.push({ finding, fresh, wait })
     } catch (error) {
@@ -868,11 +887,7 @@ export async function fileFinding(
     const target =
       finding.repository &&
       (await changeTarget(db, input.orgId, finding.repository))
-    if (
-      !target ||
-      target.repo?.id !== input.enableRepoId ||
-      finding.held !== "no_repo"
-    )
+    if (!target || target.repo?.id !== input.enableRepoId)
       return fail("CONFLICT", FINDING.held.no_repo)
     const enabled = await enableFixing(db, input.orgId, input.enableRepoId)
     if (!enabled.ok) return enabled
@@ -943,7 +958,7 @@ export async function findingViews(
   return Promise.all(
     rows.map(async (row) => {
       const target =
-        row.held === "no_repo" && row.repository
+        (row.held === "no_repo" || row.held === "private") && row.repository
           ? await changeTarget(db, row.orgId, row.repository)
           : null
       return {
@@ -963,6 +978,7 @@ export async function findingViews(
         title: row.title,
         text: row.body,
         held: row.issue ? null : row.held,
+        dropped: !row.issue && row.droppedAt !== null,
         issue: row.issue && {
           number: row.issue.number,
           status: statusOf(row.issue),

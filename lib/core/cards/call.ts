@@ -9,7 +9,10 @@ export function callOf(act: Act): ActCall | null {
     case "file":
       return {
         action: "file_fixer_finding",
-        input: { findingId: act.findingId, enableRepoId: act.enableRepoId },
+        input: {
+          findingId: act.findingId,
+          ...(act.enableRepoId ? { enableRepoId: act.enableRepoId } : {}),
+        },
       }
     case "approve": {
       const { number, recommendation, delivery, allowAhead } = act

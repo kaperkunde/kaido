@@ -3,6 +3,7 @@ import { askSchema } from "@/lib/core/contracts/ask"
 import { toStored } from "@/lib/core/pulls/snapshot"
 import { paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
+import { TRY_AGAIN } from "@/lib/strings/state"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
 import {
@@ -38,6 +39,7 @@ export const DEMO_PATHS = [
   paths.issue(2),
   paths.issue(4),
   paths.issue(6),
+  paths.issue(7),
   paths.newIssue(),
   paths.pullRequests(),
   paths.pull(REPO_ID, 41),
@@ -121,7 +123,15 @@ export async function seedDemo(db: Db): Promise<void> {
   })
 
   const addIssue = async (
-    { text, hours }: { text: string; hours: number },
+    {
+      text,
+      hours,
+      logs,
+    }: {
+      text: string
+      hours: number
+      logs?: { name: string; text: string; bytes: number }[]
+    },
     data: Partial<Prisma.IssueUncheckedCreateInput>,
   ) => {
     const createdAt = ago(hours)
@@ -132,7 +142,7 @@ export async function seedDemo(db: Db): Promise<void> {
       lastReportAt: createdAt,
       ...data,
     })
-    await makeReport(db, {
+    const report = await makeReport(db, {
       issueId: issue.id,
       reporterId: reporter.id,
       channel: "portal",
@@ -140,6 +150,11 @@ export async function seedDemo(db: Db): Promise<void> {
       text,
       createdAt,
     })
+    if (logs) {
+      await db.reportLog.createMany({
+        data: logs.map((log) => ({ ...log, reportId: report.id })),
+      })
+    }
     await db.activityEntry.create({
       data: { issueId: issue.id, type: "created", createdAt },
     })
@@ -151,6 +166,14 @@ export async function seedDemo(db: Db): Promise<void> {
     {
       text: "The search finds nothing when I type a trailing space.\n\nSteps: search for “mug ”, press Enter.",
       hours: 1,
+      logs: [
+        {
+          name: "app.log",
+          text: "10:02:11 [search] query of 4 characters\n10:02:11 [search] 0 results\n",
+          bytes: 184_320,
+        },
+        { name: "crash-2026-12-31.txt", text: "No crash.\n", bytes: 10 },
+      ],
     },
     { title: "Search ignores results after a trailing space" },
   )
@@ -327,6 +350,75 @@ export async function seedDemo(db: Db): Promise<void> {
       createdAt: ago(0.5),
     },
   })
+
+  // 7: a merged fix still needs a change elsewhere. 8: closed without it.
+  const needing = async (
+    title: string,
+    change: { title: string; body: string },
+    data: Partial<Prisma.IssueUncheckedCreateInput>,
+  ) => {
+    const issue = await addIssue(
+      { text: `${title}. Seen on the page of a mug.`, hours: 50 },
+      { title, kind: "bug", severity: "S3", lastReviewedAt: ago(40), ...data },
+    )
+    const run = await makeFixRun(db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "merged",
+      createdAt: ago(30),
+      finishedAt: ago(8),
+    })
+    await db.fixerFinding.create({
+      data: {
+        orgId: org.id,
+        fixRunId: run.id,
+        target: "app",
+        repository: "acme/checkout",
+        held: "private",
+        key: change.title.toLowerCase(),
+        createdAt: ago(8),
+        ...change,
+      },
+    })
+    return issue
+  }
+  const left = await needing(
+    "Prices jump while they load",
+    {
+      title: "Send the currency with each price",
+      body: "Needed: the shop waits for the currency before it shows a price.\nChange: add the field to the answer. Nothing else changes.\nInterface: currency, a string of three letters, beside amount.",
+    },
+    { status: "waiting_review" },
+  )
+  const needs = TRY_AGAIN.needs(
+    "acme/checkout",
+    "Send the currency with each price",
+  )
+  await db.verdict.create({
+    data: {
+      issueId: left.id,
+      source: "ai",
+      kind: "human_review",
+      state: "awaiting_review",
+      reasoning: needs,
+      recommended: { kind: "close", reason: "fixed" },
+      ask: askSchema.parse({
+        summary: "Prices jump while they load.",
+        why: needs,
+        question: "Close this as fixed?",
+        recommended: { action: "close_fixed" },
+      }),
+      createdAt: ago(8),
+    },
+  })
+  await needing(
+    "The basket forgets the size",
+    {
+      title: "Keep the size of an item",
+      body: "Needed: the shop sends the size, and the checkout drops it.\nChange: store it with the item.",
+    },
+    { status: "closed", closeReason: "fixed", closedAt: ago(7) },
+  )
 
   const pull = {
     isBot: false,

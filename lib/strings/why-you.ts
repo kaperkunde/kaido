@@ -3,6 +3,8 @@
  * the question of a card. Not what the change does or how its checks went.
  */
 
+import type { FindingHold } from "@/lib/generated/prisma/client"
+
 /** Of an issue. */
 export const WHY_ISSUE = {
   app: "Kaido could not tell which app this is about.",
@@ -26,8 +28,6 @@ export const WHY_ISSUE = {
   ended: "Kaido does not start a fix again by itself once it has ended.",
   reopened: "The issue was closed and is open again.",
   rest: "Your yes to the first fix does not count for what is left.",
-  restElsewhere:
-    "What is left belongs in another repository, and is not filed there.",
 
   // Who it comes from
   untrusted: "Somebody who is not trusted has a word in this.",
@@ -62,6 +62,18 @@ export const WHY_ISSUE = {
   noAnswer: "Triage came to no usable answer.",
   triage: "Triage did not want to decide this without you.",
   unknown: "Kaido has no note of why it left this to you.",
+}
+
+/** Why Kaido did not file a change that a fix needs elsewhere. */
+export const WHY_HELD: Record<FindingHold, string> = {
+  private:
+    "The text may hold something private, and others may be able to read it there.",
+  chain:
+    "The fixer filed this issue itself, and files nothing more from it without you.",
+  no_app: "Kaido could not tell which app gets this change.",
+  several_apps: "Kaido could not tell which app gets this change.",
+  refused: "The app that gets this change did not take it.",
+  no_repo: "Kaido could not file this change there when the fixer asked.",
 }
 
 /** Of a pull request. */

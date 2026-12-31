@@ -141,6 +141,20 @@ export function WorkCard({
             </Link>
           </p>
         )}
+        {card.quote && (
+          <figure className="flex max-w-[860px] min-w-0 flex-col gap-1">
+            <figcaption className="text-secondary-foreground text-[15px] font-semibold wrap-anywhere">
+              {card.quote.label}
+            </figcaption>
+            <blockquote
+              // It scrolls, so the keyboard has to reach it.
+              tabIndex={0}
+              className="bg-muted max-h-80 overflow-auto rounded-md p-3 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap"
+            >
+              {card.quote.text}
+            </blockquote>
+          </figure>
+        )}
         {card.question && (
           <p className="text-[17px] leading-snug font-bold wrap-anywhere">
             {card.question}
