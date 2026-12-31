@@ -43,7 +43,7 @@ export function SignInForm({ resume }: { resume: string }) {
       </Field>
       <FormError error={state.status === "error" ? state.error : null} />
       {state.status === "ok" && (
-        <FormNote message="If that address has an account, a link is on its way." />
+        <FormNote message="If we know that address, a link is on its way." />
       )}
       <SubmitButton
         size="lg"

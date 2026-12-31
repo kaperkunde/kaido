@@ -8,7 +8,13 @@ export const publicStrings = {
   adminHome: "Go to admin",
   myIssues: "My issues",
   myIssuesEmpty: "No issues yet",
-  myIssuesEmptyWhy: "Reports you send and confirm with this address show here.",
+  myIssuesEmptyWhy: "Reports you send with this address show here.",
+  unconfirmedTitle: "Not confirmed yet",
+  unconfirmedWhy:
+    "Somebody sent these with your address. If it was you, confirm them: they are more likely to be fixed, and you get updates.",
+  unconfirmedHeld: "The team gets this when you confirm it",
+  unconfirmedMail: "Email me a link to confirm",
+  unconfirmedMailed: "Check your email to confirm.",
   fileNew: "Report something",
   otherAccount: "Use another account",
   signInAs: "Continue as",
@@ -81,6 +87,7 @@ export const publicStrings = {
   confirmButton: "Confirm",
   confirmInvalid: "This link has expired or is not valid.",
   backToForm: "Go to the report form",
+  confirmLater: "Sign in to get a new link for your report",
 
   issueNumber: (number: number) => `Issue #${number}`,
   received: "Report received",

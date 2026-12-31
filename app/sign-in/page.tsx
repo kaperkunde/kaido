@@ -76,7 +76,7 @@ export default async function SignInPage({
           )}
           <SignInForm resume={query.toString()} />
           <p className="text-muted-foreground text-center text-xs">
-            Reported something? Use the address you confirmed then. You need no
+            Reported something? Use the address you gave then. You need no
             account to send a report.
           </p>
         </CardContent>

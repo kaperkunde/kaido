@@ -62,6 +62,12 @@ export default async function ConfirmPage({
         ) : (
           <>
             <p>{t.confirmInvalid}</p>
+            <Link
+              href={paths.signIn()}
+              className="inline-flex min-h-11 items-center justify-center underline"
+            >
+              {t.confirmLater}
+            </Link>
             {app.portalEnabled && (
               <Link
                 href={paths.portal(org, slug)}
