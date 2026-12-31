@@ -109,6 +109,14 @@ a private report and anyone could read it, nothing is saved yet and the answer i
 a warning: show it to the person, and call again with `repeats`, `post` or
 `keep`, as they choose.
 
+Choose a repository from `get_issue.moveRepos` and pass its `id` as `repoId`
+with the issue `number` to `move_issue`. Entries with `fixingEnabled: false`
+cannot take a fix until fixing is on there (`update_fix_setup`). An open pull request blocks a move. Otherwise the previous
+run ends, even when waiting for an answer. The new fix keeps the same issue
+when its app uses the repository. When changing apps, reports and watchers
+belonging to the original app stay there and the issue waits for a separate
+fix in the destination app.
+
 When fixing is off at a handover destination, only after the person agrees,
 pass the suggested repository ID as `enableRepoId` and the current
 `recommendation` to `approve_review`. For a separate change, pass the

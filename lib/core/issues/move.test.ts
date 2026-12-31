@@ -5,6 +5,7 @@ import { registry } from "@/lib/core/actions/registry"
 import { cardOfIssue } from "@/lib/core/cards/read"
 import { executeAction, type ActionCtx } from "@/lib/core/contracts/action"
 import { tick } from "@/lib/core/fix/tick"
+import { RESUME } from "@/lib/strings/fix"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -17,7 +18,9 @@ import {
 } from "@/test/factories"
 import { resetOverrides, useFakes } from "@/test/fakes"
 
-/** Work that belongs in a repository of another app. */
+import { moveChoices } from "./move"
+
+/** Work that belongs in another repository, of its own app or of another. */
 
 describe("moving an issue to another repository", () => {
   let test: TestDb
@@ -221,12 +224,131 @@ describe("moving an issue to another repository", () => {
     expect(await at.runs()).toMatchObject([{ state: "pr_for_human" }])
   })
 
-  it("refuses the app's own repository, and one of another organization", async () => {
+  it("keeps reports and replaces a paused session within the app", async () => {
     const at = await setUp()
+    await makeReport(test.db, { issueId: at.issue.id })
+    const next = await makeRepo(test.db, { appId: at.shop.id })
+    expect(await at.move(at.own.id)).toMatchObject({ ok: true, copied: false })
+    await tick(test.db, new Date())
+    const [before] = await at.runs()
+    const session = fakes.fixer.sessions.get(before!.sessionId!)
+    expect(session).toBeDefined()
+    await test.db.fixRun.update({
+      where: { id: before!.id },
+      data: { state: "paused", abandonReason: "needs_person" },
+    })
+    expect(await at.move(next.id)).toMatchObject({
+      ok: true,
+      number: at.issue.number,
+      copied: false,
+    })
+    expect(session).toMatchObject({ stopped: true, archived: true })
+    expect(await at.runs()).toMatchObject([
+      { state: "cancelled", outcome: RESUME.moved },
+      { issueId: at.issue.id, repoId: next.id, state: "queued" },
+    ])
+    expect(
+      await test.db.report.count({ where: { issueId: at.issue.id } }),
+    ).toBe(1)
+  })
+
+  it("lists disabled destinations but refuses them before stopping work", async () => {
+    const at = await setUp()
+    const off = await makeRepo(test.db, {
+      appId: at.shop.id,
+      fixingEnabled: false,
+    })
     const stranger = await makeRepo(test.db)
-    for (const id of [at.own.id, stranger.id]) {
-      expect(await at.move(id)).toMatchObject({ ok: false, code: "INVALID" })
-    }
-    expect(await at.runs()).toEqual([])
+    expect(await moveChoices(test.db, at.issue)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: off.id, fixingEnabled: false }),
+        expect.objectContaining({ id: at.own.id, app: "Shop" }),
+        expect.objectContaining({ id: at.far.id, app: "Kit" }),
+      ]),
+    )
+    await makeFixRun(test.db, {
+      issueId: at.issue.id,
+      repoId: at.own.id,
+      state: "paused",
+    })
+    expect(await at.move(off.id)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Fixing is off"),
+    })
+    expect(await at.move(stranger.id)).toMatchObject({
+      ok: false,
+      code: "INVALID",
+    })
+    expect(await at.runs()).toMatchObject([{ state: "paused" }])
+  })
+
+  it("ends a session that waits when the issue goes to another app", async () => {
+    const at = await setUp()
+    const before = await makeFixRun(test.db, {
+      issueId: at.issue.id,
+      repoId: at.own.id,
+      state: "paused",
+      abandonReason: "needs_person",
+    })
+    expect(await at.move(at.far.id)).toMatchObject({ ok: true, copied: false })
+    expect(await at.runs()).toMatchObject([
+      { id: before.id, state: "cancelled", outcome: RESUME.moved },
+      { repoId: at.far.id, state: "queued", issue: { appId: at.kit.id } },
+    ])
+  })
+
+  it("does not take along what the fix elsewhere was to read", async () => {
+    const at = await setUp()
+    const next = await makeRepo(test.db, { appId: at.shop.id })
+    await test.db.verdict.create({
+      data: {
+        issueId: at.issue.id,
+        source: "ai",
+        kind: "human_review",
+        state: "awaiting_review",
+        recommended: { kind: "fix", repoId: at.own.id },
+        reads: [{ repo: next.fullName, why: "It holds the button." }],
+      },
+    })
+    expect(await at.move(next.id)).toMatchObject({ ok: true, copied: false })
+    expect(
+      await test.db.verdict.findFirst({
+        where: { issueId: at.issue.id, state: "executed" },
+      }),
+    ).toMatchObject({ repoId: next.id, reads: null })
+  })
+
+  it("warns within the app too, before private work may become public", async () => {
+    const at = await setUp({ own: true })
+    const open = await makeRepo(test.db, {
+      appId: at.shop.id,
+      private: false,
+    })
+    expect(await at.move(open.id)).toMatchObject({
+      ok: false,
+      field: "acceptPublic",
+    })
+    expect(await at.move(open.id, { acceptPublic: true })).toMatchObject({
+      ok: true,
+    })
+  })
+
+  it("keeps a waiting session that has a pull request", async () => {
+    const at = await setUp()
+    await makeFixRun(test.db, {
+      issueId: at.issue.id,
+      repoId: at.own.id,
+      state: "paused",
+      prNumber: 40,
+    })
+    expect(await at.move(at.far.id)).toMatchObject({ code: "CONFLICT" })
+    expect(await at.runs()).toMatchObject([{ state: "paused" }])
+  })
+
+  it("offers nothing where the app's only repository is all there is", async () => {
+    const app = await makeApp(test.db)
+    await makeRepo(test.db, { appId: app.id })
+    const issue = await makeIssue(test.db, { appId: app.id })
+    expect(await moveChoices(test.db, issue)).toEqual([])
   })
 })

@@ -453,6 +453,11 @@ wizard does not take it for the user's own first app.
   issue is filed there, and this one waits for it. The fix there is always a pull
   request that a person merges. Where private work goes to a repository that is
   not known to be private, the person is told first (`acceptPublic`).
+- An admin can move it unasked too, on the issue page or with `move_issue`, also
+  to another repository of its own app: then the issue and all reports stay, and
+  only the fix starts anew. `moveChoices` lists those with fixing off as well,
+  so that the reason shows. What triage and the fixer suggest as a move
+  (`movesTo`, `movesFor`) stays with other apps: within the app it is a fix.
 - `lib/core/issues/private-words.ts` says whether what an issue holds was written
   out of sight of who reads a repository. Then the session is told to copy none
   of it, and a pull request does not get the issue's title or the fixer's note
