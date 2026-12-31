@@ -1,11 +1,13 @@
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import { FormStatus } from "@kaperkunde/ui/form-status"
+import Link from "next/link"
 
 import { ConnectPcp, DisconnectPcp } from "@/components/pcp/connect-pcp"
 import { PageHeader } from "@/components/shared/page-header"
 import { Pill } from "@/components/shared/pill"
 import { RelativeTime } from "@/components/shared/relative-time"
 import { getPcp } from "@/lib/core/actions/pcp"
+import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
 import { PCP } from "@/lib/strings/pcp"
 
@@ -25,7 +27,7 @@ export default async function PcpPage({
   const { pcp: back } = await searchParams
   const result = await runQuery(getPcp, {})
   if (!result.ok) return <p role="alert">{result.message}</p>
-  const { state, address, connectedBy, connectedAt } = result
+  const { state, address, connectedBy, connectedAt, waiting } = result
   const [tone, label] = LOOK[state]
   const note = Object.entries(PCP.back).find(([key]) => key === back)
   // What was so when the admin came back can be over by now.
@@ -46,6 +48,20 @@ export default async function PcpPage({
           </p>
           <FormStatus error={good ? null : said} message={good ? said : null} />
           {state === "lost" && <p>{PCP.lostHint}</p>}
+          {waiting && state !== "connected" && (
+            <div className="text-sm">
+              <p>
+                {PCP.request.waits}{" "}
+                <span className="break-all">{waiting.address}</span>
+              </p>
+              <Link
+                href={paths.connectPcp(waiting.proposal)}
+                className="inline-flex min-h-11 items-center underline"
+              >
+                {PCP.request.open}
+              </Link>
+            </div>
+          )}
           {state === "connected" ? (
             <>
               {connectedAt && (

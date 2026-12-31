@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { FixerStatus, FixerUsage } from "@/lib/core/contracts/fixer"
 import { fromPrivateRepo } from "@/lib/core/issues/private-words"
 import {
+  isAttached,
   lookUp,
   readsForPull,
   readsForSession,
@@ -21,6 +22,7 @@ import { FIXERS } from "@/lib/strings/fixers"
 import { confidentialPull } from "./confidential"
 import { ANYWHERE, placesOf, type Places } from "./elsewhere"
 import { fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
+import { givenUpOn } from "./ran-on"
 import { fixerChoice, pausedByPerson, roomAt, stopAt, takeRoom } from "./usage"
 
 /**
@@ -42,6 +44,8 @@ export type Seat = {
   turn: boolean
   /** Another one can take it, and has not failed at it yet. */
   others: boolean
+  /** Another one that has not failed at it is only out of usage. */
+  full: boolean
 }
 
 export type Choice =
@@ -56,12 +60,17 @@ export type Choice =
       seat: null
       reason: string
       every: boolean
-      /** All it could have gone to ended its sessions with nothing. */
+      /** All it could have gone to had their tries: `elsewhere.ts`, `ran-on.ts`. */
       spent?: true
     }
 
 /** What a session needs of its provider. */
-export type Need = { private: boolean; reads: number; failed: string[] }
+export type Need = {
+  private: boolean
+  /** How many repositories it has to start with, beside its own. */
+  reads: number
+  failed: string[]
+}
 
 export type Job =
   { fix: FixRun; pull?: undefined } | { pull: PullRun; fix?: undefined }
@@ -106,10 +115,19 @@ async function needOf(
   // With no choice, or no rule to keep, nobody is asked.
   if (rows.every((row) => row.privateRepos)) {
     const chosen = job.fix
-      ? readsOf(job.fix.reads).filter((read) => !read.always).length
+      ? readsOf(job.fix.reads).filter(
+          (read) => !read.always && isAttached(read),
+        ).length
       : 0
     const reads =
-      chosen + (await db.appReadRepo.count({ where: { orgId: run.orgId } }))
+      chosen +
+      (await db.appReadRepo.count({
+        // Not known counts as private.
+        where: {
+          orgId: run.orgId,
+          OR: [{ private: true }, { private: null }],
+        },
+      }))
     return { private: false, reads, failed }
   }
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
@@ -118,7 +136,7 @@ async function needOf(
     : await readsForPull(db, job.pull, repo)
   return {
     private: await isPrivate(db, job, repo, extra),
-    reads: extra.ok ? extra.reads.length : 0,
+    reads: extra.ok ? extra.reads.filter(isAttached).length : 0,
     failed,
   }
 }
@@ -154,8 +172,8 @@ type Ranked = {
   inOrder: boolean
   /** Those that can take it now, the first choice first. */
   ranked: Able[]
-  /** One of the others is only out of usage. */
-  waits: boolean
+  /** Those of the others that are only out of usage. */
+  full: string[]
   /** Why the last of the others cannot. */
   reason: string | null
 }
@@ -176,13 +194,13 @@ async function rank(
 
   const choice = await fixerChoice(db)
   const inOrder = choice === "order"
-  let waits = false
+  const full: string[] = []
   let reason: string | null = null
   const looked = await Promise.all(
     allowed.map(async (row): Promise<Able | null> => {
       const room = await roomAt(db, row, now)
       if (!room) {
-        waits = true
+        full.push(row.id)
         return null
       }
       const usage = room.usage.ok ? room.usage : null
@@ -225,7 +243,7 @@ async function rank(
             a.kind - b.kind ||
             (b.left ?? 0) - (a.left ?? 0)),
     )
-  return { every, rows, allowed, need, inOrder, ranked, waits, reason }
+  return { every, rows, allowed, need, inOrder, ranked, full, reason }
 }
 
 /** Whether a provider other than `not` could take the run's next session now. */
@@ -244,7 +262,10 @@ export async function takenElsewhere(
   return ranked.some(({ row }) => row.id !== not.id)
 }
 
-/** Whether the provider that a person named could take the run now. */
+/**
+ * Whether the provider that a person named can take the run: now, or once it
+ * has usage again.
+ */
 export async function mayTake(
   db: Db,
   run: FixRun,
@@ -256,10 +277,10 @@ export async function mayTake(
   const no = (why: (name: string) => string) =>
     fail("CONFLICT", why(fixerName(row)), { field: "provider" })
   if (!row.enabled) return no(FIXERS.isOff)
-  const { allowed, ranked } = await rank(db, { fix: run }, ANYWHERE, now)
+  const { allowed, ranked, full } = await rank(db, { fix: run }, ANYWHERE, now)
   if (!allowed.some((one) => one.id === id)) return no(FIXERS.notPrivate)
-  if (ranked.some((able) => able.row.id === id)) return ok({ provider: id })
-  return no((await roomAt(db, row, now)) ? FIXERS.notNow : FIXERS.outOfUsage)
+  const able = full.includes(id) || ranked.some((one) => one.row.id === id)
+  return able ? ok({ provider: id }) : no(FIXERS.notNow)
 }
 
 export async function chooseFixer(
@@ -269,9 +290,9 @@ export async function chooseFixer(
 ): Promise<Choice> {
   if (await pausedByPerson(db)) return { seat: null, wait: "all" }
   const places = job.fix ? placesOf(job.fix) : ANYWHERE
-  const found = await rank(db, job, places, now)
-  const { every, rows, allowed, need, inOrder, ranked, reason } = found
-  let { waits } = found
+  const spent = [...places.spent, ...givenUpOn(job.fix ?? job.pull)]
+  const found = await rank(db, job, { ...places, spent }, now)
+  const { every, rows, allowed, need, inOrder, ranked, full, reason } = found
   if (every.length === 0)
     return { seat: null, reason: FIXERS.notConfigured, every: true }
   if (rows.length === 0)
@@ -281,15 +302,22 @@ export async function chooseFixer(
       seat: null,
       reason: FIXERS.noPrivate,
       every: false,
-      ...(places.spent.length > 0 ? { spent: true } : {}),
+      ...(spent.length > 0 ? { spent: true } : {}),
     }
   }
 
+  // A person chose it for this try, so no other one takes it meanwhile.
+  const waitsForNamed = () =>
+    places.holdsOut &&
+    places.named !== null &&
+    !need.failed.includes(places.named) &&
+    full.includes(places.named)
   for (const able of ranked) {
+    if (waitsForNamed()) return { seat: null, wait: "this" }
     const { row, status, knowsUsage } = able
     const taken = await takeRoom(db, row, knowsUsage, now)
     if (taken === "no") {
-      waits = true
+      full.push(row.id)
       continue
     }
     const nameOf = (one: FixerConnection) =>
@@ -314,10 +342,11 @@ export async function chooseFixer(
         ].join(" "),
         turn: taken === "turn",
         others: ranked.some((one) => one !== able && !one.failed),
+        full: full.some((id) => !need.failed.includes(id)),
       },
     }
   }
-  if (waits) {
+  if (full.length > 0) {
     return {
       seat: null,
       wait: allowed.length === rows.length ? "all" : "this",

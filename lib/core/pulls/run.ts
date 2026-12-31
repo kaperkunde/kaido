@@ -43,12 +43,18 @@ import {
   type FailedCheck,
 } from "@/lib/core/fix/failures"
 import { chooseFixer, environmentAt, type Choice } from "@/lib/core/fix/choose"
-import { didNotStart, modelOf, noteModel } from "@/lib/core/fix/ran-on"
+import {
+  didNotStart,
+  givenUpOn,
+  MAX_ATTEMPTS,
+  modelOf,
+  noteModel,
+  outOfTries,
+} from "@/lib/core/fix/ran-on"
 import { fixerById, fixerIdOf, fixerOf } from "@/lib/core/fix/fixer"
 import {
   CI_SETTLE_MS,
   judgeChecks,
-  MAX_ATTEMPTS,
   NO_SESSION,
   SESSION_TIMEOUT_MS,
   UNHEARD_MS,
@@ -118,7 +124,7 @@ import {
   riskyScripts,
   type Judged,
 } from "@/lib/core/fix/workflow-judge"
-import { readsForPull } from "@/lib/core/repos/reads"
+import { isAttached, readsForPull } from "@/lib/core/repos/reads"
 import {
   entryOf,
   forgetVerdict,
@@ -193,6 +199,7 @@ import { ownFixRun, readVerdict, staysWith, type Said } from "./judge"
 import { changedOtherwise, onBothSides, readRebase, sameTitle } from "./rebase"
 import { FROM_THE_START } from "./restart"
 import { appRules, ruleFor } from "./rule"
+import { sparedSession } from "./spare"
 import { archive } from "./stop"
 import {
   activeKey,
@@ -1086,6 +1093,22 @@ async function start(
       judging = false
     }
   }
+  const rule = {
+    rule: ruleFor(repo.org.pullRule, judging),
+    appRules: await appRules(db, repo.id),
+  }
+  // Not one whose session began already, or that a person wrote about.
+  if (judging && fine && !unfixed && run.attempts === 0) {
+    const spared = await sparedSession(db, run, linked, rule)
+    if (spared) {
+      const { outcome, ...said } = spared
+      await end(db, run, now, "stopped", outcome, {
+        ...said,
+        verdict: "person",
+      })
+      return
+    }
+  }
 
   if (!allowed) return forgeAnswered(db, run, now)
   const stopped = stoppedAt(run)
@@ -1095,6 +1118,11 @@ async function start(
   if (choice && !choice.seat) {
     if ("reason" in choice) {
       const { reason } = choice
+      // Those that did not start it had their tries, and no other can take it.
+      if (givenUpOn(run).length > 0 && (choice.spent || !choice.every)) {
+        await sessionFailed(db, run, now, run.error ?? reason)
+        return
+      }
       await movePull(db, run, { blockedOn: reason, error: null }, now)
       return
     }
@@ -1127,13 +1155,13 @@ async function start(
     )),
   ]
   if (!seat) return goOn(db, run, run.sessionId!, stopped!, wrong, now)
-  if (run.attempts >= MAX_ATTEMPTS) {
+  if (outOfTries(run)) {
     await sessionFailed(db, run, now, run.error ?? PULL_RUN.noSession)
     return
   }
   const extra = await readsForPull(db, run, repo)
   if (!extra.ok) return forgeTrouble(db, run, now, extra.message)
-  const names = extra.reads.map((read) => read.repo)
+  const attached = extra.reads.filter(isAttached).map((read) => read.repo)
   // Interrupted while that one was sent on.
   await putAway(db, run)
   const failures = untried(run)
@@ -1144,7 +1172,7 @@ async function start(
     askCall !== null &&
     (await hasSessionTools(linked, {
       branch: run.headRef,
-      reads: names.length,
+      reads: attached.length,
     }))
   const confidential = await confidentialPull(db, run)
   const task = buildPullTask({
@@ -1156,8 +1184,7 @@ async function start(
     author: pr.author,
     headRef: run.headRef,
     baseRef: run.baseRef,
-    rule: ruleFor(repo.org.pullRule, judging),
-    appRules: await appRules(db, repo.id),
+    ...rule,
     judge: judging,
     // One that merges by the rule has no press behind it.
     askedFor: run.merge && run.mergeBy !== null,
@@ -1219,7 +1246,7 @@ async function start(
   const session = await fixer.start({
     repo: repo.fullName,
     baseBranch: run.headRef,
-    ...(names.length > 0 ? { readRepos: names } : {}),
+    ...(attached.length > 0 ? { readRepos: attached } : {}),
     task,
     title: `Pull request #${run.prNumber} of ${repo.fullName}`,
     environmentId: environmentAt(repo, seat.id),
@@ -1230,10 +1257,10 @@ async function start(
       await noteRefusal(db, seat.id, limit, now)
       return notTaken(db, starting, run, now)
     }
-    const { passed, data } = didNotStart(starting, run, seat)
+    const { passed, waits, data } = didNotStart(starting, run, seat)
     if (
       session.code === "CONFLICT" ||
-      (!passed && starting.attempts >= MAX_ATTEMPTS)
+      (!passed && !waits && starting.attempts >= MAX_ATTEMPTS)
     ) {
       await sessionFailed(db, starting, now, session.message)
       return
@@ -1241,9 +1268,17 @@ async function start(
     await movePull(
       db,
       starting,
-      { ...data, error: session.message },
+      {
+        ...data,
+        error: session.message,
+        ...(waits ? { state: "queued" } : {}),
+      },
       now,
-      passed ? FIXERS.passedOver(seat.name) : "Session did not start",
+      waits
+        ? FIXERS.waitsForUsage(seat.name)
+        : passed
+          ? FIXERS.passedOver(seat.name)
+          : "Session did not start",
       session.message,
     )
     return

@@ -29,6 +29,40 @@ export const PCP = {
       "Kaido has deleted its token, but your PCP did not confirm that it ended it. Delete the token in PCP too.",
   },
 
+  /** The page an agent's link opens, to connect one. */
+  request: {
+    title: "Connect your PCP",
+    organization: (name: string) => `For ${name}`,
+    gets: "What fixers get from it",
+    getsList: [
+      "In the apps you turn it on for, they can see which tools Kaido reaches there and ask to use one.",
+      "No tool is allowed by connecting. Each call waits until a person says yes, unless you allow its tool for good.",
+      "They never get the PCP's token. What a tool answers does go to them.",
+    ],
+    next: "Is this the address of your PCP? You sign in there next, and choose which servers Kaido may reach.",
+    yes: "Yes, connect it",
+    waits: "Waiting for your answer:",
+    open: "Look at the request",
+    over: "This request is not there any more: it was answered, or another one replaced it.",
+    discarded: "Discarded. Kaido sent nothing to this address.",
+    settings: "Open the PCP settings",
+  },
+  /** The same, to give apps its tools. */
+  give: {
+    title: "Give fixers tools of your PCP",
+    turnsOn:
+      "This turns it on: its fixers may then see the tools and ask to use one.",
+    isOn: "Its fixers may ask for tools already.",
+    without: "Used without asking, from now on:",
+    none: "Each call still asks.",
+    yes: "Yes, give all of this",
+    given: "Done. You can go back to your assistant.",
+    over: "This request is not there any more: it was answered, one of its apps was removed, or the PCP was disconnected.",
+    discarded: "Discarded. Nothing was given.",
+    apps: "Open the apps",
+    waits: "Tools were asked for, and wait for your answer.",
+  },
+
   app: "Tools from your PCP",
   appSwitch: "Fixers of this app may ask for tools",
   appHint:
@@ -114,6 +148,11 @@ export const pcpErrors = {
   unreadable: "PCP sent an answer Kaido cannot read.",
   notConnected: "No PCP is connected.",
   connected: "A PCP is connected already. Disconnect it first.",
+  requestOver: "That request is not there any more.",
+  requestChanged:
+    "A tool in this request is gone or changed since it was asked for, so nothing was given. Ask your assistant to ask again.",
+  manyProposals: "Too many requests wait for an answer. Answer those first.",
+  manyTools: (max: number) => `Ask for ${max} different tools at most.`,
   signIn: "That sign-in is not valid any more. Start again.",
   noTool: "PCP has no such tool, or Kaido's token does not reach it.",
   toolName: "Name the tool as server/tool.",

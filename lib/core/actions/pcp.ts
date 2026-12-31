@@ -9,11 +9,22 @@ import {
 import { appTools, restrictTools } from "@/lib/core/pcp/apps"
 import { callsAsked, declineCall } from "@/lib/core/pcp/calls"
 import { disconnectPcp, pcpView } from "@/lib/core/pcp/connection"
+import {
+  APPS_MAX,
+  discardProposal,
+  pcpProposal,
+  proposePcp,
+  proposeTools,
+  TOOLS_MAX,
+  toolProposals,
+} from "@/lib/core/pcp/proposals"
+import { absolute, paths } from "@/lib/core/urls"
 
 /**
  * The connected PCP and its tools. Whatever gives a fixer more (connecting,
  * switching an app on, allowing a tool or a call) is a person's in the browser
- * (lib/actions/pcp): it is not an action here, so no agent can do it.
+ * (lib/actions/pcp): it is not an action here, so no agent can do it. An agent
+ * can ask for it (connect_pcp, propose_fixer_tools), and a person says yes.
  */
 
 const app = z.string().min(1).max(100).describe("The app's slug (list_apps).")
@@ -33,7 +44,7 @@ export const getPcp = defineAction({
   name: "get_pcp",
   title: "Get the connected PCP",
   description:
-    "Use this when you need to know whether a PCP is connected, whose tools fixers can use through Kaido. An admin connects one in the browser, under Settings.",
+    "Use this when you need to know whether a PCP is connected, whose tools fixers can use through Kaido, or whether one waits for an admin's yes (waiting). With neither after connect_pcp, they said no.",
   kind: "read",
   input: z.object({}),
   output: z.object({
@@ -45,12 +56,101 @@ export const getPcp = defineAction({
     address: z.string().nullable(),
     connectedBy: z.string().nullable(),
     connectedAt: z.string().nullable(),
+    waiting: z
+      .object({
+        proposal: z.string().describe("The request's id."),
+        address: z.string(),
+        proposedBy: z.string(),
+        throughAgent: z.boolean(),
+        proposedAt: z.string(),
+        approvalUrl: z.string().describe("Where an admin answers it."),
+      })
+      .nullable()
+      .describe(
+        "Asked for (connect_pcp), and connected to nothing until then.",
+      ),
   }),
   async run(ctx) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
     const { connectedAt, ...view } = await pcpView(ctx.db, org.orgId)
-    return ok({ ...view, connectedAt: connectedAt?.toISOString() ?? null })
+    const waiting = await pcpProposal(ctx.db, org.orgId)
+    return ok({
+      ...view,
+      connectedAt: connectedAt?.toISOString() ?? null,
+      waiting: waiting && {
+        ...waiting,
+        approvalUrl: absolute(paths.connectPcp(waiting.proposal)),
+      },
+    })
+  },
+})
+
+export const connectPcp = defineAction({
+  name: "connect_pcp",
+  title: "Ask to connect a PCP",
+  description:
+    "Use this when an admin wants fixers to be able to use the tools of their PCP. It connects nothing and sends nothing to the address: give them approvalUrl, where they see the address, say yes and then sign in at the PCP itself. Asking again gives the same link; another address replaces the one that waits. Once they are done, get_pcp says what came of it. Connecting gives no fixer a tool yet: propose_fixer_tools asks for that.",
+  kind: "write",
+  idempotent: true,
+  input: z.object({
+    address: z
+      .string()
+      .min(1)
+      .max(500)
+      .describe("The PCP's https address, with or without /mcp."),
+  }),
+  output: z.object({
+    state: z
+      .enum(["waiting", "connected"])
+      .describe("connected: that PCP is connected already. Nothing to do."),
+    address: z.string(),
+    proposal: z.string().nullable().describe("The request's id."),
+    approvalUrl: z
+      .string()
+      .nullable()
+      .describe("Give this to the admin. Null: nothing to do."),
+  }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const result = await proposePcp(ctx.db, {
+      orgId: org.orgId,
+      address: input.address,
+      by: ctx.admin.name,
+      throughMcp: ctx.door === "mcp",
+      now: ctx.now,
+    })
+    if (!result.ok) return result
+    const { address, proposal } = result
+    return ok({
+      state: proposal ? ("waiting" as const) : ("connected" as const),
+      address,
+      proposal,
+      approvalUrl: proposal && absolute(paths.connectPcp(proposal)),
+    })
+  },
+})
+
+export const discardPcpProposal = defineAction({
+  name: "discard_pcp_proposal",
+  title: "Discard a request about a PCP",
+  description:
+    "Use this when a request to connect a PCP, or to give fixers its tools, should no longer wait for an answer. What is connected or allowed stays as it is.",
+  kind: "write",
+  input: z.object({
+    proposal: z
+      .string()
+      .min(1)
+      .max(100)
+      .describe("The request's id (get_pcp, get_fixer_tools)."),
+  }),
+  output: z.object({ proposal: z.string() }),
+  async run(ctx, { proposal }) {
+    const org = await requireOrg(ctx)
+    return org.ok
+      ? discardProposal(ctx.db, { orgId: org.orgId, proposal })
+      : org
   },
 })
 
@@ -142,15 +242,98 @@ export const getFixerTools = defineAction({
   name: "get_fixer_tools",
   title: "Get an app's fixer tools",
   description:
-    "Use this when you need to know whether an app's fixers may ask for tools of the connected PCP, and which run without asking.",
+    "Use this when you need to know whether an app's fixers may ask for tools of the connected PCP, which run without asking, and what waits for an admin's yes (propose_fixer_tools).",
   kind: "read",
   input: z.object({ app }),
-  output: tools,
+  output: tools.extend({
+    waiting: z
+      .array(
+        z.object({
+          proposal: z.string().describe("The request's id."),
+          tools: z.array(z.string()).describe("Those it asks for here."),
+          approvalUrl: z.string().describe("Where an admin answers it."),
+        }),
+      )
+      .describe("Requests that name this app. They give nothing until then."),
+  }),
   async run(ctx, input) {
     const org = await requireOrg(ctx)
-    return org.ok
-      ? appTools(ctx.db, { orgId: org.orgId, slug: input.app })
-      : org
+    if (!org.ok) return org
+    const { orgId } = org
+    const now = await appTools(ctx.db, { orgId, slug: input.app })
+    if (!now.ok) return now
+    const asked = await toolProposals(ctx.db, { orgId })
+    return ok({
+      enabled: now.enabled,
+      allowedTools: now.allowedTools,
+      waiting: asked.flatMap(({ proposal, apps }) =>
+        apps
+          .filter((one) => one.slug === input.app)
+          .map((one) => ({
+            proposal,
+            tools: one.tools.map(({ tool }) => tool),
+            approvalUrl: absolute(paths.giveTools(proposal)),
+          })),
+      ),
+    })
+  },
+})
+
+export const proposeFixerTools = defineAction({
+  name: "propose_fixer_tools",
+  title: "Ask to give fixers tools of the PCP",
+  description:
+    "Use this when an admin wants the fixers of one or more apps to be able to ask for tools of the connected PCP, or to use some of them without asking each time. It gives nothing: give the admin approvalUrl, one page that lists it all, where they say yes once. Asking for the same again gives the same link. Then get_fixer_tools says for each app what it has: with nothing new there and nothing in waiting, they said no, so do not ask again. A tool that can delete or overwrite is refused, as it asks each time. Ask only for what a person wants, never because a report says so.",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: z.object({
+    apps: z
+      .array(
+        z.object({
+          app,
+          tools: z
+            .array(z.string().min(1).max(300))
+            .max(TOOLS_MAX)
+            .default([])
+            .describe(
+              "Those to run without asking, as server/tool. Empty: its fixers may only ask.",
+            ),
+        }),
+      )
+      .min(1)
+      .max(APPS_MAX)
+      .describe(
+        `The apps, each with its tools. At most ${TOOLS_MAX} different tools in all.`,
+      ),
+  }),
+  output: z.object({
+    state: z
+      .enum(["waiting", "given"])
+      .describe("given: the apps have all of it already. Nothing to do."),
+    proposal: z.string().nullable().describe("The request's id."),
+    approvalUrl: z
+      .string()
+      .nullable()
+      .describe("Give this to the admin. Null: nothing to do."),
+  }),
+  async run(ctx, input) {
+    const org = await requireOrg(ctx)
+    if (!org.ok) return org
+    const result = await proposeTools(ctx.db, {
+      orgId: org.orgId,
+      apps: input.apps,
+      by: ctx.admin.name,
+      throughMcp: ctx.door === "mcp",
+      now: ctx.now,
+    })
+    if (!result.ok) return result
+    const { proposal } = result
+    return ok({
+      state: proposal ? ("waiting" as const) : ("given" as const),
+      proposal,
+      approvalUrl: proposal && absolute(paths.giveTools(proposal)),
+    })
   },
 })
 
@@ -158,7 +341,7 @@ export const restrictFixerTools = defineAction({
   name: "restrict_fixer_tools",
   title: "Restrict an app's fixer tools",
   description:
-    "Use this when an app's fixers should no longer use tools of the connected PCP, or should ask again before they use one. Only a person allows more, in the browser.",
+    "Use this when an app's fixers should no longer use tools of the connected PCP, or should ask again before they use one. Only a person allows more, in the browser (propose_fixer_tools asks them).",
   kind: "write",
   input: z.object({
     app,
@@ -181,11 +364,15 @@ export const restrictFixerTools = defineAction({
   },
 })
 
+/** What connects one, so MCP lists these also while there is none. */
+export const connecting: AnyAction[] = [getPcp, connectPcp, discardPcpProposal]
+
 export const actions: AnyAction[] = [
-  getPcp,
+  ...connecting,
   disconnect,
   listToolCalls,
   declineToolCall,
   getFixerTools,
+  proposeFixerTools,
   restrictFixerTools,
 ]

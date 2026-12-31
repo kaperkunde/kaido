@@ -17,6 +17,9 @@ export const BUSY_STATES: FixState[] = [
 /** Its session can take a message. */
 export const LISTENING: FixState[] = ["session_running", "blocked"]
 
+/** The timeline event of a new session. */
+export const STARTED = "Session started"
+
 /** The `where` for runs that wait for no other fix, issue, pull request or tool. */
 export const NOT_WAITING = {
   waitingForId: null,

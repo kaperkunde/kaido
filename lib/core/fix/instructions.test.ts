@@ -6,7 +6,14 @@ import {
 } from "@/lib/core/actions/fix"
 import { executeAction } from "@/lib/core/contracts/action"
 import { buildPullTask, type PullTaskInput } from "@/lib/core/pulls/task"
-import { BROKEN_TEST_RULE, TEST_RULE } from "@/lib/strings/fix"
+import {
+  BROKEN_TEST_RULE,
+  DIFF_RULE,
+  FRESH_BASE_RULE,
+  PULL_BASE_RULE,
+  TEST_RULE,
+  WAITING_RULE,
+} from "@/lib/strings/fix"
 import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeOrg, makeRepo } from "@/test/factories"
 
@@ -107,6 +114,31 @@ describe("how much to test", () => {
   })
 })
 
+describe("the newest base branch", () => {
+  it("is merged once, ahead of the final checks of every fix", () => {
+    const rule = FRESH_BASE_RULE(fix.baseBranch)
+    for (const task of [
+      buildTask(fix),
+      buildTask({ ...fix, test: { branch: "claude/test" } }),
+      buildTask({ ...fix, trusted: true, instructions: OWN }),
+    ]) {
+      expect(task.split(rule)).toHaveLength(2)
+      expect(task.indexOf(rule)).toBeLessThan(task.indexOf(TEST_RULE))
+    }
+    expect(rule).toContain("Unless the team says otherwise")
+    expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(rule)
+  })
+
+  it("is merged into a pull request only over a conflict", () => {
+    for (const conflicts of [false, true]) {
+      const task = buildPullTask({ ...pull, conflicts })
+      expect(task.split(PULL_BASE_RULE)).toHaveLength(2)
+    }
+    expect(PULL_BASE_RULE).toContain("only if yours conflicts with it")
+    expect(PULL_BASE_RULE).toContain("Unless the team says otherwise")
+  })
+})
+
 describe("a test that was broken before", () => {
   it("has one rule for every session that changes code, and the team can change it", () => {
     for (const task of [
@@ -120,6 +152,38 @@ describe("a test that was broken before", () => {
     expect(buildTask({ ...fix, step: "reproduce" })).not.toContain(
       BROKEN_TEST_RULE,
     )
+  })
+})
+
+describe("reading a diff", () => {
+  it("has one rule for every pull request, and the team can change it", () => {
+    for (const task of [
+      buildPullTask(pull),
+      buildPullTask({ ...pull, conflicts: true, judge: true }),
+    ]) {
+      expect(task.split(DIFF_RULE)).toHaveLength(2)
+    }
+    expect(buildTask(fix)).not.toContain(DIFF_RULE)
+    expect(DIFF_RULE).toContain("Unless the team says otherwise")
+    // A merge may rest on a lock file that is all that changes.
+    expect(DIFF_RULE).toMatch(/lock files.*Only where one is all that changes/)
+  })
+})
+
+describe("waiting", () => {
+  it("has one rule for every session, and the team can change it", () => {
+    for (const task of [
+      buildTask(fix),
+      buildTask({ ...fix, trusted: true }),
+      buildTask({ ...fix, step: "reproduce" }),
+      buildPullTask(pull),
+      buildPullTask({ ...pull, running: true, judge: true }),
+    ]) {
+      expect(task.split(WAITING_RULE)).toHaveLength(2)
+    }
+    expect(WAITING_RULE).toContain("Unless the team says otherwise")
+    // Claude's own stop hook asks for a push in the middle of a test run.
+    expect(WAITING_RULE).toMatch(/hook .* keep waiting: push only what you/)
   })
 })
 

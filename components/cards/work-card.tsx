@@ -12,7 +12,7 @@ import { BADGE, BUTTON } from "@/lib/strings/cards"
 import { TRIAGE } from "@/lib/strings/review"
 
 import { CardButtons, JOIN, JOINED } from "./card-buttons"
-import { ChatPanel } from "./chat-panel"
+import { useChatOf } from "./chats"
 import { CommentBox } from "./comment-box"
 import { StateLine } from "./state-line"
 
@@ -74,20 +74,24 @@ export function WorkCard({
   card: CardView
   page?: boolean
 }) {
-  const [open, setOpen] = useState<"chat" | "comment" | null>(null)
+  const [isCommenting, setCommenting] = useState(false)
+  const { isOpen: isChatting, slot, open, close } = useChatOf(card)
   const [said, setSaid] = useState<string | null>(null)
   const Heading = page ? "h1" : "h3"
   const name = "text-primary font-bold"
+  // One of the two at a time.
   const toggle = (what: "chat" | "comment") => {
     setSaid(null)
-    setOpen(open === what ? null : what)
+    setCommenting(what === "comment" && !isCommenting)
+    if (isChatting) close()
+    else if (what === "chat") open()
   }
   return (
     <article
       aria-label={card.name}
       className={cn(
         "border-border bg-card grid min-w-0 rounded-xl border",
-        open === "chat" && "lg:grid-cols-[minmax(0,1fr)_27.5rem]",
+        isChatting && "lg:grid-cols-[minmax(0,1fr)_27.5rem]",
       )}
     >
       <div className="flex min-w-0 flex-col gap-3 p-4 sm:px-6 sm:py-[22px]">
@@ -146,7 +150,7 @@ export function WorkCard({
               <Button
                 variant="outline"
                 className={JOIN}
-                aria-expanded={open === "chat"}
+                aria-expanded={isChatting}
                 onClick={() => toggle("chat")}
               >
                 <ChatIcon />
@@ -155,7 +159,7 @@ export function WorkCard({
               <Button
                 variant="outline"
                 className={JOIN}
-                aria-expanded={open === "comment"}
+                aria-expanded={isCommenting}
                 onClick={() => toggle("comment")}
               >
                 <LinesIcon />
@@ -164,24 +168,22 @@ export function WorkCard({
             </div>
           )}
         </CardButtons>
-        {open === "comment" && card.talk && (
+        {isCommenting && card.talk && (
           <CommentBox
             of={card.of}
             talk={card.talk}
             onDone={(words) => {
               setSaid(words)
-              setOpen(null)
+              setCommenting(false)
             }}
-            onCancel={() => setOpen(null)}
+            onCancel={() => setCommenting(false)}
           />
         )}
         <p role="status" className="text-muted-foreground text-sm empty:hidden">
           {said}
         </p>
       </div>
-      {open === "chat" && card.talk && (
-        <ChatPanel card={card} talk={card.talk} onClose={() => setOpen(null)} />
-      )}
+      {isChatting && <div ref={slot} className="contents" />}
     </article>
   )
 }

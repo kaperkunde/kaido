@@ -13,6 +13,7 @@ import { requestMerge } from "@/lib/core/pulls/merge"
 import { FIX_END_TOOLS } from "@/lib/core/fix/task"
 import { PULL_END_TOOLS } from "@/lib/core/pulls/task"
 import { resetEnv } from "@/lib/env"
+import type { Repo } from "@/lib/generated/prisma/client"
 import { HANDOVER } from "@/lib/strings/findings"
 import { ASK, askLine } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -70,10 +71,12 @@ const setUp = (fullName: string, address = "https://kaido.example") =>
     }),
   })
 
-async function running(prepare: (fullName: string) => void = setUp) {
+async function running(
+  prepare: (repo: Repo) => unknown = (repo) => setUp(repo.fullName),
+) {
   const app = await makeApp(test.db)
   const repo = await makeRepo(test.db, { appId: app.id })
-  prepare(repo.fullName)
+  await prepare(repo)
   const issue = await makeIssue(test.db, {
     appId: app.id,
     status: "fix_running",
@@ -152,13 +155,16 @@ describe("the tools", () => {
     expect(second.text).toContain("not valid")
   })
 
-  it.each<[string, (fullName: string) => void]>([
+  it.each<[string, (repo: Repo) => unknown]>([
     ["has no .mcp.json", () => {}],
-    ["names another server", (name) => setUp(name, "https://other.example")],
+    [
+      "names another server",
+      ({ fullName }) => setUp(fullName, "https://other.example"),
+    ],
     [
       "has one that cannot be read",
-      (name) =>
-        fakes.forge.texts.set(`${name}:.mcp.json`, {
+      ({ fullName }) =>
+        fakes.forge.texts.set(`${fullName}:.mcp.json`, {
           before: null,
           after: "{",
         }),
@@ -171,6 +177,24 @@ describe("the tools", () => {
     // It still asks by the call, and ends in words.
     expect(key).toBeTruthy()
     expect(task).toContain("KAIDO-ABANDON:")
+  })
+
+  it.each([
+    ["are named beside a public repository to read", false],
+    ["are not named beside a private one, which is attached", true],
+  ])("%s", async (_, hidden) => {
+    const { task } = await running(async (repo) => {
+      setUp(repo.fullName)
+      fakes.forge.repositories = [
+        { fullName: repo.fullName, private: true, archived: false },
+        { fullName: "acme/ui", private: hidden, archived: false },
+      ]
+      await test.db.appReadRepo.create({
+        data: { orgId: repo.orgId, fullName: "acme/ui", holds: "Buttons" },
+      })
+    })
+    expect(task).toContain("`acme/ui`")
+    expect(task.includes("ask_person")).toBe(!hidden)
   })
 
   it("want the key of a run at work, and count its calls", async () => {
@@ -267,6 +291,45 @@ describe("the tools", () => {
     ],
     [
       "ask_person",
+      { found: "x", problems: [{ about: "app", title: "x", details: "y" }] },
+      "form: is missing",
+    ],
+    [
+      "hand_over_change",
+      {
+        ...NOTE,
+        problems: [{ about: "app", title: "x", details: "y", interface: "z" }],
+      },
+      "interface: only about repository",
+    ],
+    ...[{ after: "the other one" }, { after: "this fix", wait: true }].map(
+      (wrong): [string, Record<string, unknown>, string] => [
+        "hand_over_change",
+        {
+          ...NOTE,
+          problems: [
+            {
+              about: "repository",
+              repository: "acme/kit",
+              title: "x",
+              details: "y",
+              ...wrong,
+            },
+          ],
+        },
+        "after: `this fix` or an npm name",
+      ],
+    ),
+    [
+      "hand_over_change",
+      {
+        ...NOTE,
+        problems: [{ about: "app", title: "x", details: "y", aside: true }],
+      },
+      "aside: only about repository",
+    ],
+    [
+      "ask_person",
       {
         found: "x",
         form: ASK,
@@ -345,6 +408,34 @@ describe("a fix", () => {
     expect(found.map((row) => row.title)).toEqual(["The import is slow"])
   })
 
+  it("hands over the interface and the order of a change elsewhere", async () => {
+    const { id, key, repo } = await running()
+    const { failed, text } = await call("hand_over_change", {
+      key,
+      ...NOTE,
+      problems: [
+        {
+          about: "repository",
+          repository: "acme/docs",
+          title: "Describe the option",
+          details: "d".repeat(1990),
+          interface: `exportAs({\n  format: "csv",\n})${" // x".repeat(280)}`,
+          after: "@acme/kit",
+        },
+      ],
+    })
+    expect({ failed, text }).toMatchObject({ failed: false })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    await say(id, "Pushed.", BRANCH)
+    const { body } = await test.db.fixerFinding.findFirstOrThrow({
+      where: { fixRunId: id },
+    })
+    expect(body).toMatch(/^After: @acme\/kit\n/)
+    expect(body).toContain('Interface:\nexportAs({\n  format: "csv",\n})')
+    // Nothing is cut where both are as long as they may be.
+    expect(body.endsWith("// x")).toBe(true)
+  })
+
   it("gives its whole issue to another repository", async () => {
     const { id, key, issue, repo } = await running()
     const kit = await makeRepo(test.db, {
@@ -354,7 +445,6 @@ describe("a fix", () => {
     const { failed, text } = await call("ask_person", {
       key,
       found: "Nothing here draws the button.",
-      form: ASK,
       problems: [
         {
           about: "repository",
@@ -374,6 +464,83 @@ describe("a fix", () => {
     expect(await test.db.fixerFinding.count({ where: { fixRunId: id } })).toBe(
       0,
     )
+  })
+
+  it("waits for a change elsewhere without a question", async () => {
+    const { id, key, issue, repo } = await running()
+    const kit = await makeRepo(test.db, {
+      orgId: repo.orgId,
+      appId: issue.appId,
+      private: true,
+    })
+    await test.db.repo.update({
+      where: { id: repo.id },
+      data: { private: true },
+    })
+    const { failed, text } = await call("ask_person", {
+      key,
+      found: "The kit lacks it.",
+      problems: [
+        {
+          about: "repository",
+          repository: kit.fullName,
+          title: "Add the option",
+          details: "The fix needs it.",
+          wait: true,
+        },
+      ],
+    })
+    expect({ failed, text }).toMatchObject({ failed: false })
+    await say(id)
+    const { issueId } = await test.db.fixerFinding.findFirstOrThrow({
+      where: { fixRunId: id },
+    })
+    expect(await read(id)).toMatchObject({
+      state: "queued",
+      waitingForIssueId: issueId,
+    })
+  })
+
+  it("no longer waits when it pushed after that", async () => {
+    const { id, key, repo } = await running()
+    await call("ask_person", {
+      key,
+      found: "It is slow.",
+      problems: [{ about: "app", title: "Slow", details: "So.", wait: true }],
+    })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    fakes.forge.pushedAt.set(
+      `${repo.fullName}:${BRANCH}`,
+      new Date(Date.now() + 60_000),
+    )
+    await say(id, "I solved it myself.", BRANCH)
+    expect(await read(id)).toMatchObject({ branch: BRANCH, abandonNote: null })
+  })
+
+  it("tells of what belongs in another repository beside its change", async () => {
+    const { id, key, issue, repo } = await running()
+    const kit = await makeRepo(test.db, {
+      orgId: repo.orgId,
+      appId: issue.appId,
+    })
+    await call("hand_over_change", {
+      key,
+      ...NOTE,
+      problems: [
+        {
+          about: "repository",
+          repository: kit.fullName,
+          title: "Share the parser",
+          details: "Two apps have a copy.",
+          aside: true,
+        },
+      ],
+    })
+    fakes.forge.branches.add(`${repo.fullName}:${BRANCH}`)
+    await say(id, "Pushed.", BRANCH)
+    expect(
+      await test.db.fixerFinding.findFirstOrThrow({ where: { fixRunId: id } }),
+    ).toMatchObject({ repository: kit.fullName, aside: true })
   })
 
   it("names the package that it needs a new version of", async () => {

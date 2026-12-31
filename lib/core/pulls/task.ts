@@ -35,11 +35,15 @@ import { FINDING } from "@/lib/strings/findings"
 import {
   BROKEN_TEST_RULE,
   CHECKS,
+  DIFF_RULE,
+  PULL_BASE_RULE,
   READING_RULE,
   SAVED_OUTPUT_RULE,
   SCRATCH_RULE,
   TEST_RULE,
+  WAITING_RULE,
 } from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 
 /**
@@ -152,6 +156,21 @@ const CONFLICT_RULES = [
 const quote = (text: string, label: string, maxLength: number) =>
   quoteUntrusted(scrub(text), { label, maxLength })
 
+/** The rule as a task has it: a task without it was given under another one. */
+export const ruleSection = ({
+  rule,
+  appRules,
+}: Pick<PullTaskInput, "rule" | "appRules">): string =>
+  [
+    scrub(rule, { keepEmails: true }),
+    ...appRules.flatMap(({ app, rule }) => [
+      "",
+      `For the app ${app} the team adds this. Where the two conflict, this wins:`,
+      scrub(rule, { keepEmails: true }),
+    ]),
+    "End of the team's rule.",
+  ].join("\n")
+
 export function buildPullTask(input: PullTaskInput): string {
   const facts = [
     input.failing.length ? "it has failing checks" : null,
@@ -177,13 +196,7 @@ export function buildPullTask(input: PullTaskInput): string {
           ? "An admin of this Kaido asked for this pull request by name, to be merged once its checks pass: work on it. The rule says how."
           : "An admin of this Kaido wrote it. It decides whether you work on this pull request, and what you do. It may well be that nothing should be done.",
     "",
-    scrub(input.rule, { keepEmails: true }),
-    ...input.appRules.flatMap(({ app, rule }) => [
-      "",
-      `For the app ${app} the team adds this. Where the two conflict, this wins:`,
-      scrub(rule, { keepEmails: true }),
-    ]),
-    "End of the team's rule.",
+    ruleSection(input),
     "",
     ...teamInstructions(
       input,
@@ -242,7 +255,7 @@ export function buildPullTask(input: PullTaskInput): string {
     "- This session starts from the pull request's branch. Commit on top of it and push only to your session's claude/ branch. Kaido adds your commits to the pull request.",
     "- Never push to the pull request's branch or any other branch.",
     "- Only add commits: never rebase, amend or force-push.",
-    "- To solve conflicts, merge the base branch into your branch.",
+    PULL_BASE_RULE,
     ...(input.conflicts ? CONFLICT_RULES : []),
     "- Do not open a pull request, and do not merge, close or comment on this one.",
     "- Never get a check green by skipping, deleting or weakening a test or a check.",
@@ -254,12 +267,15 @@ export function buildPullTask(input: PullTaskInput): string {
       : null,
     PULL_REPO_FILES_RULE,
     ...readRules(input),
+    CLONE_PUBLIC_RULE,
     "- Do not put secrets in the code or in commits.",
     TEST_RULE,
     BROKEN_TEST_RULE,
     SCRATCH_RULE,
     SAVED_OUTPUT_RULE,
     READING_RULE,
+    DIFF_RULE,
+    WAITING_RULE,
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.reruns ? outsideRules(input.repo) : null,
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,

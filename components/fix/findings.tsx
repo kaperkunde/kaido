@@ -20,6 +20,9 @@ type IssueRef = { number: number; organization: string | null }
 const LINK =
   "text-primary inline-flex min-h-11 items-center font-medium hover:underline md:min-h-0"
 
+const inRepo = (repository: string, aside: boolean) =>
+  aside ? FINDING.belongsIn(repository) : FINDING.changeIn(repository)
+
 /** An issue of another organization has no page in this one. */
 const ToIssue = ({ issue, text }: { issue: IssueRef; text: string }) =>
   issue.organization ? (
@@ -84,7 +87,7 @@ export async function Findings({
                 </Link>
                 {finding.repository && (
                   <p className="text-sm wrap-anywhere">
-                    {FINDING.changeIn(finding.repository)}
+                    {inRepo(finding.repository, finding.aside)}
                   </p>
                 )}
               </li>
@@ -100,7 +103,7 @@ export async function Findings({
                   </span>
                   <Pill className="wrap-anywhere whitespace-normal">
                     {finding.repository
-                      ? FINDING.changeIn(finding.repository)
+                      ? inRepo(finding.repository, finding.aside)
                       : FINDING.about[finding.about]}
                   </Pill>
                 </p>

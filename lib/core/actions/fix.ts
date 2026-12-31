@@ -258,7 +258,12 @@ export const finding = z.object({
     .string()
     .nullable()
     .describe(
-      "Set when it asks for a change in this other repository. A fix for its issue is a session of its own that pushes one branch there.",
+      "Set when it asks for a change in this other repository, or belongs there. A fix for its issue is a session of its own that pushes one branch there.",
+    ),
+  aside: z
+    .boolean()
+    .describe(
+      "With repository: the run only found it there, and its own work does without it. A fix for it always waits for a person.",
     ),
   title: z.string(),
   text: z.string(),
@@ -266,7 +271,7 @@ export const finding = z.object({
     .enum(Object.values(FindingHold) as [FindingHold, ...FindingHold[]])
     .nullable()
     .describe(
-      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it wants changed; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
+      "Why it was not filed. no_app: no app is chosen for problems with Kaido (set_kaido_problem_app). several_apps: the repository serves several. private: it may hold something private and others can see that app's issues. chain: the run works on something a fixer filed. refused: the app did not take it. no_repo: Kaido does not fix the repository it is about; link it and turn fixing on (update_fix_setup) first. A person can file it with file_fixer_finding.",
     ),
   issue: z
     .object({
@@ -309,6 +314,8 @@ const summary = z.object({
   repoId: z.string(),
   repo: z.string(),
   prUrl: z.string().nullable(),
+  sessionUrl: z.string().nullable(),
+  ranOn,
   trustedBy: z.string().nullable(),
   step: z
     .enum(["reproduce", "fix"])
@@ -403,8 +410,6 @@ const detail = summary.extend({
   reads: z
     .array(z.object({ repo: z.string(), private: z.boolean().nullable() }))
     .describe("The repositories its session also has, to read only."),
-  sessionUrl: z.string().nullable(),
-  ranOn,
   prNumber: z.number().int().nullable(),
   ciState: z.string().nullable(),
   summary: z.string().nullable(),
@@ -1071,7 +1076,7 @@ export const retryRun = defineAction({
     provider: id
       .optional()
       .describe(
-        "The id of the session provider it should go to, from get_fixer_status. Left out: Kaido chooses, and one that failed at it comes last.",
+        "The id of the session provider it should go to, from get_fixer_status. If it is out of usage, the run waits for it. Left out: Kaido chooses, and one that failed at it comes last.",
       ),
   }),
   output: z.object({ runId: z.string(), number: z.number().int() }),

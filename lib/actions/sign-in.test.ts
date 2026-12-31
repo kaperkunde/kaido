@@ -278,7 +278,7 @@ it("takes an admin's own address on the portal as confirmed", async () => {
   expect(await signedInEmail()).toBe(ANN)
 })
 
-it("goes back to a provider request after signing in, and to no other address", async () => {
+it("goes back to a request after signing in, and to no other address", async () => {
   const [email, password] = ["back@example.org", "correct horse battery"]
   const created = await createAdmin(createAuth(test.db), {
     name: "Back",
@@ -289,7 +289,10 @@ it("goes back to a provider request after signing in, and to no other address", 
   expect(created).toMatchObject({ ok: true })
   for (const [resume, to] of [
     ["connect=abc123", "/settings/fixer/connect/abc123"],
+    ["pcp=abc123", "/settings/pcp/connect/abc123"],
+    ["tools=abc123", "/settings/pcp/tools/abc123"],
     ["connect=..%2F..%2Fapps", "/overview"],
+    ["pcp=..%2F..%2Fapps", "/overview"],
     ["connect=https%3A%2F%2Fevil.example", "/overview"],
     ["", "/overview"],
   ] as const) {

@@ -14,7 +14,7 @@ import { actions as model } from "./model"
 import { actions as notifications } from "./notifications"
 import { actions as orgs } from "./orgs"
 import { actions as outages } from "./outages"
-import { actions as pcp } from "./pcp"
+import { actions as pcp, connecting } from "./pcp"
 import { actions as pulls } from "./pulls"
 import { actions as reads } from "./reads"
 import { actions as review } from "./review"
@@ -41,9 +41,14 @@ export const registry: readonly AnyAction[] = [
   ...notifications,
 ]
 
-/** What MCP serves: those about a PCP only while an organization has one. */
+/**
+ * What MCP serves: those about a PCP only while an organization has one, but
+ * for what connects one.
+ */
 export async function servedActions(db: Db): Promise<readonly AnyAction[]> {
   return (await usesPcp(db))
     ? registry
-    : registry.filter((action) => !pcp.includes(action))
+    : registry.filter(
+        (action) => !pcp.includes(action) || connecting.includes(action),
+      )
 }

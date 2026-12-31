@@ -7,6 +7,7 @@ import { oneLine } from "./cut"
 import { fixerIdOf } from "./fixer"
 import { PUSHED } from "./returns"
 import { scrub } from "./scrub"
+import { STARTED } from "./states"
 import { timelineOf, type EndedEmpty } from "./store"
 
 /**
@@ -60,17 +61,29 @@ export type Places = {
   spent: string[]
   /** A person named it: it goes first. */
   named: string | null
+  /** That try has had no session yet: it waits for the one that was named. */
+  holdsOut: boolean
   /** They failed before a person tried again: they go last, in this order. */
   last: string[]
 }
 
-export const ANYWHERE: Places = { spent: [], named: null, last: [] }
+export const ANYWHERE: Places = {
+  spent: [],
+  named: null,
+  holdsOut: false,
+  last: [],
+}
 
 export function placesOf(run: OfRun): Places {
-  const again = timelineOf(run).findLast((entry) => entry.again)?.again
+  const entries = timelineOf(run)
+  const at = entries.findLastIndex((entry) => entry.again)
+  const again = entries[at]?.again
   return {
     spent: spentIn(emptyOf(run)),
     named: again?.provider ?? null,
+    holdsOut:
+      Boolean(again?.provider) &&
+      !entries.slice(at + 1).some(({ event }) => event === STARTED),
     last: again?.last ?? [],
   }
 }
@@ -81,15 +94,24 @@ export function failedAt(run: OfRun): string[] {
   return [...placesOf(run).last.filter((id) => !now.includes(id)), ...now]
 }
 
+/** Which provider, and how often. */
+const whoEnded = (ended: EndedEmpty[]) =>
+  FIXERS.endedEmpty(
+    inOrder(ended).map((id) => ({
+      name: ended.findLast(({ provider }) => provider === id)!.name,
+      count: countAt(ended, id),
+    })),
+  )
+
+/** The rest of the providers cannot take it, for `reason`. */
+export const whyNoneLeft = (ended: EndedEmpty[], reason: string): string =>
+  `${whoEnded(ended)} ${reason}`
+
 /** Which provider, how often, and what its last session said. */
 export function whyEmpty(ended: EndedEmpty[], reason: string): string {
   const said = ended.at(-1)?.said
-  const counts = inOrder(ended).map((id) => ({
-    name: ended.findLast(({ provider }) => provider === id)!.name,
-    count: countAt(ended, id),
-  }))
   return [
-    FIXERS.endedEmpty(counts),
+    whoEnded(ended),
     // One sentence: a card has room for no more.
     said ? FIXERS.lastSaid(firstSentences(said, 1)) : reason,
   ].join(" ")

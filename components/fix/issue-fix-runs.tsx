@@ -9,6 +9,8 @@ import { getDb } from "@/lib/db"
 import { requireAdmin } from "@/lib/server/session"
 import { OUTSIDE, RUNS } from "@/lib/strings/fix"
 
+import { SessionLink } from "./ran-on"
+
 export type IssueFixRunsProps = { orgId: string; issueId: string }
 
 /** The runs of one issue (screen 08b). Nothing when there are none. */
@@ -34,10 +36,13 @@ export async function IssueFixRuns({ orgId, issueId }: IssueFixRunsProps) {
         </h2>
         <ul className="flex flex-col">
           {rows.map(runSummary).map((run) => (
-            <li key={run.id} className="border-border border-t first:border-0">
+            <li
+              key={run.id}
+              className="border-border flex flex-wrap items-center gap-x-4 border-t first:border-0"
+            >
               <Link
                 href={paths.fixRun(run.id)}
-                className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 hover:underline"
+                className="flex min-h-11 grow basis-60 flex-wrap items-center justify-between gap-2 py-2 hover:underline"
               >
                 <span className="min-w-0 break-all">
                   {RUNS.run} #{run.number} · {run.repo}
@@ -50,6 +55,11 @@ export async function IssueFixRuns({ orgId, issueId }: IssueFixRunsProps) {
                   </span>
                 )}
               </Link>
+              {(run.sessionUrl || run.ranOn) && (
+                <span className="py-2.5">
+                  <SessionLink {...run} />
+                </span>
+              )}
             </li>
           ))}
         </ul>

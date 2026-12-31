@@ -1,4 +1,5 @@
 import { StateLine } from "@/components/cards/state-line"
+import { SessionLink, type RunSession } from "@/components/fix/ran-on"
 import { CardList } from "@/components/shared/card-list"
 import type { StateView } from "@/lib/core/state/types"
 import { paths } from "@/lib/core/urls"
@@ -7,7 +8,7 @@ import { PULLS } from "@/lib/strings/pulls"
 
 import { Words } from "./words"
 
-type Row = {
+type Row = RunSession & {
   id: string
   repo: string
   number: number
@@ -33,6 +34,7 @@ export function PullRunList({
         columns={[
           { header: RUNS.pullRequest, cell: (run) => `#${run.number}` },
           { header: RUNS.repo, cell: (run) => run.repo },
+          { header: RUNS.sessionAt, cell: (run) => <SessionLink {...run} /> },
           {
             header: RUNS.state,
             cell: (run) =>

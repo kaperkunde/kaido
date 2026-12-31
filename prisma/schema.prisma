@@ -410,6 +410,19 @@ model FixerProposal {
   problem        String?
 }
 
+/// A session that no fix run is on any more and that could not be stopped, as
+/// its provider did not answer. Kaido tries again (`lib/core/fix/left-session.ts`).
+model LeftSession {
+  id        String   @id @default(cuid())
+  /// The FixerConnection it is at.
+  fixerId   String
+  sessionId String
+  createdAt DateTime @default(now())
+  triedAt   DateTime @default(now())
+
+  @@unique([fixerId, sessionId])
+}
+
 /// A hashed bearer token for the admin MCP, for agents without OAuth.
 model AdminToken {
   id         String    @id @default(cuid())
@@ -491,6 +504,8 @@ model Organization {
   outageKeys        OutageKey[]
   outageMonitors    OutageMonitor[]
   pcp               PcpConnection?
+  pcpProposal       PcpProposal?
+  toolProposals     ToolProposal[]
   adminMails        AdminMail[]
 }
 
@@ -521,6 +536,34 @@ model PcpConnection {
   /// When PCP refused the tokens: somebody ended the connection there.
   lostAt         DateTime?
   createdAt      DateTime     @default(now())
+}
+
+/// A PCP that was proposed, mostly by an agent. It is an address alone and does
+/// nothing: an admin connects it in the browser, or discards it. A row never
+/// changes, so a yes is for what its page showed. Another address is a new one.
+model PcpProposal {
+  id             String       @id @default(cuid())
+  orgId          String       @unique
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  address        String
+  proposedByName String
+  proposedViaMcp Boolean      @default(false)
+  proposedAt     DateTime     @default(now())
+}
+
+/// Tools of the connected PCP that were proposed for apps' fixers. It gives
+/// nothing until an admin says yes to all of it in the browser.
+model ToolProposal {
+  id             String       @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// Each app with its tools, as they were then (lib/core/pcp/proposals.ts).
+  apps           Json
+  proposedByName String
+  proposedViaMcp Boolean      @default(false)
+  proposedAt     DateTime     @default(now())
+
+  @@index([orgId])
 }
 
 enum TrustLevel {
@@ -2019,6 +2062,9 @@ model FixRun {
   /// When its session was told that the issue is confidential, in its task or
   /// by a message. Null: it was not.
   toldConfidentialAt DateTime?
+  /// Up to when its session has what other fixes ask of it, from its task or by
+  /// a message (FixerFinding.changedAt).
+  toldChangeAt       DateTime?
   /// Its session stopped on the account's usage limit: queued again, and the
   /// same session goes on.
   limitedAt          DateTime?
@@ -2284,6 +2330,8 @@ model FixerFinding {
   body      String
   /// "owner/name", where it asks for a change in another repository.
   repository String?
+  /// It only belongs in `repository`: the work it was found in does without it.
+  aside     Boolean       @default(false)
   /// Its session cannot go on without it.
   wait      Boolean       @default(false)
   /// The npm package it needs a new version of, with `repository`.
@@ -2297,6 +2345,8 @@ model FixerFinding {
   held      FindingHold?
   /// When the run began to wait for the issue.
   waitedAt  DateTime?
+  /// When what it asks for last changed, after it was filed.
+  changedAt DateTime?
   createdAt DateTime      @default(now())
 
   @@unique([fixRunId, key])

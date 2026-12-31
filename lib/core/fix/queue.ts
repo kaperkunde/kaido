@@ -34,6 +34,7 @@ import { takenElsewhere } from "./choose"
 import { emptyOf, failedAt } from "./elsewhere"
 import { fixerIdOf } from "./fixer"
 import { handedOver } from "./handover"
+import { endSession } from "./left-session"
 import { goesOnWithFix, liveRun, waits } from "./live"
 import { latestTest } from "./reproduce"
 import { archiveSession, endPaused } from "./settle"
@@ -269,6 +270,8 @@ async function tryAgain(
     undefined,
     { again: { provider: named, last } },
   )
+  // Nobody watches the old one any more, and it may still be at work.
+  if (resumed && (more || moves)) await endSession(db, run, now)
   return ok({ fixRun: resumed })
 }
 

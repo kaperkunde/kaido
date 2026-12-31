@@ -69,6 +69,13 @@ describe("the test database", () => {
     }
   })
 
+  it("shares nothing with the next one", async () => {
+    await makeIssue(test.db)
+    const other = await createTestDb()
+    expect(await other.db.issue.count()).toBe(0)
+    await other.close()
+  })
+
   it("says which migrations are missing", async () => {
     expect(await getMigrationProblem(test.db)).toMatch(/not applied/)
   })

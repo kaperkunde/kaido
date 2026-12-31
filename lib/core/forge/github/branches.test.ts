@@ -253,6 +253,68 @@ describe("what ran on GitHub's main branches", () => {
     )
   })
 
+  describe("the errors noted on a job", () => {
+    const note = (title: string, message: string, path = ".github") => ({
+      annotationLevel: "FAILURE",
+      title,
+      message,
+      path,
+      location: { start: { line: 48 } },
+    })
+    const exit = note("", "Process completed with exit code 1.")
+    const told = async (nodes: object[], summary: string | null = null) => {
+      const job = { name: "ci", conclusion: "FAILURE", title: null, summary }
+      const node = { ...job, annotations: { nodes } }
+      route = () => ({ body: { data: { node } } })
+      const found = await describeGithubFailure(client(), "r1", "ci")
+      return found.ok && found.output ? found.output.split("\n") : []
+    }
+    const diff = Array.from({ length: 40 }, (_, index) => `+ line ${index}`)
+
+    it("begin with the test and what it expected, not the exit code", async () => {
+      const test = "src/a.test.ts > sums > adds"
+      const message = ["AssertionError: expected 3 to be 4", "", ...diff]
+      const lines = await told(
+        [exit, note(test, message.join("\n"), "src/a.test.ts")],
+        "What the job wrote",
+      )
+      expect(lines[0]).toBe(
+        "src/a.test.ts:48 > sums > adds: AssertionError: expected 3 to be 4",
+      )
+      expect(lines).toHaveLength(13)
+      expect(lines.at(-1)).toBe("What the job wrote")
+      expect(lines.join()).not.toContain("exit code")
+    })
+
+    it("name every test that failed before they show a diff", async () => {
+      const failing = (count: number) =>
+        Array.from({ length: count }, (_, index) =>
+          note(`test ${index}`, ["Error: no", ...diff].join("\n"), "a.ts"),
+        )
+      const some = await told(failing(4))
+      expect(some.filter((line) => line.endsWith("Error: no"))).toHaveLength(4)
+      const many = await told(failing(9))
+      expect(many).toHaveLength(12)
+      expect(many.at(-1)).toBe("There are more errors than these.")
+    })
+
+    it("keep the error where the name is long or said twice", async () => {
+      const name = `[chromium] › e2e/a.spec.ts:3:1 › ${"long ".repeat(40)}end`
+      const message = `  1) ${name} ─────\n\n    Error: not visible`
+      expect(await told([note(name, message, "e2e/a.spec.ts")])).toEqual([
+        name,
+        "    Error: not visible",
+      ])
+    })
+
+    it("say where a linter found something, and the exit code alone", async () => {
+      expect(await told([exit, note("", "Unused name", "src/a.ts")])).toEqual([
+        "src/a.ts:48: Unused name",
+      ])
+      expect(await told([exit])).toEqual([exit.message])
+    })
+  })
+
   it("says why one check failed, by its own id", async () => {
     route = () => ({
       body: {

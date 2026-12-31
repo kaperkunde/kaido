@@ -265,7 +265,7 @@ const readRepos = z
         .boolean()
         .optional()
         .describe(
-          "Every session starts with it, so it need not be named. Not a private one where the repository being fixed may be public.",
+          "Every session may read it, so it need not be named. Not a private one where the repository being fixed may be public.",
         ),
       apps: z.array(z.string()).describe("The apps that use it."),
     }),
@@ -431,6 +431,12 @@ export const getIssue = defineAction({
       forgeUrl: z.string().nullable(),
       forgeProvider: z.enum(["github", "forgejo"]).nullable(),
       trustedBy: z.string().nullable(),
+      sessionUrl: z
+        .string()
+        .nullable()
+        .describe(
+          "Where a person can open the session that worked on it last, on a fix or on its pull request. Null: there was none, or its provider has no page for it.",
+        ),
       confidentialLeft: left,
     }),
     reports: z.array(

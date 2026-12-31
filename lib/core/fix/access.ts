@@ -5,6 +5,7 @@ import { neededToolsSchema } from "@/lib/core/contracts/verdict"
 import { allPrivate } from "@/lib/core/repos/links"
 import {
   checkReads,
+  isAttached,
   needsPerson,
   readOptions,
   readsOf,
@@ -33,8 +34,9 @@ import { isFinal } from "./states"
 /**
  * What a run asks for beside what it started with: repositories to read, and
  * tools where a PCP is connected (`lib/core/pcp/access.ts`; nothing here needs
- * one). What an admin's list for the app covers is given at once. The rest is
- * one question to a person, and only their browser says yes to it.
+ * one). What an admin's list for the app covers is given at once, and so is
+ * what is public. The rest is one question to a person, and only their browser
+ * says yes to it.
  */
 
 export type Need = { name: string; why: string }
@@ -160,10 +162,14 @@ export function readNeededTools(tools: unknown): Need[] {
 }
 
 /** What a run may read, with one more. */
-const withRead = (run: Pick<FixRun, "reads">, read: ReadRepo) => [
-  ...readsOf(run.reads).filter((had) => !sameRepo(had.repo, read.repo)),
-  read,
-]
+const withRead = (run: Pick<FixRun, "reads">, given: ReadRepo): ReadRepo[] => {
+  const reads = readsOf(run.reads)
+  const had = reads.find((row) => sameRepo(row.repo, given.repo))
+  const read: ReadRepo = { ...had, ...given, attach: true }
+  // The organization's are read again at each start. This one stays.
+  delete read.always
+  return [...reads.filter((row) => row !== had), read]
+}
 
 /** Its session asks for repositories to read. */
 export async function askForRepos(
@@ -202,12 +208,15 @@ export async function askForRepos(
       )
       continue
     }
+    const covered = !held.includes(read)
+    // Not on the app's list, but anybody can read it.
+    const open = !covered && read.private === false
     const asked = await db.$transaction((tx) =>
       askForRepo(
         tx,
         run.id,
-        read,
-        { granted: trusted && !held.includes(read), publicOnly },
+        trusted && open ? { ...read, open } : read,
+        { allowed: trusted && (covered || open), publicOnly },
         now,
       ),
     )
@@ -222,9 +231,9 @@ async function askForRepo(
   runId: string,
   read: ReadRepo,
   {
-    granted,
+    allowed,
     publicOnly,
-  }: { granted: boolean; publicOnly: { here: boolean; everywhere: boolean } },
+  }: { allowed: boolean; publicOnly: { here: boolean; everywhere: boolean } },
   now: Date,
 ): Promise<Result<{ answer: AccessAnswer }>> {
   const run = await heldRun(tx, runId)
@@ -233,9 +242,14 @@ async function askForRepo(
   const why = read.why ?? ""
   const of = { fixRunId: run.id, kind: "repository" as const }
   const before = await tx.accessRequest.findFirst({ where: { ...of, name } })
-  if (!before || before.state === "cancelled") {
-    const had = readsOf(run.reads)
-    if (had.some((row) => sameRepo(row.repo, name))) {
+  const had = readsOf(run.reads)
+  const mine = had.find((row) => sameRepo(row.repo, name))
+  // One it was to clone itself: nobody has to allow it again, and if it cannot,
+  // a new session starts with it.
+  const toClone = mine && !isAttached(mine) && !run.prNumber
+  const granted = allowed || Boolean(toClone)
+  if (!toClone && (!before || before.state === "cancelled")) {
+    if (mine) {
       return ok({ answer: { name, state: "has", next: ACCESS_WORDS.has } })
     }
     const no = (next: string) =>
@@ -264,7 +278,8 @@ async function askForRepo(
         data: { reads: withRead(run, read) },
       })
     }
-    const words = ACCESS.activity[granted ? "covered" : "asks"]
+    const words =
+      ACCESS.activity[!granted ? "asks" : read.open ? "open" : "covered"]
     await noteAccess(tx, run, words(run.number, name, why), now)
   }
   return ok({ answer: answerOf(kept.row, publicOnly.here) })

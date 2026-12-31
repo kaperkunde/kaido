@@ -78,6 +78,14 @@ without one nothing arrives; Settings > Notifications says when a mail could not
 be sent. Titles of confidential issues are left out. That the AI model has
 stopped is always mailed.
 
+## Kaido on your home screen
+
+On an iPhone or iPad, sign in, open the overview in Safari and choose Share >
+Add to Home Screen. Kaido then opens like an app, without Safari's bars. It has a
+sign-in of its own, so sign in there once more, with your password: the link in a
+sign-in mail opens in Safari instead. Other phones and desktop browsers can
+install it the same way. It needs a connection.
+
 ## Models and embeddings
 
 When the model cannot be asked, Issues says why, and each admin gets one mail.
@@ -110,7 +118,8 @@ it does not merge issues that already exist.
   issues are polled. An App made before Kaido asked for check and push events
   shows a finished check after a minute or so, and sees after five what reached
   the main branch outside Kaido. For seconds, open the App's settings on GitHub,
-  Permissions & events, and tick **Check suite**, **Status** and **Push**.
+  Permissions & events, and tick **Check suite**, **Status** and **Push**. The
+  Repositories page says when the App lacks something, with a link to that page.
 - **GitHub, pull requests that change workflows:** GitHub lets an App merge those
   only with the **Workflows** permission. A new App asks for it. An App made
   before needs two steps by hand, the first by its owner, the second by an owner
@@ -248,7 +257,9 @@ Triage picks the repositories a fix reads before it starts, and the issue says
 which. A fixer that finds it needs another one asks through `POST /api/v1/access`
 of your Kaido, and works on meanwhile. One on the app's list, or linked to the
 app, it gets at once if everybody behind the issue is trusted, unless it is
-private and the fix may be public. For the rest the issue asks you, with one
+private and the fix may be public. A public one it may clone without asking, and
+if it asks for one that Kaido's GitHub App sees, it gets that the same way. For
+the rest the issue asks you, with one
 card for all that the fix waits for. The fixer clones what you allow. If it
 cannot, it goes on in a new session that has it.
 
@@ -261,7 +272,9 @@ A fix sometimes needs something the repositories do not have, such as an entry i
 an error tracker. If you run a [PCP](https://github.com/kaperkunde/pcp), connect it
 under Settings > PCP: you sign in there and choose which servers Kaido may reach.
 Then switch it on for an app, on its Fix setup page. All of it is optional:
-without a PCP, Kaido works in full and names it nowhere else.
+without a PCP, Kaido works in full and names it nowhere else. An agent can ask for
+both over MCP (`connect_pcp`, `propose_fixer_tools`) and gives you a link: you say
+yes there, once for all the apps and tools it lists.
 
 - A fixer starts with no tool allowed. Each call it asks for waits on the issue,
   with the tool, the arguments and the reason. Allow it once, always for this app,
@@ -399,6 +412,16 @@ its change is likely to break, and leaves the full suite to your checks. Where
 no checks run the tests, it runs the full suite once itself. If your CI has
 little room, or a lot of it, say here how much to test before a push.
 
+A session does not wait for the checks on what it pushed: Kaido watches those. If
+it needs a CI job before that, it gives up when no machine has picked it up
+within 5 minutes, and says so in its note. If your own runners often queue for
+longer, name another time here.
+
+Just before those checks a fix session merges the newest base branch into its
+own branch, once, and then pushes even if the base branch has moved again. A
+session on a pull request does that only if there is a conflict. If your team
+wants it otherwise, say so here.
+
 A test that was broken or flaky before, a session leaves to a branch that fixes
 it already. Else it fixes it only where its own checks need that, or reports it
 once. If your team wants it otherwise, say so here.
@@ -472,16 +495,24 @@ app's own switch beside it.
 ### Repositories every session may read
 
 Under **Settings, Fixer** you can name up to five repositories, such as shared
-packages, that every fix and every session on a pull request starts with, in
-all your repositories. None is set at first. Say what each holds: the session is
+packages, that every fix and every session on a pull request may read, in all
+your repositories. None is set at first. Say what each holds: the session is
 told, and looks there when it needs to. It is told to change nothing in them.
 
-- Kaido's GitHub App and the fixer's own account at GitHub both need access.
-  A session cannot start without a repository that the fixer's account cannot
-  open.
+- A session starts with the private ones, and clones a public one itself when it
+  needs it. Each repository that it starts with costs usage: Claude Code loads
+  the `CLAUDE.md` of each into every turn, and then not the `.mcp.json` of the
+  one it fixes.
+- Kaido's GitHub App needs access to all, and the fixer's own account at GitHub to
+  the private ones: a session that should start with one it cannot open does not
+  start.
 - A private one is left out where the repository being worked on may be public.
 - What only one app's fixes need belongs on that app's own list, in its fix
   setup. Triage gives those to a fix that needs them.
+- Where fixes in one repository always need another, such as an app and the
+  server it calls, say so under **Rules**: "Fixes in acme/app also read
+  acme/server." Triage then names it with each fix there. It has to be on the
+  app's list or linked in Kaido.
 
 ### When something stood in the fixer's way
 
@@ -489,7 +520,9 @@ The fixer can file an issue for a problem outside its task: a permission or tool
 it lacks, a separate bug, or something wrong with Kaido. It is marked as filed by
 the fixer, and a fix for it needs your approval, unless you turn on "Fix what the
 fixer files itself" under **Rules**. A change in another repository needs that
-one on the list above. Triage still comes first.
+one on the list above. What the fixer only noticed for another repository, such
+as code worth sharing, is filed for the app that uses that repository, and a fix
+for it always needs your approval. Triage still comes first.
 Choose under **Settings, Fixer** which app gets the problems with Kaido itself;
 without one they stay on the run.
 

@@ -36,7 +36,7 @@ To wire up an app from its own repository, ask your agent to call
 - **chat and comments:** `chat`, `get_chat`, `add_comment`, `post_comment_again`, `move_issue`, `resume_issue`, `hold_pull_request`, `resume_pull_request`, `fix_pull_request`
 - **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
-- **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
+- **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_github_app`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
 - **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `update_fixer_provider`, `connect_fixer_provider`, `discard_fixer_proposal`, `set_fixer_choice`, `disconnect_fixer_provider`, `file_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`. `connect_fixer_provider` needs a person's yes in the browser, where they give the token. Signing in to a provider, and allowing one private work or use without a limit, is done there too: there is no tool for it.
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
 - **repositories to read:** `list_read_repositories`, `set_read_repository`, `remove_read_repository`
@@ -44,7 +44,7 @@ To wire up an app from its own repository, ask your agent to call
 - **outages:** `get_outage_settings`, `create_outage_key`, `revoke_outage_key`, `set_outage_monitor` (see [Outages from Uptime Kuma](uptime-kuma.md))
 - **AI model:** `get_model_usage`
 - **your notifications:** `get_notification_settings`, `update_notification_settings`. They are about the mail of the person who is signed in, and change nobody else's.
-- **connected PCP:** `get_pcp`, `disconnect_pcp`, `list_tool_calls`, `decline_tool_call`, `get_fixer_tools`, `restrict_fixer_tools`. Connecting one, and allowing a fixer a tool or a call, is done by a person in the browser: there is no tool for it. These are listed only while an organization has one connected, or has lost the connection.
+- **connected PCP:** `get_pcp`, `connect_pcp`, `discard_pcp_proposal`, `disconnect_pcp`, `list_tool_calls`, `decline_tool_call`, `get_fixer_tools`, `propose_fixer_tools`, `restrict_fixer_tools`. `connect_pcp` and `propose_fixer_tools` need a person's yes in the browser ([below](#a-pcp-and-its-tools)). Allowing a single call is done there too: there is no tool for it. All but the first three are listed only while an organization has one connected, or has lost the connection.
 - **branding:** `get_branding`, `update_branding`, `upload_logo`, `remove_logo`, `reset_branding`
 
 Repositories belong to the organization: `add_repository` adds one, with fixing
@@ -137,7 +137,7 @@ replace the suggested ones, `set_verdict` takes them in the decision.
 `list_access_requests` shows what fixers ask for while they work.
 `set_read_repository` says what an app's fixes may read and what it holds.
 Without `app` it goes on the organization's list: every fix and pull request
-session starts with those, so no decision has to name them.
+session may read those, so no decision has to name them.
 
 ## Another session provider
 
@@ -156,6 +156,30 @@ session starts with those, so no decision has to name them.
 An address that is connected and answers needs nothing (`state` `connected`). For
 one that no longer answers, the same steps replace its token and keep its
 settings. Nothing private and no use without a limit is allowed by connecting.
+
+## A PCP and its tools
+
+1. `connect_pcp` with the PCP's address. An admin opens `approvalUrl`, signing in
+   first if need be, sees the address and what fixers get from it, says yes, and
+   signs in at the PCP. Until then Kaido sends nothing there.
+2. `get_pcp` says `connected`, or has the request under `waiting`. With neither,
+   the admin said no.
+3. `propose_fixer_tools` with one or more apps, each with the tools that may run
+   without asking (`server/tool`). With no tools, an app's fixers may only ask. The
+   admin says yes to all of it at once, on the page of its `approvalUrl`.
+   Removing one of the apps with `remove_app` ends the request.
+4. `get_fixer_tools` says for each app what it has now, and what still waits.
+
+Asking for the same again gives the same link. `discard_pcp_proposal` takes a
+request back. A tool that can delete or overwrite cannot be asked for: it asks at
+each call. If a tool changed between asking and the yes, nothing is given: ask again.
+
+## The GitHub App's setup
+
+`check_github_app` compares the App's events and permissions with what Kaido needs.
+`missing` says what each costs, and `page` is where the App's owner adds it on
+GitHub, as Kaido cannot. Each account that has the App then accepts a new
+permission; `check_repository_access` says whether that is done.
 
 ## Scheduled pull-fixer capacity
 

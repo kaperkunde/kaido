@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
 import { COMMENTS } from "@/lib/strings/fix"
+import { CLONE_PUBLIC_RULE } from "@/lib/strings/reads"
 
 import { COMMENTS_MAX } from "./comments"
 import {
@@ -27,6 +28,12 @@ const input: TaskInput = {
 /** The task without what is inside the quoted blocks. */
 const outside = (task: string) =>
   task.replace(/<(untrusted-[0-9a-f]+)[^>]*>\n[\s\S]*?\n<\/\1>/g, "")
+
+/** A long report that leaves this much of the task, however long its rules. */
+const leaving = (room: number, given: TaskInput) => {
+  const used = buildTask({ ...given, reports: ["r"] }).length
+  return "r".repeat(FIXER_TASK_MAX - used - room)
+}
 
 describe("the fixer's task", () => {
   it("lets a failing main branch run its failed jobs again, and wait", () => {
@@ -400,7 +407,7 @@ describe("the fixer's task", () => {
       const full = {
         ...input,
         trusted: true,
-        reports: [`${"r".repeat(6500)} the end`],
+        reports: [`${leaving(2000, { ...input, trusted: true })} the end`],
         others: { ...others, text: `${others.text}${" o".repeat(1400)}` },
       }
       const room = FIXER_TASK_MAX - buildTask({ ...full, others: null }).length
@@ -475,7 +482,8 @@ describe("the fixer's task", () => {
   it("stays under the cap, keeps the first and newest, and says what it left", () => {
     const reports = Array.from(
       { length: 40 },
-      (_, i) => `report-number-${i} ${"x".repeat(5000)}`,
+      // The first is too long by itself; beside it there is room for one more.
+      (_, i) => `report-number-${i} ${"x".repeat(i === 0 ? 5000 : 3000)}`,
     )
     const task = buildTask({ ...input, reports })
     expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
@@ -485,6 +493,22 @@ describe("the fixer's task", () => {
     expect(task).toContain("report-number-39 ")
     expect(task).not.toContain("report-number-1 ")
     expect(task).toContain("Rules:")
+  })
+
+  it("shortens the newest report rather than leave it out", () => {
+    const first = `first ${"x".repeat(3000)}`
+    const rest =
+      FIXER_TASK_MAX - buildTask({ ...input, reports: [first] }).length
+    const newest = `newest ${"y".repeat(3900)}`
+    // Rules that leave room for only a part of it.
+    const comments = ["c".repeat(Math.max(0, rest - 2500))]
+    const task = buildTask({ ...input, comments, reports: [first, newest] })
+    expect(task.length).toBeLessThanOrEqual(FIXER_TASK_MAX)
+    expect(task).toContain(first)
+    expect(task).toContain("newest yyy")
+    expect(task).toContain("[trimmed]")
+    expect(task).not.toContain("left out for length")
+    expect(task).toContain("KAIDO-CHANGE")
   })
 })
 
@@ -506,6 +530,19 @@ describe("repositories to read", () => {
     expect(rules).not.toContain("The one exception")
   })
 
+  it("tells apart what is there and what the session clones itself", () => {
+    const of = (rows: TaskInput["reads"]) =>
+      outside(buildTask({ ...input, reads: rows, fixedPrivate: false }))
+    const [here, toClone] = of(reads).split("and not here.")
+    expect(here).toContain("`acme/core`")
+    expect(here).not.toContain("`acme/ui`")
+    expect(toClone).toContain("`acme/ui`")
+    // It may have to change there, or an earlier session asked for it.
+    for (const more of [{ changes: true }, { attach: true }]) {
+      expect(of([{ ...reads[1]!, ...more }])).not.toContain("and not here.")
+    }
+  })
+
   it("takes what nobody knows for the one that could leak", () => {
     const unknown = [{ repo: "acme/core", private: null, holds: "" }]
     const rules = buildTask({ ...input, reads: unknown, fixedPrivate: null })
@@ -523,19 +560,20 @@ describe("repositories to read", () => {
   })
 
   it("keeps what may not leave them when there is little room", () => {
-    const room: TaskInput = {
+    const given: TaskInput = {
       ...input,
       reads: [{ ...reads[0]!, holds: "h".repeat(300) }],
       fixedPrivate: false,
       trusted: true,
-      reports: ["r".repeat(7000)],
     }
+    const report = leaving(1000, given)
+    const room = { ...given, reports: [report] }
     // Leaves less than what may give way takes.
     const left = FIXER_TASK_MAX - buildTask(room).length
     const full = { ...room, comments: ["c".repeat(left - 250)] }
     expect(doesNotFit(full)).toBe(false)
     const task = buildTask(full)
-    expect(task).toContain("r".repeat(7000))
+    expect(task).toContain(report)
     expect(task).toContain("`acme/core` (private)")
     expect(task).not.toContain("hhh")
     expect(task).not.toContain("KAIDO-REPOSITORY")
@@ -547,7 +585,8 @@ describe("repositories to read", () => {
   it("says how to ask for one, also when there are none", () => {
     const task = buildTask(input)
     expect(task).toContain("KAIDO-REPOSITORY: owner/name")
-    expect(task).not.toContain("to read only")
+    expect(task).toContain(CLONE_PUBLIC_RULE)
+    expect(task).not.toContain("are here for you to read only")
   })
 })
 

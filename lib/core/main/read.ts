@@ -1,5 +1,6 @@
 import type { ForgeAdapter, ForgeBranchRun } from "@/lib/core/contracts/forge"
 import { scrub } from "@/lib/core/fix/scrub"
+import { upTo } from "@/lib/core/fix/cut"
 import { forgeFor } from "@/lib/core/forge"
 import { clean } from "@/lib/core/pulls/snapshot"
 import type { Db } from "@/lib/db"
@@ -105,14 +106,17 @@ async function why(
       )
     : null
   if (!found?.ok) return { step: null, output: null }
-  // Line by line, so that the breaks stay. The end says most.
-  const output = scrub(
-    (found.output ?? "")
-      .split(/\r?\n/)
-      .map((line) => clean(line, 1000))
-      .filter(Boolean)
-      .join("\n"),
-  ).slice(-OUTPUT_MAX)
+  // Line by line, so that the breaks stay. The errors come first.
+  const output = upTo(
+    scrub(
+      (found.output ?? "")
+        .split(/\r?\n/)
+        .map((line) => clean(line, 1000))
+        .filter(Boolean)
+        .join("\n"),
+    ),
+    OUTPUT_MAX,
+  )
   return {
     step: found.step ? clean(found.step, 200) : null,
     output: output || null,

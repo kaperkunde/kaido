@@ -23,7 +23,24 @@ export async function AppToolsCard({ app }: { app: string }) {
       <CardContent className="flex flex-col gap-3">
         <h2>{PCP.app}</h2>
         {pcp.state === "connected" ? (
-          <AppTools app={app} {...tools} />
+          <>
+            <AppTools
+              app={app}
+              enabled={tools.enabled}
+              allowedTools={tools.allowedTools}
+            />
+            {tools.waiting.map(({ proposal }) => (
+              <div key={proposal} className="text-sm">
+                <p>{PCP.give.waits}</p>
+                <Link
+                  href={paths.giveTools(proposal)}
+                  className="inline-flex min-h-11 items-center underline"
+                >
+                  {PCP.request.open}
+                </Link>
+              </div>
+            ))}
+          </>
         ) : (
           <Link
             href={paths.settings("pcp")}

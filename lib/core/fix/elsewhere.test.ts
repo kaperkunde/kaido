@@ -49,6 +49,7 @@ beforeEach(async () => {
   second.plan = plan(20)
   now = START
   await test.db.fixRun.deleteMany()
+  await test.db.leftSession.deleteMany()
   await test.db.fixerConnection.deleteMany()
   await test.db.installSettings.deleteMany()
   await test.pg.exec("DELETE FROM queue.jobs")
@@ -223,6 +224,50 @@ describe("a provider whose sessions end with nothing", () => {
   })
 })
 
+describe("a next provider that cannot take it", () => {
+  async function secondEndsOne() {
+    const { id, card } = await queue()
+    await pass()
+    for (let turn = 0; turn < 2; turn++) await endsEmpty(id)
+    expect((await read(id)).fixerId).toBe("second")
+    return { id, card }
+  }
+
+  it("asks a person after a while, with who ended it and why", async () => {
+    const { id, card } = await secondEndsOne()
+    second.signedIn = false
+    await endsEmpty(id)
+    for (let turn = 0; turn < 3; turn++) await pass(15)
+    expect(await read(id)).toMatchObject({
+      state: "starting",
+      blockedOn: FIXERS.signedOut,
+    })
+    await pass(20)
+    const run = await read(id)
+    expect(run).toMatchObject({
+      state: "failed",
+      error: `First ended 2 sessions and Second ended 1 session without a result. ${FIXERS.signedOut}`,
+    })
+    expect((await card())?.summary).toContain(FIXERS.signedOut)
+    expect(
+      (await events(id)).filter((event) => event === FIXERS.noneNow),
+    ).toHaveLength(1)
+  })
+
+  it("asks nobody when it is back in time", async () => {
+    const { id } = await secondEndsOne()
+    second.signedIn = false
+    await endsEmpty(id)
+    await pass(30)
+    second.signedIn = true
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      fixerId: "second",
+    })
+  })
+})
+
 describe("trying it again", () => {
   it("starts at the one that did not fail last", async () => {
     await secondIs(100)
@@ -279,16 +324,12 @@ describe("trying it again", () => {
     expect(first.sessions.size).toBe(3)
   })
 
-  it("takes only a provider that is there, on and has usage", async () => {
+  it("takes only a provider that is there and on", async () => {
     const { id } = await queue()
     await pass()
     await failsEverywhere(id)
     const at = (provider: string) => retryFixRun(test.db, id, "Ana", provider)
     expect(await at("gone")).toMatchObject({ message: FIXERS.notThere })
-    await secondIs(100)
-    expect(await at("second")).toMatchObject({
-      message: FIXERS.outOfUsage("Second"),
-    })
     await change({ enabled: false })
     expect(await at("second")).toMatchObject({
       message: FIXERS.isOff("Second"),
@@ -336,5 +377,89 @@ describe("trying it again", () => {
     expect((await retryFixRun(test.db, id, "Ana")).ok).toBe(true)
     await pass()
     expect((await read(id)).fixerId).toBe("second")
+  })
+
+  it("waits for the provider that a person named", async () => {
+    await secondIs(100)
+    const { id } = await queue()
+    await pass()
+    for (let turn = 0; turn < 2; turn++) await endsEmpty(id)
+    expect((await read(id)).state).toBe("failed")
+    expect((await retryFixRun(test.db, id, "Ana", "second")).ok).toBe(true)
+    await pass()
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "queued",
+      blockedOn: FIXERS.onlyWaiting,
+    })
+    expect(first.sessions.size).toBe(2)
+    await secondIs(20)
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      fixerId: "second",
+    })
+  })
+})
+
+describe("a session that is left while its provider does not answer", () => {
+  const old = () => first.sessions.get("session_1")!
+  /** It ran past its time, and nobody can tell. */
+  async function lost() {
+    const unavailable = async () =>
+      ({ ok: false, code: "UNAVAILABLE", message: "No answer." }) as const
+    const works = { stop: first.stop, archive: first.archive }
+    const { id } = await queue()
+    await pass()
+    Object.assign(first, { stop: unavailable, archive: unavailable })
+    first.down = true
+    await pass(6 * 60 + 5)
+    expect((await read(id)).state).toBe("failed")
+    return {
+      id,
+      answers() {
+        Object.assign(first, works)
+        first.down = false
+      },
+    }
+  }
+
+  it("is stopped later, also once the run is elsewhere", async () => {
+    const { id, answers } = await lost()
+    expect((await retryFixRun(test.db, id, "Ana")).ok).toBe(true)
+    await pass()
+    expect((await read(id)).fixerId).toBe("second")
+    await pass(11)
+    expect(await test.db.leftSession.count()).toBe(1)
+    answers()
+    await pass(11)
+    expect(old()).toMatchObject({ stopped: true, archived: true })
+    expect(await test.db.leftSession.count()).toBe(0)
+    expect(second.sessions.get("session_1")!.stopped).toBe(false)
+  })
+
+  it("is stopped without another try too", async () => {
+    const { answers } = await lost()
+    answers()
+    await pass(11)
+    expect(old().stopped).toBe(true)
+  })
+
+  it("is left alone where the run goes on in it", async () => {
+    await change({ enabled: false })
+    const { id, answers } = await lost()
+    answers()
+    expect((await retryFixRun(test.db, id, "Ana")).ok).toBe(true)
+    await pass(11)
+    await pass(11)
+    expect(await read(id)).toMatchObject({ sessionId: "session_1" })
+    expect(old().stopped).toBe(false)
+    expect(await test.db.leftSession.count()).toBe(0)
+  })
+
+  it("is forgotten in the end", async () => {
+    await lost()
+    await pass(8 * 24 * 60)
+    expect(await test.db.leftSession.count()).toBe(0)
   })
 })

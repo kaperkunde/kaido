@@ -5,7 +5,7 @@ export default appVitestConfig({
   include: ["{lib,test,components,app}/**/*.test.{ts,tsx}"],
   overrides: {
     test: {
-      // PGlite starts and migrates once per file.
+      // PGlite starts once per file, and migrates where no copy is kept yet.
       testTimeout: 30_000,
       hookTimeout: 60_000,
       exclude: ["**/node_modules/**", "**/.next/**", "**/*.int.test.ts"],

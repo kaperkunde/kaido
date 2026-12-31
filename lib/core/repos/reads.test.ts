@@ -181,6 +181,7 @@ describe("the AI issue reviewer picks what a fix reads", () => {
 
     expect((await latest(at)).kind).toBe("fix")
     const session = await pass()
+    // It may need a change there too, so it is attached.
     expect(session?.run).toMatchObject({
       repo: "acme/web",
       readRepos: ["acme/ui"],
@@ -412,7 +413,9 @@ describe("a person", () => {
       number: at.issue.number,
     })
     expect(approved).toMatchObject({ ok: true, status: "fix_running" })
-    expect((await pass())?.run.readRepos).toEqual(["acme/secret", "acme/ui"])
+    const session = await pass()
+    expect(session?.run.readRepos).toEqual(["acme/secret"])
+    expect(session?.run.task).toContain("`acme/ui` (public)")
   })
 
   it("changes them with the approval, or takes them all out", async () => {
@@ -463,7 +466,7 @@ describe("when the session starts", () => {
       blockedOn: "The forge did not answer.",
     })
     fakes.forge.refuseList = false
-    expect((await pass())?.run.readRepos).toEqual(["acme/ui"])
+    expect((await pass())?.run.task).toContain("`acme/ui` (public)")
   })
 
   it("leaves out what became private or went away since", async () => {
@@ -542,7 +545,8 @@ describe("a session that needs another repository", () => {
     const answered = await give(at)
     expect(answered.ok).toBe(true)
     const session = await pass()
-    expect(session?.run.readRepos).toEqual(["acme/ui", "acme/secret"])
+    expect(session?.run.readRepos).toEqual(["acme/secret"])
+    expect(session?.run.task).toContain("`acme/ui` (public)")
     expect(session?.run.task).toContain("The rules are elsewhere.")
     expect(session?.run.task).toContain(READS.given(["acme/secret"]))
     // The same run, in a new session: the first one is put away.
@@ -580,7 +584,7 @@ describe("a session that needs another repository", () => {
       decision: { kind: "fix", repoId: at.repo.id },
       notes: "Do without.",
     })
-    expect((await pass())?.run.readRepos).toEqual(["acme/ui"])
+    expect((await pass())?.run.task).toContain("`acme/ui` (public)")
     expect(fakes.fixer.sessions.size).toBe(1)
   })
 
@@ -614,7 +618,7 @@ describe("other runs", () => {
       number: at.issue.number,
       reads: ["acme/ui"],
     })
-    expect((await pass())?.run.readRepos).toEqual(["acme/ui"])
+    expect((await pass())?.run.task).toContain("`acme/ui` (public)")
   })
 
   it("work on the fixer's pull request with what its fix had", async () => {
@@ -737,8 +741,7 @@ describe("the organization's list", () => {
       "acme/common (every fix has it): Shared code",
     )
     const session = await pass()
-    // What was chosen comes first: a provider may take only some.
-    expect(session?.run.readRepos).toEqual(["acme/ui", "acme/common"])
+    expect(session?.run.readRepos).toBeUndefined()
     expect(session?.run.task).toContain("`acme/common` (public): Shared code")
     expect((await runOf(at)).reads).toMatchObject([
       { repo: "acme/ui" },

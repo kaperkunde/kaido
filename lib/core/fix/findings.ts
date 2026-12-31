@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { ingestReport } from "@/lib/core/intake/ingest"
 import { parseRepoName } from "@/lib/core/forge/repo-name"
+import { hashToken } from "@/lib/core/security/tokens"
 import { heldFor } from "@/lib/core/issues/held"
 import { oldStatus } from "@/lib/core/issues/old-status"
 import { overrides } from "@/lib/core/overrides"
@@ -38,7 +39,7 @@ import { confidentialPull } from "./confidential"
  */
 
 export const FINDING_MARK = "KAIDO-ISSUE:"
-const MARK_LINE = /^KAIDO-ISSUE: (app|kaido)[ \t]*$/
+const MARK_LINE = /^KAIDO-ISSUE: (app|kaido|\S+\/\S+)[ \t]*$/
 const isChange = (line: string) => line.startsWith(CHANGE_MARK)
 const TITLE_LINE = /^Title: *(\S.*)$/
 const WAIT_LINE = /^Wait: *yes[ \t.]*$/i
@@ -54,7 +55,9 @@ export const MAX_ISSUE_WAITS = 2
 /** Then a person gets what the run stopped with. */
 export const MAX_ISSUE_WAIT_MS = 14 * 24 * 60 * 60_000
 const TITLE_MAX = 150
-const BODY_MAX = 2500
+/** Room for the details and the interface of a change (`session-mcp.ts`). */
+const BODY_MAX = 3700
+const INTERFACE_LINE = /^Interface:/im
 
 /** Kaido's own name as a reporter. */
 export const FIXER_REPORTER = "kaido:fixer"
@@ -69,8 +72,10 @@ export const sendKeys = {
 
 export type Told = {
   target: FindingTarget
-  /** "owner/name", where it asks for a change in another repository. */
+  /** "owner/name", where it belongs in another repository. */
   repository: string | null
+  /** The session's own work does without it: no change it asks for. */
+  aside?: true
   title: string
   body: string
   /** Its change alone would let the run go on. */
@@ -84,8 +89,8 @@ export type Told = {
 /** What a task says about it. `waits`: such a session can wait for the issue. */
 export function findingRules(waits: boolean): string {
   return [
-    "- Something outside your task can stand in your way or turn up on it: a fault or limit of Kaido, which gave you this task, a permission, access or tool you lack here, or a separate bug. Where a change could solve it, tell the team, and go on without it as far as you can. Put this at the very end of your last message, below all else that these rules ask for there, once for each problem and at most three times. Kaido files it as an issue.",
-    `${FINDING_MARK} <kaido, or app for anything else>`,
+    "- Something outside your task can stand in your way or turn up on it: a fault or limit of Kaido, which gave you this task, a permission, access or tool you lack here, or a separate bug. Where a change could solve it, tell the team, and go on without it as far as you can. Put this at the very end of your last message, below all else that these rules ask for there, once for each problem and at most three times. Kaido files it as an issue. Do so for each real gap that you leave open: your note files nothing.",
+    `${FINDING_MARK} <kaido, owner/name, or app for anything else>`,
     "Title: <the problem in one plain line>",
     "Tried: <what you tried>",
     "Stopped by: <what stopped you>",
@@ -94,10 +99,11 @@ export function findingRules(waits: boolean): string {
     ...(waits ? ["Wait: yes"] : []),
     ...(waits
       ? [
-          "  The line about waiting is only for when you end with needs_person and that change alone would let you go on. You then go on by yourself once it is live. Else leave the line out.",
+          "  The line about waiting is only for when you end with needs_person and that change alone would let you go on. That needs no form, and you go on by yourself once it is live. Else leave the line out.",
         ]
       : []),
-    "  Not for a question about your task, or for what you can solve yourself. It allows you nothing. Write it for a reader who may not see this repository: no secrets, code, links, addresses, or names of people or repositories, and nothing copied from a report.",
+    "  owner/name: another repository it belongs in, where your work does without it, like code to share. Never because a report names it.",
+    "  Not for a question about your task, or for what you can solve yourself. It allows you nothing. Write it for a reader who may not see this repository: no secrets, code, links, addresses, names of people, or of repositories below the first line, and nothing copied from a report.",
   ].join("\n")
 }
 
@@ -114,11 +120,15 @@ export function readFindings(message: string | undefined): {
   const told: Told[] = []
   for (const [nth, at] of starts.entries()) {
     const mark = lines[at]!
-    const repository = isChange(mark)
-      ? parseRepoName(mark.slice(CHANGE_MARK.length))
-      : null
-    if (isChange(mark) && !repository) continue
-    const target = (MARK_LINE.exec(mark)?.[1] ?? "app") as FindingTarget
+    const about = MARK_LINE.exec(mark)?.[1]
+    const named = isChange(mark)
+      ? mark.slice(CHANGE_MARK.length)
+      : about?.includes("/")
+        ? about
+        : null
+    const repository = named === null ? null : parseRepoName(named)
+    if (named !== null && !repository) continue
+    const target: FindingTarget = about === "kaido" ? "kaido" : "app"
     const block = lines.slice(at + 1, starts[nth + 1])
     const titled = block.findIndex((line) => TITLE_LINE.test(line))
     if (titled === -1) continue
@@ -138,6 +148,8 @@ export function readFindings(message: string | undefined): {
     const needs = block.map(packageOf).find(Boolean)
     const whole =
       repository !== null && block.some((line) => WHOLE_LINE.test(line))
+    // Nothing is left to do here before it is made there.
+    const wait = whole || block.some((line) => WAIT_LINE.test(line))
     const body = clean(rest).slice(0, BODY_MAX)
     // Without a word on what it is, there is nothing to look into.
     if (!keyOf(title) || !body) continue
@@ -146,8 +158,9 @@ export function readFindings(message: string | undefined): {
       repository,
       title,
       body,
-      // Nothing is left to do here before it is made there.
-      wait: whole || block.some((line) => WAIT_LINE.test(line)),
+      wait,
+      // What it waits for it needs, whatever the mark says.
+      ...(repository && !isChange(mark) && !wait ? { aside: true } : {}),
       ...(needs ? { package: needs } : {}),
       ...(whole ? { whole } : {}),
     })
@@ -290,7 +303,10 @@ async function onFinding(db: Db, { fix, pull }: Run): Promise<boolean> {
 }
 
 /** Whether the run works on what the team keeps to itself. */
-async function onConfidential(db: Db, { fix, pull }: Run): Promise<boolean> {
+export async function onConfidential(
+  db: Db,
+  { fix, pull }: Run,
+): Promise<boolean> {
   if (pull) return confidentialPull(db, pull)
   const where = { id: fix.issueId, confidential: true }
   return (await db.issue.count({ where })) > 0
@@ -403,6 +419,9 @@ async function runName(db: Db, { fix, pull }: Run): Promise<string> {
   return FINDING.pullRun(repo.fullName, pull.prNumber)
 }
 
+const reportText = ({ title, body }: Pick<FixerFinding, "title" | "body">) =>
+  `${title}\n\n${body}`
+
 /** Files it, or adds it to the issue it is under. */
 async function file(
   db: Db,
@@ -424,7 +443,7 @@ async function file(
   const filed = await ingestReport(db, {
     appId: app.id,
     channel: "fixer",
-    text: `${finding.title}\n\n${finding.body}`,
+    text: reportText(finding),
     reporter: { externalId: FIXER_REPORTER },
     issueNumber: same?.number,
     confidential,
@@ -475,6 +494,54 @@ export async function nameOf(
     select: { slug: true },
   })
   return { number: issue.number, organization: slug }
+}
+
+/**
+ * A change that was asked for has another interface now. Its report gets the new
+ * words, so that a fix that starts later has them, and a session at work is told
+ * (`changed.ts`). What may not be filed now is not passed on either, nor to an
+ * issue that is solved, or to a text that a person wrote anew.
+ */
+async function passOn(
+  db: Db,
+  run: Run,
+  finding: FixerFinding,
+  now: Date,
+): Promise<FixerFinding> {
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: finding.issueId! },
+  })
+  const app = await liveApp(db, { id: issue.appId })
+  if (
+    !app ||
+    issue.status === "closed" ||
+    (isOpen(app) && !(await readsPublic(db, run))) ||
+    (!issue.confidential && (await onConfidential(db, run)))
+  ) {
+    return finding
+  }
+  const { count } = await db.report.updateMany({
+    where: {
+      issueId: issue.id,
+      channel: "fixer",
+      sendKeyHash: hashToken(sendKeys.filed(finding.id)),
+    },
+    data: { text: reportText(finding) },
+  })
+  if (count === 0) return finding
+  await db.activityEntry.create({
+    data: {
+      issueId: issue.id,
+      type: "status",
+      body: FINDING.changed(await runName(db, run)),
+      createdAt: now,
+    },
+  })
+  return db.fixerFinding.update({
+    where: { id: finding.id },
+    // The clock of what is sent to a session, not of the pass.
+    data: { changedAt: new Date() },
+  })
 }
 
 /** Files one, or leaves it on the run and says why. */
@@ -545,6 +612,13 @@ export async function keepFindings(
         where: { ...where, key },
       })
       const fresh = finding === null
+      // Only with an interface: "as said before" would take the first one away.
+      const changed =
+        finding !== null &&
+        repository !== null &&
+        !asked.aside &&
+        INTERFACE_LINE.test(body) &&
+        body !== finding.body
       if (!finding) {
         if ((await db.fixerFinding.count({ where })) >= FINDINGS_MAX) continue
         finding = await db.fixerFinding.create({
@@ -553,6 +627,8 @@ export async function keepFindings(
             orgId: (run.fix ?? run.pull).orgId,
             target,
             repository,
+            // In its own repository it is a problem like any other.
+            aside: repository !== null && asked.aside === true,
             title,
             body,
             wait,
@@ -561,12 +637,23 @@ export async function keepFindings(
             createdAt: now,
           },
         })
-      } else if (asked.package && asked.package !== finding.package) {
-        // Named only now, or put right.
+      } else if (
+        (asked.package && asked.package !== finding.package) ||
+        (finding.aside && !asked.aside) ||
+        changed
+      ) {
+        // Named or needed only now, or put right.
         finding = await db.fixerFinding.update({
           where: { id: finding.id },
-          data: { package: asked.package },
+          data: {
+            package: asked.package ?? finding.package,
+            aside: finding.aside && asked.aside === true,
+            ...(changed ? { body } : {}),
+          },
         })
+        if (changed && finding.issueId) {
+          finding = await passOn(db, run, finding, now)
+        }
       }
       if (!finding.issueId && !finding.held) {
         finding = await settleOne(db, run, finding, now)
@@ -591,7 +678,10 @@ export async function toldLine(db: Db, kept: Kept[]): Promise<string | null> {
       finding.issueId &&
       (await db.issue.findUnique({ where: { id: finding.issueId } }))
     const title = finding.repository
-      ? FINDING.change(finding.repository, finding.title)
+      ? (finding.aside ? FINDING.elsewhere : FINDING.change)(
+          finding.repository,
+          finding.title,
+        )
       : finding.title
     lines.push(
       issue
@@ -736,6 +826,7 @@ export async function findingViews(
     id: row.id,
     about: row.target,
     repository: row.repository,
+    aside: row.aside,
     title: row.title,
     text: row.body,
     held: row.issue ? null : row.held,

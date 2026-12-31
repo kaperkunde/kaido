@@ -3,6 +3,9 @@
 One Next.js app, one Postgres (with pgvector). Scheduled work runs in the same
 process.
 
+This is a reference: read the sections you need, not the whole. CLAUDE.md lists
+them by area, each with the code it is about.
+
 ## Layout
 
 | Where                | What                                                       |
@@ -15,7 +18,8 @@ process.
 | `lib/actions`        | Server actions (`"use server"`)                            |
 | `lib/server`         | Sessions, the action binding, start-up                     |
 | `prisma`             | Schema and migrations                                      |
-| `test`               | PGlite database, factories, fakes                          |
+| `test`               | PGlite database, factories, fakes, demo data               |
+| `e2e/screenshots`    | `pnpm screenshots`: the pages with the demo data           |
 
 ## Actions: one definition, two doors
 
@@ -230,7 +234,9 @@ webhook. Never put it on the forge or in the public API's answer.
   job of its own, so a long pass of the fixer does not hold it up.
 - An issue's title is read when the mail is sent, and a confidential one's is
   left out: mail passes other servers. So is that of its pull request, whoever
-  opened it (`confidentialPulls` in `line.ts`).
+  opened it (`confidentialPulls` in `line.ts`): one that a person made is known
+  by its title or branch, where that names the issue ("Kaido issue 12",
+  "kaido-12") or its issue at the forge.
 - With several organizations a link goes through `/api/open`, which switches to
   the right one, as numbers are per organization.
 
@@ -423,6 +429,10 @@ wizard does not take it for the user's own first app.
 
 - A person's text about an issue or pull request is stored (`Message`) before
   anything is done with it (`lib/core/chat/talk.ts`). One that fails keeps it.
+- What a person writes can move the issue, and so take its card to another list
+  or off the page. So the open chats live above the page
+  (`components/cards/chats.tsx`): each goes with its card, or stands alone in a
+  corner until it is closed or the person leaves the page.
 - The model that reads what the text asks for (`understand.ts`) gets that text,
   the state and the labels of the buttons, and no report, session or forge text
   but the open question, quoted. It picks one button or one of a few intents.
@@ -545,7 +555,9 @@ wizard does not take it for the user's own first app.
   a workflow once it is quiet for 14 days.
 - The App has `checks: read` and `statuses: read`, not `actions: read`, which
   every install's owner would have to accept. So logs are not read, only the
-  failed step and the errors noted on the check. Where the App is not told of
+  failed step and the errors noted on the check: of each its first lines, which
+  name the test and what it expected (`describeGithubFailure`), and the exit code
+  only where nothing else is noted. A session gets the same. Where the App is not told of
   checks, a pass is seen by the next read, within about three minutes. Where
   GitHub does not show the workflow of a run, each job stands for itself.
 - A failure that lasts 10 minutes, with no newer run under way (at most an hour
@@ -762,6 +774,12 @@ wizard does not take it for the user's own first app.
   `KAIDO-CLOSE:` does.
 - A head is judged once, until it changes or a person presses "Run the fixer". A
   person who stops the run or takes the merge back settles that head too.
+- No session starts to judge a green one where its end is known
+  (`lib/core/pulls/spare.ts`). A step outside the code comes first, which no
+  verdict gets past. Or the last session left it to a person, and since then it
+  was only rebased: same title and base, the same patches in every file, the
+  same rule, and no word of a person about it. The run then ends with what that
+  session said. What cannot be compared is judged.
 - The default branch is the truth, however work got there
   (`lib/core/pulls/in-main.ts`). The forge settles only pull requests into the
   branch that was pushed to. So each read of the open ones, which a push to the
@@ -861,7 +879,9 @@ wizard does not take it for the user's own first app.
 - `FixRun.fixerId` and `PullRun.fixerId` say where the session is: everything
   about it goes through `fixerOf(db, run)`. Null is the one from the
   environment. `failedFixers` are those that did not start the session: they
-  come last, and while another is left it is no try of the run.
+  come last, and while another is left it is no try of the run. Once the tries
+  are used up and another one that may have it is only out of usage, the run is
+  `queued` and waits for that one (`givenUpOn` in `ran-on.ts`).
 - A session that ends with no push, no question and no reason is an `ended` fact
   in the run's timeline (`lib/core/fix/elsewhere.ts`). After two in a row at one
   provider, that one gets no more of the run and the next one that may have it
@@ -870,8 +890,14 @@ wizard does not take it for the user's own first app.
   the count anew.
 - Try again (`again` in the timeline) puts those that failed last, and starts a
   new session elsewhere where the old one only ended with nothing or ran too
-  long. A person or an agent can name the provider (`mayTake`). An open pull
-  request stays with its session.
+  long. A person or an agent can name the provider (`mayTake`); the run waits
+  for it where it is out of usage. An open pull request stays with its session.
+- A run that has begun and that no provider can take, while others can take
+  other runs, asks a person after an hour (`noneTakes` in `machine.ts`).
+- A session that a run leaves, or that ran past its time while its provider did
+  not answer, is stopped and archived (`lib/core/fix/left-session.ts`). Until
+  that worked it is a `LeftSession` row, tried every ten minutes for a week,
+  unless a run goes on in it.
 - Known from the fixer's `usage()` (`plan_usage`), from the words Claude Code
   leaves where it stopped, from the session's record, and from a refusal
   (`lib/core/fix/limit.ts`). A session could write those words itself: all it
@@ -1200,6 +1226,13 @@ wizard does not take it for the user's own first app.
   something a fixer filed, or a private source. The last is when the session
   could read a repository not known to be public, and the app has a portal or a
   repository not known to be private.
+- `KAIDO-ISSUE: owner/name` is one that belongs in another repository and that
+  the run's own work does without (`FixerFinding.aside`), like code to share or
+  the same bug there. It goes to the app of that repository, as a change asked
+  for does ([below](#a-change-in-another-repository)), but a fix always waits for
+  a person: neither `fixFindings` nor `Repo.companions` speaks for it, and its
+  session is not told that another fix needs it. With `Wait: yes` it is such a
+  change, whatever the mark.
 - One that went to the wrong app does not move. A person has it filed anew for
   the right one (`refile_fixer_issue`, `lib/core/fix/refile.ts`), with a text
   they checked: the old reports, watchers and names stay behind. The new issue is
@@ -1208,7 +1241,7 @@ wizard does not take it for the user's own first app.
   follow. The old issue closes as a duplicate, the one kind across apps, so
   whatever else waits for it follows too; with others' reports or watchers on it
   it stays open.
-- With `Wait: yes` and `needs_person`, the run waits for the issue
+- With `Wait: yes` and `needs_person`, no question needed, the run waits for the issue
   (`waitingForIssueId`): a fix run as `queued` with its session, without a place
   (`issue-wait.ts`); a pull request run where it stopped (`endPullWaits`). At
   most two waits, one for each issue. Solved is closed as fixed. In Kaido's own
@@ -1273,6 +1306,17 @@ wizard does not take it for the user's own first app.
   goes on by itself. Without it, the first is delivered, and the task of the
   second says which issue to wait for if it has to come after. A no, or 14 days,
   gives the first run's question to a person.
+- `Interface:` in the block has the exact names both sides use, and `After:` says
+  that the change there must come second: `this fix`, or an npm package whose new
+  version it needs. Both stay in the finding's text, so the second session reads
+  them in its report. `After:` also becomes a rule of its task (`originRule`),
+  with the line to wait with, also once the first fix is merged and only the
+  release may be missing. It is an instruction: Kaido starts the session anyway.
+- The same title again in that run with another interface replaces the words of
+  the report (`passOn`, `findings.ts`). A fix that starts later has them, and a
+  session at work gets them once, quoted (`changed.ts`, `FixRun.toldChangeAt`).
+  Not passed on: to a closed issue, to a text a person wrote anew, or where the
+  finding would be held as private now.
 - Where the first run needs a released package, merged is not enough. Its session
   names it (`Package:` in that block, or `KAIDO-WAIT: <issue> live in <package>`
   for an issue there is), and the wait ends once the npm registry's `latest` was
@@ -1416,19 +1460,52 @@ wizard does not take it for the user's own first app.
   (`READING_RULE`), so that a session does not fill its context with whole files.
   It is a default: it gives way to these instructions, and a fix task with no
   room left goes without it.
+- Beside it, and a default in the same way, `WAITING_RULE`: wait for a long
+  command in one call, end once the work is pushed, and give up on a CI job that
+  no machine picks up within 5 minutes. Kaido watches the checks of what was
+  pushed, and reads the end of a turn as the end of the work, also where a
+  command still runs in the background. The stop hook of a Claude cloud session
+  asks for a commit and a push at such an end. It belongs to the provider and
+  Kaido cannot change it, so the rule says to keep waiting instead.
 - A task that changes code also says what to do about a test that was broken
   before (`BROKEN_TEST_RULE`): leave it to a branch that fixes it, fix it only
   where the session's checks need that, or report it once. Sessions run at the
   same time, and would else each fix it. It gives way in the same two cases.
+- A fix task says to merge the newest base branch once, just before the final
+  checks, and then to push even if it has moved again (`FRESH_BASE_RULE`): what
+  comes later is the merge's to solve. A session on a pull request does so only
+  over a conflict (`PULL_BASE_RULE`), as all that a merge brings in counts
+  against how large a change Kaido can compare, and may need the Workflows
+  permission. Both are defaults too, and a fix task with no room left goes
+  without.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.
 - What would cut the task's rules, leave a trusted request out or leave no
-  report does not go in. The first public report is shortened, then the newest
-  comments go to the session in one message right after its task
+  report does not go in. The first and the newest public report are shortened,
+  then the newest comments go to the session in one message right after its task
   (`fitComments`). A session that does not take that message is put away, as if
   it had not started. A run that does not fit without comments either fails and
   says so.
+
+## What a task has beside the reports
+
+- A session can open nothing in Kaido, so a fix's task quotes what Kaido has
+  on record beside the text of the reports (`lib/core/fix/evidence.ts`): what an
+  app sent along with a report (`Report.metadata`), and the timelines of the runs
+  that an admin's report or comment names ("fix run #12", a session's title, a
+  link) or that the fixer filed the issue in. At most three runs.
+- Nobody else's words fetch a run: what a session reads can end up in what it
+  pushes. For the same reason a run is not given where its session could read
+  something that is not public and the repository may be public, nor one for
+  another confidential issue. The task then names it as not given.
+- For a trusted request the metadata stays out, and so do the details of a
+  timeline unless all that led to that run is trusted too.
+- It takes the room that is left, after the reports, and the task names what
+  found none. The files of other work give way to it, the other work does not.
+- What a report points to and Kaido does not have, the session may not guess
+  (`EVIDENCE.rule`): it asks for it, or its note says that the cause is not
+  confirmed. A fix task with no room left goes without that rule.
 
 ## Repositories a fix may read
 
@@ -1438,6 +1515,13 @@ with its verdict, from two sources: the app's own list (`AppReadRepo`, with
 what each holds) and the organization's linked repositories. The app's own are
 those on its list or the organization's, and those linked to it.
 
+- Only some are attached to the session (`isAttached`): private ones, those with
+  `changes`, and those a session asked for (`attach`), as it may not have been
+  able to clone them. Each attached one brings its CLAUDE.md into every turn, a
+  fixer can push to it, and a session with several does not load its own
+  `.mcp.json`. The task names the public ones, and the session clones one when it
+  needs it. The rest of what a session starts with, such as skills and built-in
+  tools, is up to its provider: Kaido only asks for none of the owner's connectors.
 - The organization's list (an `AppReadRepo` with `orgId` in place of `appId`, at
   most five, none at first) is given to every session, also on a pull request
   that is not the fixer's, after what was chosen for it. Nobody approves it for
@@ -1446,7 +1530,9 @@ those on its list or the organization's, and those linked to it.
   What does not fit the provider's limit is named in the task.
 - Every name is held against the organization's GitHub connections, when a
   decision is made and again when the session starts. A name from a report
-  never counts.
+  never counts by itself: for the reviewer it says where on its list to look.
+- That fixes in one repository always read another is for the organization's
+  rules to say, or the instructions for the fixer. The reviewer names it then.
 - A report can steer the reviewer, and what a session reads can end up in what
   it pushes. So unless every report of the issue is trusted, a person approves
   a repository that is not the app's own, and a private one for a fix that may
@@ -1483,7 +1569,11 @@ it may use any, and works on. Each is one `AccessRequest` of its run
 
 - A repository is given at once if nobody would have to approve it at the start
   (`needsPerson`), and only where every report is trusted (`fromTrusted`): what
-  a stranger wrote may have steered the session. All else waits for a person.
+  a stranger wrote may have steered the session. So is a public one that is not
+  the app's own (`open` on the run's `reads`). All else waits for a person.
+- Every task but a reproducer's lets the session clone a public repository
+  itself, without a request (`CLONE_PUBLIC_RULE`): anybody can read it. That it
+  changes nothing there is an instruction.
 - All that one run waits for is one question on its issue's card. The run's
   state is not changed by it, so the session goes on. Kaido has no push message
   of its own: the card is on the Issues screen and counts in the badge.
@@ -1637,7 +1727,10 @@ that fills a seam there must keep honouring its override.
 - A tool writes the last message that the task describes, checks it with what
   reads such a message, and keeps it (`AskKey.said`). `withSaid` puts it in place
   of the last message once the turn has ended, so an end means one thing however
-  it is said. An end in the message itself is newer and counts instead. A comment
+  it is said. `ask_person` needs its form only where a person is asked: not with
+  a problem to wait for or an issue to hand over whole. Where Kaido then cannot
+  wait, a fix session is sent back for the form, as for one in words.
+  An end in the message itself is newer and counts instead. A comment
   that reached a fix session after its call undoes the call, but for a question.
 - A new way to end needs both: the words in the task, and a tool. A session that
   only reproduces has no key and ends in words.
@@ -1674,8 +1767,8 @@ that fills a seam there must keep honouring its override.
   client of it like any other: it registers itself (no client secret), an admin
   signs in there and picks what the token reaches.
 - **It is optional.** Without one, only Settings > PCP names it: an app's Fix
-  setup has no card for it, no task mentions tools, and MCP does not list its
-  tools (`servedActions`). A connection that was lost still counts, so that an
+  setup has no card for it, no task mentions tools, and MCP lists only what
+  connects one (`connecting` in `lib/core/actions/pcp.ts`, `servedActions`). A connection that was lost still counts, so that an
   admin sees it, until they connect again or disconnect.
   What has a part for tools and a part for something else keeps the two apart
   and works whole without the first, as `/api/v1/access` does.
@@ -1714,6 +1807,16 @@ that fills a seam there must keep honouring its override.
   connecting, switching an app on, allowing a tool or a call
   (`lib/actions/pcp.ts`, as for trusted requesters). What takes away is one, for
   both doors. No text of a report or a session changes any of it.
+- **An agent can ask for it** (`connect_pcp`, `propose_fixer_tools`,
+  `lib/core/pcp/proposals.ts`). That is a row which gives nothing, and a link to a
+  page of its own, where an admin says yes or no, also when they have to sign in
+  first. A row never changes, so the yes is for what the page showed: another
+  address is a new request, and tools are kept as they were (tier and input
+  schema) and compared with PCP again at the yes. Kaido sends nothing to a
+  proposed address before it. Connecting or disconnecting ends the requests for
+  tools. So does removing an app, for each that names it: a request is shown and
+  answered whole, or it is over. The page names each app with its slug, which
+  never changes, and writes out what would not show in a name (`shown.ts`).
 - The card shows the whole call, with what would not show written out
   (`shownArgs`), and those bytes are what is sent. So arguments that PCP would
   fill in itself (`{"$result": …}`, its words in brackets) are refused, by the

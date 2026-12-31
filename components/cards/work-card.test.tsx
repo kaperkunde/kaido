@@ -22,7 +22,11 @@ vi.mock("@kaperkunde/ui/dialog", () => ({
 vi.mock("next/link", () => ({
   default: (props: React.ComponentProps<"a">) => <a {...props} />,
 }))
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }))
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh() {} }),
+  usePathname: () => "/issues",
+  useSearchParams: () => new URLSearchParams(),
+}))
 vi.mock("./act", () => ({
   usePress: () => ({ pending: false, error: null, press() {} }),
 }))
