@@ -524,6 +524,19 @@ describe("repositories to read", () => {
     expect(rules).not.toContain("The one exception")
   })
 
+  it("tells apart what is there and what the session clones itself", () => {
+    const of = (rows: TaskInput["reads"]) =>
+      outside(buildTask({ ...input, reads: rows, fixedPrivate: false }))
+    const [here, toClone] = of(reads).split("and not here.")
+    expect(here).toContain("`acme/core`")
+    expect(here).not.toContain("`acme/ui`")
+    expect(toClone).toContain("`acme/ui`")
+    // It may have to change there, or an earlier session asked for it.
+    for (const more of [{ changes: true }, { attach: true }]) {
+      expect(of([{ ...reads[1]!, ...more }])).not.toContain("and not here.")
+    }
+  })
+
   it("takes what nobody knows for the one that could leak", () => {
     const unknown = [{ repo: "acme/core", private: null, holds: "" }]
     const rules = buildTask({ ...input, reads: unknown, fixedPrivate: null })

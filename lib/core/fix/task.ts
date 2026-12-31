@@ -1,5 +1,5 @@
 import { FIXER_TASK_MAX } from "@/lib/core/contracts/fixer"
-import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
+import { ASK_REPO_MARK, isAttached } from "@/lib/core/repos/reads"
 import { quoteUntrusted, UNTRUSTED_RULE } from "@/lib/core/security/quote"
 import {
   BROKEN_TEST_RULE,
@@ -101,6 +101,8 @@ export type TaskInput = Instructions & {
     holds: string
     /** Triage expects a change there too. */
     changes?: boolean
+    /** An earlier session asked for it, so this one starts with it. */
+    attach?: boolean
   }[]
   /** Those of `reads` that this session may change too. */
   paired?: Paired[]
@@ -314,12 +316,23 @@ export function readRules(
   const reads = input.reads ?? []
   if (reads.length === 0) return []
   const paired = (input.paired ?? []).map(({ repo }) => repo)
-  return [
-    "- These repositories are here for you to read only:",
-    ...reads.map(
+  const here = reads.filter(isAttached)
+  const toClone = reads.filter((read) => !isAttached(read))
+  const named = (rows: typeof reads) =>
+    rows.map(
       ({ repo, private: hidden, holds, changes }) =>
         `  \`${repo}\` (${visibility(hidden)})${holds && !short ? `: ${scrub(holds).replace(/\s+/g, " ")}` : ""}${paired.includes(repo) ? ". You may change this one too, as said above." : changes && !short ? ". A change may be needed there too: check that, and ask for it with KAIDO-CHANGE." : ""}`,
-    ),
+    )
+  return [
+    ...(here.length > 0
+      ? ["- These repositories are here for you to read only:", ...named(here)]
+      : []),
+    ...(toClone.length > 0
+      ? [
+          "- These are to read only too, and not here. Clone one only when you need it (git clone --depth 1, outside yours):",
+          ...named(toClone),
+        ]
+      : []),
     `  Change, commit and push only in \`${input.repo}\`, which is ${
       // Not known counts as the one that could leak.
       input.fixedPrivate === true ? "private" : "public"

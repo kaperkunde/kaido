@@ -484,13 +484,17 @@ app's own switch beside it.
 ### Repositories every session may read
 
 Under **Settings, Fixer** you can name up to five repositories, such as shared
-packages, that every fix and every session on a pull request starts with, in
-all your repositories. None is set at first. Say what each holds: the session is
+packages, that every fix and every session on a pull request may read, in all
+your repositories. None is set at first. Say what each holds: the session is
 told, and looks there when it needs to. It is told to change nothing in them.
 
-- Kaido's GitHub App and the fixer's own account at GitHub both need access.
-  A session cannot start without a repository that the fixer's account cannot
-  open.
+- A session starts with the private ones, and clones a public one itself when it
+  needs it. Each repository that it starts with costs usage: Claude Code loads
+  the `CLAUDE.md` of each into every turn, and then not the `.mcp.json` of the
+  one it fixes.
+- Kaido's GitHub App needs access to all, and the fixer's own account at GitHub to
+  the private ones: a session that should start with one it cannot open does not
+  start.
 - A private one is left out where the repository being worked on may be public.
 - What only one app's fixes need belongs on that app's own list, in its fix
   setup. Triage gives those to a fix that needs them.

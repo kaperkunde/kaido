@@ -22,6 +22,7 @@ import { isCi, isWorkflowFile } from "@/lib/core/pulls/block"
 import { readHold } from "@/lib/core/pulls/hold"
 import { askForTools } from "@/lib/core/pcp/access"
 import {
+  isAttached,
   readsForSession,
   sameRepo,
   type ReadRepo,
@@ -606,7 +607,7 @@ async function start(
   const endTools = linked?.ok
     ? await hasSessionTools(linked, {
         branch: run.testBranch || run.baseBranch,
-        reads: extra.reads.length,
+        reads: extra.reads.filter(isAttached).length,
       })
     : false
   const comments = await taskComments(db, issue.id, { tools: endTools })
@@ -747,13 +748,14 @@ async function start(
     await noteLeftOut(db, run, await db.report.count({ where: without }), now)
   }
   const names = extra.reads.map((read) => read.repo)
+  const attached = extra.reads.filter(isAttached).map((read) => read.repo)
   await claimForTask(db, run.id, commentIds)
   await forgetDelivery(db, run.id, restIds)
 
   const started = await fixer.start({
     repo: repo.fullName,
     baseBranch: (run.step === "fix" && run.testBranch) || run.baseBranch,
-    ...(names.length > 0 ? { readRepos: names } : {}),
+    ...(attached.length > 0 ? { readRepos: attached } : {}),
     task,
     title: `${run.step === "reproduce" ? "Reproduce" : "Fix"} Kaido issue ${issue.number} (run ${run.number})`,
     environmentId: environmentAt(repo, seat.id),

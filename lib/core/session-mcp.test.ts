@@ -13,6 +13,7 @@ import { requestMerge } from "@/lib/core/pulls/merge"
 import { FIX_END_TOOLS } from "@/lib/core/fix/task"
 import { PULL_END_TOOLS } from "@/lib/core/pulls/task"
 import { resetEnv } from "@/lib/env"
+import type { Repo } from "@/lib/generated/prisma/client"
 import { HANDOVER } from "@/lib/strings/findings"
 import { ASK, askLine } from "@/test/ask"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -70,10 +71,12 @@ const setUp = (fullName: string, address = "https://kaido.example") =>
     }),
   })
 
-async function running(prepare: (fullName: string) => void = setUp) {
+async function running(
+  prepare: (repo: Repo) => unknown = (repo) => setUp(repo.fullName),
+) {
   const app = await makeApp(test.db)
   const repo = await makeRepo(test.db, { appId: app.id })
-  prepare(repo.fullName)
+  await prepare(repo)
   const issue = await makeIssue(test.db, {
     appId: app.id,
     status: "fix_running",
@@ -152,13 +155,16 @@ describe("the tools", () => {
     expect(second.text).toContain("not valid")
   })
 
-  it.each<[string, (fullName: string) => void]>([
+  it.each<[string, (repo: Repo) => unknown]>([
     ["has no .mcp.json", () => {}],
-    ["names another server", (name) => setUp(name, "https://other.example")],
+    [
+      "names another server",
+      ({ fullName }) => setUp(fullName, "https://other.example"),
+    ],
     [
       "has one that cannot be read",
-      (name) =>
-        fakes.forge.texts.set(`${name}:.mcp.json`, {
+      ({ fullName }) =>
+        fakes.forge.texts.set(`${fullName}:.mcp.json`, {
           before: null,
           after: "{",
         }),
@@ -171,6 +177,24 @@ describe("the tools", () => {
     // It still asks by the call, and ends in words.
     expect(key).toBeTruthy()
     expect(task).toContain("KAIDO-ABANDON:")
+  })
+
+  it.each([
+    ["are named beside a public repository to read", false],
+    ["are not named beside a private one, which is attached", true],
+  ])("%s", async (_, hidden) => {
+    const { task } = await running(async (repo) => {
+      setUp(repo.fullName)
+      fakes.forge.repositories = [
+        { fullName: repo.fullName, private: true, archived: false },
+        { fullName: "acme/ui", private: hidden, archived: false },
+      ]
+      await test.db.appReadRepo.create({
+        data: { orgId: repo.orgId, fullName: "acme/ui", holds: "Buttons" },
+      })
+    })
+    expect(task).toContain("`acme/ui`")
+    expect(task.includes("ask_person")).toBe(!hidden)
   })
 
   it("want the key of a run at work, and count its calls", async () => {

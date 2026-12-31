@@ -32,6 +32,8 @@ const readRepo = z.object({
   open: z.boolean().optional(),
   /** Every session of the organization has it: nobody chose it for this one. */
   always: z.boolean().optional(),
+  /** A session asked for it: the next one starts with it (`isAttached`). */
+  attach: z.boolean().optional(),
 })
 export type ReadRepo = z.infer<typeof readRepo>
 
@@ -40,6 +42,18 @@ export function readsOf(value: unknown): ReadRepo[] {
   const parsed = z.array(readRepo).safeParse(value)
   return parsed.success ? parsed.data : []
 }
+
+/**
+ * Whether a session starts with it. One that is attached brings its CLAUDE.md
+ * into every turn, and a session with several repositories does not load its
+ * own `.mcp.json`. So a session clones a public one itself, when it needs it.
+ * Attached are those it may not be able to clone, those that may need a change,
+ * and those a session asked for, as one may do that cannot clone them.
+ */
+export const isAttached = (
+  read: Pick<ReadRepo, "private" | "changes" | "attach">,
+): boolean =>
+  read.private !== false || read.changes === true || read.attach === true
 
 /** As a verdict names them: what every session has needs no naming. */
 export const asReads = (rows: ReadRepo[]): Reads =>
