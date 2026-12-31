@@ -431,6 +431,12 @@ export const getIssue = defineAction({
       forgeUrl: z.string().nullable(),
       forgeProvider: z.enum(["github", "forgejo"]).nullable(),
       trustedBy: z.string().nullable(),
+      sessionUrl: z
+        .string()
+        .nullable()
+        .describe(
+          "Where a person can open the session that worked on it last, on a fix or on its pull request. Null: there was none, or its provider has no page for it.",
+        ),
       confidentialLeft: left,
     }),
     reports: z.array(
