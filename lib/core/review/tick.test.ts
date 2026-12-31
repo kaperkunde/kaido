@@ -118,7 +118,9 @@ describe("new issues as they come in", () => {
       now: new Date(),
     }
     await executeAction(setReviewOnArrival, ctx, { enabled: true })
-    const progress = await reviewProgress(test.db, orgId, new Date())
+    const progress = await reviewProgress(test.db, orgId, new Date(), [
+      issue.id,
+    ])
     expect(progress(issue)).toEqual({ state: "soon", at: null })
     expect(await pass()).toBe("1 started")
     expect(await statusOf(issue.id)).toBe("waiting_review")
@@ -164,7 +166,7 @@ describe("new issues as they come in", () => {
     const now = new Date()
     expect(await pass(now)).toBe("idle")
     expect(asked).toBe(0)
-    const progress = await reviewProgress(test.db, orgId, now)
+    const progress = await reviewProgress(test.db, orgId, now, [issue.id])
     expect(progress(issue)).toMatchObject({ state: "scheduled" })
 
     expect(await pass(new Date(now.getTime() + 16 * MINUTE))).toBe("1 started")
@@ -302,7 +304,9 @@ describe("new issues as they come in", () => {
 
     // The daily run waits for it.
     expect(await pass(at("02:00"))).toBe("idle")
-    const progress = await reviewProgress(test.db, orgId, at("02:00"))
+    const progress = await reviewProgress(test.db, orgId, at("02:00"), [
+      issue.id,
+    ])
     expect(progress(issue)).toEqual({
       state: "scheduled",
       at: at("04:00").toISOString(),

@@ -120,6 +120,9 @@ export const BY_SESSION = {
     "Triage is set to sessions, and no session provider is connected. Connect one under Settings > Fixer, or let the AI model do it.",
   noRepo:
     "Triage is set to sessions, and they start in a repository on GitHub. Add one first, or let the AI model do it.",
+  /** Why an issue waits that only the model may read (`review/who-reads.ts`). */
+  noModel:
+    "Somebody who isn’t trusted has a word in this, so no session may read it, and no AI model is set up (KAIDO_LLM_*). Decide yourself, or set one up.",
   /** The session's name at its provider. */
   title: (issue: number) => `Triage of issue #${issue}`,
   noStart: "No session started.",
@@ -348,7 +351,7 @@ export const UI = {
     sessions: "Sessions, as the fixer uses",
   },
   bySessionsHint:
-    "A session of whichever provider is next judges each issue. It waits in the same queue as the fixes and takes one of a repository’s places. A stranger’s report then reaches a session that can write to a repository before you have seen it. It is told to change nothing.",
+    "A session of whichever provider is next judges each issue. It waits in the same queue as the fixes and takes one of a repository’s places. Only what trusted people wrote goes to a session, as that can write to a repository. The AI model judges the rest. If none is set up, those wait for you.",
   oneInLine: "It is in line for a session.",
   sessions: "Triage by sessions",
   sessionStates: {

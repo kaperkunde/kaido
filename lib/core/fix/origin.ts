@@ -100,10 +100,23 @@ export async function untrustedNeedsPerson(
 ): Promise<string | null> {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
+    select: { org: { select: { askUntrusted: true } } },
+  })
+  return issue.org.askUntrusted && !(await onlyTeamWords(db, issueId))
+    ? UNTRUSTED_APPROVAL
+    : null
+}
+
+/**
+ * Whether nobody but trusted people and Kaido itself has a word in an issue,
+ * or in what led to it. No setting makes this wider.
+ */
+export async function onlyTeamWords(db: Db, issueId: string): Promise<boolean> {
+  const { outage, mainBranch, _count } = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
     select: {
       outage: true,
       mainBranch: true,
-      org: { select: { askUntrusted: true } },
       _count: {
         select: {
           reports: { where: { kind: "reply" } },
@@ -112,13 +125,11 @@ export async function untrustedNeedsPerson(
       },
     },
   })
-  if (!issue.org.askUntrusted) return null
   // Kaido writes the report of these itself. Others can only reply or comment.
-  const { reports, messages } = issue._count
-  if ((issue.outage || issue.mainBranch) && reports + messages === 0) {
-    return null
+  if ((outage || mainBranch) && _count.reports + _count.messages === 0) {
+    return true
   }
-  return (await fromTrusted(db, issueId)) ? null : UNTRUSTED_APPROVAL
+  return allTheWay(db, issueId, (db, id) => workedOn(db, id, true))
 }
 
 /**
@@ -130,7 +141,7 @@ export async function untrustedNeedsPerson(
  * way. What cannot be told counts as no.
  */
 export const fromTrusted = (db: Db, issueId: string): Promise<boolean> =>
-  allTheWay(db, issueId, workedOn)
+  allTheWay(db, issueId, (db, id) => workedOn(db, id))
 
 /**
  * The same for the work of a run: that on its issue, or on all the issues that
@@ -198,9 +209,14 @@ async function allTheWay(
 
 /**
  * The issues that fixers worked on when they filed this one, or null: somebody
- * else has a word in it, or a run is not on record.
+ * else has a word in it, or a run is not on record. `strict`: also where the
+ * organization does not ask about people who are not trusted.
  */
-async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
+async function workedOn(
+  db: Db,
+  issueId: string,
+  strict = false,
+): Promise<string[] | null> {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
     include: {
@@ -218,8 +234,9 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
     },
   })
   if (issue.reports.length === 0) return null
+  const asks = strict || issue.org.askUntrusted
   // A comment from the forge by somebody else.
-  if (issue.org.askUntrusted && issue._count.messages > 0) return null
+  if (asks && issue._count.messages > 0) return null
   const trusted = await trustedReports(db, issue)
   // As for their own fix: a person reads what they added first.
   if (trusted.some((row) => row.replied)) return null
@@ -229,7 +246,7 @@ async function workedOn(db: Db, issueId: string): Promise<string[] | null> {
   const allMayStart = others.every(
     (report) =>
       known.has(report.id) ||
-      (!issue.org.askUntrusted &&
+      (!asks &&
         report.channel === "api" &&
         report.trust !== "anonymous" &&
         !report.reporter.blockedAt &&

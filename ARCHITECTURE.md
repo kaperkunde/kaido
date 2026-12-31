@@ -1574,8 +1574,8 @@ wizard does not take it for the user's own first app.
 ### By a session of the fixer
 
 - `Organization.triageBy` says who judges: `api` (the install's model, the
-  default) or `sessions`. With sessions no model is asked, and none need be set
-  up for it. What else asks a model (opinions on pull requests, the fixer's
+  default) or `sessions`. With sessions a model is asked only about what no
+  session may read (below), and none need be set up. What else asks a model (opinions on pull requests, the fixer's
   questions, the choice of an app, chat) still does.
 - There is one queue, the fixer's. Each issue of a run becomes a `TriageSession`
   in the queue of one repository (`triageRepo`: the app's own with fixing on,
@@ -1585,9 +1585,19 @@ wizard does not take it for the user's own first app.
 - The session gets what the model gets (`session-task.ts`), cut in steps until it
   fits the provider's limit; the rules are never cut. The lists of repositories to read and to move to go
   last: a fixer can still ask for one. It has no key of Kaido. It
-  is told to judge from the text alone, but that is a request: a report from
-  anybody reaches a session that can write to a repository before a person has
-  seen it. That is why it is not the default, and the setting says so.
+  is told to judge from the text alone, but that is a request: a session can
+  write to its repository.
+- So a session reads only what trusted people and Kaido wrote
+  (`review/who-reads.ts`, `onlyTeamWords` in `fix/origin.ts`), whatever
+  `askUntrusted` says; what cannot be told counts as no. The model judges the
+  other issues over the API, in a `ReviewRun` of its own. Without a model they
+  stay as they are, and the state says that a person is next. While the model
+  has stopped they wait for it. This is asked when a run shares out its issues
+  and again right before a session starts, after its text was read
+  (`passToModel`). Of other issues the task has the text only where a session
+  may read that too, else number and status.
+- No session provider offers a session that cannot write, and the protocol has
+  no word for one. If one ever does, `who-reads.ts` is where it counts.
 - Its last message, `KAIDO-VERDICT:` and an object, goes through the same checks
   as the model's answer (`readVerdict`, `settleVerdict`), so rules and approvals
   hold. One that cannot be used is asked for once more, then a person decides. An

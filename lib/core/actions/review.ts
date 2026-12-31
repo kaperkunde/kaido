@@ -1509,7 +1509,7 @@ export const getReviewSchedule = defineAction({
   input: z.object({}),
   output: schedule.extend({
     by: by.describe(
-      "api: the install's AI model. sessions: sessions of the fixer's providers, in the queue of the fixes.",
+      "api: the install's AI model. sessions: sessions of the fixer's providers, in the queue of the fixes, for what trusted people wrote, and the AI model for the rest.",
     ),
     model: z.string().nullable().describe("With api. Null: the default."),
     models: z.array(z.string()),
@@ -1576,7 +1576,7 @@ export const updateReviewSchedule = defineAction({
     by: by
       .optional()
       .describe(
-        "sessions: a session of whichever provider the fixer would use judges each issue, in the same queue as the fixes, and takes one of a repository's places. A report by anybody then reaches a session that can write to a repository before a person has seen it: say so to the person first. api: the install's AI model. Left out: as it is.",
+        "sessions: a session of whichever provider the fixer would use judges each issue, in the same queue as the fixes, and takes one of a repository's places. Only issues in which nobody but trusted people has a word go to a session, as that can write to a repository. The AI model judges the others, and without one they wait for a person. api: the install's AI model. Left out: as it is.",
       ),
   }),
   output: z.object({ done: z.boolean() }),

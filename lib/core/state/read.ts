@@ -313,7 +313,12 @@ export async function issueStates(
   if (rows.length === 0) return new Map()
   const open = rows.filter((row) => row.status !== "closed")
   const [progress, fixer, runs] = await Promise.all([
-    reviewProgress(db, orgId, now),
+    reviewProgress(
+      db,
+      orgId,
+      now,
+      open.map((row) => row.id),
+    ),
     fixerFacts(db, now),
     runsThatCount(
       db,

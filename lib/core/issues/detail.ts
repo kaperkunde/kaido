@@ -163,7 +163,7 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       ...issueRow(
         row,
         names,
-        await reviewProgress(db, row.orgId, now),
+        await reviewProgress(db, row.orgId, now, [row.id]),
         await stateOfIssue(db, row, now),
         await oldStatus(db, [row.id]),
       ),
