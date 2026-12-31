@@ -136,11 +136,18 @@ import { buildWords, otherWork } from "./inflight"
 import {
   releasedFor,
   solvedFor,
+  solvedIssue,
   waitForIssue,
   waitForNamed,
 } from "./issue-wait"
 import { hiddenFromAny, pairedFor, type Paired } from "./paired"
-import { pullWaitedFor, pullWords, waitForPull } from "./pull-wait"
+import {
+  mergeCommitOf,
+  pullWaitedFor,
+  pullWords,
+  waitForHanded,
+  waitForPull,
+} from "./pull-wait"
 import { leftOutOf, noteLeftOut } from "./keyless"
 import {
   endedOnLimit,
@@ -414,7 +421,7 @@ async function waitEnded(
       ...alone,
       words: release
         ? RELEASE.solved(release.package, release.version, base)
-        : FINDING.solved(base),
+        : FINDING.solved(base, solvedIssue(run), run.waitPackage),
     }
   }
   const pull = pullWaitedFor(run)
@@ -433,7 +440,8 @@ async function waitEnded(
     select: { number: true },
   })
   if (kind === "merged") {
-    return { ...alone, words: WAIT.afterMerge(number, run.baseBranch) }
+    const commit = await mergeCommitOf(db, target)
+    return { ...alone, words: WAIT.afterMerge(number, run.baseBranch, commit) }
   }
   const linked = await forgeFor(db, run.repoId)
   const found = linked.ok
@@ -1472,7 +1480,7 @@ async function leftBehind(db: Db, run: FixRun, polled: string | undefined) {
   const { forge, repo } = linked
   const found = await forge.getBranch(repo, branch)
   if (found.ok && !found.branch) return null
-  const from = run.buildsOnSha ?? run.testSha ?? run.baseBranch
+  const from = run.buildsOnSha ?? run.baseBranch
   const diff = await forge.compare(repo, from, branch)
   // A failing test on its own is no work.
   return diff.ok && diff.files.every((file) => run.testFiles.includes(file))
@@ -1589,7 +1597,7 @@ async function pushedMore(
   if (!linked.ok) return NOT_PUSHED
   const work = {
     branch,
-    from: run.headSha ?? run.buildsOnSha ?? run.testSha ?? run.baseBranch,
+    from: run.headSha ?? run.buildsOnSha ?? run.baseBranch,
     // A failing test on its own is never delivered.
     except: run.headSha ? [] : run.testFiles,
   }
@@ -1926,15 +1934,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       ? undefined
       : nothing("The branch has no changes.")
   }
-  // A failing test on its own is never delivered.
-  if (run.testSha) {
-    const since = await linked.forge.compare(linked.repo, run.testSha, branch)
-    if (!since.ok) {
-      return forgeTrouble(db, run, now, since.message, overdue)
-    }
-    if (since.files.every((file) => run.testFiles.includes(file))) {
-      return nothing("Nothing was changed beyond the failing test.")
-    }
+  // A failing test on its own is never delivered. Not compared with the test's
+  // commit: after a merge of the base branch, that has all the base's too.
+  if (run.testSha && diff.files.every((file) => run.testFiles.includes(file))) {
+    return nothing("Nothing was changed beyond the failing test.")
   }
   // Nor is another fix's work that it only took over.
   let own = diff
@@ -2022,6 +2025,7 @@ async function waitFor(db: Db, run: FixRun, now: Date, wait: Wait) {
       ? null
       : wait
   const target = other && (await waitTarget(db, run, other))
+  if (target && (await waitForHanded(db, run, target, other, now))) return
   const refused = timelineOf(run).filter(
     (entry) => entry.event === WAIT.refused,
   ).length

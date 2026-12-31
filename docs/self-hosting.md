@@ -399,6 +399,11 @@ its change is likely to break, and leaves the full suite to your checks. Where
 no checks run the tests, it runs the full suite once itself. If your CI has
 little room, or a lot of it, say here how much to test before a push.
 
+Just before those checks a fix session merges the newest base branch into its
+own branch, once, and then pushes even if the base branch has moved again. A
+session on a pull request does that only if there is a conflict. If your team
+wants it otherwise, say so here.
+
 A test that was broken or flaky before, a session leaves to a branch that fixes
 it already. Else it fixes it only where its own checks need that, or reports it
 once. If your team wants it otherwise, say so here.

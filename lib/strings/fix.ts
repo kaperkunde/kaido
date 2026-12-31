@@ -438,6 +438,22 @@ export const TEST_RULE =
   "- Before you push, run lint, type checks and the tests your change is likely to break, end-to-end ones too. Leave the full suite to the checks before the merge; where none run the tests, run it once, at the end. Never run it on unchanged code. After a merge that only solved conflicts, test just what they touched. Where the team says how much to test, do that instead."
 
 /**
+ * To every fix session: main moves while it works. Without a merge its pull
+ * request conflicts at once, and one for each move never ends. A default: what
+ * the team wrote wins.
+ */
+export const FRESH_BASE_RULE = (branch: string) =>
+  `- Unless the team says otherwise: when your change is done, just before the final checks, fetch the newest \`${branch}\` once and merge it into your own branch. Beside a merge that Kaido asks for, this is the only one you do. Then run the checks, push and end, even if \`${branch}\` has moved again: Kaido sees to that.`
+
+/**
+ * To every session on a pull request. Only a conflict is worth a merge there:
+ * all that one brings in counts against how large a change Kaido can compare,
+ * and may need a permission.
+ */
+export const PULL_BASE_RULE =
+  "- To solve conflicts, merge the base branch into your branch. Unless the team says otherwise: if you have a change to push, fetch the newest base branch once, just before the final checks, and merge it only if yours conflicts with it. Then run the checks, push and end, even if it has moved again: Kaido sees to that."
+
+/**
  * To every session that changes code: many run at once, and each meets the same
  * broken test. Fixed or told of, never both, or another session fixes it again.
  * A default too: what the team wrote wins.
@@ -472,7 +488,7 @@ export const EVIDENCE = {
     `(Not given, as it is not in this organization, may hold something private, or is one too many: the timeline of ${names.join(", ")}.)`,
   noRoom: (labels: string[]) => `(Left out for length: ${labels.join(", ")}.)`,
   /** To a session that fixes. */
-  rule: "- A report can point to a log, file or service that is not here and that you cannot open. Never guess what it says. If the fix depends on it, end with needs_person (c) and name exactly what to give you. If not, say under `Cause` whether it is confirmed or likely, and under `Not checked` what you could not see.",
+  rule: "- Never guess what a log or file says that you cannot open. If the fix needs it, end with needs_person and name it. Else say under `Cause` if it is confirmed.",
 } as const
 
 /** Checks that are queued: no machine is free to run them. */
@@ -627,6 +643,9 @@ export const LIMIT = {
     "You stopped because the account you run on had reached its usage limit. It has usage again. If you had not begun, begin with your task.",
 }
 
+/** What a merge became, so that a session can tell whether it has it. */
+const asCommit = (sha?: string) => (sha ? ` as commit \`${sha}\`` : "")
+
 /** A fix that waits for another fix. */
 export const WAIT = {
   byPerson: (by?: string) => (by ? `${by} had it wait` : "It was told to wait"),
@@ -670,10 +689,10 @@ export const WAIT = {
   startsNew: "A new one starts, with what this one wrote.",
   nothingAdded: "Nothing was changed beyond the other fix.",
   /** To the session. */
-  afterMerge: (issue: number, base: string) =>
-    `The wait is over: the fix for Kaido issue ${issue} has merged. First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then look again, as the problem may be gone or look different.`,
+  afterMerge: (issue: number, base: string, commit?: string) =>
+    `The wait is over: the fix for Kaido issue ${issue} has merged${asCommit(commit)}. First merge the newest \`${base}\` into your own branch, which is the one merge you do. Then look again, as the problem may be gone or look different.`,
   build: (issue: number, sha: string) =>
-    `The wait is over: the fix for Kaido issue ${issue} has a pull request. First fetch commit \`${sha}\` and merge it into your own branch, which is the one merge you do. Then build on it, and change only what your own issue needs. Kaido opens your pull request once the other one has merged. The commit is on this branch:`,
+    `The wait is over: the fix for Kaido issue ${issue} has a pull request. First fetch commit \`${sha}\` and merge it into your own branch, which is the one merge you do: leave the base branch to Kaido, also before the final checks. Then build on it, and change only what your own issue needs. Kaido opens your pull request once the other one has merged. The commit is on this branch:`,
   alone:
     "There is nothing to wait for any more, or it cannot be waited for. Go on without it, from the code as it is, and do not wait for it again. If the two changes clash, that is solved afterwards.",
   earlier:
@@ -694,9 +713,9 @@ export const WAIT_PULL = {
   notThere: (pull: number) => `There is no pull request #${pull}.`,
   tooLong: (pull: number) => `#${pull} is still open after 3 days.`,
   /** To the session. */
-  merged: (pull: number, into: string | null, base: string) =>
+  merged: (pull: number, into: string | null, base: string, commit?: string) =>
     [
-      `The wait is over: pull request ${pull} has merged${into ? ` into \`${into}\`` : ", but into another branch than Kaido expected: look which"}.`,
+      `The wait is over: pull request ${pull} has merged${asCommit(commit)}${into ? ` into \`${into}\`` : ", but into another branch than Kaido expected: look which"}.`,
       into === base
         ? `First merge the newest \`${base}\` into your own branch, which is the one merge you do.`
         : `It may not be in \`${base}\` yet, which you start from: fetch the branch it went into and look at the code there.`,

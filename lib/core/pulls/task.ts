@@ -35,6 +35,7 @@ import { FINDING } from "@/lib/strings/findings"
 import {
   BROKEN_TEST_RULE,
   CHECKS,
+  PULL_BASE_RULE,
   READING_RULE,
   SAVED_OUTPUT_RULE,
   SCRATCH_RULE,
@@ -242,7 +243,7 @@ export function buildPullTask(input: PullTaskInput): string {
     "- This session starts from the pull request's branch. Commit on top of it and push only to your session's claude/ branch. Kaido adds your commits to the pull request.",
     "- Never push to the pull request's branch or any other branch.",
     "- Only add commits: never rebase, amend or force-push.",
-    "- To solve conflicts, merge the base branch into your branch.",
+    PULL_BASE_RULE,
     ...(input.conflicts ? CONFLICT_RULES : []),
     "- Do not open a pull request, and do not merge, close or comment on this one.",
     "- Never get a check green by skipping, deleting or weakening a test or a check.",

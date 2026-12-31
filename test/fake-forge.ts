@@ -73,6 +73,7 @@ export type FakeForge = ForgeAdapter & {
       state: "open" | "closed"
       merged: boolean
       mergedAt?: Date
+      mergeCommit?: string
       draft: boolean
       title: string
       body?: string
@@ -486,6 +487,7 @@ export function fakeForge(): FakeForge {
           state: open?.state ?? made!.state,
           merged: open?.merged ?? made!.merged,
           ...(open?.mergedAt ? { mergedAt: open.mergedAt } : {}),
+          ...(open?.mergeCommit ? { mergeCommit: open.mergeCommit } : {}),
           draft: open?.draft ?? false,
           title: open?.title ?? made!.title,
           body: open?.body ?? "",

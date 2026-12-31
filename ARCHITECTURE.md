@@ -1076,7 +1076,12 @@ wizard does not take it for the user's own first app.
   that was enough, ended, or waits itself, and after 3 days. Nobody waits for a
   run that waits and one job works a repository, so no circle forms. A run
   waits at most twice, and once for each issue. What the session is told is
-  worked out again when it goes on (`afterWait`).
+  worked out again when it goes on (`afterWait`), with the commit of the merge
+  where the forge says it.
+- A run whose pull request went to a person is over, but nothing is merged. Who
+  waits for its merge waits on for that pull request (`waitForHanded` in
+  `lib/core/fix/pull-wait.ts`), for 3 days from then, by the rules under
+  [Sessions that wait and go on](#sessions-that-wait-and-go-on).
 - Work built on an open pull request (`buildsOnSha`) holds that one's commits.
   They stay set, whatever it waits for later, until the first is settled, and
   it builds on one at a time. Its own opens after the first has merged. Before
@@ -1406,6 +1411,13 @@ wizard does not take it for the user's own first app.
   before (`BROKEN_TEST_RULE`): leave it to a branch that fixes it, fix it only
   where the session's checks need that, or report it once. Sessions run at the
   same time, and would else each fix it. It gives way in the same two cases.
+- A fix task says to merge the newest base branch once, just before the final
+  checks, and then to push even if it has moved again (`FRESH_BASE_RULE`): what
+  comes later is the merge's to solve. A session on a pull request does so only
+  over a conflict (`PULL_BASE_RULE`), as all that a merge brings in counts
+  against how large a change Kaido can compare, and may need the Workflows
+  permission. Both are defaults too, and a fix task with no room left goes
+  without.
 - Only with instructions may a session push one more branch, named
   `claude/extra-…`, and open a pull request elsewhere. The fix is the branch
   the session was started with (`get_session`); `claude/extra-…` is never it.

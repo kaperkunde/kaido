@@ -588,7 +588,7 @@ describe("a change in another repository", () => {
       expect((await read(run.id)).state).toBe("session_running")
       const session = fakes.fixer.sessions.get((await read(run.id)).sessionId!)!
       expect([...session.messages, session.run.task].join("\n")).toContain(
-        "What stopped you is solved",
+        "The issue you waited for is closed as fixed",
       )
     })
 
