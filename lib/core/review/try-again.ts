@@ -1,11 +1,15 @@
-import type { Ask } from "@/lib/core/contracts/ask"
+import { firstSentences, joined } from "@/lib/core/cards/words"
+import type { Ask, AskAction } from "@/lib/core/contracts/ask"
+import type { Decision } from "@/lib/core/contracts/verdict"
 import { cutAsk } from "@/lib/core/fix/ask"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
+import { type Rest, restOf } from "@/lib/core/fix/rest"
 import { FINAL_STATES } from "@/lib/core/fix/states"
 import { timelineOf } from "@/lib/core/fix/store"
-import { asReads, readsOf } from "@/lib/core/repos/reads"
+import { asReads, readsOf, suggestReads } from "@/lib/core/repos/reads"
 import type { Db } from "@/lib/db"
 import type { FixRun } from "@/lib/generated/prisma/client"
+import { QUESTION } from "@/lib/strings/cards"
 import { CARD } from "@/lib/strings/review"
 import { TRY_AGAIN } from "@/lib/strings/state"
 
@@ -37,6 +41,73 @@ export function whyOf(run: FixRun | null): string {
   return TRY_AGAIN.ended(run.state === "failed", why)
 }
 
+/** What a merged fix left. `short`: for a card, which has few sentences. */
+function restWords({ open, change, unfiled }: Rest, short = false): string {
+  const cut = (text: string) =>
+    short ? oneLine(firstSentences(text, 1), 220) : text
+  if (!open) return TRY_AGAIN.needs(change!.repository, cut(change!.title))
+  return joined([
+    TRY_AGAIN.open(cut(open)),
+    unfiled > 0 ? TRY_AGAIN.unfiled(unfiled) : null,
+  ])
+}
+
+/**
+ * A fix is merged and does not solve all of its issue: a person decides about
+ * the rest. The yes to the first fix does not count for more, so nothing starts
+ * by itself. Where only a change elsewhere is missing, another fix here would do
+ * the same again: that one is filed, and this issue closed. With the issue's
+ * lock.
+ */
+export async function askAboutRest(
+  db: Db,
+  run: FixRun,
+  rest: Rest,
+  now = new Date(),
+): Promise<void> {
+  const repo = await db.repo.findFirst({
+    where: { id: run.repoId, fixingEnabled: true },
+  })
+  const issue = await db.issue.findUniqueOrThrow({
+    where: { id: run.issueId },
+    include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
+  })
+  const [recommended, action, question]: [Decision, AskAction, string] =
+    !rest.open
+      ? [
+          { kind: "close", reason: "fixed" },
+          "close_fixed",
+          QUESTION.close_fixed,
+        ]
+      : repo
+        ? [
+            {
+              kind: "fix",
+              repoId: repo.id,
+              ...(run.trustedName || run.strategy === "pr"
+                ? { delivery: "pr" as const }
+                : {}),
+              ...suggestReads(readsOf(run.reads)),
+            },
+            "fix",
+            TRY_AGAIN.rest,
+          ]
+        : [{ kind: "hold" }, "hold", CARD.question.hold]
+  await putQuestion(db, issue.id, {
+    recommended,
+    reasoning: restWords(rest),
+    ask: cutAsk({
+      summary: aboutIssue(issue),
+      why: restWords(rest, true),
+      question,
+      recommended: { action },
+      options: [],
+    }),
+    trustedName: run.trustedName,
+    createdAt: now,
+  })
+}
+
 /** With the issue's lock, for an open issue. */
 export async function askToTryAgain(
   db: Db,
@@ -56,6 +127,12 @@ export async function askToTryAgain(
     where: { id: issueId },
     include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
   })
+  // Opened again since the merge: that is what a person has to hear.
+  const since = issue.openedAt && run?.finishedAt
+  if (run && !reopened && !(since && run.finishedAt! <= issue.openedAt!)) {
+    const rest = await restOf(db, run)
+    if (rest) return askAboutRest(db, run, rest, now)
+  }
   const why = whyOf(reopened ? null : run)
   // Nothing here is a model's to say: the card is whole at once.
   const ask: Ask = cutAsk({

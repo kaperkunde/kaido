@@ -390,6 +390,7 @@ describe("a fix", () => {
       key,
       ...NOTE,
       protected: "None.",
+      still_open: "Old exports.",
       problems: [
         { about: "app", title: "The import is slow", details: "Tried: it." },
       ],
@@ -400,7 +401,7 @@ describe("a fix", () => {
     expect(await read(id)).toMatchObject({
       branch: BRANCH,
       mergeNote:
-        "Protected: None.\nWhat: Exports have attachments.\nChecked: A new test.\nCause: They were left out.",
+        "Protected: None.\nWhat: Exports have attachments.\nChecked: A new test.\nCause: They were left out.\nStill open: Old exports.",
     })
     const found = await test.db.fixerFinding.findMany({
       where: { fixRunId: id },

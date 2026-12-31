@@ -138,6 +138,17 @@ export const TRY_AGAIN = {
   ended: (failed: boolean, why: string) =>
     `The fix ${failed ? "failed" : "was stopped"}${why ? `: ${why}` : "."}`,
   reopened: "The issue was closed and is open again.",
+  /** A merged fix that does not solve all of its issue. */
+  rest: "Fix the rest too?",
+  /** How such a run ended, in the issue's activity. */
+  inPart: "Merged, the issue is not solved yet",
+  open: (what: string) => `A fix is merged, and this is still open: ${what}`,
+  needs: (repo: string, title: string) =>
+    `The fix is merged and also needs a change in ${repo} that is not filed as an issue: ${title}`,
+  unfiled: (count: number) =>
+    count === 1
+      ? "A problem that the fixer told of is not filed yet, see the issue."
+      : `${count} problems that the fixer told of are not filed yet, see the issue.`,
   news: "The fixer found nothing to fix, and a report that it had not read came in.",
   /** In the timeline of a run that goes on. */
   goesOn: (by?: string) => (by ? `Tried again by ${by}` : "Tried again"),

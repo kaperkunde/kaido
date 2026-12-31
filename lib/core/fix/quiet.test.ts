@@ -183,6 +183,32 @@ describe("a branch that a person merged before Kaido saw the end", () => {
     },
   )
 
+  it("keeps the issue open where its note says that a part is left", async () => {
+    const run = await atWork()
+    fakes.forge.branches.delete(run.at)
+    fakes.forge.pullRequests.push({
+      repo: run.repo,
+      number: 57,
+      url: "https://forge.example/pull/57",
+      state: "closed",
+      merged: true,
+      head: run.branch,
+      base: "main",
+      title: "By hand",
+      body: "",
+      labels: [],
+    })
+    run.say(`${NOTE}\nStill open: the cause.`, "turn_ended")
+    await pass()
+    expect(await run.read()).toMatchObject({
+      state: "merged",
+      mergeNote: expect.stringContaining("Still open: the cause.") as string,
+    })
+    expect(
+      await test.db.issue.findUniqueOrThrow({ where: { id: run.issue.id } }),
+    ).toMatchObject({ status: "waiting_review", closeReason: null })
+  })
+
   it("does not count one that went into another branch", async () => {
     const run = await atWork()
     run.files()

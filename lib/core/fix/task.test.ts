@@ -280,6 +280,31 @@ describe("the fixer's task", () => {
     )
   })
 
+  it("says when a part of the issue is still open, also without room", () => {
+    const line = "\nStill open: only if a part is left"
+    const roomy = outside(buildTask(input))
+    expect(roomy).toContain(line)
+    expect(roomy).toContain("The issue then stays open after the merge")
+    const full = outside(
+      buildTask({
+        ...input,
+        instructions: "b".repeat(4000),
+        comments: ["c".repeat(COMMENTS_MAX)],
+        question: "q".repeat(1000),
+        testNote: "n".repeat(1000),
+      }),
+    )
+    expect(full).toContain(line)
+    expect(full).not.toContain("The issue then stays open after the merge")
+  })
+
+  it("quotes what an earlier fix left open", () => {
+    const task = buildTask({ ...input, left: "The queue has no limit." })
+    expect(task).toContain("The queue has no limit.")
+    expect(outside(task)).not.toContain("The queue has no limit.")
+    expect(outside(task)).toContain("do not make the merged change again")
+  })
+
   it("keeps the report beside the longest instructions, comments and notes", () => {
     const full = {
       ...input,

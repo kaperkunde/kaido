@@ -1,10 +1,12 @@
+import { oneLine } from "./claude-sessions"
 import { upTo } from "./cut"
 import { scrub } from "./scrub"
 
 /**
  * What a session that pushed a change tells the person who merges it. The
  * session has read public text, so this is shown and never obeyed: it has no
- * effect on the run and is not put in a prompt.
+ * effect on the run and is not put in a prompt. One line of it counts, and can
+ * only hold back: with `STILL_OPEN` a merge does not close the issue (`rest.ts`).
  */
 
 export const NOTE_MARK = "KAIDO-NOTE"
@@ -12,22 +14,37 @@ export const NOTE_MAX = 2000
 const CUT = "\n[cut short]"
 const WIDTH = 100
 
+/** The part of the issue that the change does not solve. */
+export const STILL_OPEN = "Still open"
+export const STILL_OPEN_MAX = 600
+const OPEN_LINE = new RegExp(`^\\s*${STILL_OPEN}:(.*)$`, "i")
+const LABEL_LINE = /^[A-Z][a-z ]{2,20}:(\s|$)/
+/** Written although nothing is. */
+const NOTHING =
+  /^(?:none|no|n\/a|-+|nothing(?: (?:is|else|more|left|open|remains))*)?[\s.!]*$/i
+
 const IN_COMMIT =
   "Put the same in the commit message, without its first line. In the commit message, leave out @names, issue numbers, links, addresses and anything copied from a report."
 /** The note of a confidential issue's fix is for Kaido alone. */
 export const NOT_IN_COMMIT =
   "Put it nowhere else: not in the commit message either."
 
-export const noteRules = (confidential = false) =>
+const STILL_OPEN_RULE =
+  "  That last line is for a change that helps and does not do all that this issue asks for, like one that makes a fault rarer and leaves its cause: say what has to happen for the rest. The issue then stays open after the merge, and a person decides about it. Else leave the line out, as the merge closes the issue. Not for a problem apart from this issue, or for what you only could not check."
+
+/** `short`: for a task with no room left. */
+export const noteRules = (confidential = false, short = false) =>
   [
     `- When you have pushed a change, make your last message a short note for whoever merges it, in plain text like this, with nothing before it. ${confidential ? NOT_IN_COMMIT : IN_COMMIT}`,
     NOTE_MARK,
-    "What: what changes for users, in plain words.",
+    `What: what changes for users${short ? "" : ", in plain words"}.`,
     "Checked: how you checked it.",
     "Cause: what you found and did.",
-    "Different: what you did otherwise than the report, and why.",
-    "Could break: what may change for users of this code.",
+    `Different: ${short ? "where you left the report" : "what you did otherwise than the report"}, and why.`,
+    `Could break: what may change for users${short ? "" : " of this code"}.`,
     "Not checked: what you could not.",
+    `${STILL_OPEN}: only if a part is left: what.`,
+    ...(short ? [] : [STILL_OPEN_RULE]),
   ].join("\n")
 
 /** The note in the session's last message, without secrets; null for none. */
@@ -45,9 +62,25 @@ export function readNote(message: string | undefined): string | null {
     .replace(/\n{3,}/g, "\n\n")
     .trim()
   if (!note) return null
-  return note.length > NOTE_MAX
-    ? `${upTo(note, NOTE_MAX - CUT.length).trimEnd()}${CUT}`
-    : note
+  if (note.length <= NOTE_MAX) return note
+  // Ahead of the rest, where the cut does not reach it.
+  const open = readStillOpen(note)
+  const whole = open ? `${STILL_OPEN}: ${open}\n${note}` : note
+  return `${upTo(whole, NOTE_MAX - CUT.length).trimEnd()}${CUT}`
+}
+
+/** What a note says is still open of its issue, on one line; null: nothing. */
+export function readStillOpen(note: string | null): string | null {
+  const lines = (note ?? "").split("\n")
+  const at = lines.findIndex((line) => OPEN_LINE.test(line))
+  if (at === -1) return null
+  const said = [OPEN_LINE.exec(lines[at]!)![1]!.trim()]
+  for (const line of lines.slice(at + 1)) {
+    if (LABEL_LINE.test(line) || (!line.trim() && said.some(Boolean))) break
+    said.push(line)
+  }
+  const text = oneLine(said.join(" "), STILL_OPEN_MAX)
+  return NOTHING.test(text) ? null : text
 }
 
 /**

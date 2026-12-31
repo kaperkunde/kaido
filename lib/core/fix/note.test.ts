@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { noteSection, readNote } from "./note"
+import { noteSection, readNote, readStillOpen } from "./note"
 
 const say = (text: string) => `KAIDO-NOTE\n${text}`
 
@@ -54,6 +54,50 @@ describe("the note for the person who merges", () => {
         true,
       )
     }
+  })
+})
+
+describe("what a note leaves open", () => {
+  it("is its own line, up to the next one", () => {
+    expect(
+      readStillOpen(
+        readNote(
+          say(
+            "What: it recovers.\nStill open: the cause,\nin the queue.\nNot checked: load.",
+          ),
+        ),
+      ),
+    ).toBe("the cause, in the queue.")
+    expect(readStillOpen("Still open:\n- the cause\n\nBye.")).toBe(
+      "- the cause",
+    )
+  })
+
+  it.each([
+    null,
+    "What: it works.",
+    "What: this is still open: the door.",
+    "Do not close the issue on this change alone.",
+    "Still open:",
+    "Still open: none.",
+    "Still open: Nothing else is left.\nChecked: it.",
+    "Still open: n/a",
+  ])("is nothing for %j", (note) => {
+    expect(readStillOpen(note)).toBeNull()
+  })
+
+  it("is not taken for nothing by its first word", () => {
+    const open = "Nothing bounds the queue yet"
+    expect(readStillOpen(`Still open: ${open}`)).toBe(open)
+    expect(readStillOpen("Still open: no limit yet")).toBe("no limit yet")
+  })
+
+  it("outlives the cut of a long note", () => {
+    const note = readNote(
+      say(`Cause: ${"word ".repeat(600)}\nStill open: the cause.`),
+    )
+    expect(note!.length).toBeLessThanOrEqual(2000)
+    expect(readStillOpen(note)).toBe("the cause.")
   })
 })
 
