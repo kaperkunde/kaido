@@ -257,7 +257,7 @@ describe("the GitHub adapter", () => {
       commit: {
         message: "Fix it",
         ...(login ? { committer: { date: "2026-12-20T10:00:00Z" } } : {}),
-        verification: { verified },
+        verification: { verified, reason: verified ? "valid" : "unsigned" },
       },
     })
     let more = false
@@ -286,6 +286,7 @@ describe("the GitHub adapter", () => {
           author: null,
           committer: null,
           verified: false,
+          unsigned: true,
           message: "Fix it",
         },
       ],

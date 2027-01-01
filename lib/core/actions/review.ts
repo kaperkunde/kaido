@@ -839,7 +839,7 @@ export const approveSuggestion = defineAction({
     delivery: deliverySchema
       .optional()
       .describe(
-        "For a suggested fix: how it lands, instead of what is suggested. merge_dev only where fixRepos (get_issue with repos) offers it.",
+        "For a suggested fix, offer both choices where fixRepos.delivery is present. Use pr for manual review or merge_dev to merge into targetBranch after checks pass, only with explicit approval. Omitted keeps the suggestion.",
       ),
     reads: z
       .array(z.string().trim().min(3).max(201))

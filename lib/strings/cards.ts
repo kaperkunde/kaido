@@ -18,6 +18,9 @@ export const BUTTON = {
   notYet: "Not yet",
   triage: "Triage",
   fix: "Fix",
+  fixPr: "Fix and leave for review",
+  fixMerge: (branch: string) =>
+    `Fix and merge into ${branch} after checks pass`,
   close: "Close",
   ignore: "Ignore version",
   hold: "Hold",

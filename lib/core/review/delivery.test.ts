@@ -266,6 +266,30 @@ describe("settings that change before the run is queued", () => {
     expect(await approve(at)).toMatchObject({ ok: true, delivery: "pr" })
   })
 
+  it("restores normal merging on explicit approval even when rules cannot choose", async () => {
+    const at = await waiting()
+    await suggest(at, "pr")
+    await settings(at.repo.id, {
+      strategy: "merge_dev",
+      rulesChooseDelivery: false,
+    })
+    expect(
+      await executeAction(getIssue, at.ctx, {
+        number: at.issue.number,
+        repos: ["fixRepos"],
+      }),
+    ).toMatchObject({
+      fixRepos: [{ delivery: { default: "merge_dev", targetBranch: "dev" } }],
+    })
+    expect(await approve(at, { delivery: "merge_dev" })).toMatchObject({
+      ok: true,
+      delivery: "merge_dev",
+    })
+    expect(await runs(at.issue.id)).toMatchObject([
+      { strategy: "merge_dev", deliveryByRules: false },
+    ])
+  })
+
   it("holds a retried run against the settings again", async () => {
     const at = await setUp()
     await review(at, { delivery: "merge_dev" })

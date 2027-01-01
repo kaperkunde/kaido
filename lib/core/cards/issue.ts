@@ -407,7 +407,11 @@ function leakConfirm(
 }
 
 /** How a fix in this repository goes: its act, and what is asked before. */
-function fixIn(facts: IssueCardFacts, repoId: string): Omit<Choice, "label"> {
+function fixIn(
+  facts: IssueCardFacts,
+  repoId: string,
+  picked?: "pr" | "merge_dev",
+): Omit<Choice, "label"> {
   const { item, deliveries } = facts
   const { number, recommended, askedBy } = item
   const suggested =
@@ -423,7 +427,8 @@ function fixIn(facts: IssueCardFacts, repoId: string): Omit<Choice, "label"> {
   // A suggestion's delivery first: a trusted request's never merges.
   const lands = landing(
     setup,
-    suggested?.delivery ??
+    picked ??
+      suggested?.delivery ??
       (asked && asked.strategy !== "branch_only" ? asked.strategy : undefined),
   )
   const choosable = item.fixRepos.find((repo) => repo.id === repoId)?.delivery
@@ -591,6 +596,7 @@ const isFixed = (decision: Decision | null) =>
 function suggested(facts: IssueCardFacts): {
   question: string
   button: CardButton
+  alternative?: CardButton
   covers: CardButton["kind"][]
 } | null {
   const { item, move } = facts
@@ -619,6 +625,29 @@ function suggested(facts: IssueCardFacts): {
         }
       }
       const button = fixButton(facts, "answer")
+      const id = recommended.repoId
+      const repo = facts.deliveries[id]
+      if (
+        button?.act?.do === "approve" &&
+        repo?.targetBranch &&
+        button.act.delivery &&
+        facts.fixedIn !== id &&
+        !item.askedBy?.resumes
+      ) {
+        const option = (pick: "pr" | "merge_dev"): CardButton => ({
+          kind: "answer",
+          label:
+            pick === "pr" ? BUTTON.fixPr : BUTTON.fixMerge(repo.targetBranch!),
+          ...fixIn(facts, id, pick),
+        })
+        const merge = button.act.delivery === "merge_dev"
+        return {
+          question: QUESTION.fix,
+          button: option(merge ? "merge_dev" : "pr"),
+          alternative: option(merge ? "pr" : "merge_dev"),
+          covers: ["fix"],
+        }
+      }
       return (
         button && {
           question:
@@ -899,6 +928,7 @@ function questioned(facts: IssueCardFacts): Asked {
       question: own && (written ?? own.question),
       answers: [
         ...(own ? [own.button] : []),
+        ...(own?.alternative ? [own.alternative] : []),
         ...(asksRest
           ? [
               actButton("answer", BUTTON.closeRest, {

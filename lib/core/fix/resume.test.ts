@@ -1357,6 +1357,32 @@ const isMerged = () => fakes.forge.pullRequests.some((pr) => pr.merged)
 describe("commits of somebody else on a branch that Kaido merges", () => {
   const byClaude = { author: "claude", committer: "claude" }
 
+  it.each([true, false])(
+    "asks once for signatures and requires a verified replacement (%s)",
+    async (signed) => {
+      const at = await setUp({ strategy: "merge_dev", targetBranch: "dev" })
+      await pass()
+      const original = await read(at.id)
+      const unsigned = { ...byClaude, verified: false, unsigned: true }
+      commits(at, "main", "bad", unsigned)
+      await push(at, at.id, "bad")
+      await pass()
+      expect(await read(at.id)).toMatchObject({
+        state: "session_running",
+        headSha: null,
+        sessionId: original.sessionId,
+      })
+      expect((await session(at.id)).messages.at(-1)).toContain(CHECKS.sign)
+      commits(at, "main", "replacement", signed ? byClaude : unsigned)
+      await push(at, at.id, "replacement")
+      await pass()
+      await pass(5)
+      expect(isMerged()).toBe(signed)
+      if (!signed)
+        expect((await read(at.id)).outcome).toBe(CHECKS.stillUnsigned)
+    },
+  )
+
   async function waits() {
     const at = await setUp({ strategy: "merge_dev", targetBranch: "dev" })
     await pass()

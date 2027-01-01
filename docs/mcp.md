@@ -293,7 +293,12 @@ merge, never for `branch_only`), a fix verdict may carry `delivery`: `pr` or
 kind of issue lands. `get_issue` and `list_review_queue` show it in the
 suggestion and in `fixRepos` (in `get_issue` only when `repos` names it);
 `approve_review` and `set_verdict` take it, and answer how the queued fix lands. A `merge_dev` that the repository no longer
-allows falls back to its strategy; a `pr` stays a `pr`.
+allows falls back to its strategy. A `pr` stays a `pr`.
+
+When approving a fix, offer both choices where `fixRepos.delivery` is present.
+This includes repositories that normally merge even when triage cannot choose.
+Pass `delivery: "merge_dev"` to merge after checks pass or `delivery: "pr"`
+to leave the merge for review. Omitting it keeps the suggestion.
 
 Every change to the rules, the instructions for the fixer (general and of a
 repository) and the pull request rule is kept: `list_rule_changes` says who made

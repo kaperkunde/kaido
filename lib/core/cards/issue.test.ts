@@ -288,6 +288,39 @@ describe("the buttons of an issue", () => {
     ])
   })
 
+  it("lets a reviewer restore automatic merging on a suggested manual review", () => {
+    const { answers } = card(
+      state("needs_you", "question"),
+      {
+        ask: ask(),
+        fixRepos: [
+          {
+            id: "r1",
+            fullName: "acme/shop",
+            delivery: { default: "merge_dev", targetBranch: "dev" },
+          },
+        ],
+        recommended: { kind: "fix", repoId: "r1", delivery: "pr" },
+      },
+      {
+        deliveries: {
+          r1: {
+            strategy: "merge_dev",
+            targetBranch: "dev",
+            rulesChooseDelivery: false,
+          },
+        },
+      },
+    )
+    expect(answers.map((b) => b.act)).toMatchObject([
+      { do: "approve", delivery: "pr" },
+      { do: "approve", delivery: "merge_dev" },
+    ])
+    expect(answers[1]?.act && answers[1].confirm?.text).toContain(
+      "merges into dev",
+    )
+  })
+
   it("asks once more before a fix that merges by itself", () => {
     const { answers } = card(
       state("needs_you", "question"),
