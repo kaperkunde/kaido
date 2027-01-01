@@ -531,6 +531,43 @@ model Organization {
   pcpProposal       PcpProposal?
   toolProposals     ToolProposal[]
   adminMails        AdminMail[]
+  ruleChanges       RuleChange[]
+}
+
+enum RuleKind {
+  /// Organization.rules and App.rules.
+  triage
+  /// Organization.fixInstructions and Repo.fixerInstructions.
+  fixer
+  /// Organization.pullRule and App.pullRule.
+  pulls
+}
+
+/// One change to what the team tells triage or the fixer in its own words
+/// (lib/core/rules/history.ts). With neither app nor repo it is the
+/// organization's text.
+model RuleChange {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  kind      RuleKind
+  appId     String?
+  app       App?         @relation(fields: [appId], references: [id], onDelete: Cascade)
+  repoId    String?
+  repo      Repo?        @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  before    String
+  after     String
+  byName    String
+  viaMcp    Boolean      @default(false)
+  /// The agent's or the access token's name, as it was. Untrusted.
+  client    String?
+  /// The RuleChange whose `before` this put back.
+  undoOf    String?
+  createdAt DateTime     @default(now())
+
+  @@index([orgId, createdAt])
+  @@index([appId])
+  @@index([repoId])
 }
 
 /// The PCP an admin connected (lib/core/pcp): fixers use its tools through
@@ -642,6 +679,7 @@ model App {
   problemsOf      InstallSettings[]
   /// Those a person allowed for good.
   allowedTools    AllowedTool[]
+  ruleChanges     RuleChange[]
 
   @@unique([orgId, slug])
 }
@@ -862,6 +900,7 @@ model Repo {
   pullHolds           PullHold[]
   messages            Message[]
   forgePosts          ForgePost[]
+  ruleChanges         RuleChange[]
 
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])

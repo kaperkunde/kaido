@@ -10,6 +10,7 @@ import { useId, useState } from "react"
 
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
+import { useDraft } from "@/components/rules/use-draft"
 import { updatePullRuleAction } from "@/lib/actions/pulls"
 import { PULL_RULE } from "@/lib/strings/pulls"
 
@@ -17,7 +18,7 @@ type AppRule = { slug: string; name: string; rule: string }
 
 /** What one app adds for its repositories. */
 function AppRuleField({ app }: { app: AppRule }) {
-  const [text, setText] = useState(app.rule)
+  const [text, setText] = useDraft(app.rule)
   const [saved, setSaved] = useState(false)
   const { pending, error, run } = useRun()
   return (
@@ -189,7 +190,7 @@ export function PullRuleForm({
   nextScheduledSlotAt: string | null
 }) {
   const id = useId()
-  const [text, setText] = useState(rule)
+  const [text, setText] = useDraft(rule)
   const [saved, setSaved] = useState(false)
   const { pending, error, run } = useRun()
 
@@ -197,7 +198,7 @@ export function PullRuleForm({
     run(
       () => updatePullRuleAction({ rule: value }),
       () => {
-        setText(value || defaultRule)
+        if (!value) setText(null)
         setSaved(true)
       },
     )

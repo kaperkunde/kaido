@@ -47,6 +47,7 @@ import {
   waitsOutside,
 } from "@/lib/core/pulls/store"
 import { DECISIONS, KINDS, triagePulls } from "@/lib/core/pulls/triage"
+import { authorOf, saveRules, setRules } from "@/lib/core/rules/history"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { PullRunState, PullVerdict } from "@/lib/generated/prisma/enums"
 import { PULL_RUN, PULLS } from "@/lib/strings/pulls"
@@ -845,22 +846,33 @@ export const updatePullRule = defineAction({
       ) {
         return fail("INVALID", PULLS.appRuleOnly)
       }
-      const { count } = await ctx.db.app.updateMany({
-        where: { orgId: org.orgId, slug: input.app },
-        data: { pullRule: cleanRule(input.rule) },
+      const app = await ctx.db.app.findUnique({
+        where: { orgId_slug: { orgId: org.orgId, slug: input.app } },
+        select: { id: true },
       })
-      return count > 0
-        ? ok({ done: true })
-        : fail("NOT_FOUND", PULLS.noApp(input.app))
+      if (!app) return fail("NOT_FOUND", PULLS.noApp(input.app))
+      await saveRules(
+        ctx.db,
+        { orgId: org.orgId, kind: "pulls", appId: app.id },
+        cleanRule(input.rule),
+        await authorOf(ctx),
+      )
+      return ok({ done: true })
     }
-    await ctx.db.organization.update({
-      where: { id: org.orgId },
-      data: {
-        pullCare: input.enabled,
-        pullJudge: input.mayMergeAndClose,
-        pullRunsPerDay: input.scheduledRunsPerDay,
-        pullRule: input.rule === undefined ? undefined : storedRule(input.rule),
-      },
+    const { rule } = input
+    const by = await authorOf(ctx)
+    await ctx.db.$transaction(async (tx) => {
+      await tx.organization.update({
+        where: { id: org.orgId },
+        data: {
+          pullCare: input.enabled,
+          pullJudge: input.mayMergeAndClose,
+          pullRunsPerDay: input.scheduledRunsPerDay,
+        },
+      })
+      if (rule === undefined) return
+      const ref = { orgId: org.orgId, kind: "pulls" } as const
+      await setRules(tx, ref, storedRule(rule), by)
     })
     return ok({ done: true })
   },

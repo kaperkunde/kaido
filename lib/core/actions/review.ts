@@ -54,6 +54,7 @@ import {
 import { llmConfig } from "@/lib/core/review/llm"
 import { PROGRESS_STATES } from "@/lib/core/review/progress"
 import { reviewIssue, startReviewRun } from "@/lib/core/review/run"
+import { authorOf, saveRules } from "@/lib/core/rules/history"
 import { TRIAGE_ACTIVE, triageOff } from "@/lib/core/review/session-queue"
 import { ranOnView } from "@/lib/core/fix/ran-on"
 import { isTimeZone, scheduleView } from "@/lib/core/review/schedule"
@@ -1497,7 +1498,9 @@ export const getRules = defineAction({
 const rules = z
   .string()
   .max(RULES_MAX)
-  .describe("Plain prose. Replaces what is there.")
+  .describe(
+    "Plain prose. Replaces what is there; list_rule_changes keeps that.",
+  )
 
 export const updateOrgRules = defineAction({
   name: "update_org_rules",
@@ -1511,10 +1514,12 @@ export const updateOrgRules = defineAction({
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    await ctx.db.organization.update({
-      where: { id: org.orgId },
-      data: { rules: input.rules },
-    })
+    await saveRules(
+      ctx.db,
+      { orgId: org.orgId, kind: "triage" },
+      input.rules,
+      await authorOf(ctx),
+    )
     return ok({ done: true })
   },
 })
@@ -1531,10 +1536,12 @@ export const updateAppRules = defineAction({
   async run(ctx, input) {
     const found = await findAppRow(ctx, input.app)
     if (!found.ok) return found
-    await ctx.db.app.update({
-      where: { id: found.app.id },
-      data: { rules: input.rules },
-    })
+    await saveRules(
+      ctx.db,
+      { orgId: found.app.orgId, kind: "triage", appId: found.app.id },
+      input.rules,
+      await authorOf(ctx),
+    )
     return ok({ done: true })
   },
 })

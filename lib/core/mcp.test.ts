@@ -121,7 +121,9 @@ describe("the MCP endpoint", () => {
     const row = await test.db.adminToken.create({
       data: { name: "CI", userId: admin.id, tokenHash: hash, prefix },
     })
-    expect(await call(`Bearer ${token}`)).toHaveProperty("caller")
+    expect(await call(`Bearer ${token}`)).toMatchObject({
+      caller: { clientId: `admin-token:${row.id}` },
+    })
     await test.db.adminToken.update({
       where: { id: row.id },
       data: { revokedAt: new Date() },
@@ -213,7 +215,9 @@ describe("the MCP endpoint", () => {
     ).json()) as { access_token: string; refresh_token?: string }
     expect(tokens.refresh_token).toBeTruthy()
 
-    expect(await call(`Bearer ${tokens.access_token}`)).toHaveProperty("caller")
+    expect(await call(`Bearer ${tokens.access_token}`)).toMatchObject({
+      caller: { clientId: client.client_id },
+    })
     await test.db.oauthConsent.deleteMany()
     expect(await call(`Bearer ${tokens.access_token}`)).toHaveProperty(
       "response",

@@ -18,6 +18,8 @@ export type ActionCtx = {
   now: Date
   /** Set when an agent asks, not a person in a browser. */
   door?: "mcp"
+  /** Which agent or access token that is, see lib/core/mcp-client.ts. */
+  clientId?: string
 }
 
 export type ActionSpec<I extends z.ZodObject, O extends z.ZodObject> = {

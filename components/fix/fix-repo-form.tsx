@@ -11,6 +11,7 @@ import { Switch } from "@kaperkunde/ui/switch"
 import { useRouter } from "next/navigation"
 import { useActionState, useEffect, useState } from "react"
 
+import { useDraft } from "@/components/rules/use-draft"
 import { updateFixSetupAction } from "@/lib/actions/fix"
 import type { FixStrategy } from "@/lib/generated/prisma/enums"
 import { BATCH_SETUP } from "@/lib/strings/batches"
@@ -95,7 +96,6 @@ export function FixRepoForm({
     mergeWorkflows: repo.mergeWorkflows,
     judgeWorkflows: repo.judgeWorkflows,
     environmentId: repo.environmentId ?? "",
-    instructions: repo.instructions,
     parallelFixes: repo.parallelFixes,
     batching: repo.batching,
     batchMax: repo.batchMax,
@@ -105,6 +105,7 @@ export function FixRepoForm({
   }
   const [changed, setChanged] = useState<Partial<typeof stored>>({})
   const form = { ...stored, ...changed }
+  const [instructions, setInstructions] = useDraft(repo.instructions)
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setChanged((current) => ({ ...current, [key]: value }))
 
@@ -463,7 +464,7 @@ export function FixRepoForm({
 
       <Disclosure
         title={INSTRUCTIONS.label}
-        description={form.instructions.trim() ? SETUP.set : SETUP.none}
+        description={instructions.trim() ? SETUP.set : SETUP.none}
         defaultOpen={Boolean(errorOf("instructions"))}
       >
         <Field
@@ -477,8 +478,8 @@ export function FixRepoForm({
             name="instructions"
             rows={5}
             maxLength={4000}
-            value={form.instructions}
-            onChange={(event) => set("instructions", event.target.value)}
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
           />
         </Field>
       </Disclosure>

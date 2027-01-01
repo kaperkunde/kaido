@@ -5,6 +5,7 @@ import { LIVE } from "@/lib/core/apps/live"
 import { tryBatching } from "@/lib/core/batches/control"
 import { isProven, trialView, workflowLines } from "@/lib/core/batches/view"
 import { usedBy } from "@/lib/core/repos/links"
+import { authorOf, saveRules } from "@/lib/core/rules/history"
 import {
   defineAction,
   requireOrg,
@@ -858,6 +859,10 @@ export const updateFixSetup = defineAction({
         input.environmentId === undefined
           ? undefined
           : input.environmentId || null,
+      instructions:
+        input.instructions === undefined
+          ? undefined
+          : { text: input.instructions, by: await authorOf(ctx) },
       orgId: org.orgId,
     })
   },
@@ -921,10 +926,12 @@ export const updateGeneralInstructions = defineAction({
   async run(ctx, input) {
     const org = await requireOrg(ctx)
     if (!org.ok) return org
-    await ctx.db.organization.update({
-      where: { id: org.orgId },
-      data: { fixInstructions: input.instructions },
-    })
+    await saveRules(
+      ctx.db,
+      { orgId: org.orgId, kind: "fixer" },
+      input.instructions,
+      await authorOf(ctx),
+    )
     return ok({ done: true })
   },
 })

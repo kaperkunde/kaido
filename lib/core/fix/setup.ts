@@ -4,6 +4,7 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { isProven } from "@/lib/core/batches/view"
 import { forgeFor } from "@/lib/core/forge"
 import { sameRepo } from "@/lib/core/repos/reads"
+import { setRules, type Author } from "@/lib/core/rules/history"
 import type { Db } from "@/lib/db"
 import type { FixStrategy, ForgeProvider } from "@/lib/generated/prisma/enums"
 import { BATCH } from "@/lib/strings/batches"
@@ -69,7 +70,7 @@ export type FixSetupInput = {
   providerEnvironments?: Record<string, string | null>
   /** 1 to 5. */
   parallelFixes?: number
-  instructions?: string
+  instructions?: { text: string; by: Author }
   batching?: boolean
   /** 1 to 10. */
   batchMax?: number
@@ -220,33 +221,36 @@ export async function saveFixSetup(
       }).filter(([, environment]) => environment),
     )
 
-  await db.repo.update({
-    where: { id: repo.id },
-    data: {
-      fixingEnabled: input.enabled,
-      strategy: input.strategy,
-      baseBranch: input.baseBranch,
-      targetBranch: input.targetBranch === undefined ? undefined : targetBranch,
-      rulesChooseDelivery,
-      redGreen,
-      onlyReproduced,
-      requiredChecks: input.requiredChecks,
-      checkMinutes: input.checkMinutes,
-      protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
-      mergeWorkflows: input.mergeWorkflows,
-      judgeWorkflows,
-      fixerEnvironmentId: input.environmentId,
-      fixerEnvironments: environments,
-      fixerInstructions: input.instructions,
-      parallelFixes: input.parallelFixes,
-      batching,
-      batchMax: input.batchMax,
-      slowChecks,
-      companions: companions.names,
-      companionsInSession:
-        companions.names.length > 0 &&
-        (input.companionsInSession ?? repo.companionsInSession),
-    },
+  const data = {
+    fixingEnabled: input.enabled,
+    strategy: input.strategy,
+    baseBranch: input.baseBranch,
+    targetBranch: input.targetBranch === undefined ? undefined : targetBranch,
+    rulesChooseDelivery,
+    redGreen,
+    onlyReproduced,
+    requiredChecks: input.requiredChecks,
+    checkMinutes: input.checkMinutes,
+    protectedPaths: input.protectedPaths ?? protectedPathsOf(repo),
+    mergeWorkflows: input.mergeWorkflows,
+    judgeWorkflows,
+    fixerEnvironmentId: input.environmentId,
+    fixerEnvironments: environments,
+    parallelFixes: input.parallelFixes,
+    batching,
+    batchMax: input.batchMax,
+    slowChecks,
+    companions: companions.names,
+    companionsInSession:
+      companions.names.length > 0 &&
+      (input.companionsInSession ?? repo.companionsInSession),
+  }
+  const { instructions } = input
+  await db.$transaction(async (tx) => {
+    await tx.repo.update({ where: { id: repo.id }, data })
+    if (!instructions) return
+    const ref = { orgId: repo.orgId, kind: "fixer", repoId: repo.id } as const
+    await setRules(tx, ref, instructions.text, instructions.by)
   })
   return ok({ repoId: repo.id })
 }

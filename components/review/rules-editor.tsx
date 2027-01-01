@@ -6,6 +6,7 @@ import { Textarea } from "@kaperkunde/ui/input"
 import { Switch } from "@kaperkunde/ui/switch"
 import { useId, useState } from "react"
 
+import { useDraft } from "@/components/rules/use-draft"
 import {
   setAlwaysReviewFixesAction,
   updateAppRulesAction,
@@ -29,7 +30,7 @@ export function RulesEditor({
   app?: { slug: string; alwaysReviewFixes: boolean }
 }) {
   const id = useId()
-  const [text, setText] = useState(rules)
+  const [text, setText] = useDraft(rules)
   const [saved, setSaved] = useState(false)
   const { pending, error, run } = useRun()
 

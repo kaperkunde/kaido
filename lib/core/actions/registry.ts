@@ -18,6 +18,7 @@ import { actions as pcp, connecting } from "./pcp"
 import { actions as pulls } from "./pulls"
 import { actions as reads } from "./reads"
 import { actions as review } from "./review"
+import { actions as rules } from "./rules"
 import { actions as trust } from "./trust"
 
 /** Every admin action. The UI binds each; MCP serves `servedActions`. */
@@ -26,6 +27,7 @@ export const registry: readonly AnyAction[] = [
   ...apps,
   ...intake,
   ...review,
+  ...rules,
   ...chat,
   ...forge,
   ...fix,

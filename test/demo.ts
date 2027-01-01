@@ -77,6 +77,18 @@ export async function seedDemo(db: Db): Promise<void> {
     rules: "Fix bugs in the checkout first. Ask before removing a feature.",
     triageBy: "sessions",
   })
+  await db.ruleChange.create({
+    data: {
+      orgId: org.id,
+      kind: "triage",
+      before: "Fix bugs in the checkout first.",
+      after: org.rules,
+      byName: ADMIN.name,
+      viaMcp: true,
+      client: "Claude Code",
+      createdAt: ago(30),
+    },
+  })
   const app = await makeApp(db, {
     orgId: org.id,
     slug: "shop",

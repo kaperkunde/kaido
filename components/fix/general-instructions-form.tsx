@@ -8,6 +8,7 @@ import { useId, useState } from "react"
 
 import { TARGET } from "@/components/review/target"
 import { useRun } from "@/components/review/use-run"
+import { useDraft } from "@/components/rules/use-draft"
 import { updateGeneralInstructionsAction } from "@/lib/actions/fix"
 import { INSTRUCTIONS } from "@/lib/strings/fix"
 
@@ -23,7 +24,7 @@ export function GeneralInstructionsForm({
   max: number
 }) {
   const id = useId()
-  const [text, setText] = useState(instructions)
+  const [text, setText] = useDraft(instructions)
   const [saved, setSaved] = useState(false)
   const { pending, error, run } = useRun()
   return (

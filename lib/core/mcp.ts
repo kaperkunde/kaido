@@ -17,7 +17,7 @@ import { mended } from "@/lib/core/mending"
 
 /** The MCP server, built from the action registry. */
 
-export type McpCaller = Pick<ActionCtx, "db" | "admin">
+export type McpCaller = Pick<ActionCtx, "db" | "admin" | "clientId">
 
 const organization = z
   .string()
