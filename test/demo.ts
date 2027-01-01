@@ -502,6 +502,27 @@ export async function seedDemo(db: Db): Promise<void> {
     labels: [],
     conflicts: false,
   }
+  await db.branchRead.create({
+    data: { repoId: repo.id, readAt: new Date(now), triedAt: new Date(now) },
+  })
+  await db.leftBranch.createMany({
+    data: [
+      {
+        repoId: repo.id,
+        name: "claude/sort-orders-by-date-k3x9q",
+        sha: "c".repeat(40),
+        headline: "Sort the orders by date",
+        committedAt: ago(50),
+      },
+      {
+        repoId: repo.id,
+        name: "codex/export-invoices",
+        sha: "d".repeat(40),
+        headline: "Export invoices as a file",
+        committedAt: ago(200),
+      },
+    ],
+  })
   await db.pullRequestSnapshot.create({
     data: {
       repoId: repo.id,

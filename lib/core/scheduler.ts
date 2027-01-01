@@ -1,6 +1,7 @@
 import type { Job } from "@kaperkunde/next-kit/scheduler"
 
 import { tick as adminMail } from "@/lib/core/admin-mail/tick"
+import { tick as branches } from "@/lib/core/branches/tick"
 import { tick as fix } from "@/lib/core/fix/tick"
 import { tick as forge } from "@/lib/core/forge/tick"
 import { tick as logs } from "@/lib/core/intake/logs"
@@ -31,6 +32,7 @@ const OTHERS: Areas = {
   main,
   outages,
   logs,
+  branches,
 }
 const ADMINS: Areas = { adminMail }
 const KEPT_MS = 7 * 24 * 60 * 60 * 1000

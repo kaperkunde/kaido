@@ -18,7 +18,8 @@ import { activeKey, movePull } from "./store"
 /**
  * Closing a pull request without a merge. The fixer or Renovate can say that
  * it has no use any more. A person closes it, or Kaido where the fixer is sure
- * and nobody could want it kept. Its branch stays.
+ * and nobody could want it kept. Its branch stays (but see
+ * lib/core/branches/clean.ts).
  */
 
 type Seen = Extract<Awaited<ReturnType<typeof look>>, { ok: true }>

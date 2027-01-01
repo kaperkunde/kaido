@@ -21,6 +21,7 @@ import {
 } from "./events"
 import { describeGithubFailure, readGithubBranches } from "./branches"
 import { searchGithubFiles } from "./files"
+import { listGithubBranches } from "./refs"
 import { readGithubTexts } from "./texts"
 import { readGithubHistory } from "./history"
 import { listGithubPulls } from "./pulls"
@@ -695,6 +696,40 @@ export function githubAdapter({
         { sha: made.sha, force: false },
       )
       return moved.ok ? ok({ sha: made.sha }) : moved
+    },
+
+    listBranches: (repo) => listGithubBranches(client, repo),
+
+    async readBranchUse(repo, name) {
+      const about = await call<{ default_branch: string }>("GET", repo, "")
+      if (!about.ok) return about
+      const openPull = async (query: Record<string, string>) =>
+        call<unknown[]>(
+          "GET",
+          repo,
+          `/pulls?${new URLSearchParams({ state: "open", per_page: "1", ...query })}`,
+        )
+      const from = await openPull({ head: `${repo.split("/")[0]}:${name}` })
+      if (!from.ok) return from
+      const into = await openPull({ base: name })
+      if (!into.ok) return into
+      // Last, so that the commit is as new as can be.
+      const found = await call<{ protected: boolean; commit: { sha: string } }>(
+        "GET",
+        repo,
+        `/branches/${encodeURIComponent(name)}`,
+      )
+      if (!found.ok) {
+        return found.code === "NOT_FOUND" ? ok({ use: null }) : found
+      }
+      return ok({
+        use: {
+          sha: found.data.commit.sha,
+          isDefault: about.data.default_branch === name,
+          isProtected: found.data.protected,
+          openPull: from.data.length + into.data.length > 0,
+        },
+      })
     },
 
     async deleteBranch(repo, name) {

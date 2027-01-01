@@ -224,6 +224,8 @@ export function forgejoAdapter(client: ForgeClient): ForgeAdapter {
     createFirstCommit: unavailable,
     pushEmpty: unavailable,
     deleteBranch: unavailable,
+    listBranches: unavailable,
+    readBranchUse: unavailable,
     mergeBranch: unavailable,
     addLabels: unavailable,
     findUser: unavailable,

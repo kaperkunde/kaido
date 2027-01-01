@@ -199,7 +199,8 @@ export const CONFIRM = {
   neverRan: (names: string[]) => `These checks never ran: ${names.join(", ")}.`,
   tooYoung:
     "The update is not old enough for Renovate yet. That wait is there because a bad release is often found in its first days.",
-  closePull: "It is closed without a merge. The branch stays.",
+  closePull:
+    "It is closed without a merge. The branch stays while it has commits that were not merged.",
   always:
     "Then this tool runs with any arguments and without asking, for every fix of this app.",
   wholeCall: (tool: string) => `The tool is ${tool}. This is the whole call:`,
