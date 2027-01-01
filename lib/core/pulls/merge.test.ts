@@ -672,8 +672,31 @@ describe("checks that wait for a machine", () => {
       { requiredChecks: ["test"] },
     )
     await press(other.repo)
+    set(ciCheck("passed", "other"))
+    await bench.pass()
     await bench.pass(61)
     expect((await bench.run(other.repo.id)).state).toBe("stopped")
+  })
+
+  it("keep a merge whose required check needs a queued one", async () => {
+    const required = { requiredChecks: ["test"] }
+    const { repo } = await setUp({ checks: [queued("build")] }, required)
+    await press(repo)
+    for (let hour = 0; hour < 5; hour++) await bench.pass(60)
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "checking",
+      awaits: { names: ["test"], queued: true },
+    })
+    set(ciCheck("passed", "build"), ciCheck("passed"))
+    await bench.pass()
+    expect((await bench.run(repo.id)).state).toBe("merged")
+
+    const never = await setUp({ checks: [queued("build")] }, required)
+    await press(never.repo)
+    await bench.pass(3 * 24 * 60 + 1)
+    const run = await bench.run(never.repo.id)
+    expect(run.state).toBe("stopped")
+    expect(run.outcome).toContain("No machine picked its tests up")
   })
 
   it("need a person after 3 days, and the merge stays asked", async () => {

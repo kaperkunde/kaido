@@ -221,15 +221,55 @@ describe("a fix whose checks are queued", () => {
     expect(fakes.fixer.sessions.get(run.sessionId!)?.messages).toHaveLength(1)
   })
 
-  it("does not take a required check that never shows for a queued one", async () => {
-    expect(allQueued([queued("other")], ["test"])).toBe(false)
+  it("waits for the job that a missing required check needs", async () => {
+    expect(allQueued([queued("other")], ["test"])).toBe(true)
+    expect(allQueued([queued("a"), check("pending", "b")], ["test"])).toBe(
+      false,
+    )
     expect(allQueued([queued(), check("pending", "other")], ["test"])).toBe(
       true,
     )
     expect(allQueued([check("passed")], [])).toBe(false)
+    const at = await toChecks([queued("build")], { requiredChecks: ["test"] })
+    await hours(5)
+    expect((await read(at.id)).ciState).toBe("waiting for a machine")
+    at.set({ ...check("pending", "build"), startedAt: now })
+    await pass(3)
+    await pass(50)
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    at.set(check("passed", "build"), check("passed"))
+    await pass()
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("waits for it also while another job takes too long", async () => {
+    const stuck = { ...check("pending", "stuck"), startedAt: now }
+    const at = await toChecks([queued("build"), stuck], {
+      requiredChecks: ["test"],
+    })
+    await hours(3)
+    expect((await read(at.id)).state).toBe("waiting_ci")
+    at.set(check("passed", "build"), check("passed"), stuck)
+    await pass()
+    expect((await read(at.id)).state).toBe("merged")
+  })
+
+  it("does not merge where a required check never shows", async () => {
     const at = await toChecks([queued("other")], { requiredChecks: ["test"] })
+    await hours(2)
+    at.set(check("passed", "other"))
+    await pass(3)
     await pass(65)
-    expect((await read(at.id)).outcome).toBe(CHECKS.timedOut)
+    expect(await read(at.id)).toMatchObject({
+      state: "pr_for_human",
+      outcome: CHECKS.timedOut,
+    })
+
+    const never = await toChecks([queued("other")], {
+      requiredChecks: ["test"],
+    })
+    await pass(3 * 24 * 60)
+    expect((await read(never.id)).outcome).toBe(CHECKS.noMachine)
   })
 })
 

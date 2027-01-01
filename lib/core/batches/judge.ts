@@ -1,6 +1,7 @@
 import type { ForgeCheckRun } from "@/lib/core/contracts/forge"
 import { allQueued, checkTime, MAX_QUEUE_MS } from "@/lib/core/fix/free-machine"
 import { CI_SETTLE_MS, NO_CHECKS_MS } from "@/lib/core/fix/machine"
+import { isUnderWay } from "@/lib/core/fix/restart"
 
 export type Judged =
   | { state: "running"; busy: boolean; queued: boolean }
@@ -101,7 +102,24 @@ export function judgeBatch(
     ]),
   ]
   if (names.length > 0) {
-    // A job that needs another one shows only when that is done.
+    // A job that needs another one shows only when that is done, and the other
+    // one may be on no list.
+    const others = runs.filter((run) => !run.skipped && !live.includes(run))
+    const time = { since: at.runningAt, now: at.now, limitMs }
+    const { late } = checkTime(runs, time)
+    const toCome = others.filter(
+      (run) => isUnderWay(run) && !late.includes(run),
+    )
+    if (toCome.length > 0) {
+      const queued = allQueued(others, [])
+      if (since(at.testingAt) < MAX_QUEUE_MS) {
+        return { state: "running", busy: true, queued }
+      }
+      if (queued) return { state: "no_machine" }
+    }
+    if (others.some((run) => waitedInVain(run, at.testingAt))) {
+      return { state: "cut", waited: true }
+    }
     return since(at.busyAt) >= NO_CHECKS_MS
       ? { state: "never", names }
       : { state: "running", busy: false, queued: false }

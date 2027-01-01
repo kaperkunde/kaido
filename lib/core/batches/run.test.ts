@@ -545,6 +545,76 @@ describe("a batch", () => {
     })
   })
 
+  describe("whose slow check needs a job that is on no list", () => {
+    const settings = { requiredChecks: ["lint"] }
+    const lint = ciCheck("passed", "lint")
+    const build = (extra: object = {}) => ({
+      ...ciCheck("pending", "build"),
+      ...extra,
+    })
+
+    it("waits while that is queued and while it runs", async () => {
+      const repo = await setUp([1], settings)
+      e2e = () => [lint, build({ queued: true })]
+      await bench.pass(2)
+      for (let hour = 0; hour < 5; hour++) await bench.pass(60)
+      expect(await batches(repo)).toMatchObject([
+        { state: "testing", queued: true },
+      ])
+      const startedAt = bench.now()
+      e2e = () => [lint, build({ startedAt })]
+      for (let i = 0; i < 5; i++) await bench.pass(10)
+      expect(await states(repo, 1)).toEqual(["checking"])
+      e2e = () => [lint, ciCheck("passed", "build"), ciCheck("passed", "e2e")]
+      await over(repo, 1)
+      expect(await states(repo, 1)).toEqual(["merged"])
+      expect(started()).toBe(1)
+    })
+
+    it.each([
+      ["is done", () => ciCheck("passed", "build")],
+      ["runs too long", () => build()],
+    ])("still stops once that %s and it did not run", async (_, last) => {
+      const repo = await setUp([1], settings)
+      e2e = () => [lint, build({ queued: true })]
+      await bench.pass(2)
+      await bench.pass(60)
+      e2e = () => [lint, last()]
+      for (let i = 0; i < 9; i++) await bench.pass(10)
+      const run = await bench.run(repo.id)
+      expect(run.state).toBe("stopped")
+      expect(run.outcome).toContain("e2e did not run on kaido-batch/main")
+    })
+
+    it("asks a person when no machine took that in 3 days", async () => {
+      const repo = await setUp([1], settings)
+      e2e = () => [lint, build({ queued: true })]
+      await bench.pass(2)
+      await bench.pass(3 * 24 * 60)
+      await bench.pass()
+      const run = await bench.run(repo.id)
+      expect(run.state).toBe("stopped")
+      expect(run.outcome).toContain(BATCH.noMachine)
+    })
+
+    it("is queued again where GitHub cancelled that after a day", async () => {
+      const repo = await setUp([1], settings)
+      e2e = () => [lint, build({ queued: true })]
+      await bench.pass(2)
+      await bench.pass(24 * 60)
+      const finishedAt = bench.now()
+      const cancelled = { ...ciCheck("failed", "build"), cancelled: true }
+      e2e = () => [
+        lint,
+        { ...cancelled, startedAt: finishedAt, finishedAt },
+        { ...ciCheck("passed", "e2e"), skipped: true },
+      ]
+      await bench.pass()
+      expect(started()).toBe(2)
+      expect(await states(repo, 1)).toEqual(["checking"])
+    })
+  })
+
   it("is not built again without end where the target branch keeps moving", async () => {
     const repo = await setUp([1])
     e2e = () => [ciCheck("pending", "e2e")]
