@@ -40,7 +40,11 @@ import { callQuestion, shown } from "./shown"
 export const CALLS_MAX = 100
 /** Waiting for a person at once. */
 const ASKED_MAX = 10
-export const ARGS_MAX = 20_000
+/**
+ * As the card shows them. Room for a task of 64,000 characters for a session
+ * server, where JSON writes a line end or a quote as two, and its other fields.
+ */
+export const ARGS_MAX = 150_000
 const RESULT_MAX = 100_000
 /** A call that runs longer was cut off: its request ends well before. */
 const RUNNING_MS = 5 * 60_000
@@ -167,7 +171,7 @@ export async function askForCall(
   const { tool } = asked
   const args = shownArgs(asked.args)
   if (args.length > ARGS_MAX) {
-    return fail("INVALID", `arguments: at most ${ARGS_MAX} characters`)
+    return fail("INVALID", `arguments: at most ${ARGS_MAX} characters as JSON`)
   }
   // It stands for a value that only PCP knows: the card could not show it.
   if (holdsPcpPlaceholder(asked.args)) {
