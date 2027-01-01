@@ -1000,6 +1000,17 @@ wizard does not take it for the user's own first app.
   `codex/<session id>`, and what it has or does not have counts. Where it does
   not answer, or no branch is known to look for, the run looks again later, and
   after its session's time a person gets it.
+- A provider can lose sight of a turn: the poll is then `unknown`, neither at
+  work nor over (`lib/core/fix/lost-turn.ts`). It counts as at work for ten
+  minutes, in case it is found again. Then last words that are an end Kaido knows
+  still count as the result. Without them the session is cut short: stopped and
+  archived, and a new one is told which branch it had pushed. That branch is not
+  delivered, as it can hold half a fix. A session that ran past its time is cut
+  short too, if another provider can take the run; else a person gets it. After
+  a cut (`ended.cut`) that provider goes last at once, not after two. A run with
+  a pull request of its own keeps its session, and what is pushed is checked. A
+  run on somebody's pull request (`PullRun`) does the same with its one other
+  try. Triage has its own, short time for a session and needs no more.
 - Try again (`again` in the timeline) puts those that failed last, and starts a
   new session elsewhere where the old one only ended with nothing or ran too
   long. A person or an agent can name the provider (`mayTake`); the run waits
@@ -1290,7 +1301,8 @@ wizard does not take it for the user's own first app.
   those until its turn ended, or 6 hours passed (`leftAtWork` in
   `lib/core/fix/left-session.ts`, asked by `runner.ts`). Where the run keeps the
   session, it waits for the end of that turn and then goes on in it. A provider
-  that does not answer holds up nobody.
+  that does not answer, or has lost sight of the turn, holds up nobody: Kaido
+  only tries the stop again.
 - A run at `pr_open` keeps its session until its pull request is merged or
   closed. A comment sends it on. A turn without a new commit (`headSha`) changes
   nothing; with one, the branch is checked as the first time. It never opens a
@@ -2012,6 +2024,14 @@ that fills a seam there must keep honouring its override.
 - A session that is sent on gets a new code, as its machine and that file may be
   gone. The key it had works until it uses the code. Where a session gets no key,
   it says what it has to in its last message.
+- The network of a session's environment is set at its provider, and what it blocks
+  never reaches Kaido. So `lib/core/fix/session-reach.ts` tells by what sessions
+  do. Once two in a row at one environment of a provider ended a turn without
+  having got their key (`SessionReach`), the next ones there get no code and the
+  task of an install that cannot be reached: all rules in it, and no call. The
+  settings show what to allow. One that gets its key ends that. To find out, a
+  session gets a code again once a day, or after `tryKey` of
+  `update_fixer_provider`.
 - The stored task has the code left out, `scrub` takes codes and keys out of a
   session's words, and the database has their hashes. A key works while a session
   of that run is at work, and is deleted when the run ends. A run taken up again

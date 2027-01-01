@@ -23,6 +23,19 @@ export const FIXERS = {
     `${percent}% of its ${budget ? "budget" : "usage limit"} is used.`,
   noUsage: (used: boolean) =>
     `It does not show how much usage is left${used ? "" : ", so it gets no work until you allow that below"}.`,
+  cutOff: {
+    title: "Its sessions cannot reach Kaido",
+    what: (environment: string | null) =>
+      `The last sessions in ${environment ? `the environment ${environment}` : "its default environment"} did not get their key. New ones work without Kaido’s tools and logs, and ask you only when they end.`,
+    fix: (host: string) =>
+      `Allow ${host}, also for POST, in the network settings of that environment at the provider.`,
+    codex:
+      "For Codex cloud: in ChatGPT, open Settings > Codex Cloud > Environments, then Edit in the environment’s … menu. Add it under Network access > Additional allowed domains, and choose Republish.",
+    own: "If the default environment has no such setting, make one of your own and enter it in the repository’s fix setup.",
+    tries: "One session a day tries again by itself.",
+    nextTries: "The next session tries again.",
+    button: "I allowed it, try again",
+  },
   use: "Use it for new runs",
   private: "It may get private repositories",
   privateHint: "And confidential issues.",
@@ -131,6 +144,9 @@ export const FIXERS = {
       .join(" and ")} without a result.`,
   lastSaid: (said: string) => `The last one said: “${said}”`,
   goesElsewhere: "Going on at another provider",
+  turnUnsure: "The provider cannot tell whether the session still works",
+  turnFound: "The provider can tell again how the session is",
+  turnLost: "The provider lost track of the session.",
   tryAt: "Choose provider",
   tryAtTitle: "Try again at which provider?",
   notNow: (name: string) => `${name} cannot take a session now.`,

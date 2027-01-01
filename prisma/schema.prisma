@@ -397,6 +397,22 @@ model FixerConnection {
   updatedAt      DateTime  @default(now()) @updatedAt
 }
 
+/// Where sessions ended without the key for their calls to Kaido, one row for
+/// each environment of a provider (`lib/core/fix/session-reach.ts`). It goes
+/// once a session there gets its key.
+model SessionReach {
+  /// FixerConnection.id, which the one from the environment has without a row.
+  fixerId     String
+  /// As the provider names it. Empty: its default.
+  environment String
+  /// The last ones in a row that missed it: ids of `AskKey`.
+  missed      String[] @default([])
+  /// From then on a session gets a code again, to see whether it works.
+  triesAt     DateTime
+
+  @@id([fixerId, environment])
+}
+
 /// A session provider that was proposed, mostly by an agent. It is an address
 /// alone and does nothing: an admin connects it with its token in the browser,
 /// or discards it. Either way the row goes.

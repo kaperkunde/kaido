@@ -54,6 +54,8 @@ async function halt(
   if (!stop.ok || stop.acknowledged !== false) return "over"
   const poll = await fixer.poll(sessionId)
   if (!poll.ok) return poll.code === "UNAVAILABLE" ? "silent" : "over"
+  // It lost sight of the turn: tried again, but nobody waits for it.
+  if (poll.state === "unknown") return "silent"
   return poll.state === "working" ? "works" : "over"
 }
 

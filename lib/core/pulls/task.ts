@@ -105,6 +105,8 @@ export type PullTaskInput = Instructions & {
   knownStep?: string | null
   /** What Kaido's opinion says is wrong with it, to be put right first. */
   toFix?: string | null
+  /** A session before this one did not finish, and pushed what it had here. */
+  pushed?: string | null
   /** A dependency bot opened it. */
   update?: boolean
   draft: boolean
@@ -258,6 +260,12 @@ export function buildPullTask(input: PullTaskInput): string {
         ]
       : []),
     ...(input.solved ? ["", FINDING.solvedPull] : []),
+    ...(input.pushed
+      ? [
+          "",
+          `An earlier session worked on this and did not finish. It pushed work to the branch \`${input.pushed}\`, which may be incomplete. Look there first, and take over into your own branch what is right.`,
+        ]
+      : []),
     ...(input.toFix
       ? [
           "",

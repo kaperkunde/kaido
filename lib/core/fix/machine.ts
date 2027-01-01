@@ -138,11 +138,13 @@ import { readyBase } from "./empty-repo"
 import {
   emptyOf,
   endedEmpty,
+  leftByCut,
   spentIn,
   whyEmpty,
   whyNoneLeft,
 } from "./elsewhere"
 import { endSession, stopSession } from "./left-session"
+import { readLost } from "./lost-turn"
 import {
   didNotStart,
   MAX_ATTEMPTS,
@@ -215,7 +217,7 @@ import { logsFor } from "./log-call"
 import { findingNeedsPerson, untrustedNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
 import { resumeRun, wakeRepo } from "./queue"
-import { readQuiet } from "./quiet"
+import { readQuiet, saidAfter } from "./quiet"
 import { keptTest, readReproduction } from "./reproduce"
 import {
   failed,
@@ -230,6 +232,7 @@ import {
 import { readProtectedWhy } from "./protected"
 import { judgeScripts, judgeWorkflowChange } from "./workflow-judge"
 import { keyAgain, nextKeyCall } from "./run-key"
+import { noteTurnEnd } from "./session-reach"
 import { hasSessionTools } from "./session-tools"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED, repairsChecks, STARTED } from "./states"
@@ -559,7 +562,7 @@ async function start(
   const checked = run.trustedPerson
     ? await stillTrusted(
         db,
-        run.testResult || run.abandonNote || run.waitNote
+        run.testResult || run.abandonNote || run.waitNote || leftByCut(run)
           ? run
           : { ...run, trustedReportIds: [] },
       )
@@ -661,7 +664,14 @@ async function start(
   const reasoning = (!trusted && verdict?.reasoning) || null
   // One that only reproduces has nothing to ask.
   const askCall =
-    run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
+    run.step === "fix"
+      ? await newAskCall(
+          db,
+          { fixRunId: run.id },
+          { fixerId: seat.id, environment: environmentAt(repo, seat.id) },
+          now,
+        )
+      : null
   const linked = askCall && (await forgeFor(db, run.repoId))
   const endTools = linked?.ok
     ? await hasSessionTools(linked, {
@@ -750,12 +760,12 @@ async function start(
       run.abandonNote ??
       (await askedBefore(db, run, trusted?.map((row) => row.reportId) ?? null)),
     // Nor one that holds another fix's code: this session starts without it.
-    pushed:
-      (run.abandonNote || triedAgain(run)) &&
-      run.branch !== run.testBranch &&
-      !run.buildsOnSha
-        ? run.branch
-        : null,
+    pushed: run.buildsOnSha
+      ? null
+      : (leftByCut(run) ??
+        ((run.abandonNote || triedAgain(run)) && run.branch !== run.testBranch
+          ? run.branch
+          : null)),
     left: left && (await namesPrivate(db, run, left.words)) ? null : left,
     waited: ended && {
       note: run.waitNote!,
@@ -1346,7 +1356,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!starting || (await heldMeanwhile(db, starting, run, now))) return
   // What it asked before the usage limit still stands.
   await mayAskAgain(db, { fixRunId: run.id }, run.limitedAt !== null)
-  const keyCall = await nextKeyCall(db, { fixRunId: run.id })
+  const keyCall = await nextKeyCall(db, { fixRunId: run.id }, now)
   const outside = await outsideWords(db, starting)
   const untoldYet = issue.confidential && !run.toldConfidentialAt
   const replies = await repliesFor(db, starting)
@@ -1516,7 +1526,35 @@ async function recheck(db: Db, run: FixRun, now: Date, reason: string) {
   )
 }
 
-/** Its session had its time. `polled`: the branch it names. */
+/**
+ * Its session did not end by itself: it is stopped, what it pushed is kept, and
+ * a new one goes on from there. `polled`: the branch it names.
+ */
+async function cutShort(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  reason: string,
+  polled: string | undefined,
+  said?: string,
+) {
+  // Nobody waits for what it asked for any more.
+  await cancelAccess(db, run.id, now)
+  if (run.prNumber) {
+    await (await fixerOf(db, run)).stop(run.sessionId!)
+    return recheck(db, run, now, reason)
+  }
+  const branch =
+    run.step === "fix" && !run.buildsOnSha
+      ? ((await leftBehind(db, run, polled)) ?? leftByCut(run))
+      : null
+  return retryOrFail(db, run, now, reason, said, { branch })
+}
+
+/**
+ * Its session had its time, so another provider gets the run. Only where none
+ * can take it does a person. `polled`: the branch it names.
+ */
 async function giveUp(
   db: Db,
   run: FixRun,
@@ -1525,20 +1563,26 @@ async function giveUp(
   polled?: string,
 ) {
   if (run.prNumber) return recheck(db, run, now, reason)
-  return fail(db, run, now, reason, {
+  const at = { id: fixerIdOf(run), spent: spentIn(emptyOf(run)) }
+  if (await takenElsewhere(db, { fix: run }, at, now)) {
+    return cutShort(db, run, now, reason, polled)
+  }
+  await fail(db, run, now, reason, {
     ended: endedEmpty(run, undefined),
     // The next try can be a new session: it goes on from what is there.
     branch:
       run.step === "fix" && !run.buildsOnSha
-        ? await leftBehind(db, run, polled)
+        ? ((await leftBehind(db, run, polled)) ?? leftByCut(run))
         : null,
   })
+  await endSession(db, run, now)
 }
 
 /**
  * Its session ended with nothing, `said` being its last words. A new one
- * starts: at another provider once this one had its tries, and only where no
- * other can take it does a person get the run.
+ * starts: at another provider once this one had its tries, or at once where it
+ * was `cut` short, and only where no other can take it does a person get the
+ * run.
  */
 async function retryOrFail(
   db: Db,
@@ -1546,18 +1590,22 @@ async function retryOrFail(
   now: Date,
   reason: string,
   said?: string,
+  cut?: EndedEmpty["cut"],
 ) {
   if (run.prNumber) return recheck(db, run, now, reason)
-  const ended = endedEmpty(run, said)
+  const ended = { ...endedEmpty(run, said), ...(cut ? { cut } : {}) }
   const all = [...emptyOf(run), ended]
   const spent = spentIn(all)
   const leaves = spent.includes(ended.provider)
   const why = leaves ? whyEmpty(all, reason) : reason
-  if (
-    leaves &&
-    !(await takenElsewhere(db, run, { id: ended.provider, spent }, now))
-  ) {
-    return fail(db, run, now, why, { ended })
+  const branch = cut ? cut.branch : leftByCut(run)
+  const goes =
+    (leaves || cut !== undefined) &&
+    (await takenElsewhere(db, { fix: run }, { id: ended.provider, spent }, now))
+  if (leaves && !goes) {
+    await fail(db, run, now, why, { ended, branch })
+    if (cut) await endSession(db, run, now)
+    return
   }
   const again = await move(
     db,
@@ -1568,15 +1616,19 @@ async function retryOrFail(
       attempts: Math.min(run.attempts, MAX_ATTEMPTS - 1),
       sessionId: null,
       sessionUrl: null,
+      ...(branch ? { branch } : {}),
       error: why,
       blockedOn: null,
     },
     now,
-    leaves ? FIXERS.goesElsewhere : "Trying once more",
+    goes ? FIXERS.goesElsewhere : "Trying once more",
     why,
     { ended },
   )
-  if (again) await archiveSession(db, run)
+  if (!again) return
+  // One that was cut short may still be at work.
+  if (cut) await endSession(db, run, now)
+  else await archiveSession(db, run)
 }
 
 /** A branch name a session may have pushed: never one Kaido merges into. */
@@ -1838,12 +1890,15 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const answer = await fixer.poll(run.sessionId)
   if (!answer.ok) {
     if (!overdue) return waitWith(db, run, now, answer.message)
-    await giveUp(db, run, now, answer.message)
-    // It may work on, unseen. One with a pull request stays the run's own.
-    if (!run.prNumber) await endSession(db, run, now)
-    return
+    return giveUp(db, run, now, answer.message)
   }
-  const polled = await heardReply(db, { fix: run }, answer, now)
+  const { poll: seen, event, lost: cut } = readLost(run, answer, now)
+  if (event) {
+    const noted = await move(db, run, {}, now, event)
+    if (!noted) return
+    run = noted
+  }
+  const polled = await heardReply(db, { fix: run }, seen, now)
   const fresh = heard(run, apart(polled).poll)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { fixRunId: run.id })
@@ -1874,21 +1929,19 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const reported = joined.poll
   const last = reported.lastMessage?.text
   // Its last words are an end Kaido knows.
-  const finished = Boolean(
+  const atEnd = Boolean(
     readAbandon(last) ||
     readReproduction(last) ||
     readNote(last) ||
     readWait(last) ||
     readOutside(last) ||
-    (completing(run) && last?.includes(ASK_MARK)) ||
-    told.length > 0,
+    (completing(run) && last?.includes(ASK_MARK)),
   )
-  const poll = readQuiet(
-    reported,
-    finished && fresh,
-    [toldAt, eventAt(run, LIMIT.stopped)],
-    now,
-  )
+  const finished = atEnd || told.length > 0
+  const since = [toldAt, eventAt(run, LIMIT.stopped)]
+  const poll = readQuiet(reported, finished && fresh, since, now)
+  // What it pushed without a word can be half of it.
+  const lostTurn = cut && !(atEnd && saidAfter(poll, since))
   await noteModel(db, { fix: run }, poll)
   const summary = poll.summary ? oneLine(scrub(poll.summary), 500) : run.summary
   const recorded = await confirmLimit(
@@ -1918,6 +1971,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     const kept = await keepPushed(db, run, now)
     return kept ? hold(db, kept, now, limit) : undefined
   }
+  if (ended && fresh && last) await noteTurnEnd(db, { fixRunId: run.id }, now)
   // Right after it was woken, its record can still be the one from before.
   const tells =
     (ended && fresh) ||
@@ -2001,8 +2055,6 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
         works ? LEFT.tooLong : "The session ran too long.",
         branchToLookFor(poll),
       )
-      // One with a pull request stays the run's own.
-      if (works && !run.prNumber) await endSession(db, run, now)
     } else {
       await move(db, run, { summary, error: null }, now)
     }
@@ -2032,6 +2084,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       const again = form ? askedAgain(run, form) : null
       return pause(db, run, now, again ?? askedFirst(run), poll)
     }
+    if (lost && cut) {
+      const branch = branchToLookFor(poll)
+      return cutShort(db, run, now, FIXERS.turnLost, branch)
+    }
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
 
@@ -2043,7 +2099,13 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!noted) return
     run = noted
   }
-  const missed = await sendMissed(db, run, poll, overdue, now)
+  // The session that follows it gets the comments in its task.
+  if (lostTurn) {
+    const branch = branchToLookFor(poll)
+    return cutShort(db, run, now, FIXERS.turnLost, branch, last)
+  }
+  // One that is lost after it finished is not waited for to take them.
+  const missed = await sendMissed(db, run, poll, overdue || cut, now)
   if (!missed) return
   run = missed
   const said = saidOf(run, last)

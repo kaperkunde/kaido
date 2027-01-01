@@ -520,7 +520,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
             ? "gone"
             : reported in BLOCKED
               ? "blocked"
-              : "working"
+              : reported === "unknown"
+                ? "unknown"
+                : "working"
       const {
         branch,
         pending_note,
@@ -551,7 +553,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         ...(limited && !limitedUntil ? { limited: true } : {}),
         ...(branch
           ? { branch }
-          : pending_note?.trim()
+          : pending_note?.trim() || state === "unknown"
             ? { unsure: await unsureOf(externalId) }
             : {}),
         ...(model ? { model: oneLine(model, 80) } : {}),
