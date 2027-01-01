@@ -47,11 +47,12 @@ export default async function IssuePage({
 }) {
   const number = Number((await params).number)
   const [detail, org] = await Promise.all([
-    runQuery(getIssue, { number }),
+    runQuery(getIssue, { number, repos: ["moveRepos", "fixRepos"] }),
     requireAdmin().then(currentOrg),
   ])
   if (!detail.ok || !org) notFound()
-  const { issue, awaiting, fixRepos, watchers, appChoice } = detail
+  const { issue, awaiting, watchers, appChoice } = detail
+  const { moveRepos = [], fixRepos = [] } = detail
   const provider = issue.provider ?? issue.forgeProvider ?? undefined
   const closed = issue.status === "closed"
   const busy =
@@ -234,7 +235,7 @@ export default async function IssuePage({
 
       {issue.confidential && <ConfidentialLeft left={issue.confidentialLeft} />}
 
-      {!closed && <MoveIssue number={number} repos={detail.moveRepos} />}
+      {!closed && <MoveIssue number={number} repos={moveRepos} />}
 
       {appChoice && !appChoice.undecided && !closed && (
         <MoveToApp number={number} apps={appChoice.apps} />

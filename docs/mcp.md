@@ -70,6 +70,10 @@ reason; `settled` counts them.
 person is asked and Kaido does not go on by itself, with the setting that has
 them asked and its address where one does. Tell the person with the question.
 
+`get_issue` gives its lists of repositories only when `repos` names them, as they
+can be longer than the issue: `moveRepos` (where `move_issue` can take it),
+`fixRepos` (where a fix can be made) and `readRepos` (what a fix may also read).
+
 `leftOut` in `list_pull_requests`, `list_issues` and `list_fix_runs` names what
 belongs in the list but could not be given, and why. It is empty unless
 something is wrong in Kaido.
@@ -112,8 +116,9 @@ a private report and anyone could read it, nothing is saved yet and the answer i
 a warning: show it to the person, and call again with `repeats`, `post` or
 `keep`, as they choose.
 
-Choose a repository from `get_issue.moveRepos` and pass its `id` as `repoId`
-with the issue `number` to `move_issue`. Entries with `fixingEnabled: false`
+Choose a repository from `get_issue.moveRepos` (call `get_issue` with
+`repos: ["moveRepos"]`) and pass its `id` as `repoId` with the issue `number` to
+`move_issue`. Entries with `fixingEnabled: false`
 cannot take a fix until fixing is on there (`update_fix_setup`). An open pull request blocks a move. Otherwise the previous
 run ends, even when waiting for an answer. The new fix keeps the same issue
 when its app uses the repository. When changing apps, reports and watchers
@@ -162,8 +167,8 @@ again, so they are not marked. A verdict can still notify watchers.
 
 A fix may carry `reads`: repositories its session gets beside the one it fixes.
 `get_issue` and `list_review_queue` show the suggested ones, those a fixer asks
-for (`asks`) and all on offer (`readRepos`). `approve_review` takes `reads` to
-replace the suggested ones, `set_verdict` takes them in the decision.
+for (`asks`) and all on offer (`readRepos`, in `get_issue` only when `repos`
+names it). `approve_review` takes `reads` to replace the suggested ones, `set_verdict` takes them in the decision.
 `list_access_requests` shows what fixers ask for while they work.
 `set_read_repository` says what an app's fixes may read and what it holds.
 Without `app` it goes on the organization's list: every fix and pull request
@@ -282,8 +287,8 @@ A repository's `strategy` is what happens to its fixes. With
 merge, never for `branch_only`), a fix verdict may carry `delivery`: `pr` or
 `merge_dev`. Triage sets it only when your rules say how that
 kind of issue lands. `get_issue` and `list_review_queue` show it in the
-suggestion and in `fixRepos`; `approve_review` and `set_verdict` take it, and
-answer how the queued fix lands. A `merge_dev` that the repository no longer
+suggestion and in `fixRepos` (in `get_issue` only when `repos` names it);
+`approve_review` and `set_verdict` take it, and answer how the queued fix lands. A `merge_dev` that the repository no longer
 allows falls back to its strategy; a `pr` stays a `pr`.
 
 Rules for "bugs go to dev, useful features arrive as a pull request":
