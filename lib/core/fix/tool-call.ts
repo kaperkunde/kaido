@@ -45,6 +45,12 @@ import type { AskCall } from "./ask-call"
 
 export type ToolAccess = { url: string; file: string }
 
+/**
+ * More than the longest arguments take (`ARGS_MAX`), also from a client that
+ * writes each character as `\u00e9`, so that their own limit is what counts.
+ */
+const MAX_CALL_BYTES = 1024 * 1024
+
 /** For guessing keys. Sessions may share an address. */
 const IP_LIMIT: RateLimit = { max: 120, windowMs: 60_000 }
 /** Of one run. */
@@ -170,7 +176,7 @@ export async function handleTools(db: Db, request: Request): Promise<Response> {
   const many = limited(`tools:run:${run.id}`, KEY_LIMIT)
   if (many) return many
 
-  const raw = await readBody(request)
+  const raw = await readBody(request, MAX_CALL_BYTES)
   if (raw === null) {
     return problemResponse(413, "INVALID", "The request is too large.")
   }

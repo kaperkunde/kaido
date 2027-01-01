@@ -2158,6 +2158,7 @@ that fills a seam there must keep honouring its override.
   (`shownArgs`), and those bytes are what is sent. So arguments that PCP would
   fill in itself (`{"$result": …}`, its words in brackets) are refused, by the
   check that `@kaperkunde/mcp` keeps beside those forms (`holdsPcpPlaceholder`).
+  They may be long enough for the task of another session (`ARGS_MAX`).
   It also says when a repository of the app is not known to be
   private. Before the call runs, Kaido asks PCP again what the tool does: one
   whose tier or schema changed does not run. After that answer it looks at the

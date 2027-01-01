@@ -33,6 +33,7 @@ import { appTools, restrictTools, turnToolsOn } from "./apps"
 import {
   allowTool,
   approveCall,
+  ARGS_MAX,
   callQuestions,
   callsAsked,
   declineCall,
@@ -167,7 +168,11 @@ async function filedIn(at: Awaited<ReturnType<typeof setUp>>, runId: string) {
 }
 
 let caller = 0
-async function send(key: string | undefined, body: unknown) {
+async function send(
+  key: string | undefined,
+  body: unknown,
+  write: (body: unknown) => string = JSON.stringify,
+) {
   const answer = await handleTools(
     test.db,
     new Request("https://kaido.example/api/v1/tools", {
@@ -176,7 +181,7 @@ async function send(key: string | undefined, body: unknown) {
         ...(key ? { authorization: `Bearer ${key}` } : {}),
         "x-forwarded-for": `192.0.2.${(caller++ % 250) + 1}`,
       },
-      body: JSON.stringify(body),
+      body: write(body),
     }),
   )
   const said = (await answer.json()) as Record<string, string>
@@ -614,6 +619,41 @@ describe("arguments", () => {
     expect((await send(key, { ...FIND, arguments: args })).said.state).toBe(
       "done",
     )
+  })
+
+  /** As clients do that send nothing but ASCII. */
+  const ascii = (body: unknown) =>
+    JSON.stringify(body).replace(
+      /[^\0-\x7f]/g,
+      (one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    )
+
+  it.each([
+    ["letters", "a"],
+    ["line ends", "\n"],
+    ["accents", "é"],
+  ])("may hold a task of 64,000 characters: %s", async (_, character) => {
+    const query = character.repeat(64_000)
+    const args = { query, title: "A long task" }
+    const at = await setUp()
+    await allowTool(test.db, { ...at.of, tool: "docs/find" })
+    const { key } = await fix(at)
+    const { said } = await send(key, { ...FIND, arguments: args }, ascii)
+    expect(said.state).toBe("done")
+    expect(pcp.ran).toMatchObject([{ args }])
+  })
+
+  it("have a limit, which the answer names", async () => {
+    const { key } = await fix(await setUp())
+    const args = { query: "é".repeat(ARGS_MAX) }
+    const { status, said } = await send(
+      key,
+      { ...FIND, arguments: args },
+      ascii,
+    )
+    expect(status).toBe(400)
+    expect(said.detail).toContain(String(ARGS_MAX))
+    expect(await test.db.toolCall.count()).toBe(0)
   })
 })
 
