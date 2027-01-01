@@ -59,7 +59,12 @@ export type NeededTools = z.infer<typeof neededToolsSchema>
 
 const fix = z.object({
   kind: z.literal("fix").describe("Queue a fix run."),
-  repoId: z.string().min(1).describe("A repository with fixing on."),
+  repoId: z
+    .string()
+    .min(1)
+    .describe(
+      "A repository with fixing on, from fixRepos (get_issue with repos).",
+    ),
   delivery: deliverySchema
     .optional()
     .describe(
@@ -68,7 +73,7 @@ const fix = z.object({
   reads: reads
     .optional()
     .describe(
-      "Repositories its session also gets, to read only: ones that get_issue lists in readRepos, or any other the GitHub App can see. Only what the fix cannot do without. Think twice about a private one for a fix in a public repository. Left out: those the run that asked a question had, else none.",
+      "Repositories its session also gets, to read only: ones in readRepos (get_issue with repos), or any other the GitHub App can see. Only what the fix cannot do without. Think twice about a private one for a fix in a public repository. Left out: those the run that asked a question had, else none.",
     ),
   tools: neededToolsSchema
     .optional()

@@ -286,6 +286,7 @@ describe("settings that change before the run is queued", () => {
     await suggest(at, "merge_dev")
     const detail = await executeAction(getIssue, at.ctx, {
       number: at.issue.number,
+      repos: ["fixRepos"],
     })
     expect(detail).toMatchObject({
       awaiting: { recommended: { delivery: "merge_dev" } },

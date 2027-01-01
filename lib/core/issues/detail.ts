@@ -64,12 +64,21 @@ async function carriesOf(db: Db, { id, orgId }: { id: string; orgId: string }) {
   )
 }
 
-export async function issueDetail(db: Db, issueId: string, now = new Date()) {
+/** Long where there are many repositories, so each is given only on request. */
+export const REPO_LISTS = ["moveRepos", "fixRepos", "readRepos"] as const
+export type RepoList = (typeof REPO_LISTS)[number]
+
+export async function issueDetail(
+  db: Db,
+  issueId: string,
+  now = new Date(),
+  lists: readonly RepoList[] = [],
+) {
   const row = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
     include: rowInclude,
   })
-  const [full, reports, watchers, activity, names, repos] = await Promise.all([
+  const [full, reports, watchers, activity, names] = await Promise.all([
     db.issue.findUniqueOrThrow({
       where: { id: issueId },
       include: {
@@ -103,7 +112,6 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
       },
     }),
     repoNames(db, row.orgId),
-    fixRepos(db, row.appId),
   ])
 
   const numbers = new Map(
@@ -270,9 +278,13 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
           }
         : null,
     })),
-    moveRepos: row.status === "closed" ? [] : await moveChoices(db, row),
-    fixRepos: repos,
-    readRepos,
+    ...(lists.includes("moveRepos") && {
+      moveRepos: row.status === "closed" ? [] : await moveChoices(db, row),
+    }),
+    ...(lists.includes("fixRepos") && {
+      fixRepos: await fixRepos(db, row.appId),
+    }),
+    ...(lists.includes("readRepos") && { readRepos }),
     /** The runs whose fixer told of what this issue is about. */
     filedByFixer: await findingViews(db, { issueId }),
     /** Whose approval it carries, as what a fixer filed. */

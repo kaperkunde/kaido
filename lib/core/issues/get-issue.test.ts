@@ -95,13 +95,11 @@ it("answers for an issue with all there can be, without the fixer's instructions
     ],
   })
 
-  const result = await mcpCall(
-    { db, admin: await makeAdmin(db) },
-    "get_issue",
-    {
-      number: issue.number,
-    },
-  )
+  const caller = { db, admin: await makeAdmin(db) }
+  const result = await mcpCall(caller, "get_issue", {
+    number: issue.number,
+    repos: ["moveRepos", "fixRepos", "readRepos"],
+  })
   expect(result.isError, JSON.stringify(result.content)).toBeFalsy()
   expect(result.structuredContent).toMatchObject({
     awaiting: { ask: { question: "Fix it?" } },
@@ -113,7 +111,41 @@ it("answers for an issue with all there can be, without the fixer's instructions
         delivery: { targetBranch: "dev" },
       },
     ],
+    moveRepos: [],
+    readRepos: [{ fullName: repo.fullName }],
     reproduction: { result: "reproduced" },
   })
   expect(JSON.stringify(result)).not.toContain("Only for the fixer.")
+})
+
+it("gives a list of repositories only when it is asked for", async () => {
+  const { db } = test
+  const app = await makeApp(db)
+  await makeRepo(db, { appId: app.id })
+  const other = await makeRepo(db, { appId: app.id })
+  const { number } = await makeIssue(db, { appId: app.id })
+  const caller = { db, admin: await makeAdmin(db) }
+  const get = async (args: Record<string, unknown>) => {
+    const result = await mcpCall(caller, "get_issue", {
+      number,
+      organization: (
+        await db.organization.findUniqueOrThrow({ where: { id: app.orgId } })
+      ).slug,
+      ...args,
+    })
+    expect(result.isError, JSON.stringify(result.content)).toBeFalsy()
+    return result.structuredContent as Record<string, unknown>
+  }
+
+  const plain = await get({})
+  expect(plain).not.toHaveProperty("moveRepos")
+  expect(plain).not.toHaveProperty("fixRepos")
+  expect(plain).not.toHaveProperty("readRepos")
+
+  const moving = await get({ repos: ["moveRepos"] })
+  expect(moving.moveRepos).toContainEqual(
+    expect.objectContaining({ id: other.id }),
+  )
+  expect(moving).not.toHaveProperty("fixRepos")
+  expect(moving).not.toHaveProperty("readRepos")
 })
