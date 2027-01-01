@@ -23,6 +23,7 @@ import {
   type Place,
 } from "./session-reach"
 import { LISTENING } from "./states"
+import { CALL_MARK } from "./waits"
 
 /**
  * `POST /api/v1/key`: how a session gets the key of its run. A session's
@@ -138,7 +139,7 @@ export const briefKeyRules = (call: KeyCall) =>
   [
     "- First of all, get your key for calls to Kaido:",
     `  ${getKey(call)}`,
-    `  This works once, in the first ${CODE_MS / 60_000} minutes. The key is a secret: never print or copy that file, or write the key anywhere. Without it, do without the calls.`,
+    `  This works once, in the first ${CODE_MS / 60_000} minutes. The key is a secret: never print or copy that file, or write the key anywhere. If that fails, ask in a message: end your turn with just ${CALL_MARK} and, below it, {"topic": "messages"}. Kaido answers.`,
   ].join("\n")
 
 /** For the topics on calls: they are the same for every run. */

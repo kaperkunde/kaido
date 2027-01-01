@@ -11,6 +11,7 @@ import { accessWords, lacksRepo } from "./access"
 import { cancelAsks } from "./access-open"
 import { oneLine } from "./cut"
 import { lastWaitEvent } from "./issue-wait"
+import { askingSince } from "./message-turns"
 import { archiveSession, settle } from "./settle"
 import { move } from "./store"
 import { type ToolWait } from "./wait"
@@ -45,7 +46,7 @@ export async function waitForTools(
   now: Date,
 ): Promise<boolean> {
   // One that was answered while the turn ended counts too.
-  const since = run.startedAt ?? run.createdAt
+  const since = askingSince(run) ?? run.startedAt ?? run.createdAt
   const calls = await db.toolCall.count({
     where: {
       fixRunId: run.id,

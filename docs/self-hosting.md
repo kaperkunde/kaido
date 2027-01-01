@@ -236,9 +236,12 @@ network access is limited, GitHub's redirect to its storage
 under that name too, so allow it only if you accept that.
 
 If Kaido cannot be reached, a session puts its question in its last message
-instead, and does without Kaido's tools and logs. Once two sessions in a row at the
-same environment did not get their key, Settings > Fixer says so, and the next ones
-get a task that needs no calls. Kaido tries again once a day, or when you press
+instead. A fix asks for the rest in its messages too: logs, other issues,
+repositories, and the tools of a connected PCP. It ends its turn, Kaido answers, and
+it goes on, at most 30 times for a run. That needs no setup, but each answer takes a
+minute or more. The run's timeline says that it works this way. Once two sessions in
+a row at the same environment did not get their key, Settings > Fixer says so, and
+the next ones start that way. Kaido tries again once a day, or when you press
 **I allowed it, try again**. Each session has a key of
 its own that works only for its run and ends with it. The key is not in the
 session's conversation: the task has a code that works once, and the session gets
@@ -311,7 +314,7 @@ card for all that the fix waits for. The fixer clones what you allow. If it
 cannot, it goes on in a new session that has it.
 
 This needs what its questions need (above): `KAIDO_URL` on https, within reach of
-the sessions. Without, the fixer stops and asks in its last message.
+the sessions. Without, the fixer asks in its messages (above).
 
 ### What a fixer reads of Kaido
 
@@ -358,8 +361,8 @@ a link: you say yes there, once for all the apps and tools it lists.
 - To end it, disconnect under Settings > PCP. If you delete the token in PCP
   instead, Kaido says that the connection is lost until you disconnect here too.
 
-`KAIDO_URL` has to be https, and the sessions have to reach it, as for their
-questions (above).
+`KAIDO_URL` has to be https for the sign-in at PCP. Sessions that do not reach it use
+the tools through their messages (above).
 
 ### Repositories you add
 

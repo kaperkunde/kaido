@@ -38,7 +38,8 @@ Each area: its folder, where to start in it, and its sections.
   - What a session is told: `task.ts`, `instructions.ts`. "Instructions for the
     fixer", "What a task has beside the reports"
   - What a session asks or reports: `ask.ts`, `access.ts`, `findings.ts`,
-    `companion.ts`, `lib/core/session-mcp.ts`. "How a session asks", "What a
+    `companion.ts`, `message-call.ts`, `lib/core/session-mcp.ts`. "How a session asks",
+    "When a session cannot call Kaido", "What a
     session asks for while it works", "When a session stops on a permission",
     "What stood in a fixer's way", "A change in another repository"
   - What a session reads of Kaido: `read-call.ts`, `kaido-view.ts`. "What a

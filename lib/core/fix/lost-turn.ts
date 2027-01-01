@@ -1,6 +1,6 @@
 import type { FixRun } from "@/lib/generated/prisma/client"
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
-import { ABANDON, COMMENTS, LIMIT, RESUME } from "@/lib/strings/fix"
+import { ABANDON, BY_MESSAGE, COMMENTS, LIMIT, RESUME } from "@/lib/strings/fix"
 import { FIXERS } from "@/lib/strings/fixers"
 
 import { STARTED } from "./states"
@@ -24,6 +24,7 @@ const ANEW: string[] = [
   ABANDON.completing,
   COMMENTS.sentAfterTurn,
   FIXERS.turnFound,
+  BY_MESSAGE.asked,
 ]
 
 /**

@@ -19,6 +19,7 @@ import {
   callForSession,
   isOpen,
   mayUseTools,
+  shownArgs,
 } from "@/lib/core/pcp/calls"
 import { describeTool, searchTools, TOOL_NAME } from "@/lib/core/pcp/client"
 import { quoteUntrusted } from "@/lib/core/security/quote"
@@ -27,14 +28,12 @@ import {
   hashToken,
   TOOL_KEY_PREFIX,
 } from "@/lib/core/security/tokens"
-import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 import type { FixRun, ToolCall } from "@/lib/generated/prisma/client"
 import { pcpErrors } from "@/lib/strings/pcp"
 
 import type { AccessAnswer } from "./access"
-import type { AskCall } from "./ask-call"
 
 /**
  * `POST /api/v1/tools`: a fix session at work uses the tools of the connected
@@ -42,8 +41,6 @@ import type { AskCall } from "./ask-call"
  * the session never sees. It uses the key it asks a person with, which opens
  * this only where its run may use tools, and only while that is at work.
  */
-
-export type ToolAccess = { url: string; file: string }
 
 /**
  * More than the longest arguments take (`ARGS_MAX`), also from a client that
@@ -56,16 +53,12 @@ const IP_LIMIT: RateLimit = { max: 120, windowMs: 60_000 }
 /** Of one run. */
 const KEY_LIMIT: RateLimit = { max: 60, windowMs: 60_000 }
 
-/** For the run's next session, or null where it may use no tools. */
-export async function newToolAccess(
-  db: Db,
-  run: FixRun,
-  askCall: AskCall | null,
-): Promise<ToolAccess | null> {
+/** For the run's next session. False: it may use no tools. */
+export async function newToolAccess(db: Db, run: FixRun): Promise<boolean> {
   await db.toolKey.deleteMany({ where: { fixRunId: run.id } })
-  if (!askCall || !(await mayUseTools(db, run))) return null
+  if (!(await mayUseTools(db, run))) return false
   await db.toolKey.create({ data: { fixRunId: run.id } })
-  return { url: absolute(paths.apiTools()), file: askCall.file }
+  return true
 }
 
 /** What triage named, for a task. */
@@ -84,16 +77,20 @@ export const briefToolRules = (named: AccessAnswer[] = []) =>
     ...namedRules(named),
   ].join("\n")
 
-/** For a task: what there is, and that a person decides. */
+/**
+ * What there is, and that a person decides. `to` and `access`: where a session
+ * sends a call, and a request for one tool for all of its task.
+ */
 export const toolRules = (
-  { url }: Pick<ToolAccess, "url">,
+  to: string,
+  access: string,
   named: AccessAnswer[] = [],
 ) =>
   [
-    `- You can use tools of the team through Kaido, for example to look something up that the repositories do not have. Use one only when the fix cannot do without it, or in place of a step for a person. Send to ${url}:`,
+    `- You can use tools of the team through Kaido, for example to look something up that the repositories do not have. Use one only when the fix cannot do without it, or in place of a step for a person. Send to ${to}:`,
     '  {"search": "<a few words>"} lists tools, {"describe": "<server/tool>"} says what one takes, {"call": "<id>"} reads what became of a call.',
     `  {"tool": "<server/tool>", "arguments": {…}, "does": "<what this call does>", "why": "<one sentence for the person who decides>"} asks for a call. The person is asked "May the fixer use <server/tool> to “<does>”?" and knows only what the card says. So does is plain words of at most ${DOES_MAX} characters that begin with a verb and name what it is done to and where, not its number: "restart the mail service of the shop on its test server". If it is allowed already, you get its answer at once. Else a person sees exactly this call and says yes or no: do not ask for that yes in any other way.`,
-    `  To use one for all of this task, ask before you call it: send {"tools": [{"name": "<server/tool>", "why": "<one sentence>"}]} to ${absolute(paths.apiAccess())}. {} there says what became of it.`,
+    `  To use one for all of this task, ask before you call it: send {"tools": [{"name": "<server/tool>", "why": "<one sentence>"}]} to ${access}. {} there says what became of it.`,
     `  When an answer says "waiting", do first what does not need it. Then end with exactly \`${WAIT_MARK} tools\` and, on the next line, what you wait for. This session goes on by itself with the answers.`,
     "  Before you leave a step to a person, in your last message or a question, such as a setting or a secret on a service, search for a tool that does it and ask for that call. Leave to them only what no tool here can do, such as making a token on another site, what they said no to, and what has to wait for the merge. What you send is shown and kept: put no secret in it.",
     "  Issues, triage rules and sessions of Kaido itself are no tool of the team: the topic kaido says how to read them, and no person has to allow that.",
@@ -187,6 +184,21 @@ export async function handleTools(db: Db, request: Request): Promise<Response> {
   } catch {
     return problemResponse(400, "INVALID", "The body is not valid JSON.")
   }
+  return answerTools(db, run, json, new Date())
+}
+
+/**
+ * What a session of this run gets for `json`, whatever way it came. `since`:
+ * the same may have been asked from then on, without its answer having got
+ * there. A call that was made for it is not made again.
+ */
+export async function answerTools(
+  db: Db,
+  run: FixRun,
+  json: unknown,
+  now: Date,
+  since: Date | null = null,
+): Promise<Response> {
   const parsed = bodySchema.safeParse(json)
   if (!parsed.success) return problemResponse(400, "INVALID", FORMS)
   const body = parsed.data
@@ -221,6 +233,17 @@ export async function handleTools(db: Db, request: Request): Promise<Response> {
       about: quoteUntrusted(found.about, { label: body.describe }),
     })
   }
+  const made =
+    since &&
+    (await db.toolCall.findFirst({
+      where: {
+        fixRunId: run.id,
+        tool: body.tool,
+        args: shownArgs(body.arguments),
+        createdAt: { gte: since },
+      },
+    }))
+  if (made) return answer(made)
   const asked = await askForCall(
     db,
     run,
@@ -230,7 +253,7 @@ export async function handleTools(db: Db, request: Request): Promise<Response> {
       does: body.does,
       why: body.why,
     },
-    new Date(),
+    now,
   )
   return asked.ok ? answer(asked.call) : failed(asked)
 }

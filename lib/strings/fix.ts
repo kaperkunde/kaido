@@ -602,6 +602,30 @@ export const OUTSIDE = {
 export const RETRY =
   "A short answer such as “retry” or “try again” means: do the step that was blocked again, or run the failed jobs again, within these rules. Do not start over, and do not ask the same again. “Wait” means: wait for it again, without asking."
 
+/** A session that cannot call Kaido and asks in its messages instead. */
+export const BY_MESSAGE = {
+  /** In a run's timeline. */
+  works: "It asks Kaido in its messages, as it cannot call it",
+  asked: "Asked Kaido in a message",
+  askedWhat: (what: string[], nth: number, max: number) =>
+    `${what.join(", ")} (${nth} of ${max})`,
+  unread: "not readable",
+  noAnswer: "The session did not take Kaido’s answer.",
+  silent: "The session did not react to Kaido’s answer.",
+  /** To a person: the run waits. */
+  tooMany: (max: number) =>
+    `The session may ask Kaido ${max} times in its messages. It has, and did not go on without more. Look at what it did so far, and say how it should go on.`,
+  /** To the session. */
+  answers: "Kaido's answers to what you asked in your last message:",
+  spent: (max: number) =>
+    `You have asked Kaido ${max} times in this task, which is all there is. This was not answered. Finish without, or end with needs_person. If you ask once more, your work stops here for a person.`,
+  left: (count: number) =>
+    `You can ask ${count === 1 ? "once" : `${count} times`} more in this task.`,
+  goOn: "Go on with your task. Its rules still hold, also for how your last message starts.",
+  /** It was stopped before it had them. */
+  lost: "What you asked Kaido in your last message was not answered. Ask it again if you still need it.",
+}
+
 /** A session that waits and goes on. */
 export const RESUME = {
   answered: (by?: string) => (by ? `Answered by ${by}` : "Answered"),

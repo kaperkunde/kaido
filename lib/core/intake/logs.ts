@@ -114,12 +114,16 @@ const PART_CHARS = 20_000
  */
 export function partOfLog(
   text: string,
-  { from = 1, search }: { from?: number; search?: string },
+  {
+    from = 1,
+    search,
+    max = PART_CHARS,
+  }: { from?: number; search?: string; max?: number },
 ): { lines: number; text: string; next: number | null } {
   const lines = text.split(/\r\n?|\n/)
   const words = search?.toLowerCase()
   const part: string[] = []
-  let left = PART_CHARS
+  let left = max
   for (let number = from; number <= lines.length; number++) {
     const line = lines[number - 1]!
     if (words && !line.toLowerCase().includes(words)) continue
@@ -129,7 +133,7 @@ export function partOfLog(
         return { lines: lines.length, text: part.join("\n"), next: number }
       }
       // One line that is too long for any answer.
-      part.push(`${shown.slice(0, PART_CHARS)} [trimmed]`)
+      part.push(`${shown.slice(0, max)} [trimmed]`)
       left = 0
       continue
     }

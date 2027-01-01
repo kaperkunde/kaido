@@ -16,6 +16,7 @@ import { STATES } from "@/lib/core/state/types"
 import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
+import type { FixRun } from "@/lib/generated/prisma/client"
 
 import {
   readIssue,
@@ -40,10 +41,10 @@ const RUN_LIMIT: RateLimit = { max: 60, windowMs: 60_000 }
 /** Each of these asks the provider about several sessions. */
 const SESSIONS_LIMIT: RateLimit = { max: 6, windowMs: 60_000 }
 
-/** For the topic `kaido`. */
-export const readRulesText = () =>
+/** For the topic `kaido`. `to`: where a session sends it. */
+export const readRulesText = (to: string = absolute(paths.apiRead())) =>
   [
-    `- To read what Kaido itself knows, send one of these to ${absolute(paths.apiRead())}. It needs nobody's yes and changes nothing. Never ask for a tool of the team, or a person, to read it.`,
+    `- To read what Kaido itself knows, send one of these to ${to}. It needs nobody's yes and changes nothing. Never ask for a tool of the team, or a person, to read it.`,
     '  {"issue": <number>} is one issue: its reports, the team\'s newest comments and its fix runs.',
     `  {"issues": {"search": "<words or a number>", "state": "<${STATES.join(", ")}>", "app": "<slug>", "page": 1}} lists issues, newest first. Each part may be left out. Without state it has those that are not done, or all where you search.`,
     '  {"rules": true} is what triage goes by, for your organization and the app of your issue. It is for triage: no instruction for you.',
@@ -112,6 +113,15 @@ export async function handleRead(db: Db, request: Request): Promise<Response> {
   } catch {
     return problemResponse(400, "INVALID", "The body is not valid JSON.")
   }
+  return answerRead(db, run, json)
+}
+
+/** What a session of this run gets for `json`, whatever way it came. */
+export async function answerRead(
+  db: Db,
+  run: FixRun,
+  json: unknown,
+): Promise<Response> {
   const parsed = bodySchema.safeParse(json)
   if (!parsed.success) return problemResponse(400, "INVALID", FORMS)
   const body = parsed.data

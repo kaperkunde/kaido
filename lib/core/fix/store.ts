@@ -43,6 +43,8 @@ export type TimelineFacts = {
   permission?: { wants: string | null; why: string | null }
   /** An answer that waits until fixing is on again (`answerHeld`). */
   held?: true
+  /** What it asked Kaido in a message (`message-call.ts`): which one it was. */
+  call?: string
   /** Kaido's own commit without changes, and the one it is on top of. */
   restarted?: { from: string; to: string }
   /** Commits that another run added to a pull request (`pulls/run.ts`). */

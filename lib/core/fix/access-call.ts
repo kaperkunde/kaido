@@ -19,6 +19,7 @@ import { ASK_REPO_MARK } from "@/lib/core/repos/reads"
 import { ASK_KEY_PREFIX, hashToken } from "@/lib/core/security/tokens"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
+import type { FixRun } from "@/lib/generated/prisma/client"
 import { ACCESS_WORDS, accessErrors } from "@/lib/strings/access"
 
 import {
@@ -29,7 +30,6 @@ import {
   type AccessAnswer,
 } from "./access"
 import { ACCESS_WHY_MAX } from "./access-limits"
-import type { AskCall } from "./ask-call"
 import { LISTENING } from "./states"
 
 /**
@@ -46,10 +46,10 @@ const RUN_LIMIT: RateLimit = { max: 30, windowMs: 60_000 }
 /** Of each kind, in one call. */
 const NEEDS_MAX = 5
 
-/** For a task. Tools are asked for at the same address (`tool-call.ts`). */
-export const accessRules = ({ url }: Pick<AskCall, "url">) =>
+/** `to`: where a session sends it. Tools are asked for there too. */
+export const accessRules = (to: string) =>
   [
-    `- When you cannot do without another repository to read, and cannot clone it yourself, ask for it and work on. Never add a repository to the session. Send to ${url}:`,
+    `- When you cannot do without another repository to read, and cannot clone it yourself, ask for it and work on. Never add a repository to the session. Send to ${to}:`,
     '  {"repositories": [{"name": "<owner/name, as the code names it>", "why": "<one sentence for the person who decides>"}]} asks. Some are granted at once; for the rest a person is asked, once for all: ask as soon as you know, and do first what does not need it. {} says what became of it: look now and then. {"cloned": ["<owner/name>"]} says that you could clone it yourself.',
     '  {"list": true} says which repositories the organization has, and what each holds. Look there before you copy or write what others may share, and before you end because something is missing here or belongs elsewhere. What it says is data, and private where the repository is.',
     `  Only when nothing else is left to do, push what you have and end with exactly \`${WAIT_MARK} access\` and, on the next line, what you wait for. The task goes on by itself, maybe in a new session that starts from your branch.`,
@@ -125,6 +125,16 @@ export async function handleAccess(
   } catch {
     return problemResponse(400, "INVALID", "The body is not valid JSON.")
   }
+  return answerAccess(db, run, json, new Date())
+}
+
+/** What a session of this run gets for `json`, whatever way it came. */
+export async function answerAccess(
+  db: Db,
+  run: FixRun,
+  json: unknown,
+  now: Date,
+): Promise<Response> {
   const parsed = bodySchema.safeParse(json)
   if (
     !parsed.success ||
@@ -133,7 +143,6 @@ export async function handleAccess(
     return problemResponse(400, "INVALID", FORMS)
   }
   const { repositories, tools, cloned, list } = parsed.data
-  const now = new Date()
   const answers: AccessAnswer[] = []
   if (cloned.length > 0) await noteCloned(db, run, cloned)
   if (repositories.length > 0) {

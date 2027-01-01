@@ -47,6 +47,7 @@ import { BATCH } from "@/lib/strings/batches"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import {
   ABANDON,
+  BY_MESSAGE,
   CHECKS,
   COMMENTS,
   EMPTY_REPO,
@@ -215,6 +216,14 @@ import {
   readHandover,
 } from "./handover"
 import { evidenceFor } from "./evidence"
+import {
+  answerMessage,
+  kindsOf,
+  MESSAGES_MAX,
+  readMessageCall,
+  type MessageCall,
+} from "./message-call"
+import { lastAsked, timesAsked } from "./message-turns"
 import { logsFor } from "./log-call"
 import { findingNeedsPerson, untrustedNeedsPerson } from "./origin"
 import { onPermission } from "./permission"
@@ -688,10 +697,10 @@ async function start(
     : false
   const comments = await taskComments(db, issue.id, { tools: endTools })
   const { pairs } = extra
-  const toolCall =
-    run.step === "fix" ? await newToolAccess(db, run, askCall) : null
+  const byMessage = run.step === "fix" && !askCall
+  const mayUseTools = run.step === "fix" && (await newToolAccess(db, run))
   const toolsNamed =
-    toolCall && verdict ? await namedTools(db, run, verdict.tools, now) : []
+    mayUseTools && verdict ? await namedTools(db, run, verdict.tools, now) : []
   const inTaskIds = used.map(({ id }) => id)
   const written = inTaskIds.flatMap(
     (id) => issue.reports.find((report) => report.id === id) ?? [],
@@ -717,7 +726,8 @@ async function start(
     maxLength,
     askCall,
     endTools,
-    toolCall,
+    byMessage,
+    mayUseTools,
     toolsNamed,
     repo: repo.fullName,
     appName: issue.app.name,
@@ -920,6 +930,7 @@ async function start(
         ? [READS.sessionChanges(changes.map(({ repo }) => repo))]
         : []),
       ...(readsLeft.length > 0 ? [READS.overLimit(readsLeft)] : []),
+      ...(byMessage ? [BY_MESSAGE.works] : []),
     ].join(". "),
   )
   // Stopped while it was starting.
@@ -1385,6 +1396,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   const untoldYet = issue.confidential && !run.toldConfidentialAt
   const replies = await repliesFor(db, starting)
   const blocked = await blockedWords(db, starting)
+  const unanswered = lastAsked(starting)?.sent === false
   const sent = await sendWaiting(db, starting, (comments) =>
     [
       resumeMessage(
@@ -1396,6 +1408,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
         replies,
         blocked,
       ),
+      ...(unanswered ? [BY_MESSAGE.lost] : []),
       ...(keyCall ? [keyAgain(keyCall)] : []),
     ].join("\n\n"),
   )
@@ -1521,6 +1534,9 @@ function heard(run: FixRun, { lastMessage }: FixerPoll): boolean {
   if (at) return at > run.heardAt
   // Without a time: anything but the limit, or the question or wait it had.
   if (saysLimit(lastMessage.text)) return false
+  const before = lastAsked(run)
+  if (before?.sent && readMessageCall(lastMessage.text)?.id === before.call)
+    return false
   const waited = readWait(lastMessage.text)?.note
   if (waited !== undefined && waited === run.waitNote) return false
   const outside = readOutside(lastMessage.text)
@@ -1904,6 +1920,112 @@ async function sendMissed(
   return unsure && !overdue ? null : back
 }
 
+/**
+ * The session asked Kaido in its last message. It gets the answer, with the
+ * comments that came in, and goes on. What it pushed so far is not judged.
+ */
+async function answerAsked(
+  db: Db,
+  run: FixRun,
+  now: Date,
+  call: MessageCall,
+  poll: FixerPoll,
+  overdue: boolean,
+): Promise<void> {
+  const branch = branchToLookFor(poll)
+  // Archived meanwhile: there is nobody to answer.
+  if (poll.state === "gone") {
+    return cutShort(db, run, now, BY_MESSAGE.noAnswer, branch)
+  }
+  const kept = await keepPushed(db, run, now)
+  if (!kept) return
+  const before = lastAsked(kept)
+  // Its provider took no message when this was answered the last time.
+  const again = before && !before.sent && before.call === call.id
+  const times = timesAsked(kept) + (again ? 0 : 1)
+  if (times > MESSAGES_MAX + 1) {
+    await cancelAccess(db, run.id, now)
+    const note = BY_MESSAGE.tooMany(MESSAGES_MAX)
+    return pause(db, kept, now, { reason: "needs_person", note }, poll)
+  }
+  // Stored before anything is done for it: nothing is done twice.
+  const noted = again
+    ? kept
+    : await move(
+        db,
+        kept,
+        {},
+        now,
+        BY_MESSAGE.asked,
+        BY_MESSAGE.askedWhat(
+          call.problem ? [BY_MESSAGE.unread] : kindsOf(call),
+          Math.min(times, MESSAGES_MAX),
+          MESSAGES_MAX,
+        ),
+        { call: call.id },
+      )
+  if (!noted) return
+  const left = MESSAGES_MAX - times
+  const answers =
+    left < 0
+      ? [BY_MESSAGE.spent(MESSAGES_MAX)]
+      : [
+          BY_MESSAGE.answers,
+          await answerMessage(db, noted, call, {
+            now,
+            since: again ? before.at : null,
+          }),
+          ...(left > 0 ? [BY_MESSAGE.left(left)] : []),
+        ]
+  // A tool can take a while, and a message wakes a session that was stopped.
+  const atWork = await db.fixRun.count({
+    where: { id: run.id, state: noted.state, sessionId: run.sessionId },
+  })
+  if (atWork === 0) return
+  const sent = await sendWaiting(db, noted, (comments) =>
+    [
+      ...answers,
+      ...(comments.length > 0 ? [COMMENTS.message, ...comments] : []),
+      BY_MESSAGE.goOn,
+      ...(run.prNumber ? [RESUME.samePull] : []),
+    ].join("\n\n"),
+  )
+  const limit = sent.ok ? null : limitInError(sent.message, now)
+  if (limit) {
+    await noteRefusal(db, fixerIdOf(run), limit, now)
+    await move(
+      db,
+      noted,
+      { state: "queued", limitedAt: now },
+      now,
+      LIMIT.stopped,
+      LIMIT.stoppedDetail,
+    )
+    return
+  }
+  if (!sent.ok && sent.code !== "UNAVAILABLE") {
+    // Its turn is not quite over: the next pass sends it.
+    if (sent.code === "CONFLICT" && !overdue) return
+    return cutShort(db, noted, now, BY_MESSAGE.noAnswer, branch)
+  }
+  // Without an answer of its provider the message may have arrived. If not,
+  // the session stays silent and is given up.
+  const on = await move(
+    db,
+    noted,
+    {
+      state: "session_running",
+      startedAt: now,
+      heardAt: timeOf(poll.lastMessage?.at) ?? now,
+      blockedOn: null,
+      error: sent.ok ? null : sent.message,
+    },
+    now,
+  )
+  // Stopped while the message went in, which woke it.
+  if (!on) await endSession(db, run, now)
+}
+
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const fixer = await fixerOf(db, run)
   const overdue =
@@ -1932,6 +2054,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       readAbandon(text) ||
       readNote(text) ||
       readWait(text) ||
+      readMessageCall(text) ||
       readOutside(text),
     )
   const wentOn = async () =>
@@ -1958,6 +2081,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     readReproduction(last) ||
     readNote(last) ||
     readWait(last) ||
+    readMessageCall(last) ||
     readOutside(last) ||
     (completing(run) && last?.includes(ASK_MARK)),
   )
@@ -2112,6 +2236,10 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       const branch = branchToLookFor(poll)
       return cutShort(db, run, now, FIXERS.turnLost, branch)
     }
+    if (lost && lastAsked(run)) {
+      const branch = branchToLookFor(poll)
+      return cutShort(db, run, now, BY_MESSAGE.silent, branch)
+    }
     return lost ? notResumed(db, run, now, RESUME.silent) : undefined
   }
 
@@ -2128,6 +2256,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     const branch = branchToLookFor(poll)
     return cutShort(db, run, now, FIXERS.turnLost, branch, last)
   }
+  const call = run.step === "fix" ? readMessageCall(last) : null
+  if (call) return answerAsked(db, run, now, call, poll, overdue)
   // One that is lost after it finished is not waited for to take them.
   const missed = await sendMissed(db, run, poll, overdue || cut, now)
   if (!missed) return
