@@ -42,6 +42,8 @@ export type FakeFixer = Fixer & {
   plan: FixerUsage | null
   /** While true, an archived session can be brought back. */
   allowUnarchive: boolean
+  /** What it was asked to make. Each name gets one environment. */
+  environments: Parameters<Fixer["makeEnvironment"]>[0][]
   set(externalId: string, poll: FixerPoll): void
 }
 
@@ -57,6 +59,7 @@ export function fakeFixer(): FakeFixer {
     about: {},
     plan: null,
     allowUnarchive: false,
+    environments: [],
     sessions: new Map(),
     set(externalId, poll) {
       const session = fixer.sessions.get(externalId)
@@ -144,6 +147,14 @@ export function fakeFixer(): FakeFixer {
       session.archived = false
       session.poll = { ...session.poll, state: "turn_ended" }
       return ok()
+    },
+    async makeEnvironment(asked) {
+      if (fixer.down) return unavailable()
+      if (fixer.broken) return fail("INVALID", fixer.broken)
+      const names = fixer.environments.map(({ name }) => name)
+      if (!names.includes(asked.name)) fixer.environments.push(asked)
+      const at = fixer.environments.findIndex(({ name }) => name === asked.name)
+      return ok({ id: `env_made_${at + 1}`, note: "Private to this account." })
     },
   }
   return fixer

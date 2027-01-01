@@ -58,6 +58,7 @@ function without(status: Fixer["status"], why: () => No) {
     stop: no,
     archive: no,
     unarchive: no,
+    makeEnvironment: no,
   } satisfies Fixer
 }
 
@@ -119,6 +120,7 @@ const NEVER_SEEN: FixerConnection = {
   maxPercent: 90,
   signsIn: true,
   usage: null,
+  environments: null,
   signedIn: false,
   detail: null,
   checkedAt: null,

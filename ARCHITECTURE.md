@@ -46,8 +46,9 @@ So are some admin steps: letting a session's tool call through
 (`confirmTrustedRequesterAction`), letting an API key vouch for reporters
 (`trustApiKeyAction`), connecting a session provider
 (`connectFixerProviderAction`), signing in the account it works on
-(`startFixerLoginAction`, `finishFixerLoginAction`) and allowing it private work
-or use without a limit (`allowFixerProviderAction`). They take an admin's
+(`startFixerLoginAction`, `finishFixerLoginAction`), allowing it private work
+or use without a limit (`allowFixerProviderAction`) and having it make an
+environment that reaches Kaido (`makeFixerEnvironmentAction`). They take an admin's
 browser, so they must not become MCP tools. An admin's own password (`changePasswordAction`) is left out for the same
 reason.
 
@@ -2184,6 +2185,17 @@ that fills a seam there must keep honouring its override.
   cut a tag inside. A log can be searched.
 - Pull request runs have no such calls: what they ask goes into their last
   message anyway.
+- A provider that announces `environments.create` can make an environment whose
+  network allows Kaido's host (`lib/core/fix/own-environment.ts`). That widens
+  what sessions reach, so nothing is made before an admin saw the host and the
+  repositories in Settings > Fixer and said yes, and the yes is for exactly
+  those. It is a server action, no MCP tool. An environment an admin chose stays,
+  unless its sessions are known not to get through.
+- The protocol never changes an environment that is there. Some servers bind one
+  to its repositories: their `create_environment` has an argument `repos`, which
+  the protocol does not. There, repositories that are added later need another
+  one and another yes. The name is made from the host and those repositories, so
+  the same asked again after a lost answer goes on with the one that was begun.
 
 ## When a session stops on a permission
 
