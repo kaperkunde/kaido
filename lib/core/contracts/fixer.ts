@@ -2,7 +2,12 @@ import type { Result } from "@kaperkunde/next-kit"
 
 /** A coding agent that works one task on one repository and pushes a branch. */
 
-export type FixerSessionState = "working" | "turn_ended" | "blocked" | "gone"
+/**
+ * `unknown`: its provider cannot tell, for example because it lost sight of the
+ * turn. That is neither at work nor over (`fix/lost-turn.ts`).
+ */
+export type FixerSessionState =
+  "working" | "turn_ended" | "blocked" | "gone" | "unknown"
 
 export type FixerStart = {
   /** "owner/name". */

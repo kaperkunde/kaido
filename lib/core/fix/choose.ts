@@ -24,7 +24,7 @@ import { FIXERS } from "@/lib/strings/fixers"
 import { triageIsPrivate } from "@/lib/core/review/sessions"
 
 import { confidentialPull } from "./confidential"
-import { ANYWHERE, placesOf, type Places } from "./elsewhere"
+import { ANYWHERE, placesOf, pullPlaces, type Places } from "./elsewhere"
 import { fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
 import { givenUpOn } from "./ran-on"
 import { readsForFix } from "./paired"
@@ -291,16 +291,11 @@ async function rank(
 /** Whether a provider other than `not` could take the run's next session now. */
 export async function takenElsewhere(
   db: Db,
-  run: FixRun,
+  job: Job,
   not: { id: string; spent: string[] },
   now: Date,
 ): Promise<boolean> {
-  const { ranked } = await rank(
-    db,
-    { fix: run },
-    { ...ANYWHERE, spent: not.spent },
-    now,
-  )
+  const { ranked } = await rank(db, job, { ...ANYWHERE, spent: not.spent }, now)
   return ranked.some(({ row }) => row.id !== not.id)
 }
 
@@ -331,7 +326,11 @@ export async function chooseFixer(
   now: Date,
 ): Promise<Choice> {
   if (await pausedByPerson(db)) return { seat: null, wait: "all" }
-  const places = job.fix ? placesOf(job.fix) : ANYWHERE
+  const places = job.fix
+    ? placesOf(job.fix)
+    : job.pull
+      ? pullPlaces(job.pull)
+      : ANYWHERE
   const spent = [...places.spent, ...givenUpOn(runOf(job))]
   const found = await rank(db, job, { ...places, spent }, now)
   const { every, rows, allowed, need, inOrder, ranked, full, reason } = found

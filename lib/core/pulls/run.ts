@@ -42,7 +42,15 @@ import {
   failureKey,
   type FailedCheck,
 } from "@/lib/core/fix/failures"
-import { chooseFixer, environmentAt, type Choice } from "@/lib/core/fix/choose"
+import {
+  chooseFixer,
+  environmentAt,
+  takenElsewhere,
+  type Choice,
+} from "@/lib/core/fix/choose"
+import { cutBefore, endedEmpty } from "@/lib/core/fix/elsewhere"
+import { endSession } from "@/lib/core/fix/left-session"
+import { readLost } from "@/lib/core/fix/lost-turn"
 import {
   didNotStart,
   givenUpOn,
@@ -95,7 +103,7 @@ import { isLatePull, lateUnderWay, UPDATES_MAX } from "@/lib/core/fix/late"
 import { onPermission } from "@/lib/core/fix/permission"
 import { keyAgain, nextKeyCall } from "@/lib/core/fix/run-key"
 import { wakeRepo } from "@/lib/core/fix/queue"
-import { readQuiet } from "@/lib/core/fix/quiet"
+import { readQuiet, saidAfter } from "@/lib/core/fix/quiet"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
 import { hasSessionTools } from "@/lib/core/fix/session-tools"
 import { eventAt, timelineOf } from "@/lib/core/fix/store"
@@ -463,6 +471,57 @@ async function sessionFailed(db: Db, run: PullRun, now: Date, why: string) {
     why,
   )
   if (again) await putAway(db, run)
+}
+
+/**
+ * The session did not end by itself: its provider lost it, or it ran too long.
+ * It is stopped, and the run's other try goes on from what it pushed, at
+ * another provider where there is one. `onlyElsewhere`: and not without.
+ */
+async function cutShort(
+  db: Db,
+  run: PullRun,
+  now: Date,
+  why: string,
+  {
+    poll,
+    said,
+    onlyElsewhere = false,
+  }: { poll?: FixerPoll; said?: string; onlyElsewhere?: boolean } = {},
+) {
+  const elsewhere = await takenElsewhere(
+    db,
+    { pull: run },
+    { id: fixerIdOf(run), spent: [] },
+    now,
+  )
+  if (run.attempts >= MAX_ATTEMPTS || (onlyElsewhere && !elsewhere)) {
+    await sessionFailed(db, run, now, why)
+    return endSession(db, run, now)
+  }
+  const work = poll ? await pushedMore(db, run, poll, "any", true) : NOT_PUSHED
+  const branch =
+    work.ok && work.pushed && poll ? (branchToLookFor(poll) ?? null) : null
+  const again = await movePull(
+    db,
+    run,
+    {
+      state: "starting",
+      sessionId: null,
+      sessionUrl: null,
+      limitedAt: null,
+      heardAt: null,
+      blockedOn: null,
+      error: why,
+    },
+    now,
+    elsewhere ? FIXERS.goesElsewhere : PULL_RUN.goneSession,
+    why,
+    {
+      ended: { ...endedEmpty({ ...run, step: "fix" }, said), cut: { branch } },
+    },
+  )
+  if (again) await endSession(db, run, now)
 }
 
 /** The forge would not answer: wait, and in the end give up. */
@@ -1277,6 +1336,7 @@ async function start(
     reruns: (await onGithub(db, run.repoId)) !== null,
     confidential,
     solved: eventAt(run, FINDING.over) !== null,
+    pushed: cutBefore(run)?.branch ?? null,
   })
   // Stored before the call: a crash during it still counts as a try.
   const starting = await movePull(
@@ -1518,11 +1578,18 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   }
   const answer = await fixer.poll(run.sessionId)
   if (!answer.ok) {
-    if (overdue) await sessionFailed(db, run, now, answer.message)
-    else await movePull(db, run, { error: answer.message }, now)
+    if (overdue) {
+      await cutShort(db, run, now, answer.message, { onlyElsewhere: true })
+    } else await movePull(db, run, { error: answer.message }, now)
     return
   }
-  const polled = await heardReply(db, { pull: run }, answer, now)
+  const { poll: seenNow, event, lost: cut } = readLost(run, answer, now)
+  if (event) {
+    const noted = await movePull(db, run, {}, now, event)
+    if (!noted) return
+    run = noted
+  }
+  const polled = await heardReply(db, { pull: run }, seenNow, now)
   const fresh = heard(run, apart(polled).poll)
   // Read after the poll: a turn that ended made its calls before that.
   const asked = await askedByCall(db, { pullRunId: run.id })
@@ -1580,15 +1647,12 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const step = left ? null : readStep(message)
   const outside = left ? null : readOutside(message)
   // Its last words are an end Kaido knows.
-  const finished = Boolean(
-    left || verdict || step || outside || readNote(message) || told.length > 0,
-  )
-  const poll = readQuiet(
-    reported,
-    finished && fresh,
-    [eventAt(run, LIMIT.stopped), run.toldConfidentialAt],
-    now,
-  )
+  const atEnd = Boolean(left || verdict || step || outside || readNote(message))
+  const finished = atEnd || told.length > 0
+  const toldLast = [eventAt(run, LIMIT.stopped), run.toldConfidentialAt]
+  const poll = readQuiet(reported, finished && fresh, toldLast, now)
+  // What it pushed without a word can be half of it.
+  const lostTurn = cut && !(atEnd && saidAfter(poll, toldLast))
   await noteModel(db, { pull: run }, poll)
   const recorded = await confirmLimit(
     db,
@@ -1679,8 +1743,11 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       // Its time does not run while the account is out of usage.
       await movePull(db, run, { startedAt: now }, now)
     } else if (overdue) {
-      await fixer.stop(run.sessionId)
-      await sessionFailed(db, run, now, PULL_RUN.tooLong)
+      await fixer.stop(run.sessionId!)
+      await cutShort(db, run, now, PULL_RUN.tooLong, {
+        poll,
+        onlyElsewhere: true,
+      })
     }
     return
   }
@@ -1712,6 +1779,9 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     const noted = await movePull(db, run, {}, now, FINDING.noted, line)
     if (!noted) return
     run = noted
+  }
+  if (lostTurn) {
+    return cutShort(db, run, now, FIXERS.turnLost, { poll, said: message })
   }
   // Only what stopped it can be waited for.
   const waitsFor =

@@ -997,6 +997,17 @@ wizard does not take it for the user's own first app.
   `codex/<session id>`, and what it has or does not have counts. Where it does
   not answer, or no branch is known to look for, the run looks again later, and
   after its session's time a person gets it.
+- A provider can lose sight of a turn: the poll is then `unknown`, neither at
+  work nor over (`lib/core/fix/lost-turn.ts`). It counts as at work for ten
+  minutes, in case it is found again. Then last words that are an end Kaido knows
+  still count as the result. Without them the session is cut short: stopped and
+  archived, and a new one is told which branch it had pushed. That branch is not
+  delivered, as it can hold half a fix. A session that ran past its time is cut
+  short too, if another provider can take the run; else a person gets it. After
+  a cut (`ended.cut`) that provider goes last at once, not after two. A run with
+  a pull request of its own keeps its session, and what is pushed is checked. A
+  run on somebody's pull request (`PullRun`) does the same with its one other
+  try. Triage has its own, short time for a session and needs no more.
 - Try again (`again` in the timeline) puts those that failed last, and starts a
   new session elsewhere where the old one only ended with nothing or ran too
   long. A person or an agent can name the provider (`mayTake`); the run waits
