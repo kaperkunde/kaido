@@ -231,6 +231,7 @@ import {
 import { readProtectedWhy } from "./protected"
 import { judgeScripts, judgeWorkflowChange } from "./workflow-judge"
 import { keyAgain, nextKeyCall } from "./run-key"
+import { noteTurnEnd } from "./session-reach"
 import { hasSessionTools } from "./session-tools"
 import { archiveSession, settle } from "./settle"
 import { CI, CLOSED_UNMERGED, repairsChecks, STARTED } from "./states"
@@ -662,7 +663,14 @@ async function start(
   const reasoning = (!trusted && verdict?.reasoning) || null
   // One that only reproduces has nothing to ask.
   const askCall =
-    run.step === "fix" ? await newAskCall(db, { fixRunId: run.id }) : null
+    run.step === "fix"
+      ? await newAskCall(
+          db,
+          { fixRunId: run.id },
+          { fixerId: seat.id, environment: environmentAt(repo, seat.id) },
+          now,
+        )
+      : null
   const linked = askCall && (await forgeFor(db, run.repoId))
   const endTools = linked?.ok
     ? await hasSessionTools(linked, {
@@ -1331,7 +1339,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   if (!starting || (await heldMeanwhile(db, starting, run, now))) return
   // What it asked before the usage limit still stands.
   await mayAskAgain(db, { fixRunId: run.id }, run.limitedAt !== null)
-  const keyCall = await nextKeyCall(db, { fixRunId: run.id })
+  const keyCall = await nextKeyCall(db, { fixRunId: run.id }, now)
   const outside = await outsideWords(db, starting)
   const untoldYet = issue.confidential && !run.toldConfidentialAt
   const replies = await repliesFor(db, starting)
@@ -1877,6 +1885,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     const kept = await keepPushed(db, run, now)
     return kept ? hold(db, kept, now, limit) : undefined
   }
+  if (ended && fresh && last) await noteTurnEnd(db, { fixRunId: run.id }, now)
   // Right after it was woken, its record can still be the one from before.
   const tells =
     (ended && fresh) ||

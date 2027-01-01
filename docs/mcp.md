@@ -190,6 +190,10 @@ unless `describe_repository` gives another.
 4. It is off, unless the admin turned it on while connecting it:
    `update_fixer_provider` with `enabled` turns it on.
 
+`cutOff` names the environments of a provider whose sessions do not get through to
+Kaido, and the `host` to allow there, with POST. That is done at the provider. Then
+`update_fixer_provider` with `tryKey` lets the next session try.
+
 An address that is connected and answers needs nothing (`state` `connected`). For
 one that no longer answers, the same steps replace its token and keep its
 settings. Nothing private and no use without a limit is allowed by connecting.

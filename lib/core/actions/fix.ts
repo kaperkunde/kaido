@@ -140,6 +140,27 @@ const providerView = fixerView.extend({
     .object({ triesAt: z.string().nullable() })
     .nullable()
     .describe("Out of usage or at its maximum, and when it is tried again."),
+  cutOff: z
+    .array(
+      z.object({
+        environment: z
+          .string()
+          .nullable()
+          .describe("Null: the provider's default environment."),
+        host: z
+          .string()
+          .describe("What that environment's network has to allow, with POST."),
+        triesAt: z
+          .string()
+          .nullable()
+          .describe(
+            "From then on a session tries to reach Kaido again. Null: the next one does.",
+          ),
+      }),
+    )
+    .describe(
+      "Environments whose last sessions did not get their key from Kaido, most likely because the environment's network blocks it. Sessions there get tasks that need no calls to Kaido: they cannot use its tools or logs, and ask only in their last message. A person allows the host at the provider; then update_fixer_provider with tryKey.",
+    ),
 })
 
 const view = (status: FixerStatusView) => ({
@@ -154,6 +175,10 @@ const viewProvider = (one: ProviderView) => ({
   limited: one.limited && {
     triesAt: one.limited.triesAt?.toISOString() ?? null,
   },
+  cutOff: one.cutOff.map((row) => ({
+    ...row,
+    triesAt: row.triesAt?.toISOString() ?? null,
+  })),
 })
 
 export const pauseOut = z
@@ -1218,7 +1243,7 @@ export const updateProvider = defineAction({
   name: "update_fixer_provider",
   title: "Change a session provider",
   description:
-    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit, or when an admin says how much of its usage limit fixes may use. Only a person allows it private work or use without a limit, in the browser, under Settings, Fixer. Sessions it has go on either way.",
+    "Use this when a session provider should be turned on or off for new runs, or should no longer get private work or be used without a limit, or when an admin says how much of its usage limit fixes may use, or that its sessions can reach Kaido now. Only a person allows it private work or use without a limit, in the browser, under Settings, Fixer. Sessions it has go on either way.",
   kind: "write",
   idempotent: true,
   openWorld: true,
@@ -1249,6 +1274,12 @@ export const updateProvider = defineAction({
       .optional()
       .describe(
         "From this much of its usage limit on, in percent, no session starts there. It counts only while set_fixer_choice is order. With 100, a plan that goes on for extra money does. Left out: unchanged.",
+      ),
+    tryKey: z
+      .literal(true)
+      .optional()
+      .describe(
+        "True: the next session of each environment in cutOff tries to reach Kaido again, after its network was changed. Without it, one tries once a day.",
       ),
   }),
   output: z.object({ provider: z.string() }),

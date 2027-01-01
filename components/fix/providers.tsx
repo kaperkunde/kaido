@@ -49,6 +49,11 @@ export type ProviderRow = {
     budget: boolean
   } | null
   limited: { triesAt: string | null } | null
+  cutOff: {
+    environment: string | null
+    host: string
+    triesAt: string | null
+  }[]
 }
 
 export type ProposalRow = {
@@ -240,6 +245,18 @@ function Provider({
           </p>
         )}
       </div>
+      {provider.cutOff.length > 0 && (
+        <CutOff
+          rows={provider.cutOff}
+          pending={pending}
+          onTry={() =>
+            run(
+              () => updateFixerProviderAction({ provider: id, tryKey: true }),
+              () => router.refresh(),
+            )
+          }
+        />
+      )}
       {provider.signsIn && provider.state !== "unreachable" && (
         <FixerSignIn
           provider={provider.id}
@@ -320,6 +337,48 @@ function Provider({
       )}
       <FormError error={error} />
     </>
+  )
+}
+
+/** Its sessions do not get their key, and what to allow for that. */
+function CutOff({
+  rows,
+  pending,
+  onTry,
+}: {
+  rows: ProviderRow["cutOff"]
+  pending: boolean
+  onTry: () => void
+}) {
+  const words = FIXERS.cutOff
+  const waits = rows.some(({ triesAt }) => triesAt !== null)
+  return (
+    <section className="border-warning rounded-card flex flex-col gap-2 border p-4 text-sm">
+      <h4 className="font-medium">{words.title}</h4>
+      {rows.map(({ environment }) => (
+        <p key={environment ?? ""} className="wrap-anywhere">
+          {words.what(environment)}
+        </p>
+      ))}
+      <p className="wrap-anywhere">{words.fix(rows[0]!.host)}</p>
+      <p>{words.codex}</p>
+      {rows.some(({ environment }) => environment === null) && (
+        <p>{words.own}</p>
+      )}
+      <p className="text-muted-foreground">
+        {waits ? words.tries : words.nextTries}
+      </p>
+      {waits && (
+        <Button
+          variant="outline"
+          className={`${TARGET} self-start`}
+          disabled={pending}
+          onClick={onTry}
+        >
+          {words.button}
+        </Button>
+      )}
+    </section>
   )
 }
 
