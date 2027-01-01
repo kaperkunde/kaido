@@ -53,6 +53,7 @@ export async function onlyOurs(
     from,
     to,
     turn,
+    sessionId,
   }: {
     repoId: string
     /** What a merge of one of these brought in was merged there already. */
@@ -60,8 +61,9 @@ export async function onlyOurs(
     from: string | null
     to: string
     turn?: "first" | "later"
+    sessionId?: string | null
   },
-): Promise<Result<{ ours: boolean }, CompareErrorCode>> {
+): Promise<Result<{ ours: boolean; unsigned?: boolean }, CompareErrorCode>> {
   const read = await Promise.all(
     [...new Set(from === null ? bases : [from, ...bases])].map((start) =>
       forge.commitsSince(repo, start, to),
@@ -86,8 +88,24 @@ export async function onlyOurs(
     select: { slug: true },
   })
   const written = added.filter((commit) => !byApp(commit, app?.slug))
+  // An unsigned identity is only a reason to ask the same session to
+  // check its work. It can never establish ownership for merging.
+  if (!added.every((commit) => commit.verified)) {
+    const unsigned =
+      turn &&
+      sessionId &&
+      added.every((c) => {
+        if (c.verified && byApp(c, app?.slug)) return true
+        const id = sessionOf(c)
+        return (
+          bySession(c) &&
+          (c.verified || c.unsigned) &&
+          (!id || sessionId === `session_${id}` || sessionId === `cse_${id}`)
+        )
+      })
+    return ok(unsigned ? { ours: false, unsigned: true } : { ours: false })
+  }
   if (
-    !added.every((commit) => commit.verified) ||
     !written.every(bySession) ||
     (!turn && written.some((commit) => sessionOf(commit) === null))
   ) {

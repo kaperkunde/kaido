@@ -35,6 +35,8 @@ export type TimelineFacts = {
   forPerson?: true
   /** What the session said it did. Untrusted. */
   said?: string
+  /** Unverified head seen at the end of a session turn. */
+  unsignedSha?: string
   /** A permission Kaido declined by itself: which request, of which kind. */
   declined?: { id: string | null; kind: string }
   /** One that a person is asked about. Untrusted. */

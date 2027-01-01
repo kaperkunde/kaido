@@ -1148,7 +1148,10 @@ async function known(
   linked: Forge,
   sha: string,
   turned = false,
-): Promise<{ ok: true; ours: boolean } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; ours: boolean; unsigned?: boolean }
+  | { ok: false; message: string }
+> {
   if (sha === run.headSha) return { ok: true, ours: true }
   const found = await onlyOurs(db, linked, {
     repoId: run.repoId,
@@ -1156,6 +1159,7 @@ async function known(
     // What it was built on is another fix's, judged with that one.
     from: run.headSha ?? run.buildsOnSha,
     to: sha,
+    sessionId: run.sessionId,
     turn: !turned ? undefined : run.headSha === null ? "first" : "later",
   })
   if (found.ok) return found
@@ -1211,6 +1215,12 @@ async function outsideWords(db: Db, run: FixRun): Promise<Outside> {
   return { words, rules, enough: why !== "asked" }
 }
 
+// Keep the repair head separate from headSha, which is trusted for merging.
+const signingHead = (run: FixRun) =>
+  timelineOf(run).findLast(
+    (e) => e.event === CHECKS.unsigned || e.event === RESUME.resumed,
+  )?.unsignedSha
+
 /** What a session is told when it goes on. */
 function resumeMessage(
   run: FixRun,
@@ -1221,9 +1231,11 @@ function resumeMessage(
   replies: string | null = null,
   blocked: string | null = null,
 ): string {
+  const signing = signingHead(run)
   const back = untold(run)
   const before = back && earlierFailures(back.before)
   return [
+    ...(signing ? [CHECKS.sign] : []),
     ...(run.limitedAt ? [LIMIT.words] : []),
     ...(back
       ? back.now.clash
@@ -1244,7 +1256,7 @@ function resumeMessage(
     ...outside.words,
     ...(comments.length > 0
       ? [RESUME.words, RETRY]
-      : run.limitedAt || waited || back || outside.enough || replies
+      : signing || run.limitedAt || waited || back || outside.enough || replies
         ? []
         : [RESUME.noWords]),
     ...comments,
@@ -1333,14 +1345,19 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
   }
   const waited = run.waitingSince ? await waitEnded(db, run, now) : null
   if (run.waitingSince && !waited) return
-  if (run.prNumber && mergesInto(run)) {
+  const signing = signingHead(run)
+  if ((run.prNumber || signing) && mergesInto(run)) {
     // Somebody may have taken it over while no session worked on it.
     const linked = await forgeFor(db, run.repoId)
     const head = linked.ok
       ? await linked.forge.getBranch(linked.repo, run.branch!)
       : linked
     if (!head.ok) return waitWith(db, run, now, head.message)
-    if (head.branch?.sha !== run.headSha) {
+    if (head.branch?.sha !== (signing ?? run.headSha)) {
+      if (signing) {
+        await move(db, run, { state: "branch_pushed" }, now, CHECKS.byOthers)
+        return
+      }
       const left = await leaveMerge(db, run, now)
       if (!left) return
       run = left
@@ -2286,7 +2303,7 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     now,
     PUSHED,
     `${own.files.length} file${own.files.length === 1 ? "" : "s"}, +${own.additions} −${own.deletions}`,
-    said,
+    pushed.unsigned ? { ...said, unsignedSha: sha } : said,
   )
 }
 
@@ -3297,6 +3314,7 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     }
   }
   let others = false
+  let unsigned = false
   if (mergesInto(run)) {
     const head = await linked.forge.getBranch(linked.repo, branch)
     if (!head.ok) return forgeTrouble(db, run, now, head.message, giveUp)
@@ -3305,6 +3323,19 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
     const pushed = await known(db, run, linked, sha)
     if (!pushed.ok) return forgeTrouble(db, run, now, pushed.message, giveUp)
     others = !pushed.ours
+    unsigned = others && timelineOf(run).at(-1)?.unsignedSha === sha
+    if (
+      unsigned &&
+      run.sessionId &&
+      !eventAt(run, CHECKS.unsigned) &&
+      !(await lostTrust(db, run)) &&
+      !(await issueClosed(db, run))
+    ) {
+      await resumeRun(db, run, CHECKS.unsigned, now, {}, undefined, {
+        unsignedSha: sha,
+      })
+      return
+    }
     // What the other fix brings in goes on top, and becomes `headSha`.
     if (others && run.buildsOnSha) {
       const left = await leaveMerge(db, run, now)
@@ -3341,7 +3372,9 @@ async function deliver(db: Db, run: FixRun, now: Date): Promise<void> {
       : mergesInto(run) && (await issueClosed(db, run))
         ? CHECKS.issueClosed
         : others && mergesInto(run)
-          ? CHECKS.byOthers
+          ? unsigned
+            ? CHECKS.stillUnsigned
+            : CHECKS.byOthers
           : null
   if (stop) {
     const result = await forHuman(db, run, now, linked, stop)

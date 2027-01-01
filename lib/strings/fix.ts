@@ -331,6 +331,10 @@ export const CHECKS = {
     `It has conflicts with ${branch} that the fixer did not solve.`,
   noChecks: "This repository has no checks, so Kaido does not merge.",
   /** Also in the timeline. */
+  unsigned:
+    "The branch contains unsigned commits. Asked the session to sign its work.",
+  stillUnsigned: "Unsigned commits remain. Review the branch before merging.",
+  sign: "GitHub found unsigned commits on your branch. Check the history against your own work. Only if every affected change is yours, replace the unsigned commits with signed ones and push to the same branch with an explicit force-with-lease for the head you inspected. Never sign or overwrite anyone else’s work. If unsure or unable to sign, stop and explain.",
   byOthers: "Somebody else pushed to it, so a person merges it.",
   timedOut: "CI did not finish in time.",
   reopened:

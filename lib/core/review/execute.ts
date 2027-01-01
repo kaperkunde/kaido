@@ -122,6 +122,7 @@ export async function fixRepos(db: Db, appId: string) {
 export async function fixReposToReview(db: Db, appId: string) {
   return (await fixRepoRows(db, appId)).map((repo) => ({
     ...fixRepoView(repo),
+    delivery: deliveryChoice(repo),
     instructions: repo.fixerInstructions,
     companions: repo.companions,
     companionsInSession: repo.companionsInSession,
@@ -140,7 +141,12 @@ export function fixRepoView(
     id: repo.id,
     fullName: repo.fullName,
     private: repo.private,
-    delivery: deliveryChoice(repo),
+    // A person can also restore the repository's usual automatic merge.
+    delivery: deliveryChoice({
+      ...repo,
+      rulesChooseDelivery:
+        repo.rulesChooseDelivery || repo.strategy === "merge_dev",
+    }),
   }
 }
 

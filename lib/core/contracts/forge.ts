@@ -147,6 +147,7 @@ export type ForgeCommit = {
   author: string | null
   committer: string | null
   verified: boolean
+  unsigned?: boolean
   message: string
   /** When it was committed. Left out where the forge does not say. */
   at?: Date
