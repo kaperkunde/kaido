@@ -42,6 +42,8 @@ import {
   keepFindings,
   readFindings,
 } from "./findings"
+import { trustedReports } from "@/lib/core/trust/evaluate"
+import { findingNeedsPerson } from "./origin"
 import { queueFixRun } from "./queue"
 import { timelineOf } from "./store"
 import { tick } from "./tick"
@@ -270,6 +272,38 @@ describe("a run", () => {
         filedByFixer: [],
         fixerFindings: [{ issue: { number: one!.issue!.number } }],
       })
+    })
+
+    it("that carries a trusted request where its fix needs it or an admin filed it", async () => {
+      const at = await setUp()
+      const issue = await makeIssue(test.db, { appId: at.app.id })
+      const mine = { channel: "admin", adminId: admin.id } as const
+      await makeReport(test.db, { ...mine, issueId: issue.id })
+      const run = await fix(at, issue.id)
+      const needs = told("No tool", { wait: true })
+      await say(run.id, `${ASKS}\n${told("Slow page")}\n${needs}`)
+      const filed = await findings(run.id)
+      const slow = filed.find(({ title }) => title === "Slow page")!
+      const tool = filed.find(({ title }) => title === "No tool")!
+      const why = (issueId: string | null) =>
+        findingNeedsPerson(test.db, issueId!, at.repo.id)
+      expect(await why(tool.issueId)).toBeNull()
+      // Only met on the way: that is more than was asked for.
+      expect(await why(slow.issueId)).toBe(FINDING.approval)
+
+      await test.db.fixerFinding.update({
+        where: { id: slow.id },
+        data: { issueId: null, held: "chain" },
+      })
+      await test.db.issue.delete({ where: { id: slow.issueId! } })
+      const byHand = await executeAction(fileFixerFinding, ctx(at.orgId), {
+        findingId: slow.id,
+      })
+      expect(byHand.ok).toBe(true)
+      const again = (await findings(run.id)).find(({ id }) => id === slow.id)!
+      expect(await why(again.issueId)).toBeNull()
+      // It is not the admin's own report for that.
+      expect(await trustedReports(test.db, again.issue!)).toEqual([])
     })
 
     it("adds the same problem to the issue while that is open", async () => {

@@ -54,12 +54,15 @@ export async function Findings({
   hint,
   findings,
   from = false,
+  issues = [],
   leftBehind = false,
 }: {
   title: string
   hint: string
   findings: Finding[]
   from?: boolean
+  /** Those whose approval it carries. */
+  issues?: IssueRef[]
   /** Of closed issues: with a link to each, and a way to drop it. */
   leftBehind?: boolean
 }) {
@@ -73,6 +76,11 @@ export async function Findings({
         <div>
           <h2>{title}</h2>
           <p className="text-muted-foreground text-sm">{hint}</p>
+          {issues.map((issue) => (
+            <div key={`${issue.organization}:${issue.number}`}>
+              <ToIssue issue={issue} text={FINDING.waitLink(issue)} />
+            </div>
+          ))}
         </div>
         <ul className="flex flex-col gap-3">
           {findings.map((finding) =>

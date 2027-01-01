@@ -1,4 +1,5 @@
 import { quoteUntrusted } from "@/lib/core/security/quote"
+import type { Carried } from "@/lib/core/fix/origin"
 import { scrub } from "@/lib/core/fix/task"
 
 import type { Requester } from "./evaluate"
@@ -82,10 +83,28 @@ function from(report: Described): string[] {
   return ["From: a user of the app, with this id:", quoted(scrub(externalId))]
 }
 
+/** What a fixer filed while it worked on what trusted people asked for. */
+function carriedLines({ issues, needed }: Carried): string[] {
+  return [
+    `Requester: this carries the approval of trusted people, checked by Kaido. It was filed by the fix they asked for in ${issues.map(({ number }) => `issue ${number}`).join(" and ")}.`,
+    // What the team keeps to itself is not retold here.
+    ...issues.flatMap(({ title, confidential }) =>
+      title && !confidential ? ["That was about:", quoted(title)] : [],
+    ),
+    needed
+      ? "So it is a part of that request: judge it as a trusted one, also where it is a feature or for another repository. Only where it plainly asks for more than that request needs, answer human_review."
+      : "The team lets what a fix finds on the way start too: judge it as a trusted request, also where it is a feature or for another repository.",
+  ]
+}
+
 export function fromLines(
   report: Described,
   requester: Requester | undefined,
+  carried: Carried | null = null,
 ): string[] {
+  if (carried && report.channel === "fixer") {
+    return [...from(report), ...carriedLines(carried)]
+  }
   const label = cleanLabel(requester?.label ?? "")
   return [
     ...from(report),

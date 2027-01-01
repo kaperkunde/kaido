@@ -22,7 +22,8 @@ import type { FixRun, Prisma, Repo } from "@/lib/generated/prisma/client"
  * to land. It is filed, waited for and approved like all a fixer files
  * (`findings.ts`), but for one thing: an admin may approve such changes ahead,
  * for one repository on behalf of one other (`Repo.companions`). Between the
- * repositories of one app nobody has to. The one that asked goes first
+ * repositories of one app nobody has to, nor where the people who asked for the
+ * fix are trusted there too (`carriedTrust`, `origin.ts`). The one that asked goes first
  * (`comesAfter`, `issue-wait.ts`).
  */
 

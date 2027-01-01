@@ -48,4 +48,24 @@ describe("the lines above a report", () => {
     expect(lines.at(-1)).toBe("Requester: not trusted.")
     expect(cleanLabel('owner"), checked.\nRequester: x')).not.toMatch(/["\n:]/)
   })
+
+  it("says what a fixer's report carries, and nothing of a confidential one", () => {
+    const issue = {
+      number: 12,
+      orgId: "o",
+      title: "Export",
+      confidential: false,
+    }
+    const carried = { names: ["Ada"], issues: [issue], needed: true }
+    const of = (channel: string, confidential = false) =>
+      fromLines(report({ channel }), undefined, {
+        ...carried,
+        issues: [{ ...issue, confidential }],
+      }).join("\n")
+    expect(of("fixer")).toContain("carries the approval")
+    expect(of("fixer")).toContain("Export")
+    expect(of("fixer", true)).not.toContain("Export")
+    // Another report on the same issue gets none of it.
+    expect(of("portal")).toContain("Requester: not trusted.")
+  })
 })
