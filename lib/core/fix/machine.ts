@@ -682,7 +682,9 @@ async function start(
     repo,
     reports: written,
     teamWords: [
-      ...written.filter(({ adminId }) => adminId).map(({ text }) => text),
+      ...written
+        .filter(({ channel, adminId }) => channel === "admin" && adminId)
+        .map(({ text }) => text),
       ...comments.shown.map(({ body }) => body),
     ],
     trusted: Boolean(trusted ?? heard),

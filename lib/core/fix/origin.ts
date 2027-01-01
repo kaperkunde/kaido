@@ -15,7 +15,8 @@ import { fromFixer, privateHere, sendKeys } from "./findings"
 
 /**
  * Why a person approves a fix that the AI issue reviewer wants, or null: the
- * fixer filed the issue, or a part of it, and gives itself no work, unless the
+ * fixer filed the issue, or a part of it, and gives itself no work, unless it
+ * carries on what trusted people asked for (`carriedTrust`), or the
  * organization lets it and it all began with somebody trusted. That goes for
  * what it only found in another repository too. For a change that its work needs
  * there, only an admin's approval ahead for `repoId` lets it. Neither where that
@@ -37,6 +38,10 @@ export async function findingNeedsPerson(
         })
   if (await privateHere(db, issueId, repo)) return FINDING.privateApproval
   const elsewhere = await askedElsewhere(db, issueId)
+  const inPlace =
+    elsewhere === null ||
+    (repoId !== null && (await foundThere(db, issueId, repoId)))
+  if (inPlace && (await carriedTrust(db, issueId))) return null
   if (elsewhere === "needed") {
     return repoId !== null &&
       (await approvedAhead(db, issueId, repoId)) &&
@@ -51,10 +56,83 @@ export async function findingNeedsPerson(
   if (!org.fixFindings) {
     return elsewhere ? FINDING.elsewhereOff : FINDING.approval
   }
-  if (elsewhere && !(repoId && (await foundThere(db, issueId, repoId)))) {
+  if (!inPlace) {
     return FINDING.elsewhereApproval
   }
   return (await fromTrusted(db, issueId)) ? null : FINDING.origin
+}
+
+export type Carried = {
+  /** Who asked for the work it was filed in, as Kaido names them. */
+  names: string[]
+  /** The issues that work was on. */
+  issues: {
+    number: number
+    orgId: string
+    title: string | null
+    confidential: boolean
+  }[]
+  /** That work needs it, or an admin filed it. Else a setting lets it start. */
+  needed: boolean
+}
+
+/**
+ * Whose approval an issue that a fixer filed carries, or null. Only what the
+ * work it was filed in needs is within that approval, and what an admin read and
+ * filed; what is just met on the way is where the organization says so
+ * (`fixFindings`). All of it goes back to people who are trusted, whatever
+ * `askUntrusted` says, and for the app the issue is in as well: who is listed
+ * for one app, or whom one app vouches for, starts nothing in another.
+ */
+export async function carriedTrust(
+  db: Db,
+  issueId: string,
+): Promise<Carried | null> {
+  const { appId, orgId, org, findings } = await db.issue.findUniqueOrThrow({
+    where: { id: issueId },
+    select: {
+      appId: true,
+      orgId: true,
+      org: { select: { fixFindings: true } },
+      findings: {
+        select: { id: true, aside: true, repository: true, wait: true },
+      },
+    },
+  })
+  if (findings.length === 0) return null
+  const byHand = await db.report.findMany({
+    where: {
+      channel: "fixer",
+      adminId: { not: null },
+      sendKeyHash: { in: findings.map(({ id }) => filedHash(id)) },
+    },
+    select: { sendKeyHash: true },
+  })
+  const needed = findings.every(
+    ({ id, aside, repository, wait }) =>
+      wait ||
+      (repository !== null && !aside) ||
+      byHand.some(({ sendKeyHash }) => sendKeyHash === filedHash(id)),
+  )
+  if (!needed && !org.fixFindings) return null
+  const names = new Set<string>()
+  let from: string[] = []
+  const trusted = await allTheWay(db, issueId, async (db, id) => {
+    const before = await workedOn(db, id, {
+      strict: true,
+      at: { appId, orgId },
+      names,
+    })
+    if (id === issueId) from = before ?? []
+    return before
+  })
+  if (!trusted || names.size === 0) return null
+  const issues = await db.issue.findMany({
+    where: { id: { in: from } },
+    orderBy: { createdAt: "asc" },
+    select: { number: true, orgId: true, title: true, confidential: true },
+  })
+  return { names: [...names], issues, needed }
 }
 
 /**
@@ -129,7 +207,7 @@ export async function onlyTeamWords(db: Db, issueId: string): Promise<boolean> {
   if ((outage || mainBranch) && _count.reports + _count.messages === 0) {
     return true
   }
-  return allTheWay(db, issueId, (db, id) => workedOn(db, id, true))
+  return allTheWay(db, issueId, (db, id) => workedOn(db, id, { strict: true }))
 }
 
 /**
@@ -210,12 +288,21 @@ async function allTheWay(
 /**
  * The issues that fixers worked on when they filed this one, or null: somebody
  * else has a word in it, or a run is not on record. `strict`: also where the
- * organization does not ask about people who are not trusted.
+ * organization does not ask about people who are not trusted. `at`: an app that
+ * they have to be trusted for too. `names` gets who they are.
  */
 async function workedOn(
   db: Db,
   issueId: string,
-  strict = false,
+  {
+    strict = false,
+    at,
+    names,
+  }: {
+    strict?: boolean
+    at?: { appId: string; orgId: string }
+    names?: Set<string>
+  } = {},
 ): Promise<string[] | null> {
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: issueId },
@@ -240,7 +327,17 @@ async function workedOn(
   const trusted = await trustedReports(db, issue)
   // As for their own fix: a person reads what they added first.
   if (trusted.some((row) => row.replied)) return null
-  const known = new Set(trusted.map((row) => row.reportId))
+  const there =
+    at && at.appId !== issue.appId
+      ? (await trustedReports(db, { id: issueId, ...at })).map(
+          (row) => row.reportId,
+        )
+      : null
+  const counted = there
+    ? trusted.filter((row) => there.includes(row.reportId))
+    : trusted
+  const known = new Set(counted.map((row) => row.reportId))
+  for (const { name } of counted) names?.add(name)
   const filed = issue.reports.filter((report) => report.channel === "fixer")
   const others = issue.reports.filter((report) => report.channel !== "fixer")
   const allMayStart = others.every(
@@ -254,6 +351,8 @@ async function workedOn(
   )
   return allMayStart ? foundIn(db, issueId, filed, issue.findings) : null
 }
+
+const filedHash = (findingId: string) => hashToken(sendKeys.filed(findingId))
 
 const findings = {
   include: {
@@ -321,7 +420,7 @@ async function allOnRecord(
   filed: { sendKeyHash: string | null }[],
   findings: string[],
 ): Promise<boolean> {
-  const first = findings.map((id) => hashToken(sendKeys.filed(id)))
+  const first = findings.map(filedHash)
   const seen = new Set<string>()
   const next = [{ id: issueId, filed }]
   for (let at = next.pop(); at; at = next.pop()) {

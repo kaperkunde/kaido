@@ -1,7 +1,8 @@
 import { moveChoices } from "@/lib/core/issues/move"
 import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
 import { readStored } from "@/lib/core/fix/ask"
-import { findingViews, FIXER_REPORTER } from "@/lib/core/fix/findings"
+import { findingViews, FIXER_REPORTER, nameOf } from "@/lib/core/fix/findings"
+import { carriedTrust } from "@/lib/core/fix/origin"
 import { questionOf } from "@/lib/core/fix/question"
 import { sessionOfIssue } from "@/lib/core/fix/session-link"
 import { ACTIVE_STATES } from "@/lib/core/fix/states"
@@ -49,6 +50,18 @@ function reporterName(reporter: {
   }
   const id = reporter.externalId
   return `reporter ${id.length > 12 ? `${id.slice(0, 8)}…` : id}`
+}
+
+async function carriesOf(db: Db, { id, orgId }: { id: string; orgId: string }) {
+  const carried = await carriedTrust(db, id)
+  return (
+    carried && {
+      names: carried.names,
+      issues: await Promise.all(
+        carried.issues.map((issue) => nameOf(db, issue, orgId)),
+      ),
+    }
+  )
 }
 
 export async function issueDetail(db: Db, issueId: string, now = new Date()) {
@@ -262,6 +275,8 @@ export async function issueDetail(db: Db, issueId: string, now = new Date()) {
     readRepos,
     /** The runs whose fixer told of what this issue is about. */
     filedByFixer: await findingViews(db, { issueId }),
+    /** Whose approval it carries, as what a fixer filed. */
+    carries: await carriesOf(db, row),
     /** What the fixer told of while it worked on this one. */
     fixerFindings: await findingViews(db, { fixRun: { issueId } }),
     /** The newest run that reproduced, or was asked to. */

@@ -21,6 +21,7 @@ import {
   readsOf,
   sameRepo,
 } from "@/lib/core/repos/reads"
+import { carriedTrust } from "@/lib/core/fix/origin"
 import { fromLines } from "@/lib/core/trust/describe"
 import { onlyTrustedWords, trustedReports } from "@/lib/core/trust/evaluate"
 import { issueTitle, shortRepo } from "@/lib/core/issues/labels"
@@ -513,6 +514,7 @@ export async function lookAt(
     !issue.outage &&
     !issue.confidential
   const requesters = await trustedReports(db, issue)
+  const carried = await carriedTrust(db, issue.id)
   // Of a trusted request nobody else says what it waits for.
   const pulls = await namedPulls(
     db,
@@ -585,7 +587,12 @@ export async function lookAt(
           from: fromLines(
             report,
             requesters.find((row) => row.reportId === report.id),
+            carried,
           ),
+          trust:
+            carried && report.channel === "fixer"
+              ? "of the request it came from"
+              : report.trust,
           filedIn: report.forgeRef?.startsWith("issue:") ? report.repo : null,
         })),
         notes: issue.activity.map((entry) =>

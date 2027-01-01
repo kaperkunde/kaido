@@ -1,3 +1,5 @@
+import { sendKeys } from "@/lib/core/fix/findings"
+import { hashToken } from "@/lib/core/security/tokens"
 import { createAdmin, createAuth } from "@/lib/core/auth"
 import { askSchema } from "@/lib/core/contracts/ask"
 import { toStored } from "@/lib/core/pulls/snapshot"
@@ -419,6 +421,52 @@ export async function seedDemo(db: Db): Promise<void> {
     },
     { status: "closed", closeReason: "fixed", closedAt: ago(7) },
   )
+
+  // 9: an admin's own request. 10: what its fix needs, with that approval.
+  const asker = await db.user.findFirstOrThrow()
+  const request = await addIssue(
+    { text: "Show the size on each item of the basket.", hours: 20 },
+    { title: "Show sizes in the basket", kind: "feature", status: "closed" },
+  )
+  await db.report.updateMany({
+    where: { issueId: request.id },
+    data: { channel: "admin", trust: "verified_email", adminId: asker.id },
+  })
+  const asking = await makeFixRun(db, {
+    issueId: request.id,
+    repoId: repo.id,
+    state: "merged",
+    createdAt: ago(19),
+    finishedAt: ago(18),
+  })
+  const part = await db.fixerFinding.create({
+    data: {
+      orgId: org.id,
+      fixRunId: asking.id,
+      target: "app",
+      repository: "acme/checkout",
+      key: "send the size",
+      title: "Send the size",
+      body: "Needed: the basket shows it.\nChange: one more field.",
+      createdAt: ago(19),
+    },
+  })
+  const filed = await addIssue(
+    { text: `${part.title}\n\n${part.body}`, hours: 19 },
+    { title: part.title, kind: "feature" },
+  )
+  await db.report.updateMany({
+    where: { issueId: filed.id },
+    data: {
+      channel: "fixer",
+      trust: "anonymous",
+      sendKeyHash: hashToken(sendKeys.filed(part.id)),
+    },
+  })
+  await db.fixerFinding.update({
+    where: { id: part.id },
+    data: { issueId: filed.id },
+  })
 
   const pull = {
     isBot: false,
