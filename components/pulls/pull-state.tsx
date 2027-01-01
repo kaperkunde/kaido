@@ -1,15 +1,17 @@
 import { Pill, type Tone } from "@/components/shared/pill"
-import type { PullVerdict } from "@/lib/generated/prisma/enums"
 import { JUDGE, OPINION } from "@/lib/strings/pulls"
 
 import type { PullRow } from "@/lib/core/pulls/list"
 
-const VERDICT_TONES: Record<PullVerdict, Tone> = {
+type Verdict = keyof typeof JUDGE.verdict
+
+const VERDICT_TONES: Record<Verdict, Tone> = {
   merge: "success",
   fix: "primary",
   close: "neutral",
   person: "warning",
   step: "warning",
+  wait: "neutral",
 }
 
 /** Why there is no opinion to show. */
@@ -25,7 +27,7 @@ export function Judged({
   verdict,
   reason,
 }: {
-  verdict: PullVerdict
+  verdict: Verdict
   reason: string
 }) {
   return (

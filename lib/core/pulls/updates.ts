@@ -5,6 +5,7 @@ import { UPDATE } from "@/lib/strings/pulls"
 import {
   careForSome,
   failingUpdate,
+  judgeable,
   passedUpdate,
   releaseToStart,
   ruleCapReached,
@@ -21,7 +22,8 @@ import { isUpdate } from "./update"
  * version is asked of a person (`closeWhy`).
  *
  * One whose checks passed is judged as soon, where Kaido may merge by the rule:
- * else a person would be asked for a merge that the scheduled look makes. A
+ * else a person would be asked for a merge that the scheduled look makes. So is
+ * any other one that only had to wait, once its time has come (./wait). A
  * release whose checks did not start gets them started as soon (./release).
  */
 
@@ -40,12 +42,26 @@ export async function fixUpdates(db: Db, now: Date): Promise<void> {
       pullRequestSnapshot: { select: { items: true } },
     },
   })
+  const waited = await db.pullRun.findMany({
+    where: {
+      repoId: {
+        in: repos.flatMap(({ id, org }) => (org.pullJudge ? [id] : [])),
+      },
+      waitsUntil: { not: null },
+    },
+    select: { repoId: true, prNumber: true },
+  })
   const due = repos.filter((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items).some(
       (pull) =>
         failingUpdate(pull) ||
         releaseToStart(pull) ||
-        (repo.org.pullJudge && passedUpdate(pull)),
+        (repo.org.pullJudge &&
+          (passedUpdate(pull) ||
+            (judgeable(pull) &&
+              waited.some(
+                (run) => run.repoId === repo.id && run.prNumber === pull.number,
+              )))),
     ),
   )
   for (const { id: repoId, orgId, org } of due) {
@@ -57,7 +73,7 @@ export async function fixUpdates(db: Db, now: Date): Promise<void> {
       for (const [pulls, fits] of [
         [found.toUpdate, failingUpdate],
         [found.toStart, releaseToStart],
-        [found.toJudge, passedUpdate],
+        [found.toJudge, judgeable],
       ] as const) {
         const heads = new Map(pulls.map((pull) => [pull.number, pull.head]))
         if (heads.size > 0) await careForSome(db, repoId, { heads, fits }, now)

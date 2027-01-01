@@ -18,6 +18,8 @@ export type Spared = {
   reason: string
   note?: string | null
   detail?: string
+  waitsUntil?: Date
+  ruleKey?: string | null
 }
 
 /**
@@ -32,6 +34,7 @@ export async function sparedSession(
   run: PullRun,
   linked: Linked,
   rule: { rule: string; appRules: AppRule[] },
+  now: Date,
 ): Promise<Spared | null> {
   const held = await readHold(db, linked, {
     repoId: run.repoId,
@@ -41,7 +44,7 @@ export async function sparedSession(
   if (held.ok && held.step) {
     return { outcome: held.step, reason: held.step }
   }
-  return leftBefore(db, run, linked, rule)
+  return leftBefore(db, run, linked, rule, now)
 }
 
 async function leftBefore(
@@ -49,6 +52,7 @@ async function leftBefore(
   run: PullRun,
   { forge, repo }: Linked,
   rule: { rule: string; appRules: AppRule[] },
+  now: Date,
 ): Promise<Spared | null> {
   // A person who presses "Run the fixer" wants it looked at anew.
   if (run.trigger !== "schedule") return null
@@ -63,6 +67,8 @@ async function leftBefore(
   })
   if (
     !last?.reason ||
+    // What it waited for has come.
+    (last.waitsUntil && last.waitsUntil <= now) ||
     last.verdict !== "person" ||
     !isOver(last.state) ||
     last.baseRef !== run.baseRef ||
@@ -98,7 +104,13 @@ async function leftBefore(
     return null
   }
   return {
-    outcome: PULL_RUN.leftAlone,
+    ...(last.waitsUntil
+      ? {
+          outcome: JUDGE.waits,
+          waitsUntil: last.waitsUntil,
+          ruleKey: last.ruleKey,
+        }
+      : { outcome: PULL_RUN.leftAlone }),
     reason: last.reason,
     note: last.note,
     detail: JUDGE.sameChange,

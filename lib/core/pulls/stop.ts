@@ -37,7 +37,11 @@ export async function stopPullRun(
         blockedOn: null,
         // It is not judged again until it changes.
         ...(run.judging
-          ? { verdict: "person", reason: PULL_RUN.stoppedBy(by) }
+          ? {
+              verdict: "person",
+              reason: PULL_RUN.stoppedBy(by),
+              waitsUntil: null,
+            }
           : {}),
       },
       now,

@@ -117,6 +117,7 @@ export type PullTaskInput = Instructions & {
   /** What failed before this try, and what was done about it. */
   earlier?: Failure[]
   ageDays: number | null
+  openedAt?: Date
   protectedPaths: string[]
   reads: TaskInput["reads"]
   fixedPrivate: boolean | null
@@ -132,15 +133,18 @@ export type PullTaskInput = Instructions & {
   endTools?: boolean
 }
 
-const VERDICTS: Record<Exclude<PullVerdict, "step">, string> = {
-  merge:
-    "the rule clearly says that one like this may be merged, and what you read of its diff bears that out. Push nothing. Kaido merges it once its checks pass.",
-  fix: "the rule clearly says that one like this may be merged, but its checks fail or it has conflicts. Push the commits that get it green. Kaido merges it once its checks pass.",
-  close:
-    "the rule clearly says that one like this may be closed, and you found yourself that it is out of date. Push nothing.",
-  person:
-    "everything else, also when the rule does not say or you are in doubt. Where the rule says to get it green but not to merge it, push your commits and choose this.",
-}
+const VERDICTS: Record<Exclude<PullVerdict, "step"> | "wait <moment>", string> =
+  {
+    merge:
+      "the rule clearly says that one like this may be merged, and what you read of its diff bears that out. Push nothing. Kaido merges it once its checks pass.",
+    fix: "the rule clearly says that one like this may be merged, but its checks fail or it has conflicts. Push the commits that get it green. Kaido merges it once its checks pass.",
+    close:
+      "the rule clearly says that one like this may be closed, and you found yourself that it is out of date. Push nothing.",
+    "wait <moment>":
+      "only time is in the way: the rule clearly says that one like this may be merged once it, or what it brings, is old enough, and nothing else stands against it now. <moment> is when that is, in UTC, like 2027-01-02T11:24Z: work it out exactly. Push nothing but what gets it green. Nobody is asked, and it is judged again then. What waits for something else, or for a moment you cannot tell, is for a person.",
+    person:
+      "everything else, also when the rule does not say or you are in doubt. Where the rule says to get it green but not to merge it, push your commits and choose this.",
+  }
 
 const JUDGE_RULES = [
   "- Judge this pull request by the team's rule alone. Kaido carries out your verdict.",
@@ -202,7 +206,9 @@ export function buildPullTask(input: PullTaskInput): string {
     input.running ? "some of its checks still run" : null,
     input.conflicts ? "it conflicts with its base branch" : null,
     input.draft ? "it is a draft" : null,
-    input.ageDays === null ? null : `it was opened ${input.ageDays} days ago`,
+    input.ageDays === null
+      ? null
+      : `it was opened ${input.ageDays} days ago${input.openedAt ? `, at ${input.openedAt.toISOString()}` : ""}`,
   ].filter(Boolean)
   const earlier = earlierFailures(input.earlier ?? [])
   const closed = input.protectedPaths.filter(

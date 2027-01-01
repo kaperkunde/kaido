@@ -208,6 +208,9 @@ export const WAITS = {
   updates: "The fixer finds out why it fails, without you",
   /** A bot's update that passed, where Kaido may merge. Nobody is asked yet. */
   judges: "The fixer judges it by the rule, without you",
+  /** By the rule only time is in the way, and then it is judged again. */
+  rests:
+    "Only has to wait, by the team's rule. Then the fixer judges it again, without you",
   sameUpdate: (number: number) =>
     `Pull request ${number} makes the same update. This one waits for it`,
   running: (names: string[]) =>
@@ -417,7 +420,9 @@ export const JUDGE = {
     close: "Out of date: closes it",
     person: "Left for you",
     step: "Waits for a step first",
+    wait: "Only has to wait",
   },
+  waits: "By the rule it only has to wait. Then it is judged again.",
   byRule: "By the team's rule",
   fork: "It comes from a fork.",
   labelled: "It is labelled for a person to look at.",

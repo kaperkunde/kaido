@@ -213,6 +213,7 @@ import { onlyReleases } from "./release"
 import { FROM_THE_START } from "./restart"
 import { appRules, ruleFor } from "./rule"
 import { sparedSession } from "./spare"
+import { acceptWait, ruleKey } from "./wait"
 import { archive } from "./stop"
 import {
   activeKey,
@@ -328,6 +329,8 @@ async function end(
     missingChecks?: string[]
     verdict?: PullVerdict
     reason?: string
+    waitsUntil?: Date | null
+    ruleKey?: string | null
     closeWhy?: string
     waitingForIssueId?: string
     ask?: AskDraft
@@ -348,6 +351,8 @@ async function end(
       missingChecks: extra.missingChecks,
       verdict: extra.verdict,
       reason: extra.reason,
+      waitsUntil: extra.waitsUntil,
+      ruleKey: extra.ruleKey,
       closeWhy: extra.closeWhy,
       ask: extra.ask ?? Prisma.DbNull,
       waitingForIssueId: extra.waitingForIssueId ?? null,
@@ -1218,7 +1223,7 @@ async function start(
   }
   // Not one whose session began already, or that a person wrote about.
   if (judging && fine && !unfixed && run.attempts === 0) {
-    const spared = await sparedSession(db, run, linked, rule)
+    const spared = await sparedSession(db, run, linked, rule, now)
     if (spared) {
       const { outcome, ...said } = spared
       await end(db, run, now, "stopped", outcome, {
@@ -1333,6 +1338,7 @@ async function start(
       0,
       Math.floor((now.getTime() - pr.createdAt.getTime()) / DAY),
     ),
+    openedAt: pr.createdAt,
     protectedPaths: protectedFor(repo),
     ...(await pullTalk(db, run, endTools)),
     generalInstructions: repo.org.fixInstructions,
@@ -1354,6 +1360,7 @@ async function start(
       conflicted: run.conflicted || conflicts,
       failures,
       taskText: withoutCode(task, askCall),
+      ruleKey: ruleKey(rule),
       toldConfidentialAt: confidential ? now : null,
       sessionId: null,
       sessionUrl: null,
@@ -1853,8 +1860,6 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const note = (verdict ?? step ?? { note: readNote(message) }).note
   const said =
     note ?? outside ?? verdict?.reason ?? (message ? plain([message]) : null)
-  const judged =
-    verdict && acts ? { verdict: verdict.verdict, reason: verdict.reason } : {}
   const repo = await db.repo.findUniqueOrThrow({ where: { id: run.repoId } })
   const branch = usableBranch(branchToLookFor(poll), run, repo)
   const seen = await look(db, run)
@@ -1876,6 +1881,17 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   const expected = added ? pushed! : run.headSha
   if (await overtaken(db, run, now, seen, { expected, note })) return
   const nothing = !branch || !pushed || pushed === run.headSha
+  // What is still wrong with it is in the way too.
+  const waitsUntil =
+    verdict?.until &&
+    acts &&
+    !(nothing && (run.conflicted || untried(run)?.checks.length))
+      ? await acceptWait(db, run, verdict.until, now)
+      : null
+  const judged =
+    verdict && acts
+      ? { verdict: verdict.verdict, reason: verdict.reason, waitsUntil }
+      : {}
   // Another commit counts over it: that one is judged anew.
   if (nothing && outside && (await onGithub(db, run.repoId))) {
     return waitOutside(db, run, now, outside)
@@ -1918,8 +1934,11 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
   // By a verdict to merge, also where it took a push to get there.
   const wanted = run.merge || byRule || (acts && verdict?.verdict === "fix")
   if (!branch || !pushed || pushed === run.headSha) {
-    const why =
-      verdict?.verdict === "person" ? PULL_RUN.leftAlone : PULL_RUN.nothing
+    const why = waitsUntil
+      ? JUDGE.waits
+      : verdict?.verdict === "person"
+        ? PULL_RUN.leftAlone
+        : PULL_RUN.nothing
     await end(db, run, now, "stopped", why, { note, ...judged })
     return
   }

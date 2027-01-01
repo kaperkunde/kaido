@@ -52,6 +52,7 @@ import {
   readBody,
 } from "@/lib/core/intake/api"
 import { readVerdict } from "@/lib/core/pulls/judge"
+import { readMoment } from "@/lib/core/pulls/wait"
 import {
   CLOSE_SURE_MARK,
   LEFT_MARK,
@@ -627,6 +628,7 @@ const VERDICTS = {
   verdict_fix: "fix",
   verdict_close: "close",
   verdict_person: "person",
+  verdict_wait: "wait",
 } as const
 const OUTCOMES = [
   "pushed",
@@ -640,6 +642,7 @@ const OUTCOMES = [
   "verdict_fix",
   "verdict_close",
   "verdict_person",
+  "verdict_wait",
 ] as const
 
 /** These push nothing. */
@@ -662,12 +665,19 @@ const endPullRequestWork = defineTool({
     outcome: z
       .enum(OUTCOMES)
       .describe(
-        "pushed: you pushed commits. leave: nothing should be done, or you cannot do it. close_sure: nothing useful is left in it, every change compared. close_ask: it has no use any more, but you are not sure. step_first: fine in itself, but a step outside the code comes before the merge. Only where your task offers it, for a bot's update: hold_update, it waits until what why says; ignore_update, this version should never be taken. Where your task asks for a verdict, one of verdict_merge, verdict_fix, verdict_close and verdict_person, or step_first, hold_update or ignore_update.",
+        "pushed: you pushed commits. leave: nothing should be done, or you cannot do it. close_sure: nothing useful is left in it, every change compared. close_ask: it has no use any more, but you are not sure. step_first: fine in itself, but a step outside the code comes before the merge. Only where your task offers it, for a bot's update: hold_update, it waits until what why says; ignore_update, this version should never be taken. Where your task asks for a verdict, one of verdict_merge, verdict_fix, verdict_close, verdict_person and verdict_wait (with until), or step_first, hold_update or ignore_update.",
       ),
     why: words(900, "Why, or which step, in one or two plain sentences.")
       .optional()
       .describe(
         "Why, or which step, in one or two plain sentences. Leave it out only for pushed.",
+      ),
+    until: z
+      .string()
+      .max(40)
+      .optional()
+      .describe(
+        "Only for verdict_wait: the moment from which the rule allows the merge, in UTC, like 2027-01-02T11:24Z.",
       ),
     note: z
       .object(note)
@@ -706,6 +716,14 @@ const endPullRequestWork = defineTool({
       if (args.note && NO_WORK.includes(outcome)) {
         return { problem: `note: with ${outcome} you push nothing.` }
       }
+      const waits = outcome === "verdict_wait"
+      if (waits ? !readMoment(args.until) : args.until !== undefined) {
+        return {
+          problem: waits
+            ? "until: a moment in UTC, like 2027-01-02T11:24Z."
+            : "until: only for verdict_wait.",
+        }
+      }
       const problem = args.note && noteProblem(args.note)
       if (problem) return { problem }
       const below = args.note ? `\n${noteText(args.note)}` : ""
@@ -742,6 +760,11 @@ const endPullRequestWork = defineTool({
           return {
             said: `${STEP_MARK} ${why}${below}`,
             reads: (text) => readStep(text) !== null,
+          }
+        case "verdict_wait":
+          return {
+            said: `${VERDICT_MARK} wait ${args.until}\n${why}${below}`,
+            reads: (text) => Boolean(readVerdict(text)?.until),
           }
         default:
           return {

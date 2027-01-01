@@ -47,6 +47,7 @@ import {
   leftConflicts,
   leftTo,
   onlyConflicts,
+  judgeable,
   passedUpdate,
   releaseToStart,
   ruleCapReached,
@@ -81,6 +82,7 @@ import {
 } from "./store"
 import { comesFirst, waitingTurns } from "./turns"
 import { carriedBy, checksAreIn } from "./update"
+import { ruleKeyNow, waitsByRule } from "./wait"
 import { whyPull } from "./why-you"
 
 /** The organization's open pull requests, from the snapshots alone. */
@@ -121,6 +123,8 @@ const runBrief = {
   conflicted: true,
   verdict: true,
   reason: true,
+  ruleKey: true,
+  baseRef: true,
   blockedOn: true,
   stuck: true,
   sessionUrl: true,
@@ -229,7 +233,12 @@ export async function listOpenPulls(
   const [org, repos, app] = await Promise.all([
     db.organization.findUnique({
       where: { id: orgId },
-      select: { pullCare: true, pullJudge: true, pullRunsPerDay: true },
+      select: {
+        pullCare: true,
+        pullJudge: true,
+        pullRule: true,
+        pullRunsPerDay: true,
+      },
     }),
     db.repo.findMany({
       where: { orgId },
@@ -269,7 +278,7 @@ export async function listOpenPulls(
     onlyConflicts(pull) ||
     failingUpdate(pull) ||
     releaseToStart(pull) ||
-    (judges && passedUpdate(pull))
+    (judges && judgeable(pull))
   // Whether the fixer takes it up now depends on the others there.
   const byItself = !chosen.some((repo) =>
     storedPulls(repo.pullRequestSnapshot?.items).some(
@@ -376,6 +385,13 @@ export async function listOpenPulls(
   ).map((run) => [`${run.repoId}#${run.prNumber}`, run] as const)
   // The newest run of the fixer on each, and the last step one asked for.
   const pullRuns = new Map(allPullRuns)
+  /** The rule as it is now, where one waits by it. */
+  const ruleKeys = new Map<string, string>()
+  for (const { repoId, waitsUntil } of pullRuns.values()) {
+    if (waitsUntil && !ruleKeys.has(repoId)) {
+      ruleKeys.set(repoId, await ruleKeyNow(db, repoId, org?.pullRule ?? ""))
+    }
+  }
   /** All of them on each, newest first. */
   const runsOn = Map.groupBy(allPullRuns.toReversed(), ([key]) => key)
   const steps = new Map(
@@ -481,7 +497,7 @@ export async function listOpenPulls(
     dayOver ||
     (org?.pullCare === true &&
       found.some(
-        (pull) => releaseToStart(pull) || (judges && passedUpdate(pull)),
+        (pull) => releaseToStart(pull) || (judges && judgeable(pull)),
       ) &&
       (await judgeCapReached(db, orgId, now, org.pullRunsPerDay)))
   /** Whose conflicts the fixer would solve now, and what their state is from. */
@@ -539,9 +555,14 @@ export async function listOpenPulls(
       !goesOn &&
       (run?.state === "pr_for_human" || pull.labels.includes(NEEDS_HUMAN_LABEL))
     const { closed } = pull
-    // A verdict is about the head it was made for.
+    /** By the rule, whatever else is in the way. */
+    const waits = waitsByRule(pullRun, pull, ruleKeys.get(pull.repoId), now)
+    // A verdict is about the head it was made for. One to wait ends with that.
     const verdict =
-      pullRun && (!isOver(pullRun.state) || pullRun.headSha === pull.headSha)
+      pullRun &&
+      (pullRun.waitsUntil && isOver(pullRun.state)
+        ? waits
+        : !isOver(pullRun.state) || pullRun.headSha === pull.headSha)
         ? judgedAs(pullRun)
         : null
     // What no session judges, as it is a person's by the facts.
@@ -647,16 +668,25 @@ export async function listOpenPulls(
       triesOf(ownRuns, pull, false).allowed
     const carrier = takesUp ? carriedBy(pull, besides) : null
     // All that ./care asks before it starts, else this would wait for nothing.
-    const toBeJudged =
+    const mayJudge =
       judges &&
       care &&
-      passedUpdate(pull) &&
+      // Not only an update, where its time has come.
+      (passedUpdate(pull) ||
+        (judgeable(pull) &&
+          Boolean(pullRun?.waitsUntil) &&
+          (waits !== null || pullRun?.headSha === pull.headSha))) &&
       !run &&
       !byBranch.has(`${pull.repoId}:${pull.head}`) &&
-      !wasAt(ownRuns, pull.headSha) &&
+      !wasAt(
+        ownRuns.filter((one) => !one.waitsUntil),
+        pull.headSha,
+      ) &&
       !judgedAt(ownRuns, pull.headSha, false) &&
       !shared() &&
       triesOf(ownRuns, pull, false, true).allowed
+    const resting = mayJudge && !touched ? waits : null
+    const toBeJudged = mayJudge && waits === null
     const startsChecks =
       care &&
       releaseToStart(pull) &&
@@ -677,6 +707,7 @@ export async function listOpenPulls(
       solves: alone,
       updates,
       judges: judging,
+      rests: byTime,
       starts,
     }: Standing = merged || closed
       ? { waitsFor: null, needsYou: false }
@@ -712,6 +743,7 @@ export async function listOpenPulls(
             solves: takesUp,
             updates: takesUp,
             judges: toBeJudged,
+            rests: resting !== null,
             starts: startsChecks,
             carried: carrier,
             unsolved:
@@ -848,6 +880,7 @@ export async function listOpenPulls(
                 : "now"
               : null,
       ...(carrier ? { after: afterPull(carrier) } : {}),
+      rests: byTime === true,
       looking: opinion?.state === "looking",
       createdAt: new Date(pull.createdAt),
     }
@@ -895,9 +928,11 @@ export async function listOpenPulls(
     const goesOnAt =
       state.reason === "update_age"
         ? rests
-        : state.state === "waiting" && state.reason === left?.who
-          ? left.until
-          : null
+        : state.reason === "rule_time"
+          ? resting
+          : state.state === "waiting" && state.reason === left?.who
+            ? left.until
+            : null
     return {
       at: state,
       state: stateView(state),

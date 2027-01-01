@@ -98,10 +98,16 @@ describe("a verdict", () => {
       verdict: "merge",
       reason: "A patch update with green checks.",
       note: null,
+      until: null,
     })
     expect(
       readVerdict("KAIDO-VERDICT: fix\nA lock file.\nKAIDO-NOTE\nCause: old."),
-    ).toEqual({ verdict: "fix", reason: "A lock file.", note: "Cause: old." })
+    ).toEqual({
+      verdict: "fix",
+      reason: "A lock file.",
+      note: "Cause: old.",
+      until: null,
+    })
     for (const text of [
       undefined,
       "KAIDO-VERDICT: merge",
@@ -120,7 +126,12 @@ describe("a verdict", () => {
   })
 
   it("is a person's once it was not carried out", () => {
-    const run = { verdict: "merge" as const, reason: "Fine.", outcome: "No." }
+    const run = {
+      verdict: "merge" as const,
+      reason: "Fine.",
+      outcome: "No.",
+      waitsUntil: null,
+    }
     expect(judgedAs({ ...run, state: "stopped" })).toEqual({
       verdict: "person",
       reason: "No.",
@@ -380,6 +391,158 @@ describe("a green one whose end is known", () => {
     const run = await bench.run(repo.id, 2)
     expect(run).toMatchObject({ state: "stopped", verdict: "person" })
     expect(run.reason).toContain("Add the key.")
+  })
+})
+
+describe("one that only has to get older", () => {
+  const BOT = { author: "renovate[bot]", isBot: true, headByPerson: false }
+  const WHY = "The rule merges it once it is open a day."
+  const HOUR = 60
+  const inHours = (hours: number) =>
+    new Date(+bench.now() + hours * HOUR * 60_000)
+  const wait = (until: Date) =>
+    `KAIDO-VERDICT: wait ${until.toISOString()}\n${WHY}`
+
+  /** The list is read again, and the scheduler comes round. */
+  async function seen(minutes = 6) {
+    await bench.pass(minutes)
+    await readPulls(test.db, bench.now())
+    await bench.pass()
+    await bench.pass()
+  }
+  const row = async (repo: Repo) =>
+    (await listOpenPulls(test.db, repo.orgId, {}, bench.now())).all[0]!
+
+  async function waiting(pull: Pull = { ...GREEN, ...BOT }, hours = 20) {
+    const at = await judging(pull)
+    const until = inHours(hours)
+    await says(at.repo, wait(until))
+    await readPulls(test.db, bench.now())
+    return { ...at, until }
+  }
+
+  function move(repo: Repo, head: string, state: "passed" | "failed") {
+    fakes.forge.heads.set(`${repo.fullName}:topic-1`, head)
+    fakes.forge.checks.set(head, [ciCheck(state)])
+  }
+
+  it("is read from the first line, and without a moment is a person's", () => {
+    expect(
+      readVerdict(`KAIDO-VERDICT: wait 2027-01-02T11:24Z\n${WHY}`),
+    ).toMatchObject({
+      verdict: "person",
+      reason: WHY,
+      until: new Date("2027-01-02T11:24:00Z"),
+    })
+    for (const said of ["wait", "wait tomorrow", "wait 2027-13-40T11:24Z"]) {
+      expect(readVerdict(`KAIDO-VERDICT: ${said}\n${WHY}`)).toMatchObject({
+        verdict: "person",
+        until: null,
+      })
+    }
+  })
+
+  it("waits with the moment, asks nobody, and then merges", async () => {
+    const { repo, until } = await waiting()
+    const waits = await row(repo)
+    expect(waits).toMatchObject({
+      needsYou: false,
+      ask: null,
+      whyYou: null,
+      judged: { verdict: "wait", reason: WHY },
+      goesOnAt: until.toISOString(),
+      state: { state: "waiting", reason: "rule_time" },
+    })
+    const counted = await listOpenPulls(test.db, repo.orgId, {}, bench.now())
+    expect(counted.needYou).toBe(0)
+    await seen()
+    expect(await care(repo)).toMatchObject({ started: 0 })
+    expect(bench.sessions()).toHaveLength(1)
+
+    await seen(20 * HOUR)
+    expect(bench.sessions()).toHaveLength(2)
+    await says(repo, MERGE)
+    await bench.pass(3)
+    expect(merges()).toHaveLength(1)
+  })
+
+  it("keeps waiting through its bot's rebases, without a run", async () => {
+    const { repo, until } = await waiting()
+    for (const head of ["sha:a", "sha:b", "sha:c"]) {
+      move(repo, head, "passed")
+      await seen()
+      expect(await row(repo)).toMatchObject({
+        needsYou: false,
+        goesOnAt: until.toISOString(),
+      })
+      expect(await care(repo)).toMatchObject({ started: 0 })
+    }
+    expect(await test.db.pullRun.count()).toBe(1)
+    await seen(20 * HOUR)
+    expect(bench.sessions()).toHaveLength(2)
+  })
+
+  it("is judged again before that under another rule", async () => {
+    const { repo } = await waiting()
+    await setOrg(repo, { pullRule: "Merge every update at once." })
+    expect((await row(repo)).needsYou).toBe(false)
+    await seen()
+    expect(bench.sessions()).toHaveLength(2)
+  })
+
+  it("goes to the fixer once its checks fail at the same commit", async () => {
+    await waiting()
+    fakes.forge.checks.set("sha:topic-1", [ciCheck("failed")])
+    await seen()
+    expect(bench.sessions()).toHaveLength(2)
+  })
+
+  it("is judged again before that with another commit of a person", async () => {
+    const { repo, open } = await waiting()
+    open.headByPerson = true
+    move(repo, "sha:a", "passed")
+    await seen()
+    expect(bench.sessions()).toHaveLength(2)
+  })
+
+  it("is judged at that moment also where a person opened it", async () => {
+    const { repo } = await waiting(GREEN)
+    await seen()
+    expect(await row(repo)).toMatchObject({
+      needsYou: false,
+      state: { reason: "rule_time" },
+    })
+    expect(bench.sessions()).toHaveLength(1)
+    await seen(20 * HOUR)
+    expect(bench.sessions()).toHaveLength(2)
+  })
+
+  it("is a person's for a moment too far away, or after too many", async () => {
+    const { repo } = await waiting({ ...GREEN, ...BOT }, 24 * 40)
+    expect((await row(repo)).needsYou).toBe(true)
+    await test.db.pullRun.deleteMany()
+    for (const needsYou of [false, false, true]) {
+      await seen()
+      await says(repo, wait(inHours(1)))
+      expect((await row(repo)).needsYou).toBe(needsYou)
+      await bench.pass(HOUR)
+    }
+  })
+
+  it("is a person's once they stopped the run that judges it again", async () => {
+    const { repo } = await waiting()
+    await seen(20 * HOUR)
+    const { id } = await bench.run(repo.id)
+    await stopPullRun(test.db, id, repo.orgId, "Kim", bench.now())
+    await seen()
+    expect((await row(repo)).needsYou).toBe(true)
+    expect(bench.sessions()).toHaveLength(2)
+  })
+
+  it("asks a person where nobody would judge it again", async () => {
+    const { repo } = await waiting()
+    await setOrg(repo, { pullJudge: false })
+    expect((await row(repo)).needsYou).toBe(true)
   })
 })
 

@@ -67,6 +67,7 @@ export const REASONS = [
   "fixer_paused",
   "fixing_off",
   "update_age",
+  "rule_time",
   "update_bot",
   "day_limit",
   "outside",

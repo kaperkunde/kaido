@@ -56,6 +56,8 @@ export type PullFacts = {
   solves: "now" | "update_bot" | "author" | "day_limit" | "pull_request" | null
   /** The pull request that comes first, with `pull_request`. */
   after?: string
+  /** By the team's rule only time is in the way. */
+  rests?: boolean
   /** Triage is still reading it. */
   looking: boolean
   createdAt: Date
@@ -102,6 +104,7 @@ export function pullState(pull: PullFacts, fixer: FixerFacts): State {
     const reason = by === "unknown" ? "draft" : by
     return at("waiting", reason, "nobody", undefined, what)
   }
+  if (pull.rests) return at("waiting", "rule_time", "nobody")
   if (pull.looking) {
     return { ...at("triage", "reading", "triage"), owner: "triage" }
   }

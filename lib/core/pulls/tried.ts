@@ -13,5 +13,6 @@ export const TRIED = {
   closeWhy: true,
   holdWhy: true,
   waitingForIssueId: true,
+  waitsUntil: true,
   createdAt: true,
 } as const

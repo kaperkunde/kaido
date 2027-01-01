@@ -424,7 +424,9 @@ export function pullCard(facts: PullCardFacts): CardView {
     until: pull.goesOnAt
       ? {
           words:
-            at.reason === "update_age" ? CARD_UNTIL.update : CARD_UNTIL.fixer,
+            at.reason === "update_age" || at.reason === "rule_time"
+              ? CARD_UNTIL.update
+              : CARD_UNTIL.fixer,
           at: pull.goesOnAt,
         }
       : null,

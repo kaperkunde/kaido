@@ -75,6 +75,8 @@ export type Around = {
   updates?: boolean
   /** A bot's green update is judged by the rule, unasked (./updates). */
   judges?: boolean
+  /** By the team's rule only time is in the way (./wait). */
+  rests?: boolean
   /** The checks of a bot's release are started, unasked (./updates). */
   starts?: boolean
   /** Another pull request that makes the same update. */
@@ -106,6 +108,8 @@ export type Standing = {
   updates?: true
   /** Nothing is wrong with a bot's update, and the fixer judges it unasked. */
   judges?: true
+  /** Only time is in the way by the rule. Then the fixer judges it again. */
+  rests?: true
   /** The checks of a bot's release did not start: Kaido does that unasked. */
   starts?: true
 }
@@ -271,6 +275,7 @@ export function standing(
   if (pull.checks === "none") return you(WAITS.none)
   if (pull.review) return you(WAITS.review[pull.review])
   if (around.needsPerson) return you(WAITS.person)
+  if (around.rests) return { ...others(WAITS.rests), rests: true }
   // What the opinion says can hold it, so that comes first.
   if (around.judges) {
     return around.advice === "looking"
