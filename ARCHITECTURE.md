@@ -1773,6 +1773,12 @@ wizard does not take it for the user's own first app.
   command still runs in the background. The stop hook of a Claude cloud session
   asks for a commit and a push at such an end. It belongs to the provider and
   Kaido cannot change it, so the rule says to keep waiting instead.
+- What a job of the checks kept, such as screenshots, a session gets itself from
+  GitHub's API (`CI_FILES_RULE`): in the topic `checks` for a fix, in the task of
+  one on a pull request. It is told not to open the storage host that GitHub
+  redirects to, which its network may block: the proxy of a Claude cloud session
+  follows that redirect by itself. Kaido does not pass the files on, as its App
+  would need `actions: read`, which every install's owner would have to accept.
 - A task that changes code also says what to do about a test that was broken
   before (`BROKEN_TEST_RULE`): leave it to a branch that fixes it, fix it only
   where the session's checks need that, or report it once. Sessions run at the
@@ -1801,7 +1807,7 @@ wizard does not take it for the user's own first app.
   says whether the instructions take the room.
 - A task has the rules that every session follows, in few words. The long ones
   that only some need (asking a person, waiting, access, a change elsewhere, a
-  problem to report, tests that fail for others, a part that is left, failed runs,
+  problem to report, tests that fail for others, files of a CI job, a part that is left, failed runs,
   reading Kaido itself, the tools of a PCP) are topics (`lib/core/fix/topics.ts`), looked up with the tool
   `read_docs`, or at `GET /api/v1/docs/<topic>` where the repository does not
   bring Kaido's tools. They are the same for every run, so they take no key. For

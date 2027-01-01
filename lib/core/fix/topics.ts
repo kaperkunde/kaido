@@ -7,6 +7,7 @@ import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 import {
   BROKEN_TEST_RULE,
+  CI_FILES_RULE,
   defaultRules,
   FRESH_BASE_RULE,
   READING_RULE,
@@ -82,13 +83,16 @@ export function topicText(topic: Topic): string {
     case "problems":
       return findingRules(true)
     case "checks":
-      return defaultRules(
-        FRESH_BASE_RULE("<the branch your task names>"),
-        TEST_RULE,
-        BROKEN_TEST_RULE,
-        READING_RULE,
-        WAITING_RULE,
-      )
+      return [
+        defaultRules(
+          FRESH_BASE_RULE("<the branch your task names>"),
+          TEST_RULE,
+          BROKEN_TEST_RULE,
+          READING_RULE,
+          WAITING_RULE,
+        ),
+        CI_FILES_RULE("<owner/name of your repository>"),
+      ].join("\n")
     case "part_left":
       return STILL_OPEN_RULE.trim()
     case "ending":
@@ -160,7 +164,7 @@ export function topicRules(
     "  access: you need another repository, or will write what others may share. Never add one to the session. A public one you may clone outside yours, only to read.",
     "  other_repositories: a part of the work belongs in one. Do your part here.",
     "  problems: a fault of Kaido, something you lack here or a separate bug turns up.",
-    "  checks: another test fails, no checks run the tests, or you need a CI job.",
+    "  checks: another test fails, CI runs none, or you need a CI job or its pictures.",
     "  part_left: a part of the issue may be left.",
     "  kaido: you need to read another issue, the triage rules or how sessions stand, all in Kaido itself.",
     ...(given.tools

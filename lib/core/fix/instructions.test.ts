@@ -13,6 +13,7 @@ import {
   PULL_BASE_RULE,
   TEST_RULE,
   WAITING_RULE,
+  CI_FILES_RULE,
 } from "@/lib/strings/fix"
 import { createTestDb, migrationSql, type TestDb } from "@/test/db"
 import { makeAdmin, makeApp, makeOrg, makeRepo } from "@/test/factories"
@@ -193,6 +194,30 @@ describe("waiting", () => {
     expect(TEAM_WINS(buildPullTask(pull))).toContain(WAITING_RULE)
     // Claude's own stop hook asks for a push in the middle of a test run.
     expect(WAITING_RULE).toMatch(/hook .* keep waiting: push only what you/)
+  })
+})
+
+describe("files that a job of the checks kept", () => {
+  it("are told of on a pull request on GitHub only", () => {
+    const rule = CI_FILES_RULE(pull.repo)
+    expect(rule).toContain(`repos/${pull.repo}/actions/artifacts/`)
+    expect(buildPullTask(pull)).toContain(rule)
+    expect(buildPullTask({ ...pull, reruns: false })).not.toContain(
+      "/actions/artifacts/",
+    )
+  })
+
+  it("are a topic that a fix is told when to look up", () => {
+    const file = "/tmp/kaido-key"
+    const url = "https://kaido.example/api/v1"
+    const askCall = {
+      url: `${url}/ask`,
+      file,
+      keyCall: { url: `${url}/key`, file, code: "kd_code_x" },
+    }
+    expect(buildTask({ ...fix, askCall })).toMatch(
+      /^ {2}checks: .*CI job or its pictures/m,
+    )
   })
 })
 

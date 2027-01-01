@@ -35,6 +35,7 @@ import { FINDING } from "@/lib/strings/findings"
 import {
   BROKEN_TEST_RULE,
   CHECKS,
+  CI_FILES_RULE,
   defaultRules,
   DIFF_RULE,
   PULL_BASE_RULE,
@@ -125,7 +126,7 @@ export type PullTaskInput = Instructions & {
   solved?: boolean
   /** It fixes a confidential issue: what is pushed must not tell of it. */
   confidential?: boolean
-  /** Failed jobs can be run again there. */
+  /** On GitHub: failed jobs can be run again there, and their files read. */
   reruns: boolean
   /** How the session asks a person by a call. Null: in its last message. */
   askCall?: AskCall | null
@@ -322,6 +323,7 @@ export function buildPullTask(input: PullTaskInput): string {
     ),
     input.confidential ? CONFIDENTIAL_RULE : null,
     input.reruns ? outsideRules(input.repo) : null,
+    input.reruns ? CI_FILES_RULE(input.repo) : null,
     `- Something that only a person can put right may stop it: an expired key, a setting, a right only a person has${input.reruns ? "" : ", no runner for the checks, a service that is down"}. Then change no code to get around it, push nothing, and make your last message exactly this, with nothing before it:`,
     `${ABANDON_MARK} needs_person`,
     "<in one or two plain sentences: what is in the way, and what the person must do and where>",
