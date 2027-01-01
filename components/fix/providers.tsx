@@ -3,7 +3,7 @@
 import { Button } from "@kaperkunde/ui/button"
 import { Card, CardContent } from "@kaperkunde/ui/card"
 import { Disclosure } from "@kaperkunde/ui/disclosure"
-import { FormError } from "@kaperkunde/ui/form-status"
+import { FormError, FormNote } from "@kaperkunde/ui/form-status"
 import { Input, Select } from "@kaperkunde/ui/input"
 import { Field } from "@kaperkunde/ui/label"
 import { SwitchRow } from "@kaperkunde/ui/switch"
@@ -19,6 +19,7 @@ import {
   allowFixerProviderAction,
   connectFixerProviderAction,
   disconnectFixerProviderAction,
+  makeFixerEnvironmentAction,
   discardFixerProposalAction,
   setFixerChoiceAction,
   updateFixerProviderAction,
@@ -54,6 +55,11 @@ export type ProviderRow = {
     host: string
     triesAt: string | null
   }[]
+  environmentOffer: {
+    host: string
+    repos: { id: string; name: string; replaces: string | null }[]
+    later: number
+  } | null
 }
 
 export type ProposalRow = {
@@ -200,6 +206,7 @@ function Provider({
 }) {
   const router = useRouter()
   const { pending, error, run } = useRun()
+  const [made, setMade] = useState<string | null>(null)
   const { usage, limited } = provider
   const { id } = provider
   const use = (enabled: boolean) =>
@@ -257,6 +264,18 @@ function Provider({
           }
         />
       )}
+      {provider.environmentOffer && (
+        <EnvironmentOffer
+          offer={provider.environmentOffer}
+          open={provider.cutOff.length > 0}
+          provider={id}
+          onMade={(said) => {
+            setMade(said)
+            router.refresh()
+          }}
+        />
+      )}
+      <FormNote message={made} />
       {provider.signsIn && provider.state !== "unreachable" && (
         <FixerSignIn
           provider={provider.id}
@@ -379,6 +398,70 @@ function CutOff({
         </Button>
       )}
     </section>
+  )
+}
+
+/** What the provider would make, and the one yes it takes. */
+function EnvironmentOffer({
+  offer: { host, repos, later },
+  open,
+  provider,
+  onMade,
+}: {
+  offer: NonNullable<ProviderRow["environmentOffer"]>
+  open: boolean
+  provider: string
+  onMade: (said: string) => void
+}) {
+  const { pending, error, run } = useRun()
+  const words = FIXERS.environment
+  return (
+    <Disclosure title={words.title} defaultOpen={open}>
+      <div className="flex flex-col gap-2 text-sm">
+        <p className="wrap-anywhere">{words.what(host)}</p>
+        <p>{words.repos}</p>
+        <ul className="flex list-disc flex-col gap-1 pl-5">
+          {repos.map(({ id, name, replaces }) => (
+            <li key={id} className="wrap-anywhere">
+              {name}{" "}
+              <span className="text-muted-foreground">
+                {words.replaces(replaces)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-muted-foreground">{words.setup}</p>
+        {later > 0 && (
+          <p className="text-muted-foreground">{words.later(later)}</p>
+        )}
+        <Button
+          className={`${TARGET} h-auto self-start wrap-anywhere whitespace-normal`}
+          disabled={pending}
+          onClick={() =>
+            run(
+              () =>
+                makeFixerEnvironmentAction({
+                  provider,
+                  host,
+                  repos: repos.map(({ id }) => id),
+                }),
+              (made) =>
+                onMade(
+                  [
+                    words.made(made.environment, made.repos),
+                    made.note && words.said(made.note),
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                ),
+            )
+          }
+        >
+          {pending ? words.making : words.button(host)}
+        </Button>
+        <FormError error={error} />
+      </div>
+    </Disclosure>
   )
 }
 

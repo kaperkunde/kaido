@@ -11,6 +11,7 @@ import { revalidatePath } from "next/cache"
 
 import * as fix from "@/lib/core/actions/fix"
 import { finishFixerLogin, startFixerLogin } from "@/lib/core/fix/connection"
+import { makeOwnEnvironment } from "@/lib/core/fix/own-environment"
 import { connectFixer, updateFixer } from "@/lib/core/fix/providers"
 import { kickJobs } from "@/lib/core/runner"
 import { getDb } from "@/lib/db"
@@ -178,6 +179,25 @@ export async function allowFixerProviderAction(input: {
       getDb(),
       String(input.provider),
       input.allow === "uncapped" ? { uncapped: true } : { privateRepos: true },
+    ),
+  )
+}
+
+/** Has it make an environment that reaches this host, as the admin was shown. */
+export async function makeFixerEnvironmentAction(input: {
+  provider: string
+  host: string
+  repos: string[]
+}) {
+  return byPerson<{ environment: string; repos: number; note: string }>(() =>
+    makeOwnEnvironment(
+      getDb(),
+      {
+        provider: String(input.provider),
+        host: String(input.host),
+        repos: [...input.repos].map(String),
+      },
+      new Date(),
     ),
   )
 }

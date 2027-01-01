@@ -6,8 +6,9 @@ import {
 } from "@kaperkunde/agent-sessions"
 import { coreOf, fakeHarness } from "@kaperkunde/agent-sessions/conformance"
 import { createSessionsMcpServer } from "@kaperkunde/agent-sessions/mcp"
-import { createMcpHandler } from "@modelcontextprotocol/server"
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server"
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
 
 import { claudeSessionsFixer } from "./claude-sessions"
 
@@ -187,5 +188,120 @@ describe("how long a task may be", () => {
     expect(await fixer.status()).toMatchObject({
       taskChars: DEFAULT_LIMITS.task_chars,
     })
+  })
+})
+
+describe("a provider that makes environments", () => {
+  const asked = { name: "Kaido kaido.example.org 1", host: "kaido.example.org" }
+
+  it("is asked for Kaido's host beside its usual ones", async () => {
+    const { backend } = fakeHarness()
+    const specs: unknown[] = []
+    const fixer = fixerFor({
+      ...coreOf(backend),
+      environments: {
+        list: async () => [],
+        create: async (spec) => {
+          specs.push(spec)
+          return {
+            environment: { id: "env_1", name: spec.name, kind: "fake" },
+            created: true,
+            note: "Made.\nPrivate.",
+          }
+        },
+      },
+    })
+    expect(await fixer.status()).toMatchObject({
+      environments: { repos: null },
+    })
+    expect(await fixer.makeEnvironment(asked)).toEqual({
+      ok: true,
+      id: "env_1",
+      note: "Made. Private.",
+    })
+    expect(specs).toEqual([
+      {
+        name: asked.name,
+        setupScript: "",
+        toolchain: [],
+        network: { defaultHosts: true, allowedHosts: [asked.host] },
+      },
+    ])
+    // What the server refuses is said in its words.
+    expect(
+      await fixer.makeEnvironment({ ...asked, host: "*.example.org" }),
+    ).toMatchObject({
+      code: "INVALID",
+      message: expect.stringContaining("exact public host names"),
+    })
+  })
+
+  it("is not asked where it does not announce it", async () => {
+    const fixer = fixerFor(coreOf(fakeHarness().backend))
+    expect(await fixer.status()).not.toHaveProperty("environments")
+    expect(await fixer.makeEnvironment(asked)).toMatchObject({
+      code: "NOT_FOUND",
+    })
+  })
+
+  it("names the repositories where the server binds one to them", async () => {
+    let announced = ["environments", "environments.create"]
+    const given: unknown[] = []
+    const handler = createMcpHandler(
+      () => {
+        const server = new McpServer({ name: "bound", version: "1.0.0" })
+        server.registerTool(
+          "provider_info",
+          { inputSchema: z.object({}) },
+          async () => ({
+            content: [],
+            structuredContent: { capabilities: announced },
+          }),
+        )
+        server.registerTool(
+          "create_environment",
+          {
+            inputSchema: z.object({
+              name: z.string(),
+              default_hosts: z.boolean(),
+              allowed_hosts: z.array(z.string()),
+              repos: z.array(z.string()).max(7).default([]),
+            }),
+          },
+          async (args) => {
+            given.push(args)
+            return {
+              content: [],
+              structuredContent: {
+                environment: { id: "env_1" },
+                created: true,
+                note: "",
+              },
+            }
+          },
+        )
+        return server
+      },
+      { legacy: "stateless" },
+    )
+    const fixer = claudeSessionsFixer({
+      url: "http://sessions:8080/mcp",
+      token: "test-token-0123456789",
+      fetch: async (input, init) =>
+        handler.fetch(new Request(input as string, init)),
+    })
+    expect(await fixer.status()).toMatchObject({ environments: { repos: 7 } })
+    await fixer.makeEnvironment({ ...asked, repos: ["acme/app"] })
+    expect(given).toEqual([
+      {
+        name: asked.name,
+        default_hosts: true,
+        allowed_hosts: [asked.host],
+        repos: ["acme/app"],
+      },
+    ])
+    // The tool alone is no announcement.
+    announced = ["environments"]
+    expect(await fixer.status()).not.toHaveProperty("environments")
   })
 })

@@ -81,6 +81,7 @@ it("asks for a maximum only in order, of one that shows its usage", () => {
     usage: { percent: 10, resetsAt: null, extra: false, budget: false },
     limited: null,
     cutOff: [],
+    environmentOffer: null,
   }
   const show = (
     choice: "automatic" | "order",
@@ -116,6 +117,7 @@ it("says what to allow where sessions do not reach Kaido", () => {
       usage: null,
       limited: null,
       cutOff: [],
+      environmentOffer: null,
     }
   const show = (cutOff: typeof provider.cutOff) =>
     renderToStaticMarkup(
@@ -137,4 +139,49 @@ it("says what to allow where sessions do not reach Kaido", () => {
   expect(tries).not.toContain(FIXERS.cutOff.own)
   expect(tries).not.toContain(FIXERS.cutOff.button)
   expect(show([])).not.toContain(FIXERS.cutOff.title)
+})
+
+it("shows the host and the repositories before an environment is made", () => {
+  const offer = {
+    host: "kaido.example",
+    repos: [
+      { id: "r1", name: "acme/one", replaces: null },
+      { id: "r2", name: "acme/two", replaces: "env_closed" },
+    ],
+    later: 1,
+  }
+  const show = (environmentOffer: typeof offer | null) =>
+    renderToStaticMarkup(
+      <Providers
+        providers={[
+          {
+            id: "a",
+            name: "First",
+            install: true,
+            enabled: true,
+            privateRepos: true,
+            uncapped: true,
+            maxPercent: 90,
+            signsIn: false,
+            state: "ready",
+            detail: null,
+            checkedAt: null,
+            loginUrl: null,
+            usage: null,
+            limited: null,
+            cutOff: [],
+            environmentOffer,
+          },
+        ]}
+        proposals={[]}
+        choice="automatic"
+      />,
+    )
+  const html = show(offer)
+  expect(html).toContain(FIXERS.environment.what("kaido.example"))
+  expect(html).toContain(FIXERS.environment.button("kaido.example"))
+  expect(html).toContain("acme/one")
+  expect(html).toContain(FIXERS.environment.replaces("env_closed"))
+  expect(html).toContain(FIXERS.environment.later(1))
+  expect(show(null)).not.toContain(FIXERS.environment.title)
 })

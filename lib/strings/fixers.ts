@@ -36,6 +36,28 @@ export const FIXERS = {
     nextTries: "The next session tries again.",
     button: "I allowed it, try again",
   },
+  environment: {
+    title: "Have an environment made that reaches Kaido",
+    what: (host: string) =>
+      `The provider makes one environment whose sessions may also reach ${host}. No other host is added to those it always allows, such as package registries.`,
+    repos: "New sessions for these repositories then start in it:",
+    replaces: (environment: string | null) =>
+      environment ? `instead of ${environment}` : "instead of the default",
+    setup: "What is set up in the environment they have now is not copied.",
+    later: (count: number) =>
+      `${count} more ${count === 1 ? "repository needs" : "repositories need"} another one. You can approve that after this.`,
+    button: (host: string) => `Allow ${host} and make it`,
+    making: "Making it. This can take two minutes…",
+    made: (environment: string, repos: number) =>
+      `New sessions of ${repos === 1 ? "one repository" : `${repos} repositories`} start in ${environment}.`,
+    said: (note: string) => `The provider says: ${note}`,
+    changed:
+      "What this would change is different by now. Load the page again and look at it once more.",
+    noAnswer:
+      "The provider did not say whether it made the environment. Press the button again: it goes on with the same one.",
+    sameAgain: (environment: string) =>
+      `They have the environment made for this already (${environment}), and its sessions still do not reach Kaido. Look at its network settings at the provider.`,
+  },
   use: "Use it for new runs",
   private: "It may get private repositories",
   privateHint: "And confidential issues.",

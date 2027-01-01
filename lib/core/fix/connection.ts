@@ -2,10 +2,11 @@ import { fail, ok, type Result } from "@kaperkunde/next-kit"
 import { z } from "zod"
 
 import type { Db } from "@/lib/db"
-import type { FixerConnection } from "@/lib/generated/prisma/client"
+import { Prisma, type FixerConnection } from "@/lib/generated/prisma/client"
 import { FIXERS } from "@/lib/strings/fixers"
 
 import { fixerById, fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
+import { environmentOffers, type EnvironmentOffer } from "./own-environment"
 import { cutOffs, type CutOff } from "./session-reach"
 import { tryAgain } from "./usage"
 
@@ -58,6 +59,8 @@ export type ProviderView = FixerStatusView & {
   limited: { triesAt: Date | null } | null
   /** Its environments whose sessions do not reach Kaido. */
   cutOff: CutOff[]
+  /** One it could make for Kaido, which an admin has to approve. */
+  environmentOffer: EnvironmentOffer | null
 }
 
 /** The fields a check or a sign-in changes. */
@@ -72,7 +75,10 @@ type Seen = Partial<
     | "loginUrl"
     | "loginExpiresAt"
   >
-> & { usage?: UsageSeen }
+> & {
+  usage?: UsageSeen
+  environments?: { repos: number | null } | typeof Prisma.DbNull
+}
 
 export async function saveFixer(
   db: Db,
@@ -115,6 +121,7 @@ export async function look(
     ...(status.ok
       ? {
           signsIn: status.signsIn ?? true,
+          environments: status.environments ?? Prisma.DbNull,
           ...(status.name ? { name: status.name } : {}),
         }
       : {}),
@@ -138,6 +145,7 @@ export const answers = (seen: Seen): boolean => seen.signsIn !== undefined
 function viewOf(
   row: FixerConnection,
   cutOff: CutOff[],
+  environmentOffer: EnvironmentOffer | null,
   now: Date,
 ): ProviderView {
   const pending =
@@ -166,6 +174,7 @@ function viewOf(
     usage: usage && reset ? { ...usage, percent: 0, resetsAt: null } : usage,
     limited: row.limitedAt ? { triesAt: row.nextStartAt } : null,
     cutOff,
+    environmentOffer,
   }
 }
 
@@ -178,17 +187,19 @@ export async function fixerProviders(
   now: Date,
   maxAgeMs = STALE_MS,
 ): Promise<ProviderView[]> {
-  const rows = await Promise.all(
+  const looked = await Promise.all(
     (await fixerRows(db)).map(async (row) => {
       const age = row.checkedAt && now.getTime() - row.checkedAt.getTime()
       if (age !== null && age >= 0 && age < maxAgeMs) return row
       return saveFixer(db, row.id, await look(fixerOfRow(row), now))
     }),
   )
+  const rows = looked.filter((row) => row !== null)
   const cut = await cutOffs(db, now)
-  return rows
-    .filter((row) => row !== null)
-    .map((row) => viewOf(row, cut.get(row.id) ?? [], now))
+  const offers = await environmentOffers(db, rows, cut)
+  return rows.map((row) =>
+    viewOf(row, cut.get(row.id) ?? [], offers.get(row.id) ?? null, now),
+  )
 }
 
 /** Of all as one: ready as soon as one that is turned on is. */
