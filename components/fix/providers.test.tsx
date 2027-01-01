@@ -80,6 +80,7 @@ it("asks for a maximum only in order, of one that shows its usage", () => {
     loginUrl: null,
     usage: { percent: 10, resetsAt: null, extra: false, budget: false },
     limited: null,
+    cutOff: [],
   }
   const show = (
     choice: "automatic" | "order",
@@ -95,4 +96,45 @@ it("asks for a maximum only in order, of one that shows its usage", () => {
   expect(show("order")).toContain('<option value="87" selected="">87%</option>')
   expect(show("automatic")).not.toContain(FIXERS.max)
   expect(show("order", null)).not.toContain(FIXERS.max)
+})
+
+it("says what to allow where sessions do not reach Kaido", () => {
+  const provider: React.ComponentProps<typeof Providers>["providers"][number] =
+    {
+      id: "a",
+      name: "First",
+      install: true,
+      enabled: true,
+      privateRepos: true,
+      uncapped: true,
+      maxPercent: 90,
+      signsIn: false,
+      state: "ready",
+      detail: null,
+      checkedAt: null,
+      loginUrl: null,
+      usage: null,
+      limited: null,
+      cutOff: [],
+    }
+  const show = (cutOff: typeof provider.cutOff) =>
+    renderToStaticMarkup(
+      <Providers
+        providers={[{ ...provider, cutOff }]}
+        proposals={[]}
+        choice="automatic"
+      />,
+    )
+  const row = { host: "kaido.example", triesAt: "2027-01-02T00:00:00.000Z" }
+  const html = show([{ ...row, environment: null }])
+  expect(html).toContain(FIXERS.cutOff.fix("kaido.example"))
+  expect(html).toContain("Codex Cloud")
+  expect(html).toContain(FIXERS.cutOff.own)
+  expect(html).toContain(FIXERS.cutOff.button)
+  // One of its own can be changed, and once it tries there is nothing to press.
+  const tries = show([{ ...row, environment: "env_1", triesAt: null }])
+  expect(tries).toContain("env_1")
+  expect(tries).not.toContain(FIXERS.cutOff.own)
+  expect(tries).not.toContain(FIXERS.cutOff.button)
+  expect(show([])).not.toContain(FIXERS.cutOff.title)
 })

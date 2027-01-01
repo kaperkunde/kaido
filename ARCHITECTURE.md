@@ -2013,6 +2013,14 @@ that fills a seam there must keep honouring its override.
 - A session that is sent on gets a new code, as its machine and that file may be
   gone. The key it had works until it uses the code. Where a session gets no key,
   it says what it has to in its last message.
+- The network of a session's environment is set at its provider, and what it blocks
+  never reaches Kaido. So `lib/core/fix/session-reach.ts` tells by what sessions
+  do. Once two in a row at one environment of a provider ended a turn without
+  having got their key (`SessionReach`), the next ones there get no code and the
+  task of an install that cannot be reached: all rules in it, and no call. The
+  settings show what to allow. One that gets its key ends that. To find out, a
+  session gets a code again once a day, or after `tryKey` of
+  `update_fixer_provider`.
 - The stored task has the code left out, `scrub` takes codes and keys out of a
   session's words, and the database has their hashes. A key works while a session
   of that run is at work, and is deleted when the run ends. A run taken up again

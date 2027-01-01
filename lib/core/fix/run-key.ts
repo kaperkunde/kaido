@@ -16,6 +16,12 @@ import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import { env } from "@/lib/env"
 
+import {
+  mayReach,
+  mayReachAgain,
+  noteReached,
+  type Place,
+} from "./session-reach"
 import { LISTENING } from "./states"
 
 /**
@@ -63,11 +69,19 @@ const freshCode = () => {
 
 const fileOf = (id: string) => `/tmp/kaido-${id}`
 
-/** For the run's next session. What the one before had stops working. */
-export async function newKeyCall(db: Db, of: Of): Promise<KeyCall | null> {
+/**
+ * For the run's next session, at this place. What the one before had stops
+ * working. Null too where sessions are known not to get it.
+ */
+export async function newKeyCall(
+  db: Db,
+  of: Of,
+  at: Place,
+  now: Date,
+): Promise<KeyCall | null> {
   await db.askKey.deleteMany({ where: of })
   const url = keyUrl()
-  if (!url) return null
+  if (!url || !(await mayReach(db, at, now))) return null
   const { code, data } = freshCode()
   const { id } = await db.askKey.create({ data: { ...of, ...data } })
   return { url, file: fileOf(id), code }
@@ -77,10 +91,14 @@ export async function newKeyCall(db: Db, of: Of): Promise<KeyCall | null> {
  * For a session that is sent on: its machine, and the file with it, may be
  * gone. The key it has works until it gets the next one.
  */
-export async function nextKeyCall(db: Db, of: Of): Promise<KeyCall | null> {
+export async function nextKeyCall(
+  db: Db,
+  of: Of,
+  now: Date,
+): Promise<KeyCall | null> {
   const url = keyUrl()
   const row = url && (await db.askKey.findFirst({ where: of }))
-  if (!row) return null
+  if (!row || !(await mayReachAgain(db, of, now))) return null
   const { code, data } = freshCode()
   await db.askKey.update({ where: { id: row.id }, data })
   return { url, file: fileOf(row.id), code }
@@ -178,7 +196,9 @@ export async function handleKey(db: Db, request: Request): Promise<Response> {
       where: atWork(id),
       data: { keyHash: hash },
     })
-    return count > 0 ? said(`Authorization: Bearer ${token}`) : refused()
+    if (count === 0) return refused()
+    await noteReached(db, id)
+    return said(`Authorization: Bearer ${token}`)
   }
   if (given?.startsWith(ASK_KEY_PREFIX)) {
     const row = await db.askKey.findUnique({

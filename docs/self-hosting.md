@@ -220,8 +220,20 @@ merges.
 A session that needs you sends its question to `POST /api/v1/ask` of your Kaido,
 which checks it at once. For that, `KAIDO_URL` has to be https and reachable from
 the cloud environment the session runs in: with limited network access there, add
-Kaido's host to the allowed domains. If it cannot be reached, nothing is lost: the
-session puts the question in its last message instead. Each session has a key of
+Kaido's host to the allowed domains, also for `POST`. In Codex cloud that is in
+ChatGPT under Settings > Codex Cloud > Environments: choose Edit in the
+environment's … menu, add the host under Network access > Additional allowed
+domains, and choose Republish. In an older environment it is the agent internet
+access at `chatgpt.com/codex/settings/environments`, off by default: turn it on,
+add the domain, and do not limit the methods to `GET`, `HEAD` and `OPTIONS`. If the
+default environment has no such setting, make one of your own and enter it in the
+repository's fix setup; the sessions server may have to know it too.
+
+If Kaido cannot be reached, a session puts its question in its last message
+instead, and does without Kaido's tools and logs. Once two sessions in a row at the
+same environment did not get their key, Settings > Fixer says so, and the next ones
+get a task that needs no calls. Kaido tries again once a day, or when you press
+**I allowed it, try again**. Each session has a key of
 its own that works only for its run and ends with it. The key is not in the
 session's conversation: the task has a code that works once, and the session gets
 the key for it from `POST /api/v1/key` and keeps it in a file.

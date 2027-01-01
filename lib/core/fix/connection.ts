@@ -6,6 +6,7 @@ import type { FixerConnection } from "@/lib/generated/prisma/client"
 import { FIXERS } from "@/lib/strings/fixers"
 
 import { fixerById, fixerName, fixerOfRow, fixerRows, INSTALL } from "./fixer"
+import { cutOffs, type CutOff } from "./session-reach"
 import { tryAgain } from "./usage"
 
 /**
@@ -55,6 +56,8 @@ export type ProviderView = FixerStatusView & {
   usage: UsageSeen | null
   /** Out of usage or at its maximum, and when it is tried again. */
   limited: { triesAt: Date | null } | null
+  /** Its environments whose sessions do not reach Kaido. */
+  cutOff: CutOff[]
 }
 
 /** The fields a check or a sign-in changes. */
@@ -132,7 +135,11 @@ export async function look(
 /** Whether it answered as a session provider, signed in there or not. */
 export const answers = (seen: Seen): boolean => seen.signsIn !== undefined
 
-function viewOf(row: FixerConnection, now: Date): ProviderView {
+function viewOf(
+  row: FixerConnection,
+  cutOff: CutOff[],
+  now: Date,
+): ProviderView {
   const pending =
     !row.signedIn && row.loginExpiresAt !== null && row.loginExpiresAt > now
   const usage = usageSeen.safeParse(row.usage).data ?? null
@@ -158,6 +165,7 @@ function viewOf(row: FixerConnection, now: Date): ProviderView {
     loginExpiresAt: pending ? row.loginExpiresAt : null,
     usage: usage && reset ? { ...usage, percent: 0, resetsAt: null } : usage,
     limited: row.limitedAt ? { triesAt: row.nextStartAt } : null,
+    cutOff,
   }
 }
 
@@ -177,7 +185,10 @@ export async function fixerProviders(
       return saveFixer(db, row.id, await look(fixerOfRow(row), now))
     }),
   )
-  return rows.filter((row) => row !== null).map((row) => viewOf(row, now))
+  const cut = await cutOffs(db, now)
+  return rows
+    .filter((row) => row !== null)
+    .map((row) => viewOf(row, cut.get(row.id) ?? [], now))
 }
 
 /** Of all as one: ready as soon as one that is turned on is. */
