@@ -20,6 +20,7 @@ import { BUTTON } from "@/lib/strings/cards"
 import { FINDING } from "@/lib/strings/findings"
 import { withAsk } from "@/test/ask"
 import { addFixerComment } from "@/lib/core/fix/comments"
+import { textHash } from "@/lib/core/trust/text"
 import { createTestDb, type TestDb } from "@/test/db"
 import {
   makeAdmin,
@@ -36,7 +37,7 @@ import { goingOnWithout, originRule, readAfter } from "./companion"
 import { CONFIDENTIAL_RULE, PRIVATE_WORDS_RULE } from "./confidential"
 import { readFindings } from "./findings"
 import { pullRequestMerged } from "./hooks"
-import { aheadFrom, findingNeedsPerson } from "./origin"
+import { aheadFrom, carriedTrust, findingNeedsPerson } from "./origin"
 import { movesTo } from "@/lib/core/issues/move"
 import { queueFixRun } from "./queue"
 import { restOf } from "./rest"
@@ -604,6 +605,124 @@ describe("a change in another repository", () => {
     expect(await finding(run.id)).toMatchObject({
       repository: null,
       issue: { appId: at.app.id },
+    })
+  })
+
+  describe("for what trusted people asked for", () => {
+    const LOGIN = { githubId: "77", login: "dev" }
+    const mine = () => ({ channel: "admin", adminId: admin.id }) as const
+    async function asked(
+      at: At,
+      report: Parameters<typeof fix>[1] = mine(),
+      wait = true,
+    ) {
+      await test.db.organization.update({
+        where: { id: at.orgId },
+        data: { askUntrusted: true },
+      })
+      const run = await fix(at, report)
+      await say(run.id, `${ASKS}\n${wants(at.docs.fullName, wait)}`)
+      return { run, issue: (await finding(run.id)).issue! }
+    }
+
+    it.each([true, false])(
+      "starts without a setting, and says whose approval it has (waited for: %s)",
+      async (wait) => {
+        const at = await setUp()
+        const { run, issue } = await asked(at, mine(), wait)
+        expect(
+          await executeAction(getIssue, ctx(at), { number: issue.number }),
+        ).toMatchObject({
+          ok: true,
+          carries: {
+            names: [admin.name],
+            issues: [{ number: run.issue.number, organization: null }],
+          },
+        })
+        expect(await review(at, issue.id)).toMatchObject({
+          status: "fix_running",
+          fixRuns: [{ repoId: at.docs.id }],
+        })
+      },
+    )
+
+    it("still asks once a stranger has a word in either issue", async () => {
+      const at = await setUp()
+      const { run, issue } = await asked(at)
+      const why = () => findingNeedsPerson(test.db, issue.id, at.docs.id)
+      expect(await why()).toBeNull()
+      for (const issueId of [issue.id, run.issue.id]) {
+        const { id } = await makeReport(test.db, {
+          issueId,
+          channel: "portal",
+          trust: "anonymous",
+        })
+        expect(await why()).toBe(FINDING.changeApproval)
+        await test.db.report.delete({ where: { id } })
+      }
+    })
+
+    it("still asks in another repository, and where an app always does", async () => {
+      const at = await setUp()
+      const { issue } = await asked(at)
+      expect(await findingNeedsPerson(test.db, issue.id, at.repo.id)).toBe(
+        FINDING.changeApproval,
+      )
+      expect(await findingNeedsPerson(test.db, issue.id, null)).toBe(
+        FINDING.changeApproval,
+      )
+      const strict = await makeApp(test.db, {
+        orgId: at.orgId,
+        alwaysReviewFixes: true,
+      })
+      await test.db.appRepo.create({
+        data: { appId: strict.id, repoId: at.docs.id },
+      })
+      expect(await findingNeedsPerson(test.db, issue.id, at.docs.id)).toBe(
+        FINDING.changeApproval,
+      )
+    })
+
+    it("still asks where a person approved a stranger's report", async () => {
+      const at = await setUp()
+      const { issue } = await asked(at, {
+        channel: "portal",
+        trust: "anonymous",
+      })
+      expect(await carriedTrust(test.db, issue.id)).toBeNull()
+      expect((await review(at, issue.id)).status).toBe("waiting_review")
+    })
+
+    it.each([
+      ["every app", true],
+      ["the first app alone", false],
+    ])("counts who is listed for %s", async (_, everywhere) => {
+      const at = await setUp()
+      await test.db.trustedRequester.create({
+        data: {
+          ...LOGIN,
+          orgId: at.orgId,
+          appId: everywhere ? null : at.app.id,
+          confirmedAt: new Date(now.getTime() - 60_000),
+          proposedById: admin.id,
+          proposedByName: admin.name,
+        },
+      })
+      const text = "Add the option."
+      const { issue } = await asked(at, {
+        channel: "forge",
+        trust: "forge_account",
+        text,
+        repoId: at.repo.id,
+        forgeRef: "issue:3",
+        authorId: LOGIN.githubId,
+        authorLogin: LOGIN.login,
+        vouchedHash: textHash(text),
+        openedAt: now,
+      })
+      expect(await findingNeedsPerson(test.db, issue.id, at.docs.id)).toBe(
+        everywhere ? null : FINDING.changeApproval,
+      )
     })
   })
 

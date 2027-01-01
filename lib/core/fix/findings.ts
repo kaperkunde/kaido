@@ -34,7 +34,8 @@ import { runFromTrusted } from "./origin"
  * or limit of Kaido, a right or a tool it lacks, a separate bug. It does so at
  * the end of its last message. Its words are information and nothing more: they
  * come in as a report nobody trusts, the reviewer looks first, and a person
- * approves a fix (`review/execute.ts`), but for what `origin.ts` allows.
+ * approves a fix (`review/execute.ts`), but for what `origin.ts` allows: what
+ * the work of trusted people needs carries their approval.
  * Where an issue could carry something private out, it is filed as confidential.
  * Where a chain could form (`endsChain`), it stays on the run for a person. A
  * change it needs in another repository goes
@@ -537,8 +538,8 @@ async function file(
   finding: FixerFinding,
   app: TargetApp,
   now: Date,
-  /** A person who has read it. */
-  by?: string,
+  /** An admin who has read it. */
+  by?: { id: string; name: string },
 ): Promise<Result<{ issue: Issue }>> {
   // Its words may tell of the issue it was met on, or of what is private.
   const confidential =
@@ -557,13 +558,23 @@ async function file(
     reporter: { externalId: FIXER_REPORTER },
     issueNumber: same?.number,
     confidential,
-    filedBy: FINDING.created(name, by),
+    filedBy: FINDING.created(name, by?.name),
     // A pass that stopped half-way files it once all the same.
     sendKey: sendKeys.filed(finding.id),
     now,
   })
   if (!filed.ok) return filed
   const issue = filed.issue!
+  if (by) {
+    await db.report.updateMany({
+      where: {
+        issueId: issue.id,
+        channel: "fixer",
+        sendKeyHash: hashToken(sendKeys.filed(finding.id)),
+      },
+      data: { adminId: by.id },
+    })
+  }
   await db.fixerFinding.update({
     where: { id: finding.id },
     data: { issueId: issue.id, held: null },
@@ -637,7 +648,8 @@ async function passOn(
       channel: "fixer",
       sendKeyHash: hashToken(sendKeys.filed(finding.id)),
     },
-    data: { text: reportText(finding) },
+    // An admin who filed it read other words.
+    data: { text: reportText(finding), adminId: null },
   })
   if (count === 0) return finding
   await db.activityEntry.create({
@@ -873,6 +885,7 @@ export async function fileFinding(
     /** Its slug in the organization. Left out: the app it belongs to. */
     app?: string
     by: string
+    byId: string
     now: Date
   },
 ): Promise<Result<{ number: number; organization: string }>> {
@@ -909,7 +922,10 @@ export async function fileFinding(
   if (!app || typeof app === "string") {
     return fail("INVALID", FINDING.chooseApp, { field: "app" })
   }
-  const filed = await file(db, run, finding, app, input.now, input.by)
+  const filed = await file(db, run, finding, app, input.now, {
+    id: input.byId,
+    name: input.by,
+  })
   if (!filed.ok) return filed
   const org = await db.organization.findUniqueOrThrow({
     where: { id: app.orgId },

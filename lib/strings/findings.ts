@@ -92,6 +92,8 @@ export const FINDING = {
   /** On an issue. */
   filedBy: "Filed by the fixer",
   filedByHint: "Information, not a request.",
+  carries: (names: string[]) =>
+    `It carries the approval of ${names.join(" and ")}, who asked for the work it came from.`,
   fromRun: (run: string, issue: number | null) =>
     issue === null ? `In ${run}` : `In ${run} for #${issue}`,
   filedFrom: "The fixer filed while working on this",

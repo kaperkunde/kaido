@@ -1333,8 +1333,9 @@ wizard does not take it for the user's own first app.
   most. So they are filed when a turn ends, not while the session works.
 - Filed is reported: channel `fixer`, reporter `kaido:fixer`, which no other
   channel may use, and trust `anonymous`. The reviewer looks first, and its
-  "fix" for such an issue waits for a person (`review/execute.ts`), whatever the
-  app's settings. With `Organization.fixFindings` (off by default) it starts like
+  "fix" for such an issue waits for a person (`review/execute.ts`), but for two
+  cases. What the work of trusted people needs carries their approval (next
+  point). And with `Organization.fixFindings` (off by default) it starts like
   any other, where the work it was filed in goes back only to admins, trusted
   requesters or reports an app sent with its key (`fix/origin.ts`). That
   follows every finding to the issue its run worked on, whoever approved a fix
@@ -1344,6 +1345,19 @@ wizard does not take it for the user's own first app.
   on) leaves it to a person. Every other reason to wait still holds, and the
   report is trusted no more than before. All this is looked at again when the fix
   starts, as it may have waited in line.
+- An issue keeps the approval of the work it was filed in (`carriedTrust`,
+  `fix/origin.ts`), worked out each time from what it goes back to and never
+  stored: the report stays `anonymous`. It needs all of this. The work needs it:
+  a change elsewhere or `Wait: yes`, or an admin read what stayed on the run and
+  filed it (`Report.adminId`). What is only met on the way is a wider scope,
+  which `fixFindings` speaks for. Every report it goes back to is an admin's or a
+  trusted requester's, whatever `askUntrusted` says, and they are trusted for the
+  app it is in too: who is listed for one app starts nothing in another. A
+  stranger's report or comment on any issue of that chain ends it. An
+  approval of a stranger's report is for that fix alone and carries nothing.
+  Triage is told and judges it as a part of that request, also a feature, and
+  says human review where it asks for more: the session alone says that it
+  needs something. The issue names who it was and links to where it came from.
 - The same title for the same app joins the issue while that is unsolved. After
   that it is a new issue, never a reply to a closed one.
 - What about Kaido goes to `InstallSettings.kaidoProblemsApp`, which an admin
@@ -1432,7 +1446,9 @@ wizard does not take it for the user's own first app.
 - A person approves it, whatever the session says, unless the app of the first
   fix's issue uses that repository too: triage could send a fix there as well
   (`ownPlace`), so none is asked where it began with somebody trusted and no other
-  app of it always asks. For the others `Repo.companions` approves ahead: for changes asked for by fixes in that one repository, in the ones
+  app of it always asks. Nor is one where the change carries the approval of
+  people who are trusted in the app it goes to (`carriedTrust`): asked there, they
+  would get it too. For the others `Repo.companions` approves ahead: for changes asked for by fixes in that one repository, in the ones
   listed, not the other way round. Like `fixFindings` it needs a start with
   somebody trusted, and the target app's "always ask" goes before it.
   `fixFindings` never stands in for it: a repository not listed waits for a

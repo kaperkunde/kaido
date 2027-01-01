@@ -1419,7 +1419,8 @@ model Report {
   repliedAt         DateTime?
   /// channel portal: sent through the API without a key, not with the form.
   keyless           Boolean   @default(false)
-  /// channel admin: the admin who filed it.
+  /// channel admin: the admin who filed it. channel fixer: the admin who read
+  /// what stayed on a run and filed it.
   adminId           String?
 
   logs ReportLog[]

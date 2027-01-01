@@ -247,7 +247,12 @@ export default async function IssuePage({
 
       <Findings
         title={FINDING.filedBy}
-        hint={FINDING.filedByHint}
+        hint={
+          detail.carries
+            ? FINDING.carries(detail.carries.names)
+            : FINDING.filedByHint
+        }
+        issues={detail.carries?.issues}
         findings={detail.filedByFixer}
         from
       />

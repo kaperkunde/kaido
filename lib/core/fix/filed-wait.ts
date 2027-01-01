@@ -22,7 +22,7 @@ import { restOf } from "./rest"
  */
 export async function fileAndWait(
   db: Db,
-  input: Parameters<typeof fileFinding>[1] & { byId: string },
+  input: Parameters<typeof fileFinding>[1],
 ): Promise<
   Result<{
     number: number
