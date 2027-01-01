@@ -252,6 +252,30 @@ async function waiting(tool = FIND) {
   }
 }
 
+describe("the reads of Kaido itself", () => {
+  it("are not offered as tools, nor is a person asked for one", async () => {
+    const at = await setUp()
+    const like = pcp.tools.get("docs/find")!
+    for (const name of ["kaido/get_issue", "kaido/close_issue"]) {
+      pcp.tools.set(name, { ...like })
+    }
+    const { id, key } = await fix(at)
+    const { said } = await send(key, { search: "issue" })
+    expect(said.tools).not.toContain("kaido/get_issue")
+    expect(said.tools).toContain("kaido/close_issue")
+    const own = { ...FIND, tool: "kaido/get_issue" }
+    for (const body of [own, { describe: own.tool }]) {
+      const refused = await send(key, body)
+      expect(refused.status).toBe(400)
+      expect(JSON.stringify(refused.said)).toContain("/api/v1/read")
+    }
+    expect(await test.db.toolCall.count({ where: { fixRunId: id } })).toBe(0)
+    // One that changes something asks as before.
+    await send(key, { ...FIND, tool: "kaido/close_issue" })
+    expect(await test.db.toolCall.count({ where: { fixRunId: id } })).toBe(1)
+  })
+})
+
 describe("connecting", () => {
   it("takes an address people type, and only one that is encrypted", () => {
     expect(readAddress(" pcp.example/mcp/ ")).toBe("https://pcp.example")

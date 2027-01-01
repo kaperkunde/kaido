@@ -39,6 +39,8 @@ Each area: its folder, where to start in it, and its sections.
     `companion.ts`, `lib/core/session-mcp.ts`. "How a session asks", "What a
     session asks for while it works", "When a session stops on a permission",
     "What stood in a fixer's way", "A change in another repository"
+  - What a session reads of Kaido: `read-call.ts`, `kaido-view.ts`. "What a
+    session reads of Kaido"
   - Session providers: `claude-sessions.ts`, `choose.ts`, `usage.ts`. "Out of
     usage"
   - Checks: `failures.ts`, `free-machine.ts`, `restart.ts`, `outside.ts`.

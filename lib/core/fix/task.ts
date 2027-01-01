@@ -72,7 +72,7 @@ export { scrub }
  * The task a fixer is given. Kaido writes the rules; everything that came from
  * the public, or was written from it, is quoted. No tokens, no webhook
  * addresses, and not the organization's or the app's rules: those are for the
- * reviewer.
+ * reviewer, and a session that needs them looks them up (`kaido-view.ts`).
  */
 
 export type TaskInput = Instructions & {
