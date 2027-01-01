@@ -28,6 +28,7 @@ import { readRulesText } from "./read-call"
 import { sendRule } from "./run-key"
 import { toolRules } from "./tool-call"
 import { waitRules } from "./wait"
+import { CALL_MARK } from "./waits"
 
 /**
  * The long rules of a fix that only some sessions need. A task has a line for
@@ -62,7 +63,37 @@ export const topicsHere = async (db: Db): Promise<Topic[]> =>
 /** Sessions may share an address. */
 const IP_LIMIT: RateLimit = { max: 120, windowMs: 60_000 }
 
-export function topicText(topic: Topic): string {
+export const topicText = (topic: Topic): string =>
+  textOf(topic, {
+    ask: [askCallRules({ url: absolute(paths.apiAsk()) }), sendRule()],
+    access: absolute(paths.apiAccess()),
+    read: absolute(paths.apiRead()),
+    tools: absolute(paths.apiTools()),
+    after: [sendRule()],
+  })
+
+/** The same for a session that asks in its messages (`message-call.ts`). */
+export const topicByMessage = (topic: Topic): string => {
+  const to = (what: string) =>
+    `Kaido in a message, after ${CALL_MARK}, as {"${what}": <what you send>}`
+  return textOf(topic, {
+    ask: [],
+    access: to("access"),
+    read: to("read"),
+    tools: to("tools"),
+    after: [],
+  })
+}
+
+type Ways = {
+  ask: string[]
+  access: string
+  read: string
+  tools: string
+  after: string[]
+}
+
+function textOf(topic: Topic, ways: Ways): string {
   switch (topic) {
     case "asking":
       return [
@@ -70,14 +101,15 @@ export function topicText(topic: Topic): string {
         "- Where you ask whether something may be public: say what it is and where it would go. The team's instructions may say where that line is.",
         "- To ask a person, end with needs_person. With the tool ask_person, give the form as its argument instead of all that follows about sending it.",
         ...ASK_RULES,
-        askCallRules({ url: absolute(paths.apiAsk()) }),
-        sendRule(),
+        ...ways.ask,
         CLOSE_RULE,
       ].join("\n")
     case "waiting":
       return waitRules(null, false)
     case "access":
-      return `${accessRules({ url: absolute(paths.apiAccess()) })}\n${sendRule()}\n${CLONE_PUBLIC_RULE}`
+      return [accessRules(ways.access), ...ways.after, CLONE_PUBLIC_RULE].join(
+        "\n",
+      )
     case "other_repositories":
       return CHANGE_RULES
     case "problems":
@@ -100,9 +132,9 @@ export function topicText(topic: Topic): string {
     case "failed_runs":
       return outsideRules("<owner/name of your repository>")
     case "kaido":
-      return `${readRulesText()}\n${sendRule()}`
+      return [readRulesText(ways.read), ...ways.after].join("\n")
     case "tools":
-      return `${toolRules({ url: absolute(paths.apiTools()) })}\n${sendRule()}`
+      return [toolRules(ways.tools, ways.access), ...ways.after].join("\n")
   }
 }
 

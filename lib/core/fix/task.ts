@@ -62,7 +62,8 @@ import { pairedRules, type Paired } from "./paired"
 import { REPRODUCE_END_RULES } from "./reproduce"
 import { scrub } from "./scrub"
 import { briefKeyRules } from "./run-key"
-import { briefToolRules, type ToolAccess } from "./tool-call"
+import { BRIEF_MESSAGE_RULES, messageRules } from "./message-call"
+import { briefToolRules } from "./tool-call"
 import { topicRules } from "./topics"
 import { waitRules } from "./wait"
 
@@ -154,8 +155,10 @@ export type TaskInput = Instructions & {
   askCall?: AskCall | null
   /** With a key: the repository gives it the tools to end with. */
   endTools?: boolean
-  /** How it uses the connected PCP's tools. Null: it may not. */
-  toolCall?: ToolAccess | null
+  /** It has no call, and asks Kaido in its messages (`message-call.ts`). */
+  byMessage?: boolean
+  /** It may use the connected PCP's tools. */
+  mayUseTools?: boolean
   /** The tools that triage says it needs, and whether it may use them. */
   toolsNamed?: AccessAnswer[]
 }
@@ -407,6 +410,10 @@ const TRUSTED_READING_RULE =
 
 const NEEDS_REPO_RULE = `- Never add a repository to the session. To ask for one, end with needs_person, a line \`${ASK_REPO_MARK} owner/name\` (as the code names it) and why.`
 
+/** The topic says how to ask for one. */
+const NO_REPO_RULE =
+  "- Never add a repository to the session. When you need another one, or will write what others may share, look up the topic access first."
+
 export function buildTask(input: TaskInput): string {
   return fitted(input).task
 }
@@ -592,7 +599,8 @@ function beside(evidence: Evidence | null | undefined, room: number) {
 
 /** How a session asks, waits and gets more. The long parts it looks up. */
 function endingRules(input: TaskInput, waitFor: number[]): string[] {
-  const { askCall, toolCall } = input
+  const { askCall, byMessage, mayUseTools } = input
+  const toolRules = mayUseTools ? [briefToolRules(input.toolsNamed)] : []
   const trusted = Boolean(input.trusted)
   const tools = Boolean(input.endTools)
   return [
@@ -604,11 +612,13 @@ function endingRules(input: TaskInput, waitFor: number[]): string[] {
             tools,
             mainBranch: Boolean(input.mainBranch),
           }),
-          ...(toolCall ? [briefToolRules(input.toolsNamed)] : []),
+          ...toolRules,
         ]
       : [
           CLOSE_RULE,
-          NEEDS_REPO_RULE,
+          ...(byMessage
+            ? [messageRules(Boolean(mayUseTools)), NO_REPO_RULE, ...toolRules]
+            : [NEEDS_REPO_RULE]),
           waitRules(waitFor, trusted),
           CLONE_PUBLIC_RULE,
         ]),
@@ -648,7 +658,9 @@ function assemble(input: TaskInput, short: boolean) {
     // The short rules and a reproducer have no key to get one with.
     ...logRules(
       input.logs ?? [],
-      short || reproducing ? null : (input.askCall ?? null),
+      short || reproducing
+        ? null
+        : (input.askCall ?? (input.byMessage ? "message" : null)),
     ),
     ...(input.mainBranch
       ? [
@@ -714,6 +726,7 @@ function assemble(input: TaskInput, short: boolean) {
               ? BRIEF_ABANDON_RULES
               : ABANDON_RULES,
           ...(short ? [] : endingRules(input, waitFor)),
+          ...(short && input.byMessage ? [BRIEF_MESSAGE_RULES] : []),
           ...(short && waitFor.length > 0
             ? [waitRules(waitFor, Boolean(input.trusted), true)]
             : []),

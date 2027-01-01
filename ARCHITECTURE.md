@@ -2089,7 +2089,8 @@ that fills a seam there must keep honouring its override.
   never reaches Kaido. So `lib/core/fix/session-reach.ts` tells by what sessions
   do. Once two in a row at one environment of a provider ended a turn without
   having got their key (`SessionReach`), the next ones there get no code and the
-  task of an install that cannot be reached: all rules in it, and no call. The
+  task of an install that cannot be reached: all rules in it, and no call. A fix
+  then asks in its messages ("When a session cannot call Kaido"). The
   settings show what to allow. One that gets its key ends that. To find out, a
   session gets a code again once a day, or after `tryKey` of
   `update_fixer_provider`.
@@ -2129,6 +2130,35 @@ that fills a seam there must keep honouring its override.
 - The last message stays the way where the call cannot be made: `KAIDO_URL` is not
   https (then no key is made), the session's network does not reach it, or a task
   has no room for the rule.
+
+## When a session cannot call Kaido
+
+- A fix session without a key asks in its messages (`lib/core/fix/message-call.ts`):
+  it ends its turn with `KAIDO-CALL` and its requests as JSON, Kaido answers with
+  `send_message`, and the same session goes on. This is for an install without
+  https and for a place that `session-reach.ts` knows is cut off. A session that
+  finds out by itself, as its first call fails, has one line in its task that
+  leads to the topic `messages`, with the same rules.
+- Each request goes to the function behind the call (`answerRead`, `answerAccess`,
+  `answerTools`, `logOf`), so what a run may see, what takes a person's yes and
+  the limits are decided in one place for both ways. Topics have the way to send
+  in them (`topicByMessage`).
+- There is no key in it: the provider says whose message it is. Only the start of the session's
+  own last message counts, once its turn has ended, never words it quotes further
+  down.
+- It is no end: what was pushed is not judged, and requests for access stay open.
+  Comments that came in go with the answer.
+- A run has 30 such messages (`MESSAGES_MAX`), over all its sessions. One more is
+  told that there are no more, and the next one pauses the run for a person.
+- The timeline is the store (`message-turns.ts`). An entry is written before
+  anything is done. Where the provider then takes no message yet, the next pass
+  answers the same entry again, and a tool call made for it is not made twice
+  (`since` in `answerTools`).
+- A provider passes on 4,000 characters of a message, and may take no more than
+  20,000. So a long answer comes in parts. Each part is quoted whole, as it can
+  cut a tag inside. A log can be searched.
+- Pull request runs have no such calls: what they ask goes into their last
+  message anyway.
 
 ## When a session stops on a permission
 

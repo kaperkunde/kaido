@@ -26,7 +26,7 @@ export const FIXERS = {
   cutOff: {
     title: "Its sessions cannot reach Kaido",
     what: (environment: string | null) =>
-      `The last sessions in ${environment ? `the environment ${environment}` : "its default environment"} did not get their key. New ones work without Kaido’s tools and logs, and ask you only when they end.`,
+      `The last sessions in ${environment ? `the environment ${environment}` : "its default environment"} did not get their key. New ones ask Kaido in their messages instead. That works, but each answer takes a few minutes.`,
     fix: (host: string) =>
       `Allow ${host}, also for POST, in the network settings of that environment at the provider.`,
     codex:
