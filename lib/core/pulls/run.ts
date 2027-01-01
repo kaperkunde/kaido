@@ -94,6 +94,7 @@ import {
 import { isLatePull, lateUnderWay, UPDATES_MAX } from "@/lib/core/fix/late"
 import { onPermission } from "@/lib/core/fix/permission"
 import { keyAgain, nextKeyCall } from "@/lib/core/fix/run-key"
+import { noteTurnEnd } from "@/lib/core/fix/session-reach"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import { readQuiet } from "@/lib/core/fix/quiet"
 import { EXTRA_BRANCH_PREFIX } from "@/lib/core/fix/task"
@@ -836,7 +837,7 @@ async function goOn(
   const unheard = alone ? [] : await unheardOf(db, run.id)
   if (!alone) {
     await mayAskAgain(db, { pullRunId: run.id }, run.limitedAt !== null)
-    const keyCall = await nextKeyCall(db, { pullRunId: run.id })
+    const keyCall = await nextKeyCall(db, { pullRunId: run.id }, now)
     const sent = there.ok
       ? await fixer.send(
           sessionId,
@@ -1226,7 +1227,12 @@ async function start(
   const failures = untried(run)
     ? failuresOf(run)
     : withFailure(run, "code", wrong, true).failures
-  const askCall = await newAskCall(db, { pullRunId: run.id })
+  const askCall = await newAskCall(
+    db,
+    { pullRunId: run.id },
+    { fixerId: seat.id, environment: environmentAt(repo, seat.id) },
+    now,
+  )
   const endTools =
     askCall !== null &&
     (await hasSessionTools(linked, {
@@ -1612,6 +1618,9 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
     now,
   )
   if (limit) return hold(db, run, now, limit)
+  if (ended && fresh && message) {
+    await noteTurnEnd(db, { pullRunId: run.id }, now)
+  }
   // Right after it was woken, its record can still be the one from before.
   const tells =
     (ended && fresh) ||

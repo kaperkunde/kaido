@@ -20,6 +20,7 @@ import { answers, look, saveFixer } from "./connection"
 import { SETTINGS_ID } from "./findings"
 import { fixerRows, INSTALL } from "./fixer"
 import { mayConnect, reach } from "./reach"
+import { tryReach } from "./session-reach"
 import { UNFINISHED_STATES } from "./states"
 import { fixerChoice, lookAgain, wakeAll } from "./usage"
 
@@ -142,7 +143,12 @@ export async function connectFixer(
 export async function updateFixer(
   db: Db,
   id: string,
-  change: {
+  {
+    tryKey,
+    ...change
+  }: {
+    /** Its sessions may reach Kaido by now: the next one tries. */
+    tryKey?: boolean
     enabled?: boolean
     privateRepos?: boolean
     uncapped?: boolean
@@ -154,6 +160,7 @@ export async function updateFixer(
     return fail("NOT_FOUND", FIXERS.notThere)
   }
   await saveFixer(db, id, change)
+  if (tryKey) await tryReach(db, id, now)
   if (change.maxPercent !== undefined) await lookAgain(db, now, id)
   await wakeAll(db)
   return ok({ provider: id })
@@ -205,5 +212,6 @@ export async function disconnectFixer(
     }))
   if (busy > 0) return fail("CONFLICT", FIXERS.inUse(busy))
   const { count } = await db.fixerConnection.deleteMany({ where: { id } })
+  await db.sessionReach.deleteMany({ where: { fixerId: id } })
   return count > 0 ? ok({ provider: id }) : fail("NOT_FOUND", FIXERS.notThere)
 }
