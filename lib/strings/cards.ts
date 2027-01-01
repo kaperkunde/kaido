@@ -48,6 +48,9 @@ export const BUTTON = {
   },
   /** The no to a question whether to fix the rest too. */
   closeRest: "No, close it",
+  /** To a step that only a person can do: it closes, or stays open on hold. */
+  stepDone: "Done",
+  leaveStep: "Leave it",
   allowOnce: "Allow once",
   allowAlways: "Always allow",
   dontAllow: "Don’t allow",

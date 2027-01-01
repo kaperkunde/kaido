@@ -158,6 +158,7 @@ import {
   releasedFor,
   solvedFor,
   solvedIssue,
+  stepLeft,
   waitForIssue,
   waitForNamed,
 } from "./issue-wait"
@@ -453,7 +454,12 @@ async function waitEnded(
       ...alone,
       words: release
         ? RELEASE.solved(release.package, release.version, base)
-        : FINDING.solved(base, solvedIssue(run), run.waitPackage),
+        : FINDING.solved(
+            base,
+            solvedIssue(run),
+            run.waitPackage,
+            stepLeft(run),
+          ),
     }
   }
   const pull = pullWaitedFor(run)

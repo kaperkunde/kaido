@@ -88,12 +88,24 @@ const RECENT_MS = 30 * 24 * 60 * 60 * 1000
 const FAILURES_IN_A_ROW = 3
 
 /** With how and when it was closed, to judge whether it is done. */
-const statusOf = (
-  row: Pick<Issue, "status" | "closeReason" | "closedAt">,
-): string =>
+const ONLY_BY_HAND = "merged, with only a step for a person left"
+
+/** `standingOf` also knows whether a fix of Kaido itself runs here yet. */
+const openStatus = async (
+  db: Db,
+  { id, status }: Pick<Issue, "id" | "status">,
+): Promise<string> =>
+  status !== "closed" && (await standingOf(db, id))?.standing === "merged"
+    ? `${status} (${ONLY_BY_HAND})`
+    : status
+
+const statusOf = async (
+  db: Db,
+  row: Pick<Issue, "id" | "status" | "closeReason" | "closedAt">,
+): Promise<string> =>
   row.status === "closed" && row.closeReason
     ? `closed as ${row.closeReason}${row.closedAt ? ` on ${row.closedAt.toISOString().slice(0, 10)}` : ""}`
-    : row.status
+    : openStatus(db, row)
 
 async function candidates(
   db: Db,
@@ -152,21 +164,20 @@ async function candidates(
     },
     include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
   })
-  return ids.flatMap((id) => {
-    const row = rows.find((other) => other.id === id)
-    if (!row) return []
-    const first = row.reports[0]?.text
-    return [
-      {
+  const found = ids.flatMap((id) => rows.find((row) => row.id === id) ?? [])
+  return Promise.all(
+    found.map(async (row) => {
+      const first = row.reports[0]?.text
+      return {
         number: row.number,
-        status: statusOf(row),
+        status: await statusOf(db, row),
         reportCount: row.reportCount,
-        similarity: similarity.get(id) ?? null,
-        maybe: id === issue.maybeDuplicateOfId,
+        similarity: similarity.get(row.id) ?? null,
+        maybe: row.id === issue.maybeDuplicateOfId,
         text: `${issueTitle(row.title, first)}\n${first ?? ""}`,
-      },
-    ]
-  })
+      }
+    }),
+  )
 }
 
 const NAMED = 10
@@ -209,15 +220,17 @@ async function namedIssues(
     take: NAMED,
     include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
   })
-  return rows.map((row) => {
-    const first = row.reports[0]?.text
-    const own = row.appId === issue.appId && !row.appUndecided
-    return {
-      number: row.number,
-      status: own ? statusOf(row) : row.status,
-      text: own ? `${issueTitle(row.title, first)}\n${first ?? ""}` : null,
-    }
-  })
+  return Promise.all(
+    rows.map(async (row) => {
+      const first = row.reports[0]?.text
+      const own = row.appId === issue.appId && !row.appUndecided
+      return {
+        number: row.number,
+        status: await (own ? statusOf(db, row) : openStatus(db, row)),
+        text: own ? `${issueTitle(row.title, first)}\n${first ?? ""}` : null,
+      }
+    }),
+  )
 }
 
 /** What an earlier hold waited for. Null: it waited for nothing. */
@@ -268,6 +281,7 @@ const PULL_ENDED: Record<string, string> = {
 
 const WAITED = {
   waiting: "still unsolved",
+  merged: ONLY_BY_HAND,
   live: "solved",
   closed: "closed without a change",
 }

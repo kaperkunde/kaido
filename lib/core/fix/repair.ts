@@ -188,7 +188,7 @@ async function goesOn(db: Db, now: Date) {
         where: { state: { not: "replaced" } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 1,
-        select: { kind: true, createdAt: true, ...HELD_BY },
+        select: { kind: true, ...HELD_BY },
       },
     },
   })

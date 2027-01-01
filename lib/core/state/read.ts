@@ -158,7 +158,9 @@ export function runFacts(
       : run.waitingFor
         ? named(run.waitingFor.issue)
         : null,
-    waitsForRelease: run.waitingForIssue?.status === "closed",
+    waitsForRelease:
+      run.waitingForIssue?.status === "closed" ||
+      packageWaitedFor(run) !== null,
     waitsForPackage: packageWaitedFor(run),
     waitsForPull: run.waitingForPull
       ? pullName(run.repo.fullName, run.waitingForPull)
@@ -201,7 +203,6 @@ const ISSUE = {
       ask: true,
       fixerNote: true,
       fixerNoteStep: true,
-      createdAt: true,
       ...HELD_BY,
     },
   },

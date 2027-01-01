@@ -20,7 +20,7 @@ import { fixRunSettled } from "@/lib/core/review/hooks"
 import { hashToken } from "@/lib/core/security/tokens"
 import { BUTTON } from "@/lib/strings/cards"
 import { FINDING } from "@/lib/strings/findings"
-import { WHY_HELD } from "@/lib/strings/why-you"
+import { WHY_HELD, WHY_ISSUE } from "@/lib/strings/why-you"
 import { TRY_AGAIN } from "@/lib/strings/state"
 import { paths } from "@/lib/core/urls"
 import { createTestDb, type TestDb } from "@/test/db"
@@ -239,6 +239,89 @@ describe("a merged fix", () => {
     expect(await issueOf(at)).toMatchObject({
       status: "closed",
       closeReason: "fixed",
+    })
+  })
+
+  describe("whose rest only a person can do", () => {
+    const STEPS =
+      "1. Open the settings of the mail service.\n2. Turn on replies."
+    const BY_HAND = `${NOTE}\nPart left: yes\nStill open: Replies are off in the mail service.\nBy hand: ${STEPS}`
+
+    it("shows the steps and asks whether that is done, not for a fix", async () => {
+      const at = await setUp()
+      await mergedWith(at, BY_HAND)
+      expect(await issueOf(at)).toMatchObject({
+        status: "waiting_review",
+        verdicts: [{ recommended: { kind: "close", reason: "fixed" } }],
+      })
+      const shown = await card(at)
+      expect(shown).toMatchObject({
+        question: "Replies are off in the mail service. Is this done now?",
+        quote: { label: TRY_AGAIN.steps, text: STEPS },
+        whyYou: { text: WHY_ISSUE.byHand },
+        answers: [
+          {
+            label: BUTTON.stepDone,
+            act: { do: "decide", decision: { kind: "close", reason: "fixed" } },
+          },
+          { label: BUTTON.leaveStep, act: { do: "hold" } },
+        ],
+      })
+      expect(shown?.summary).toContain(TRY_AGAIN.stepShort)
+      expect(await executeAction(listReviewQueue, ctx(at), {})).toMatchObject({
+        items: [
+          {
+            byHand: STEPS,
+            recommended: { kind: "close", reason: "fixed" },
+            ask: { options: [{ action: "hold" }] },
+          },
+        ],
+      })
+    })
+
+    it("is closed as fixed once that is done", async () => {
+      const at = await setUp()
+      await mergedWith(at, BY_HAND)
+      const { number } = at.issue
+      expect(
+        await executeAction(approveSuggestion, ctx(at), { number }),
+      ).toMatchObject({ ok: true, status: "closed" })
+      expect(await issueOf(at)).toMatchObject({ closeReason: "fixed" })
+    })
+
+    it("stays open on hold where a person leaves it", async () => {
+      const at = await setUp()
+      await mergedWith(at, BY_HAND)
+      const { input } = callOf((await card(at))!.answers[1]!.act!)!
+      expect(
+        (await executeAction(setVerdict, ctx(at), input as never)).ok,
+      ).toBe(true)
+      expect(await issueOf(at)).toMatchObject({
+        closedAt: null,
+        heldAt: expect.any(Date),
+      })
+      expect((await card(at))?.question).toBeNull()
+    })
+
+    it("starts no fix in a repository that the step names", async () => {
+      const at = await setUp()
+      await test.db.report.updateMany({
+        where: { issueId: at.issue.id },
+        data: { channel: "api", trust: "unverified_email" },
+      })
+      const app = await makeRepo(test.db, {
+        orgId: at.orgId,
+        appId: at.issue.appId,
+        private: true,
+      })
+      await mergedWith(
+        at,
+        `${NOTE}\nPart left: yes\nStill open: The tag in ${app.fullName} is missing.\nBy hand: Push it.`,
+      )
+      expect(await issueOf(at)).toMatchObject({
+        status: "waiting_review",
+        fixRuns: [{}],
+      })
     })
   })
 

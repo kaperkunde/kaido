@@ -1,11 +1,13 @@
 import { LIVE, OF_LIVE_APP } from "@/lib/core/apps/live"
 import { openQuestion, readSaid } from "@/lib/core/fix/abandon"
 import { readStored } from "@/lib/core/fix/ask"
+import { stepsOf } from "@/lib/core/fix/rest"
 import { unfiledOf } from "@/lib/core/fix/unfiled"
 import { fixRepoView } from "@/lib/core/review/execute"
 import { recommendationId } from "@/lib/core/review/recommendation"
 import { scheduleView } from "@/lib/core/review/schedule"
 import { issuesToReview } from "@/lib/core/review/select"
+import { asksStep } from "@/lib/core/review/try-again"
 import { whyVerdict } from "@/lib/core/review/why-you"
 import { readOptions, readsShown } from "@/lib/core/repos/reads"
 import { issuesIn, type IssueState } from "@/lib/core/state/read"
@@ -89,6 +91,8 @@ export async function itemsOf(
           : null,
         /** A change that a merged fix still needs elsewhere. */
         unfiled,
+        /** What only a person can do, where the question is whether it is done. */
+        byHand: waiting && asksStep(waiting) ? await stepsOf(db, row.id) : null,
         closeAdvice: open && said.advice,
         fixerNoteStep: waiting?.fixerNoteStep ?? null,
         ...readsShown(waiting ?? undefined, recommended, readRepos),

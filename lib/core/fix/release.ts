@@ -201,9 +201,8 @@ export async function releaseFor(
 /** The package whose version alone a run waits for, or null. */
 export const packageWaitedFor = (
   run: Pick<FixRun, "waitPackage" | "releaseSince"> & {
-    waitingForIssue: { status: Issue["status"] } | null
+    waitingForIssue: unknown
   },
 ): string | null =>
-  run.waitingForIssue?.status === "closed" && run.releaseSince
-    ? run.waitPackage
-    : null
+  // Set once the change is merged, also where its issue is open for a step.
+  run.waitingForIssue && run.releaseSince ? run.waitPackage : null

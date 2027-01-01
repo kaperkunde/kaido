@@ -429,7 +429,12 @@ wizard does not take it for the user's own first app.
   not count for the rest, so nothing starts by itself; a new run's task quotes
   what was left. Only that yes or no counts, and all it can do is keep the issue
   open. `Still open:` says what is left: its first sentence stands ahead of the
-  question, beside which the card has "No, close it". In a note without the
+  question, beside which the card has "No, close it". Where only a person can do
+  all that is left, the note gives the steps under `By hand:`. Then no fix is
+  suggested: the card shows the steps with "Done", which closes the issue, and
+  "Leave it", which puts it on hold. Who waits for the issue goes on with the
+  merged change (`merged` of `standingOf`), and is told of the step: waiting for
+  the issue again after that waits for the step too. In a note without the
   answer, from before it was asked for, `Still open:` counts by its words. What a fix does without (`aside`) or has as
   an issue of its own holds nothing up.
 - A person's hold (`Issue.heldAt`, `PullHold`, `lib/core/issues/hold.ts`) lies
@@ -1593,7 +1598,9 @@ wizard does not take it for the user's own first app.
 - A hold can wait for another issue of the organization (`Verdict.waitsForId`,
   `lib/core/review/hold.ts`), set by the reviewer or a person; a fixer has a wait
   of its own (`KAIDO-WAIT`). Such an issue is not due until `stillWaits` says
-  no: the other is solved and live, closed otherwise, or its app is archived.
+  no: the other is solved and live, closed otherwise, or its app is archived, or
+  it is merged and open only for a step by a person. A hold made after that
+  merge needs the step, and waits until that one is closed.
   Then the tick has it reviewed at once, as an `arrival` run, whatever the
   schedule. The same function decides what may be waited for, so a wait never
   ends as it begins, and circles are refused by way of runs too (`leadsTo`). It

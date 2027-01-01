@@ -144,6 +144,14 @@ export const TRY_AGAIN = {
   /** The same after a sentence that names what is left. */
   restNamed: (left: string, repo: string | null) =>
     `${left} Fix that${repo ? ` in ${repo}` : ""} too?`,
+  /** Only a person can do what is left: is it done? */
+  stepDone: "Is the step that is left done now?",
+  stepNamed: (left: string) => `${left} Is this done now?`,
+  stepShort: "A fix is merged, and only a person can do what is left.",
+  byHand: (what: string) =>
+    `A fix is merged, and only a person can do what is left: ${what}`,
+  /** Above the steps. */
+  steps: "What is left for you to do",
   /** Whether a stored question is one of these. */
   asksRest: (question: string) =>
     /\bFix (?:that|the rest)(?: in \S+)?(?: too)?\?$/.test(question),

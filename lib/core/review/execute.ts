@@ -610,7 +610,7 @@ export async function apply(
   }
   let waits: WaitTarget | null = null
   if (effect.kind === "hold") {
-    const found = await holdTarget(db, issue, effect)
+    const found = await holdTarget(db, issue, effect, now)
     if (!found.ok) return found
     waits = found.target
     if (waits?.pull && live && live.repoId !== waits.pull.repo.id) {

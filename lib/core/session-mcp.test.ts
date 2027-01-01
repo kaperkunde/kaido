@@ -267,6 +267,11 @@ describe("the tools", () => {
     ["hand_over_change", NOTE, "part_left"],
     [
       "hand_over_change",
+      { ...DONE, by_hand: "Push the tag." },
+      "by_hand: only with part_left",
+    ],
+    [
+      "hand_over_change",
       { ...DONE, still_open: "A test tool does not build." },
       "still_open: only with part_left",
     ],

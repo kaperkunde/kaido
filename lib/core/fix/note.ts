@@ -13,9 +13,9 @@ import { scrub } from "./scrub"
 /**
  * What a session that pushed a change tells the person who merges it. The
  * session has read public text, so this is shown and never obeyed: it has no
- * effect on the run and is not put in a prompt. One answer in it counts, and can
- * only hold back: after a yes to `PART_LEFT` a merge does not close the issue
- * (`rest.ts`), and `STILL_OPEN` says what is left.
+ * effect on the run and is not put in a prompt. One answer in it counts: after a
+ * yes to `PART_LEFT` a merge does not close the issue (`rest.ts`). `STILL_OPEN`
+ * says what is left, and `BY_HAND` that only a person can do it, and how.
  */
 
 export const NOTE_MARK = "KAIDO-NOTE"
@@ -34,6 +34,15 @@ const LEFT_LINE = new RegExp(
 export const STILL_OPEN = "Still open"
 export const STILL_OPEN_MAX = 600
 const OPEN_LINE = new RegExp(`^\\s*${STILL_OPEN}:(.*)$`, "i")
+
+/** The steps, where a person has to do all that is left. */
+export const BY_HAND = "By hand"
+export const BY_HAND_MAX = 600
+const HAND_LINE = new RegExp(`^\\s*${BY_HAND}:(.*)$`, "i")
+/** A step can look like a label, so only these end the steps. */
+const NOTE_LABEL =
+  /^\s*(?:Protected|What|Checked|Cause|Different|Could break|Not checked|Part left|Still open):/i
+
 const LABEL_LINE = /^[A-Z][a-z ]{2,20}:(\s|$)/
 /** Written although nothing is, in a note without the yes or no. */
 const NOTHING =
@@ -49,7 +58,8 @@ export const NOT_IN_COMMIT =
   "Put it nowhere else: not in the commit message either."
 
 /** Also a topic (`topics.ts`). */
-export const STILL_OPEN_RULE = `  Always answer ${PART_LEFT}: does your change leave out something that this issue asks for? With no, the merge closes the issue. With yes, it stays open after the merge, and a person is asked about the rest with the first sentence of ${STILL_OPEN}: make that short and plain, like "The list on phones is still unsorted." A problem apart from this issue, or what you only could not check, is no part of it: a separate problem goes under KAIDO-ISSUE. A part that belongs in another repository is asked for with KAIDO-CHANGE, and is then not left. If you cannot ask for it, answer yes and name that repository there as owner/name: the issue goes on there.`
+export const STILL_OPEN_RULE = `  Always answer ${PART_LEFT}: does your change leave out something that this issue asks for? With no, the merge closes the issue. With yes, it stays open after the merge, and a person is asked about the rest with the first sentence of ${STILL_OPEN}: make that short and plain, like "The list on phones is still unsorted." A problem apart from this issue, or what you only could not check, is no part of it: a separate problem goes under KAIDO-ISSUE. A part that belongs in another repository is asked for with KAIDO-CHANGE, and is then not left. If you cannot ask for it, answer yes and name that repository there as owner/name: the issue goes on there.
+  Can only a person do all that is left, like a setting in another service, a version tag or a try on a real device? Then also give ${BY_HAND}: the steps, each with where it is done, so that somebody who has not read the issue can do them. The person is asked whether that is done, not whether to fix it, and issues that wait for this one go on with the merged change. Leave it out where any of it is work for a fixer.`
 
 /** `short`: for a task with no room left. */
 export const noteRules = (confidential = false, short = false) =>
@@ -64,6 +74,7 @@ export const noteRules = (confidential = false, short = false) =>
     "Not checked: what you could not.",
     `${PART_LEFT}: yes or no${short ? "" : ": is a part of this issue not done?"}`,
     `${STILL_OPEN}: only if a part is left: what${short ? "" : " is not done, then what has to happen for it"}.`,
+    `${BY_HAND}: only if a person has to do all that is left: the steps.`,
     ...(short ? [] : [STILL_OPEN_RULE]),
   ].join("\n")
 
@@ -78,6 +89,7 @@ export const NOTE_FORM = [
   "Not checked: what you could not.",
   `${PART_LEFT}: yes or no: is something this issue asks for not done? With no, the merge closes it.`,
   `${STILL_OPEN}: only with yes: what, in one short plain sentence, then what has to happen for it.`,
+  `${BY_HAND}: only if a person has to do all that is left: the steps.`,
 ].join("\n")
 
 /**
@@ -109,8 +121,9 @@ export function readNote(message: string | undefined): string | null {
   if (note.length <= NOTE_MAX) return note
   // Ahead of the rest, where the cut does not reach it.
   const open = readStillOpen(note)
+  const steps = readByHand(note)
   const first = open
-    ? `${PART_LEFT}: yes\n${STILL_OPEN}: ${open}\n`
+    ? `${PART_LEFT}: yes\n${STILL_OPEN}: ${open}\n${steps ? `${BY_HAND}: ${steps}\n` : ""}`
     : leftAnswer(note)
       ? `${PART_LEFT}: no\n`
       : ""
@@ -140,6 +153,27 @@ export function readStillOpen(note: string | null): string | null {
     )
   }
   return NOTHING.test(text) || NOTHING_OF_IT.test(text) ? null : text
+}
+
+/**
+ * The steps that are left for a person, each on its line; null where nothing is
+ * left, or some of it is for a fixer.
+ */
+export function readByHand(note: string | null): string | null {
+  if (!leftAnswer(note ?? "")?.left) return null
+  const lines = note!.split("\n")
+  const at = lines.findIndex((line) => HAND_LINE.test(line))
+  if (at === -1) return null
+  const after = lines.slice(at + 1)
+  const end = after.findIndex((line) => NOTE_LABEL.test(line))
+  const steps = [
+    HAND_LINE.exec(lines[at]!)![1]!,
+    ...(end === -1 ? after : after.slice(0, end)),
+  ]
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n")
+  return NOTHING.test(steps) ? null : upTo(steps, BY_HAND_MAX)
 }
 
 function openWords(note: string): string {

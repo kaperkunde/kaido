@@ -36,6 +36,8 @@ import {
   NOTE_MAX,
   readNote,
   nameOfRest,
+  BY_HAND,
+  BY_HAND_MAX,
   PART_LEFT,
   STILL_OPEN,
   STILL_OPEN_MAX,
@@ -205,6 +207,11 @@ const stillOpen = {
     .describe(
       'Only with part_left, and then always. First what is not done, in one short plain sentence that names no file, like "The list on phones is still unsorted.": a person is asked about the rest with it. Then what has to happen for it. If the part belongs in another repository and you cannot ask for it with problems, name that repository as owner/name.',
     ),
+  by_hand: words(BY_HAND_MAX, "The steps for a person.")
+    .optional()
+    .describe(
+      "Only with part_left, and only if a person has to do all that is left, like a setting in another service, a version tag or a try on a real device: the steps, each with where it is done, for somebody who has not read the issue. They are asked whether it is done, not for a fix, and issues that wait for this one go on with the merged change. Leave it out where any of it is work for a fixer.",
+    ),
 }
 type Note = z.infer<z.ZodObject<typeof note>> &
   Partial<z.infer<z.ZodObject<typeof stillOpen>>>
@@ -219,6 +226,7 @@ const LABELS: [keyof Note, string][] = [
   ["not_checked", "Not checked"],
   ["part_left", PART_LEFT],
   ["still_open", STILL_OPEN],
+  ["by_hand", BY_HAND],
 ]
 
 const noteText = (given: Note) =>
@@ -237,8 +245,13 @@ const noteProblem = (given: Note) =>
     ? `The note is too long: at most ${NOTE_MAX} characters in all.`
     : null
 
-const leftProblem = ({ part_left: left, still_open: open }: Note) => {
+const leftProblem = ({
+  part_left: left,
+  still_open: open,
+  by_hand: steps,
+}: Note) => {
   if (!left) {
+    if (steps && !open) return "by_hand: only with part_left."
     return open
       ? "still_open: only with part_left. If it is no part of this issue, leave it out and tell of a separate problem with problems."
       : null

@@ -50,7 +50,7 @@ export function whyOf(run: FixRun | null): string {
  * its question says what is open.
  */
 function restWords(
-  { open, change, held, unfiled, place, filed }: Rest,
+  { open, byHand, change, held, unfiled, place, filed }: Rest,
   short = false,
   named = false,
 ): string {
@@ -60,6 +60,16 @@ function restWords(
     return joined([
       TRY_AGAIN.needs(change!.repository, cut(change!.title)),
       held === "no_repo" ? TRY_AGAIN.notSetUp(change!.repository) : null,
+    ])
+  }
+  if (byHand) {
+    return joined([
+      !short
+        ? TRY_AGAIN.byHand(joined([open, byHand]))
+        : named
+          ? TRY_AGAIN.stepShort
+          : TRY_AGAIN.byHand(cut(open)),
+      unfiled > 0 ? TRY_AGAIN.unfiled(unfiled) : null,
     ])
   }
   return joined([
@@ -76,12 +86,20 @@ const NEEDS = TRY_AGAIN.needs("\0", "").split("\0")[0]!
 export const asksToFile = ({ reasoning }: Pick<Verdict, "reasoning">) =>
   reasoning.startsWith(NEEDS)
 
+const BY_HAND = TRY_AGAIN.byHand("")
+
+/** Whether it asks if a step is done that only a person can do. */
+export const asksStep = ({ reasoning }: Pick<Verdict, "reasoning">) =>
+  reasoning.startsWith(BY_HAND)
+
 /**
  * A fix is merged and does not solve all of its issue: a person decides about
  * the rest. The yes to the first fix does not count for more, so nothing starts
  * by itself. Where only a change elsewhere is missing, another fix here would do
  * the same again: a person files that one, which closes this issue, or closes it
- * without (`fix/unfiled.ts`). With the issue's lock.
+ * without (`fix/unfiled.ts`). Where only a person can do what is left, no fix is
+ * suggested: they are shown the steps and say that it is done, which closes the
+ * issue, or leave it, which puts it on hold. With the issue's lock.
  */
 export async function askAboutRest(
   db: Db,
@@ -93,6 +111,23 @@ export async function askAboutRest(
     where: { id: run.issueId },
     include: { reports: { orderBy: { createdAt: "asc" }, take: 1 } },
   })
+  if (rest.open && rest.byHand) {
+    const left = nameOfRest(rest.open)
+    await putQuestion(db, issue.id, {
+      recommended: { kind: "close", reason: "fixed" },
+      reasoning: restWords(rest),
+      ask: cutAsk({
+        summary: aboutIssue(issue),
+        why: restWords(rest, true, left !== null),
+        question: left ? TRY_AGAIN.stepNamed(left) : TRY_AGAIN.stepDone,
+        recommended: { action: "close_fixed" },
+        options: [{ action: "hold" }],
+      }),
+      trustedName: run.trustedName,
+      createdAt: now,
+    })
+    return
+  }
   // Where it belongs, not where the last part was: that one is done.
   const at = rest.place?.id ?? run.repoId
   const move = rest.place && (await movesTo(db, issue, at))

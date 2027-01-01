@@ -67,6 +67,7 @@ const ENDS: [note: string, line: WhyYou][] = [
   [REPRODUCE.unused, why(WHY_ISSUE.notReproduced)],
   [TRY_AGAIN.news, why(WHY_ISSUE.news)],
   [TRY_AGAIN.reopened, why(WHY_ISSUE.reopened)],
+  [start(TRY_AGAIN.byHand), why(WHY_ISSUE.byHand)],
   [start(TRY_AGAIN.open), why(WHY_ISSUE.rest)],
   [start((what) => TRY_AGAIN.ended(true, what)), why(WHY_ISSUE.ended)],
   [start((what) => TRY_AGAIN.ended(false, what)), why(WHY_ISSUE.ended)],

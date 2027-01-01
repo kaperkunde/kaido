@@ -27,6 +27,10 @@ import type { IssueWait } from "./wait"
  * issue, or named one there was. Where the wait ends without a solution, a
  * person gets what it stopped with; one that only named an issue has asked
  * nothing, so it goes on without.
+ *
+ * Where the issue is merged and open only for a step that a person does, the
+ * run goes on too and is told so. Waiting for that issue once more, it waits for
+ * the step.
  */
 
 const needs = (name: string | null | undefined) => ({
@@ -99,13 +103,16 @@ async function issueNamed(
       : { orgId: run.orgId, number },
     select: { id: true },
   })
-  const issue = named && (await standingOf(db, named.id))?.issue
-  if (!issue) return null
+  const found = named && (await standingOf(db, named.id))
+  if (!found) return null
+  const { issue, standing } = found
   // Again only for its release, which the first wait knew nothing of, or for the
-  // next version where the one that came out lacks the change.
+  // next version where the one that came out lacks the change. Or for the step
+  // that is left there.
   const again =
-    name !== null &&
-    (run.waitPackage === null || releasedFor(run)?.package === name)
+    (name !== null &&
+      (run.waitPackage === null || releasedFor(run)?.package === name)) ||
+    (standing === "merged" && solvedIssue(run) === (await waitName(db, issue)))
   if (before.includes(issue.id) && !again) return null
   // Its own issue, or one that waits for it: that would never end.
   return (await leadsTo(db, issue.id, run.issueId)) ? null : issue
@@ -183,6 +190,31 @@ export const solvedIssue = (run: FixRun): string | null =>
   timelineOf(run).findLast(({ event }) => event === FINDING.over)?.solved ??
   null
 
+/** Whether only a step by hand was left of that issue. */
+export const stepLeft = (run: FixRun): boolean =>
+  timelineOf(run).findLast(({ event }) => event === FINDING.over)?.step === true
+
+/**
+ * Whether a run needs the step that is left of a merged issue: it waits again
+ * after it was told of it, or a person has it wait and knew.
+ */
+async function needsStep(
+  db: Db,
+  run: FixRun,
+  issue: Issue,
+  since: Date,
+): Promise<boolean> {
+  if (stepLeft(run) && solvedIssue(run) === (await waitName(db, issue))) {
+    return true
+  }
+  const held = await db.verdict.findFirst({
+    where: { issueId: run.issueId, state: { not: "replaced" } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { waitsForId: true, createdAt: true },
+  })
+  return held?.waitsForId === issue.id && held.createdAt > since
+}
+
 /** As `waitRules` has a session write it. */
 const waitName = async (db: Db, issue: Issue): Promise<string> =>
   issue.appId === (await kaidoProblemsApp(db))
@@ -257,8 +289,13 @@ export async function endIssueWaits(
     }
     const named = run.waitedForIssues.includes(run.waitingForIssueId!)
     const found = await standingOf(db, run.waitingForIssueId!)
+    const step =
+      found?.standing === "merged" &&
+      // The registry says when that one is there.
+      (run.waitPackage !== null ||
+        !(await needsStep(db, run, found.issue, found.since!)))
     const release =
-      found?.standing === "live"
+      found && (found.standing === "live" || step)
         ? await releaseFor(db, run, found.issue, now, ask)
         : null
     if (release) run = release.run
@@ -281,12 +318,15 @@ export async function endIssueWaits(
         now,
         FINDING.over,
         out === "none"
-          ? FINDING[named ? "isLive" : "filedAs"](
+          ? FINDING[step ? "isMerged" : named ? "isLive" : "filedAs"](
               await nameOf(db, found.issue, run.orgId),
             )
           : RELEASE.isOut(out.package, out.version),
         out === "none"
-          ? { solved: await waitName(db, found.issue) }
+          ? {
+              solved: await waitName(db, found.issue),
+              ...(step ? { step: true as const } : {}),
+            }
           : { release: out },
       )
       continue
@@ -296,7 +336,7 @@ export async function endIssueWaits(
     if (found && found.standing !== "closed" && !long) continue
     const why = release
       ? RELEASE.tooLong(run.waitPackage!)
-      : found?.standing === "waiting"
+      : found && found.standing !== "closed"
         ? FINDING.tooLong
         : FINDING.closed
     if (named) {

@@ -3323,9 +3323,13 @@ export async function endPullWaits(db: Db, now: Date): Promise<void> {
       now.getTime() - (wait?.waitedAt ?? run.createdAt).getTime() >=
       MAX_ISSUE_WAIT_MS
     if (found?.standing === "waiting" && !long) continue
-    const solved = found?.standing === "live"
+    // What is left there is a step that a person does: the change is merged.
+    const step = found?.standing === "merged"
+    const solved = found?.standing === "live" || step
     const why = solved
-      ? FINDING.filedAs(await nameOf(db, found.issue, run.orgId))
+      ? FINDING[step ? "isMerged" : "filedAs"](
+          await nameOf(db, found!.issue, run.orgId),
+        )
       : found?.standing === "waiting"
         ? FINDING.tooLong
         : FINDING.closed
