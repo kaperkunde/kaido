@@ -134,7 +134,7 @@ export type TaskInput = Instructions & {
   fixedPrivate?: boolean | null
   /** Why an earlier run stopped for a person. Untrusted. */
   question?: string | null
-  /** The branch that session pushed what it had to. */
+  /** The branch an earlier session pushed what it had to: that one, if any. */
   pushed?: string | null
   /** What else is under way here. The first to go when there is no room. */
   others?: OtherWork | null
@@ -251,6 +251,12 @@ function work(input: TaskInput): string[] {
 /** What earlier sessions wrote, which is only ever data. */
 function earlier(input: TaskInput): string[] {
   const said: string[] = []
+  // With a question, that says so.
+  if (input.pushed && !input.question) {
+    said.push(
+      `An earlier session worked on this and did not finish. It pushed work to the branch \`${input.pushed}\`, which may be incomplete. Look there first, and take over into your own branch what is right.`,
+    )
+  }
   if (input.testNote) {
     said.push(
       input.test
@@ -494,7 +500,12 @@ export function fitComments<T extends TaskInput>(
   input: T,
 ): (T & { moreComments: number; notesLater?: boolean }) | null {
   const fit = mostComments(input)
-  const notes = input.question || input.testNote || input.left || input.waited
+  const notes =
+    input.question ||
+    input.pushed ||
+    input.testNote ||
+    input.left ||
+    input.waited
   return fit || !notes ? fit : mostComments({ ...input, notesLater: true })
 }
 

@@ -13,7 +13,8 @@ import { timelineOf, type EndedEmpty } from "./store"
 /**
  * Sessions that ended with nothing: no push, no question and no reason. After
  * a few at one provider the run goes on at another one. The timeline holds
- * them, and what a person who tried it again said about where.
+ * them, and what a person who tried it again said about where. One that was cut
+ * short goes to another provider at once, where there is one.
  */
 
 /** So many at one provider, then the next one gets the run. */
@@ -21,7 +22,7 @@ export const EMPTY_MAX = 2
 
 /** This session, as one that ended with nothing. `text`: its last words. */
 export const endedEmpty = (
-  run: FixRun,
+  run: Pick<FixRun, "fixerId" | "fixerName" | "step">,
   text: string | undefined,
 ): EndedEmpty => ({
   provider: fixerIdOf(run),
@@ -55,6 +56,24 @@ const countAt = (ended: EndedEmpty[], id: string) =>
 export const spentIn = (ended: EndedEmpty[]): string[] =>
   inOrder(ended).filter((id) => countAt(ended, id) >= EMPTY_MAX)
 
+/** The branch with what a session that was cut short had pushed. */
+export const leftByCut = (run: OfRun): string | null =>
+  emptyOf(run).findLast(({ cut }) => cut)?.cut?.branch ?? null
+
+/**
+ * The session of a pull request's run that was cut short, for the one that
+ * follows it: where it was, and what it had pushed.
+ */
+export function cutBefore(
+  run: Pick<FixRun, "timeline">,
+): (EndedEmpty & { branch: string | null }) | null {
+  const entries = timelineOf(run)
+  const ended = entries
+    .slice(entries.findLastIndex(({ event }) => event === STARTED) + 1)
+    .findLast((entry) => entry.ended?.cut)?.ended
+  return ended ? { ...ended, branch: ended.cut!.branch } : null
+}
+
 /** Where a new session of the run may go, beside what holds for every run. */
 export type Places = {
   /** They get no session of it. */
@@ -63,7 +82,10 @@ export type Places = {
   named: string | null
   /** That try has had no session yet: it waits for the one that was named. */
   holdsOut: boolean
-  /** They failed before a person tried again: they go last, in this order. */
+  /**
+   * They failed before a person tried again, or a session was cut short there:
+   * they go last, in this order.
+   */
   last: string[]
 }
 
@@ -74,17 +96,26 @@ export const ANYWHERE: Places = {
   last: [],
 }
 
+/** For a pull request's run, whose tries are counted on the run itself. */
+export function pullPlaces(run: Pick<FixRun, "timeline">): Places {
+  const cut = cutBefore(run)
+  return { ...ANYWHERE, last: cut ? [cut.provider] : [] }
+}
+
 export function placesOf(run: OfRun): Places {
   const entries = timelineOf(run)
   const at = entries.findLastIndex((entry) => entry.again)
   const again = entries[at]?.again
+  const ended = emptyOf(run)
+  const cut = inOrder(ended.filter((one) => one.cut))
+  const named = again?.provider ?? null
   return {
-    spent: spentIn(emptyOf(run)),
-    named: again?.provider ?? null,
+    spent: spentIn(ended),
+    named: named !== null && cut.includes(named) ? null : named,
     holdsOut:
       Boolean(again?.provider) &&
       !entries.slice(at + 1).some(({ event }) => event === STARTED),
-    last: again?.last ?? [],
+    last: [...(again?.last ?? []).filter((id) => !cut.includes(id)), ...cut],
   }
 }
 

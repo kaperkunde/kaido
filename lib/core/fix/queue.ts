@@ -227,7 +227,7 @@ async function tryAgain(
       : run.state === "failed" &&
         run.sessionId !== null &&
         emptyOf(run).some(({ provider }) => provider === at) &&
-        (await takenElsewhere(db, run, { id: at, spent: [] }, now)))
+        (await takenElsewhere(db, { fix: run }, { id: at, spent: [] }, now)))
   const more = readsAdded(run.reads, verdict?.reads)
   if (more && run.prNumber) return fail("CONFLICT", READS.pullOpen)
   const verdictId = verdict ? { verdictId: verdict.id } : {}

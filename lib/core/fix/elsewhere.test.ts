@@ -369,11 +369,13 @@ describe("trying it again", () => {
   })
 
   it("starts elsewhere after a session that ran too long", async () => {
+    await secondIs(100)
     const { id } = await queue()
     await pass()
     first.set("session_1", { state: "working" })
     await pass(6 * 60 + 5)
     expect((await read(id)).state).toBe("failed")
+    await secondIs(20)
     expect((await retryFixRun(test.db, id, "Ana")).ok).toBe(true)
     await pass()
     expect((await read(id)).fixerId).toBe("second")
@@ -405,7 +407,8 @@ describe("trying it again", () => {
 describe("a session that is left while its provider does not answer", () => {
   const old = () => first.sessions.get("session_1")!
   /** It ran past its time, and nobody can tell. */
-  async function lost() {
+  async function lost({ alone = true } = {}) {
+    if (alone) await secondIs(100)
     const unavailable = async () =>
       ({ ok: false, code: "UNAVAILABLE", message: "No answer." }) as const
     const works = { stop: first.stop, archive: first.archive }
@@ -414,7 +417,8 @@ describe("a session that is left while its provider does not answer", () => {
     Object.assign(first, { stop: unavailable, archive: unavailable })
     first.down = true
     await pass(6 * 60 + 5)
-    expect((await read(id)).state).toBe("failed")
+    expect((await read(id)).state).toBe(alone ? "failed" : "session_running")
+    await secondIs(20)
     return {
       id,
       answers() {
@@ -436,6 +440,18 @@ describe("a session that is left while its provider does not answer", () => {
     expect(old()).toMatchObject({ stopped: true, archived: true })
     expect(await test.db.leftSession.count()).toBe(0)
     expect(second.sessions.get("session_1")!.stopped).toBe(false)
+  })
+
+  it("is stopped later where the run went on by itself", async () => {
+    const { id, answers } = await lost({ alone: false })
+    await pass()
+    expect(await read(id)).toMatchObject({
+      state: "session_running",
+      fixerId: "second",
+    })
+    answers()
+    await pass(11)
+    expect(old()).toMatchObject({ stopped: true, archived: true })
   })
 
   it("is stopped without another try too", async () => {

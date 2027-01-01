@@ -20,6 +20,11 @@ export type EndedEmpty = {
   step: FixStep
   /** Its last words. Untrusted. */
   said: string | null
+  /**
+   * It did not end by itself: its provider lost it, or it ran too long.
+   * `branch`: what it, or one cut short before it, pushed until then.
+   */
+  cut?: { branch: string | null }
 }
 
 /** What a later step reads back (`returns.ts`). The screens do not get it. */

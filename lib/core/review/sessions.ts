@@ -377,7 +377,8 @@ async function watch(db: Db, row: TriageSession, now: Date): Promise<void> {
 
   if (overdue) return lost(db, row, BY_SESSION.tooSlow, now)
   if (poll.state === "gone") return lost(db, row, BY_SESSION.lost, now)
-  if (poll.state === "working") return
+  // One its provider cannot tell of still has its time, which is short.
+  if (poll.state === "working" || poll.state === "unknown") return
   if (poll.state === "blocked") {
     // It needs nothing that a person would have to allow.
     if (poll.permission) {

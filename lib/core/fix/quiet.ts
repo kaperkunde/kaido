@@ -9,6 +9,15 @@ import type { FixerPoll } from "@/lib/core/contracts/fixer"
 /** This long after such a message, with nothing newer, the turn has ended. */
 export const QUIET_MS = 10 * 60_000
 
+/** Whether its last words are from after all of these. */
+export function saidAfter(
+  { lastMessage }: FixerPoll,
+  since: (Date | null)[],
+): boolean {
+  const at = Date.parse(lastMessage?.at ?? "")
+  return since.every((time) => time === null || at > time.getTime())
+}
+
 /**
  * The poll as it is to be read. `finished`: its last words are an end Kaido
  * knows. `since`: when the session was told something or stopped on the usage
@@ -23,8 +32,6 @@ export function readQuiet<Poll extends FixerPoll>(
 ): Poll {
   if (poll.state !== "working" || !finished) return poll
   const at = Date.parse(poll.lastMessage?.at ?? "")
-  const over =
-    now.getTime() - at >= QUIET_MS &&
-    since.every((time) => time === null || at > time.getTime())
+  const over = now.getTime() - at >= QUIET_MS && saidAfter(poll, since)
   return over ? { ...poll, state: "turn_ended" } : poll
 }

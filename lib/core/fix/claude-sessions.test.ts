@@ -222,6 +222,14 @@ describe("the claude-sessions fixer", () => {
     const poll = await codex.fixer.poll("s-1")
     expect(poll).toMatchObject({ unsure: { branch: "codex/s-1" } })
     expect(poll).not.toHaveProperty("branch")
+
+    // One it lost: it need not say that it does not know the branch either.
+    codex.answers.session_status = { state: "unknown" }
+    codex.answers.get_session = { session: { branch: null } }
+    expect(await codex.fixer.poll("s-1")).toMatchObject({
+      state: "unknown",
+      unsure: { branch: "codex/s-1" },
+    })
   })
 
   it("takes a tool a provider lacks as something it cannot do", async () => {
@@ -326,7 +334,7 @@ describe("the claude-sessions fixer", () => {
 
   it.each([
     ["working", "working"],
-    ["unknown", "working"],
+    ["unknown", "unknown"],
     ["waiting", "turn_ended"],
     ["done", "gone"],
     ["needs_permission", "blocked"],
