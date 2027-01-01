@@ -916,6 +916,9 @@ wizard does not take it for the user's own first app.
   running session is also sent new ones, and one that waits goes on with them
   (see below). A `FixerDelivery` row is made before
   each handover, so no session gets one twice; a failed send is not repeated.
+  A provider may take no message while a turn runs (Codex cloud): that refusal
+  is `CONFLICT`, no failure. The comment goes in when the turn ends, before the
+  work is judged (`sendMissed` in `lib/core/fix/machine.ts`).
 - `Issue.kind` and `severity` are what holds (`lib/core/issues/triage.ts`): a
   person's choice until cleared, else the latest review's (`reviewed*`). Only a
   bug has a severity. A rating the reviewer got wrong is left empty.
@@ -1281,6 +1284,13 @@ wizard does not take it for the user's own first app.
   for ten minutes is given up. If it may have got the message, it is stopped and
   archived first, so that no two are at work. A new one then starts in the same run, with the
   question, the comments and the name of the branch it had pushed.
+- A stop may not end the turn: `acknowledged` is false, and the poll still says
+  working. The run then says so (`LEFT`). A session that no run is on any more is
+  kept as a `LeftSession` with its issue and pull request, and no other starts on
+  those until its turn ended, or 6 hours passed (`leftAtWork` in
+  `lib/core/fix/left-session.ts`, asked by `runner.ts`). Where the run keeps the
+  session, it waits for the end of that turn and then goes on in it. A provider
+  that does not answer holds up nobody.
 - A run at `pr_open` keeps its session until its pull request is merged or
   closed. A comment sends it on. A turn without a new commit (`headSha`) changes
   nothing; with one, the branch is checked as the first time. It never opens a

@@ -27,6 +27,11 @@ export type FakeFixer = Fixer & {
   >
   /** While true, sending a message fails. */
   refuseSend: boolean
+  /**
+   * While true it is like Codex cloud: a session at work takes no message, and
+   * a stop does not end its turn.
+   */
+  oneTurn: boolean
   /** While set, no session starts and none takes a message, with these words. */
   limit: string | null
   /** While set, no session starts, for this reason. */
@@ -46,6 +51,7 @@ export function fakeFixer(): FakeFixer {
     signedIn: true,
     down: false,
     refuseSend: false,
+    oneTurn: false,
     limit: null,
     broken: null,
     about: {},
@@ -103,6 +109,12 @@ export function fakeFixer(): FakeFixer {
       const session = fixer.sessions.get(externalId)
       if (fixer.down || fixer.refuseSend || !session) return unavailable()
       if (fixer.limit) return fail("INVALID", fixer.limit)
+      if (fixer.oneTurn) {
+        if (session.poll.state === "working") {
+          return fail("CONFLICT", "Session is busy.")
+        }
+        session.poll = { ...session.poll, state: "working" }
+      }
       session.messages.push(message)
       return ok()
     },
@@ -115,6 +127,7 @@ export function fakeFixer(): FakeFixer {
     async stop(externalId) {
       const session = fixer.sessions.get(externalId)
       if (session) session.stopped = true
+      if (fixer.oneTurn) return ok({ acknowledged: false })
       return ok()
     },
     async archive(externalId) {

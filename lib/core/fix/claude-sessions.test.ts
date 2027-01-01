@@ -1,4 +1,4 @@
-import type { ProviderInfoSchema } from "@kaperkunde/agent-sessions"
+import { ERROR_KEY, type ProviderInfoSchema } from "@kaperkunde/agent-sessions"
 import {
   createMcpHandler,
   McpServer,
@@ -67,6 +67,7 @@ function fakeServer(
     },
   }
   const errors: Record<string, string> = {}
+  const codes: Record<string, string> = {}
   const seen: (string | null)[] = []
   const handler = createMcpHandler(
     () => {
@@ -83,6 +84,9 @@ function fakeServer(
               return {
                 content: [{ type: "text", text: error }],
                 isError: true,
+                ...(codes[name]
+                  ? { _meta: { [ERROR_KEY]: { code: codes[name] } } }
+                  : {}),
               }
             }
             return {
@@ -105,7 +109,7 @@ function fakeServer(
       return handler.fetch(request)
     },
   })
-  return { fixer, calls, answers, errors, seen }
+  return { fixer, calls, answers, errors, codes, seen }
 }
 
 const run = {
@@ -531,6 +535,45 @@ describe("the claude-sessions fixer", () => {
       await dead.stop("cse_1"),
     ]) {
       expect(result).toMatchObject({ ok: false, code: "UNAVAILABLE" })
+    }
+  })
+})
+
+describe("a provider that takes one message a turn and cannot end one", () => {
+  const busy =
+    "Session is busy: Codex cloud takes no message while a turn runs. Wait until session_status says waiting."
+
+  it("says that a message was refused for the turn", async () => {
+    const { fixer, errors } = fakeServer()
+    errors.send_message = busy
+    expect(await fixer.send("cse_1", "Hi")).toMatchObject({
+      ok: false,
+      code: "CONFLICT",
+    })
+  })
+
+  it.each([
+    ["refused", "working", "CONFLICT"],
+    ["refused", "waiting", "INVALID"],
+    // It may have arrived.
+    ["backend", "working", "INVALID"],
+  ])("reads %s of a session that is %s as %s", async (code, state, is) => {
+    const { fixer, answers, errors, codes } = fakeServer()
+    errors.send_message = "Not now."
+    codes.send_message = code
+    answers.session_status = { state }
+    expect(await fixer.send("cse_1", "Hi")).toMatchObject({
+      ok: false,
+      code: is,
+    })
+  })
+
+  it("passes on whether a stop was acknowledged", async () => {
+    const { fixer, answers } = fakeServer()
+    expect(await fixer.stop("cse_1")).toEqual({ ok: true })
+    for (const acknowledged of [true, false]) {
+      answers.interrupt_session = { sent: true, acknowledged }
+      expect(await fixer.stop("cse_1")).toEqual({ ok: true, acknowledged })
     }
   })
 })

@@ -1,4 +1,5 @@
 import { fixerOf } from "@/lib/core/fix/fixer"
+import { endSession, noteWorks } from "@/lib/core/fix/left-session"
 import { wakeRepo } from "@/lib/core/fix/queue"
 import type { Db } from "@/lib/db"
 import type { PullRun } from "@/lib/generated/prisma/client"
@@ -45,10 +46,7 @@ export async function stopPullRun(
       `by ${by}`,
     )
     if (!stopped) continue
-    if (stopped.sessionId) {
-      await (await fixerOf(db, stopped)).stop(stopped.sessionId)
-      await archive(db, stopped)
-    }
+    if (await endSession(db, stopped, now)) await noteWorks(db, stopped, now)
     await wakeRepo(db, stopped.repoId, "pull request run stopped")
     return { ok: true }
   }

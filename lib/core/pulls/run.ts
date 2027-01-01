@@ -92,6 +92,7 @@ import {
   restartsOf,
 } from "@/lib/core/fix/restart"
 import { isLatePull, lateUnderWay, UPDATES_MAX } from "@/lib/core/fix/late"
+import { endSession } from "@/lib/core/fix/left-session"
 import { onPermission } from "@/lib/core/fix/permission"
 import { keyAgain, nextKeyCall } from "@/lib/core/fix/run-key"
 import { wakeRepo } from "@/lib/core/fix/queue"
@@ -144,6 +145,7 @@ import {
 } from "@/lib/generated/prisma/client"
 import {
   CHECKS,
+  LEFT,
   LIMIT,
   MACHINE,
   OUTSIDE,
@@ -462,7 +464,7 @@ async function sessionFailed(db: Db, run: PullRun, now: Date, why: string) {
     PULL_RUN.goneSession,
     why,
   )
-  if (again) await putAway(db, run)
+  if (again) await endSession(db, run, now)
 }
 
 /** The forge would not answer: wait, and in the end give up. */
@@ -874,15 +876,8 @@ async function goOn(
     const current = await db.pullRun.findUnique({ where: { id: run.id } })
     const works = current && !isOver(current.state)
     if (works && current.sessionId === sessionId) return
-    await fixer.stop(sessionId)
-    await fixer.archive(sessionId)
+    await endSession(db, run, now)
   }
-}
-
-/** A session that may still be at work never runs beside the next one. */
-async function putAway(db: Db, run: PullRun) {
-  if (run.sessionId) await (await fixerOf(db, run)).stop(run.sessionId)
-  await archive(db, run)
 }
 
 /** The session is lost: a new one starts. */
@@ -903,7 +898,7 @@ async function startAgain(db: Db, run: PullRun, now: Date, why: string) {
     PULL_RUN.goneSession,
     why,
   )
-  if (again) await putAway(db, run)
+  if (again) await endSession(db, run, now)
 }
 
 /**
@@ -957,7 +952,7 @@ async function overtaken(
       )
       if (moved) {
         // A session at work has the old commits.
-        await putAway(db, run)
+        await endSession(db, run, now)
         await wakeRepo(db, run.repoId, "pull request rebased")
       }
       return true
@@ -1222,7 +1217,12 @@ async function start(
   if (!extra.ok) return forgeTrouble(db, run, now, extra.message)
   const attached = extra.reads.filter(isAttached).map((read) => read.repo)
   // Interrupted while that one was sent on.
-  await putAway(db, run)
+  if (await endSession(db, run, now)) {
+    // Never two at work: the next pass sees whether it has ended.
+    const change = { sessionId: null, sessionUrl: null, blockedOn: LEFT.waits }
+    await movePull(db, run, change, now)
+    return
+  }
   const failures = untried(run)
     ? failuresOf(run)
     : withFailure(run, "code", wrong, true).failures
@@ -1375,8 +1375,7 @@ async function start(
     current = await db.pullRun.findUnique({ where: { id: run.id } })
   }
   // Stopped while it was starting.
-  await fixer.stop(session.externalId)
-  await fixer.archive(session.externalId)
+  await endSession(db, { ...starting, sessionId: session.externalId }, now)
 }
 
 /** Whether a session that was woken has said something since. */
@@ -1679,8 +1678,9 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       // Its time does not run while the account is out of usage.
       await movePull(db, run, { startedAt: now }, now)
     } else if (overdue) {
-      await fixer.stop(run.sessionId)
-      await sessionFailed(db, run, now, PULL_RUN.tooLong)
+      const works = await endSession(db, run, now)
+      const why = works ? LEFT.tooLong : PULL_RUN.tooLong
+      await sessionFailed(db, run, now, why)
     }
     return
   }

@@ -14,6 +14,7 @@ import { shortRepo } from "@/lib/core/issues/labels"
 import type { Db } from "@/lib/db"
 import type { FixRun, Verdict } from "@/lib/generated/prisma/client"
 import { QUESTION } from "@/lib/strings/cards"
+import { LEFT } from "@/lib/strings/fix"
 import { CARD } from "@/lib/strings/review"
 import { TRY_AGAIN } from "@/lib/strings/state"
 
@@ -40,7 +41,9 @@ export function whyOf(run: FixRun | null): string {
     return TRY_AGAIN.branch(run.branch ?? TRY_AGAIN.itsBranch)
   }
   const said = run.state === "failed" ? run.error : run.outcome
-  const last = timelineOf(run).at(-1)?.detail
+  const last = timelineOf(run).findLast(
+    ({ event }) => event !== LEFT.mayWork,
+  )?.detail
   const why = (said === "Stopped" ? last : said) ?? last ?? ""
   return TRY_AGAIN.ended(run.state === "failed", why)
 }

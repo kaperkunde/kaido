@@ -2,7 +2,7 @@ import { NOT_OUTSIDE } from "@/lib/core/fix/waits"
 import { wordProblems } from "@/lib/core/cards/words"
 import { saidBefore } from "@/lib/core/chat/messages"
 import { heardReply } from "@/lib/core/chat/session"
-import type { Result } from "@kaperkunde/next-kit"
+import { fail as refused, type Result } from "@kaperkunde/next-kit"
 import picomatch from "picomatch"
 
 import {
@@ -51,6 +51,7 @@ import {
   COMMENTS,
   EMPTY_REPO,
   INSTRUCTIONS,
+  LEFT,
   LIMIT,
   MACHINE,
   OUTSIDE,
@@ -141,7 +142,7 @@ import {
   whyEmpty,
   whyNoneLeft,
 } from "./elsewhere"
-import { endSession } from "./left-session"
+import { endSession, stopSession } from "./left-session"
 import {
   didNotStart,
   MAX_ATTEMPTS,
@@ -836,7 +837,7 @@ async function start(
   })
   const session =
     started.ok && (restIds.length > 0 || input.notesLater)
-      ? await withRest(db, starting, started, input)
+      ? await withRest(db, starting, started, input, now)
       : started
   if (!session.ok) {
     const limit = limitInError(session.message, now)
@@ -904,8 +905,7 @@ async function start(
   )
   // Stopped while it was starting.
   if (!running) {
-    await fixer.stop(session.externalId)
-    await fixer.archive(session.externalId)
+    await endSession(db, { ...starting, sessionId: session.externalId }, now)
     return
   }
   await noteReads(db, starting, reads, changes, now)
@@ -982,13 +982,15 @@ async function noteReads(
 /**
  * Sends a session that just started the comments its task had no room for.
  * One that may not have them never works on: it is put away, as if it had not
- * started.
+ * started. Where its provider takes no message yet, they go in when its turn
+ * ends (`sendMissed`), as its task says to wait for them.
  */
 async function withRest<T extends { externalId: string }>(
   db: Db,
   run: FixRun,
   session: T,
   input: TaskInput,
+  now: Date,
 ): Promise<Result<T>> {
   const inTask = input.comments?.length ?? 0
   const { externalId } = session
@@ -1008,19 +1010,28 @@ async function withRest<T extends { externalId: string }>(
           : []),
       ].join("\n\n"),
   )
-  if (sent.ok) return { ...session, ok: true }
-  const fixer = await fixerOf(db, run)
-  await fixer.stop(externalId)
-  await fixer.archive(externalId)
-  return sent
+  if (sent.ok || (sent.code === "CONFLICT" && !input.notesLater)) {
+    return { ...session, ok: true }
+  }
+  await endSession(db, { ...run, sessionId: externalId }, now)
+  // For a start, CONFLICT would say that a session works on unseen.
+  return sent.code === "CONFLICT" ? refused("INVALID", sent.message) : sent
 }
 
 /**
- * The account had no usage left for it: the run is where it was, and has not
- * used up a try. Said once, however often it is tried.
+ * The account had no usage left for it, or its session is still at a turn
+ * (`busy`): the run is where it was, and has not used up a try. Said once,
+ * however often it is tried.
  */
-async function notTaken(db: Db, run: FixRun, before: FixRun, now: Date) {
-  const said = timelineOf(run).at(-1)?.event === LIMIT.refused
+async function notTaken(
+  db: Db,
+  run: FixRun,
+  before: FixRun,
+  now: Date,
+  busy = false,
+) {
+  const event = busy ? LEFT.busy : LIMIT.refused
+  const said = timelineOf(run).at(-1)?.event === event
   await move(
     db,
     run,
@@ -1032,13 +1043,19 @@ async function notTaken(db: Db, run: FixRun, before: FixRun, now: Date) {
       heardAt: before.heardAt,
       buildsOnId: before.buildsOnId,
       buildsOnSha: before.buildsOnSha,
+      blockedOn: busy ? LEFT.busy : null,
       error: null,
     },
     now,
-    said ? undefined : LIMIT.refused,
-    LIMIT.refusedDetail,
+    said ? undefined : event,
+    busy ? undefined : LIMIT.refusedDetail,
   )
 }
+
+/** The turn that its session was still at has taken longer than any may. */
+export const turnOverdue = (run: FixRun, now: Date): boolean =>
+  timelineOf(run).at(-1)?.event === LEFT.busy &&
+  stuck(run, LEFT.busy, now, SESSION_TIMEOUT_MS)
 
 /**
  * A person pressed Hold while this run was on its way out of the queue. The
@@ -1351,6 +1368,9 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     await noteRefusal(db, fixerIdOf(run), limit, now)
     return notTaken(db, starting, run, now)
   }
+  if (!sent.ok && sent.code === "CONFLICT" && !turnOverdue(run, now)) {
+    return notTaken(db, starting, run, now, true)
+  }
   // It may have arrived all the same, so that session is put away.
   if (!sent.ok) return notResumed(db, starting, now, sent.message)
   const running = await move(
@@ -1368,10 +1388,7 @@ async function resume(db: Db, run: FixRun, now: Date): Promise<void> {
     RESUME.resumed,
   )
   // Stopped while the message went in, which woke it.
-  if (!running) {
-    await fixer.stop(run.sessionId!)
-    await archiveSession(db, run)
-  }
+  if (!running) await endSession(db, run, now)
 }
 
 /**
@@ -1386,10 +1403,14 @@ async function putAway(db: Db, run: FixRun, now: Date): Promise<boolean> {
     await move(db, run, { blockedOn: reason }, now)
     return false
   }
-  await fixer.stop(run.sessionId!)
+  const works = await stopSession(db, run)
   const archived = await fixer.archive(run.sessionId!)
   // Refused: it is gone, or archived already.
-  if (archived.ok || archived.code !== "UNAVAILABLE") return true
+  if (archived.ok || archived.code !== "UNAVAILABLE") {
+    // The next one waits for its end.
+    if (works && !run.prNumber) await endSession(db, run, now)
+    return true
+  }
   const { message } = archived
   if (timelineOf(run).at(-1)?.event !== NO_SESSION) {
     await move(db, run, { blockedOn: message }, now, NO_SESSION, message)
@@ -1741,6 +1762,70 @@ async function pushedMore(
   return more.ok || !overdue ? more : NOT_PUSHED
 }
 
+/**
+ * Comments that came in while the session's provider took no message go in now
+ * that its turn ended, before what it did is judged. Null: it goes on with
+ * them, or the next pass looks again. Else the run, to be judged as it is.
+ */
+async function sendMissed(
+  db: Db,
+  run: FixRun,
+  poll: FixerPoll,
+  overdue: boolean,
+  now: Date,
+): Promise<FixRun | null> {
+  if (poll.state !== "turn_ended") return run
+  if ((await unsentComments(db, run)).length === 0) return run
+  const kept = await keepPushed(db, run, now)
+  if (!kept) return null
+  // Stored before the call: until it says something new, nothing is judged.
+  const told = await move(
+    db,
+    kept,
+    {
+      state: "session_running",
+      startedAt: now,
+      heardAt: timeOf(poll.lastMessage?.at) ?? now,
+      blockedOn: null,
+      error: null,
+    },
+    now,
+  )
+  if (!told) return null
+  await mayAskAgain(db, { fixRunId: run.id }, false)
+  const sent = await sendWaiting(db, told, (comments) =>
+    [
+      COMMENTS.missed,
+      ...comments,
+      RESUME.goOn,
+      ...(run.prNumber ? [RESUME.samePull] : []),
+    ].join("\n\n"),
+  )
+  if (sent.ok) {
+    await move(db, told, {}, now, COMMENTS.sentAfterTurn)
+    return null
+  }
+  const limit = limitInError(sent.message, now)
+  if (limit) {
+    await noteRefusal(db, fixerIdOf(run), limit, now)
+    await move(
+      db,
+      told,
+      { state: "queued", limitedAt: now },
+      now,
+      LIMIT.stopped,
+      LIMIT.stoppedDetail,
+    )
+    return null
+  }
+  const { heardAt, startedAt } = run
+  const back = await move(db, told, { heardAt, startedAt }, now)
+  // It may have arrived, or its turn is not quite over: the next pass looks
+  // again. Refused for good, what it did counts.
+  const unsure = sent.code === "UNAVAILABLE" || sent.code === "CONFLICT"
+  return unsure && !overdue ? null : back
+}
+
 async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
   const fixer = await fixerOf(db, run)
   const overdue =
@@ -1753,7 +1838,8 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!overdue) return waitWith(db, run, now, answer.message)
     await giveUp(db, run, now, answer.message)
     // It may work on, unseen. One with a pull request stays the run's own.
-    return run.prNumber ? undefined : endSession(db, run, now)
+    if (!run.prNumber) await endSession(db, run, now)
+    return
   }
   const polled = await heardReply(db, { fix: run }, answer, now)
   const fresh = heard(run, apart(polled).poll)
@@ -1905,14 +1991,16 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
       // Its time does not run while the account is out of usage.
       await move(db, run, { summary, startedAt: now, error: null }, now)
     } else if (overdue) {
-      await fixer.stop(run.sessionId)
+      const works = await stopSession(db, run)
       await giveUp(
         db,
         run,
         now,
-        "The session ran too long.",
+        works ? LEFT.tooLong : "The session ran too long.",
         branchToLookFor(poll),
       )
+      // One with a pull request stays the run's own.
+      if (works && !run.prNumber) await endSession(db, run, now)
     } else {
       await move(db, run, { summary, error: null }, now)
     }
@@ -1953,6 +2041,9 @@ async function watchSession(db: Db, run: FixRun, now: Date): Promise<void> {
     if (!noted) return
     run = noted
   }
+  const missed = await sendMissed(db, run, poll, overdue, now)
+  if (!missed) return
+  run = missed
   const said = saidOf(run, last)
   const asks = readWait(last)
   if (asks?.until === "answered") {

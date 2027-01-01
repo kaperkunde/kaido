@@ -7,6 +7,7 @@ import type {
 } from "@/lib/core/contracts/forge"
 import { oneLine } from "@/lib/core/fix/claude-sessions"
 import { fixerOf } from "@/lib/core/fix/fixer"
+import { endSession, noteWorks } from "@/lib/core/fix/left-session"
 import { CI_SETTLE_MS } from "@/lib/core/fix/machine"
 import { pullIsHeld } from "@/lib/core/fix/pause-held"
 import { wakeRepo } from "@/lib/core/fix/queue"
@@ -538,9 +539,8 @@ export async function cancelMerge(
       by,
     )
     if (!cancelled) continue
-    if (whole && cancelled.sessionId) {
-      await (await fixerOf(db, cancelled)).stop(cancelled.sessionId)
-      await (await fixerOf(db, cancelled)).archive(cancelled.sessionId)
+    if (whole && (await endSession(db, cancelled, input.now))) {
+      await noteWorks(db, cancelled, input.now)
     }
     await wakeRepo(db, cancelled.repoId, "merge cancelled")
     return ok({ runId: run.id })
