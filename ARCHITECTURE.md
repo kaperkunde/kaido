@@ -1791,7 +1791,7 @@ wizard does not take it for the user's own first app.
 - A task has the rules that every session follows, in few words. The long ones
   that only some need (asking a person, waiting, access, a change elsewhere, a
   problem to report, tests that fail for others, a part that is left, failed runs,
-  the tools of a PCP) are topics (`lib/core/fix/topics.ts`), looked up with the tool
+  reading Kaido itself, the tools of a PCP) are topics (`lib/core/fix/topics.ts`), looked up with the tool
   `read_docs`, or at `GET /api/v1/docs/<topic>` where the repository does not
   bring Kaido's tools. They are the same for every run, so they take no key. For
   each the task says when to look it up. Where Kaido does not answer, the session goes
@@ -1808,8 +1808,8 @@ wizard does not take it for the user's own first app.
 
 ## What a task has beside the reports
 
-- A session can open nothing in Kaido, so a fix's task quotes what Kaido has
-  on record beside the text of the reports (`lib/core/fix/evidence.ts`): what an
+- A session has to ask for anything in Kaido, and may have no key for it, so a
+  fix's task quotes what Kaido has on record beside the text of the reports (`lib/core/fix/evidence.ts`): what an
   app sent along with a report (`Report.metadata`), and the timelines of the runs
   that an admin's report or comment names ("fix run #12", a session's title, a
   link) or that the fixer filed the issue in. At most three runs.
@@ -1929,6 +1929,31 @@ it may use any, and works on. Each is one `AccessRequest` of its run
   question stands before a merge. A cancelled one can be asked for again, as
   a new request with an id of its own: a yes holds only for what its card showed.
 - Each request, grant and refusal is on the issue's timeline.
+
+## What a session reads of Kaido
+
+`POST /api/v1/read` (`lib/core/fix/read-call.ts`), with the key of
+`/api/v1/ask`: a fix session at work reads issues, the text of the triage rules,
+and how the sessions at its provider stand. It needs no PCP and nobody allows it:
+it works for every run that has a key, and ends with it. It only reads.
+
+- What a run may see is decided in one place (`kaido-view.ts`), at each call.
+  It is its own organization's, and of confidential issues only the one it works
+  on. Reporters are not named, and addresses and secrets are taken out.
+- A run for a trusted request still reads no words of the public: it gets the
+  reports of trusted people, and a title or a summary only where all that led to
+  the issue is trusted.
+- What a session reads can end up in what it pushes. So where the repository may
+  be public and somebody who is not trusted has a word in the run's issue, other
+  issues come with title and public summary alone, as they do in "Other work". The same where
+  its provider gets nothing private.
+- The status of sessions comes from Kaido's own connection to the provider
+  (`Fixer.poll`), only for sessions that Kaido started for this organization:
+  the account may hold others. What a session said is not passed on.
+- The same tools of a PCP that has this Kaido as its server `kaido` are not
+  offered, described or asked for (`OWN` in `pcp/client.ts`), so that no person is
+  asked to allow them. Its other tools, such as those that change something, ask
+  as before. An entry that an app's list still has for one does nothing.
 
 ## Seams between areas
 

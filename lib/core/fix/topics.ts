@@ -23,6 +23,7 @@ import { CHANGE_RULES } from "./companion"
 import { findingRules } from "./findings"
 import { NOTE_FORM, STILL_OPEN_RULE } from "./note"
 import { outsideRules } from "./outside"
+import { readRulesText } from "./read-call"
 import { sendRule } from "./run-key"
 import { toolRules } from "./tool-call"
 import { waitRules } from "./wait"
@@ -48,6 +49,7 @@ export const TOPICS = [
   "part_left",
   "ending",
   "failed_runs",
+  "kaido",
   "tools",
 ] as const
 export type Topic = (typeof TOPICS)[number]
@@ -93,6 +95,8 @@ export function topicText(topic: Topic): string {
       return `- When you have pushed a change and lack the tools to end with, make your last message this note, as plain text, with nothing before it:\n${NOTE_FORM}`
     case "failed_runs":
       return outsideRules("<owner/name of your repository>")
+    case "kaido":
+      return `${readRulesText()}\n${sendRule()}`
     case "tools":
       return `${toolRules({ url: absolute(paths.apiTools()) })}\n${sendRule()}`
   }
@@ -158,6 +162,7 @@ export function topicRules(
     "  problems: a fault of Kaido, something you lack here or a separate bug turns up.",
     "  checks: another test fails, no checks run the tests, or you need a CI job.",
     "  part_left: a part of the issue may be left.",
+    "  kaido: you need to read another issue, the triage rules or how sessions stand, all in Kaido itself.",
     ...(given.tools
       ? [
           "  ending: you have pushed, and a tool to end with is missing or fails.",

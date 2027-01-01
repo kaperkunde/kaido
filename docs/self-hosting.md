@@ -307,6 +307,19 @@ cannot, it goes on in a new session that has it.
 This needs what its questions need (above): `KAIDO_URL` on https, within reach of
 the sessions. Without, the fixer stops and asks in its last message.
 
+### What a fixer reads of Kaido
+
+A fixer at work can look up other issues of its organization, the triage rules
+and how the sessions at its provider stand, through `POST /api/v1/read` of your
+Kaido. There is nothing to set up or allow, and it needs no PCP. It reads only,
+with the key of its own run. Confidential issues stay out, except the one it works
+on, and so do the names and addresses of reporters. Where others may read the
+repository and somebody you do not trust reported the issue, it gets only the title
+and the public summary of other issues.
+
+If you allowed `kaido/get_issue`, `kaido/list_issues` or `kaido/get_rules` of your PCP
+for an app before, you can take them off its list.
+
 ### Tools from your PCP
 
 A fix sometimes needs something the repositories do not have, such as an entry in

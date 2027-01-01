@@ -96,10 +96,11 @@ export const paths = {
     `/api/v1/apps/${org}/${app}/reports`,
   apiOutages: () => "/api/v1/outages",
   apiAsk: () => "/api/v1/ask",
-  /** Where a session gets the key for that and the next two. */
+  /** Where a session gets the key for that and the next four. */
   apiKey: () => "/api/v1/key",
   apiTools: () => "/api/v1/tools",
   apiAccess: () => "/api/v1/access",
+  apiRead: () => "/api/v1/read",
   apiLog: (id: string) => `/api/v1/logs/${id}`,
   apiDocs: (topic: string) => `/api/v1/docs/${topic}`,
   apiTriageDocs: (topic: string) => `/api/v1/triage/${topic}`,

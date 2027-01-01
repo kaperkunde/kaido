@@ -91,6 +91,7 @@ describe("a topic to look up", () => {
     expect(topicText("asking")).toContain(`${ASK_MARK} {"summary"`)
     expect(topicText("asking")).toContain("https://kaido.example/api/v1/ask")
     expect(topicText("access")).toContain("https://kaido.example/api/v1/access")
+    expect(topicText("kaido")).toContain("https://kaido.example/api/v1/read")
     expect(topicText("other_repositories")).toContain(CHANGE_MARK)
     expect(topicText("problems")).toContain(FINDING_MARK)
     // Whether there are tools of a PCP, only the task of a run says.

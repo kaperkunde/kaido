@@ -156,6 +156,8 @@ export const pcpErrors = {
   signIn: "That sign-in is not valid any more. Start again.",
   noTool: "PCP has no such tool, or Kaido's token does not reach it.",
   toolName: "Name the tool as server/tool.",
+  own: (url: string) =>
+    `Kaido gives fixers this itself, so nobody has to allow it. A session sends its request to ${url}, as the topic kaido says.`,
   noApp: "That app does not exist.",
   off: "Fixers of this app may not use tools.",
   over: "No session of this run is at work.",

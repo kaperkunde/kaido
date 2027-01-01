@@ -6,6 +6,7 @@ import {
 } from "@modelcontextprotocol/client"
 import { z } from "zod"
 
+import { absolute, paths } from "@/lib/core/urls"
 import type { Db } from "@/lib/db"
 import { pcpErrors } from "@/lib/strings/pcp"
 
@@ -25,6 +26,14 @@ export type Tier = (typeof TIERS)[number]
 /** "server/tool", as PCP's search names one. "pcp" is PCP itself. */
 export const TOOL_NAME =
   /^(?!pcp\/)[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/[^\s/][^\s]{0,199}$/
+
+/**
+ * What Kaido itself gives a fixer (`lib/core/fix/read-call.ts`), in a PCP that
+ * has this Kaido as the server `kaido`. Nobody is asked to allow that.
+ */
+const OWN = ["get_issue", "list_issues", "get_rules"].map(
+  (name) => `kaido/${name}`,
+)
 
 type Answer = Pick<CallToolResult, "content" | "structuredContent" | "isError">
 
@@ -109,6 +118,7 @@ export async function searchTools(
   const lines = textParts(asked.answer)
     .flatMap((part) => part.split("\n"))
     .filter((line) => /^tool (?!pcp\/)\S+\/\S+ /.test(line))
+    .filter((line) => !OWN.includes(line.split(" ")[1]!))
   return ok({ text: lines.join("\n") })
 }
 
@@ -138,6 +148,9 @@ export async function describeTool(
   tool: string,
 ): Promise<Result<PcpTool>> {
   if (!TOOL_NAME.test(tool)) return fail("INVALID", pcpErrors.toolName)
+  if (OWN.includes(tool)) {
+    return fail("INVALID", pcpErrors.own(absolute(paths.apiRead())))
+  }
   const asked = await ask(db, orgId, "search", { ref: tool })
   if (!asked.ok) return asked
   if (asked.answer.isError) return fail("NOT_FOUND", pcpErrors.noTool)
