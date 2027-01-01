@@ -139,6 +139,10 @@ issue. `set_verdict` or `close_issue` closes without it, and it is dropped;
 those whose issue was closed before anybody chose: file each, or drop it with
 `drop_fixer_finding`.
 
+Where only a person can do what a merged fix leaves, `list_review_queue` has the
+steps as `byHand`. Show them. `approve_review` says that they are done and closes
+the issue, so only after the person said so; `set_verdict` with `hold` leaves it.
+
 `move_issue`, and `approve_review` where the suggestion is a move, answer with a
 warning when the issue comes from private work and the repository may be public.
 Tell the person, and call again with `acceptPublic` once they said yes. The fix

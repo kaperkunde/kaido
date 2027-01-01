@@ -167,6 +167,52 @@ describe("an issue that depends on another", () => {
     },
   )
 
+  const HAND =
+    "What: So.\nPart left: yes\nStill open: The tag is missing.\nBy hand: Push it."
+  async function mergeOf(issue: Issue, mergeNote: string) {
+    const repo = await makeRepo(test.db, { appId })
+    await makeFixRun(test.db, {
+      issueId: issue.id,
+      repoId: repo.id,
+      state: "merged",
+      finishedAt: new Date(),
+      mergeNote,
+    })
+    // What is decided from now on is later.
+    await new Promise((done) => setTimeout(done, 5))
+  }
+
+  it("is reviewed once that one is merged and waits for a person's step", async () => {
+    const [first, second] = [await file(), await file()]
+    await hold(second, first.number)
+    await mergeOf(first, HAND)
+    expect(await due()).toContain(second.number)
+    await pass()
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.prompt).toContain(
+      `to wait for #${first.number}, which is now merged, with only a step for a person left`,
+    )
+    // Who waits knowing that needs the step.
+    expect((await hold(second, first.number)).ok).toBe(true)
+    expect(await due()).not.toContain(second.number)
+    await close(first, "fixed")
+    expect(await due()).toContain(second.number)
+  })
+
+  it("waits on where a part is left for a fixer, or it is open again", async () => {
+    const [first, second] = [await file(), await file()]
+    await hold(second, first.number)
+    await mergeOf(first, "Part left: yes\nStill open: The list is unsorted.")
+    expect(await due()).not.toContain(second.number)
+    await test.db.fixRun.updateMany({ data: { mergeNote: HAND } })
+    expect(await due()).toContain(second.number)
+    await test.db.issue.update({
+      where: { id: first.id },
+      data: { openedAt: new Date() },
+    })
+    expect(await due()).not.toContain(second.number)
+  })
+
   it("leaves new issues to the schedule when it frees one", async () => {
     const first = await file()
     const second = await file()

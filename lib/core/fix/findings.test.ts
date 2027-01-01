@@ -1219,6 +1219,40 @@ describe("a run", () => {
       expect((await task(run.id)).messages.at(-1)).toContain(WAIT.alone)
     })
 
+    it("goes on once it is merged, and waits for a person's step if it needs that", async () => {
+      const at = await setUp()
+      const issue = await theIssue(at)
+      const run = await fix(at)
+      await names(run.id, issue.number)
+      await makeFixRun(test.db, {
+        issueId: issue.id,
+        repoId: at.repo.id,
+        state: "merged",
+        finishedAt: new Date(),
+        mergeNote:
+          "Part left: yes\nStill open: The tag is missing.\nBy hand: Push it.",
+      })
+      await pass()
+      await pass()
+      expect((await read(run.id)).state).toBe("session_running")
+      expect(await heard(run.id)).toContain(
+        "a step that only a person can do is left there",
+      )
+      await names(run.id, issue.number)
+      await pass()
+      expect(await read(run.id)).toMatchObject({
+        state: "queued",
+        waitingForIssueId: issue.id,
+      })
+      await close(issue.id)
+      await pass()
+      await pass()
+      expect((await read(run.id)).state).toBe("session_running")
+      expect(await heard(run.id)).toContain(
+        "The issue you waited for is closed as fixed",
+      )
+    })
+
     it("goes on at once where it is live already", async () => {
       const at = await setUp()
       const issue = await theIssue(at)

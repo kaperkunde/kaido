@@ -28,6 +28,7 @@ export const WHY_ISSUE = {
   ended: "Kaido does not start a fix again by itself once it has ended.",
   reopened: "The issue was closed and is open again.",
   rest: "Your yes to the first fix does not count for what is left.",
+  byHand: "No fixer can do this step.",
 
   // Who it comes from
   untrusted: "Somebody who is not trusted has a word in this.",

@@ -791,6 +791,22 @@ function filing(
   }
 }
 
+/** The fix is merged, and only a person can do what is left. */
+const byHand = ({ item, about }: IssueCardFacts, steps: string): Asked => ({
+  summary: threeOf(about, item.ask?.why ?? TRY_AGAIN.stepShort),
+  quote: { label: TRY_AGAIN.steps, text: steps },
+  question: item.ask?.question ?? TRY_AGAIN.stepDone,
+  answers: [
+    actButton("answer", BUTTON.stepDone, {
+      do: "decide",
+      number: item.number,
+      decision: { kind: "close", reason: "fixed" },
+    }),
+    actButton("answer", BUTTON.leaveStep, { do: "hold", number: item.number }),
+  ],
+  covers: ["hold"],
+})
+
 /** What a verdict that waits asks. */
 function questioned(facts: IssueCardFacts): Asked {
   const { item, about, move } = facts
@@ -840,6 +856,7 @@ function questioned(facts: IssueCardFacts): Asked {
       covers: ["fix"],
     }
   }
+  if (item.byHand && !item.question) return byHand(facts, item.byHand)
   if (item.unfiled && item.ask && !item.question && isFixed(recommended)) {
     return filing(facts, item.unfiled)
   }

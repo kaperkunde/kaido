@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest"
 
 import { TRY_AGAIN } from "@/lib/strings/state"
 
-import { nameOfRest, noteSection, readNote, readStillOpen } from "./note"
+import {
+  nameOfRest,
+  noteSection,
+  readByHand,
+  readNote,
+  readStillOpen,
+} from "./note"
 
 const say = (text: string) => `KAIDO-NOTE\n${text}`
 
@@ -188,5 +194,27 @@ describe("the note in a pull request", () => {
     const lines = text.split("\n")
     expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(101)
     expect(lines.join(" ").replace(/ +/g, " ")).toContain("word end")
+  })
+
+  it("reads the steps for a person, only where a part is left", () => {
+    const steps = "By hand: 1. Open the settings.\n\nThen press: Save."
+    const left = "Part left: yes\nStill open: It is off."
+    expect(readByHand(`${left}\n${steps}`)).toBe(
+      "1. Open the settings.\nThen press: Save.",
+    )
+    expect(readByHand(`${steps}\nPart left: yes`)).toContain("Save.")
+    expect(readStillOpen(`${left}\n${steps}`)).toBe("It is off.")
+    expect(readByHand(`Part left: no\n${steps}`)).toBeNull()
+    expect(readByHand(steps)).toBeNull()
+    expect(readByHand(left)).toBeNull()
+    expect(readByHand(`${left}\nBy hand: none`)).toBeNull()
+  })
+
+  it("keeps the steps of a note that is too long", () => {
+    const long = Array(40).fill("x".repeat(90)).join("\n")
+    const note = readNote(
+      `KAIDO-NOTE\nWhat: ${long}\nPart left: yes\nStill open: It is off.\nBy hand: Turn it on.`,
+    )
+    expect(readByHand(note)).toBe("Turn it on.")
   })
 })

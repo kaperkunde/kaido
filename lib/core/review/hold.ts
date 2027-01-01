@@ -15,8 +15,10 @@ import { pullRepos, repoCalled } from "./pulls-named"
  * A hold that waits for another issue or for a pull request. The reviewer
  * leaves the issue alone until the issue is solved and live, or closed
  * otherwise, or until the pull request is merged or closed, and then looks at
- * it at once (`select.ts`, `tick.ts`). What may be waited for and when a wait is
- * over are the same question, so no wait can end the moment it begins.
+ * it at once (`select.ts`, `tick.ts`). Where that issue is merged and open only
+ * for a step that a person does, the wait is over too, unless it began later.
+ * What may be waited for and when a wait is over are the same question, so no
+ * wait can end the moment it begins.
  */
 
 export type WaitTarget =
@@ -28,9 +30,13 @@ async function stillWaits(
   db: Db,
   issueId: string,
   waitsForId: string,
+  /** When it was decided that it waits. */
+  asked: Date,
 ): Promise<Issue | null> {
   const found = await standingOf(db, waitsForId)
-  if (found?.standing !== "waiting") return null
+  // Only a step by hand is left there. Who chose to wait knowing that needs it.
+  const forStep = found?.standing === "merged" && asked > found.since!
+  if (!found || (found.standing !== "waiting" && !forStep)) return null
   const { issue } = found
   // Nobody works on an archived app's issues.
   const archived = await db.app.count({
@@ -51,7 +57,7 @@ export async function stillHeld(
   by: HeldBy,
 ): Promise<WaitTarget | null> {
   if (by.waitsForId) {
-    const issue = await stillWaits(db, issueId, by.waitsForId)
+    const issue = await stillWaits(db, issueId, by.waitsForId, by.createdAt)
     return issue && { issue, pull: null }
   }
   if (!by.waitsForPull || !by.waitsForRepoId || by.pullEnded) return null
@@ -67,6 +73,7 @@ async function issueTarget(
   db: Db,
   issue: Holdable,
   number: number,
+  now: Date,
 ): Promise<Result<{ target: WaitTarget }>> {
   const no = (message: string) =>
     fail("INVALID", message, { field: "waitsFor" })
@@ -75,7 +82,7 @@ async function issueTarget(
     select: { id: true },
   })
   if (!named) return no(HOLD.unknown(number))
-  const target = await stillWaits(db, issue.id, named.id)
+  const target = await stillWaits(db, issue.id, named.id, now)
   return target
     ? ok({ target: { issue: target, pull: null } })
     : no(HOLD.nothingToWaitFor(number))
@@ -111,6 +118,7 @@ export async function holdTarget(
   db: Db,
   issue: Holdable,
   { waitsFor, waitsForPull }: Omit<Extract<Decision, { kind: "hold" }>, "kind">,
+  now = new Date(),
 ): Promise<Result<{ target: WaitTarget | null }>> {
   if (!waitsFor && !waitsForPull) return ok({ target: null })
   const no = (message: string) =>
@@ -119,7 +127,7 @@ export async function holdTarget(
   if (issue.mainBranch) return no(HOLD.mainBranch)
   if (waitsFor && waitsForPull) return no(HOLD.oneOnly)
   return waitsFor
-    ? issueTarget(db, issue, waitsFor)
+    ? issueTarget(db, issue, waitsFor, now)
     : pullTarget(db, issue, waitsForPull!)
 }
 

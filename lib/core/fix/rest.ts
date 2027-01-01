@@ -1,9 +1,15 @@
 import type { Db } from "@/lib/db"
-import type { FindingHold, FixRun, Repo } from "@/lib/generated/prisma/client"
+import type {
+  FindingHold,
+  FixRun,
+  Issue,
+  Repo,
+} from "@/lib/generated/prisma/client"
 
 import { namesRepo, sameRepo } from "@/lib/core/repos/reads"
 
-import { readStillOpen } from "./note"
+import { readByHand, readStillOpen } from "./note"
+import { UNFINISHED_STATES } from "./states"
 
 /**
  * What a merged fix leaves of its issue. A merge closes the issue, unless the
@@ -11,11 +17,15 @@ import { readStillOpen } from "./note"
  * another repository that nobody has as an issue. Then a person decides
  * (`review/try-again.ts`). These are a session's words: they keep an issue open
  * and start nothing here. A part that belongs in another repository of the app
- * is handed over there (`handover.ts`), where that needs no person.
+ * is handed over there (`handover.ts`), where that needs no person. Where only a
+ * person can do what is left, they are asked whether it is done, and who waits
+ * for the issue goes on with what is merged (`byHandSince`).
  */
 export type Rest = {
   /** In the session's words. */
   open: string | null
+  /** The steps, where only a person can do what is open. */
+  byHand: string | null
   /** A change that the fix needs elsewhere, and that stayed on the run. */
   change: { repository: string; title: string } | null
   /** Why that one is not filed. */
@@ -66,7 +76,9 @@ export async function restOf(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   })
   const said = readStillOpen(run.mergeNote)
-  const places = said ? await placesIn(db, run, said) : []
+  const byHand = readByHand(run.mergeNote)
+  // No fix there could do it either.
+  const places = said && !byHand ? await placesIn(db, run, said) : []
   const asked = await db.fixerFinding.findMany({
     where: { fixRun: { issueId: run.issueId }, issueId: { not: null } },
     include: { issue: { select: { number: true, status: true } } },
@@ -102,6 +114,7 @@ export async function restOf(
   if (!open && !needed) return null
   return {
     open,
+    byHand,
     change: needed
       ? { repository: needed.repository!, title: needed.title }
       : null,
@@ -111,6 +124,43 @@ export async function restOf(
     mayGoOn: left.length === 1 && tried === 0 && filed.length === 0,
     filed: place ? filed : [],
   }
+}
+
+const lastOf = (db: Db, issueId: string) =>
+  db.fixRun.findFirst({
+    where: { issueId, reproduceOnly: false },
+    orderBy: { number: "desc" },
+  })
+
+/** The steps for a person that the issue's merged fix left. */
+export async function stepsOf(db: Db, issueId: string): Promise<string | null> {
+  const run = await lastOf(db, issueId)
+  return run?.state === "merged" ? readByHand(run.mergeNote) : null
+}
+
+/**
+ * Since when only a step by a person is left of an open issue: its last fix is
+ * merged, and nothing is left for a fixer. Null: it is not so.
+ */
+export async function byHandSince(
+  db: Db,
+  issue: Pick<Issue, "id" | "status" | "openedAt">,
+): Promise<Date | null> {
+  if (issue.status === "closed") return null
+  const run = await lastOf(db, issue.id)
+  const since = run?.state === "merged" ? run.finishedAt : null
+  // Opened again since: that merge did not solve it.
+  if (!since || (issue.openedAt && since <= issue.openedAt)) return null
+  const rest = await restOf(db, run!)
+  if (!rest?.byHand || rest.change) return null
+  const others = await db.fixRun.count({
+    where: {
+      issueId: issue.id,
+      reproduceOnly: false,
+      state: { in: UNFINISHED_STATES },
+    },
+  })
+  return others > 0 ? null : since
 }
 
 /**

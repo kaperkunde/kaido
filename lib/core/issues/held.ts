@@ -3,6 +3,7 @@ import type { Prisma, Verdict } from "@/lib/generated/prisma/client"
 
 /** What a hold waits for: an issue, a pull request or nothing. */
 export const HELD_BY = {
+  createdAt: true,
   waitsForId: true,
   waitsForPull: true,
   waitsForRepoId: true,

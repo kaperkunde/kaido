@@ -49,6 +49,8 @@ export type TimelineFacts = {
   release?: { package: string; version: string }
   /** The wait ended with this issue, as a session names it to wait for it. */
   solved?: string
+  /** That one is merged, and open for a step that a person does. */
+  step?: true
   /** Checks that a person merges this commit without. */
   without?: { head: string; names: string[] }
   /** With a press of Merge: they said that the fixer works on it first. */

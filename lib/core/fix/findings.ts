@@ -28,6 +28,7 @@ import { oneLine } from "./claude-sessions"
 import { CHANGE_MARK, changeableRepo, changeTarget } from "./companion"
 import { confidentialPull } from "./confidential"
 import { runFromTrusted } from "./origin"
+import { byHandSince } from "./rest"
 
 /**
  * A session tells of a problem outside its task that stood in its way: a fault
@@ -401,16 +402,19 @@ export async function onConfidential(
 const STARTED = new Date(Date.now() - process.uptime() * 1000)
 
 /** What has become of an issue somebody waits for. */
-export type Standing = "waiting" | "live" | "closed"
+export type Standing = "waiting" | "merged" | "live" | "closed"
 
 /**
  * Solved is closed as fixed. In Kaido itself a merged fix also has to run,
- * which it does at the earliest after the next start.
+ * which it does at the earliest after the next start. `merged`: the issue is
+ * still open, but only for a step that a person does (`rest.ts`). Who needs no
+ * more than the change goes on then; `since` tells who asked for it later, and
+ * so for that step.
  */
 export async function standingOf(
   db: Db,
   issueId: string,
-): Promise<{ issue: Issue; standing: Standing } | null> {
+): Promise<{ issue: Issue; standing: Standing; since?: Date } | null> {
   let issue = await db.issue.findUnique({ where: { id: issueId } })
   const seen = new Set<string>()
   while (issue?.duplicateOfId && !seen.has(issue.id)) {
@@ -418,14 +422,21 @@ export async function standingOf(
     issue = await db.issue.findUnique({ where: { id: issue.duplicateOfId } })
   }
   if (!issue) return null
-  if (issue.status !== "closed") return { issue, standing: "waiting" }
+  const runs = overrides.startedAt ?? STARTED
+  if (issue.status !== "closed") {
+    const since = await byHandSince(db, issue)
+    const runsHere =
+      since && (runs > since || issue.appId !== (await kaidoProblemsApp(db)))
+    return runsHere
+      ? { issue, standing: "merged", since }
+      : { issue, standing: "waiting" }
+  }
   if (issue.closeReason !== "fixed") return { issue, standing: "closed" }
   const merged =
     issue.appId === (await kaidoProblemsApp(db)) &&
     (await db.fixRun.count({
       where: { issueId: issue.id, state: "merged" },
     })) > 0
-  const runs = overrides.startedAt ?? STARTED
   return {
     issue,
     standing:
@@ -506,7 +517,8 @@ export async function sameProblem(
     const found = issueId && (await standingOf(db, issueId))
     if (
       found &&
-      found.standing === "waiting" &&
+      // It is open, also where only a step by hand is left.
+      (found.standing === "waiting" || found.standing === "merged") &&
       appIds.includes(found.issue.appId) &&
       !found.issue.appUndecided
     ) {
@@ -858,7 +870,9 @@ export async function issueToWaitFor(
     if (!wait || !finding.issueId) continue
     const found = await standingOf(db, finding.issueId)
     if (
-      found?.standing !== "waiting" ||
+      !found ||
+      // One that is merged by now ends the wait at once, which tells it so.
+      !["waiting", "merged"].includes(found.standing) ||
       before.includes(finding.issueId) ||
       before.includes(found.issue.id) ||
       // Its own issue, or one that waits for it: that would never end.
