@@ -508,10 +508,10 @@ export const CLOSE = {
   reopened: "It was opened again after a close.",
   pressed: "Somebody works on it.",
   comment: (words: string) =>
-    `Kaido closed this pull request: its fixer found nothing useful left in it, and said why.\n\n${words}\n\nThe branch stays. If you open it again, Kaido leaves it open.`,
+    `Kaido closed this pull request: its fixer found nothing useful left in it, and said why.\n\n${words}\n\nThe branch stays while it has commits that were not merged. If you open it again, Kaido leaves it open.`,
   /** For a confidential issue: why stays in Kaido. */
   commentAlone:
-    "Kaido closed this pull request: its fixer found nothing useful left in it.\n\nThe branch stays. If you open it again, Kaido leaves it open.",
+    "Kaido closed this pull request: its fixer found nothing useful left in it.\n\nThe branch stays while it has commits that were not merged. If you open it again, Kaido leaves it open.",
   noComment: "The reason could not be posted on it",
   dropped: "Renovate dropped this update. It can be closed.",
   github: "Closing needs a GitHub repository.",
@@ -527,7 +527,7 @@ export const IN_MAIN = {
   openedAgain: "Its pull request was opened again",
   reopened: "Reopened: its pull request was opened again",
   comment:
-    "Already in the main branch, nothing left to merge. Kaido closed this pull request.\n\nThe branch stays. If you open it again, Kaido leaves it open.",
+    "Already in the main branch, nothing left to merge. Kaido closed this pull request.\n\nThe branch stays while it has commits that were not merged. If you open it again, Kaido leaves it open.",
 }
 
 /** A green one that must not be merged as it is. */
@@ -773,5 +773,6 @@ export const TRIAGE = {
   notTried: "Not tried: GitHub takes no more requests for now.",
   willMerge: "Merges, once Kaido has seen all of its checks pass.",
   willFix: "The fixer puts it right first. Then it merges by itself.",
-  willClose: "Closes it without a merge. Its branch stays.",
+  willClose:
+    "Closes it without a merge. Its branch stays while it has commits that were not merged.",
 }

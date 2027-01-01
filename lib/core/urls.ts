@@ -47,6 +47,7 @@ export const paths = {
   /** Only those that the badge counts. */
   pullsNeedingYou: () => "/pull-requests?needs=you",
   mainBranches: () => "/pull-requests/main-branches",
+  leftBranches: () => "/pull-requests/left-branches",
   fixRuns: () => "/fix-runs",
   fixRun: (id: string) => `/fix-runs/${id}`,
   pullRun: (id: string) => `/fix-runs/pulls/${id}`,

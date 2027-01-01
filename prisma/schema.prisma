@@ -910,6 +910,8 @@ model Repo {
   messages            Message[]
   forgePosts          ForgePost[]
   ruleChanges         RuleChange[]
+  branchRead          BranchRead?
+  leftBranches        LeftBranch[]
 
   /// The migration also makes (connectionId, lower(fullName)) unique.
   @@unique([connectionId, fullName])
@@ -935,6 +937,33 @@ model PullRequestSnapshot {
   mainBranch String?
   /// The branches of the fix setup that main holds and has gone beyond.
   overtaken  String[]  @default([])
+}
+
+/// When a repository's branches were last read (lib/core/branches).
+model BranchRead {
+  repoId  String    @id
+  repo    Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  readAt  DateTime?
+  triedAt DateTime?
+  /// Why the last try failed, or that not all were read.
+  error   String?
+}
+
+/// A branch that a session pushed and left without a pull request.
+model LeftBranch {
+  id          String    @id @default(cuid())
+  repoId      String
+  repo        Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  /// The name and the headline are untrusted.
+  name        String
+  sha         String
+  headline    String
+  committedAt DateTime
+  /// A person leaves it as it is, until something new is pushed to it.
+  keptAt      DateTime?
+  keptBy      String?
+
+  @@unique([repoId, name])
 }
 
 /// When a repository's main branch was last read (lib/core/main).
@@ -2236,6 +2265,10 @@ model FixRun {
   /// Providers that did not start this session. The others go first.
   failedFixers       String[]       @default([])
   branch             String?
+  /// Once the run is over: its branch is gone, or stays for good
+  /// (lib/core/branches/clean.ts). Else when it was last looked at.
+  branchSettled      Boolean        @default(false)
+  branchTriedAt      DateTime?
   /// The repositories its sessions get beside this one, to read only.
   reads              Json?
   prNumber           Int?

@@ -672,6 +672,31 @@ wizard does not take it for the user's own first app.
   so a person merges a change to a workflow, unless the model finds it fine
   ("Protected files").
 
+## Branches
+
+- `lib/core/branches/clean.ts` deletes the branch of a fix run that is over, and
+  no other: not a person's, nor one of Renovate. Its pull request was merged and
+  the branch is still at the commit that was merged, or it was closed and the
+  base branch has every commit of it. A squash leaves the commits out of the
+  base, so after a close only the commits count, not what they change.
+- It stays while an open pull request comes from it or goes into it, while
+  another run is at it or builds on it, and where it is protected, the default
+  one, one of the fix setup or called like one that is released, deployed or
+  worked from (`isLasting`). All of that is asked of the forge right before. What
+  stands in the way is looked at again every six hours, for a month.
+- It goes by the runs (`FixRun.branchSettled`) and not by the webhook, so it
+  also does those that ended before there was this. GitHub's own setting for it
+  is never changed: that one would also delete branches of people.
+- `left.ts` lists branches named like those of Claude Code and Codex whose last
+  commit is a day old and in no pull request, also where Kaido did not start the
+  session. One that the base branch has whole is left out, as is one that a run
+  is at. A branch on which a session worked on a pull request is not listed:
+  Kaido added its commits to that one. They are read every six hours
+  (`BranchRead`), and the screen reads only `LeftBranch`.
+- A person opens a pull request for one, which the fixer and Kaido's opinion then
+  treat like any other, or leaves it until the next push. There is no button to
+  delete one: each has commits that are nowhere else.
+
 ## Outages
 
 - `POST /api/v1/outages` takes Uptime Kuma's own webhook with an organization's

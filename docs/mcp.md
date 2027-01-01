@@ -36,6 +36,7 @@ To wire up an app from its own repository, ask your agent to call
 - **chat and comments:** `chat`, `get_chat`, `add_comment`, `post_comment_again`, `move_issue`, `resume_issue`, `hold_pull_request`, `resume_pull_request`, `fix_pull_request`
 - **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
+- **branches that sessions left:** `list_left_branches`, `open_branch_pull_request`, `leave_branch`
 - **forge:** `list_forge_connections`, `connect_forge`, `disconnect_forge`, `list_repositories`, `list_available_repositories`, `add_repository`, `link_repository`, `unlink_repository`, `remove_repository`, `check_repository_access`, `check_github_app`, `check_workflow_permission`, `set_forge_sync`, `sync_forge_now`, `push_issue_to_forge`
 - **fix:** `get_fix_setup`, `update_fix_setup`, `get_general_instructions`, `update_general_instructions`, `try_batching`, `list_fix_runs`, `get_fix_run`, `stop_fix_run`, `start_waiting_fix_run`, `go_on_without_permission`, `retry_fix_run`, `reproduce_issue`, `get_fixer_status`, `set_fixer_pause`, `update_fixer_provider`, `connect_fixer_provider`, `discard_fixer_proposal`, `set_fixer_choice`, `disconnect_fixer_provider`, `file_fixer_finding`, `list_unfiled_changes`, `drop_fixer_finding`, `get_kaido_problem_app`, `set_kaido_problem_app`. `connect_fixer_provider` needs a person's yes in the browser, where they give the token. Signing in to a provider, allowing one private work or use without a limit, and having it make an environment that reaches Kaido, is done there too: there is no tool for it.
 - **trust:** `list_trusted_requesters`, `propose_trusted_requester`, `remove_trusted_requester`, `create_request`, `file_report` (somebody else's words, so not trusted), `report_kaido_problem` (into the install's own Kaido app, whatever `organization` says)
@@ -55,6 +56,11 @@ apps use it, its new issues and failing main branches go to the one linked
 first; `set_issue_app` moves one to another of them. What the
 fixer filed under the wrong app never moves: `refile_fixer_issue` files words a
 person checked as a new issue of the right app.
+
+`list_left_branches` names the branches that a coding session pushed
+(`claude/…`, `codex/…` or `work`) and that never got a pull request.
+`open_branch_pull_request` opens one, and `leave_branch` takes the branch off
+the list until somebody pushes to it again. Kaido deletes none of them.
 
 `list_main_branches` says which workflow fails on a main branch, since when and
 on which issue. Kaido fixes one by itself half an hour after it broke, unless

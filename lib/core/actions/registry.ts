@@ -4,6 +4,7 @@ import type { Db } from "@/lib/db"
 
 import { actions as access } from "./access"
 import { actions as apps } from "./apps"
+import { actions as branches } from "./branches"
 import { actions as branding } from "./branding"
 import { actions as chat } from "./chat"
 import { actions as fix } from "./fix"
@@ -35,6 +36,7 @@ export const registry: readonly AnyAction[] = [
   ...trust,
   ...pulls,
   ...main,
+  ...branches,
   ...reads,
   ...outages,
   ...model,

@@ -1165,7 +1165,7 @@ export const closePullRequest = defineAction({
   name: "close_pull_request",
   title: "Close a pull request",
   description:
-    "Use this when a person wants an open pull request closed without merging it, for example because list_pull_requests says that it can be (close). Its branch stays, and it can be opened again on GitHub. Say which pull request and repository before you call it.",
+    "Use this when a person wants an open pull request closed without merging it, for example because list_pull_requests says that it can be (close). It can be opened again on GitHub. Its branch stays, but for a fix's own once all of its commits are in the base branch. Say which pull request and repository before you call it.",
   kind: "write",
   // Not destructive: it can be opened again.
   idempotent: true,

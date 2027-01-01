@@ -3,6 +3,7 @@ import { fail, ok } from "@kaperkunde/next-kit"
 import type {
   ForgeAccount,
   ForgeAdapter,
+  ForgeBranch,
   ForgeBranchRun,
   ForgeCheckHistory,
   ForgeCommit,
@@ -31,6 +32,12 @@ export type FakeForge = ForgeAdapter & {
   comments: { repo: string; number: number; body: string }[]
   /** Branch names that exist, as "repo:branch". */
   branches: Set<string>
+  /** What the list of branches says of one, as "repo:branch". */
+  branchFacts: Map<string, Partial<ForgeBranch>>
+  /** As "repo:branch". */
+  protectedBranches: Set<string>
+  /** While true, a branch cannot be deleted. */
+  refuseDelete: boolean
   /** By "repo:head", or "repo:base...head" for one comparison. */
   diffs: Map<
     string,
@@ -84,6 +91,8 @@ export type FakeForge = ForgeAdapter & {
       body?: string
       author: string
       head: string
+      /** Its last commit, where its branch moved on after the merge. */
+      headSha?: string
       base: string
       ownBranch: boolean
       isBot?: boolean
@@ -156,6 +165,9 @@ export function fakeForge(): FakeForge {
     issues: new Map(),
     comments: [],
     branches: new Set(),
+    branchFacts: new Map(),
+    protectedBranches: new Set(),
+    refuseDelete: false,
     diffs: new Map(),
     patches: new Map(),
     texts: new Map(),
@@ -517,7 +529,7 @@ export function fakeForge(): FakeForge {
           body: open?.body ?? "",
           author: open?.author ?? "kaido",
           head,
-          headSha: headOf(repo, head),
+          headSha: open?.headSha ?? headOf(repo, head),
           base: open?.base ?? made!.base,
           ownBranch: open?.ownBranch ?? true,
           mergeable: open ? open.mergeable : true,
@@ -615,8 +627,48 @@ export function fakeForge(): FakeForge {
       forge.heads.set(`${repo}:${branch}`, at)
       return ok({ sha: at })
     },
+    async listBranches(repo) {
+      record("listBranches", repo)
+      const names = [...forge.branches]
+        .filter((key) => key.startsWith(`${repo}:`))
+        .map((key) => key.slice(repo.length + 1))
+      return ok({
+        branches: names.map((name) => ({
+          name,
+          sha: headOf(repo, name),
+          headline: "Change",
+          committedAt: new Date("2026-12-01T00:00:00Z"),
+          inPull: false,
+          ...forge.branchFacts.get(`${repo}:${name}`),
+        })),
+        truncated: false,
+      })
+    },
+    async readBranchUse(repo, name) {
+      record("readBranchUse", repo, name)
+      if (!forge.branches.has(`${repo}:${name}`)) return ok({ use: null })
+      const pulls = [
+        ...forge.pullRequests.filter((pull) => pull.repo === repo),
+        ...[...forge.openPulls]
+          .filter(([key]) => key.startsWith(`${repo}#`))
+          .map(([, pull]) => pull),
+      ]
+      return ok({
+        use: {
+          sha: headOf(repo, name),
+          isDefault: name === "main",
+          isProtected: forge.protectedBranches.has(`${repo}:${name}`),
+          openPull: pulls.some(
+            (pull) =>
+              pull.state === "open" &&
+              (pull.head === name || pull.base === name),
+          ),
+        },
+      })
+    },
     async deleteBranch(repo, name) {
       record("deleteBranch", repo, name)
+      if (forge.refuseDelete) return fail("UNAVAILABLE", "The forge said no.")
       forge.branches.delete(`${repo}:${name}`)
       forge.heads.delete(`${repo}:${name}`)
       return ok()

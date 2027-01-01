@@ -55,6 +55,8 @@ Each area: its folder, where to start in it, and its sections.
 - **Merges tested together**: `lib/core/batches`, `run.ts`. "Merges that are
   tested together"
 - **Main branches**: `lib/core/main`, `checks.ts`, `issue.ts`. "Main branches"
+- **Branches that are over or left**: `lib/core/branches`, `clean.ts`, `left.ts`.
+  "Branches"
 - **Outages**: `lib/core/outages`, `raise.ts`, `kuma.ts`. "Outages"
 - **Repositories a session reads**: `lib/core/repos`, `reads.ts`. "Repositories a
   fix may read"

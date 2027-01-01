@@ -169,6 +169,25 @@ export type ForgeFileText = {
   complete: boolean
 }
 
+/** One branch, as a forge lists it. Its words are untrusted. */
+export type ForgeBranch = {
+  name: string
+  sha: string
+  headline: string
+  committedAt: Date
+  /** It has or had a pull request, or its last commit is in one. */
+  inPull: boolean
+}
+
+/** What speaks against deleting a branch, and the commit it is at. */
+export type ForgeBranchUse = {
+  sha: string
+  isDefault: boolean
+  isProtected: boolean
+  /** An open pull request comes from it or goes into it. */
+  openPull: boolean
+}
+
 /** Whether the sign-in may change workflow files, and where a person sees to it. */
 export type ForgeGrant = {
   workflows: boolean
@@ -504,6 +523,15 @@ export interface ForgeAdapter {
     sha: string,
     message: string,
   ): Promise<Result<{ sha: string }>>
+  /** Every branch. `truncated` when the list was cut off. */
+  listBranches(
+    repo: RepoName,
+  ): Promise<Result<{ branches: ForgeBranch[]; truncated: boolean }>>
+  /** Asked anew each time. Null: there is no such branch. */
+  readBranchUse(
+    repo: RepoName,
+    name: string,
+  ): Promise<Result<{ use: ForgeBranchUse | null }>>
   /** Also ok where there is no such branch. */
   deleteBranch(repo: RepoName, name: string): Promise<Result>
   /**

@@ -10,7 +10,7 @@ const short = ({ sha, pull }: Run) =>
 
 export const MAIN = {
   title: "Main branches",
-  tabs: "Pull requests and main branches",
+  tabs: "Pull requests and branches",
   failing: "Failing on main branches",
   count: (failing: number, settled: number) =>
     failing + settled === 0
