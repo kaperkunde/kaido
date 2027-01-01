@@ -1,4 +1,5 @@
 import {
+  ENVIRONMENT_ID,
   ERROR_KEY,
   ModelListSchema,
   PlanUsageSchema,
@@ -21,6 +22,7 @@ import type {
   Fixer,
   FixerPermission,
   FixerPoll,
+  FixerStatus,
   FixerUsage,
 } from "@/lib/core/contracts/fixer"
 import { PERMISSION } from "@/lib/strings/fix"
@@ -82,6 +84,12 @@ const getSession = z.object({
     limited: SessionDetailSchema.shape.limited.optional().catch(undefined),
   }),
 })
+const madeEnvironment = z.object({
+  environment: z.object({ id: z.string().regex(ENVIRONMENT_ID) }),
+  note: text.catch(undefined),
+})
+/** An argument some servers have beside the protocol's: what it checks out. */
+const boundTo = z.object({ maxItems: z.number().int().positive().optional() })
 const planUsage = PlanUsageSchema.pick({
   five_hour: true,
   weekly: true,
@@ -120,6 +128,10 @@ export const TASK_CHARS_UNSAID = 20_000
 const CONTEXT_MIN = 64_000
 /** An upgraded provider is noticed after this long. */
 const PROFILE_MS = 5 * 60_000
+/** A provider may wait until the environment can be used. */
+const MAKING_MS = 150_000
+/** How many repositories one is bound to where the server names no limit. */
+const BOUND_MAX = 10
 
 const timeOf = (value: string | null | undefined): Date | null => {
   const time = new Date(value ?? NaN)
@@ -261,14 +273,10 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       : {}
   }
 
-  /** One stateless tool call. Never throws: failures come back. */
-  async function call<S extends z.ZodType>(
-    name: string,
-    args: Record<string, unknown>,
-    schema: S,
-    /** Gets the code of an error, where the server gives one. */
-    onCode?: (code: string | undefined) => void,
-  ): Promise<Result<{ data: z.output<S> }>> {
+  /** A connection for one request. Never throws: failures come back. */
+  async function connected<T extends object>(
+    ask: (client: Client) => Promise<Result<T>>,
+  ): Promise<Result<T>> {
     const client = new Client({ name: "kaido", version: "0.1.0" })
     try {
       const transport = new StreamableHTTPClientTransport(
@@ -281,9 +289,45 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
         },
       )
       await client.connect(transport, { timeout })
+      return await ask(client)
+    } catch (error) {
+      if (lacks(error)) return lacking()
+      // The error may name the address: say only that it did not answer.
+      return fail("UNAVAILABLE", "The fixer did not answer.")
+    } finally {
+      await client.close().catch(() => {})
+    }
+  }
+
+  /** How it makes environments, where it says that it does. */
+  async function making(
+    capabilities: readonly string[],
+  ): Promise<FixerStatus["environments"]> {
+    if (!capabilities.includes("environments.create")) return undefined
+    const listed = await connected(async (client) =>
+      ok(await client.listTools({}, { timeout })),
+    )
+    const tool = listed.ok
+      ? listed.tools.find(({ name }) => name === "create_environment")
+      : undefined
+    if (!tool) return undefined
+    const repos = boundTo.safeParse(tool.inputSchema.properties?.repos).data
+    return { repos: repos ? (repos.maxItems ?? BOUND_MAX) : null }
+  }
+
+  /** One stateless tool call. */
+  async function call<S extends z.ZodType>(
+    name: string,
+    args: Record<string, unknown>,
+    schema: S,
+    /** Gets the code of an error, where the server gives one. */
+    onCode?: (code: string | undefined) => void,
+    within = timeout,
+  ): Promise<Result<{ data: z.output<S> }>> {
+    return connected(async (client) => {
       const result = await client.callTool(
         { name, arguments: args },
-        { timeout },
+        { timeout: within },
       )
       if (result.isError) {
         const said = result.content.find((part) => part.type === "text")
@@ -301,13 +345,7 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       return parsed.success
         ? ok({ data: parsed.data as z.output<S> })
         : fail("UNAVAILABLE", "The fixer sent an answer Kaido cannot read.")
-    } catch (error) {
-      if (lacks(error)) return lacking()
-      // The error may name the address: say only that it did not answer.
-      return fail("UNAVAILABLE", "The fixer did not answer.")
-    } finally {
-      await client.close().catch(() => {})
-    }
+    })
   }
 
   /** A token budget, where there is one, is one window every session shares. */
@@ -374,7 +412,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       const about = await profile(true)
       if (!about.ok) return about
       const { capabilities, name, readRepos, taskChars } = about
+      const environments = await making(capabilities)
       const is = {
+        ...(environments ? { environments } : {}),
         ...(name ? { name } : {}),
         ...(readRepos === undefined ? {} : { readRepos }),
         taskChars,
@@ -660,6 +700,26 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       return result.data.unarchived
         ? ok()
         : fail("INVALID", "The session did not come back.")
+    },
+
+    async makeEnvironment({ name, host, repos }) {
+      if (!(await can("environments.create"))) return lacking()
+      const result = await call(
+        "create_environment",
+        {
+          name,
+          // What installs need. Kaido's host is all that is added.
+          default_hosts: true,
+          allowed_hosts: [host],
+          ...(repos ? { repos } : {}),
+        },
+        madeEnvironment,
+        undefined,
+        Math.max(timeout, MAKING_MS),
+      )
+      if (!result.ok) return result
+      const { environment, note } = result.data
+      return ok({ id: environment.id, note: oneLine(note ?? "", 600) })
     },
   }
 }

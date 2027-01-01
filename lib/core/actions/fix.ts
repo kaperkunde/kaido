@@ -162,6 +162,31 @@ const providerView = fixerView.extend({
     .describe(
       "Environments whose last sessions did not get their key from Kaido, most likely because the environment's network blocks it. Sessions there get tasks that need no calls to Kaido: they cannot use its tools or logs, and ask only in their last message. A person allows the host at the provider; then update_fixer_provider with tryKey.",
     ),
+  environmentOffer: z
+    .object({
+      host: z
+        .string()
+        .describe("Kaido's own, the only one added to the provider's usual."),
+      repos: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          replaces: z
+            .string()
+            .nullable()
+            .describe(
+              "The environment it has now, whose sessions do not reach Kaido. Null: the provider's default.",
+            ),
+        }),
+      ),
+      later: z
+        .number()
+        .describe("How many more repositories need another one after this."),
+    })
+    .nullable()
+    .describe(
+      "An environment this provider can make whose sessions reach Kaido, for these repositories. Nothing is made until an admin approves it in the browser, under Settings, Fixer: there is no tool for it. Null: it cannot make one, or none is needed.",
+    ),
 })
 
 const view = (status: FixerStatusView) => ({
@@ -1238,7 +1263,8 @@ export const setFixerPause = defineAction({
 
 /**
  * Whatever gives a session provider more (connecting one, signing in the
- * account it works on, letting it have private work or run without a limit) is
+ * account it works on, letting it have private work or run without a limit,
+ * having it make an environment that reaches Kaido) is
  * a person's in the browser (lib/actions/fix): it is not an action here, so no
  * agent can do it. connect_fixer_provider only asks for the first.
  */

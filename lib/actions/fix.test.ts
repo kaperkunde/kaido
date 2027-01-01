@@ -4,6 +4,7 @@ import {
   allowFixerProviderAction,
   connectFixerProviderAction,
   finishFixerLoginAction,
+  makeFixerEnvironmentAction,
   startFixerLoginAction,
   updateFixSetupAction,
 } from "./fix"
@@ -13,6 +14,9 @@ const core = vi.hoisted(() => ({
   connectFixer: vi.fn(async () => ({ ok: true, id: "p", name: "P" })),
   updateFixer: vi.fn(async () => ({ ok: true, provider: "p" })),
 }))
+const makeOwnEnvironment = vi.hoisted(() =>
+  vi.fn(async () => ({ ok: true, environment: "env_1", repos: 1, note: "" })),
+)
 const login = vi.hoisted(() => ({
   startFixerLogin: vi.fn(async () => ({
     ok: true,
@@ -27,6 +31,10 @@ vi.mock("@/lib/core/runner", () => ({ kickJobs: vi.fn() }))
 vi.mock("@/lib/core/fix/providers", async (original) => ({
   ...(await original<object>()),
   ...core,
+}))
+vi.mock("@/lib/core/fix/own-environment", async (original) => ({
+  ...(await original<object>()),
+  makeOwnEnvironment,
 }))
 vi.mock("@/lib/core/fix/connection", async (original) => ({
   ...(await original<object>()),
@@ -71,6 +79,8 @@ it("gives a provider more only for an admin on Kaido's own pages", async () => {
     connectFixerProviderAction({ url: " https://a.example/mcp ", token: " t " })
   const allow = () =>
     allowFixerProviderAction({ provider: "p", allow: "privateRepos" })
+  const approved = { provider: "p", host: "kaido.example", repos: ["r"] }
+  const make = () => makeFixerEnvironmentAction(approved)
   for (const [same, admin] of [
     [false, true],
     [true, false],
@@ -78,7 +88,9 @@ it("gives a provider more only for an admin on Kaido's own pages", async () => {
     Object.assign(from, { same, admin })
     expect(await connect()).toMatchObject({ status: "error" })
     expect(await allow()).toMatchObject({ status: "error" })
+    expect(await make()).toMatchObject({ status: "error" })
   }
+  expect(makeOwnEnvironment).not.toHaveBeenCalled()
   expect(core.connectFixer).not.toHaveBeenCalled()
   expect(core.updateFixer).not.toHaveBeenCalled()
 
@@ -93,6 +105,12 @@ it("gives a provider more only for an admin on Kaido's own pages", async () => {
   expect(core.updateFixer).toHaveBeenCalledWith("db", "p", {
     privateRepos: true,
   })
+  expect(await make()).toMatchObject({ status: "ok", environment: "env_1" })
+  expect(makeOwnEnvironment).toHaveBeenCalledWith(
+    "db",
+    approved,
+    expect.any(Date),
+  )
 })
 
 it("signs a provider in only for an admin on Kaido's own pages", async () => {

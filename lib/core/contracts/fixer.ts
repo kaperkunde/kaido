@@ -87,6 +87,11 @@ export type FixerStatus = {
   readRepos?: number
   /** The longest task a session gets there, in characters. Left out: any. */
   taskChars?: number
+  /**
+   * It can make environments. `repos`: one is bound to the repositories it was
+   * made for, at most so many. Null: sessions on any start in it.
+   */
+  environments?: { repos: number | null }
 }
 
 export interface Fixer {
@@ -132,4 +137,15 @@ export interface Fixer {
   archive(externalId: string): Promise<Result>
   /** Brings an archived session back, where the owner's account allows it. */
   unarchive(externalId: string): Promise<Result>
+  /**
+   * Makes an environment whose network allows `host` beside what the provider
+   * always allows. Only after an admin's yes. One of that name that is there is
+   * answered as it is, so after UNAVAILABLE the same can be asked again.
+   */
+  makeEnvironment(asked: {
+    name: string
+    host: string
+    /** "owner/name", where it is bound to them (`FixerStatus`). */
+    repos?: string[]
+  }): Promise<Result<{ id: string; note: string }>>
 }

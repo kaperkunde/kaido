@@ -229,6 +229,14 @@ add the domain, and do not limit the methods to `GET`, `HEAD` and `OPTIONS`. If 
 default environment has no such setting, make one of your own and enter it in the
 repository's fix setup; the sessions server may have to know it too.
 
+Some session providers can make such an environment for you. Where one says so
+(the capability `environments.create`), Settings > Fixer offers it: it shows Kaido's
+host, the only one added to those the provider always allows, and the repositories
+whose sessions then start there. Nothing is made until an admin approves it. An
+environment you chose yourself is replaced only if its sessions do not reach Kaido,
+and what is set up in it is not copied. To go back, empty the field in the
+repository's fix setup; the environment itself is deleted at the provider.
+
 To see screenshots that a GitHub Actions job kept, a session downloads them from
 GitHub's API. In a Claude cloud session that needs no setting. Elsewhere, where
 network access is limited, GitHub's redirect to its storage

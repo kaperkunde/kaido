@@ -374,6 +374,9 @@ model FixerConnection {
   /// What it last said of its usage: { percent, resetsAt, extra }. Null: it
   /// could not say.
   usage          Json?
+  /// That it can make environments for its sessions: { repos }, how many
+  /// repositories one is bound to at most, or null for any. Null: it cannot.
+  environments   Json?
   signedIn       Boolean   @default(false)
   /// What the fixer says about the account, or why it is not ready.
   detail         String?
