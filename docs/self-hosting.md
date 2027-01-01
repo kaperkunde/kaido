@@ -229,6 +229,12 @@ add the domain, and do not limit the methods to `GET`, `HEAD` and `OPTIONS`. If 
 default environment has no such setting, make one of your own and enter it in the
 repository's fix setup; the sessions server may have to know it too.
 
+To see screenshots that a GitHub Actions job kept, a session downloads them from
+GitHub's API. In a Claude cloud session that needs no setting. Elsewhere, where
+network access is limited, GitHub's redirect to its storage
+(`*.blob.core.windows.net`) may be blocked. Other Azure customers use addresses
+under that name too, so allow it only if you accept that.
+
 If Kaido cannot be reached, a session puts its question in its last message
 instead, and does without Kaido's tools and logs. Once two sessions in a row at the
 same environment did not get their key, Settings > Fixer says so, and the next ones

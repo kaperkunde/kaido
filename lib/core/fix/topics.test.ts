@@ -109,6 +109,7 @@ describe("a topic to look up", () => {
       WAITING_RULE,
       CLONE_PUBLIC_RULE,
       "rerun-failed-jobs",
+      "/actions/artifacts/<artifact id>/zip",
       FRESH_BASE_RULE("<the branch your task names>"),
     ]) {
       expect(all).toContain(rule)
