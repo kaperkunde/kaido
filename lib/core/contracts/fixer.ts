@@ -115,6 +115,8 @@ export interface Fixer {
   /**
    * Puts a message into a session, as if its owner typed it. A failure does
    * not say the message did not arrive: never send it to that session again.
+   * CONFLICT is the one that does: the session takes none while its turn runs,
+   * and takes it once that ended.
    */
   send(externalId: string, message: string): Promise<Result>
   /**
@@ -122,7 +124,11 @@ export interface Fixer {
    * on. There is no way to allow it. `id`: which request, where it has one.
    */
   decline(externalId: string, message: string, id?: string): Promise<Result>
-  stop(externalId: string): Promise<Result>
+  /**
+   * Ends a session's turn. `acknowledged` false: nothing says that it ended,
+   * and some providers cannot end one, so the session may work on.
+   */
+  stop(externalId: string): Promise<Result<{ acknowledged?: boolean }>>
   archive(externalId: string): Promise<Result>
   /** Brings an archived session back, where the owner's account allows it. */
   unarchive(externalId: string): Promise<Result>

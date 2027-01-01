@@ -19,8 +19,8 @@ import { CI, LISTENING, STARTED } from "./states"
 import { eventAt, move } from "./store"
 
 /**
- * What an admin writes for the fixer. A running session gets it at once; one
- * that waits for an answer, or whose pull request is open, goes on with it;
+ * What an admin writes for the fixer. A running session gets it at once, or
+ * after its turn where its provider takes none before that; one that waits for an answer, or whose pull request is open, goes on with it;
  * every later run has it in its task. A FixerDelivery row is made before anything is
  * sent, so no session gets a comment twice.
  */
@@ -106,14 +106,15 @@ export async function markSent(
 }
 
 /**
- * Sends one comment to a run's session, once. Null: it was already tried, or
- * the session is no longer at work.
+ * Sends one comment to a run's session, once. "later": it took none now, and
+ * gets it after its turn. Null: it was already tried, or the session is no
+ * longer at work.
  */
 async function send(
   db: Db,
   run: FixRun,
   comment: { id: string; body: string },
-): Promise<boolean | null> {
+): Promise<"sent" | "failed" | "later" | null> {
   // Looked at again for each one: a message wakes a session that was stopped.
   const listening = await db.fixRun.count({
     where: {
@@ -138,10 +139,10 @@ async function send(
       "\n\n",
     ),
   )
-  // Refused, not lost: it goes in with the message that lets the session go on.
-  if (!sent.ok && limitInError(sent.message, new Date())) {
+  // Not lost: it goes in with the message that lets the session go on.
+  if (notTakenNow(sent)) {
     await unclaim(db, run.id, [comment.id])
-    return null
+    return "later"
   }
   await db.fixerDelivery.update({
     where: { commentId_fixRunId: key },
@@ -149,7 +150,7 @@ async function send(
     // not answer it.
     data: sent.ok ? { sentAt: new Date() } : { failed: true },
   })
-  return sent.ok
+  return sent.ok ? "sent" : "failed"
 }
 
 /** When the run's session last got a message from Kaido while it was at work. */
@@ -174,6 +175,11 @@ export async function lastSent(db: Db, runId: string): Promise<Date | null> {
   ]
   return times.reduce((a, b) => (a && b ? (a > b ? a : b) : (a ?? b)))
 }
+
+/** Refused for its running turn, or for the usage limit: nothing went in. */
+const notTakenNow = (sent: Result): boolean =>
+  !sent.ok &&
+  (sent.code === "CONFLICT" || limitInError(sent.message, new Date()) !== null)
 
 /** They were not taken: the run can be tried with them again. */
 async function unclaim(db: Db, runId: string, ids: string[]) {
@@ -223,9 +229,8 @@ export async function sendWaiting(
       ].join("\n\n"),
     )
     if (sent.ok) await markSent(db, run.id, ids, new Date())
-    else if (limitInError(sent.message, new Date())) {
-      await unclaim(db, run.id, ids)
-    } else await markFailed(db, run.id, ids)
+    else if (notTakenNow(sent)) await unclaim(db, run.id, ids)
+    else await markFailed(db, run.id, ids)
     return sent
   })
 }
@@ -395,7 +400,8 @@ export async function deliverWaiting(db: Db, run: FixRun): Promise<void> {
   if (!run.sessionId) return
   await withIssueLock(run.issueId, async () => {
     for (const comment of await issueComments(db, run.issueId)) {
-      await send(db, run, comment)
+      // In their order: the others wait behind it.
+      if ((await send(db, run, comment)) === "later") return
     }
   })
 }
@@ -437,6 +443,8 @@ export async function addFixerComment(
   Result<{
     sentTo: number[]
     failed: number[]
+    /** Their session gets it after the turn it is at. */
+    later: number[]
     /** A run has it, or takes it up in its turn. */
     taken: boolean
     /** It was there already. */
@@ -483,6 +491,7 @@ export async function addFixerComment(
       return ok({
         sentTo,
         failed: numbers(false),
+        later: [],
         taken: goesOn || sentTo.length > 0,
         repeated: true,
       })
@@ -508,9 +517,10 @@ export async function addFixerComment(
     })
     const sentTo: number[] = []
     const failed: number[] = []
+    const later: number[] = []
     for (const run of runs) {
       const sent = await send(db, run, comment)
-      if (sent !== null) (sent ? sentTo : failed).push(run.number)
+      if (sent) ({ sent: sentTo, failed, later })[sent].push(run.number)
     }
     const goesOn = saveOnly
       ? false
@@ -518,6 +528,7 @@ export async function addFixerComment(
     return ok({
       sentTo,
       failed,
+      later,
       taken: goesOn || sentTo.length > 0,
       repeated: false,
     })

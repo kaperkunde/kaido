@@ -9,13 +9,15 @@ import type {
   PullRun,
   TriageSession,
 } from "@/lib/generated/prisma/client"
+import { LEFT } from "@/lib/strings/fix"
 import { FIXERS } from "@/lib/strings/fixers"
 
 import { chooseFixer, runOf, type Choice, type Job } from "./choose"
-import { fixerIdOf } from "./fixer"
+import { fixerIdOf, fixerOf } from "./fixer"
 import { endIssueWaits } from "./issue-wait"
 import { holdsNoPlace } from "./free-machine"
-import { advance } from "./machine"
+import { advance, turnOverdue } from "./machine"
+import { leftAtWork } from "./left-session"
 import { LOOK_EVERY_MS } from "./outside"
 import { HELD, heldPulls } from "./pause-held"
 import { endPullWaits } from "./pull-wait"
@@ -36,7 +38,8 @@ import { endWaits } from "./wait"
  * outside the code, for a machine to run its checks or for its turn in a batch
  * holds no place, but only so many may wait for a machine (`places.ts`). While
  * the fixer is paused (`usage.ts`) none starts and none goes on. One that only
- * waits for its own session provider lets the others go first.
+ * waits for its own session provider, or for a session that works on, lets the
+ * others go first.
  */
 
 const OLDEST = [{ createdAt: "asc" as const }]
@@ -53,7 +56,7 @@ const needsSession = (job: Job) =>
 /** How a job goes on now. `turn`: the provider whose one turn it took. */
 type Go = { choice?: Choice; turn: string | null }
 
-/** "this": it waits for usage. "all": so does every other. */
+/** "this": it waits, for usage say. "all": so does every other. */
 async function placeFor(
   db: Db,
   job: Job,
@@ -65,6 +68,7 @@ async function placeFor(
   const goesOn = job.pull
     ? stoppedAt(job.pull) !== null
     : run.sessionId !== null
+  if (await waitsForSession(db, job, now)) return "this"
   if (goesOn) {
     const id = fixerIdOf(run)
     const may = await mayGoOn(db, id, now)
@@ -78,6 +82,34 @@ async function placeFor(
   if (!("wait" in choice)) return { choice, turn: null }
   if (choice.wait === "this") await sayWaits(db, job)
   return choice.wait
+}
+
+/**
+ * A session that could not be stopped still works: an earlier one on the same
+ * issue or pull request, or the run's own, which takes no message before its
+ * turn ends. The run says so meanwhile.
+ */
+async function waitsForSession(
+  db: Db,
+  { fix, pull }: Job,
+  now: Date,
+): Promise<boolean> {
+  const run = fix ?? pull
+  if (!run) return false
+  if (fix?.sessionId && fix.blockedOn === LEFT.busy && !turnOverdue(fix, now)) {
+    const poll = await (await fixerOf(db, fix)).poll(fix.sessionId)
+    if (poll.ok && poll.state === "working") return true
+  }
+  const waits = await leftAtWork(db, run, now)
+  if (!waits && run.blockedOn !== LEFT.waits) return false
+  const data = { blockedOn: waits ? LEFT.waits : null }
+  const { id } = run
+  if (fix) {
+    await db.fixRun.updateMany({ where: { id, state: fix.state }, data })
+  } else if (pull) {
+    await db.pullRun.updateMany({ where: { id, state: pull.state }, data })
+  }
+  return waits
 }
 
 /** Others start meanwhile, so it says why it does not. */

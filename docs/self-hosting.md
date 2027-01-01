@@ -435,7 +435,8 @@ until you clear it.
 
 On an issue, write a **Comment**. A running session
 gets it at once, and so does one whose pull request is still open, also when it
-is with you. Every later fix run of the issue has it. It starts no run.
+is with you. Codex cloud takes no message while a session works: there it gets
+the comment as soon as its turn ends, before Kaido looks at the result. Every later fix run of the issue has it. It starts no run.
 
 ### Who decides what is wrong
 

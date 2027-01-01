@@ -186,8 +186,11 @@ const lacks = (error: unknown) =>
 
 /** A code of the protocol's own, where the server gives one. */
 const errorCode = z.object({ code: z.string() })
-const isUnsupported = (meta: Record<string, unknown> | undefined) =>
-  errorCode.safeParse(meta?.[ERROR_KEY]).data?.code === "unsupported"
+const codeIn = (meta: Record<string, unknown> | undefined) =>
+  errorCode.safeParse(meta?.[ERROR_KEY]).data?.code
+
+/** How Codex cloud's server refuses a message while a turn runs. */
+const BUSY = /^Session is (?:busy|already working)\b/i
 
 /**
  * The server's error for a start that failed once there was, or may be, a
@@ -263,6 +266,8 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     name: string,
     args: Record<string, unknown>,
     schema: S,
+    /** Gets the code of an error, where the server gives one. */
+    onCode?: (code: string | undefined) => void,
   ): Promise<Result<{ data: z.output<S> }>> {
     const client = new Client({ name: "kaido", version: "0.1.0" })
     try {
@@ -282,10 +287,9 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       )
       if (result.isError) {
         const said = result.content.find((part) => part.type === "text")
-        if (
-          isUnsupported(result._meta) ||
-          LACKS.test(said?.text?.trim() ?? "")
-        ) {
+        const code = codeIn(result._meta)
+        onCode?.(code)
+        if (code === "unsupported" || LACKS.test(said?.text?.trim() ?? "")) {
           return lacking()
         }
         return fail(
@@ -566,12 +570,27 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
     },
 
     async send(externalId, message) {
+      let code: string | undefined
       const result = await call(
         "send_message",
         { session_id: externalId, message },
         z.object({ sent: z.boolean() }),
+        (given) => (code = given),
       )
-      if (!result.ok) return result
+      if (!result.ok) {
+        if (result.code !== "INVALID") return result
+        const busy = fail("CONFLICT", result.message)
+        if (BUSY.test(result.message)) return busy
+        // "refused" says that nothing was done. Of a session at work that is
+        // taken to be for its turn: it is tried again after that.
+        if (code !== "refused") return result
+        const status = await call(
+          "session_status",
+          { session_id: externalId, events: 1, messages: 1 },
+          sessionStatus,
+        )
+        return status.ok && status.data.state === "working" ? busy : result
+      }
       return result.data.sent
         ? ok()
         : fail("UNAVAILABLE", "The session did not take the message.")
@@ -610,9 +629,14 @@ export function claudeSessionsFixer(options: ClaudeSessionsOptions): Fixer {
       const result = await call(
         "interrupt_session",
         { session_id: externalId },
-        z.object({ sent: z.boolean() }),
+        z.object({
+          sent: z.boolean(),
+          acknowledged: z.boolean().optional().catch(undefined),
+        }),
       )
-      return result.ok ? ok() : result
+      if (!result.ok) return result
+      const { acknowledged } = result.data
+      return ok(acknowledged === undefined ? {} : { acknowledged })
     },
 
     async archive(externalId) {

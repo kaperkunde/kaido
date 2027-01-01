@@ -49,7 +49,7 @@ import {
   type Choice,
 } from "@/lib/core/fix/choose"
 import { cutBefore, endedEmpty } from "@/lib/core/fix/elsewhere"
-import { endSession } from "@/lib/core/fix/left-session"
+import { endSession, stopSession } from "@/lib/core/fix/left-session"
 import { readLost } from "@/lib/core/fix/lost-turn"
 import {
   didNotStart,
@@ -153,6 +153,7 @@ import {
 } from "@/lib/generated/prisma/client"
 import {
   CHECKS,
+  LEFT,
   LIMIT,
   MACHINE,
   OUTSIDE,
@@ -476,7 +477,7 @@ async function sessionFailed(db: Db, run: PullRun, now: Date, why: string) {
     PULL_RUN.goneSession,
     why,
   )
-  if (again) await putAway(db, run)
+  if (again) await endSession(db, run, now)
 }
 
 /**
@@ -503,7 +504,8 @@ async function cutShort(
   )
   if (run.attempts >= MAX_ATTEMPTS || (onlyElsewhere && !elsewhere)) {
     await sessionFailed(db, run, now, why)
-    return endSession(db, run, now)
+    await endSession(db, run, now)
+    return
   }
   const work = poll ? await pushedMore(db, run, poll, "any", true) : NOT_PUSHED
   const branch =
@@ -939,15 +941,8 @@ async function goOn(
     const current = await db.pullRun.findUnique({ where: { id: run.id } })
     const works = current && !isOver(current.state)
     if (works && current.sessionId === sessionId) return
-    await fixer.stop(sessionId)
-    await fixer.archive(sessionId)
+    await endSession(db, run, now)
   }
-}
-
-/** A session that may still be at work never runs beside the next one. */
-async function putAway(db: Db, run: PullRun) {
-  if (run.sessionId) await (await fixerOf(db, run)).stop(run.sessionId)
-  await archive(db, run)
 }
 
 /** The session is lost: a new one starts. */
@@ -968,7 +963,7 @@ async function startAgain(db: Db, run: PullRun, now: Date, why: string) {
     PULL_RUN.goneSession,
     why,
   )
-  if (again) await putAway(db, run)
+  if (again) await endSession(db, run, now)
 }
 
 /**
@@ -1022,7 +1017,7 @@ async function overtaken(
       )
       if (moved) {
         // A session at work has the old commits.
-        await putAway(db, run)
+        await endSession(db, run, now)
         await wakeRepo(db, run.repoId, "pull request rebased")
       }
       return true
@@ -1287,7 +1282,12 @@ async function start(
   if (!extra.ok) return forgeTrouble(db, run, now, extra.message)
   const attached = extra.reads.filter(isAttached).map((read) => read.repo)
   // Interrupted while that one was sent on.
-  await putAway(db, run)
+  if (await endSession(db, run, now)) {
+    // Never two at work: the next pass sees whether it has ended.
+    const change = { sessionId: null, sessionUrl: null, blockedOn: LEFT.waits }
+    await movePull(db, run, change, now)
+    return
+  }
   const failures = untried(run)
     ? failuresOf(run)
     : withFailure(run, "code", wrong, true).failures
@@ -1448,8 +1448,7 @@ async function start(
     current = await db.pullRun.findUnique({ where: { id: run.id } })
   }
   // Stopped while it was starting.
-  await fixer.stop(session.externalId)
-  await fixer.archive(session.externalId)
+  await endSession(db, { ...starting, sessionId: session.externalId }, now)
 }
 
 /** Whether a session that was woken has said something since. */
@@ -1759,11 +1758,9 @@ async function watch(db: Db, current: PullRun, now: Date): Promise<void> {
       // Its time does not run while the account is out of usage.
       await movePull(db, run, { startedAt: now }, now)
     } else if (overdue) {
-      await fixer.stop(run.sessionId!)
-      await cutShort(db, run, now, PULL_RUN.tooLong, {
-        poll,
-        onlyElsewhere: true,
-      })
+      const works = await stopSession(db, run)
+      const why = works ? LEFT.tooLong : PULL_RUN.tooLong
+      await cutShort(db, run, now, why, { poll, onlyElsewhere: true })
     }
     return
   }

@@ -12,7 +12,7 @@ import { openQuestion } from "./abandon"
 import { mayTake } from "./choose"
 import { questionSettled } from "./comments"
 import { failedAt } from "./elsewhere"
-import { fixerOf } from "./fixer"
+import { endSession, noteWorks } from "./left-session"
 import { queueFixRun, wakeRepo } from "./queue"
 import { settle } from "./settle"
 import { ACTIVE_STATES, isFinal, NOT_WAITING } from "./states"
@@ -63,7 +63,7 @@ export async function stopFixRun(
     )
     if (!stopped) continue
     if (stopped.sessionId && !isFinal(run.state)) {
-      await (await fixerOf(db, stopped)).stop(stopped.sessionId)
+      if (await endSession(db, stopped, now)) await noteWorks(db, stopped, now)
     }
     await settle(db, stopped)
     await wakeRepo(db, stopped.repoId, "run stopped")

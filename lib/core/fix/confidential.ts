@@ -3,6 +3,7 @@ import type { FixRun, PullRun } from "@/lib/generated/prisma/client"
 import { REPRODUCE } from "@/lib/strings/fix"
 
 import { fixerOf } from "./fixer"
+import { endSession } from "./left-session"
 import { NOT_IN_COMMIT } from "./note"
 import { settle } from "./settle"
 import { LISTENING } from "./states"
@@ -131,9 +132,6 @@ export async function endReproducing(
     REPRODUCE.notAlone,
   )
   if (!ended) return
-  if (run.sessionId) {
-    await (await fixerOf(db, run)).stop(run.sessionId)
-    await (await fixerOf(db, run)).archive(run.sessionId)
-  }
+  await endSession(db, run, now)
   if (run.reproduceOnly) await settle(db, ended)
 }

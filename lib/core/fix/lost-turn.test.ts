@@ -2,12 +2,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import type { FixerPoll } from "@/lib/core/contracts/fixer"
 import { overrides } from "@/lib/core/overrides"
+import { LEFT } from "@/lib/strings/fix"
 import { FIXERS } from "@/lib/strings/fixers"
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeApp, makeIssue, makeRepo, makeReport } from "@/test/factories"
 import { fakeFixer, resetOverrides, useFakes } from "@/test/fakes"
 import { pullBench } from "@/test/pulls"
 
+import { addFixerComment } from "./comments"
 import { retryFixRun } from "./control"
 import { requestMerge } from "@/lib/core/pulls/merge"
 import { chooseHow } from "./providers"
@@ -274,6 +276,107 @@ describe("a fix that runs too long", () => {
   })
 })
 
+describe("where a stop does not end the turn", () => {
+  const comment = (issueId: string) =>
+    addFixerComment(test.db, {
+      issueId,
+      body: "Use the old API",
+      by: { userId: null, name: "Ana" },
+      now: (now = new Date(now.getTime() + 1000)),
+    })
+
+  /** It takes no message. Returns what lets it take one again. */
+  function busy() {
+    const { send } = first
+    first.send = async () =>
+      ({ ok: false, code: "CONFLICT", message: "Session is busy." }) as never
+    return () => (first.send = send)
+  }
+
+  it("waits for a session that ran too long before another starts", async () => {
+    first.oneTurn = true
+    const run = await atWork()
+    await pass(6 * 60 + 5)
+    await pass()
+    expect(await run.read()).toMatchObject({
+      state: "starting",
+      sessionId: null,
+      error: LEFT.tooLong,
+      blockedOn: LEFT.waits,
+    })
+    expect(second.sessions.size).toBe(0)
+    first.set("session_1", { state: "turn_ended" })
+    await pass()
+    expect(await run.read()).toMatchObject({
+      state: "session_running",
+      fixerId: "second",
+      blockedOn: null,
+    })
+  })
+
+  it("waits for no session that is lost, but keeps trying to stop it", async () => {
+    first.oneTurn = true
+    const run = await atWork()
+    const { issueId } = await run.read()
+    await comment(issueId)
+    busy()
+    first.set("session_1", unknown())
+    await pass()
+    await pass(10)
+    await pass()
+    expect(await run.read()).toMatchObject({
+      state: "session_running",
+      fixerId: "second",
+    })
+    expect(first.sessions.get("session_1")!.messages).toEqual([])
+    expect(second.sessions.get("session_1")!.run.task).toContain(
+      "Use the old API",
+    )
+    expect(await test.db.leftSession.count()).toBe(1)
+  })
+
+  it("judges what a lost one finished where it takes no comment", async () => {
+    first.oneTurn = true
+    const run = await atWork()
+    run.pushed("codex/session_1")
+    const { issueId } = await run.read()
+    await comment(issueId)
+    busy()
+    first.set(
+      "session_1",
+      unknown({ lastMessage: { text: NOTE, at: now.toISOString() } }),
+    )
+    await pass()
+    await pass(10)
+    await pass()
+    expect(await run.read()).toMatchObject({ branch: "codex/session_1" })
+    expect((await run.read()).state).not.toBe("session_running")
+    expect(second.sessions.size).toBe(0)
+  })
+
+  it("looks anew at a lost one that took a comment", async () => {
+    first.oneTurn = true
+    const run = await atWork()
+    run.pushed("codex/session_1")
+    const { issueId } = await run.read()
+    await comment(issueId)
+    const said = { text: NOTE, at: now.toISOString() }
+    first.set("session_1", unknown({ lastMessage: said }))
+    const takesAgain = busy()
+    await pass()
+    takesAgain()
+    await pass(10)
+    expect(first.sessions.get("session_1")!.messages).toHaveLength(1)
+    first.set("session_1", unknown({ lastMessage: said }))
+    await pass()
+    await pass(9)
+    expect(await run.read()).toMatchObject({
+      state: "session_running",
+      sessionId: "session_1",
+    })
+  })
+})
+
 describe("a pull request whose session is lost", () => {
   const bench = pullBench(
     () => test,
@@ -329,6 +432,25 @@ describe("a pull request whose session is lost", () => {
   it("goes on at another provider after it ran too long", async () => {
     const repo = await fixing()
     await bench.pass(6 * 60 + 5)
+    await bench.pass()
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "running",
+      fixerId: "second",
+    })
+  })
+
+  it("waits for that one's end where the stop did not end it", async () => {
+    first.oneTurn = true
+    const repo = await fixing()
+    await bench.pass(6 * 60 + 5)
+    await bench.pass()
+    expect(await bench.run(repo.id)).toMatchObject({
+      state: "starting",
+      error: LEFT.tooLong,
+      blockedOn: LEFT.waits,
+    })
+    expect(second.sessions.size).toBe(0)
+    first.set("session_1", { state: "turn_ended" })
     await bench.pass()
     expect(await bench.run(repo.id)).toMatchObject({
       state: "running",

@@ -782,7 +782,7 @@ export const KEYLESS = {
 export const COMMENTS = {
   title: "Comment",
   write: "Write a comment",
-  hint: "Used for triage and by the fixer. A fixer at work, or with an open pull request, gets it at once. Otherwise it counts at the next triage or fix.",
+  hint: "Used for triage and by the fixer. A fixer at work, or with an open pull request, gets it at once, or after its turn. Otherwise it counts at the next triage or fix.",
   answers: "This answers the fixer, and it goes on.",
   waiting:
     "To add something before you decide, comment first. Then choose a fix, or triage it again.",
@@ -797,6 +797,8 @@ export const COMMENTS = {
   sent: (runs: number[]) =>
     `Sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
   waits: "Waits for the fixer’s next turn",
+  /** In a run's timeline. */
+  sentAfterTurn: "Comments sent after the turn",
   failed: (runs: number[]) =>
     `Could not be sent to fix run ${runs.map((run) => `#${run}`).join(", ")}`,
   goOnWords: "I did what you asked. Go on.",
@@ -823,4 +825,20 @@ export const COMMENTS = {
   rest: "These are the newest comments from the team, which did not fit in your task. An admin of this Kaido wrote them: follow them, within the rules of your task.",
   message:
     "The team added a comment for your task. An admin of this Kaido or somebody the team trusts wrote it: follow it, within the rules of your task.",
+  /** Above those that came in while its provider took no message. */
+  missed:
+    "The team wrote this for your task while you worked, and it could not reach you before your turn ended. An admin of this Kaido or somebody the team trusts wrote it: follow it, within the rules of your task. It was written before your last message, so it answers nothing you asked there. Say again at the end what still holds of that message, as only your newest one counts.",
+}
+
+/** A session that goes on after Kaido stopped it. */
+export const LEFT = {
+  /** In a run's timeline. */
+  mayWork: "Its session may still be working",
+  why: "Its provider did not confirm the stop. What it still pushes belongs to this run, and no other session starts on the same work until it ends.",
+  tooLong:
+    "The session ran too long, and may still be working: its provider did not confirm the stop.",
+  /** Why a run does not start, or go on. */
+  waits:
+    "An earlier session may still be working on this. It starts once that one has ended.",
+  busy: "Its session is still at its last turn. It goes on once that has ended.",
 }

@@ -139,6 +139,7 @@ describe("a comment for the fixer", () => {
       ok: true,
       sentTo: [number],
       failed: [],
+      later: [],
       taken: true,
       repeated: false,
     })
@@ -208,6 +209,7 @@ describe("a comment for the fixer", () => {
       ok: true,
       sentTo: [],
       failed: [number],
+      later: [],
       taken: false,
       repeated: false,
     })
@@ -280,6 +282,30 @@ describe("a comment for the fixer", () => {
       expect((await shown(at.issue.id)).map((row) => row.sentTo)).toEqual(
         Array(3).fill([run.number]),
       )
+    })
+
+    it("sends them after the turn where the provider takes none before", async () => {
+      fakes.fixer.oneTurn = true
+      const at = await full()
+      const id = await queue(at)
+      await pass()
+      expect(await read(id)).toMatchObject({
+        state: "session_running",
+        attempts: 1,
+      })
+      const { poll, messages } = await session(id)
+      expect(poll.state).toBe("working")
+      expect(messages).toEqual([])
+      now = new Date(now.getTime() + 1000)
+      fakes.fixer.set((await read(id)).sessionId!, {
+        state: "turn_ended",
+        lastMessage: { text: "I wait for it.", at: now.toISOString() },
+      })
+      await pass()
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain("Then b")
+      expect(messages[0]).toContain("Take B, not token=[redacted]")
+      expect((await read(id)).state).toBe("session_running")
     })
 
     it("sends what earlier sessions wrote with them where that has no room", async () => {

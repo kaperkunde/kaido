@@ -3,8 +3,8 @@ import type { WaitTarget } from "@/lib/core/review/hold"
 import type { FixRun } from "@/lib/generated/prisma/client"
 import { WAIT } from "@/lib/strings/fix"
 
-import { fixerOf } from "./fixer"
 import { waitForIssue } from "./issue-wait"
+import { noteWorks, stopSession } from "./left-session"
 import { waitForPull } from "./pull-wait"
 import { LISTENING } from "./states"
 
@@ -24,7 +24,7 @@ export async function holdRunFor(
   const note = run.abandonNote ?? run.waitNote ?? WAIT.byPerson(by)
   const stop = async () => {
     if (run.sessionId && LISTENING.includes(run.state)) {
-      await (await fixerOf(db, run)).stop(run.sessionId)
+      if (await stopSession(db, run)) await noteWorks(db, run, now)
     }
   }
   if (pull) {
