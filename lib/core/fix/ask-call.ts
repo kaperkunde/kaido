@@ -48,6 +48,7 @@ import {
   type KeyCall,
   type Of,
 } from "./run-key"
+import type { Place } from "./session-reach"
 
 /**
  * `POST /api/v1/ask`: a session at work asks a person, and hears at once what
@@ -75,8 +76,13 @@ const IP_LIMIT: RateLimit = { max: 120, windowMs: 60_000 }
  * cloud session cannot reach this install or would send the key in the open: it
  * then asks in its last message.
  */
-export async function newAskCall(db: Db, of: Of): Promise<AskCall | null> {
-  const keyCall = await newKeyCall(db, of)
+export async function newAskCall(
+  db: Db,
+  of: Of,
+  at: Place,
+  now: Date,
+): Promise<AskCall | null> {
+  const keyCall = await newKeyCall(db, of, at, now)
   return (
     keyCall && { url: absolute(paths.apiAsk()), file: keyCall.file, keyCall }
   )

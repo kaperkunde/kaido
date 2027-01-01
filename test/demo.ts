@@ -301,6 +301,19 @@ export async function seedDemo(db: Db): Promise<void> {
     createdAt: ago(2),
   })
 
+  // A provider whose sessions do not reach Kaido.
+  await db.fixerConnection.create({
+    data: { id: "demo", name: "Codex cloud", position: 1, signedIn: true },
+  })
+  await db.sessionReach.create({
+    data: {
+      fixerId: "demo",
+      environment: "",
+      missed: ["demo-1", "demo-2"],
+      triesAt: new Date(now + 20 * 60 * 60 * 1000),
+    },
+  })
+
   // 5: done.
   await addIssue(
     { text: "The logo is blurry.", hours: 90 },
