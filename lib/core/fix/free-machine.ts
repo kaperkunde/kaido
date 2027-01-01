@@ -15,21 +15,22 @@ import { eventAt } from "./store"
 /** Then a person is told that no machine picked them up. */
 export const MAX_QUEUE_MS = MAX_WAIT_MS
 
+/** Whether one of these checks does not show. */
+export const lacks = (runs: ForgeCheckRun[], names: string[]): boolean =>
+  names.some((name) => !runs.some((check) => check.name === name))
+
 /**
- * Whether every check that is still to finish is queued. One that is required
- * and does not show is not: it may never start.
+ * Whether every check that is still to finish is queued. While one that is
+ * required does not show, all others count: a job that needs another one shows
+ * only when that is done.
  */
 export function allQueued(runs: ForgeCheckRun[], required: string[]): boolean {
   const counted =
-    required.length > 0
+    required.length > 0 && !lacks(runs, required)
       ? runs.filter((check) => required.includes(check.name))
       : runs
   const open = counted.filter((check) => check.state === "pending")
-  return (
-    open.length > 0 &&
-    open.every((check) => check.queued) &&
-    required.every((name) => counted.some((check) => check.name === name))
-  )
+  return open.length > 0 && open.every((check) => check.queued)
 }
 
 /**

@@ -3173,23 +3173,29 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
     now,
     limitMs,
   })
-  if (
-    verdict === "pending" &&
-    missing.length === 0 &&
-    allQueued(checks.runs, [])
-  ) {
+  // The repository's required checks are not a press's to waive.
+  const missingChecks = missing.filter(
+    (name) => !repo.requiredChecks.includes(name),
+  )
+  // One that is missing can need a job that is queued.
+  if (verdict === "pending" && allQueued(checks.runs, [])) {
     if (waited >= MAX_QUEUE_MS) {
-      const why = PULL_RUN.noMachine(run.merge)
+      // One that never shows would keep a merge asked for without end.
+      const stays = run.merge && missing.length === 0
+      const why = PULL_RUN.noMachine(stays)
       const stuck = { code: "late" as const }
-      if (run.merge) await needsPerson(db, run, now, why, { stuck })
-      else await end(db, run, now, "stopped", why)
+      if (stays) await needsPerson(db, run, now, why, { stuck })
+      else await end(db, run, now, "stopped", why, { missingChecks })
       return
     }
     // Written at each look, so that others get their turn (`watchPullChecks`).
     await movePull(
       db,
       run,
-      { error: null, awaits: { head: run.headSha, names: [], queued: true } },
+      {
+        error: null,
+        awaits: { head: run.headSha, names: missing, queued: true },
+      },
       now,
       queued ? undefined : MACHINE.waits,
     )
@@ -3250,12 +3256,7 @@ async function check(db: Db, current: PullRun, now: Date): Promise<void> {
       const why = missing.length
         ? PULL_RUN.missing(oneLine(missing.join(", ")))
         : PULL_RUN.noResult
-      // The repository's required checks are not a press's to waive.
-      await end(db, run, now, "stopped", why, {
-        missingChecks: missing.filter(
-          (name) => !repo.requiredChecks.includes(name),
-        ),
-      })
+      await end(db, run, now, "stopped", why, { missingChecks })
       return
     }
     // For the card: what is still to show, on this commit.

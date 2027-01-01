@@ -181,6 +181,7 @@ import {
 import {
   allQueued,
   checkTime,
+  lacks,
   latest,
   MAX_QUEUE_MS,
   waitsForMachine,
@@ -3562,8 +3563,11 @@ async function watchChecks(db: Db, current: FixRun, now: Date): Promise<void> {
     ) {
       return toHuman(CHECKS.noChecks, CI.none)
     }
+    // One that does not show can need a job that is still queued.
+    const toCome =
+      lacks(runs, requiredChecks) && runs.some((check) => check.queued)
     const late =
-      age > limitMs ||
+      (age > limitMs && !toCome) ||
       time.late.some(
         ({ name }) =>
           requiredChecks.length === 0 || requiredChecks.includes(name),

@@ -1065,7 +1065,10 @@ wizard does not take it for the user's own first app.
   no page does it unasked.
 - While all that is left is queued (`ForgeCheckRun.queued`, only from GitHub's
   check runs), no time counts, and Kaido goes on waiting, for 3 days in all.
-  A required or expected check that does not show is not a queued one.
+  A required or expected check that does not show can need one of the others, so
+  while it is missing every check of the commit counts for this, on the list or
+  not. Once none is queued or running, a check that is still missing has the
+  usual limit, and then it stops the merge.
 - A fix run says so in `ciState`, a pull request run in `awaits`. The fix run
   stays `waiting_ci` but holds no place, is looked at every 3 minutes, and goes
   on with a comment. Only as many as the repository has places wait like this:
@@ -1187,7 +1190,8 @@ wizard does not take it for the user's own first app.
   run on such a branch, on an empty commit of its own. Kaido shows the lines for
   the workflow and does not change it.
 - Its wait for checks follows the rules above: the limit for each that runs,
-  and 3 days in the queue. GitHub cancels a job after a day there, and others can
+  and 3 days in the queue. A missing check is given up 10 minutes after the last
+  other job of that commit was queued or within its limit. GitHub cancels a job after a day there, and others can
   cancel one at any time (`isCut`): the same batch is built and queued again,
   three times in all.
 
