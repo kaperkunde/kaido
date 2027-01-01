@@ -1,5 +1,6 @@
 import { Card, CardContent } from "@kaperkunde/ui/card"
 
+import { RuleHistory } from "@/components/rules/rule-history-of"
 import { getFixSetup } from "@/lib/core/actions/fix"
 import { runQuery } from "@/lib/server/action"
 import { SETUP } from "@/lib/strings/fix"
@@ -56,6 +57,7 @@ export async function FixSetupForm({
         ) : (
           <p className="text-muted-foreground">{repo.reason}</p>
         )}
+        {repo.supported && <RuleHistory repoId={repo.id} />}
       </CardContent>
     </Card>
   )

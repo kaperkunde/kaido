@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 import { RulesEditor } from "@/components/review/rules-editor"
 import { TARGET } from "@/components/review/target"
 import { VerdictTable } from "@/components/review/verdict-table"
+import { RuleHistory } from "@/components/rules/rule-history-of"
 import { getRules } from "@/lib/core/actions/review"
 import { paths } from "@/lib/core/urls"
 import { runQuery } from "@/lib/server/action"
@@ -27,6 +28,7 @@ export default async function AppRulesPage({
         rules={app.rules}
         app={app}
       />
+      <RuleHistory kind="triage" app={app.slug} />
       <ButtonLink
         href={paths.rules()}
         variant="link"

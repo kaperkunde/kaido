@@ -7,6 +7,7 @@ import { bearerToken, checkRateLimit } from "@kaperkunde/security"
 
 import { ADMIN_SCOPE, kaidoMcpUrls, type Auth } from "@/lib/core/auth"
 import type { McpCaller } from "@/lib/core/mcp"
+import { TOKEN_CLIENT } from "@/lib/core/mcp-client"
 import { ADMIN_TOKEN_PREFIX, hashToken } from "@/lib/core/security/tokens"
 import type { Db } from "@/lib/db"
 
@@ -47,11 +48,11 @@ export function createMcpDoor(db: Db, auth: Auth) {
       })
       return {
         userId: row.userId,
-        clientId: `admin-token:${row.id}`,
+        clientId: `${TOKEN_CLIENT}${row.id}`,
         scopes: new Set([ADMIN_SCOPE]),
       }
     },
-    async resolve({ userId, scopes }) {
+    async resolve({ userId, clientId, scopes }) {
       const user = await db.user.findUnique({ where: { id: userId } })
       if (!user) return undefined
       if (!scopes.has(ADMIN_SCOPE)) {
@@ -66,6 +67,7 @@ export function createMcpDoor(db: Db, auth: Auth) {
         caller: {
           db,
           admin: { id: user.id, email: user.email, name: user.name },
+          clientId,
         },
         rateKey: user.id,
       }

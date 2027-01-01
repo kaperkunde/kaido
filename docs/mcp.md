@@ -32,7 +32,7 @@ To wire up an app from its own repository, ask your agent to call
 - **orgs:** `list_organizations`, `create_organization`, `update_organization`, `get_setup_progress`, `list_admins`, `invite_admin`, `revoke_admin_invite`, `remove_admin`, `list_admin_tokens`, `create_admin_token`, `revoke_admin_token`
 - **apps:** `list_apps`, `get_app`, `create_app`, `update_app_settings`, `remove_app`, `restore_app`, `rotate_webhook_secret`, `send_test_webhook`, `list_api_keys`, `create_api_key`, `revoke_api_key`, `untrust_api_key`, `get_integration_instructions`
 - **intake:** `list_reporters`, `get_reporter`, `block_reporter`, `unblock_reporter`, `clear_reporter_flag`, `get_embeddings_status`, `reembed_all`, `get_intake_stats`, `send_test_report`
-- **issues and triage:** `list_issues`, `export_issues_csv`, `get_issue`, `get_report_log`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `set_always_review_fixes`, `set_fix_findings`, `set_ask_first`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `list_triage_sessions`, `get_overview`
+- **issues and triage:** `list_issues`, `export_issues_csv`, `get_issue`, `get_report_log`, `list_review_queue`, `approve_review`, `set_verdict`, `close_issue`, `reopen_issue`, `set_issue_app`, `refile_fixer_issue`, `set_issue_confidential`, `add_note`, `add_fixer_comment`, `set_issue_triage`, `reply_to_watchers`, `add_watcher`, `run_reviewer`, `review_issue`, `get_rules`, `update_org_rules`, `update_app_rules`, `list_rule_changes`, `undo_rule_change`, `set_always_review_fixes`, `set_fix_findings`, `set_ask_first`, `get_review_schedule`, `update_review_schedule`, `set_review_on_arrival`, `set_next_review`, `list_review_runs`, `list_triage_sessions`, `get_overview`
 - **chat and comments:** `chat`, `get_chat`, `add_comment`, `post_comment_again`, `move_issue`, `resume_issue`, `hold_pull_request`, `resume_pull_request`, `fix_pull_request`
 - **pull requests:** `list_pull_requests`, `triage_pull_requests`, `decide_pull_requests`, `get_pull_rule`, `update_pull_rule`, `run_pull_fixer`, `list_pull_runs`, `get_pull_run`, `stop_pull_run`, `merge_pull_request`, `cancel_pull_merge`, `close_pull_request`, `request_pull_opinion`, `take_out_of_batch`, `stop_batch`
 - **main branches:** `list_main_branches`
@@ -285,6 +285,11 @@ kind of issue lands. `get_issue` and `list_review_queue` show it in the
 suggestion and in `fixRepos`; `approve_review` and `set_verdict` take it, and
 answer how the queued fix lands. A `merge_dev` that the repository no longer
 allows falls back to its strategy; a `pr` stays a `pr`.
+
+Every change to the rules, the instructions for the fixer (general and of a
+repository) and the pull request rule is kept: `list_rule_changes` says who made
+it, when, through which agent, and gives the text before and after.
+`undo_rule_change` puts the text from before one back.
 
 Rules for "bugs go to dev, useful features arrive as a pull request":
 

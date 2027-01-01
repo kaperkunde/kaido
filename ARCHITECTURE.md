@@ -1709,6 +1709,12 @@ wizard does not take it for the user's own first app.
 
 ## Instructions for the fixer
 
+- What a team writes in its own words, for triage (`rules`), the fixer
+  (`fixInstructions`, `fixerInstructions`) and pull requests (`pullRule`), is
+  written only through `lib/core/rules/history.ts`. It keeps each change in
+  `RuleChange` with both texts, the admin's name and, over MCP, the agent's. An
+  undo writes the text from before a change, as one more change, so it needs no
+  confirmation and nothing is ever lost.
 - `Organization.fixInstructions` holds for every repository,
   `Repo.fixerInstructions` for one, and wins where the two conflict. Both are
   written by admins only and go into every fix and pull request task, in one

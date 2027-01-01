@@ -17,6 +17,8 @@ Each area: its folder, where to start in it, and its sections.
 
 - **Reports coming in**: `lib/core/intake`, `ingest.ts`, `match.ts`,
   `logs.ts`. "Duplicates", "Log files of a report"
+- **Rules and instructions of the team**: `lib/core/rules`, `history.ts`.
+  "Instructions for the fixer"
 - **Who is trusted**: `lib/core/trust`, `evaluate.ts`, `verdict.ts`. "Trusted
   requesters", "Problems with Kaido itself"
 - **Triage** (the AI issue reviewer): `lib/core/review`, `run.ts`, `prompt.ts`,

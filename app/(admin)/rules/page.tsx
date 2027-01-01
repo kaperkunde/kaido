@@ -11,6 +11,7 @@ import { ScheduleForm } from "@/components/review/schedule-form"
 import { TARGET } from "@/components/review/target"
 import { UntrustedSwitch } from "@/components/review/untrusted-switch"
 import { VerdictTable } from "@/components/review/verdict-table"
+import { RuleHistory } from "@/components/rules/rule-history-of"
 import { PageHeader } from "@/components/shared/page-header"
 import { RelativeTime } from "@/components/shared/relative-time"
 import {
@@ -109,6 +110,7 @@ export default async function RulesPage({
           </div>
         )}
       </div>
+      <RuleHistory kind="triage" />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <VerdictTable />
         <section className="border-border bg-card rounded-card flex flex-col gap-3 border p-4">

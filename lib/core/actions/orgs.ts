@@ -11,6 +11,7 @@ import * as admins from "@/lib/core/orgs/admins"
 import * as organizations from "@/lib/core/orgs/organizations"
 import { SETUP_STEPS, setupProgress } from "@/lib/core/orgs/setup-progress"
 import { SLUG_MAX } from "@/lib/core/orgs/slug"
+import { authorOf } from "@/lib/core/rules/history"
 
 const name = z.string().trim().min(1, "Give it a name.").max(80)
 const slug = z.string().trim().toLowerCase().max(SLUG_MAX)
@@ -67,8 +68,11 @@ export const createOrganization = defineAction({
       .describe("In plain words, how triage should decide."),
   }),
   output: z.object({ organization: organizationView }),
-  async run({ db }, input) {
-    return organizations.createOrganization(db, input)
+  async run(ctx, input) {
+    return organizations.createOrganization(ctx.db, {
+      ...input,
+      by: await authorOf(ctx),
+    })
   },
 })
 

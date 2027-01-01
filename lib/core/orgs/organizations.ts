@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "@kaperkunde/next-kit"
 
+import type { Author } from "@/lib/core/rules/history"
 import type { Db } from "@/lib/db"
 
 import { chooseSlug, RESERVED_ORG_SLUGS } from "./slug"
@@ -25,7 +26,7 @@ async function takenSlugs(db: Db, except?: string): Promise<string[]> {
 
 export async function createOrganization(
   db: Db,
-  input: { name: string; slug?: string; rules?: string },
+  input: { name: string; slug?: string; rules?: string; by: Author },
 ): Promise<Result<{ organization: OrganizationView }>> {
   const chosen = chooseSlug({
     given: input.slug,
@@ -35,9 +36,19 @@ export async function createOrganization(
     fallback: "org",
   })
   if (!chosen.ok) return chosen
+  const rules = input.rules ?? ""
   try {
     const org = await db.organization.create({
-      data: { name: input.name, slug: chosen.slug, rules: input.rules ?? "" },
+      data: {
+        name: input.name,
+        slug: chosen.slug,
+        rules,
+        ruleChanges: rules
+          ? {
+              create: { kind: "triage", before: "", after: rules, ...input.by },
+            }
+          : undefined,
+      },
     })
     return ok({ organization: view(org) })
   } catch (error) {
