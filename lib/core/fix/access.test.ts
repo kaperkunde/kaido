@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest"
 
 import { registry } from "@/lib/core/actions/registry"
@@ -23,6 +24,7 @@ import { makeAdmin, makeIssue, makeReport } from "@/test/factories"
 import { fakePcp } from "@/test/fake-pcp"
 import { resetOverrides, useFakes } from "@/test/fakes"
 import { pullBench } from "@/test/pulls"
+import { mcpCall } from "@/test/mcp"
 import { keyFor } from "@/test/run-key"
 
 import { accessAsked, decideAccess } from "./access"
@@ -561,6 +563,34 @@ describe("without a PCP", () => {
     await send(three.key, wants("acme/secret"))
     await say(three.id, "KAIDO-ABANDON: not_a_bug\nIt works as meant.")
     expect(await cards(at)).toEqual([])
+  })
+
+  // An agent's call can wait for its owner's yes while the fixer works on.
+  it("refuses a no that comes too late, and logs which way", async () => {
+    const at = await setUp({ fixedPrivate: false })
+    const { id, key } = await fix(at)
+    await send(key, wants("acme/secret"))
+    const shown = await idsAsked(at)
+    expect(shown).toHaveLength(1)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const decline = (ids: string[]) =>
+      mcpCall({ db: test.db, admin }, "decline_access", { ids })
+    try {
+      // Its turn ended.
+      await cancelAccess(test.db, id, bench.now())
+      expect((await decline(shown)).isError).toBe(true)
+      // It asked again, which is a new request.
+      await send(key, wants("acme/secret"))
+      expect((await decline(shown)).isError).toBe(true)
+      const now = await idsAsked(at)
+      expect((await decline(now)).structuredContent).toEqual({ ids: now })
+      expect(warn.mock.calls.map(([, line]) => line as unknown)).toMatchObject([
+        { tool: "decline_access", code: "conflict" },
+        { tool: "decline_access", code: "not_found" },
+      ])
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it("notes on the issue what triage picked, and tells of a change", async () => {

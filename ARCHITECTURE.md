@@ -31,6 +31,10 @@ An admin action is written once with `defineAction` in
 - a server action: `formAction` or `callAction` (`lib/server/action.ts`),
   exported from `lib/actions/<area>.ts`.
 
+A call over MCP that is refused is logged as `[mcp] call refused`, with the tool
+and the error code, never with its words or arguments: they can hold data. What
+throws is logged as `[mcp] tool failed`.
+
 Pages read with `runQuery`. `lib/core/actions/registry.test.ts` fails when an
 action is missing from either door.
 
