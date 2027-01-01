@@ -827,4 +827,24 @@ describe("a pull request run", () => {
     const row = await test.db.askKey.findFirstOrThrow()
     expect(row.said).toBe("KAIDO-VERDICT: merge\nThe rule says so.")
   })
+
+  it("takes a verdict to wait only with its moment", async () => {
+    const { key } = await atWork()
+    await test.db.pullRun.updateMany({ data: { judging: true, merge: false } })
+    const wait = { key, why: "A day old by then.", outcome: "verdict_wait" }
+    for (const args of [
+      wait,
+      { ...wait, until: "tomorrow" },
+      { ...wait, outcome: "verdict_merge", until: "2027-01-02T11:24Z" },
+    ]) {
+      expect((await call("end_pull_request_work", args)).text).toContain(
+        "until:",
+      )
+    }
+    const until = "2027-01-02T11:24Z"
+    const given = await call("end_pull_request_work", { ...wait, until })
+    expect(given.failed).toBe(false)
+    const row = await test.db.askKey.findFirstOrThrow()
+    expect(row.said).toBe(`KAIDO-VERDICT: wait ${until}\nA day old by then.`)
+  })
 })

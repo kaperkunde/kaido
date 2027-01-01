@@ -68,6 +68,7 @@ export const REASON: Record<Reason, (what: string | null) => string | null> = {
   fixing_off: (what) =>
     `for fixing to be switched on${what ? ` for ${what}` : ""}`,
   update_age: () => "until the update is old enough",
+  rule_time: () => "until the time your rule sets",
   update_bot: () => "for its bot to solve the conflicts",
   day_limit: () => "for room in the day’s runs",
   outside: () => "for something outside the code",

@@ -1007,6 +1007,11 @@ model PullRun {
   /// What it was judged to need, and why in one sentence. Untrusted words.
   verdict            PullVerdict?
   reason             String?
+  /// With the verdict `person`: only time is in the way by the rule, and it is
+  /// judged again then (`lib/core/pulls/wait.ts`). Nobody is asked until then.
+  waitsUntil         DateTime?
+  /// A hash of the rule that its session was given.
+  ruleKey            String?
   /// The press allows a fixer session first.
   mayFix             Boolean        @default(true)
   /// The person was told there are no checks, and merges anyway.

@@ -22,6 +22,7 @@ import { bareRelease } from "./release"
 import { storedPulls, type StoredPull } from "./snapshot"
 import { activeKey, isOver } from "./store"
 import { isUpdate, sameUpdate } from "./update"
+import { ruleKeyNow, waitsByRule } from "./wait"
 
 /**
  * Which open pull requests the fixer takes up. Code decides from facts it can
@@ -238,11 +239,13 @@ const NOT_TRIED = [PULL_RUN.fine, ...SWITCHED_OFF]
  * list may count a check that the run does not: it would start for ever.
  */
 export const wasAt = (
-  runs: Pick<PullRun, "startSha" | "headSha" | "outcome">[],
+  runs: Pick<PullRun, "startSha" | "headSha" | "outcome" | "waitsUntil">[],
   head: string,
 ): boolean =>
   runs.some(
     (run) =>
+      // Nothing was wrong then, and only time was in the way.
+      !(run.waitsUntil && run.startSha === run.headSha) &&
       [run.startSha, run.headSha].includes(head) &&
       !SWITCHED_OFF.includes(run.outcome),
   )
@@ -277,18 +280,21 @@ const canBeJudged = (pull: Parameters<typeof needsWork>[0]) =>
   Boolean(pull.headSha) &&
   (pull.checks === "passed" || pull.checks === "running")
 
-/**
- * A bot's update with nothing wrong, which is not a person's by the facts. Where
- * Kaido may merge, the fixer judges it unasked (./updates).
- */
-export const passedUpdate = (
+/** One with nothing wrong, which is not a person's by the facts. */
+export const judgeable = (
   pull: Parameters<typeof needsWork>[0] & Parameters<typeof leftFor>[0],
 ) =>
-  isUpdate(pull) &&
   canBeJudged(pull) &&
   pull.checks === "passed" &&
   pull.conflicts === false &&
   !leftFor(pull)
+
+/**
+ * Such an update of a bot. Where Kaido may merge, the fixer judges it unasked
+ * (./updates).
+ */
+export const passedUpdate = (pull: Parameters<typeof judgeable>[0]) =>
+  isUpdate(pull) && judgeable(pull)
 
 /**
  * A release whose checks did not start: Kaido starts them unasked (./updates),
@@ -356,6 +362,8 @@ export function triesOf(
       (run) =>
         run.trigger === "schedule" &&
         run.attempts > 0 &&
+        // Each of those asked for the next one.
+        !run.waitsUntil &&
         (!pressed || run.createdAt > pressed.createdAt),
     )
     if (byRule.length >= MAX_RULE_RUNS) return { fresh: false, allowed: false }
@@ -373,7 +381,10 @@ export function triesOf(
     pull.conflicts === true &&
     last?.state === "passed" &&
     last.headSha === pull.headSha
-  if (asked || !last || pushed || solved) return { fresh: true, allowed: true }
+  // Its time had to come, which is no try that failed.
+  const waited = anyPush && Boolean(last?.waitsUntil)
+  if (asked || !last || pushed || solved || waited)
+    return { fresh: true, allowed: true }
   const since = worked.findIndex((run) => run.fresh)
   const count = since === -1 ? worked.length : since + 1
   return { fresh: false, allowed: count < MAX_TRIES }
@@ -394,6 +405,8 @@ async function careForRepo(
     now: Date
     /** Kaido may merge and close by the rule. */
     judge: boolean
+    /** The organization's, as it is stored. */
+    rule: string
     /** Only these. */
     only?: Chosen
     scheduledRunsPerDay: number
@@ -413,6 +426,7 @@ async function careForRepo(
   })
   const read = storedPulls(row?.items)
   let queued = 0
+  let rule: string | undefined
   // Broken ones first: judging the others must not use up the day's runs.
   const found = listed.pullRequests
     .map((pull): Found => ({
@@ -485,9 +499,24 @@ async function careForRepo(
       // They did not start then either.
       const runs = await db.pullRun.findMany({
         where: { repoId: repo.id, prNumber: pull.number },
-        select: { startSha: true, headSha: true, outcome: true },
+        select: {
+          startSha: true,
+          headSha: true,
+          outcome: true,
+          waitsUntil: true,
+        },
       })
       if (wasAt(runs, pull.headSha)) continue
+    }
+    if (byRule && judging && !red) {
+      const last = await db.pullRun.findFirst({
+        where: { repoId: repo.id, prNumber: pull.number },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      })
+      if (last?.waitsUntil) {
+        rule ??= await ruleKeyNow(db, repo.id, input.rule)
+        if (waitsByRule(last, pull, rule, input.now)) continue
+      }
     }
     if (byRule && judging && (await isJudged(db, repo.id, pull, red))) {
       // Who merges it is settled. Its conflicts are solved for them.
@@ -596,7 +625,11 @@ export async function careForSome(
 ): Promise<void> {
   const repo = await db.repo.findUniqueOrThrow({
     where: { id: repoId },
-    include: { org: { select: { pullJudge: true, pullRunsPerDay: true } } },
+    include: {
+      org: {
+        select: { pullJudge: true, pullRule: true, pullRunsPerDay: true },
+      },
+    },
   })
   await careForRepo(
     db,
@@ -605,6 +638,7 @@ export async function careForSome(
       trigger: "schedule",
       now,
       judge: repo.org.pullJudge,
+      rule: repo.org.pullRule,
       scheduledRunsPerDay: repo.org.pullRunsPerDay,
       only,
     },
@@ -627,7 +661,12 @@ export async function startPullCare(
 ): Promise<Result<CareOutcome>> {
   const org = await db.organization.findUniqueOrThrow({
     where: { id: input.orgId },
-    select: { pullCare: true, pullJudge: true, pullRunsPerDay: true },
+    select: {
+      pullCare: true,
+      pullJudge: true,
+      pullRule: true,
+      pullRunsPerDay: true,
+    },
   })
   if (!org.pullCare) return fail("CONFLICT", PULLS.careOff)
   const repos = await db.repo.findMany({
@@ -647,6 +686,7 @@ export async function startPullCare(
         {
           ...input,
           judge: org.pullJudge,
+          rule: org.pullRule,
           scheduledRunsPerDay: org.pullRunsPerDay,
         },
         outcome,

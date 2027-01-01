@@ -881,6 +881,15 @@ wizard does not take it for the user's own first app.
   (`day_limit`), and the scheduled look may use the rest.
 - A head is judged once, until it changes or a person presses "Run the fixer". A
   person who stops the run or takes the merge back settles that head too.
+- Where the rule only wants it to get older, the verdict is `wait` with a moment
+  (`lib/core/pulls/wait.ts`). It is stored as `person` with `waitsUntil`, so the
+  release before asks a person. Until then it is Waiting (`rule_time`) and no
+  session looks at it, also after a bot's rebase of the same update. At that
+  moment it is judged anew, whoever opened it, and only that verdict merges: the
+  moment is a session's word. Another commit of a person, failing checks,
+  conflicts or another rule (`ruleKey`) end the wait before. Such runs count as
+  no try. One further away than 31 days, or a third at the same commit, is for a
+  person, and so is one that nobody would judge again.
 - No session starts to judge a green one where its end is known
   (`lib/core/pulls/spare.ts`). A step outside the code comes first, which no
   verdict gets past. Or the last session left it to a person, and since then it

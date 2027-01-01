@@ -275,6 +275,7 @@ async function request(
         // What a session said of it before counts no more.
         verdict: null,
         reason: null,
+        waitsUntil: null,
         fresh: true,
         acceptNoChecks: input.acceptNoChecks,
         protectedFiles: [],
@@ -530,6 +531,7 @@ export async function cancelMerge(
                   judging: false,
                   verdict: "person" as const,
                   reason: PULL_RUN.cancelledBy(input.by),
+                  waitsUntil: null,
                 }
               : {}),
           },

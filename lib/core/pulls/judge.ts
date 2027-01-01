@@ -9,6 +9,7 @@ import { JUDGE } from "@/lib/strings/pulls"
 
 import { bareRelease } from "./release"
 import { isOver } from "./store"
+import { readMoment } from "./wait"
 
 /**
  * The fixer judges an open pull request by the team's rule. A session has read
@@ -16,12 +17,15 @@ import { isOver } from "./store"
  * code decides first and last what is a person's whatever the verdict says.
  */
 
-const FIRST_LINE = /^KAIDO-VERDICT: (merge|fix|close|person)[ \t]*$/
+const FIRST_LINE =
+  /^KAIDO-VERDICT: (?:(merge|fix|close|person)|wait(?:[ \t]+(\S+))?)[ \t]*$/
 
 export type Said = {
   verdict: PullVerdict
   reason: string
   note: string | null
+  /** With `person`: only until then, as nothing but time is in the way. */
+  until: Date | null
 }
 
 /** What the session's last message decides, or null. */
@@ -29,14 +33,17 @@ export function readVerdict(message: string | undefined): Said | null {
   const [first = "", ...rest] = (message ?? "")
     .trim()
     .split(/\r\n?|\n|\u2028|\u2029/)
-  const verdict = FIRST_LINE.exec(first)?.[1] as PullVerdict | undefined
-  if (!verdict) return null
+  const found = FIRST_LINE.exec(first)
+  if (!found) return null
+  // A wait without a moment that can be read is for a person.
+  const verdict = (found[1] ?? "person") as PullVerdict
+  const until = readMoment(found[2])
   const at = rest.findIndex((line) => line.trimEnd() === NOTE_MARK)
   const reason = oneLine(plain(at === -1 ? rest : rest.slice(0, at)))
   // Without a why nobody could tell whether it was right.
   if (!reason) return null
   const note = at === -1 ? null : readNote(rest.slice(at).join("\n"))
-  return { verdict, reason, note }
+  return { verdict, reason, note, until }
 }
 
 /** Why it is a person's by what the forge says of it, or null. */
@@ -88,7 +95,8 @@ export function ownFixRun(
 
 /**
  * Whether this head was judged already, or a person took its merge back. One
- * that needs work is taken up again after a fix that did not hold.
+ * that needs work is taken up again after a fix that did not hold. One that
+ * only had to wait (./wait) is not settled by that.
  */
 export async function isJudged(
   db: Db,
@@ -98,29 +106,40 @@ export async function isJudged(
 ): Promise<boolean> {
   const runs = await db.pullRun.findMany({
     where: { repoId, prNumber: pull.number, headSha: pull.headSha },
-    select: { headSha: true, verdict: true, trigger: true, state: true },
+    select: {
+      headSha: true,
+      verdict: true,
+      trigger: true,
+      state: true,
+      waitsUntil: true,
+    },
   })
   return judgedAt(runs, pull.headSha, red)
 }
 
 /** The same, from all runs on it. */
 export const judgedAt = (
-  runs: Pick<PullRun, "headSha" | "verdict" | "trigger" | "state">[],
+  runs: Pick<
+    PullRun,
+    "headSha" | "verdict" | "trigger" | "state" | "waitsUntil"
+  >[],
   head: string,
   red: boolean,
 ): boolean =>
   runs.some(
-    ({ headSha, verdict, trigger, state }) =>
+    ({ headSha, verdict, trigger, state, waitsUntil }) =>
       headSha === head &&
+      waitsUntil === null &&
       ((red ? verdict === "person" || verdict === "close" : verdict !== null) ||
         (trigger === "merge" && state === "cancelled")),
   )
 
 /** What a card says of it. One that was not carried out is a person's now. */
 export function judgedAs(
-  run: Pick<PullRun, "state" | "verdict" | "reason" | "outcome">,
-): { verdict: PullVerdict; reason: string } | null {
+  run: Pick<PullRun, "state" | "verdict" | "reason" | "outcome" | "waitsUntil">,
+): { verdict: PullVerdict | "wait"; reason: string } | null {
   if (!run.verdict) return null
+  if (run.waitsUntil) return { verdict: "wait", reason: run.reason ?? "" }
   const done = run.state === "merged" || run.state === "closed"
   if (run.verdict !== "person" && isOver(run.state) && !done) {
     return { verdict: "person", reason: run.outcome ?? run.reason ?? "" }
