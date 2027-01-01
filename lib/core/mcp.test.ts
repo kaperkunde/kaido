@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { createTestDb, type TestDb } from "@/test/db"
 import { makeAdmin, makeOrg } from "@/test/factories"
@@ -67,6 +67,47 @@ describe("the MCP endpoint", () => {
       organization: "nope",
     })
     expect(result.isError).toBe(true)
+  })
+
+  it("logs a refused call with its code, and nothing that was sent", async () => {
+    const caller = { db: test.db, admin: await makeAdmin(test.db) }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await mcpCall(caller, "list_organizations")
+      expect(warn).not.toHaveBeenCalled()
+      await mcpCall(caller, "list_organizations", { organization: "private" })
+      await mcpCall(caller, "decline_access", { ids: "private" })
+      const line = (tool: string, code: string) => [
+        "[mcp] call refused",
+        { tool, code, ms: expect.any(Number) as number },
+      ]
+      expect(warn.mock.calls).toEqual([
+        line("list_organizations", "not_found"),
+        line("decline_access", "invalid_arguments"),
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("logs a call that threw once, with its cause", async () => {
+    const admin = await makeAdmin(test.db)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const cause = new Error("the database is gone")
+    const find = vi
+      .spyOn(test.db.organization, "findMany")
+      .mockRejectedValue(cause)
+    try {
+      const result = await mcpCall({ db: test.db, admin }, "list_organizations")
+      expect(result.isError).toBe(true)
+      expect(error.mock.calls).toEqual([
+        ["[mcp] tool failed", { tool: "list_organizations", error: cause }],
+      ])
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      for (const spy of [find, warn, error]) spy.mockRestore()
+    }
   })
 
   it("asks for a sign-in without a token", async () => {

@@ -4,6 +4,7 @@ import {
   ok,
   registerTools,
   toolError,
+  type CallLine,
   type Tool,
 } from "@kaperkunde/mcp"
 import { statelessMcp } from "@kaperkunde/mcp/next"
@@ -75,6 +76,16 @@ export function toolFor(action: AnyAction): Tool<McpCaller> {
   return tool
 }
 
+/**
+ * A refusal is an answer, not a fault, so nothing else notes it. Its words can
+ * quote what was sent and stay out. What threw, or did not fit the output
+ * schema, is `internal`: the package has logged it with its cause.
+ */
+function logRefusal({ tool, ok, code, ms }: CallLine) {
+  if (ok || code === "internal") return
+  console.warn("[mcp] call refused", { tool, code, ms })
+}
+
 /** What a client reads about the server before it knows any tool. */
 const INSTRUCTIONS =
   "Kaido is the issue tracker for the apps in list_apps: it collects bug reports and feature requests, finds duplicates, triages each issue (decides what happens with it) and has a fixer fix what was chosen. File an admin's own issue about one of these apps with create_request, not directly in its GitHub or Forgejo repository: Kaido can copy it there. What somebody else reported goes to file_report."
@@ -87,7 +98,10 @@ export function createMcpServerFor(
     { name: "kaido", version: "0.1.0" },
     { instructions: INSTRUCTIONS },
   )
-  registerTools(server, actions.map(toolFor), { app: caller })
+  registerTools(server, actions.map(toolFor), {
+    app: caller,
+    log: logRefusal,
+  })
   // With no tool registered the SDK would not answer tools/list at all.
   if (actions.length === 0) throw new Error("The action registry is empty")
   return server
