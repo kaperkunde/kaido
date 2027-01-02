@@ -5,6 +5,7 @@ import type { ForgeBranchRun, RepoName } from "@/lib/core/contracts/forge"
 import { forgeRequest, type ForgeClient } from "../http"
 import { parseRepoName } from "../repo-name"
 import { graphqlUrl, refusal } from "./pulls"
+import { failedInSetup } from "./setup-failure"
 
 /**
  * What ran on a main branch, over GraphQL: the check suites of its newest
@@ -194,6 +195,7 @@ function runsOf(suite: Suite, head: Head): ForgeBranchRun[] {
         name: run.workflow.name,
         workflow: true,
         state,
+        ...(suite.conclusion === "CANCELLED" && { cancelled: true }),
         url: failed?.detailsUrl ?? run.url,
         finishedAt: state === "running" ? null : new Date(ended),
         gone: run.workflow.state !== "ACTIVE",
@@ -315,6 +317,8 @@ export async function readGithubBranches(
   })
 }
 
+/** As many as `FAILURE_QUERY` asks for. */
+const JOBS_MAX = 50
 /** As many lines of all errors together are told, each up to this long. */
 const EXCERPT_LINES = 12
 const EXCERPT_WIDTH = 200
@@ -368,7 +372,9 @@ export async function describeGithubFailure(
   client: ForgeClient,
   suiteId: string,
   check: string | null,
-): Promise<Result<{ step: string | null; output: string | null }>> {
+): Promise<
+  Result<{ step: string | null; output: string | null; setup?: boolean }>
+> {
   type Node = { checkRuns?: Nodes<Failed> } | Failed
   const answer = await ask<{ node: Node | null }>(
     client,
@@ -406,5 +412,16 @@ export async function describeGithubFailure(
   return ok({
     step: step ? `${first.name}: ${step.name}` : first.name,
     output: lines.filter(Boolean).join("\n") || null,
+    // With as many jobs as are asked for, others may not show.
+    ...(jobs.length < JOBS_MAX &&
+      broken.length > 0 &&
+      broken.every((run) =>
+        failedInSetup(
+          listOf(run.steps),
+          listOf(run.annotations)
+            .filter((note) => note.annotationLevel === "FAILURE")
+            .map((note) => note.message),
+        ),
+      ) && { setup: true }),
   })
 }

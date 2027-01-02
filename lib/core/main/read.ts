@@ -97,7 +97,7 @@ async function why(
   forge: ForgeAdapter,
   repo: string,
   state: CheckState,
-): Promise<{ step: string | null; output: string | null }> {
+): Promise<{ step: string | null; output: string | null; setup: boolean }> {
   const found = state.suiteId
     ? await forge.describeFailure(
         repo,
@@ -105,7 +105,7 @@ async function why(
         state.workflow ? null : state.name,
       )
     : null
-  if (!found?.ok) return { step: null, output: null }
+  if (!found?.ok) return { step: null, output: null, setup: false }
   // Line by line, so that the breaks stay. The errors come first.
   const output = upTo(
     scrub(
@@ -120,6 +120,7 @@ async function why(
   return {
     step: found.step ? clean(found.step, 200) : null,
     output: output || null,
+    setup: found.setup === true,
   }
 }
 
@@ -136,19 +137,19 @@ async function save(
     before?.state !== state.state ||
     before.suiteId !== state.suiteId ||
     was?.finishedAt !== state.latest.finishedAt
+  const { setup, ...told } =
+    state.state === "failing" && changed
+      ? await why(forge, repo.fullName, state)
+      : { setup: state.state === "failing" && was?.setup === true }
   const data = {
     name: state.name,
     workflow: state.workflow,
     state: state.state,
     running: state.running,
     suiteId: state.suiteId,
-    latest: state.latest,
+    latest: { ...state.latest, ...(setup && { setup }) },
     first: state.first ?? Prisma.DbNull,
-    ...(state.state !== "failing"
-      ? { step: null, output: null }
-      : changed
-        ? await why(forge, repo.fullName, state)
-        : {}),
+    ...(state.state !== "failing" ? { step: null, output: null } : told),
   }
   const key = { repoId: repo.id, branch, key: state.key }
   return db.mainBranchCheck.upsert({

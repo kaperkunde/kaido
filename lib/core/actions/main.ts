@@ -20,6 +20,14 @@ const run = z.object({
   url: z.string().nullable(),
   startedAt: z.string(),
   finishedAt: z.string(),
+  setup: z
+    .boolean()
+    .optional()
+    .describe("Its machines failed to set up, before any step of it ran"),
+  cancelled: z
+    .boolean()
+    .optional()
+    .describe("It ran again since, and that was cancelled"),
 })
 
 const check = z.object({

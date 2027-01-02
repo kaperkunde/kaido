@@ -1,6 +1,6 @@
 import { MAX_WAIT_MS } from "@/lib/core/fix/waits"
 import { WAIT_MARK } from "@/lib/core/fix/waits"
-import { storedRun } from "@/lib/core/main/checks"
+import { setupFailure, storedRun } from "@/lib/core/main/checks"
 import type { ForgeAdapter } from "@/lib/core/contracts/forge"
 import { ownChecks, type Batching } from "@/lib/core/batches/line"
 import type { Db } from "@/lib/db"
@@ -32,6 +32,8 @@ const MINUTE = 60_000
 const GAPS_MS = [10 * MINUTE, 60 * MINUTE, 6 * 60 * MINUTE]
 /** Then a person is asked. */
 const MAX_OUTSIDE_MS = MAX_WAIT_MS
+/** How often jobs whose machine could not be set up run again, unasked. */
+export const SETUP_TRIES_MAX = 3
 /** Between two looks at a pull request's checks. */
 export const LOOK_EVERY_MS = 3 * MINUTE
 
@@ -81,7 +83,10 @@ export function afterLook(
 ): { step: "wait" | "still" | "other" | "ask"; failureKey: string | null } {
   const tried = run.outsideAt ?? now
   const known = run.failureKey
-  if (now.getTime() - +(run.outsideSince ?? tried) >= MAX_OUTSIDE_MS) {
+  if (
+    (seen.state === "failed" && seen.over) ||
+    now.getTime() - +(run.outsideSince ?? tried) >= MAX_OUTSIDE_MS
+  ) {
     return { step: "ask", failureKey: known }
   }
   if (seen.state === "pending") return { step: "wait", failureKey: known }
@@ -100,11 +105,12 @@ export const outsideRules = (repo: string) =>
   [
     "- The cause of a failed check can be outside the code and pass by itself: no free machine to run it, a timeout or network fault at GitHub or a registry, a service that was down. Then change no code and ask nobody. Run the failed jobs again yourself, with the run id from the link of the failed run:",
     `  gh api -X POST repos/${repo}/actions/runs/<run id>/rerun-failed-jobs`,
-    "  Only for the failed run this task is about: the same commit, and only jobs that check or test. Read the workflow first: this command runs all failed jobs again, and the jobs that come after them. If one of those releases, publishes or deploys, end with needs_person. Not if they run or wait for a machine already, and never when the failure comes from the code. Start no other workflow, release, publish or deploy, and push no tag.",
+    "  Only for the failed run this task is about: the same commit, and only jobs that check or test. Read the workflow first: this command runs all failed jobs again, and the jobs that come after them. Not if they run or wait for a machine already, not if the workflow has a newer run on that branch, and never when the failure comes from the code. Look right before you start them:  gh api repos/${repo}/actions/runs/<run id>  . Start no other workflow, release, publish or deploy, and push no tag.",
+    "  If one of those jobs releases, publishes or deploys, a person of the team has to say yes to that first, for this one run. To approve the fix is not that yes. End with needs_person and ask just for it: say which workflow runs again and what it publishes, with the button “Run it again” (action comment). Never ask whether somebody has started it, and do not leave it to them: look yourself. After the yes, look again and start it yourself, once: another try needs another yes. Never approve what waits for an approval at GitHub, and change no protection.",
     "  Do not wait for the result. Make your last message exactly this, with nothing before it and no code block:",
     `  ${OUTSIDE_MARK}`,
     "  <one short, plain sentence for the team: what it waits for>",
-    "  Kaido watches the checks and comes back if they fail again. This comes before needs_person, which is for what only a person can do: an expired key, a permission, a setting, or a re-run that you are not allowed to start. Say exactly what to do and where.",
+    "  Kaido watches the checks and comes back if they fail again. This comes before needs_person, which is for what only a person can do: an expired key, a permission, a setting, or a re-run that GitHub refuses you. Say exactly what to do and where.",
   ].join("\n")
 
 /** What the session's last message says it waits for, or null. */
@@ -145,7 +151,13 @@ export type Seen =
   | { state: "pending" }
   | { state: "passed" }
   /** `since`: it failed after the last try began, as far as that is known. */
-  | { state: "failed"; checks: FailedCheck[]; since: boolean }
+  | {
+      state: "failed"
+      checks: FailedCheck[]
+      since: boolean
+      /** A person is asked now: no more tries, or somebody cancelled one. */
+      over?: "setup" | "cancelled"
+    }
 
 type MainCheck = NonNullable<Awaited<ReturnType<typeof mainCheck>>>
 
@@ -196,11 +208,23 @@ export async function lookAtMain(db: Db, run: FixRun): Promise<Seen> {
   ) {
     return { state: "pending" }
   }
-  return {
-    state: "failed",
-    checks: failedOn(row),
-    since: !outsideAt || new Date(latest.finishedAt) > outsideAt,
-  }
+  const since = !outsideAt || new Date(latest.finishedAt) > outsideAt
+  const setup = setupFailure(latest)
+  const over =
+    setup === "cancelled"
+      ? setup
+      : setup && since && run.outsideTries >= SETUP_TRIES_MAX
+        ? "setup"
+        : undefined
+  return { state: "failed", checks: failedOn(row), since, over }
+}
+
+/** Whether the run's main branch failed while its machines were set up. */
+export const failedSetup = async (db: Db, run: FixRun): Promise<boolean> => {
+  const row = await mainCheck(db, run)
+  return (
+    row?.state === "failing" && setupFailure(storedRun(row.latest)) !== null
+  )
 }
 
 /** How the checks stand on the commit of the run's own pull request. */
@@ -244,18 +268,22 @@ export async function lookAtPull(
 /** Why the session goes on after such a wait, if it was not told yet. */
 export function wokenFor(
   run: Pick<FixRun, "timeline">,
-): "still" | "other" | "asked" | null {
+): "still" | "other" | "asked" | "setup" | "cancelled" | null {
   const { event } =
     timelineOf(run).findLast(({ event }) =>
       [
         OUTSIDE.still,
         OUTSIDE.other,
         OUTSIDE.tooLong,
+        OUTSIDE.over.setup.event,
+        OUTSIDE.over.cancelled.event,
         RESUME.resumed,
         "Session started",
       ].includes(event),
     ) ?? {}
   if (event === OUTSIDE.still) return "still"
   if (event === OUTSIDE.other) return "other"
+  if (event === OUTSIDE.over.setup.event) return "setup"
+  if (event === OUTSIDE.over.cancelled.event) return "cancelled"
   return event === OUTSIDE.tooLong ? "asked" : null
 }

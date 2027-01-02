@@ -214,6 +214,8 @@ export type ForgeBranchRun = {
   workflow: boolean
   /** "ignored": cancelled or skipped, which says nothing. */
   state: "running" | "passed" | "failed" | "ignored"
+  /** Somebody, or something, ended it before it was done. */
+  cancelled?: boolean
   /** What `again` and `describeFailure` take. Null: it cannot be asked for. */
   suiteId: string | null
   sha: string
@@ -454,13 +456,16 @@ export interface ForgeAdapter {
   >
   /**
    * Why a run failed, as far as the App may read it. `suiteId` can be one
-   * check's own id. `check`: only that one.
+   * check's own id. `check`: only that one. `setup`: all that failed did so
+   * while its machine was set up, for a reason that passes by itself.
    */
   describeFailure(
     repo: RepoName,
     suiteId: string,
     check: string | null,
-  ): Promise<Result<{ step: string | null; output: string | null }>>
+  ): Promise<
+    Result<{ step: string | null; output: string | null; setup?: boolean }>
+  >
   /** The newest one from this branch, or the newest into `base`. */
   findPullRequest(
     repo: RepoName,

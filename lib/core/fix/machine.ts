@@ -198,6 +198,7 @@ import {
   afterLook,
   knownFailure,
   LOOK_EVERY_MS,
+  failedSetup,
   lookAtMain,
   lookAtPull,
   outsideRules,
@@ -744,6 +745,7 @@ async function start(
     protectedPaths: protectedFor(run, repo.protectedPaths, issue.mainBranch),
     trusted: Boolean(trusted),
     mainBranch: issue.mainBranch,
+    failedSetup: issue.mainBranch && (await failedSetup(db, run)),
     confidential: issue.confidential,
     privateWords:
       (await hiddenFrom(db, inTaskIds, repo)) ||
@@ -1221,9 +1223,10 @@ async function outsideWords(db: Db, run: FixRun): Promise<Outside> {
   if (!why) return { words: [], rules, enough: false }
   const words = [OUTSIDE.words[why]]
   // Read again: it is what fails now that counts.
-  const seen = why === "asked" ? null : await seenOutside(db, run)
+  const back = why === "still" || why === "other"
+  const seen = back ? await seenOutside(db, run) : null
   if (seen?.state === "failed") words.push(currentFailure(seen))
-  return { words, rules, enough: why !== "asked" }
+  return { words, rules, enough: back }
 }
 
 // Keep the repair head separate from headSha, which is trusted for merging.
@@ -2625,22 +2628,25 @@ async function watchOutside(db: Db, run: FixRun, now: Date): Promise<void> {
   )
 }
 
-/** It has waited too long: a person is asked, and told what to look at. */
+/**
+ * It has waited too long, or may not try again: a person is asked, and told
+ * what to look at.
+ */
 async function askAfterWait(db: Db, run: FixRun, now: Date, seen: Seen) {
   const failed = seen.state === "failed"
   const url = (failed && seen.checks[0]?.url) || (await outsideUrl(db, run))
-  const note = OUTSIDE.question(
-    run.outsideNote ?? OUTSIDE.noReason,
-    url,
-    failed,
-  )
+  const over = failed && seen.over ? OUTSIDE.over[seen.over] : null
+  const note =
+    over?.note(run.outsideTries, url) ??
+    OUTSIDE.question(run.outsideNote ?? OUTSIDE.noReason, url, failed)
   const issue = await db.issue.findUniqueOrThrow({
     where: { id: run.issueId },
     select: { publicSummary: true, title: true },
   })
   const summary = issue.publicSummary ?? issue.title ?? OUTSIDE.summary
-  const ask = { summary: oneLine(summary, 400), ...OUTSIDE.ask }
-  const noted = await move(db, run, NOT_OUTSIDE, now, OUTSIDE.tooLong)
+  const ask = { summary: oneLine(summary, 400), ...(over?.ask ?? OUTSIDE.ask) }
+  const event = over?.event ?? OUTSIDE.tooLong
+  const noted = await move(db, run, NOT_OUTSIDE, now, event)
   const paused =
     noted &&
     (await move(

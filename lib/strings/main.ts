@@ -94,6 +94,13 @@ export const MAIN_ISSUE = {
       .join("\n"),
   reason: (since: string, step: string | null) =>
     `It has failed since ${day(since)}${step ? `, at ${step}` : ""}. The cause can be in the code, or in a setting only you can change. This closes by itself once it passes.`,
+  /** Its machines failed before anything of the workflow ran. */
+  setup: {
+    fresh: (step: string | null) =>
+      `The machine failed while it was set up${step ? ` (${step})` : ""}, before any step of the workflow ran. So the code is not the cause. A fix runs the failed jobs again, a few times at most, and changes no code. It asks first where they publish or deploy. This closes by itself once it passes.`,
+    cancelled: (step: string | null) =>
+      `The machine failed while it was set up${step ? ` (${step})` : ""}. The failed jobs ran again, and that was cancelled. So Kaido does not start them by itself. A fix runs them once more. This closes by itself once it passes.`,
+  },
   off: "Fixing is off for this repository.",
   failedRun: (number: number) => `Fix run #${number} did not solve it.`,
   again: (run: Run) => `Failed again on ${short(run)}`,

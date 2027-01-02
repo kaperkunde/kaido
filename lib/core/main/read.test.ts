@@ -799,6 +799,71 @@ describe("main branches", () => {
       )
     })
 
+    describe("where its machines failed to set up", () => {
+      const fails = (setup = true) =>
+        fakes.forge.failures.set(release.suiteId!, {
+          step: "image: Set up job",
+          output: "No space left on device",
+          setup,
+        })
+      const task = async () => (await runs())[0]!.taskText
+
+      it("runs it again sooner, and changes no code", async () => {
+        fails()
+        shows(release)
+        await pass(8)
+        expect(await runs()).toEqual([])
+        await pass(10)
+        expect((await only()).status).toBe("fix_running")
+        await fixTick(test.db, at(11))
+        expect(await task()).toContain("Change no code. First look at the run")
+        await pass(12)
+        expect(await runs()).toHaveLength(1)
+      })
+
+      it("waits for a newer run of a newer commit first", async () => {
+        fails()
+        shows(run(8, "running"), release)
+        await pass(12)
+        expect(await issues()).toEqual([])
+        shows(run(8, "passed"), release)
+        await pass(20)
+        expect(await issues()).toEqual([])
+      })
+
+      it("gives no such task for any other failure", async () => {
+        fails(false)
+        shows(release)
+        await pass(10)
+        expect(await runs()).toEqual([])
+        await pass(30)
+        await fixTick(test.db, at(31))
+        expect(await task()).not.toContain("every failed job failed while")
+      })
+
+      it("asks a person once somebody cancelled it", async () => {
+        fails()
+        shows(release)
+        await pass(2)
+        shows({ ...release, state: "ignored", cancelled: true })
+        await pass(10)
+        expect((await only()).status).toBe("waiting_review")
+        expect(await runs()).toEqual([])
+        const { reasoning } = await test.db.verdict.findFirstOrThrow()
+        expect(reasoning).toContain("that was cancelled")
+      })
+
+      it("asks first where every fix is approved", async () => {
+        await test.db.app.updateMany({ data: { alwaysReviewFixes: true } })
+        fails()
+        shows(release)
+        await pass(10)
+        expect(await runs()).toEqual([])
+        const { reasoning } = await test.db.verdict.findFirstOrThrow()
+        expect(reasoning).toContain("the code is not the cause")
+      })
+    })
+
     it("does nothing where it passes before that", async () => {
       shows(release)
       await pass(20)

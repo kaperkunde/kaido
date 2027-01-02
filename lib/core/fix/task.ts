@@ -145,6 +145,8 @@ export type TaskInput = Instructions & {
   waited?: { note: string; words: string } | null
   /** It is about a workflow or check that fails on a main branch. */
   mainBranch?: boolean
+  /** And its machines failed before anything of the workflow ran. */
+  failedSetup?: boolean
   /** The issue stays with the team: what is pushed must not tell of it. */
   confidential?: boolean
   /** A person chose this fix. A trusted request is wanted anyway. */
@@ -208,6 +210,10 @@ const MAIN_BRANCH_RULES = [
   "- The cause may be outside the repository, in something only a person can put right: a permission, a secret or an expired key, a setting at GitHub, a package registry or another service. Then change no code to get around it. End with needs_person and say exactly what a person must do and where: the site, the page, the setting and its value.",
   "- Kaido sees by itself when it passes again.",
 ]
+
+/** GitHub's own steps prove it (`lib/core/forge/github/setup-failure.ts`). */
+const SETUP_RULE =
+  "- In the last run Kaido read, every failed job failed while its machine was set up, before any step of the workflow ran, and for a reason that passes by itself. So this task is to run the failed jobs of that run again and to wait for them, by the rules for that. Change no code. First look at the run as it is now: where the newest run failed in another way, find that cause instead. Where somebody cancelled it when it ran again, start it only if a person of the team chose this fix or said so after that, and else end with needs_person."
 
 /** Kaido starts these by itself, and who broke a branch often repairs it. */
 const REPAIRED_RULE =
@@ -665,6 +671,7 @@ function assemble(input: TaskInput, short: boolean) {
     ...(input.mainBranch
       ? [
           ...MAIN_BRANCH_RULES,
+          ...(input.failedSetup && !reproducing ? [SETUP_RULE] : []),
           ...(reproducing
             ? [RUN_NOTHING]
             : [REPAIRED_RULE, looksUp ? RUN_LITTLE : outsideRules(input.repo)]),
