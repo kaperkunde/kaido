@@ -148,11 +148,12 @@ describe("a main branch", () => {
   /** The fix of a failing main branch, with its session at work. */
   async function setUp(
     settings: Partial<Prisma.RepoUncheckedCreateInput> = {},
+    fails = () => failsWith(NO_MACHINE),
   ) {
     repo = await makeRepo(test.db, settings)
     await test.db.app.updateMany({ data: { alwaysReviewFixes: true } })
     began = now
-    failsWith(NO_MACHINE)
+    fails()
     shows(ran("failed"))
     await pass()
     await pass(11 * MINUTE)
@@ -333,6 +334,105 @@ describe("a main branch", () => {
     await pass(48 * HOUR)
     expect((await read(id)).state).toBe("waiting_outside")
     expect((await issueOf(id)).status).toBe("fix_running")
+  })
+
+  describe("whose machine failed to set up", () => {
+    const full = () =>
+      fakes.forge.failures.set("suite", {
+        step: "mac: Set up job",
+        output: "No space left on device",
+        setup: true,
+      })
+    const answer = async (id: string) => {
+      await executeAction(setVerdict, ctx(repo.orgId), {
+        number: (await issueOf(id)).number,
+        decision: { kind: "fix", repoId: repo.id },
+        notes: "Run them again",
+      })
+      await pass()
+    }
+    /** The wait for the next try is over, and its session is at it. */
+    const again = async (id: string) => {
+      await failsAgain()
+      await pass(HOUR)
+      await pass()
+      expect((await read(id)).state).toBe("session_running")
+      await waits(id)
+    }
+
+    it("runs again three times, then a person is asked", async () => {
+      const id = await setUp({}, full)
+      await waits(id)
+      await again(id)
+      await again(id)
+      expect((await read(id)).outsideTries).toBe(3)
+      await failsAgain()
+      const run = await read(id)
+      expect(run).toMatchObject({
+        state: "paused",
+        abandonReason: "needs_person",
+      })
+      expect(readAsk(run.abandonNote).ask).toMatchObject(OUTSIDE.over.setup.ask)
+      expect(run.abandonNote).toContain("ran again 3 times")
+      expect((await waitingForYou(test.db, repo.orgId)).length).toBe(1)
+      await answer(id)
+      expect(await heard(id)).toContain(OUTSIDE.words.setup)
+      await waits(id)
+      expect((await read(id)).outsideTries).toBe(1)
+    })
+
+    it("does not run again by itself once somebody cancelled it", async () => {
+      const id = await setUp({}, full)
+      await waits(id)
+      shows({ ...ran("ignored"), cancelled: true })
+      await pass(3 * MINUTE)
+      const run = await read(id)
+      expect(run.state).toBe("paused")
+      expect(readAsk(run.abandonNote).ask).toMatchObject(
+        OUTSIDE.over.cancelled.ask,
+      )
+      expect((await session(id)).messages).toEqual([])
+      await answer(id)
+      expect(await heard(id)).toContain(OUTSIDE.words.cancelled)
+      // It runs again: the one that was cancelled counts no more.
+      await waits(id)
+      await pass(5 * MINUTE)
+      expect((await read(id)).state).toBe("waiting_outside")
+      shows(ran("passed"))
+      await pass(5 * MINUTE)
+      expect(await issueOf(id)).toMatchObject({ closeReason: "fixed" })
+    })
+
+    it("goes back as any other once it fails in the code", async () => {
+      const id = await setUp({}, full)
+      await waits(id)
+      failsWith("TypeError: x is not a function")
+      await failsAgain()
+      await pass()
+      expect((await read(id)).state).toBe("session_running")
+      expect(await heard(id)).toContain(OUTSIDE.words.other)
+    })
+
+    it("ends with a newer commit that passes", async () => {
+      const id = await setUp({}, full)
+      await waits(id)
+      const old = { ...ran("ignored"), cancelled: true }
+      began = now = new Date(now.getTime() + MINUTE)
+      shows({ ...ran("passed", "newer"), sha: "b".repeat(40) }, old)
+      await pass(3 * MINUTE)
+      expect(await read(id)).toMatchObject({ state: "passed" })
+    })
+
+    it("asks the team where GitHub refuses, with one button", async () => {
+      const id = await setUp({}, full)
+      await say(
+        id,
+        withAsk("KAIDO-ABANDON: needs_person\nGitHub refused the re-run."),
+      )
+      expect((await read(id)).state).toBe("paused")
+      await pass(3 * HOUR)
+      expect((await session(id)).messages).toEqual([])
+    })
   })
 
   it("lets a session that asked before run it again after “retry”", async () => {

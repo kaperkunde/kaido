@@ -146,6 +146,8 @@ describe("a pull request whose checks fail for a reason outside the code", () =>
     const rules = outsideRules("acme/web")
     expect(rules).toContain("only jobs that check or test")
     expect(rules).toMatch(/releases, publishes or deploys/)
+    expect(rules).toContain("has to say yes to that first, for this one run")
+    expect(rules).toContain("Never ask whether somebody has started it")
   })
 
   it("merges nothing that nobody pressed for", async () => {

@@ -1241,6 +1241,16 @@ wizard does not take it for the user's own first app.
   a failing main branch and for the fix's own pull request, on GitHub, also with
   one fix at once. Where a session goes on, the rules are sent with it, as its
   task can be from before them.
+- The exception: a job that releases, publishes or deploys runs again after a person said
+  yes to that one run: the session asks for it with a button, and starts it
+  itself. It never asks whether somebody did.
+- A main branch whose every failed job failed in GitHub's own "Set up job", with
+  nothing of the workflow run and only errors that are known to pass, is no fault
+  of the code (`forge/github/setup-failure.ts`, kept as `latest.setup`). Its
+  session is told to run that again and change nothing, and it starts after 10
+  minutes, not 30, as nobody repairs that with a commit. It tries three times
+  (`SETUP_TRIES_MAX`), then a person is asked. Where the new try was cancelled
+  (`latest.cancelled`), a person is asked at once: who cancelled it had a reason.
 - The run is `waiting_outside`: under way, but it holds no place and the issue
   stays with the fixer. Kaido watches the checks. A main branch that passes
   closes the issue, and the run ends as `passed`; a pull request goes on as it

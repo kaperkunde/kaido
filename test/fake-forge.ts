@@ -131,7 +131,10 @@ export type FakeForge = ForgeAdapter & {
   /** Which checks normally run. Null: it cannot be read. */
   history: ForgeCheckHistory | null
   /** Why a run failed, by suite. */
-  failures: Map<string, { step: string | null; output: string | null }>
+  failures: Map<
+    string,
+    { step: string | null; output: string | null; setup?: boolean }
+  >
   /**
    * What a merge or an advance brought into a commit: every commit in it. Only
    * for branches made by `createBranch`, whose commits all differ.

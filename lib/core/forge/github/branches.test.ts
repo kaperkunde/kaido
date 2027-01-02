@@ -358,6 +358,73 @@ describe("what ran on GitHub's main branches", () => {
     )
   })
 
+  describe("a job that failed while its machine was set up", () => {
+    const FULL = "No space left on device : '/work/_actions'"
+    const job = (
+      message: string,
+      steps: [string, string | null][],
+      conclusion = "FAILURE",
+    ) => ({
+      name: "image",
+      conclusion,
+      title: null,
+      summary: null,
+      steps: {
+        nodes: steps.map(([name, ended]) => ({ name, conclusion: ended })),
+      },
+      annotations: {
+        nodes: [{ annotationLevel: "FAILURE", title: null, message }],
+      },
+    })
+    const SETUP: [string, string | null][] = [
+      ["Set up job", "FAILURE"],
+      ["Build", "SKIPPED"],
+      ["Complete job", "SUCCESS"],
+    ]
+    const proven = async (...nodes: object[]) => {
+      route = () => ({ body: { data: { node: { checkRuns: { nodes } } } } })
+      const found = await describeGithubFailure(client(), "s1", null)
+      return found.ok && found.setup === true
+    }
+
+    it("is told apart where nothing of the workflow ran", async () => {
+      expect(await proven(job(FULL, SETUP))).toBe(true)
+      expect(
+        await proven({ name: "lint", conclusion: "SUCCESS" }, job(FULL, SETUP)),
+      ).toBe(true)
+    })
+
+    it("proves nothing with another error, step or job", async () => {
+      const missing = "Unable to resolve action acme/gone@v1, not found"
+      expect(await proven(job(missing, SETUP))).toBe(false)
+      expect(await proven(job(FULL, []))).toBe(false)
+      // A step of the workflow with the same name, or one that filled the disk.
+      for (const steps of [
+        [["Set up job", "SUCCESS"], ...SETUP],
+        [
+          ["Set up job", "SUCCESS"],
+          ["Build", "FAILURE"],
+        ],
+        [
+          ["Set up job", "FAILURE"],
+          ["Build", "SUCCESS"],
+        ],
+      ] as [string, string | null][][]) {
+        expect(await proven(job(FULL, steps))).toBe(false)
+      }
+      expect(
+        await proven(
+          job(FULL, SETUP),
+          job("expected 3 to be 4", [
+            ["Set up job", "SUCCESS"],
+            ["Test", "FAILURE"],
+          ]),
+        ),
+      ).toBe(false)
+      expect(await proven(job(FULL, SETUP, "CANCELLED"))).toBe(false)
+    })
+  })
+
   it("asks for the newest check suites of a commit", async () => {
     await read(answer([]))
     expect(JSON.stringify(server.requests[0]!.body)).toContain(

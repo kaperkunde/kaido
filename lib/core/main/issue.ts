@@ -20,7 +20,13 @@ import {
 import { MAIN, MAIN_ISSUE } from "@/lib/strings/main"
 import { NOTICES } from "@/lib/strings/review"
 
-import { endedBefore, MAIN_REPORTER, storedRun, type StoredRun } from "./checks"
+import {
+  endedBefore,
+  MAIN_REPORTER,
+  setupFailure,
+  storedRun,
+  type StoredRun,
+} from "./checks"
 
 /**
  * The one issue of a workflow that fails on a main branch. Kaido fixes it by
@@ -201,6 +207,7 @@ async function dealtWith(
 /**
  * Whether Kaido may fix it without a person: not where the app has every fix
  * approved, and not a second time, or after a person decided, since it broke.
+ * Nor where somebody cancelled the jobs when they ran again.
  */
 async function mayStart(
   db: Db,
@@ -210,6 +217,7 @@ async function mayStart(
   issue: Issue | null,
 ): Promise<boolean> {
   if (!repo.fixingEnabled || app.alwaysReviewFixes) return false
+  if (setupFailure(check.latestRun) === "cancelled") return false
   if (!issue) return true
   const since = { gte: at(check.firstRun) }
   const [runs, decided] = await Promise.all([
@@ -232,7 +240,8 @@ async function mayStart(
  * a newer run, a pull request opened since, or a fix for another failure on a
  * main branch of the repository, which often has the same cause. A pull request
  * may be about something else, so it only counts for a while: then the session
- * looks into it, and waits for it where it is the repair.
+ * looks into it, and waits for it where it is the repair. Nobody repairs a
+ * machine that could not be set up with a change to the code.
  */
 async function somebodyOnIt(
   db: Db,
@@ -242,7 +251,8 @@ async function somebodyOnIt(
 ): Promise<boolean> {
   const brokeAt = at(check.firstRun)
   const age = now.getTime() - brokeAt.getTime()
-  if (age < ALONE_MS) return true
+  const setup = setupFailure(check.latestRun) !== null
+  if (!setup && age < ALONE_MS) return true
   if (check.running && age < PATIENCE_MS) return true
   // Merged since the last run: the next one says whether that was all.
   const merged = Math.max(
@@ -270,7 +280,7 @@ async function somebodyOnIt(
     },
   })
   if (others > 0) return true
-  if (age >= REPAIR_MS) return false
+  if (setup || age >= REPAIR_MS) return false
   const list = await db.pullRequestSnapshot.findUnique({
     where: { repoId: repo.id },
   })
@@ -310,11 +320,14 @@ async function handOver(
     where: { issueId: issue.id, reproduceOnly: false },
     orderBy: [{ createdAt: "desc" }, { number: "desc" }],
   })
+  const setup = setupFailure(check.latestRun)
   const reasoning = [
     last && (last.state === "failed" || last.state === "branch_only")
       ? MAIN_ISSUE.failedRun(last.number)
       : null,
-    MAIN_ISSUE.reason(check.firstRun.finishedAt, check.step),
+    setup
+      ? MAIN_ISSUE.setup[setup](check.step)
+      : MAIN_ISSUE.reason(check.firstRun.finishedAt, check.step),
     recommended ? null : MAIN_ISSUE.off,
   ]
     .filter(Boolean)

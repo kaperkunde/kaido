@@ -19,6 +19,10 @@ const run = z.object({
   url: z.string().nullable(),
   startedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime(),
+  /** It failed while its machines were set up, for a reason that passes. */
+  setup: z.boolean().optional(),
+  /** Run again since, and that was cancelled: the failure still stands. */
+  cancelled: z.boolean().optional(),
 })
 
 /** Whom the report on such an issue is from, in each app. */
@@ -29,6 +33,12 @@ export type StoredRun = z.output<typeof run>
 
 export const storedRun = (value: unknown): StoredRun | null =>
   run.safeParse(value).data ?? null
+
+/** What a failure in the set-up of its machines says, if it was one. */
+export const setupFailure = (
+  run: StoredRun | null,
+): "fresh" | "cancelled" | null =>
+  run?.setup ? (run.cancelled ? "cancelled" : "fresh") : null
 
 /**
  * Whether its issue was closed after this run ended. Then the run says nothing
@@ -114,7 +124,15 @@ export function nextState(
     decided &&
     (!newest || newest.startedAt.getTime() < time(decided.latest))
   ) {
-    return { ...decided, ...named, running: underWay(time(decided.latest)) }
+    const { cancelled: before, ...latest } = decided.latest
+    const own = runs.find((run) => run.suiteId === decided.suiteId)
+    const cancelled = own ? own.cancelled : before
+    return {
+      ...decided,
+      ...named,
+      running: underWay(time(decided.latest)),
+      latest: { ...latest, ...(cancelled && { cancelled }) },
+    }
   }
   if (!newest) {
     return underWay(0)
